@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use gpui::{IntoElement, TestAppContext};
 use torchsnap_gadget_ui::Icon;
+use torchsnap_gadget_ui::ui::geometry::LayoutGeometry;
 use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone, ValidView};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
@@ -306,7 +307,7 @@ fn flat(count: usize) -> Vec<ShownSection> {
 
 #[test]
 fn a_frame_of_512_rows_builds_a_page_and_a_margin_only() {
-    let geometry = geometry(&flat(512), RowSize::Single);
+    let geometry = geometry(&flat(512), LayoutGeometry::Rows(RowSize::Single));
     let viewport = 10.0 * ROW_HEIGHT;
 
     let top = built(&geometry, 0.0, viewport);
@@ -336,7 +337,7 @@ fn a_built_section_start_takes_its_header_into_the_built_part() {
             rows: flat(30).remove(0).rows,
         },
     ];
-    let geometry = geometry(&sections, RowSize::Single);
+    let geometry = geometry(&sections, LayoutGeometry::Rows(RowSize::Single));
     let first = built(&geometry, 0.0, 5.0 * ROW_HEIGHT);
     assert_eq!(first.above, 0.0, "the first header is built");
 
@@ -350,7 +351,7 @@ fn a_built_section_start_takes_its_header_into_the_built_part() {
 
 #[test]
 fn an_empty_shown_list_builds_nothing_and_keeps_no_room() {
-    let geometry = geometry(&flat(0), RowSize::Single);
+    let geometry = geometry(&flat(0), LayoutGeometry::Rows(RowSize::Single));
     let empty = built(&geometry, 0.0, 300.0);
     assert!(empty.rows.is_empty());
     assert_eq!(empty.above + empty.below, 0.0);

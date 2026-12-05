@@ -187,7 +187,7 @@ impl ViewStops {
 
     /// The place of the list at `stop`'s position in the list, the inline
     /// and the empty state not counted.
-    fn list_position(&self, stop: &StopKey) -> Option<usize> {
+    pub(super) fn list_position(&self, stop: &StopKey) -> Option<usize> {
         match stop {
             StopKey::Inline(_) | StopKey::Empty => None,
             _ => self.position(stop).map(|at| at - self.inline_len()),
@@ -366,6 +366,61 @@ impl StopGeometry<'_> {
                     .filter(|stop| self.stops.position(stop) > Some(at))
                     .or_else(next)
             }
+        }
+    }
+
+    /// Down from `from` in a grid: the cell below in its column, nothing
+    /// from the last row; from a stop outside the list the next stop.
+    pub(super) fn down(&self, from: &StopKey) -> Option<StopKey> {
+        match (self.layout, self.stops.list_position(from)) {
+            (Some(layout), Some(position)) => {
+                match layout
+                    .geometry
+                    .down(u32::try_from(position).unwrap_or(u32::MAX))
+                {
+                    Move::To(to) => self.list_stop(to),
+                    Move::Above | Move::Stay => None,
+                }
+            }
+            _ => step(self.stops, Some(from), 1),
+        }
+    }
+
+    /// Up from `from` in a grid: the cell above in its column, the inline
+    /// from the first row, nothing without one.
+    pub(super) fn up(&self, from: &StopKey) -> Option<StopKey> {
+        match (self.layout, self.stops.list_position(from)) {
+            (Some(layout), Some(position)) => {
+                match layout
+                    .geometry
+                    .up(u32::try_from(position).unwrap_or(u32::MAX))
+                {
+                    Move::To(to) => self.list_stop(to),
+                    Move::Above => self
+                        .stops
+                        .get(0)
+                        .filter(|stop| matches!(stop, StopKey::Inline(_))),
+                    Move::Stay => None,
+                }
+            }
+            _ => step(self.stops, Some(from), -1),
+        }
+    }
+
+    /// Left (`forward` false) or right from `from` in a grid: the cell
+    /// before or after, across rows and sections; nothing past either end
+    /// or outside the list.
+    pub(super) fn beside(&self, from: &StopKey, forward: bool) -> Option<StopKey> {
+        let layout = self.layout?;
+        let position = u32::try_from(self.stops.list_position(from)?).unwrap_or(u32::MAX);
+        let to = if forward {
+            layout.geometry.right(position)
+        } else {
+            layout.geometry.left(position)
+        };
+        match to {
+            Move::To(to) => self.list_stop(to),
+            Move::Above | Move::Stay => None,
         }
     }
 

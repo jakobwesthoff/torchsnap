@@ -444,6 +444,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the gadget has not sent yet: the launcher asks the gadget for the part
   around what shows, and the selected item stays selected when that part
   moves away from it.
+- A gadget view's grid, such as the emoji picker's, shows its cells in
+  rows of as many columns as fit, with the selected cell's title and
+  subtitle on a line under the grid. Up and Down keep the column, and Left
+  and Right move from cell to cell while the grid has more than one
+  column; with one column they move the cursor in the search field. A
+  screen reader says a cell's title with its row and column.
 - Escape behind a search prefix such as `:` first clears what was typed
   after the prefix, then removes the prefix, and only then closes the
   launcher.

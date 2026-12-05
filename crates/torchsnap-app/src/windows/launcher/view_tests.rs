@@ -3645,3 +3645,153 @@ fn an_item_without_a_title_is_spoken_untitled(cx: &mut TestAppContext) {
     assert_eq!(selected(&launcher, cx), Some(item_stop("blank")));
     assert_eq!(active(&launcher, cx).as_deref(), Some("Untitled (1/2)"));
 }
+
+// =========================================================
+// A grid (A5)
+// =========================================================
+
+use super::super::actions::GRID_COLUMNS;
+
+/// A grid of `count` small square cells, `e0` and on, under an inline
+/// when `inline` is set. The launcher's list fits ten such columns.
+fn grid_tree(count: usize, inline: bool) -> (Arc<ViewTree>, bool) {
+    let names: Vec<String> = (0..count).map(|n| format!("e{n}")).collect();
+    let grid = ui::grid("Emoji", ui::CellSize::Small, ui::Aspect::Square).items(
+        &names,
+        |name| name.as_str(),
+        |name| ui::item(name.as_str(), name.as_str()).primary("Copy", format!("copy {name}")),
+    );
+    let node: ui::Node<String> = if inline {
+        ui::vstack()
+            .child(
+                ui::inline("result", "4", ui::text("4")).primary("Copy", "copy result".to_owned()),
+            )
+            .child(grid)
+            .into()
+    } else {
+        grid.into()
+    };
+    let tree = node
+        .validate_view_with(|message| Ok(message.clone()))
+        .expect("a valid view")
+        .value
+        .map_icons(&mut |_| None);
+    (Arc::new(tree), true)
+}
+
+/// A launcher on `=` showing [`grid_tree`].
+fn on_grid<'a>(
+    port: &Arc<ViewPort>,
+    count: usize,
+    inline: bool,
+    cx: &'a mut TestAppContext,
+) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    let (launcher, cx) = launcher(port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, tree_update(1, 1, grid_tree(count, inline), 0));
+    cx.run_until_parked();
+    (launcher, cx)
+}
+
+#[gpui::test]
+fn arrows_move_through_a_grid_by_row_and_column(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 30, false, cx);
+    assert_eq!(selected(&launcher, cx), Some(item_stop("e0")));
+
+    cx.simulate_keystrokes("left");
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("e0")),
+        "left of the first cell"
+    );
+    cx.simulate_keystrokes("right");
+    assert_eq!(selected(&launcher, cx), Some(item_stop("e1")));
+    cx.simulate_keystrokes("down");
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("e11")),
+        "down keeps the column"
+    );
+    cx.simulate_keystrokes("left left");
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("e9")),
+        "left crosses into the row above"
+    );
+    cx.simulate_keystrokes("up");
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("e9")),
+        "up from the first row with no inline above"
+    );
+    cx.simulate_keystrokes("down down down");
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("e29")),
+        "down stays on the last row"
+    );
+}
+
+#[gpui::test]
+fn up_from_a_grids_first_row_goes_to_the_inline(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 30, true, cx);
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+    cx.simulate_keystrokes("down right right right");
+    assert_eq!(selected(&launcher, cx), Some(item_stop("e3")));
+
+    cx.simulate_keystrokes("up");
+
+    assert_eq!(selected(&launcher, cx), Some(inline_stop()));
+}
+
+#[gpui::test]
+fn a_page_key_in_a_grid_keeps_the_column(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 200, false, cx);
+    cx.simulate_keystrokes("right right right pagedown");
+
+    let Some(StopKey::Item(key)) = selected(&launcher, cx) else {
+        panic!("a cell is selected: {:?}", selected(&launcher, cx));
+    };
+    let index: usize = key[1..].parse().expect("a cell key");
+    assert!(index > 3, "the page moved: {key}");
+    assert_eq!(index % 10, 3, "the column stayed: {key}");
+}
+
+#[gpui::test]
+fn a_grid_of_columns_takes_left_and_right_from_the_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 30, false, cx);
+    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
+    assert!(context.contains(GRID_COLUMNS));
+}
+
+#[gpui::test]
+fn a_list_leaves_left_and_right_to_the_field(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    let context = launcher.read_with(cx, |launcher, _| launcher.key_context());
+    assert!(!context.contains(GRID_COLUMNS), "a list has one column");
+
+    cx.simulate_keystrokes("right");
+
+    assert_eq!(
+        selected(&launcher, cx),
+        Some(item_stop("l0")),
+        "right moved a list's selection instead of the caret"
+    );
+}
+
+#[gpui::test]
+fn a_cell_is_spoken_with_its_row_and_column(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 30, false, cx);
+    cx.simulate_keystrokes("down right right right");
+
+    assert_eq!(
+        active(&launcher, cx).as_deref(),
+        Some("e13, row 2, column 4 (14/30)")
+    );
+}

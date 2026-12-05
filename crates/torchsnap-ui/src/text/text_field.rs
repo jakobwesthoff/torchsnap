@@ -47,6 +47,10 @@ use crate::traits::Disableable;
 /// The key context the field sets on its root.
 pub const CONTEXT: &str = "TextField";
 
+/// A context key an ancestor sets while Left and Right move through a grid
+/// of cells; the field then leaves those keys to it.
+pub const GRID_COLUMNS: &str = "grid_columns";
+
 /// The context key the field adds while text is selected. Copy and Cut
 /// are bound only then, so without a selection Cmd+C reaches the window's
 /// own binding (a list window copies the selected row with it).
@@ -97,6 +101,7 @@ actions!(
 pub fn bindings() -> Vec<KeyBinding> {
     let field = Some(CONTEXT);
     let with_selection = Some("TextField && has_selection");
+    let caret = format!("{CONTEXT} && !{GRID_COLUMNS}");
     vec![
         KeyBinding::new("backspace", Backspace, field),
         KeyBinding::new("shift-backspace", Backspace, field),
@@ -104,8 +109,8 @@ pub fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("alt-backspace", DeleteWordBackward, field),
         KeyBinding::new("alt-delete", DeleteWordForward, field),
         KeyBinding::new("cmd-backspace", DeleteToStart, field),
-        KeyBinding::new("left", Left, field),
-        KeyBinding::new("right", Right, field),
+        KeyBinding::new("left", Left, Some(&caret)),
+        KeyBinding::new("right", Right, Some(&caret)),
         KeyBinding::new("alt-left", WordLeft, field),
         KeyBinding::new("alt-right", WordRight, field),
         KeyBinding::new("home", Home, field),

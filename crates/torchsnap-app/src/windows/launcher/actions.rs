@@ -26,6 +26,9 @@ pub enum Step {
     Previous,
     PageDown,
     PageUp,
+    /// One cell left or right in a view's grid.
+    Left,
+    Right,
 }
 
 impl Step {
@@ -44,6 +47,8 @@ impl Step {
             Step::Previous => -1,
             Step::PageDown => page as isize,
             Step::PageUp => -(page as isize),
+            Step::Left => -1,
+            Step::Right => 1,
         }
     }
 }
@@ -59,6 +64,11 @@ pub struct MoveSelection(pub Step);
 pub struct RunSlot(pub ActionSlot);
 
 pub(super) const LAUNCHER_CONTEXT: &str = "Launcher";
+
+/// The launcher's context key while the shown view's grid has more than one
+/// column. Left and Right then move through its cells; the search field
+/// leaves them alone, its bindings require the key's absence.
+pub(crate) const GRID_COLUMNS: &str = torchsnap_ui::text::text_field::GRID_COLUMNS;
 
 /// The key context a slot's binding requires. Enter always belongs to the
 /// launcher, so it never reaches the search input; every other slot key
@@ -78,7 +88,10 @@ pub fn bindings() -> Vec<KeyBinding> {
     let mut bindings: Vec<KeyBinding> = Step::BINDINGS
         .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), ctx))
         .into();
+    let grid = format!("{LAUNCHER_CONTEXT} && {GRID_COLUMNS}");
     bindings.extend([
+        KeyBinding::new("left", MoveSelection(Step::Left), Some(&grid)),
+        KeyBinding::new("right", MoveSelection(Step::Right), Some(&grid)),
         KeyBinding::new("escape", Cancel, ctx),
         // Focus trap: Tab does nothing, so focus never leaves the input.
         KeyBinding::new("tab", TrapTab, ctx),
@@ -127,6 +140,10 @@ impl Launcher {
     /// Moves the selection one step through the inline view, which sits
     /// above the first row, and the rows.
     pub(super) fn move_selection(&mut self, step: Step) {
+        // The result list is no grid; Left and Right only reach a view's.
+        if matches!(step, Step::Left | Step::Right) {
+            return;
+        }
         self.user_moved = true;
         let count = self.results.len();
         let page = self.list.page_size();

@@ -86,8 +86,8 @@ mod view_stack;
 mod view_stops;
 mod window;
 
-use actions::LAUNCHER_CONTEXT;
 pub use actions::bindings;
+use actions::{GRID_COLUMNS, LAUNCHER_CONTEXT};
 pub use gadget_effects::apply as apply_gadget_effects;
 pub use view_stack::show_with_view;
 
@@ -1366,6 +1366,9 @@ impl Launcher {
             if open.confirm.is_some() {
                 return context;
             }
+            if open.columns() > 1 {
+                context.add(GRID_COLUMNS);
+            }
             for action in open.selected_actions().0 {
                 context.add(slots::slot_context_key(action.slot));
             }
@@ -2473,6 +2476,13 @@ mod tests {
         cx.simulate_keystrokes("cmd-backspace");
         assert!(executed(&backend).is_empty());
         launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, ""));
+    }
+
+    /// A view's grid fits its columns to the list's width before a frame
+    /// measured it, which the card's width is.
+    #[test]
+    fn a_views_list_is_as_wide_as_the_card() {
+        assert_eq!(crate::shared::gadget_view::LIST_WIDTH, CARD_WIDTH);
     }
 
     /// The text field's keys are one entry of the key table, shared by

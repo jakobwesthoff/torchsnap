@@ -302,7 +302,11 @@ impl OpenedView {
         let filtered = self.filtered();
         let tree = self.shown_tree()?;
         let collection = tree.collection()?;
-        Some(gadget_view::list_layout(collection, filtered.as_deref()))
+        Some(gadget_view::list_layout(
+            collection,
+            filtered.as_deref(),
+            gadget_view::LIST_WIDTH,
+        ))
     }
 
     /// The stops of the shown tree, in order.
@@ -318,6 +322,25 @@ impl OpenedView {
             _ => stops,
         };
         (stops, layout)
+    }
+
+    /// How many columns the shown list has: a grid's, 1 for rows. It does
+    /// not depend on the matcher, so it needs no layout.
+    pub(super) fn columns(&self) -> u32 {
+        let Some(collection) = self.shown_tree().and_then(|tree| tree.collection()) else {
+            return 1;
+        };
+        match collection.layout() {
+            torchsnap_gadget_ui::ui::CollectionLayout::Rows(_) => 1,
+            torchsnap_gadget_ui::ui::CollectionLayout::Grid(size, aspect) => {
+                torchsnap_gadget_ui::ui::geometry::GridGeometry::fit(
+                    gadget_view::LIST_WIDTH - 2.0 * torchsnap_gadget_ui::ui::layout::GRID_INSET,
+                    size,
+                    aspect,
+                )
+                .columns
+            }
+        }
     }
 
     /// Scrolls just enough to show the selected stop in `room`.
@@ -500,7 +523,7 @@ impl OpenedView {
     /// the first option, the list's items follow, and an empty list's
     /// empty state is an option of its own.
     pub(super) fn active_option(&mut self) -> Option<ActiveOption> {
-        let (stops, _) = self.stops();
+        let (stops, layout) = self.stops();
         let filtered = self.filtered();
         let tree = Arc::clone(self.shown_tree()?);
         let selected = self.selected.as_ref()?;
@@ -521,9 +544,23 @@ impl OpenedView {
                     "" => gadget_view::UNTITLED,
                     title => title,
                 };
-                match item.subtitle() {
-                    Some(subtitle) => format!("{title}, {subtitle}"),
-                    None => title.to_owned(),
+                // A cell says where it stands in the grid; its subtitle
+                // shows in the caption under the grid.
+                let cell_place = layout
+                    .as_ref()
+                    .filter(|layout| layout.columns() > 1)
+                    .zip(stops.list_position(selected))
+                    .map(|(layout, position)| {
+                        layout
+                            .geometry
+                            .row_of(u32::try_from(position).unwrap_or(u32::MAX))
+                    });
+                match (cell_place, item.subtitle()) {
+                    (Some((row, column)), _) => {
+                        format!("{title}, row {}, column {}", row + 1, column + 1)
+                    }
+                    (None, Some(subtitle)) => format!("{title}, {subtitle}"),
+                    (None, None) => title.to_owned(),
                 }
             }
             StopKey::Inert(_) => "Item not shown".to_owned(),
@@ -964,7 +1001,13 @@ impl Launcher {
             layout: layout.as_ref(),
             measure: open.measure,
         };
+        let grid = layout.as_ref().is_some_and(|layout| layout.columns() > 1);
         let target = match (step, &open.selected) {
+            (Step::Next, Some(selected)) if grid => geometry.down(selected),
+            (Step::Previous, Some(selected)) if grid => geometry.up(selected),
+            (Step::Left, Some(selected)) => geometry.beside(selected, false),
+            (Step::Right, Some(selected)) => geometry.beside(selected, true),
+            (Step::Left | Step::Right, None) => None,
             (Step::Next, selected) => view_stops::step(&stops, selected.as_ref(), 1),
             (Step::Previous, selected) => view_stops::step(&stops, selected.as_ref(), -1),
             (Step::PageDown, Some(selected)) => geometry.page_down(selected, room),

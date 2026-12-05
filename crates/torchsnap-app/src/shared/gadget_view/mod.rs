@@ -24,6 +24,8 @@ use std::sync::Arc;
 
 use gpui::{AnyElement, App, ElementId, SharedString, Window, canvas, div, prelude::*, px};
 use torchsnap_gadget_ui::filter::Filtered;
+use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry};
+use torchsnap_gadget_ui::ui::layout::GRID_INSET;
 use torchsnap_gadget_ui::ui::layout::HOST;
 use torchsnap_gadget_ui::ui::{
     Axis, IconSize, ValidAccessory, ValidCollection, ValidItem, ValidNode, ValidView,
@@ -32,8 +34,10 @@ use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::time_label::{self, TimeSource};
 use torchsnap_ui::layout::empty_state::EmptyState;
-use torchsnap_ui::list::placeholder::PlaceholderRow;
-use torchsnap_ui::list::{ListIcon, ListRow, RowHeight, SectionHeader};
+use torchsnap_ui::list::placeholder::{PlaceholderCell, PlaceholderRow};
+use torchsnap_ui::list::{
+    GridCaption, GridCell, GridRow, ItemGrid, ListIcon, ListRow, RowHeight, SectionHeader,
+};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui::traits::Selectable as _;
 
@@ -43,7 +47,7 @@ pub use status::announced_text;
 
 pub use collection::ListOrder;
 pub(crate) use collection::held;
-use collection::{Built, ShownSection, built, geometry, row_size, shown};
+use collection::{Built, ShownSection, built, geometry, layout_geometry, row_size, shown};
 use content::{Drawer, badge_tone, time_label_entity};
 
 /// The host's words for a filtered list that kept nothing.
@@ -55,6 +59,9 @@ const ITEM_NOT_SHOWN: &str = "Item not shown";
 const INERT_PADDING_X: f32 = 16.0;
 /// What a row shows for an item whose gadget sent no usable title.
 pub const UNTITLED: &str = "Untitled";
+/// The width a view's list fills unless a split gives it a pane of its
+/// own: the launcher card's, which a launcher test holds equal.
+pub const LIST_WIDTH: f32 = 680.0;
 
 /// A place of a view the selection can rest on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +105,8 @@ pub struct ViewSurface<I: Eq + Hash + Clone + 'static> {
     /// Whether a place of the list the tree does not hold draws its
     /// stand-in; until then it keeps its room empty.
     stand_ins: bool,
+    /// The list's width, which sets a grid's columns.
+    list_width: f32,
     on_measure: Option<MeasureHandler>,
     icons: HashMap<I, InlineIcon>,
     time_source: Arc<dyn TimeSource>,
@@ -124,6 +133,7 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             list_top: 0.0,
             list_viewport: None,
             stand_ins: false,
+            list_width: LIST_WIDTH,
             on_measure: None,
             icons,
             time_source,
@@ -166,6 +176,14 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     #[must_use]
     pub fn list_viewport(mut self, scroll: f32, room: f32) -> Self {
         self.list_viewport = Some((scroll.max(0.0), room));
+        self
+    }
+
+    /// The list's width when it is not [`LIST_WIDTH`]; a grid fits its
+    /// columns to it, and the caller's [`list_layout`] must take the same.
+    #[must_use]
+    pub fn list_width(mut self, width: f32) -> Self {
+        self.list_width = width;
         self
     }
 
@@ -252,10 +270,25 @@ pub struct ListLayout {
     pub geometry: torchsnap_gadget_ui::ui::geometry::CollectionGeometry,
 }
 
-/// The layout of `collection` as the surface draws it for `filtered`.
-pub fn list_layout<I>(collection: &ValidCollection<I>, filtered: Option<&Filtered>) -> ListLayout {
+impl ListLayout {
+    /// How many items stand side by side: a grid's columns, 1 for rows.
+    pub fn columns(&self) -> u32 {
+        match self.geometry.layout() {
+            LayoutGeometry::Rows(_) => 1,
+            LayoutGeometry::Grid(grid) => grid.columns,
+        }
+    }
+}
+
+/// The layout of `collection` as the surface draws it for `filtered` in a
+/// list `width` points wide.
+pub fn list_layout<I>(
+    collection: &ValidCollection<I>,
+    filtered: Option<&Filtered>,
+    width: f32,
+) -> ListLayout {
     let sections = shown(collection, filtered);
-    let geometry = geometry(&sections, row_size(collection));
+    let geometry = geometry(&sections, layout_geometry(collection, width));
     ListLayout {
         order: collection::shown_order(collection, filtered),
         geometry,
@@ -436,6 +469,23 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
     }
 }
 
+/// What a grid's cells are drawn from: the list, its shown sections,
+/// their geometry and the grid's columns and cell box.
+struct GridFrame<'a, I> {
+    collection: &'a ValidCollection<I>,
+    sections: &'a [ShownSection],
+    geometry: &'a torchsnap_gadget_ui::ui::geometry::CollectionGeometry,
+    grid: GridGeometry,
+}
+
+impl<I> Clone for GridFrame<'_, I> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<I> Copy for GridFrame<'_, I> {}
+
 impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
     /// The list: its built rows between two spacers that keep its whole
     /// height, or its empty state.
@@ -450,8 +500,9 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
         if sections.iter().all(|section| section.rows.is_empty()) {
             return self.empty(collection);
         }
-        let size = row_size(collection);
-        let geometry = geometry(&sections, size);
+        let layout = layout_geometry(collection, self.list_width);
+        let size = row_size(layout);
+        let geometry = geometry(&sections, layout);
         // The list scrolls with the surface, unless it has a viewport of
         // its own: the room shows it from the surface's scroll less the
         // list's own top.
@@ -459,6 +510,28 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             .list_viewport
             .unwrap_or((self.scroll - self.list_top, self.room));
         let Built { rows, above, below } = built(&geometry, scroll, room);
+        if let LayoutGeometry::Grid(grid) = layout {
+            let frame = GridFrame {
+                collection,
+                sections: &sections,
+                geometry: &geometry,
+                grid,
+            };
+            let cells = self.grid(&frame, rows, drawer, window, cx);
+            return div()
+                .id(SharedString::from(format!(
+                    "view-list:{}",
+                    collection.path()
+                )))
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(div().h(px(above)).flex_none())
+                .child(div().px(px(GRID_INSET)).child(cells))
+                .child(div().h(px(below)).flex_none())
+                .children(self.caption(collection))
+                .into_any_element();
+        }
         let mut children: Vec<AnyElement> = vec![div().h(px(above)).flex_none().into_any_element()];
         let mut first = 0u32;
         for (position, section) in sections.iter().enumerate() {
@@ -492,6 +565,144 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
             .flex_col()
             .children(children)
             .into_any_element()
+    }
+
+    /// The built cells of a grid, in rows of its columns; every section
+    /// starts a new row under its header. `built` are the cells' positions
+    /// in the shown order.
+    fn grid(
+        &self,
+        frame: &GridFrame<'_, I>,
+        built: std::ops::Range<u32>,
+        drawer: &Drawer<'_, I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let GridFrame {
+            collection,
+            sections,
+            geometry,
+            grid,
+        } = *frame;
+        let mut rows: Vec<GridRow> = Vec::new();
+        let mut first = 0u32;
+        for (position, section) in sections.iter().enumerate() {
+            let count = u32::try_from(section.rows.len()).unwrap_or(u32::MAX);
+            let range = first..first + count;
+            first += count;
+            let start = built.start.max(range.start);
+            let end = built.end.min(range.end);
+            if start >= end {
+                continue;
+            }
+            if let Some(title) = section.title.as_ref().filter(|_| start == range.start) {
+                let id = format!("view-section:{}:{position}:header", collection.path());
+                rows.push(GridRow::Header(
+                    SectionHeader::new(SharedString::from(id), title.clone()).into_any_element(),
+                ));
+            }
+            let mut row: Vec<GridCell> = Vec::new();
+            let mut row_number = None;
+            for shown_position in start..end {
+                let (cell_row, column) = geometry.row_of(shown_position);
+                if row_number.is_some_and(|number| number != cell_row) {
+                    rows.push(GridRow::Cells(std::mem::take(&mut row)));
+                }
+                row_number = Some(cell_row);
+                let shown = section
+                    .rows
+                    .row((shown_position - range.start) as usize, collection);
+                let place = (cell_row as usize + 1, column as usize + 1);
+                row.push(self.cell(frame, shown.index, place, drawer, window, cx));
+            }
+            if !row.is_empty() {
+                rows.push(GridRow::Cells(row));
+            }
+        }
+        let mut item_grid = ItemGrid::new(
+            SharedString::from(format!("view-grid:{}", collection.path())),
+            collection.label().to_owned(),
+            collection.total() as usize,
+            (grid.cell_width, grid.cell_height),
+        )
+        .rows(rows);
+        if let Some(hover) = &self.on_hover {
+            let hover = Rc::clone(hover);
+            item_grid = item_grid
+                .on_hover(move |index, window, cx| hover(SurfaceStop::Item(index), window, cx));
+        }
+        if let Some(click) = &self.on_click {
+            let click = Rc::clone(click);
+            item_grid = item_grid
+                .on_click(move |index, window, cx| click(SurfaceStop::Item(index), window, cx));
+        }
+        item_grid.into_any_element()
+    }
+
+    /// The cell of place `index` at its (row, column) from 1: the item's
+    /// cell content, its icon when it has none, an empty cell for an inert
+    /// slot, and a stand-in for a place the tree does not hold.
+    fn cell(
+        &self,
+        frame: &GridFrame<'_, I>,
+        index: usize,
+        place: (usize, usize),
+        drawer: &Drawer<'_, I>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> GridCell {
+        let GridFrame {
+            collection, grid, ..
+        } = *frame;
+        let selected = self.selected == Some(SurfaceStop::Item(index));
+        let Some(slot) = held(collection, index) else {
+            let content = if self.stand_ins {
+                torchsnap_ui::layout::selectable(
+                    format!("view-stand-in-{index}"),
+                    PlaceholderCell::new(
+                        ElementId::named_usize("view-stand-in-cell", index),
+                        (grid.cell_width, grid.cell_height),
+                    ),
+                )
+                .into_any_element()
+            } else {
+                div().into_any_element()
+            };
+            return GridCell::new(index, place, "Loading", content).selected(selected);
+        };
+        let Some(item) = slot.item() else {
+            return GridCell::new(index, place, ITEM_NOT_SHOWN, div()).selected(selected);
+        };
+        let title = match item.title() {
+            "" => UNTITLED,
+            title => title,
+        };
+        let content = match item.cell() {
+            Some(cell) => drawer.node(cell, Axis::Vertical, window, cx),
+            None => list_icon(item.icon().map(|icon| self.icons.get(icon))).into_any_element(),
+        };
+        GridCell::new(index, place, title.to_owned(), content).selected(selected)
+    }
+
+    /// The line under a grid that names its selected cell, while a held
+    /// item is selected.
+    fn caption(&self, collection: &ValidCollection<I>) -> Option<GridCaption> {
+        let Some(SurfaceStop::Item(index)) = self.selected else {
+            return None;
+        };
+        let item = held(collection, index)?.item()?;
+        let title = match item.title() {
+            "" => UNTITLED,
+            title => title,
+        };
+        let caption =
+            GridCaption::new(title.to_owned()).title_matches(positions(item.title_highlights()));
+        Some(match item.subtitle() {
+            Some(subtitle) => caption
+                .subtitle(subtitle.to_owned())
+                .subtitle_matches(positions(item.subtitle_highlights())),
+            None => caption,
+        })
     }
 
     /// The built rows of one section, with its header when its first row

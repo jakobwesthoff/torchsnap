@@ -15,8 +15,10 @@
 use std::ops::Range;
 
 use torchsnap_gadget_ui::filter::Filtered;
-use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, SectionSpan};
-use torchsnap_gadget_ui::ui::layout::SECTION_HEADER_HEIGHT;
+use torchsnap_gadget_ui::ui::geometry::{
+    CollectionGeometry, GridGeometry, LayoutGeometry, SectionSpan,
+};
+use torchsnap_gadget_ui::ui::layout::{GRID_INSET, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui::ui::{CollectionLayout, RowSize, ValidCollection, ValidSlot};
 
 /// One section of what the list shows.
@@ -166,18 +168,29 @@ impl ListOrder {
     }
 }
 
-/// The height class of `collection`'s rows.
-pub(super) fn row_size<I>(collection: &ValidCollection<I>) -> RowSize {
+/// How `collection`'s items stand in a list `width` points wide: rows of
+/// their height class, or as many grid columns as fit between the grid's
+/// insets.
+pub(super) fn layout_geometry<I>(collection: &ValidCollection<I>, width: f32) -> LayoutGeometry {
     match collection.layout() {
-        CollectionLayout::Rows(size) => size,
-        // TODO: draw a grid's cells (01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md);
-        // until then its items are rows.
-        CollectionLayout::Grid(..) => RowSize::Single,
+        CollectionLayout::Rows(size) => LayoutGeometry::Rows(size),
+        CollectionLayout::Grid(size, aspect) => {
+            LayoutGeometry::Grid(GridGeometry::fit(width - 2.0 * GRID_INSET, size, aspect))
+        }
     }
 }
 
-/// Where the shown rows stand.
-pub(super) fn geometry(sections: &[ShownSection], size: RowSize) -> CollectionGeometry {
+/// The height class of the rows of a list laid out as `layout`; a grid's
+/// cells take no row class.
+pub(super) fn row_size(layout: LayoutGeometry) -> RowSize {
+    match layout {
+        LayoutGeometry::Rows(size) => size,
+        LayoutGeometry::Grid(_) => RowSize::Single,
+    }
+}
+
+/// Where the shown rows or cells stand.
+pub(super) fn geometry(sections: &[ShownSection], layout: LayoutGeometry) -> CollectionGeometry {
     let spans: Vec<SectionSpan> = sections
         .iter()
         .map(|section| SectionSpan {
@@ -185,7 +198,7 @@ pub(super) fn geometry(sections: &[ShownSection], size: RowSize) -> CollectionGe
             count: u32::try_from(section.rows.len()).unwrap_or(u32::MAX),
         })
         .collect();
-    CollectionGeometry::new(&spans, LayoutGeometry::Rows(size))
+    CollectionGeometry::new(&spans, layout)
 }
 
 /// What of the list is built for one frame: the shown rows by their

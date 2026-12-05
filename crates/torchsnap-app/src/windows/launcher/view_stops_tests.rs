@@ -53,7 +53,13 @@ fn calc_view(fruit: &[String], tools: &[String]) -> Arc<ValidView<EntryIcon>> {
 fn stops_of(view: &ValidView<EntryIcon>, query: &str) -> (ViewStops, Option<ListLayout>) {
     let collection = view.collection();
     let filtered = collection.and_then(|collection| collection.filter_by(query));
-    let layout = collection.map(|collection| list_layout(collection, filtered.as_ref()));
+    let layout = collection.map(|collection| {
+        list_layout(
+            collection,
+            filtered.as_ref(),
+            crate::shared::gadget_view::LIST_WIDTH,
+        )
+    });
     (stops(view, layout.as_ref(), filtered.as_ref()), layout)
 }
 
