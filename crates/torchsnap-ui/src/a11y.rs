@@ -30,6 +30,8 @@ pub struct Accessible {
     /// The element and everything in it is left out of the tree that
     /// assistive technology walks.
     pub hidden: bool,
+    /// The hint a text input shows while it is empty.
+    pub placeholder: Option<SharedString>,
 }
 
 impl Accessible {
@@ -43,6 +45,7 @@ impl Accessible {
             in_set: None,
             modal: false,
             hidden: false,
+            placeholder: None,
         }
     }
 
@@ -56,6 +59,7 @@ impl Accessible {
             in_set: None,
             modal: false,
             hidden: false,
+            placeholder: None,
         }
     }
 
@@ -102,9 +106,41 @@ impl Accessible {
         }
     }
 
-    /// Sets the role and whichever of label, value and description are
-    /// there on `element`.
+    /// Adds the hint a text input shows while it is empty.
+    pub fn placeholdered(mut self, placeholder: impl Into<SharedString>) -> Self {
+        self.placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// Sets the role and whichever of label, value, description and
+    /// placeholder are there on `element`.
     pub fn apply<E: StatefulInteractiveElement>(&self, element: E) -> E {
+        let element = self.apply_properties(element);
+        if !(self.modal || self.hidden) {
+            return element;
+        }
+        let flags = self.clone();
+        element.a11y_synthetic_children(move |builder| flags.write_node(builder.parent_node()))
+    }
+
+    /// Like [`apply`](Self::apply) for an element that also adds synthetic
+    /// nodes of its own. An element holds one synthetic-children callback
+    /// and a second registration replaces the first, so the flags of this
+    /// description and `children` go into a single callback, flags first.
+    pub fn apply_with_children<E: StatefulInteractiveElement>(
+        &self,
+        element: E,
+        children: impl FnOnce(&mut gpui::A11ySubtreeBuilder) + 'static,
+    ) -> E {
+        let flags = self.clone();
+        self.apply_properties(element)
+            .a11y_synthetic_children(move |builder| {
+                flags.write_node(builder.parent_node());
+                children(builder);
+            })
+    }
+
+    fn apply_properties<E: StatefulInteractiveElement>(&self, element: E) -> E {
         let element = element.role(self.role);
         let element = match &self.label {
             Some(label) => element.aria_label(label.clone()),
@@ -124,11 +160,10 @@ impl Accessible {
                 .aria_size_of_set(size),
             None => element,
         };
-        if !(self.modal || self.hidden) {
-            return element;
+        match &self.placeholder {
+            Some(placeholder) => element.aria_placeholder(placeholder.clone()),
+            None => element,
         }
-        let flags = self.clone();
-        element.a11y_synthetic_children(move |builder| flags.write_node(builder.parent_node()))
     }
 }
 
@@ -186,6 +221,14 @@ mod tests {
         let mut node = Node::new(Role::Group);
         Accessible::new(Role::Group).hidden().write_node(&mut node);
         assert!(node.is_hidden() && !node.is_modal());
+    }
+
+    #[test]
+    fn a_placeholdered_control_carries_its_hint() {
+        let search =
+            Accessible::labelled(Role::TextInput, "Search").placeholdered("Type to search");
+        assert_eq!(search.placeholder.as_deref(), Some("Type to search"));
+        assert_eq!(Accessible::new(Role::TextInput).placeholder, None);
     }
 
     #[gpui::test]

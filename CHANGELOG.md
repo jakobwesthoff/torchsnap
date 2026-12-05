@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the "new" button for screen readers.
 - The GPUI update window names the download figure ("Downloaded 42%")
   for screen readers.
+- Text fields of the GPUI build (launcher search, console filter,
+  settings fields) give screen readers their text, the caret or
+  selection and the placeholder. A password field exposes none of it.
 
 ### Changed
 

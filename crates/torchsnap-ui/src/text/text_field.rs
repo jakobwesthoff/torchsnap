@@ -147,6 +147,43 @@ pub enum TextFieldEvent {
     Blurred,
 }
 
+// =========================================================
+// Text for assistive technology
+// =========================================================
+
+/// The text run node holding the whole line. A screen reader reads the
+/// field's text and echoes typed characters from it. A character is a
+/// grapheme, the unit the caret moves by, so the lengths (in UTF-8 bytes)
+/// are per grapheme.
+fn text_run(text: &str) -> gpui::accesskit::Node {
+    let mut run = gpui::accesskit::Node::new(Role::TextRun);
+    run.set_value(text);
+    run.set_character_lengths(
+        text.graphemes(true)
+            .map(|grapheme| u8::try_from(grapheme.len()).unwrap_or(u8::MAX))
+            .collect::<Vec<_>>(),
+    );
+    run
+}
+
+/// Where the caret (a collapsed selection) or the selection sits in the
+/// text run `run`, counted in graphemes like the run's lengths. A reversed
+/// selection has its focus, the end the caret moves, at the start.
+fn text_selection(
+    run: gpui::accesskit::NodeId,
+    text: &str,
+    selection: Range<usize>,
+    reversed: bool,
+) -> gpui::accesskit::TextSelection {
+    let position = |offset: usize| gpui::accesskit::TextPosition {
+        node: run,
+        character_index: text[..offset].graphemes(true).count(),
+    };
+    let (start, end) = (position(selection.start), position(selection.end));
+    let (anchor, focus) = if reversed { (end, start) } else { (start, end) };
+    gpui::accesskit::TextSelection { anchor, focus }
+}
+
 /// What a masked field paints for each grapheme of its text.
 const MASK_CHAR: char = '\u{2022}';
 
@@ -235,14 +272,20 @@ impl TextField {
         &self.state
     }
 
-    /// A masked field reports the password role and no value, so assistive
-    /// technology never reads the secret out.
+    /// A masked field reports the password role and neither value,
+    /// placeholder, text run nor caret, so assistive technology never reads
+    /// the secret out.
     pub fn accessible(&self) -> Accessible {
         if self.masked {
             return Accessible::labelled(Role::PasswordInput, self.aria_label.clone());
         }
-        Accessible::labelled(Role::TextInput, self.aria_label.clone())
-            .valued(self.text().to_owned())
+        let accessible = Accessible::labelled(Role::TextInput, self.aria_label.clone())
+            .valued(self.text().to_owned());
+        if self.placeholder.is_empty() {
+            accessible
+        } else {
+            accessible.placeholdered(self.placeholder.clone())
+        }
     }
 
     /// The text shown in a muted colour while the field is empty.
@@ -1024,23 +1067,35 @@ impl gpui::Element for TextElement {
 }
 
 impl Render for TextField {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut context = KeyContext::default();
         context.add(CONTEXT);
         if self.state.has_selection() && !self.masked {
             context.add(HAS_SELECTION);
         }
 
-        let root = self.accessible().apply(
-            div()
-                .id(self.id.clone())
-                .key_context(context)
-                .track_focus(&self.focus_handle)
-                .when(self.focus_ring, |root| {
-                    root.focus_visible(|style| focus_ring(style, cx))
-                })
-                .w_full(),
-        );
+        let root = div()
+            .id(self.id.clone())
+            .key_context(context)
+            .track_focus(&self.focus_handle)
+            .when(self.focus_ring, |root| {
+                root.focus_visible(|style| focus_ring(style, cx))
+            })
+            .w_full();
+        // The text run and the caret are built only while assistive
+        // technology is connected, which forces a redraw when it connects.
+        let text = (!self.masked && window.is_a11y_active()).then(|| self.text().to_owned());
+        let selection = self.state.selection();
+        let reversed = self.state.is_reversed();
+        let root = self.accessible().apply_with_children(root, move |builder| {
+            let Some(text) = text else {
+                return;
+            };
+            let run = builder.synthetic_node_id("text");
+            let caret = text_selection(run, &text, selection, reversed);
+            builder.push_child(run, text_run(&text));
+            builder.parent_node().set_text_selection(caret);
+        });
         let root = if self.disabled {
             root
         } else {
@@ -1580,6 +1635,93 @@ mod tests {
         cx.simulate_input("torch");
         field.read_with(cx, |field, _| {
             assert_eq!(field.accessible().value.as_deref(), Some("torch"));
+        });
+    }
+
+    // =========================================================
+    // Text run, caret and placeholder for assistive technology
+    // =========================================================
+
+    #[test]
+    fn the_text_run_holds_the_line_and_one_length_per_grapheme() {
+        // "a", e + combining accent (3 bytes), a CJK character (3 bytes),
+        // an emoji (4 bytes).
+        let text = "ae\u{301}\u{4e2d}\u{1f44d}";
+        let run = text_run(text);
+        assert_eq!(run.role(), Role::TextRun);
+        assert_eq!(run.value(), Some(text));
+        assert_eq!(run.character_lengths(), &[1, 3, 3, 4]);
+    }
+
+    #[test]
+    fn the_text_run_of_an_empty_field_has_no_characters() {
+        let run = text_run("");
+        assert_eq!(run.value(), Some(""));
+        assert!(run.character_lengths().is_empty());
+    }
+
+    #[test]
+    fn a_caret_is_a_collapsed_selection_counted_in_graphemes() {
+        let run = gpui::accesskit::NodeId(7);
+        // Byte 4 follows "ae\u{301}", which is two graphemes.
+        let selection = text_selection(run, "ae\u{301}xy", 4..4, false);
+        assert_eq!(selection.anchor.node, run);
+        assert_eq!(selection.focus.node, run);
+        assert_eq!(selection.anchor.character_index, 2);
+        assert_eq!(selection.focus.character_index, 2);
+    }
+
+    #[test]
+    fn the_caret_at_the_end_sits_after_the_last_character() {
+        let run = gpui::accesskit::NodeId(7);
+        let selection = text_selection(run, "torch", 5..5, false);
+        assert_eq!(selection.focus.character_index, 5);
+        let empty = text_selection(run, "", 0..0, false);
+        assert_eq!(empty.focus.character_index, 0);
+    }
+
+    #[test]
+    fn a_selection_anchors_at_its_start_and_focuses_at_its_end() {
+        let run = gpui::accesskit::NodeId(7);
+        let selection = text_selection(run, "torch", 1..4, false);
+        assert_eq!(selection.anchor.character_index, 1);
+        assert_eq!(selection.focus.character_index, 4);
+    }
+
+    #[test]
+    fn a_reversed_selection_anchors_at_its_end() {
+        let run = gpui::accesskit::NodeId(7);
+        let selection = text_selection(run, "torch", 1..4, true);
+        assert_eq!(selection.anchor.character_index, 4);
+        assert_eq!(selection.focus.character_index, 1);
+    }
+
+    #[gpui::test]
+    fn the_field_exposes_its_placeholder(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        field.update(cx, |field, cx| field.set_placeholder("Type to search", cx));
+        field.read_with(cx, |field, _| {
+            assert_eq!(
+                field.accessible().placeholder.as_deref(),
+                Some("Type to search")
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn a_field_without_a_placeholder_exposes_none(cx: &mut TestAppContext) {
+        let (_, field, cx) = host(cx);
+        field.read_with(cx, |field, _| {
+            assert_eq!(field.accessible().placeholder, None);
+        });
+    }
+
+    #[gpui::test]
+    fn a_masked_field_exposes_no_placeholder(cx: &mut TestAppContext) {
+        let (_, field, cx) = masked(cx);
+        field.update(cx, |field, cx| field.set_placeholder("Password", cx));
+        field.read_with(cx, |field, _| {
+            assert_eq!(field.accessible().placeholder, None);
         });
     }
 
