@@ -482,7 +482,7 @@ rows past 512 are cut. A tree that does not decode as the types declare
 (a wrong type, a missing field, an unknown kind, a value outside a closed
 set) and a rule about the shape of the tree refuse it, the console names the
 path and the reason, and the gadget's rows for that query show as if it had answered
-`nothing()`. A rule about data repairs the tree, such as a text cut to
+`nothing()`. A rule about data repairs the rows, such as a text cut to
 its length. Refusals and repairs are `gadget.ui` warn records, the
 repairs at most one a second per gadget.
 
