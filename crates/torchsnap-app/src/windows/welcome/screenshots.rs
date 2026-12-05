@@ -4,8 +4,9 @@
 
 //! Screenshots of every page of the welcome window in both appearances,
 //! compared with the references in `tests/references/`. The launcher
-//! shortcut is stored, so the shortcut and last pages show key caps, and
-//! the fake platform has no mascot export, so the last page shows none.
+//! shortcut is stored, so the shortcut and last pages show key caps, and the
+//! fake platform has no mascot export unless a scene asks for one, so the
+//! last page shows none.
 
 use std::sync::Arc;
 
@@ -36,9 +37,26 @@ enum Variant {
     LoginRefused,
     /// The system refused to register the launcher shortcut.
     ShortcutRejected,
+    /// The app bundle ships the mascot pack, so the last page shows
+    /// Snappy.
+    WithMascot,
 }
 
-fn install_fixture(variant: Variant, cx: &mut App) {
+/// The directory the fake platform serves the app's bundled resources
+/// from: it holds the mascot pack when `variant` has the bundle ship one.
+fn resource_dir(variant: Variant) -> tempfile::TempDir {
+    let resources = tempfile::tempdir().expect("tempdir");
+    if variant == Variant::WithMascot {
+        std::fs::copy(
+            crate::test_support::mascot_set::pack_path(),
+            resources.path().join("mascots.pack"),
+        )
+        .expect("copy the mascot pack");
+    }
+    resources
+}
+
+fn install_fixture(variant: Variant, resources: std::path::PathBuf, cx: &mut App) {
     let settings = settings_model(
         FakeSettings::new([("global_shortcut", json!("Super+Shift+Space"))]),
         cx,
@@ -46,6 +64,9 @@ fn install_fixture(variant: Variant, cx: &mut App) {
     let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
     let launcher_session = cx.new(|_| LauncherSession::default());
     let platform = Fake::new();
+    if variant == Variant::WithMascot {
+        platform.state().resource_dir = Some(resources);
+    }
     if variant == Variant::LoginRefused {
         platform.fail("LoginItem::set_enabled");
     }
@@ -63,7 +84,7 @@ fn install_fixture(variant: Variant, cx: &mut App) {
                 error: SharedError::msg("HotKey already registered"),
             },
         )],
-        Variant::Plain | Variant::LoginRefused => Vec::new(),
+        Variant::Plain | Variant::LoginRefused | Variant::WithMascot => Vec::new(),
     };
     crate::shortcuts::init(FakeShortcuts::new(problems), cx);
     crate::welcome::init(Arc::default(), cx);
@@ -72,13 +93,15 @@ fn install_fixture(variant: Variant, cx: &mut App) {
 
 /// The window after `forward` presses of the forward button.
 fn welcome_image(appearance: WindowAppearance, forward: usize, variant: Variant) -> RgbaImage {
+    let resources = resource_dir(variant);
+    let resources_path = resources.path().to_owned();
     capture(Scene::new(
         size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1)),
         appearance,
-        |cx: &mut App| {
+        move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
-            install_fixture(variant, cx);
+            install_fixture(variant, resources_path, cx);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Welcome::new(window, cx)),
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Welcome>| {
@@ -150,3 +173,6 @@ fn docs_gallery_window_welcome() {
         |appearance| welcome_image(appearance, 0, Variant::Plain),
     );
 }
+
+#[cfg(test)]
+mod docs_gallery;

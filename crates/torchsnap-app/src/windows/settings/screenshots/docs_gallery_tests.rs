@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use super::super::docs_review::{fresh_install, replacing_install};
 use super::*;
 
 // =========================================================
@@ -124,7 +125,7 @@ fn gadgets_that_install_on_restart_add_their_rows_and_the_restart_bar() {
     });
     let waiting = picture_height(DocsWindow {
         user_gadgets: &[],
-        on_restart: &["zerotier", "hello-world"],
+        on_restart: &["zerotier", "template"],
         width: GADGET_LIST_WIDTH,
         ..DocsWindow::page("gadgets")
     });
@@ -134,6 +135,60 @@ fn gadgets_that_install_on_restart_add_their_rows_and_the_restart_bar() {
     assert!(
         waiting > finished,
         "{waiting} is not taller than {finished}"
+    );
+}
+
+#[test]
+fn a_picture_shows_the_whole_review_where_the_app_scrolls_it() {
+    let window = DocsWindow {
+        user_gadgets: &[],
+        width: GADGET_LIST_WIDTH,
+        review: Some(fresh_install),
+        ..DocsWindow::page("gadgets")
+    };
+    let (whole, _) = render(WindowAppearance::Light, window, 900.0);
+    let (scrolled, _) = draw(WindowAppearance::Light, window, 900.0);
+
+    let changed = whole
+        .pixels()
+        .zip(scrolled.pixels())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        changed > 10_000,
+        "only {changed} pixels differ: the picture shows the app's scrolled review"
+    );
+}
+
+#[test]
+fn an_open_review_covers_the_page_with_its_dialog() {
+    let without = docs_window(
+        WindowAppearance::Light,
+        DocsWindow {
+            user_gadgets: &[],
+            width: GADGET_LIST_WIDTH,
+            ..DocsWindow::page("gadgets")
+        },
+    );
+    let with = docs_window(
+        WindowAppearance::Light,
+        DocsWindow {
+            user_gadgets: &[],
+            width: GADGET_LIST_WIDTH,
+            review: Some(fresh_install),
+            ..DocsWindow::page("gadgets")
+        },
+    );
+
+    assert_eq!(with.dimensions(), without.dimensions());
+    let changed = with
+        .pixels()
+        .zip(without.pixels())
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        changed > with.width() as usize * with.height() as usize / 2,
+        "{changed} pixels differ: the page is not dimmed under the dialog"
     );
 }
 
@@ -175,8 +230,19 @@ site_windows! {
     };
     docs_gallery_site_settings_gadgets_pending: "settings-gadgets-pending" => DocsWindow {
         user_gadgets: &[],
-        on_restart: &["zerotier", "hello-world"],
+        on_restart: &["zerotier", "template"],
         width: GADGET_LIST_WIDTH,
+        ..DocsWindow::page("gadgets")
+    };
+    docs_gallery_site_install_review: "install-review" => DocsWindow {
+        user_gadgets: &[],
+        width: GADGET_LIST_WIDTH,
+        review: Some(fresh_install),
+        ..DocsWindow::page("gadgets")
+    };
+    docs_gallery_site_install_review_replace: "install-review-replace" => DocsWindow {
+        width: GADGET_LIST_WIDTH,
+        review: Some(replacing_install),
         ..DocsWindow::page("gadgets")
     };
     docs_gallery_site_settings_calculator: "settings-calculator" => DocsWindow {

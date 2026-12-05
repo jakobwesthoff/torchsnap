@@ -148,6 +148,17 @@ fn a_change_that_installs_on_restart_has_the_manifests_name_and_version() {
 }
 
 #[test]
+fn the_template_gadget_installs_on_restart_with_its_description() {
+    let change = installs_on_restart("template");
+
+    assert_eq!(change.name, "Template Gadget");
+    assert_eq!(
+        change.description,
+        "Starting point for new Torchsnap gadgets"
+    );
+}
+
+#[test]
 fn the_clipboard_starts_with_the_defaults_the_gadget_publishes() {
     let started: HashMap<&str, Value> = first_start_settings(&[]).into_iter().collect();
     let published = gadgets::clipboard::default_settings(SettingsInit::empty());

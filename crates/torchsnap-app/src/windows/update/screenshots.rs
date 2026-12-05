@@ -122,3 +122,6 @@ fn update_ready() {
 fn update_failed() {
     check("failed", failed);
 }
+
+#[cfg(test)]
+mod docs_gallery;

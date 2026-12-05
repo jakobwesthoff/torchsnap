@@ -77,6 +77,25 @@ impl Nodes {
 /// The tallest the review's body grows before it scrolls.
 pub(super) const MAX_BODY_HEIGHT: f32 = 320.0;
 
+#[cfg(test)]
+thread_local! {
+    static RAISED_BODY_LIMIT: std::cell::Cell<Option<f32>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `draw` with the review body's scroll limit raised to `limit` points
+/// on this thread, so a picture of a long review shows all of it, and
+/// restores the previous limit afterwards.
+#[cfg(test)]
+pub(in crate::windows::settings) fn with_body_height_limit<T>(
+    limit: f32,
+    draw: impl FnOnce() -> T,
+) -> T {
+    let before = RAISED_BODY_LIMIT.with(|cell| cell.replace(Some(limit)));
+    let result = draw();
+    RAISED_BODY_LIMIT.with(|cell| cell.set(before));
+    result
+}
+
 /// The modal for the request at the head of the queue, or `None` when
 /// the queue is empty. One review shows at a time, in arrival order.
 /// Render it as a direct child of the window's root.
@@ -148,6 +167,10 @@ fn body(view: &ReviewView, request_id: &InstallRequestId, nodes: &Nodes, cx: &Ap
         .p(px(REACH))
         .m(px(-REACH))
         .overflow_y_scroll();
+    #[cfg(test)]
+    if let Some(limit) = RAISED_BODY_LIMIT.with(std::cell::Cell::get) {
+        column = column.max_h(px(limit + 2. * REACH));
+    }
     match &view.body {
         Body::Reading { file_name } => {
             column = column.child(text(format!("Reading {file_name}…")));

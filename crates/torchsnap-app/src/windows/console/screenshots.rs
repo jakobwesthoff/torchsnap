@@ -509,3 +509,6 @@ fn console_threads_filtered() {
         threads_image(appearance, Some(ThreadKey::new(ThreadKind::Session, 3)))
     });
 }
+
+#[cfg(test)]
+mod docs_gallery;

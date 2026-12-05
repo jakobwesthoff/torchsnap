@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use torchsnap_control::host::BuildInfo;
 use torchsnap_core::gadgets;
 use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_install::InstallRequestView;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
@@ -186,6 +187,8 @@ pub(super) struct DocsWindow {
     pub gadget_stats: fn(&FakeGadgets),
     /// What the host's own history and cache hold.
     pub history: fn(&MaintenanceStores),
+    /// The gadget file whose review lies over the page, if one is open.
+    pub review: Option<fn() -> InstallRequestView>,
 }
 
 fn nothing_stored() -> Vec<(&'static str, Value)> {
@@ -209,6 +212,7 @@ impl DocsWindow {
             stored: nothing_stored,
             gadget_stats: no_gadget_stats,
             history: no_history,
+            review: None,
         }
     }
 }
@@ -227,6 +231,10 @@ pub(super) fn set_up_by_the_user() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// How tall the review's body may grow in a picture, in points: more than
+/// any permission list of the gadgets shown needs.
+const REVIEW_BODY_LIMIT: f32 = 700.0;
+
 /// The smallest height a picture has: the sidebar lists the nine gadgets
 /// with room to spare, so it shows no scroll bar.
 const MINIMUM_HEIGHT: f32 = 700.0;
@@ -234,6 +242,19 @@ const MINIMUM_HEIGHT: f32 = 700.0;
 /// Draws `window` once at `height` points. Returns the picture and how
 /// many points the page is taller than the window.
 fn render(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (RgbaImage, f32) {
+    // The review's body scrolls past its usual limit. A picture shows the
+    // whole list of permissions, since the docs describe all of them.
+    if window.review.is_some() {
+        super::super::install::with_body_height_limit(REVIEW_BODY_LIMIT, || {
+            draw(appearance, window, height)
+        })
+    } else {
+        draw(appearance, window, height)
+    }
+}
+
+/// Draws `window` once, at whatever limit the review's body has.
+fn draw(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (RgbaImage, f32) {
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
         .expect("create the acknowledgements file");
@@ -305,7 +326,8 @@ fn install_world(window: DocsWindow, resources: std::path::PathBuf, cx: &mut App
         .on_restart
         .iter()
         .map(|id| (*id, installs_on_restart(id)));
-    let install = FakeInstall::new(Vec::new(), pending);
+    let requests = window.review.map(|review| review()).into_iter().collect();
+    let install = FakeInstall::new(requests, pending);
     crate::install::provide(install_model(install, cx), cx);
 }
 

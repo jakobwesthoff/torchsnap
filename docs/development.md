@@ -846,9 +846,10 @@ renderer draws it with the corners of a macOS window, and `framed`, with
 the edge lines, the shadow and the three window buttons macOS draws round
 it. The drawing is in `crates/torchsnap-app/src/test_support/docs_window.rs`,
 outside the renderer, and its numbers are measured from two screenshots of
-a real macOS window (the file's documentation names them). The window opens
-with a transparent title bar, so the frame has no bar of its own. A
-window's own `screenshots.rs` holds its sample as an ignored
+a real macOS window (the file's documentation names them). The frame has no
+bar of its own: a window that opens with a transparent title bar (Settings,
+Welcome) needs none, and one with the system's standard bar gets a drawn bar
+first (below). A window's own `screenshots.rs` holds its sample as an ignored
 `docs_gallery_window_*` test that gives `write_window_samples` the window's
 picture and the place of its buttons.
 
@@ -880,6 +881,35 @@ and cache hold. A scene is a `DocsWindow` and a line in `site_windows!` in
   the Gadgets page reads when a row first draws, since an offscreen window
   has no pointer and the headless context cannot look up an element's
   bounds.
+- `install-review` and `install-review-replace` are the same window with the
+  install review over the dimmed Gadgets page (`DocsWindow::review`). The
+  review is ZeroTier's own manifest through `build_review`
+  (`screenshots/docs_review.rs`); the replacement edits that manifest into an
+  invented 0.2.0 that reads one more file, `${xdg-config}/ZeroTier/One/local.conf`,
+  which the review marks New. The review's body scrolls after 320 points in
+  the app. A picture lifts that limit with `with_body_height_limit`, a
+  test-only override in `install/modal.rs`, so it shows every permission.
+  The path lines name the system that renders, so these pictures belong on a
+  Mac too.
+
+The pictures of the Update window (`update-available`, `update-failed`), the
+Welcome window (`welcome-start`, `welcome-startup-updates`, `welcome-done`)
+and the developer console (`devtools-console`) are written by
+`docs_gallery_site_*` tests next to the windows' own screenshot tests, in
+`windows/{update,welcome,console}/screenshots/docs_gallery.rs`. They use
+fixtures of their own (an offer from 0.17.0 to 0.18.0 whose notes hold no
+link, a console session with invented records), so no reference changes.
+Welcome's last page needs the mascot pack in the scene's resource directory
+(`Variant::WithMascot`).
+
+The Update and Developer Tools windows have the system's standard title bar,
+which their capture does not hold. `with_title_bar` in `docs_window.rs` draws
+it: the title rendered by GPUI in the system font at 13 points, a 32 point
+bar in the appearance's colour and the hairline under it, stacked on the
+capture before `framed` puts the edge, the shadow and the buttons round the
+whole. The file's documentation says which of its numbers were measured from
+the real Developer Tools screenshots and which are estimated. The title
+stands next to the buttons, as in the screenshots, not in the middle.
 
 ## Test executables and kache
 
