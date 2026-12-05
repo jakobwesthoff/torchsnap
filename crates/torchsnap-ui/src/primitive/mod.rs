@@ -16,6 +16,7 @@
 //! running a command, which entries are selected, the pixels of an image,
 //! the time.
 
+mod collection;
 pub mod style;
 
 use std::rc::Rc;
@@ -75,11 +76,13 @@ pub struct EntryState {
     pub disabled: bool,
 }
 
-type Make = Box<dyn FnOnce(&Scope, &mut Window, &mut App) -> AnyElement>;
+type Make = Rc<dyn Fn(&Scope, &mut Window, &mut App) -> AnyElement>;
 
 /// A primitive built by [`GpuiUi`], made into its element by its parent.
-/// A tree's root is an element itself and stands in no actionable.
-#[derive(IntoElement)]
+/// A tree's root is an element itself and stands in no actionable. It can
+/// be made more than once, as a virtual list's placeholder is for every
+/// row it stands in for.
+#[derive(IntoElement, Clone)]
 pub struct Built(Make);
 
 impl RenderOnce for Built {
@@ -89,23 +92,18 @@ impl RenderOnce for Built {
 }
 
 impl Built {
-    fn new(make: impl FnOnce(&Scope, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
-        Self(Box::new(make))
+    fn new(make: impl Fn(&Scope, &mut Window, &mut App) -> AnyElement + 'static) -> Self {
+        Self(Rc::new(make))
     }
 
-    fn element(self, scope: &Scope, window: &mut Window, cx: &mut App) -> AnyElement {
+    fn element(&self, scope: &Scope, window: &mut Window, cx: &mut App) -> AnyElement {
         (self.0)(scope, window, cx)
     }
 }
 
-fn elements(
-    nodes: Vec<Built>,
-    scope: &Scope,
-    window: &mut Window,
-    cx: &mut App,
-) -> Vec<AnyElement> {
+fn elements(nodes: &[Built], scope: &Scope, window: &mut Window, cx: &mut App) -> Vec<AnyElement> {
     nodes
-        .into_iter()
+        .iter()
         .map(|node| node.element(scope, window, cx))
         .collect()
 }
@@ -239,6 +237,8 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
             None => self.unique_id("div"),
         };
         Built::new(move |scope, window, cx| {
+            let props = props.clone();
+            let id = id.clone();
             let theme = Theme::of(cx);
             let element = style::apply_layout(div(), &props.layout);
             let element = style::apply_sizing(element, &props.sizing);
@@ -259,12 +259,12 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
             let stateful =
                 overflow.scrolls() || (scope.group.is_some() && props.look.pressed.is_some());
             if !stateful {
-                let children = elements(props.children, scope, window, cx);
+                let children = elements(&props.children, scope, window, cx);
                 return element.children(children).into_any_element();
             }
             if !overflow.scrolls() {
                 let element = apply_pressed(element.id(id), &props.look, scope, &theme);
-                let children = elements(props.children, scope, window, cx);
+                let children = elements(&props.children, scope, window, cx);
                 return element.children(children).into_any_element();
             }
             // A scroll container may shrink below its content, which is
@@ -285,13 +285,14 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
                 (OverflowMode::Scroll, _) => element.overflow_x_scroll(),
                 _ => element.overflow_y_scroll(),
             };
-            let children = elements(props.children, scope, window, cx);
+            let children = elements(&props.children, scope, window, cx);
             element.children(children).into_any_element()
         })
     }
 
     fn text(&mut self, props: TextProps) -> Built {
         Built::new(move |scope, _, cx| {
+            let props = props.clone();
             let theme = Theme::of(cx);
             let tone = tone_in(props.tone, &props.tone_in, scope);
             let colour = style::text_colour(tone, &theme.colors);
@@ -330,6 +331,8 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     fn time(&mut self, props: TimeProps) -> Built {
         let host = self.host.clone();
         Built::new(move |scope, _, cx| {
+            let props = props.clone();
+            let host = host.clone();
             let theme = Theme::of(cx);
             let tone = tone_in(props.tone, &props.tone_in, scope);
             let colour = style::text_colour(tone, &theme.colors);
@@ -357,6 +360,8 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     fn icon(&mut self, props: IconProps) -> Built {
         let host = self.host.clone();
         Built::new(move |scope, _, cx| {
+            let props = props.clone();
+            let host = host.clone();
             let theme = Theme::of(cx);
             let side = px(style::icon_side(props.size));
             let tone = tone_in(props.tone, &props.tone_in, scope);
@@ -405,6 +410,8 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     fn image(&mut self, props: ImageProps) -> Built {
         let host = self.host.clone();
         Built::new(move |_, _, _| {
+            let props = props.clone();
+            let host = host.clone();
             let fit = match props.fit {
                 torchsnap_ui_kit::tokens::ImageFit::Contain => gpui::ObjectFit::Contain,
                 torchsnap_ui_kit::tokens::ImageFit::Cover => gpui::ObjectFit::Cover,
@@ -420,6 +427,9 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
         let host = self.host.clone();
         let id = self.unique_id("markdown");
         Built::new(move |_, _, _| {
+            let props = props.clone();
+            let id = id.clone();
+            let host = host.clone();
             let document = Arc::new(torchsnap_markdown::parse(&props.source));
             crate::markdown::view::MarkdownView::new(id, document, move |_, url, window, cx| {
                 host.open_link(url, window, cx)
@@ -429,49 +439,51 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     }
 
     fn virtual_list(&mut self, props: VirtualListProps<Built>) -> Built {
-        // TODO: a `VirtualList` that draws only the rows in view and the
-        // placeholder for rows not sent yet; until then the sent rows
-        // stack at the row height.
-        let row_height = px(props.row_height);
-        Built::new(move |scope, window, cx| {
-            let rows = elements(props.rows, scope, window, cx);
-            div()
-                .flex()
-                .flex_col()
-                .min_h_0()
-                .children(
-                    rows.into_iter()
-                        .map(|row| div().h(row_height).overflow_hidden().child(row)),
-                )
-                .into_any_element()
+        Built::new(move |scope, _, _| {
+            let props = props.clone();
+            collection::Collection {
+                total: props.total.unwrap_or(props.rows.len() as u32),
+                key: props.key,
+                shape: collection::Shape::List {
+                    row_height: props.row_height,
+                },
+                header_height: props.section_height.unwrap_or(props.row_height),
+                offset: props.offset,
+                items: props.rows,
+                sections: props.sections,
+                placeholder: props.placeholder,
+                scope: scope.clone(),
+            }
+            .into_any_element()
         })
     }
 
     fn virtual_grid(&mut self, props: VirtualGridProps<Built>) -> Built {
-        // TODO: a `VirtualGrid` that fits its columns to the width; until
-        // then the sent cells wrap at their minimum width.
-        let cell_width = px(props.min_cell_width);
-        let cell_height = px(props.min_cell_width / props.aspect);
-        Built::new(move |scope, window, cx| {
-            let cells = elements(props.cells, scope, window, cx);
-            div()
-                .flex()
-                .flex_wrap()
-                .min_h_0()
-                .children(cells.into_iter().map(|cell| {
-                    div()
-                        .w(cell_width)
-                        .h(cell_height)
-                        .overflow_hidden()
-                        .child(cell)
-                }))
-                .into_any_element()
+        Built::new(move |scope, _, _| {
+            let props = props.clone();
+            collection::Collection {
+                total: props.total.unwrap_or(props.cells.len() as u32),
+                key: props.key,
+                shape: collection::Shape::Grid {
+                    min_cell_width: props.min_cell_width,
+                    aspect: props.aspect,
+                },
+                header_height: props.section_height.unwrap_or(props.min_cell_width),
+                offset: props.offset,
+                items: props.cells,
+                sections: props.sections,
+                placeholder: props.placeholder,
+                scope: scope.clone(),
+            }
+            .into_any_element()
         })
     }
 
     fn actionable(&mut self, props: ActionableProps<A, Built>) -> Built {
         let host = self.host.clone();
         Built::new(move |_, window, cx| {
+            let props = props.clone();
+            let host = host.clone();
             let mut state = host.entry_state(&props.key);
             state.disabled |= props.disabled;
             let group: SharedString = format!("actionable:{}", props.key).into();
@@ -499,13 +511,17 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     fn tabgroup(&mut self, props: TabgroupProps<Built>) -> Built {
         // The tab stops are collected from the tree while it is drawn
         // (step 1.6 of the plan); the group draws as its child.
-        Built::new(move |scope, window, cx| props.child.element(scope, window, cx))
+        Built::new(move |scope, window, cx| {
+            let props = props.clone();
+            props.child.element(scope, window, cx)
+        })
     }
 
     fn overlay(&mut self, props: OverlayProps<A, Built>) -> Built {
         // TODO: focus kept inside and Escape sending `dismiss`, with the
         // tab stops of step 1.6; the dialog frame is a shared component.
         Built::new(move |scope, window, cx| {
+            let props = props.clone();
             let scrim = Theme::of(cx).colors.modal_scrim;
             let child = props.child.element(scope, window, cx);
             div()
@@ -523,6 +539,8 @@ impl<A: Clone + 'static> Ui for GpuiUi<A> {
     fn animate(&mut self, props: AnimateProps<Built>) -> Built {
         let id = self.unique_id("animate");
         Built::new(move |scope, window, cx| {
+            let props = props.clone();
+            let id = id.clone();
             let still = Theme::of(cx).reduce_motion;
             match props.animation {
                 Animation::Spin => {

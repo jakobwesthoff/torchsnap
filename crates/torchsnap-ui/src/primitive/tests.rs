@@ -360,3 +360,61 @@ fn a_slide_stands_still_under_reduce_motion(cx: &mut TestAppContext) {
     let moving = cx.debug_bounds("moving").expect("laid out");
     assert_eq!(moving.origin.x, track.origin.x);
 }
+
+/// A list of 1 000 rows of 20 points in a 100 point high pane, with the
+/// first three rows sent: each sent row is a `div` keyed "row-<n>", every
+/// other row the placeholder keyed "placeholder".
+fn long_list() -> Node<String> {
+    let mut ui = WireUi::new();
+    let rows = (0..3)
+        .map(|n| {
+            keyed(
+                &format!("row-{n}"),
+                width(10.0),
+                Overflow::default(),
+                Vec::new(),
+            )
+        })
+        .collect();
+    let placeholder = keyed("placeholder", width(10.0), Overflow::default(), Vec::new());
+    let list = ui.virtual_list(VirtualListProps {
+        key: "list".into(),
+        label: "Rows".into(),
+        row_height: 20.0,
+        section_height: None,
+        total: Some(1_000),
+        offset: 0,
+        rows,
+        sections: Vec::new(),
+        placeholder,
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(100.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("pane", pane, Overflow::default(), vec![list])
+}
+
+#[gpui::test]
+fn a_virtual_list_draws_the_sent_rows_and_the_placeholder_after_them(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), long_list());
+    cx.run_until_parked();
+    for row in ["row-0", "row-1", "row-2"] {
+        assert!(cx.debug_bounds(row).is_some(), "{row}");
+    }
+    let second = cx.debug_bounds("row-1").expect("laid out");
+    let first = cx.debug_bounds("row-0").expect("laid out");
+    assert_eq!(second.origin.y - first.origin.y, px(20.0));
+    assert!(cx.debug_bounds("placeholder").is_some());
+}
+
+#[gpui::test]
+fn a_virtual_list_is_as_high_as_its_pane_however_many_rows_it_has(cx: &mut TestAppContext) {
+    let cx = draw(cx, Rc::default(), long_list());
+    cx.run_until_parked();
+    let pane = cx.debug_bounds("pane").expect("laid out");
+    assert_eq!(pane.size.height, px(100.0));
+}
