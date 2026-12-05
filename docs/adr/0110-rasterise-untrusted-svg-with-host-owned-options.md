@@ -169,9 +169,9 @@ that a small document can trigger:
     a reach of 2e6 pixels took 0.7 s, 4.3e6 took 5.6 s, 8.6e6 took more than
     15 s and 2e7 more than 300 s. The bound of 500000 pixels keeps the reach
     well below the first of these.
-  - Decoding runs on the blocking pool that also runs gadget calls, so these
-    figures multiply by the pool's width, and a decode that does not end
-    holds a pool thread.
+  - Decoding runs on the image pool (ADR 102), two threads wide, so these
+    figures multiply by two, and a decode that does not end holds one of
+    its two threads.
 - `torchsnap-ui` depends on `resvg` directly, without features of its own
   (GPUI's workspace dependency enables `text`, `system-fonts`,
   `memmap-fonts` and `raster-images` for the whole build), and on

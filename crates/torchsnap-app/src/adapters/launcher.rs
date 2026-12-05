@@ -585,6 +585,7 @@ mod tests {
                 &encoded(16, image::ImageFormat::Png),
                 "image/png",
             )
+            .stored()
             .expect("the favicon is stored");
         let url = format!(
             "torchsnap-favicon://localhost/{}.{}",
@@ -664,6 +665,7 @@ mod tests {
                 &encoded(16, image::ImageFormat::Png),
                 "image/png",
             )
+            .stored()
             .expect("the favicon is stored");
         for url in [
             "torchsnap-favicon://localhost/a.png".to_owned(),
@@ -711,6 +713,7 @@ mod tests {
         let stored = fixture
             .favicons
             .store("https://example.org/favicon.svg", SVG, "image/svg+xml")
+            .stored()
             .expect("the favicon is stored");
         assert_eq!(stored.ext, "svg");
         let url = format!(

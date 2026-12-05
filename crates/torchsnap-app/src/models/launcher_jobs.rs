@@ -5,20 +5,24 @@
 //! `LauncherJobs`: the launcher's port calls that run gadget code or read
 //! and decode bytes a gadget supplied.
 //!
-//! Both run on a [`BlockingPool`], core's blocking pool in the app. A
-//! panic in such a job comes back as a failed task instead of reaching
-//! GPUI's background threads, where it would abort the process.
+//! An action runs on a [`BlockingPool`], core's blocking pool in the app,
+//! and an icon on the image pool, which has threads of its own so a
+//! picture that hangs its decoder cannot hold a thread that actions
+//! need. A panic in such a job comes back as a failed task instead of
+//! reaching GPUI's background threads, where it would abort the process.
 //!
 //! The struct keeps no state a view observes, so it is not an entity. The
 //! caller owns the returned tasks and decides when to drop them; a job
 //! that already started runs to its end and its result is discarded.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui::{App, RenderImage, Task};
 use torchsnap_core::error::{Chain, SharedError};
 
 use crate::bridge::call::BlockingPool;
+use crate::models::decode_job::{DECODE_DEADLINE, Decoded, within};
 use crate::ports::launcher::{ActionSlot, EntryIcon, LauncherPort, PostAction};
 use crate::shared::launcher_parts::icons;
 
@@ -26,15 +30,41 @@ use crate::shared::launcher_parts::icons;
 pub struct LauncherJobs {
     port: Arc<dyn LauncherPort>,
     pool: BlockingPool,
+    decode_pool: BlockingPool,
+    icon_deadline: Duration,
 }
 
 impl LauncherJobs {
     pub fn new(port: Arc<dyn LauncherPort>) -> Self {
-        Self::with_pool(port, BlockingPool::Core)
+        Self::with_pools(port, BlockingPool::Core, BlockingPool::ImageDecode)
     }
 
+    /// Jobs of both kinds on `pool`; tests pass the test executor.
     pub fn with_pool(port: Arc<dyn LauncherPort>, pool: BlockingPool) -> Self {
-        Self { port, pool }
+        Self::with_pools(port, pool, pool)
+    }
+
+    /// Actions on `pool` and icon decodes on `decode_pool`.
+    pub fn with_pools(
+        port: Arc<dyn LauncherPort>,
+        pool: BlockingPool,
+        decode_pool: BlockingPool,
+    ) -> Self {
+        Self {
+            port,
+            pool,
+            decode_pool,
+            icon_deadline: DECODE_DEADLINE,
+        }
+    }
+
+    /// The same jobs with an icon deadline of `deadline`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_icon_deadline(self, deadline: Duration) -> Self {
+        Self {
+            icon_deadline: deadline,
+            ..self
+        }
     }
 
     /// The same jobs on GPUI's test executor.
@@ -42,6 +72,7 @@ impl LauncherJobs {
     pub fn on_test_executor(self) -> Self {
         Self {
             pool: BlockingPool::TestExecutor,
+            decode_pool: BlockingPool::TestExecutor,
             ..self
         }
     }
@@ -69,8 +100,9 @@ impl LauncherJobs {
     }
 
     /// The icon behind `request`, read and decoded to `pixel_size` square
-    /// in one job. `None` when it cannot be read or decoded, and when the
-    /// job panicked: the row then shows the fallback icon.
+    /// in one job. `None` when it cannot be read or decoded, when the job
+    /// panicked, and when the image pool did not answer within the
+    /// deadline: the row then shows the fallback icon.
     pub fn icon(
         &self,
         request: EntryIcon,
@@ -78,26 +110,40 @@ impl LauncherJobs {
         cx: &App,
     ) -> Task<Option<Arc<RenderImage>>> {
         let port = self.port.clone();
-        let job = self.pool.run(cx, move || {
+        let job = self.decode_pool.run(cx, move || {
             port.icon_bytes(&request)
                 .and_then(|bytes| icons::decode_icon(&bytes, pixel_size))
                 .map(Arc::new)
         });
+        let deadline = cx.background_executor().timer(self.icon_deadline);
         cx.background_executor().spawn(async move {
-            job.await.unwrap_or_else(|failure| {
-                log::warn!("loading an icon failed: {}", Chain(&failure));
-                None
-            })
+            match within(job, deadline).await {
+                Decoded::Done(image) => image,
+                Decoded::Failed(failure) => {
+                    log::warn!("loading an icon failed: {}", Chain(&failure));
+                    None
+                }
+                Decoded::Unavailable => {
+                    log::warn!("the image pool did not decode an icon in time");
+                    None
+                }
+            }
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use gpui::TestAppContext;
+    use torchsnap_core::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
 
     use super::*;
+    use crate::bridge::call::PrivatePool;
     use crate::ports::launcher::{IconBytes, SearchHandle, SearchSink};
+    use crate::test_support::gate::Gate;
 
     /// A port whose calls would fail the test if they ran.
     struct Unreachable;
@@ -137,5 +183,205 @@ mod tests {
         let image = cx.update(|cx| lost_jobs().icon(icon, 32, cx)).await;
 
         assert!(image.is_none());
+    }
+
+    // ---------------------------------------------------------
+    // The image pool
+    // ---------------------------------------------------------
+
+    /// A port whose icon reads stand for a decoder that never returns:
+    /// each waits at the gate.
+    struct HungIcons {
+        gate: Arc<Gate>,
+        icon_reads: AtomicUsize,
+        icon_thread: Mutex<Option<String>>,
+        action_thread: Mutex<Option<String>>,
+    }
+
+    impl HungIcons {
+        fn new(gate: Arc<Gate>) -> Arc<Self> {
+            Arc::new(Self {
+                gate,
+                icon_reads: AtomicUsize::new(0),
+                icon_thread: Mutex::new(None),
+                action_thread: Mutex::new(None),
+            })
+        }
+    }
+
+    impl LauncherPort for HungIcons {
+        fn search(&self, _: String, _: SearchSink) -> SearchHandle {
+            unreachable!("the jobs never search")
+        }
+
+        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, SharedError> {
+            *self.action_thread.lock().expect("no panic holds the lock") =
+                std::thread::current().name().map(str::to_owned);
+            Ok(PostAction::KeepOpen)
+        }
+
+        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+            self.icon_reads.fetch_add(1, Ordering::SeqCst);
+            *self.icon_thread.lock().expect("no panic holds the lock") =
+                std::thread::current().name().map(str::to_owned);
+            self.gate.pass();
+            None
+        }
+    }
+
+    fn request(n: u32) -> EntryIcon {
+        EntryIcon::AssetIcon(format!("icon-{n}.png").into())
+    }
+
+    /// Holds the threads of `pool` and the room it has left, so that no
+    /// further job gets a thread.
+    fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<tokio::task::JoinHandle<()>> {
+        (0..torchsnap_core::runtime::MAX_PENDING)
+            .map(|_| {
+                let gate = gate.clone();
+                pool.pool()
+                    .spawn(move || gate.pass())
+                    .expect("the pool has room")
+            })
+            .collect()
+    }
+
+    #[gpui::test]
+    async fn an_icon_decodes_on_the_image_pool_and_an_action_runs_on_the_core_pool(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (gate, _arrivals) = Gate::new();
+        gate.open();
+        let port = HungIcons::new(gate);
+        let jobs = LauncherJobs::new(port.clone());
+
+        cx.update(|cx| jobs.icon(request(1), 36, cx)).await;
+        let action = cx
+            .update(|cx| jobs.execute("source", "entry", ActionSlot::Primary, cx))
+            .await;
+
+        action.expect("the action ran");
+        let icon_thread = port.icon_thread.lock().expect("no panic holds the lock");
+        assert_eq!(icon_thread.as_deref(), Some(IMAGE_DECODE_THREAD));
+        let action_thread = port.action_thread.lock().expect("no panic holds the lock");
+        assert_eq!(action_thread.as_deref(), Some(DEFAULT_RUNTIME_THREAD));
+    }
+
+    #[gpui::test]
+    async fn an_action_still_runs_while_two_icon_decodes_hang(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let (gate, arrivals) = Gate::new();
+        let port = HungIcons::new(gate.clone());
+        let jobs = LauncherJobs::with_pools(
+            port,
+            BlockingPool::Core,
+            BlockingPool::ImageDecodeOn(PrivatePool::new(2)),
+        );
+        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        arrivals.wait(2);
+
+        let action = cx
+            .update(|cx| jobs.execute("source", "entry", ActionSlot::Primary, cx))
+            .await;
+
+        action.expect("the action ran while both decodes hung");
+        gate.open();
+        assert!(first.await.is_none());
+        assert!(second.await.is_none());
+    }
+
+    #[gpui::test]
+    async fn an_icon_queued_behind_hung_decodes_falls_back_at_the_deadline_and_never_runs(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let (gate, arrivals) = Gate::new();
+        let port = HungIcons::new(gate.clone());
+        let private = PrivatePool::new(2);
+        // A deadline real time cannot reach: the test moves the clock.
+        let jobs = LauncherJobs::with_pools(
+            port.clone(),
+            BlockingPool::Core,
+            BlockingPool::ImageDecodeOn(private),
+        )
+        .with_icon_deadline(Duration::from_secs(3600));
+        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        arrivals.wait(2);
+        let third = cx.update(|cx| jobs.icon(request(3), 36, cx));
+
+        cx.executor().advance_clock(Duration::from_secs(3601));
+
+        assert!(third.await.is_none(), "the row falls back");
+        assert!(first.await.is_none());
+        assert!(second.await.is_none());
+        gate.open();
+        // Everything queued before this job has had its turn.
+        private
+            .pool()
+            .spawn(|| ())
+            .expect("the pool has room")
+            .await
+            .expect("the barrier job runs");
+        assert_eq!(port.icon_reads.load(Ordering::SeqCst), 2);
+    }
+
+    #[gpui::test]
+    async fn dropping_the_task_of_a_queued_icon_cancels_its_decode(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let (gate, arrivals) = Gate::new();
+        let port = HungIcons::new(gate.clone());
+        let private = PrivatePool::new(2);
+        let jobs = LauncherJobs::with_pools(
+            port.clone(),
+            BlockingPool::Core,
+            BlockingPool::ImageDecodeOn(private),
+        );
+        let first = cx.update(|cx| jobs.icon(request(1), 36, cx));
+        let second = cx.update(|cx| jobs.icon(request(2), 36, cx));
+        arrivals.wait(2);
+        let third = cx.update(|cx| jobs.icon(request(3), 36, cx));
+
+        drop(third);
+        // A dropped GPUI task releases its future when the executor next
+        // runs, and that is what cancels the pool job.
+        cx.run_until_parked();
+        gate.open();
+        first.await;
+        second.await;
+        private
+            .pool()
+            .spawn(|| ())
+            .expect("the pool has room")
+            .await
+            .expect("the barrier job runs");
+
+        assert_eq!(port.icon_reads.load(Ordering::SeqCst), 2);
+    }
+
+    #[gpui::test]
+    async fn a_full_image_pool_answers_with_no_icon_at_once(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let (hold, _held) = Gate::new();
+        let (gate, _arrivals) = Gate::new();
+        let port = HungIcons::new(gate);
+        let private = PrivatePool::new(2);
+        let held = fill(private, &hold);
+        let jobs = LauncherJobs::with_pools(
+            port.clone(),
+            BlockingPool::Core,
+            BlockingPool::ImageDecodeOn(private),
+        );
+
+        let image = cx.update(|cx| jobs.icon(request(1), 36, cx)).await;
+
+        assert!(image.is_none());
+        assert_eq!(port.icon_reads.load(Ordering::SeqCst), 0);
+        hold.open();
+        for job in held {
+            job.await.expect("the held job ends");
+        }
     }
 }

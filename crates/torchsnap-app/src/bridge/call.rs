@@ -4,14 +4,16 @@
 
 //! Running core futures and blocking calls from a model.
 //!
-//! The work runs on core's tokio runtime; the model awaits a GPUI `Task`
-//! for its result and stores it. Dropping that task aborts the tokio
-//! task, so a model that goes away takes its calls with it.
+//! The work runs on core's tokio runtime, or for decoding pictures on the
+//! image pool; the model awaits a GPUI `Task` for its result and stores
+//! it. Dropping that task aborts the tokio task, so a model that goes
+//! away takes its calls with it.
 
 use std::future::Future;
 
 use gpui::{App, Task};
 use tokio::task::JoinHandle;
+use torchsnap_core::runtime::{ImagePool, PoolRefused};
 
 use super::main_thread::BridgeError;
 
@@ -44,12 +46,32 @@ pub fn call<T: Send + 'static>(
 
 /// Runs `f` on core's blocking pool. Dropping the task drops the result;
 /// a job that already started runs to its end, since a thread cannot be
-/// interrupted.
+/// interrupted. A job that no thread has taken yet is cancelled and never
+/// runs.
 pub fn call_blocking<T: Send + 'static>(
     cx: &App,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Task<Result<T, BridgeError>> {
     await_join(cx, torchsnap_core::runtime::spawn_blocking(f))
+}
+
+/// Runs `f` on `pool`, the pool for decoding pictures that a gadget or a
+/// website supplied. It has a few threads and holds a bounded number of
+/// jobs, so a task whose job the pool refuses answers
+/// `Err(BridgeError::PoolFull)` at once. Dropping the task cancels a job no
+/// thread has taken yet; a cancelled job keeps what it captured until a
+/// thread takes and drops it.
+pub fn call_image_decode<T: Send + 'static>(
+    cx: &App,
+    pool: &'static ImagePool,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Task<Result<T, BridgeError>> {
+    match pool.spawn(f) {
+        Ok(join) => await_join(cx, join),
+        Err(PoolRefused) => cx
+            .background_executor()
+            .spawn(async { Err(BridgeError::PoolFull) }),
+    }
 }
 
 /// Where a model runs its blocking port calls. Models keep one, so their
@@ -60,6 +82,13 @@ pub enum BlockingPool {
     /// Core's blocking pool, through [`call_blocking`].
     #[default]
     Core,
+    /// The shared pool for decoding pictures that a gadget or a website
+    /// supplied, through [`call_image_decode`].
+    ImageDecode,
+    /// A pool of the test's own, so a test that hangs its threads
+    /// disturbs no other test.
+    #[cfg(any(test, feature = "test-support"))]
+    ImageDecodeOn(PrivatePool),
     /// GPUI's background executor: deterministic under `#[gpui::test]`.
     #[cfg(any(test, feature = "test-support"))]
     TestExecutor,
@@ -76,6 +105,34 @@ pub enum BlockingPool {
     #[cfg(any(test, feature = "test-support"))]
     Deferred,
 }
+
+/// A leaked [`ImagePool`] that a test owns.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug, Clone, Copy)]
+pub struct PrivatePool(&'static ImagePool);
+
+#[cfg(any(test, feature = "test-support"))]
+impl PrivatePool {
+    /// The pool itself, to put jobs on it directly.
+    pub fn pool(&self) -> &'static ImagePool {
+        self.0
+    }
+
+    /// A new pool of `threads` threads that lives to the end of the process.
+    pub fn new(threads: usize) -> Self {
+        Self(Box::leak(Box::new(ImagePool::new(threads))))
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl PartialEq for PrivatePool {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl Eq for PrivatePool {}
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
@@ -101,6 +158,9 @@ impl BlockingPool {
     ) -> Task<Result<T, BridgeError>> {
         match self {
             Self::Core => call_blocking(cx, f),
+            Self::ImageDecode => call_image_decode(cx, ImagePool::shared(), f),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::ImageDecodeOn(PrivatePool(pool)) => call_image_decode(cx, pool, f),
             #[cfg(any(test, feature = "test-support"))]
             Self::TestExecutor => cx.background_executor().spawn(async move { Ok(f()) }),
             #[cfg(any(test, feature = "test-support"))]
@@ -136,6 +196,7 @@ mod tests {
     use tokio::sync::oneshot;
 
     use super::*;
+    use crate::test_support::gate::Gate;
 
     #[gpui::test]
     async fn call_returns_the_futures_output(cx: &mut TestAppContext) {
@@ -190,5 +251,89 @@ mod tests {
         cx.executor().allow_parking();
         let task = cx.update(|cx| call_blocking(cx, || -> u8 { panic!("the job fails") }));
         assert_eq!(task.await, Err(BridgeError::TaskFailed));
+    }
+
+    #[gpui::test]
+    async fn call_image_decode_runs_on_the_image_pool_and_resolves_on_gpuis_executor(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        let task = cx.update(|cx| {
+            call_image_decode(cx, ImagePool::shared(), || {
+                std::thread::current().name().map(str::to_owned)
+            })
+        });
+        assert_eq!(
+            task.await,
+            Ok(Some(
+                torchsnap_core::runtime::IMAGE_DECODE_THREAD.to_owned()
+            ))
+        );
+    }
+
+    #[gpui::test]
+    async fn a_full_image_pool_answers_pool_full_at_once(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let private = PrivatePool::new(2);
+        let (hold, _arrivals) = Gate::new();
+        let held: Vec<_> = (0..torchsnap_core::runtime::MAX_PENDING)
+            .map(|_| {
+                let hold = hold.clone();
+                private
+                    .pool()
+                    .spawn(move || hold.pass())
+                    .expect("the pool has room")
+            })
+            .collect();
+
+        let task = cx.update(|cx| BlockingPool::ImageDecodeOn(private).run(cx, || ()));
+
+        assert_eq!(task.await, Err(BridgeError::PoolFull));
+        hold.open();
+        for job in held {
+            job.await.expect("the held job ends");
+        }
+    }
+
+    #[gpui::test]
+    async fn dropping_the_task_of_a_queued_image_decode_never_runs_it(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let private = PrivatePool::new(2);
+        let (hold, arrivals) = Gate::new();
+        let held: Vec<_> = (0..2)
+            .map(|_| {
+                let hold = hold.clone();
+                private
+                    .pool()
+                    .spawn(move || hold.pass())
+                    .expect("the pool has room")
+            })
+            .collect();
+        arrivals.wait(2);
+        let ran = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag = ran.clone();
+        let queued = cx.update(|cx| {
+            BlockingPool::ImageDecodeOn(private).run(cx, move || {
+                flag.store(true, std::sync::atomic::Ordering::SeqCst)
+            })
+        });
+
+        drop(queued);
+        // A dropped GPUI task releases its future when the executor next
+        // runs, and that is what aborts the pool job.
+        cx.run_until_parked();
+        hold.open();
+        for job in held {
+            job.await.expect("the held job ends");
+        }
+        // Everything queued before this job has had its turn.
+        private
+            .pool()
+            .spawn(|| ())
+            .expect("the pool has room")
+            .await
+            .expect("the barrier job runs");
+
+        assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
     }
 }

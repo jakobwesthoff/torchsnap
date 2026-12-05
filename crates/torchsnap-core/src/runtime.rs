@@ -154,6 +154,7 @@ pub enum ImageDecodeError {
 /// never ends keeps its thread. The count therefore includes both: once
 /// hung and cancelled jobs fill the pool, it refuses every job until the
 /// process restarts.
+#[derive(Debug)]
 pub struct ImagePool {
     runtime: Runtime,
     pending: Arc<AtomicUsize>,

@@ -44,6 +44,9 @@ pub enum BridgeError {
     /// runtime shutting down.
     #[error("a background task failed")]
     TaskFailed,
+    /// The image pool held too many jobs to take another.
+    #[error("the image pool is full")]
+    PoolFull,
 }
 
 /// A model keeps a bridge failure as the cause of a [`PortError`]

@@ -25,6 +25,7 @@ use crate::models::launcher_session::LauncherSession;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
+use crate::test_support::gate::Gate;
 use crate::test_support::settings::{FakeSettings, settings_model};
 
 #[derive(Default)]
@@ -40,6 +41,11 @@ struct State {
     /// The icon files `icon_image` reads, by gadget id.
     icons: BTreeMap<String, Vec<u8>>,
     calls: Vec<String>,
+    /// The names of the threads that ran `icon_image`, in call order.
+    icon_read_threads: Vec<Option<String>>,
+    /// Where `icon_image` waits before it answers, when a test holds the
+    /// reads.
+    icon_gate: Option<Arc<Gate>>,
     /// What `message` answers per `<id> <method>`, first scripted first.
     messages: BTreeMap<String, VecDeque<Reply>>,
     subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
@@ -127,6 +133,16 @@ impl FakeGadgets {
     /// model that is already running to read them.
     pub fn set_load_failures(&self, failures: Vec<LoadFailure>) {
         self.lock().load_failures = failures;
+    }
+
+    /// Makes every `icon_image` wait at `gate` before it answers.
+    pub fn hold_icon_reads(&self, gate: Arc<Gate>) {
+        self.lock().icon_gate = Some(gate);
+    }
+
+    /// The names of the threads that ran `icon_image`, in call order.
+    pub fn icon_read_threads(&self) -> Vec<Option<String>> {
+        self.lock().icon_read_threads.clone()
     }
 
     /// The icon file `icon_image` answers for `id`.
@@ -262,9 +278,19 @@ impl GadgetsPort for FakeGadgets {
     }
 
     fn icon_image(&self, id: &str) -> Option<Vec<u8>> {
-        let mut state = self.lock();
-        state.calls.push(format!("icon_image {id}"));
-        state.icons.get(id).cloned()
+        let (icon, gate) = {
+            let mut state = self.lock();
+            state.calls.push(format!("icon_image {id}"));
+            state
+                .icon_read_threads
+                .push(std::thread::current().name().map(str::to_owned));
+            (state.icons.get(id).cloned(), state.icon_gate.clone())
+        };
+        // Waits outside the lock, so the test can still use the fake.
+        if let Some(gate) = gate {
+            gate.pass();
+        }
+        icon
     }
 
     fn message(

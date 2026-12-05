@@ -1087,7 +1087,7 @@ impl Launcher {
         }
     }
 
-    /// Loads the icon of `key` on core's blocking pool. The job starts when
+    /// Loads the icon of `key` on the image pool. The job starts when
     /// the task first runs, so a launcher that closes before that never
     /// starts it, and the launcher owns the task. The icon cache drops
     /// evicted textures from the atlas, which needs the window.

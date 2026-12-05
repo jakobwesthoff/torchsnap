@@ -7,6 +7,7 @@
 
 pub mod console;
 pub mod gadgets;
+pub mod gate;
 pub mod install;
 pub mod log_capture;
 pub mod maintenance;

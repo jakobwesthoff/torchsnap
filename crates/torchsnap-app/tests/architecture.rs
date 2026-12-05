@@ -830,9 +830,10 @@ fn raw_pixel_sizes_in_windows_and_shared_do_not_grow() {
 
 /// The ways a window starts a task on GPUI's background executor.
 /// GPUI's macOS dispatcher does not catch a panic in such a task, so a
-/// port call that can run gadget code, decode bytes a gadget supplied or
-/// hand a link or a path to the platform's opener goes through a model onto
-/// core's blocking pool (ADR 0102, ADR 0106).
+/// port call that can run gadget code or hand a link or a path to the
+/// platform's opener goes through a model onto core's blocking pool, and
+/// one that decodes bytes a gadget supplied onto the image pool (ADR 0102,
+/// ADR 0106).
 const BACKGROUND_SPAWNS: [&str; 2] = ["background_spawn(", "background_executor().spawn("];
 
 /// The files of `src/windows` that may start one, each with how many and

@@ -6,7 +6,7 @@ Date: 2026-11-17
 
 Accepted
 
-Amends [102. Run gadget and untrusted-input port calls of windows on core's blocking pool](0102-run-gadget-and-untrusted-input-port-calls-of-windows-on-core-s-blocking-pool.md)
+Amends [102. Run gadget port calls of windows on core's blocking pool and untrusted image decodes on a pool of their own](0102-run-gadget-and-untrusted-input-port-calls-of-windows-on-core-s-blocking-pool.md)
 
 ## Context
 

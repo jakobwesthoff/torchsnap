@@ -40,7 +40,6 @@ pub const STALL_WINDOW: Duration = Duration::from_secs(60);
 
 impl StoreOutcome {
     /// The stored favicon, if the outcome is one.
-    #[cfg(test)]
     pub fn stored(self) -> Option<StoredFavicon> {
         match self {
             Self::Stored(stored) => Some(stored),
