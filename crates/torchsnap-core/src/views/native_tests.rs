@@ -164,6 +164,15 @@ pub(crate) fn request(view: &str, query: &str) -> OpenView {
         query: query.into(),
         stamp: None,
         rebuild: false,
+        remembered: None,
+    }
+}
+
+/// The host state of a call after a refused tree.
+pub(crate) fn resend() -> HostView {
+    HostView {
+        resend: true,
+        ..HostView::default()
     }
 }
 
@@ -215,7 +224,8 @@ fn open_builds_the_first_tree_and_refuses_another_view_or_a_failed_open() {
         Some("cannot open")
     );
     assert!(
-        host.update(SessionId(3), &[], false).is_err(),
+        host.update(SessionId(3), &[], &HostView::default())
+            .is_err(),
         "a refused open leaves no session"
     );
     assert!(host.open(ONE, &request("notes", "")).is_err(), "open twice");
@@ -235,7 +245,7 @@ fn update_runs_once_per_event_in_order_then_view_once() {
                 action(&NotesMsg::Add("butter".into())),
                 UiEvent::Selected(Some("bread".into())),
             ],
-            false,
+            &HostView::default(),
         )
         .expect("updates");
 
@@ -257,10 +267,10 @@ fn an_unchanged_tree_is_sent_as_none_and_resend_sends_it_again() {
     host.open(ONE, &request("notes", "")).expect("opens");
 
     let same = host
-        .update(ONE, &[action(&NotesMsg::Listen)], false)
+        .update(ONE, &[action(&NotesMsg::Listen)], &HostView::default())
         .expect("updates");
     assert!(same.tree.is_none());
-    let again = host.update(ONE, &[], true).expect("updates");
+    let again = host.update(ONE, &[], &resend()).expect("updates");
     assert!(again.tree.is_some(), "resend");
 }
 
@@ -269,7 +279,7 @@ fn the_subscriptions_leave_the_view_with_their_keys() {
     let (host, _) = host();
     host.open(ONE, &request("notes", "")).expect("opens");
     let reply = host
-        .update(ONE, &[action(&NotesMsg::Listen)], false)
+        .update(ONE, &[action(&NotesMsg::Listen)], &HostView::default())
         .expect("updates");
     assert_eq!(
         reply.subscriptions,
@@ -288,9 +298,9 @@ fn the_subscriptions_leave_the_view_with_their_keys() {
 fn a_tick_reaches_the_view_as_its_timer_message_and_a_stale_one_is_dropped() {
     let (host, notes) = host();
     host.open(ONE, &request("notes", "")).expect("opens");
-    host.update(ONE, &[UiEvent::Tick("tick".into())], false)
+    host.update(ONE, &[UiEvent::Tick("tick".into())], &HostView::default())
         .expect("updates");
-    host.update(ONE, &[action(&NotesMsg::Listen)], false)
+    host.update(ONE, &[action(&NotesMsg::Listen)], &HostView::default())
         .expect("updates");
     let log = notes.take_log();
     assert!(
@@ -298,7 +308,7 @@ fn a_tick_reaches_the_view_as_its_timer_message_and_a_stale_one_is_dropped() {
         "a tick before the subscription is dropped: {log:?}"
     );
 
-    host.update(ONE, &[UiEvent::Tick("tick".into())], false)
+    host.update(ONE, &[UiEvent::Tick("tick".into())], &HostView::default())
         .expect("updates");
     assert_eq!(notes.take_log(), ["update:Msg(Tick)", "view"]);
 }
@@ -321,7 +331,7 @@ fn a_setting_change_reaches_the_view_with_its_json_value() {
                     value: "not json".into(),
                 },
             ],
-            false,
+            &HostView::default(),
         )
         .expect("updates");
     assert_eq!(
@@ -346,7 +356,7 @@ fn an_undecodable_action_or_notify_is_dropped_with_a_warning() {
                 UiEvent::Action("not json".into()),
                 UiEvent::Message("{}".into()),
             ],
-            false,
+            &HostView::default(),
         )
         .expect("updates");
     assert_eq!(notes.take_log(), ["view"]);
@@ -362,7 +372,11 @@ fn a_notify_reaches_only_its_own_view() {
         UiEvent::Message(serde_json::json!({ "view": view, "message": "Changed" }).to_string())
     };
     let reply = host
-        .update(ONE, &[envelope("other"), envelope("notes")], false)
+        .update(
+            ONE,
+            &[envelope("other"), envelope("notes")],
+            &HostView::default(),
+        )
         .expect("updates");
     assert_eq!(notes.take_log(), ["update:Msg(Changed)", "view"]);
     assert!(reply.warnings.is_empty(), "{:?}", reply.warnings);
@@ -373,7 +387,7 @@ fn tasks_of_a_native_view_are_dropped_with_a_warning() {
     let (host, _) = host();
     host.open(ONE, &request("notes", "")).expect("opens");
     let reply = host
-        .update(ONE, &[action(&NotesMsg::Spawn)], false)
+        .update(ONE, &[action(&NotesMsg::Spawn)], &HostView::default())
         .expect("updates");
     assert_eq!(reply.warnings.len(), 1);
     assert!(
@@ -388,7 +402,7 @@ fn effects_come_back_in_order() {
     let (host, _) = host();
     host.open(ONE, &request("notes", "")).expect("opens");
     let reply = host
-        .update(ONE, &[action(&NotesMsg::Dismiss)], false)
+        .update(ONE, &[action(&NotesMsg::Dismiss)], &HostView::default())
         .expect("updates");
     assert_eq!(reply.effects, [Effect::Dismiss]);
 }
@@ -398,11 +412,11 @@ fn a_panic_in_update_leaves_no_session_behind() {
     let (host, _) = host();
     host.open(ONE, &request("notes", "")).expect("opens");
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        host.update(ONE, &[action(&NotesMsg::Panic)], false)
+        host.update(ONE, &[action(&NotesMsg::Panic)], &HostView::default())
     }));
     assert!(panicked.is_err());
     assert_eq!(
-        host.update(ONE, &[], false).err().as_deref(),
+        host.update(ONE, &[], &HostView::default()).err().as_deref(),
         Some("no session 1 is open")
     );
     host.open(SessionId(2), &request("notes", ""))
@@ -417,7 +431,7 @@ fn close_hands_the_model_to_the_views_close() {
     host.close(ONE);
     host.close(ONE);
     assert_eq!(notes.take_log(), ["close"]);
-    assert!(host.update(ONE, &[], false).is_err());
+    assert!(host.update(ONE, &[], &HostView::default()).is_err());
 }
 
 /// What a bound notify was called with.
@@ -443,4 +457,90 @@ fn notify_all_goes_to_the_bound_notify_in_the_views_envelope() {
         envelope,
         serde_json::json!({ "view": "notes", "message": "Changed" })
     );
+}
+
+// ----- the window ------------------------------------------------------------
+
+/// A native view of 10 000 letters, for the window the host asks for.
+struct Shelf {
+    letters: Vec<String>,
+}
+
+impl View for Shelf {
+    const NAME: &'static str = "shelf";
+    type Context = Notes;
+    type Msg = NotesMsg;
+
+    fn open(_notes: &Notes, _request: OpenRequest) -> Result<(Self, Cmd<NotesMsg>), String> {
+        Ok((
+            Shelf {
+                letters: (0..10_000).map(|n| format!("l{n}")).collect(),
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, _notes: &Notes, _event: Event<NotesMsg>) -> Cmd<NotesMsg> {
+        Cmd::none()
+    }
+
+    fn view(&self) -> ui::Node<NotesMsg> {
+        ui::list("Letters")
+            .items(
+                &self.letters,
+                |letter| letter.as_str(),
+                |letter| ui::item(letter.as_str(), letter.as_str()),
+            )
+            .into()
+    }
+}
+
+/// The offset of the collection a tree carries.
+fn offset(tree: &WireTree) -> i64 {
+    tree.nodes[0]
+        .props
+        .iter()
+        .find(|prop| prop.name == "offset")
+        .map_or(0, |prop| match prop.value {
+            torchsnap_gadget_ui::Value::Int(offset) => offset,
+            _ => panic!("an int offset"),
+        })
+}
+
+fn shown(start: u32, count: u32) -> HostView {
+    HostView {
+        window: Some(crate::views::CollectionWindow {
+            start,
+            count,
+            selected: None,
+            visible: start..start + 8,
+        }),
+        ..HostView::default()
+    }
+}
+
+#[test]
+fn a_native_view_builds_the_window_the_host_shows_and_keeps_it_on_a_tick() {
+    let host: ViewHost<Shelf> = ViewHost::new(Notes::with(&[]));
+    host.open(ONE, &request("shelf", "")).expect("opens");
+    let scrolled = host.update(ONE, &[], &shown(5_000, 60)).expect("updates");
+    let tree = scrolled.tree.expect("the window moved");
+    assert_eq!(offset(&tree), 5_000);
+    assert_eq!(keys(&tree).len(), 60);
+
+    let ticked = host
+        .update(ONE, &[UiEvent::Tick("t".into())], &shown(5_000, 60))
+        .expect("updates");
+    assert!(ticked.tree.is_none(), "the same window, the same tree");
+}
+
+#[test]
+fn a_native_view_opens_around_the_remembered_key() {
+    let host: ViewHost<Shelf> = ViewHost::new(Notes::with(&[]));
+    let mut open = request("shelf", "");
+    open.remembered = Some("l7000".into());
+    let opened = host.open(ONE, &open).expect("opens");
+    let tree = opened.tree.expect("the first tree");
+    assert_eq!(offset(&tree), 6_975);
+    assert!(keys(&tree).contains(&"l7000".to_owned()));
 }

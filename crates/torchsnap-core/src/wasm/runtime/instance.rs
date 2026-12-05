@@ -31,7 +31,7 @@ use super::lane::{Event, Queued, call_stamp};
 use super::limits::GuestExport;
 use super::requests::{RequestAccess, RequestTable};
 use super::state::GadgetState;
-use crate::views::{OpenView, SessionId, UiEvent, UiQueued};
+use crate::views::{HostView, OpenView, SessionId, UiEvent, UiQueued};
 use crate::wasm::bindings::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::wasm::bindings::exports::torchsnap::gadget::ui as wit_ui;
 use crate::wasm::bindings::torchsnap::gadget::ui_types;
@@ -610,13 +610,22 @@ impl WasmGadgetInstance {
         let guest = self.ui()?;
         let op = self.console.op("gadget.ui.open");
         op.field("view", request.view.as_str());
+        // The key the launcher remembered for the view, so the view's first
+        // window centres on it.
+        let collection = request
+            .remembered
+            .as_ref()
+            .map(|key| ui_types::CollectionState {
+                start: 0,
+                count: torchsnap_gadget_ui::window::DEFAULT_COUNT,
+                selected: Some(key.clone()),
+                props: Vec::new(),
+            });
         let wit = ui_types::OpenRequest {
             view: request.view.clone(),
             argument: request.argument.clone(),
             query: request.query.clone(),
-            // TODO(01M7V7S7GEAMJ0HYW73H71H8DN-add-large-collections-the-grid-and-the-detail-pane-to-launcher-views.md):
-            // the remembered key and the first window of a large collection.
-            collection: None,
+            collection,
             props: Vec::new(),
         };
         let mut call = self.begin_call(&op, GuestExport::UiOpen);
@@ -633,7 +642,7 @@ impl WasmGadgetInstance {
         &self,
         id: SessionId,
         events: &[UiQueued],
-        resend: bool,
+        host: &HostView,
     ) -> anyhow::Result<Result<ui_types::ViewUpdate, String>> {
         let guest = self.ui()?;
         let op = self.console.op("gadget.ui.update");
@@ -654,11 +663,7 @@ impl WasmGadgetInstance {
                 UiEvent::Message(text) => ui_types::Event::Message(text.clone()),
             })
             .collect();
-        let state = ui_types::HostState {
-            resend,
-            collection: None,
-            props: Vec::new(),
-        };
+        let state = host_state(host);
         let mut call = self.begin_call(&op, GuestExport::UiUpdate);
         let result = guest
             .call_update(&mut *call, id.0, &wit, &state)
@@ -959,6 +964,43 @@ fn guest_trapped_because(error: wasmtime::Error, bound: Option<String>) -> anyho
     into_anyhow(error)
         .context(GadgetMessage(root_cause))
         .context("call the gadget's enable()")
+}
+
+/// What the host tells a view's update, in the WIT's terms: the window
+/// with the items on screen as props, and the image keys it did not keep.
+fn host_state(host: &HostView) -> ui_types::HostState {
+    use crate::wasm::bindings::torchsnap::gadget::tree::{Prop, Value};
+    let int = |name: &str, value: u32| Prop {
+        name: name.to_owned(),
+        value: Value::Int(i64::from(value)),
+    };
+    let collection = host
+        .window
+        .as_ref()
+        .map(|window| ui_types::CollectionState {
+            start: window.start,
+            count: window.count,
+            selected: window.selected.clone(),
+            props: vec![
+                int("visible-start", window.visible.start),
+                int(
+                    "visible-count",
+                    window.visible.end.saturating_sub(window.visible.start),
+                ),
+            ],
+        });
+    let mut props = Vec::new();
+    if !host.images_missing.is_empty() {
+        props.push(Prop {
+            name: "images-missing".to_owned(),
+            value: Value::Texts(host.images_missing.clone()),
+        });
+    }
+    ui_types::HostState {
+        resend: host.resend,
+        collection,
+        props,
+    }
 }
 
 #[cfg(test)]

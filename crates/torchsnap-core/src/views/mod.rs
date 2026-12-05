@@ -46,6 +46,35 @@ pub struct OpenView {
     pub stamp: Option<UserStamp>,
     /// The view stack went back to this view, which opens it again.
     pub rebuild: bool,
+    /// The key the launcher had selected when the view stack left this
+    /// view. The first window is built around it.
+    pub remembered: Option<String>,
+}
+
+/// The part of a view's collection the launcher shows and wants, counted
+/// in items.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionWindow {
+    /// The first item the launcher wants.
+    pub start: u32,
+    pub count: u32,
+    /// The key the launcher has selected.
+    pub selected: Option<String>,
+    /// The items on screen; their images go out first.
+    pub visible: std::ops::Range<u32>,
+}
+
+/// What the host tells a view's update beside its events.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostView {
+    /// The host refused the last tree, so the next one goes out even when
+    /// it did not change.
+    pub resend: bool,
+    /// The window the launcher shows. `None` before it asked for one and
+    /// after a query change, which starts at the top.
+    pub window: Option<CollectionWindow>,
+    /// Image keys whose bytes reached the host and were not kept.
+    pub images_missing: Vec<String>,
 }
 
 /// What happened in an open view.
@@ -169,6 +198,12 @@ pub trait ViewSessions: Send + Sync {
 
     /// End the session. Its view hears `close` when its open had returned.
     fn close(&self, session: SessionId);
+
+    /// The launcher shows `window` of the session's collection and wants
+    /// its items. A view call without events follows, unless the session
+    /// holds that window already or it came back short before; the window
+    /// rides on every later call until a query change.
+    fn want_window(&self, session: SessionId, window: CollectionWindow);
 
     /// Run the action in `slot` of the stop at `path` of the session's tree
     /// `version`, as the user asked at `stamp`. `None` when the session is

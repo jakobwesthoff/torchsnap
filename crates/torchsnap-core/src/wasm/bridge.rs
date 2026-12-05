@@ -2933,6 +2933,7 @@ mod tests {
                     query: String::new(),
                     stamp: None,
                     rebuild: false,
+                    remembered: None,
                 },
                 sink,
             )
@@ -2946,6 +2947,87 @@ mod tests {
         let bridge = test_bridge("views-gadget", tmp).expect("bridge");
         Gadget::enable(&bridge).expect("enables");
         bridge
+    }
+
+    // ----- the collection window through a real guest ---------------
+
+    fn open_letters(
+        bridge: &WasmGadgetBridge,
+        remembered: Option<&str>,
+    ) -> (crate::views::SessionId, Views, crate::views::ViewMessage) {
+        let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let id = Gadget::view_sessions(bridge)
+            .expect("an enabled gadget has sessions")
+            .open(
+                crate::views::OpenView {
+                    view: "letters".into(),
+                    argument: None,
+                    query: String::new(),
+                    stamp: None,
+                    rebuild: false,
+                    remembered: remembered.map(str::to_owned),
+                },
+                sink,
+            )
+            .expect("opens");
+        let first = next_view_message(&mut received);
+        (id, received, first)
+    }
+
+    fn offset_of(message: &crate::views::ViewMessage) -> u32 {
+        let crate::views::ViewMessage::Update {
+            tree: Some(tree), ..
+        } = message
+        else {
+            panic!("an update with a tree, got {message:?}");
+        };
+        tree.collection().expect("a list").offset()
+    }
+
+    fn window(start: u32, count: u32) -> crate::views::CollectionWindow {
+        crate::views::CollectionWindow {
+            start,
+            count,
+            selected: None,
+            visible: start..start + 8,
+        }
+    }
+
+    #[test]
+    fn a_window_ask_reaches_the_guest_and_its_tree_answers_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("collection-gadget", tmp.path()).expect("bridge");
+        Gadget::enable(&bridge).expect("enables");
+        let (id, mut received, first) = open_letters(&bridge, None);
+        assert_eq!(offset_of(&first), 0);
+        let sessions = Gadget::view_sessions(&bridge).expect("sessions");
+
+        sessions.want_window(id, window(5_000, 60));
+        let scrolled = next_view_message(&mut received);
+        assert_eq!(offset_of(&scrolled), 5_000);
+        assert_eq!(item_keys(&scrolled).len(), 60);
+
+        // A call for another reason keeps the window where it is.
+        sessions.send(
+            id,
+            crate::views::UiEvent::Selected(Some("letter 5001".into())),
+            None,
+        );
+        let kept = next_view_message(&mut received);
+        assert!(
+            matches!(&kept, crate::views::ViewMessage::Update { tree: None, .. }),
+            "the same window, so the same tree: {kept:?}"
+        );
+    }
+
+    #[test]
+    fn a_view_opens_around_the_key_the_launcher_remembered() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("collection-gadget", tmp.path()).expect("bridge");
+        Gadget::enable(&bridge).expect("enables");
+        let (_, _, first) = open_letters(&bridge, Some("letter 7000"));
+        assert!(item_keys(&first).contains(&"letter 7000".to_owned()));
+        assert_eq!(offset_of(&first), 6_975);
     }
 
     #[test]
@@ -3096,6 +3178,7 @@ mod tests {
                     query: String::new(),
                     stamp: None,
                     rebuild: false,
+                    remembered: None,
                 },
                 sink,
             )

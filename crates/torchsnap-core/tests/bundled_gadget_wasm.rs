@@ -644,6 +644,7 @@ fn first_view_tree(
                 query: query.to_owned(),
                 stamp: None,
                 rebuild: false,
+                remembered: None,
             },
             sink,
         )

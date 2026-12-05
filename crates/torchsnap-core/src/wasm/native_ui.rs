@@ -25,8 +25,8 @@ use super::runtime::requests::RequestId;
 use crate::console::{Level, Log};
 use crate::gadgets::GadgetEffectSink;
 use crate::views::{
-    EndReason, ErasedUi, NativeReply, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply,
-    UiQueued, ViewSessions,
+    EndReason, ErasedUi, HostView, NativeReply, OpenView, SessionId, SessionOutcome, SessionReply,
+    TreeReply, UiQueued, ViewSessions,
 };
 use torchsnap_gadget_ui::wire::WireTree;
 
@@ -99,9 +99,14 @@ impl LaneTarget for NativeUiTarget {
         self.outcome(self.ui.open(id, request))
     }
 
-    fn update_session(&self, id: SessionId, events: &[UiQueued], resend: bool) -> SessionOutcome {
+    fn update_session(
+        &self,
+        id: SessionId,
+        events: &[UiQueued],
+        host: &HostView,
+    ) -> SessionOutcome {
         let events: Vec<_> = events.iter().map(|queued| queued.event.clone()).collect();
-        self.outcome(self.ui.update(id, &events, resend))
+        self.outcome(self.ui.update(id, &events, host))
     }
 
     fn close_session(&self, id: SessionId) {

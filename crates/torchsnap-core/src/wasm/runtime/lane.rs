@@ -36,8 +36,8 @@ use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use crate::views::{
-    Activated, EndReason, OpenRefused, OpenView, SessionId, SessionOutcome, UiEvent, UiQueued,
-    ViewSessions, ViewSink,
+    Activated, CollectionWindow, EndReason, HostView, OpenRefused, OpenView, SessionId,
+    SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
 };
 
 #[path = "lane_sessions.rs"]
@@ -114,9 +114,10 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     /// of its answer, validated.
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome;
 
-    /// A call of an open session with its events, oldest first. `resend`
-    /// says the host refused the last tree.
-    fn update_session(&self, id: SessionId, events: &[UiQueued], resend: bool) -> SessionOutcome;
+    /// A call of an open session with its events, oldest first, and what
+    /// the host tells the view beside them.
+    fn update_session(&self, id: SessionId, events: &[UiQueued], host: &HostView)
+    -> SessionOutcome;
 
     /// The view of a session hears that the session ended.
     fn close_session(&self, id: SessionId);
@@ -594,6 +595,17 @@ impl<T: LaneTarget> ViewSessions for GadgetLane<T> {
         None
     }
 
+    fn want_window(&self, session: SessionId, window: CollectionWindow) {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return;
+        }
+        if state.sessions.want_window(session, window) {
+            self.shared.changed.notify_all();
+            self.shared.start_drain(&mut state);
+        }
+    }
+
     fn report_painted(&self, session: SessionId, version: u64) {
         self.shared.lock().sessions.report_painted(session, version);
     }
@@ -905,8 +917,8 @@ impl<T: LaneTarget> Shared<T> {
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             crate::panics::recovering(|| match &work {
                 SessionWork::Open(request) => Some(self.target.open_session(id, request)),
-                SessionWork::Update { events, resend } => {
-                    Some(self.target.update_session(id, events, *resend))
+                SessionWork::Update { events, host, .. } => {
+                    Some(self.target.update_session(id, events, host))
                 }
                 SessionWork::Close => {
                     self.target.close_session(id);
@@ -1111,7 +1123,7 @@ mod tests {
         order: Mutex<Vec<String>>,
         order_changed: Condvar,
         /// The events and resend flag of each session update, in order.
-        session_updates: Mutex<Vec<(SessionId, Vec<UiEvent>, bool)>>,
+        session_updates: Mutex<Vec<(SessionId, Vec<UiEvent>, HostView)>>,
         /// What the next session calls answer, oldest first; an empty
         /// queue answers an unchanged tree.
         session_replies: Mutex<VecDeque<SessionOutcome>>,
@@ -1240,12 +1252,12 @@ mod tests {
             &self,
             id: SessionId,
             events: &[UiQueued],
-            resend: bool,
+            host: &HostView,
         ) -> SessionOutcome {
             self.session_updates.lock().unwrap().push((
                 id,
                 events.iter().map(|queued| queued.event.clone()).collect(),
-                resend,
+                host.clone(),
             ));
             self.session_call(format!("update:{}", id.0))
         }
@@ -2024,6 +2036,7 @@ mod tests {
             query: String::new(),
             stamp: None,
             rebuild: false,
+            remembered: None,
         }
     }
 
@@ -2054,6 +2067,46 @@ mod tests {
         assert_eq!(received.so_far()[1], "update 1 v0 c1 Update");
         assert!(rig.lane.wait_idle(WAIT));
         assert_eq!(rig.lane.shared.lock().sessions.count(), 0);
+    }
+
+    #[test]
+    fn a_window_ask_starts_a_call_without_events_that_carries_it() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        let window = CollectionWindow {
+            start: 5_000,
+            count: 60,
+            selected: Some("l5010".into()),
+            visible: 5_000..5_008,
+        };
+        ViewSessions::want_window(&*rig.lane, id, window.clone());
+        received.wait(2);
+        let updates = rig.fake.session_updates.lock().unwrap().clone();
+        let [(_, events, host)] = &updates[..] else {
+            panic!("one update: {updates:?}");
+        };
+        assert!(events.is_empty());
+        assert_eq!(host.window.as_ref(), Some(&window));
+    }
+
+    #[test]
+    fn a_window_ask_on_a_closed_lane_does_nothing() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.lane.close();
+        ViewSessions::want_window(
+            &*rig.lane,
+            id,
+            CollectionWindow {
+                start: 0,
+                count: 50,
+                selected: None,
+                visible: 0..8,
+            },
+        );
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.fake.session_updates.lock().unwrap().is_empty());
+        assert_eq!(received.wait(2).len(), 2, "the open and the end");
     }
 
     #[test]
@@ -2147,7 +2200,7 @@ mod tests {
         assert_eq!(
             updates
                 .iter()
-                .map(|(_, _, resend)| *resend)
+                .map(|(_, _, host)| host.resend)
                 .collect::<Vec<_>>(),
             [false, false],
             "a failed call refused no tree"
@@ -2186,7 +2239,7 @@ mod tests {
             .lock()
             .unwrap()
             .iter()
-            .map(|(_, _, resend)| *resend)
+            .map(|(_, _, host)| host.resend)
             .collect();
         assert_eq!(
             resends,
@@ -2197,7 +2250,7 @@ mod tests {
         received.wait(5);
         let last = rig.fake.session_updates.lock().unwrap().last().cloned();
         assert_eq!(
-            last.map(|(_, _, resend)| resend),
+            last.map(|(_, _, host)| host.resend),
             Some(false),
             "a good reply ends it"
         );

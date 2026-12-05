@@ -2309,6 +2309,19 @@ impl GadgetHost {
         }
     }
 
+    /// The launcher shows `window` of `gadget`'s session's collection, as
+    /// [`crate::views::ViewSessions::want_window`] takes it.
+    pub fn want_view_window(
+        &self,
+        gadget: &str,
+        session: crate::views::SessionId,
+        window: crate::views::CollectionWindow,
+    ) {
+        if let Some(sessions) = self.sessions_of(gadget) {
+            sessions.want_window(session, window);
+        }
+    }
+
     /// End `gadget`'s session.
     pub fn close_view(&self, gadget: &str, session: crate::views::SessionId) {
         if let Some(sessions) = self.sessions_of(gadget) {
@@ -7275,6 +7288,7 @@ mod host_services_tests {
             query: String::new(),
             stamp: None,
             rebuild: false,
+            remembered: None,
         };
         let sink = || tokio::sync::mpsc::unbounded_channel().0;
         let host = &fixture.host;
@@ -7304,6 +7318,16 @@ mod host_services_tests {
         );
         assert!(!host.activate_view("notes", session, 1, "/x", Slot::Primary, stamp_now()));
         host.report_view_painted("notes", session, 1);
+        host.want_view_window(
+            "notes",
+            session,
+            crate::views::CollectionWindow {
+                start: 0,
+                count: 50,
+                selected: None,
+                visible: 0..8,
+            },
+        );
         host.close_view("notes", session);
     }
 

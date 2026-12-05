@@ -23,7 +23,7 @@ use torchsnap_gadget_ui::window::{self, WindowRequest};
 use torchsnap_gadget_ui::wire::WireTree;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, SubEntry, View, ViewInfo};
 
-use super::{Notify, OpenView, SessionId, UiEvent, ViewSubscription};
+use super::{HostView, Notify, OpenView, SessionId, UiEvent, ViewSubscription};
 
 /// The calls a native gadget's lane makes into its views. They run on the
 /// lane's drain, never on the main thread, so a view may block on its own
@@ -34,13 +34,14 @@ pub trait ErasedUi: Send + Sync {
 
     fn open(&self, session: SessionId, request: &OpenView) -> Result<NativeReply, String>;
 
-    /// `resend`: the host refused the last tree, so the tree goes out
-    /// again even when it did not change.
+    /// `host` holds the window the launcher shows and whether the host
+    /// refused the last tree, which then goes out again even when it did
+    /// not change.
     fn update(
         &self,
         session: SessionId,
         events: &[UiEvent],
-        resend: bool,
+        host: &HostView,
     ) -> Result<NativeReply, String>;
 
     fn close(&self, session: SessionId);
@@ -159,6 +160,7 @@ where
         };
         let window = WindowRequest {
             opening: true,
+            selected: request.remembered.clone(),
             select: selected_by(&reply.effects),
             query: opened.query.clone(),
             ..WindowRequest::default()
@@ -178,7 +180,7 @@ where
         &self,
         session: SessionId,
         events: &[UiEvent],
-        resend: bool,
+        host: &HostView,
     ) -> Result<NativeReply, String> {
         // The model leaves the map for the call, so a panic in the view's
         // code leaves no half-updated session behind.
@@ -198,13 +200,26 @@ where
             let cmd = open.model.update(&self.context, event);
             absorb::<V>(cmd, &mut reply);
         }
+        // The window the launcher shows, as the SDK builds it from the host
+        // state for a WASM view.
+        let defaults = WindowRequest::default();
+        let shown = host.window.as_ref();
         let window = WindowRequest {
+            start: shown.map_or(defaults.start, |window| window.start),
+            count: shown.map_or(defaults.count, |window| window.count),
+            selected: shown.and_then(|window| window.selected.clone()),
             select: selected_by(&reply.effects),
             query_changed,
             query: open.query.clone(),
-            ..WindowRequest::default()
+            ..defaults
         };
-        render(&open.model, &mut open.last_hash, resend, window, &mut reply);
+        render(
+            &open.model,
+            &mut open.last_hash,
+            host.resend,
+            window,
+            &mut reply,
+        );
         self.sessions().insert(session, open);
         Ok(reply)
     }

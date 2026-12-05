@@ -32,7 +32,9 @@ use super::runtime::requests::{Completion, RequestId, RequestTable};
 use super::timer_set::{Fire, TimerSet};
 use super::ui_tree::{UiRecordLimiter, convert_view};
 use crate::gadgets::UserStamp;
-use crate::views::{OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued};
+use crate::views::{
+    HostView, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued,
+};
 use torchsnap_gadget_ui::wire::WireTree;
 
 pub(crate) type GuestLane = GadgetLane<GuestTarget>;
@@ -409,8 +411,13 @@ impl LaneTarget for GuestTarget {
         self.session_outcome(id, self.instance.ui_open(id, request))
     }
 
-    fn update_session(&self, id: SessionId, events: &[UiQueued], resend: bool) -> SessionOutcome {
-        self.session_outcome(id, self.instance.ui_update(id, events, resend))
+    fn update_session(
+        &self,
+        id: SessionId,
+        events: &[UiQueued],
+        host: &HostView,
+    ) -> SessionOutcome {
+        self.session_outcome(id, self.instance.ui_update(id, events, host))
     }
 
     fn honour_view_effects(&self, effects: Vec<Effect>) {

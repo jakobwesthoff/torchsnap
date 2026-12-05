@@ -28,8 +28,9 @@ use crate::gadget_notes::GadgetNotes;
 use super::Timers;
 use crate::gadgets::UserStamp;
 use crate::views::{
-    Activated, CallKind, EndReason, MAX_SESSIONS, OpenRefused, OpenView, SessionId, SessionOutcome,
-    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewMessage, ViewSink, judge_view_effects,
+    Activated, CallKind, CollectionWindow, EndReason, HostView, MAX_SESSIONS, OpenRefused,
+    OpenView, SessionId, SessionOutcome, TreeReply, UiEvent, UiQueued, UpdateEntry, ViewMessage,
+    ViewSink, judge_view_effects,
 };
 use crate::wasm::timer_set::{Fire, TimerSet};
 
@@ -178,6 +179,39 @@ struct Slot {
     version: u64,
     /// The host refused the last tree, so the next call asks for it again.
     resend: bool,
+    window: WindowState,
+}
+
+/// What a session knows of the window its collection shows.
+#[derive(Debug, Default)]
+struct WindowState {
+    /// The window the launcher shows. It rides on every update, so a call
+    /// for a tick or a message keeps the list where the user scrolled it.
+    current: Option<CollectionWindow>,
+    /// The launcher asked for `current` and no reply answered it yet: the
+    /// session has work even without events.
+    asked: bool,
+    /// Counts the asks, so a reply clears only the ask its call carried.
+    asks: u64,
+    /// The start and count of the window the last good reply answered.
+    sent: Option<(u32, u32)>,
+    /// The start and count of an ask whose tree held fewer items than the
+    /// list has there. Asking it again would bring the same tree.
+    short: Option<(u32, u32)>,
+    /// A window came back empty under the current query and its record
+    /// was written.
+    cut_logged: bool,
+}
+
+impl WindowState {
+    /// A new query starts at the top: what was asked and learnt under the
+    /// old one no longer holds.
+    fn reset(&mut self) {
+        *self = Self {
+            asks: self.asks,
+            ..Self::default()
+        };
+    }
 }
 
 impl Slot {
@@ -250,7 +284,12 @@ pub(super) struct Notified {
 #[derive(Debug)]
 pub(super) enum SessionWork {
     Open(OpenView),
-    Update { events: Vec<UiQueued>, resend: bool },
+    Update {
+        events: Vec<UiQueued>,
+        host: HostView,
+        /// The window ask this call answers, by its count.
+        ask: Option<u64>,
+    },
     Close,
 }
 
@@ -335,6 +374,7 @@ impl Sessions {
                 next_seq: 0,
                 version: 0,
                 resend: false,
+                window: WindowState::default(),
             },
         );
         Ok(())
@@ -356,6 +396,9 @@ impl Sessions {
             Phase::Opening(_) | Phase::Running { .. } | Phase::Open
         ) {
             return None;
+        }
+        if matches!(event, UiEvent::Query(_)) {
+            slot.window.reset();
         }
         slot.next_seq += 1;
         let queued = UiQueued {
@@ -409,6 +452,27 @@ impl Sessions {
             item_key: action.item_key,
             seq,
         })
+    }
+
+    /// The launcher shows `window` of session `id`'s collection. `true` when
+    /// that makes work: an ask for the window the last reply answered, or
+    /// for one that came back short, only updates what later calls carry.
+    pub(super) fn want_window(&mut self, id: SessionId, window: CollectionWindow) -> bool {
+        let Some(slot) = self.slots.get_mut(&id) else {
+            return false;
+        };
+        if !matches!(slot.phase, Phase::Open) {
+            return false;
+        }
+        let range = Some((window.start, window.count));
+        let known = slot.window.short == range || (!slot.resend && slot.window.sent == range);
+        slot.window.current = Some(window);
+        if known {
+            return false;
+        }
+        slot.window.asks += 1;
+        slot.window.asked = true;
+        true
     }
 
     /// The launcher painted tree `version` of session `id`.
@@ -519,7 +583,7 @@ impl Sessions {
     fn has_work(slot: &Slot) -> bool {
         match slot.phase {
             Phase::Opening(_) | Phase::Closing => true,
-            Phase::Open => !slot.pending.is_empty(),
+            Phase::Open => !slot.pending.is_empty() || slot.window.asked,
             Phase::Running { .. }
             | Phase::ClosedWhileRunning
             | Phase::CloseRunning
@@ -562,10 +626,26 @@ impl Sessions {
             }
             // `resend` stays set until a reply other than an error answers
             // it, so a call that fails asks again next time.
-            Phase::Open if !slot.pending.is_empty() => Some(SessionWork::Update {
-                events: std::mem::take(&mut slot.pending),
-                resend: slot.resend,
-            }),
+            Phase::Open if !slot.pending.is_empty() || slot.window.asked => {
+                let events = std::mem::take(&mut slot.pending);
+                // The view starts a new query at the top, so an ask from
+                // before the query's tree arrived points into the old list.
+                if events
+                    .iter()
+                    .any(|queued| matches!(queued.event, UiEvent::Query(_)))
+                {
+                    slot.window.reset();
+                }
+                Some(SessionWork::Update {
+                    events,
+                    host: HostView {
+                        resend: slot.resend,
+                        window: slot.window.current.clone(),
+                        images_missing: Vec::new(),
+                    },
+                    ask: slot.window.asked.then_some(slot.window.asks),
+                })
+            }
             Phase::Closing => {
                 slot.phase = Phase::CloseRunning;
                 Some(SessionWork::Close)
@@ -684,7 +764,7 @@ impl Sessions {
                     }
                 }
             }
-            (SessionWork::Update { events, .. }, Phase::Open) => {
+            (SessionWork::Update { events, host, ask }, Phase::Open) => {
                 let covered = events.iter().map(|queued| queued.seq).max().unwrap_or(0);
                 let stamp = events
                     .iter()
@@ -697,9 +777,23 @@ impl Sessions {
                         && matches!(queued.event, UiEvent::Query(_) | UiEvent::Action(_))
                 });
                 let mut warnings = Vec::new();
+                // An answered ask is done; a failed call drops it too, so a
+                // failing view is not called again and again, and the same
+                // ask runs again when the launcher repeats it.
+                if *ask == Some(slot.window.asks) {
+                    slot.window.asked = false;
+                }
                 let (message, judged) = match outcome.reply {
                     Ok(reply) => {
                         warnings = subscribe(&self.timers, id, slot, &reply);
+                        if let Some(asked) = &host.window {
+                            slot.window.sent = Some((asked.start, asked.count));
+                        }
+                        warnings.extend(judge_window(
+                            &mut slot.window,
+                            host.window.as_ref(),
+                            &reply.tree,
+                        ));
                         publish(
                             id,
                             slot,
@@ -809,6 +903,7 @@ impl Sessions {
                 next_seq: 0,
                 version: 0,
                 resend: false,
+                window: WindowState::default(),
             },
         );
     }
@@ -864,6 +959,42 @@ pub(super) fn limit_lines(notes: &GadgetNotes, message: &mut ViewMessage) {
         },
         _ => true,
     });
+}
+
+/// Whether the tree answered the window its call carried with every item
+/// the list has there. A short window is remembered, so the same ask does
+/// not run again; one that came back empty writes a record once per
+/// query, since the view's items then take more nodes than a tree holds.
+/// A tree at another offset answered something else and is not judged.
+fn judge_window(
+    state: &mut WindowState,
+    asked: Option<&CollectionWindow>,
+    tree: &TreeReply,
+) -> Option<String> {
+    let (Some(asked), TreeReply::Valid(view)) = (asked, tree) else {
+        return None;
+    };
+    let collection = view.collection()?;
+    if collection.offset() != asked.start {
+        return None;
+    }
+    let expected = asked
+        .count
+        .min(collection.total().saturating_sub(asked.start));
+    let delivered = u32::try_from(collection.items().len()).unwrap_or(u32::MAX);
+    if delivered >= expected {
+        state.short = None;
+        return None;
+    }
+    state.short = Some((asked.start, asked.count));
+    if delivered > 0 || state.cut_logged {
+        return None;
+    }
+    state.cut_logged = true;
+    Some(format!(
+        "A window of {} items from item {} came back empty: one item takes more nodes than a tree holds",
+        asked.count, asked.start
+    ))
 }
 
 /// The `Update` of a call whose reply arrived for an open session.
@@ -954,6 +1085,7 @@ mod tests {
             query: String::new(),
             stamp: None,
             rebuild: false,
+            remembered: None,
         }
     }
 
@@ -1546,6 +1678,148 @@ mod tests {
         );
     }
 
+    // ----- the collection window ------------------------------------------
+
+    use crate::views::{CollectionWindow, HostView};
+
+    fn window(start: u32, count: u32) -> CollectionWindow {
+        CollectionWindow {
+            start,
+            count,
+            selected: None,
+            visible: start..start + count.min(8),
+        }
+    }
+
+    /// A valid view holding `delivered` items from `offset` of a list of
+    /// `total`, written by hand as a window would arrive.
+    fn window_tree(total: u32, offset: u32, delivered: u32) -> Arc<ValidView<EntryIcon>> {
+        use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+        use torchsnap_gadget_ui::{Prop, Value};
+        let mut nodes = vec![WireNode {
+            kind: "ts.collection".into(),
+            key: None,
+            props: vec![
+                Prop::new("label", Value::Text("Letters".into())),
+                Prop::new("total", Value::Int(total.into())),
+                Prop::new("offset", Value::Int(offset.into())),
+            ],
+            children: (1..=delivered).collect(),
+        }];
+        for index in offset..offset + delivered {
+            nodes.push(WireNode {
+                kind: "ts.item".into(),
+                key: Some(format!("l{index}")),
+                props: vec![Prop::new("title", Value::Text(format!("l{index}")))],
+                children: Vec::new(),
+            });
+        }
+        let wire = WireTree {
+            root: 0,
+            nodes,
+            props: Vec::new(),
+        };
+        Arc::new(
+            torchsnap_gadget_ui::ui::validate_view(&wire, &torchsnap_gadget_ui::ui::Caps::HOST)
+                .expect("a valid window")
+                .value
+                .map_icons(&mut |_| None),
+        )
+    }
+
+    fn reply_with(tree: Arc<ValidView<EntryIcon>>) -> SessionOutcome {
+        SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Valid(tree),
+                effects: Vec::new(),
+                subscriptions: Vec::new(),
+            }),
+            wake_gadget: false,
+        }
+    }
+
+    /// Take session 1's update and return what it tells the view.
+    fn take_host(sessions: &mut Sessions) -> (Vec<UiEvent>, HostView, SessionWork) {
+        match sessions.take_work(SessionId(1)) {
+            Some(work @ SessionWork::Update { .. }) => {
+                let SessionWork::Update { events, host, .. } = &work else {
+                    unreachable!("matched above");
+                };
+                let events = events.iter().map(|queued| queued.event.clone()).collect();
+                let host = host.clone();
+                (events, host, work)
+            }
+            other => panic!("expected an update, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_window_ask_is_work_of_its_own_and_rides_on_the_update() {
+        let mut sessions = one_open();
+        assert!(sessions.want_window(SessionId(1), window(5_000, 60)));
+        let (events, host, _) = take_host(&mut sessions);
+        assert!(events.is_empty(), "a call without events");
+        assert_eq!(host.window, Some(window(5_000, 60)));
+    }
+
+    #[test]
+    fn every_later_update_carries_the_current_window() {
+        let mut sessions = one_open();
+        sessions.want_window(SessionId(1), window(5_000, 60));
+        let (_, _, work) = take_host(&mut sessions);
+        sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(reply_with(window_tree(10_000, 5_000, 60)))),
+            false,
+        );
+        sessions.send(SessionId(1), tick("t"), None);
+        let (events, host, _) = take_host(&mut sessions);
+        assert_eq!(events, [tick("t")]);
+        assert_eq!(host.window.map(|window| window.start), Some(5_000));
+    }
+
+    #[test]
+    fn an_ask_for_the_window_last_sent_is_no_work_but_its_selection_rides_on() {
+        let mut sessions = one_open();
+        sessions.want_window(SessionId(1), window(5_000, 60));
+        let (_, _, work) = take_host(&mut sessions);
+        sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(reply_with(window_tree(10_000, 5_000, 60)))),
+            false,
+        );
+        let mut selected = window(5_000, 60);
+        selected.selected = Some("l5010".into());
+        assert!(!sessions.want_window(SessionId(1), selected.clone()));
+        assert!(sessions.take_work(SessionId(1)).is_none());
+
+        sessions.send(SessionId(1), tick("t"), None);
+        let (_, host, _) = take_host(&mut sessions);
+        assert_eq!(host.window, Some(selected));
+    }
+
+    #[test]
+    fn a_query_in_the_batch_drops_the_window_and_judges_nothing() {
+        let mut sessions = one_open();
+        sessions.send(SessionId(1), query("l"), None);
+        assert!(sessions.want_window(SessionId(1), window(3_000, 60)));
+        let (_, host, work) = take_host(&mut sessions);
+        assert_eq!(host.window, None, "a new query starts at the top");
+        let finished = sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(reply_with(window_tree(10, 0, 10)))),
+            false,
+        );
+        assert!(finished.warnings.is_empty(), "{:?}", finished.warnings);
+        assert!(
+            sessions.want_window(SessionId(1), window(3_000, 60)),
+            "the ask came before the query's tree, so it counts later"
+        );
+    }
+
     #[test]
     fn a_lines_text_is_cleaned_and_other_messages_pass_untouched() {
         let notes = GadgetNotes::new(crate::wasm::runtime::clock::FakeClock::new());
@@ -1559,5 +1833,147 @@ mod tests {
         };
         limit_lines(&notes, &mut ended);
         assert!(matches!(ended, ViewMessage::Ended { .. }));
+    }
+
+    #[test]
+    fn a_window_that_came_back_short_is_not_asked_again() {
+        let mut sessions = one_open();
+        sessions.want_window(SessionId(1), window(0, 210));
+        let (_, _, work) = take_host(&mut sessions);
+        sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(reply_with(window_tree(1_000, 0, 100)))),
+            false,
+        );
+        assert!(!sessions.want_window(SessionId(1), window(0, 210)));
+        assert!(
+            sessions.want_window(SessionId(1), window(100, 210)),
+            "the next ask starts after what came"
+        );
+    }
+
+    #[test]
+    fn an_empty_window_writes_one_cut_record_per_query() {
+        let empty = |sessions: &mut Sessions, start: u32| {
+            sessions.want_window(SessionId(1), window(start, 50));
+            let (_, _, work) = take_host(sessions);
+            sessions
+                .finish(
+                    SessionId(1),
+                    &work,
+                    Ok(Some(reply_with(window_tree(1_000, start, 0)))),
+                    false,
+                )
+                .warnings
+        };
+        let mut sessions = one_open();
+        let first = empty(&mut sessions, 0);
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert!(first[0].contains("came back empty"), "{}", first[0]);
+        assert!(empty(&mut sessions, 50).is_empty(), "once per query");
+
+        sessions.send(SessionId(1), query("x"), None);
+        let (_, _, work) = take_host(&mut sessions);
+        sessions.finish(SessionId(1), &work, Ok(Some(ok())), false);
+        assert_eq!(empty(&mut sessions, 100).len(), 1, "a new query logs again");
+    }
+
+    #[test]
+    fn the_end_of_the_list_and_an_empty_list_are_not_short() {
+        let mut sessions = one_open();
+        sessions.want_window(SessionId(1), window(9_990, 50));
+        let (_, _, work) = take_host(&mut sessions);
+        let finished = sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(reply_with(window_tree(10_000, 9_990, 10)))),
+            false,
+        );
+        assert!(finished.warnings.is_empty());
+        sessions.send(SessionId(1), tick("t"), None);
+        let (_, host, work) = take_host(&mut sessions);
+        assert_eq!(host.window.map(|window| window.start), Some(9_990));
+        let empty = sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(reply_with(window_tree(0, 0, 0)))),
+            false,
+        );
+        assert!(empty.warnings.is_empty(), "nothing was expected");
+    }
+
+    #[test]
+    fn a_tree_at_another_offset_is_not_judged_against_the_ask() {
+        let mut sessions = one_open();
+        sessions.want_window(SessionId(1), window(5_000, 60));
+        let (_, _, work) = take_host(&mut sessions);
+        let finished = sessions.finish(
+            SessionId(1),
+            &work,
+            Ok(Some(reply_with(window_tree(10_000, 0, 0)))),
+            false,
+        );
+        assert!(finished.warnings.is_empty());
+        assert!(
+            !sessions.want_window(SessionId(1), window(5_000, 60)),
+            "sent"
+        );
+    }
+
+    #[test]
+    fn a_failed_call_asks_nothing_more_and_the_same_ask_runs_again() {
+        let mut sessions = one_open();
+        sessions.want_window(SessionId(1), window(5_000, 60));
+        let (_, _, work) = take_host(&mut sessions);
+        let failed = SessionOutcome {
+            reply: Err("the view failed".into()),
+            wake_gadget: false,
+        };
+        sessions.finish(SessionId(1), &work, Ok(Some(failed)), false);
+        assert!(
+            sessions.take_work(SessionId(1)).is_none(),
+            "a failing view is not called again and again"
+        );
+        assert!(sessions.want_window(SessionId(1), window(5_000, 60)));
+    }
+
+    #[test]
+    fn a_window_ask_needs_an_open_session() {
+        let mut sessions = Sessions::default();
+        sessions
+            .open(SessionId(1), request(), quiet())
+            .expect("opens");
+        assert!(
+            !sessions.want_window(SessionId(1), window(0, 50)),
+            "opening"
+        );
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+        assert!(
+            !sessions.want_window(SessionId(1), window(0, 50)),
+            "running"
+        );
+        sessions.finish(SessionId(1), &work, Ok(Some(ok())), false);
+        sessions.close(SessionId(1));
+        assert!(
+            !sessions.want_window(SessionId(1), window(0, 50)),
+            "closing"
+        );
+        assert!(
+            !sessions.want_window(SessionId(7), window(0, 50)),
+            "unknown"
+        );
+    }
+
+    #[test]
+    fn the_remembered_key_rides_on_the_open() {
+        let mut sessions = Sessions::default();
+        let mut open = request();
+        open.remembered = Some("l7000".into());
+        sessions.open(SessionId(1), open, quiet()).expect("opens");
+        let Some(SessionWork::Open(request)) = sessions.take_work(SessionId(1)) else {
+            panic!("the open");
+        };
+        assert_eq!(request.remembered.as_deref(), Some("l7000"));
     }
 }

@@ -539,6 +539,9 @@ fn core_open(request: OpenViewRequest) -> core_views::OpenView {
         query: request.query,
         stamp: request.stamp,
         rebuild: request.rebuild,
+        // TODO: the key the launcher remembered for the view, so a long
+        // list opens around it (step U5, C13).
+        remembered: None,
     }
 }
 
