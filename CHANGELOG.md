@@ -84,6 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The GPUI build does not port the dev builds' mascot debug panel. Each
+  mascot draw writes one debug record to the developer console instead,
+  with the time, the chosen pool and its share, the character, the
+  variant, the conditions that held and the recent list.
 - On a small work area the GPUI launcher keeps the card 16 points above
   the bottom of the work area. It shows fewer than 8 result rows when
   they do not fit, scrolls the rest, and PageUp/PageDown move by the

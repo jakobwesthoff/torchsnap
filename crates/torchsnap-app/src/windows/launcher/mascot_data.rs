@@ -137,7 +137,7 @@ impl MascotData {
             now,
             location: system_location(&self.time_zones),
         };
-        torchsnap_core::mascot::selection::draw_mascot(DrawInput {
+        let draw = torchsnap_core::mascot::selection::draw_mascot(DrawInput {
             pools: &self.pools,
             mascots: &self.facts,
             holds: &|name| holds(name, &context),
@@ -145,8 +145,34 @@ impl MascotData {
             allow_nsfw,
             recent,
             random,
-        })
+        });
+        log_draw(&draw, recent);
+        draw
     }
+}
+
+/// Writes the draw as one debug record, so the developer console shows
+/// why the launcher wears this costume: the pool and its share, the
+/// conditions that held and the characters left out as recently shown.
+fn log_draw(draw: &MascotDraw, recent: &[String]) {
+    let share = draw
+        .shares
+        .iter()
+        .find(|share| share.pool == draw.pool)
+        .map_or(0.0, |share| share.share);
+    log::debug!(
+        target: "torchsnap_app::mascot",
+        time = draw.now.to_rfc3339().as_str(),
+        pool = draw.pool.as_str(),
+        share = share,
+        character = draw.character.as_str(),
+        variant = draw.variant.as_str(),
+        occasions = draw.conditions_held.join(", ").as_str(),
+        recent = recent.join(", ").as_str(),
+        excluded = draw.excluded;
+        "drew mascot {}",
+        draw.variant
+    );
 }
 
 #[cfg(test)]
@@ -186,6 +212,130 @@ mod tests {
             data.info(&draw.variant).map(|info| info.group.as_str()),
             Some("Christmas")
         );
+    }
+
+    // =========================================================
+    // The draw's log record
+    // =========================================================
+
+    /// A record of the `log` crate as the console would receive it.
+    #[derive(Debug, Clone)]
+    struct Captured {
+        level: log::Level,
+        target: String,
+        message: String,
+        fields: Vec<(String, String)>,
+    }
+
+    impl Captured {
+        fn field(&self, key: &str) -> &str {
+            self.fields
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value.as_str())
+                .unwrap_or_else(|| panic!("no field {key} in {:?}", self.fields))
+        }
+    }
+
+    thread_local! {
+        static CAPTURED: std::cell::RefCell<Vec<Captured>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    struct Pairs(Vec<(String, String)>);
+
+    impl<'kvs> log::kv::VisitSource<'kvs> for Pairs {
+        fn visit_pair(
+            &mut self,
+            key: log::kv::Key<'kvs>,
+            value: log::kv::Value<'kvs>,
+        ) -> Result<(), log::kv::Error> {
+            self.0.push((key.to_string(), value.to_string()));
+            Ok(())
+        }
+    }
+
+    /// Keeps the app's own records per thread, so parallel tests read
+    /// only what their own thread logged.
+    struct CapturingLogger;
+
+    impl log::Log for CapturingLogger {
+        fn enabled(&self, metadata: &log::Metadata) -> bool {
+            metadata.target().starts_with("torchsnap_app")
+        }
+
+        fn log(&self, record: &log::Record) {
+            if !self.enabled(record.metadata()) {
+                return;
+            }
+            let mut pairs = Pairs(Vec::new());
+            record.key_values().visit(&mut pairs).ok();
+            CAPTURED.with(|captured| {
+                captured.borrow_mut().push(Captured {
+                    level: record.level(),
+                    target: record.target().to_owned(),
+                    message: record.args().to_string(),
+                    fields: pairs.0,
+                });
+            });
+        }
+
+        fn flush(&self) {}
+    }
+
+    /// The records this thread logged while `run` ran.
+    fn logged_during(run: impl FnOnce()) -> Vec<Captured> {
+        static LOGGER: CapturingLogger = CapturingLogger;
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            log::set_logger(&LOGGER).expect("no other logger in the app's test binary");
+            log::set_max_level(log::LevelFilter::Debug);
+        });
+        CAPTURED.with(|captured| captured.borrow_mut().clear());
+        run();
+        CAPTURED.with(|captured| captured.borrow_mut().drain(..).collect())
+    }
+
+    #[test]
+    fn a_draw_logs_exactly_one_debug_record_with_what_led_to_it() {
+        let data = shipped();
+        let recent = vec!["snappy".to_owned(), "other".to_owned()];
+        let mut draw = None;
+        let records = logged_during(|| {
+            // The first number takes Christmas, then character and variant.
+            let mut randoms = [0.0, 0.0, 0.0].into_iter();
+            draw = Some(data.draw(at(12, 24, 12), true, &recent, &mut || {
+                randoms.next().unwrap_or(0.0)
+            }));
+        });
+        let draw = draw.expect("the closure ran");
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        let record = &records[0];
+        assert_eq!(record.level, log::Level::Debug);
+        assert_eq!(record.target, "torchsnap_app::mascot");
+        assert!(record.message.contains(&draw.variant), "{}", record.message);
+        assert_eq!(record.field("time"), "2026-12-24T12:00:00+00:00");
+        assert_eq!(record.field("pool"), "Christmas");
+        assert_eq!(record.field("share"), "0.4");
+        assert_eq!(record.field("character"), draw.character);
+        assert_eq!(record.field("variant"), draw.variant);
+        assert!(record.field("occasions").contains("christmas"));
+        assert_eq!(record.field("recent"), "snappy, other");
+        assert_eq!(record.field("excluded"), draw.excluded.to_string());
+    }
+
+    #[test]
+    fn an_all_year_draw_logs_the_all_year_pool_with_its_remaining_share() {
+        let data = shipped();
+        let records = logged_during(|| {
+            data.draw(at(7, 10, 13), true, &[], &mut || 0.0);
+        });
+
+        assert_eq!(records.len(), 1, "{records:?}");
+        assert_eq!(records[0].field("pool"), "all-year");
+        assert_eq!(records[0].field("share"), "1");
+        assert_eq!(records[0].field("occasions"), "");
+        assert_eq!(records[0].field("recent"), "");
     }
 
     #[test]
