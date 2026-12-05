@@ -484,7 +484,8 @@ impl SettingsModel {
     /// ours, and announces each key that differs. The values of a lost
     /// drain are dropped: a lag cannot tell them from a newer change of
     /// someone else, so the store wins, and the user's change shows as
-    /// reverted.
+    /// reverted. `save_failure` stays set, so a Retry can succeed although
+    /// the reverted value was never saved.
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.unsent.clear();
         let mut fresh: HashMap<String, Value> = self.port.entries().into_iter().collect();
@@ -1248,13 +1249,17 @@ mod tests {
     #[gpui::test]
     fn a_drain_that_runs_after_the_quit_does_not_write_over_it(cx: &mut TestAppContext) {
         let fake = FakeSettings::new([]);
-        let rig = rig(&fake, cx);
+        // The job runs after the quit even though the model dropped the
+        // task that awaits it, as core's pool runs a job it has not
+        // started yet.
+        let rig = rig_on(&fake, BlockingPool::Deferred, cx);
         rig.model.update(cx, |model, cx| {
             model.set_raw("k", json!("v1"), cx);
             model.flush(cx);
             model.set_raw("k", json!("v2"), cx);
             model.flush_blocking().expect("saves");
         });
+        crate::bridge::call::run_deferred_jobs();
         cx.run_until_parked();
 
         assert_eq!(fake.stored("k"), Some(json!("v2")));
@@ -1287,17 +1292,23 @@ mod tests {
         rig.model.update(cx, |model, cx| {
             model.set_raw("b", json!(2), cx);
             model.flush(cx);
+            // A Retry waits for the running drain, which the quit drops.
             model.retry_save(cx);
         });
         fake.heal_saves();
         rig.model
             .update(cx, |model, _| model.flush_blocking())
             .expect("saves");
-        let writes = fake.writes().len();
         cx.run_until_parked();
+        let before = fake.writes().len();
 
-        assert_eq!(fake.writes().len(), writes, "nothing runs after the quit");
-        assert_eq!(rig.failure(cx), None);
+        // A later drain that fails must not start the Retry from before
+        // the quit as well.
+        fake.fail_saves();
+        rig.set_raw("c", json!(3), cx);
+        settle(cx);
+
+        assert_eq!(fake.writes().len(), before + 1, "the drain alone");
     }
 
     #[gpui::test]

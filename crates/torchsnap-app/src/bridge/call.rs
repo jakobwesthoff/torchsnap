@@ -69,6 +69,28 @@ pub enum BlockingPool {
     /// without a thread or a panic.
     #[cfg(any(test, feature = "test-support"))]
     Failing,
+    /// A pool that keeps every job until [`run_deferred_jobs`] runs it, and
+    /// runs it even when its task was dropped meanwhile, as core's pool
+    /// does with a job that no thread has taken yet. A test uses it to
+    /// run a job after the code that started it moved on.
+    #[cfg(any(test, feature = "test-support"))]
+    Deferred,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static DEFERRED_JOBS: std::cell::RefCell<Vec<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Runs, on the calling thread, the jobs the [`BlockingPool::Deferred`]
+/// pool holds.
+#[cfg(any(test, feature = "test-support"))]
+pub fn run_deferred_jobs() {
+    let jobs = DEFERRED_JOBS.with(|jobs| std::mem::take(&mut *jobs.borrow_mut()));
+    for job in jobs {
+        job();
+    }
 }
 
 impl BlockingPool {
@@ -81,6 +103,23 @@ impl BlockingPool {
             Self::Core => call_blocking(cx, f),
             #[cfg(any(test, feature = "test-support"))]
             Self::TestExecutor => cx.background_executor().spawn(async move { Ok(f()) }),
+            #[cfg(any(test, feature = "test-support"))]
+            Self::Deferred => {
+                let (sender, receiver) = futures::channel::oneshot::channel();
+                DEFERRED_JOBS.with(|jobs| {
+                    jobs.borrow_mut().push(Box::new(move || {
+                        // A dropped task has no receiver; the job ran
+                        // all the same.
+                        drop(sender.send(f()));
+                    }));
+                });
+                cx.background_executor().spawn(async move {
+                    match receiver.await {
+                        Ok(output) => Ok(output),
+                        Err(futures::channel::oneshot::Canceled) => Err(BridgeError::TaskFailed),
+                    }
+                })
+            }
             #[cfg(any(test, feature = "test-support"))]
             Self::Failing => {
                 drop(f);
