@@ -1465,8 +1465,8 @@ reached, the gadget is being turned off or the owning view is closed),
 `NotInCall` (the call is not one a request may start from) or `Other`.
 `RequestError::Failed(e)` carries the service's own error, and
 `RequestError::Lost` says the request finished but the host kept no
-outcome for it. The three types can grow, so a `match` ends in a `_`
-arm. Dropping the future before it finishes cancels the request.
+outcome for it. `RequestError` and `StartError` can grow, so a `match`
+ends in a `_` arm. Dropping the future before it finishes cancels the request.
 
 The host caps the requests of one gadget:
 
@@ -2230,7 +2230,7 @@ services the gadget's code calls:
 | An [inline view](#inline-view) | `inline-view = true` |
 
 `logging`, `platform`, `assets`, `requests`, `settings`, `frecency` and
-the gadget package's `catalog` need no permission.
+the gadget package's `catalog` and `ui-host` need no permission.
 
 A grant can be refused in four ways:
 
