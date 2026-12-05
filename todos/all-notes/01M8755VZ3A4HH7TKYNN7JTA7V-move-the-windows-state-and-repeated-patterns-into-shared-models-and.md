@@ -32,7 +32,7 @@ Full report: [Windows review 2026-11-24](_assets/01M8755VZ3A4HH7TKYNN7JTA7V-move
 
 - 2026-11-24, Jakob: make welcome and update lean in the next round.
 - 2026-11-24, lead: the launcher model comes after the layout fixes of the launcher card chain.
-- 2026-11-24, Jakob: split `shared/gadget_view` into separate files and structure components more finely in general, not one file per component, but no files with thousands of lines.
+- 2026-11-24, Jakob: split `shared/gadget_view` into separate files and structure components more finely in general, not one file per component. He prefers smaller files over very large ones, as a preference and not a fixed rule: split a file where that makes semantic or architectural sense; a long file is often a sign that the architecture wants a refactor, which is then done when it makes the code better; never split only to make files smaller.
 
 ## Relations
 
