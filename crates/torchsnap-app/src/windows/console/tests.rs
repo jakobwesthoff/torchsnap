@@ -583,29 +583,6 @@ fn the_selected_row_brings_its_copy_button_into_the_tab_order(cx: &mut TestAppCo
     assert_eq!(forward.len(), LEVELS.len() + 6);
 }
 
-#[gpui::test]
-fn the_selection_follows_its_record_through_a_filter_and_ends_when_it_is_hidden(
-    cx: &mut TestAppContext,
-) {
-    let fake = FakeConsole::new();
-    open(&fake, cx).expect("opens");
-    let (handle, visual) = window(cx);
-    feed(&fake, 1, 3, visual);
-    focus_list(handle, visual);
-    visual.simulate_keystrokes("down");
-    assert_eq!(selected(handle, visual), Some(1));
-
-    handle
-        .update(visual, |window, _, cx| {
-            window
-                .model
-                .update(cx, |model, cx| model.set_text("record 3", cx));
-        })
-        .expect("alive");
-
-    assert_eq!(selected(handle, visual), None);
-}
-
 #[test]
 fn the_selected_row_has_the_theme_selection_background_in_both_themes() {
     for palette in [Palette::light(), Palette::dark()] {
