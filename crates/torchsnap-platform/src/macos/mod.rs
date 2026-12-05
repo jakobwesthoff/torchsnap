@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
 //! names the package that implements it.
 
+pub mod bundle;
 pub mod clipboard;
 pub mod hotkeys;
 pub mod icons;
@@ -35,8 +36,7 @@ pub fn platform(_sinks: &PlatformSinks) -> Platform {
         // TODO: the single-instance endpoint (F8a), which forwards later
         // launches to `sinks.on_launch`.
         single_instance: unsupported.clone(),
-        // TODO: bundle swap and relaunch (R7).
-        bundle: unsupported.clone(),
+        bundle: Arc::new(bundle::MacBundleInstaller::new()),
         // TODO: app and settings discovery and system info (F8e).
         app_discovery: unsupported.clone(),
         settings_discovery: unsupported.clone(),

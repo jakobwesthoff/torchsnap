@@ -56,6 +56,17 @@ pub enum PlatformError {
         operation: &'static str,
         message: String,
     },
+    /// The user cancelled a prompt the call needed, such as the
+    /// administrator password prompt of an install.
+    Cancelled { operation: &'static str },
+    /// The installed bundle was not replaced. `kept_backup` is set when
+    /// the previous version did not return to its place and says where
+    /// it is instead.
+    NotReplaced {
+        operation: &'static str,
+        message: String,
+        kept_backup: Option<PathBuf>,
+    },
 }
 
 impl PlatformError {
@@ -77,6 +88,21 @@ impl fmt::Display for PlatformError {
                 write!(f, "{operation} must run on the main thread")
             }
             Self::Failed { operation, message } => write!(f, "{operation} failed: {message}"),
+            Self::Cancelled { operation } => write!(f, "{operation} was cancelled"),
+            Self::NotReplaced {
+                operation,
+                message,
+                kept_backup: None,
+            } => write!(f, "{operation} failed: {message}"),
+            Self::NotReplaced {
+                operation,
+                message,
+                kept_backup: Some(backup),
+            } => write!(
+                f,
+                "{operation} failed: {message}; the previous version is kept at {}",
+                backup.display()
+            ),
         }
     }
 }
@@ -165,13 +191,25 @@ pub trait SingleInstance: Send + Sync {
 
 /// Swaps an installed bundle for a staged one and relaunches it. The rules
 /// that decide whether an install is allowed live in core; this trait only
-/// moves files and starts processes.
+/// checks signatures, moves files and starts processes. Core's
+/// `BundleSwap` has the same operations; the app maps one onto the other.
+/// Every call blocks, so callers run it off the main thread.
 pub trait BundleInstaller: Send + Sync {
-    /// The bundle the running binary belongs to.
+    /// The bundle the running binary belongs to. Core's `location.rs`
+    /// decides whether it can replace itself there.
     fn locate(&self) -> PlatformResult<PathBuf>;
-    /// Replaces `target` with `staged`, asking for administrator rights
-    /// when the user cannot write `target`'s parent.
-    fn install(&self, staged: &Path, target: &Path) -> PlatformResult<()>;
+    /// A directory on `bundle`'s volume for the staging directory, as the
+    /// swap is a rename and works only within one volume.
+    fn staging_root(&self, bundle: &Path) -> PlatformResult<PathBuf>;
+    /// Checks the code signature of the staged bundle.
+    fn verify_staged(&self, staged: &Path) -> PlatformResult<()>;
+    /// Replaces `bundle` with `staged`, asking for administrator rights
+    /// when the user cannot write `bundle`'s parent. A cancelled prompt is
+    /// [`PlatformError::Cancelled`]; any other failure is
+    /// [`PlatformError::NotReplaced`], naming the previous version's place
+    /// when it did not return to `bundle`.
+    fn install(&self, staged: &Path, bundle: &Path) -> PlatformResult<()>;
+    /// Starts `bundle` once this process has exited.
     fn relaunch(&self, bundle: &Path) -> PlatformResult<()>;
 }
 
