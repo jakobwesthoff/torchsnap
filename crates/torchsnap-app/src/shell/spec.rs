@@ -109,6 +109,11 @@ pub trait WindowSpec: Render + Sized + 'static {
     fn build(params: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self;
     /// The window is open and was asked for again.
     fn reopen(&mut self, params: Self::Params, window: &mut Window, cx: &mut Context<Self>);
+    /// Why the window cannot open now, `None` when it can. A window that
+    /// exists only while a setting is on says so here.
+    fn unavailable(_cx: &App) -> Option<String> {
+        None
+    }
     /// Whether a close that is not forced may proceed.
     fn may_close(&self, _cx: &App) -> bool {
         true
