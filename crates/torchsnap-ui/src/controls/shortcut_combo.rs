@@ -284,11 +284,17 @@ impl Recorder {
         }
     }
 
+    /// Whether a key was rejected during this recording.
+    pub fn is_rejected(&self) -> bool {
+        matches!(self.state, State::Recording { rejected: true, .. })
+    }
+
     /// The line below the recorder.
     pub fn hint(&self) -> &'static str {
-        match self.state {
-            State::Recording { rejected: true, .. } => HINT_REJECTED,
-            _ => HINT_IDLE,
+        if self.is_rejected() {
+            HINT_REJECTED
+        } else {
+            HINT_IDLE
         }
     }
 }
