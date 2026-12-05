@@ -24,5 +24,5 @@ Run `just test-visual` on a second Mac. When it passes, record that in `docs/dev
 
 ## Relations
 
-- Relates to: [Run the end-to-end control tests and visual tests in a required gate](01M7MPMVC996MQC4XAK63K65WZ-run-the-end-to-end-control-tests-and-visual-tests-in-a-required-gate.md), the gate these tests belong in
+- Relates to: [Run the control and visual tests in a CI job](01M7MPMVC996MQC4XAK63K65WZ-run-the-control-and-visual-tests-in-a-ci-job.md), the gate these tests belong in
 - Blocked by: access to a second Mac

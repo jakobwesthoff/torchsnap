@@ -28,4 +28,4 @@ Registry test: open, faded close, open again: shown count 2, windows created 1. 
 
 ## Relations
 
-- Relates to: [Run the end-to-end control tests and visual tests in a required gate](01M7MPMVC996MQC4XAK63K65WZ-run-the-end-to-end-control-tests-and-visual-tests-in-a-required-gate.md), why this went unnoticed
+- Relates to: [Run the control and visual tests in a CI job](01M7MPMVC996MQC4XAK63K65WZ-run-the-control-and-visual-tests-in-a-ci-job.md), why this went unnoticed

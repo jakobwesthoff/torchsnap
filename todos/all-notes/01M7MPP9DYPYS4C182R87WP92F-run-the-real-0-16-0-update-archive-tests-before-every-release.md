@@ -25,4 +25,4 @@ The new verifier and extractor replace Tauri's. If the signed-bytes convention (
 
 ## Relations
 
-- Relates to: [Run the end-to-end control tests and visual tests in a required gate](01M7MPMVC996MQC4XAK63K65WZ-run-the-end-to-end-control-tests-and-visual-tests-in-a-required-gate.md), another test suite no gate runs
+- Relates to: [Run the control and visual tests in a CI job](01M7MPMVC996MQC4XAK63K65WZ-run-the-control-and-visual-tests-in-a-ci-job.md), another test suite no gate runs

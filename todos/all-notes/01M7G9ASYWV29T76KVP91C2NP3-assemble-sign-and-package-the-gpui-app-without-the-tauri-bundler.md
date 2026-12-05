@@ -7,17 +7,15 @@ tags: [gpui-rewrite, macos, ci]
 ---
 # Assemble, sign and package the GPUI app without the Tauri bundler
 
-`tauri build` assembled, signed, notarized and packaged the app. Without Tauri the repository needs its own bundle assembly, signing, notarization, DMG, update-archive signing and release recipes, plus a raised macOS minimum with protection for old Macs. REL has the full specification (sections 4 to 8 and 10 to 12). LOG is `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/`; PKG, ARCH, REL, DOCS are the plan files named in the plan todo. Jakob's confirmed answers: first release through the existing feed at parity, macOS minimum raised with feed-side protection, styled DMG via dmgbuild, one arm64 DMG, identifier `app.torchsnap`, Accessory app (no Dock icon), restart after install kept.
+`tauri build` assembled, signed, notarized and packaged the app. The GPUI app does this with its own recipes. Bundle assembly, the raised macOS minimum, signing, notarization, the dmgbuild DMG, the archive signing tool and feed, and the `just/release.just` recipes are merged (ADRs 0080, 0086, 0087, 0088). What remains is below.
 
-## State (2026-11-16)
+Jakob's decisions: first release through the existing feed at parity, macOS minimum raised with feed-side protection, styled DMG via dmgbuild, one arm64 DMG, identifier `app.torchsnap`, Accessory app (no Dock icon), restart after install kept.
 
-Merged: R1 bundle assembly and the macOS floor (3e49a76f, 5d3a8ca5, c2044f5c, 8347a8ec, 72a7ac32; ADR 0080 and 0088, floor measured as macOS 11.0), R2 signing and notarization (2a6ec0b4), R3 DMG with dmgbuild (783f126d, 176bb912; ADR 0087), R4 archive signing tool and feed (3dd0d4bb, 98f5390c, 30073b80; ADR 0086). The old recipes keep working for Tauri hotfix releases built from `main` until the cutover.
+## Remaining
 
-## Scope (what remains)
-
-- R5 release recipes (`just/release.just` rewrite, lands right before the cutover): `release-build` and `release-publish` with the new tools, version only bumped in `torchsnap-app`, release notes and `release.json` feed content, polling `latest.json` with cache busting for up to 20 minutes after the web deploy and printing a manual check on timeout. The Homebrew cask bump of README step 9 stays; the cask changes are the todo "Update the Homebrew cask for the GPUI app".
-- R12 ADRs and release docs: collect the texts the packages wrote and finish them (0086 sign-update, 0087 dmgbuild, 0088 macOS minimum file, 0089 updater engine, 0090 bridge; the ADR registry is the docs plan section 1; all accepted on 2026-11-16).
-- Doc notes still to deliver: "how update archives are signed", "release procedure", "release.env variables".
+- Cutover: `just/release.just` no longer mentions Tauri, but whether the old Tauri recipes are gone and releases now run from the new recipes is unconfirmed. Check that state before treating the cutover as done.
+- Doc notes "how update archives are signed", "release procedure" and "release.env variables": a phrase search of `torchsnap-docs-gpui-rewrite/src` found none of them. They are not yet found and need checking, then writing where missing.
+- The Homebrew cask bump stays in its own todo "Update the Homebrew cask for the GPUI app".
 - Run `release-build` with the sandbox disabled (project rule).
 
 ## Done when

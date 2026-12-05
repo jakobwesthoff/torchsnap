@@ -3,7 +3,7 @@ title: "Command rule binary is looked up on PATH at every spawn instead of once 
 kind: bug
 component: gadget-host
 status: needs-discussion
-impact: high
+impact: low
 tags: [security, capabilities]
 ---
 # Command rule binary is looked up on PATH at every spawn instead of once at load
