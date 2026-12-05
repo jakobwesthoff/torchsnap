@@ -390,8 +390,43 @@ async fn leader_panic_unblocks_subscribers_with_unreachable() {
     let sub_a_result = sub_a.await.expect("subscriber a should not panic");
     let sub_b_result = sub_b.await.expect("subscriber b should not panic");
 
-    assert!(matches!(sub_a_result, LookupResult::Unreachable));
-    assert!(matches!(sub_b_result, LookupResult::Unreachable));
+    // A subscriber that registered in time gets the guard's fallback,
+    // `Unreachable`. One that arrived after the leader unwound fetched for
+    // itself and found nothing at the mock server, `ReachableNoData`; under
+    // load the 20 ms head start can be gone by then.
+    for result in [sub_a_result, sub_b_result] {
+        assert!(
+            matches!(
+                result,
+                LookupResult::Unreachable | LookupResult::ReachableNoData
+            ),
+            "{result:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lookup_that_starts_after_the_leader_panicked_does_not_panic_too() {
+    // The induced panic is for the one fetch that was armed. A caller that
+    // arrives after the leader's panic found `in_flight` empty and runs
+    // the fetch itself, which must not panic again: under load a
+    // subscriber of the test above can arrive that late.
+    let env = new_test_env();
+    let domain = "boom-once.test";
+    env.service
+        .set_test_panic_after(domain, std::time::Duration::ZERO);
+
+    let svc = Arc::clone(&env.service);
+    let leader = tokio::task::spawn_blocking(move || {
+        svc.lookup(domain, LookupMode::Blocking).expect("valid")
+    })
+    .await;
+    assert!(leader.is_err(), "the armed fetch panics: {leader:?}");
+
+    let late = blocking_lookup(&env.service, domain).await;
+
+    // The mock server has no route, so the fetch itself finds nothing.
+    assert!(matches!(late, LookupResult::ReachableNoData), "{late:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
