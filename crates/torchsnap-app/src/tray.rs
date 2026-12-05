@@ -12,11 +12,13 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use gpui::{App, Entity, Global};
+use torchsnap_core::settings::keys::DevConsoleEnabled;
 use torchsnap_core::updates::state::Phase;
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
 
-use crate::app_state;
+use crate::app_state::{self, AppState};
 use crate::keymap;
+use crate::models::settings::SettingsModel;
 use crate::models::update::UpdateModel;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
@@ -142,7 +144,7 @@ impl Shown {
 }
 
 /// Shows the tray on the main thread's platform, with the menu for the
-/// default view.
+/// view the settings give.
 pub fn init(cx: &mut App) {
     match MainThreadPlatform::current() {
         Some(platform) => install(platform.tray, cx),
@@ -156,15 +158,51 @@ fn install(tray: Rc<dyn Tray>, cx: &mut App) {
         return;
     }
     tray_id(cx).set(tray.id());
+    let settings = settings_model(cx);
     let shown = Shown {
         tray,
-        view: TrayView::default(),
+        view: TrayView {
+            developer_tools: settings
+                .as_ref()
+                .is_some_and(|settings| settings.read(cx).get::<DevConsoleEnabled>()),
+            ..TrayView::default()
+        },
     };
-    // `show` makes every item visible; the default view hides the
-    // developer tools.
+    // `show` makes every item visible; the view decides whether the
+    // developer tools stay so.
     shown.set_developer_tools(shown.view.developer_tools);
     cx.set_global(shown);
+    if let Some(settings) = settings {
+        observe_settings(&settings, cx);
+    }
     observe_update(cx);
+}
+
+/// The settings model, absent before the app's models exist.
+fn settings_model(cx: &App) -> Option<Entity<SettingsModel>> {
+    cx.try_global::<AppState>()?
+        .models
+        .as_ref()
+        .map(|models| models.settings.clone())
+}
+
+/// Shows or hides "Developer Tools..." as `devConsole.enabled` changes.
+/// Every change of the model arrives here, and `sync` drops the ones that
+/// leave the view as it was.
+fn observe_settings(settings: &Entity<SettingsModel>, cx: &mut App) {
+    cx.observe(settings, |settings, cx| {
+        let developer_tools = settings.read(cx).get::<DevConsoleEnabled>();
+        let Some(shown) = cx.try_global::<Shown>() else {
+            return;
+        };
+        // The update label stays as it is.
+        let view = TrayView {
+            developer_tools,
+            ..shown.view.clone()
+        };
+        sync(view, cx);
+    })
+    .detach();
 }
 
 /// Relabels "Check for Updates..." as the update model's phase changes,
@@ -196,10 +234,6 @@ fn sync_update_label(model: &Entity<UpdateModel>, cx: &mut App) {
 }
 
 /// Brings the tray in line with `view`, touching only what changed.
-///
-/// TODO: observe `SettingsModel` (F6) for the developer tools flag and
-/// call this from its observer; until it exists nothing calls it for
-/// that flag.
 pub fn sync(view: TrayView, cx: &mut App) {
     let Some(shown) = cx.try_global::<Shown>() else {
         return;
@@ -260,16 +294,20 @@ fn run(action: TrayAction, cx: &mut App) {
 mod tests {
     use std::cell::{Cell, RefCell};
 
-    use gpui::TestAppContext;
+    use gpui::{AppContext as _, TestAppContext};
+    use torchsnap_core::settings::keys::{DevConsoleEnabled, FrecencyEnabled};
     use torchsnap_core::updates::state::{Available, FailedStep, Phase};
     use torchsnap_platform::fake::Fake;
 
     use super::*;
-    use crate::app_state::AppState;
+    use crate::app_state::{AppState, Models};
     use crate::bridge::call::BlockingPool;
+    use crate::models::launcher_session::LauncherSession;
+    use crate::models::settings::SettingsModel;
     use crate::ports::update::UpdatePort;
     use crate::shell::registry::LauncherControl;
     use crate::shell::spec::WindowId;
+    use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
     use crate::test_support::settings::{FakeSettings, settings_model};
     use crate::test_support::update::FakeUpdate;
 
@@ -318,13 +356,42 @@ mod tests {
     }
 
     fn installed(cx: &mut TestAppContext) -> Fake {
+        installed_with(&[], cx).0
+    }
+
+    /// The tray installed over app models whose settings hold `stored`.
+    fn installed_with(
+        stored: &[(&'static str, serde_json::Value)],
+        cx: &mut TestAppContext,
+    ) -> (Fake, Entity<SettingsModel>) {
         let fake = Fake::new();
         let tray = fake.main_thread().tray;
-        cx.update(|cx| {
+        let stored = stored.to_vec();
+        let settings = cx.update(|cx| {
             register_recorders(cx);
+            let settings = settings_model(FakeSettings::new(stored), cx);
+            let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let mut state = AppState::new(torchsnap_platform::Platform::unsupported());
+            state.models = Some(Models {
+                settings: settings.clone(),
+                gadgets,
+                launcher_session,
+            });
+            cx.set_global(state);
             install(tray, cx);
+            settings
         });
-        fake
+        (fake, settings)
+    }
+
+    fn set_dev_console(settings: &Entity<SettingsModel>, on: bool, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            settings.update(cx, |settings, cx| {
+                settings.set::<DevConsoleEnabled>(on, cx);
+            });
+        });
+        cx.run_until_parked();
     }
 
     fn choose(cx: &mut TestAppContext, id: &str) {
@@ -386,6 +453,49 @@ mod tests {
     fn developer_tools_start_hidden(cx: &mut TestAppContext) {
         let fake = installed(cx);
         assert!(fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+    }
+
+    #[gpui::test]
+    fn developer_tools_show_at_start_while_the_setting_is_on(cx: &mut TestAppContext) {
+        let (fake, _) = installed_with(&[("devConsole.enabled", serde_json::json!(true))], cx);
+        assert!(!fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+    }
+
+    #[gpui::test]
+    fn switching_the_setting_shows_and_hides_developer_tools(cx: &mut TestAppContext) {
+        let (fake, settings) = installed_with(&[], cx);
+        assert!(fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+        set_dev_console(&settings, true, cx);
+        assert!(!fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+        set_dev_console(&settings, false, cx);
+        assert!(fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+    }
+
+    #[gpui::test]
+    fn another_setting_changing_makes_no_platform_call(cx: &mut TestAppContext) {
+        let (fake, settings) = installed_with(&[], cx);
+        let before = fake.calls().len();
+        cx.update(|cx| {
+            settings.update(cx, |settings, cx| {
+                settings.set::<FrecencyEnabled>(false, cx);
+            });
+        });
+        cx.run_until_parked();
+        assert_eq!(fake.calls().len(), before);
+    }
+
+    #[gpui::test]
+    fn an_offer_keeps_developer_tools_shown_by_the_setting(cx: &mut TestAppContext) {
+        let (fake, _) = installed_with(&[("devConsole.enabled", serde_json::json!(true))], cx);
+        let update = update_model(Phase::Idle, cx);
+        cx.update(observe_update);
+        update.announce_phase(offer("0.17.0"));
+        cx.run_until_parked();
+        assert!(!fake.state().hidden_tray_items.contains(DEVELOPER_TOOLS));
+        assert_eq!(
+            labels_set(&fake),
+            ["Tray::set_label check-updates=Update to 0.17.0..."]
+        );
     }
 
     #[gpui::test]
