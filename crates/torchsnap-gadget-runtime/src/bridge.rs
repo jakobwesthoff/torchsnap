@@ -867,14 +867,17 @@ impl WasmGadgetBridge {
     ///
     /// Construction is cheap — no WASM compilation happens
     /// here. The `CachedComponent` compiles (or deserializes
-    /// from the disk cache) on first `acquire()`, which is
-    /// triggered by `ensure_instance()` during `enable()`.
+    /// from the `compile_cache` directory) on first `acquire()`, which is
+    /// triggered by `ensure_instance()` during `enable()`. The app passes
+    /// [`compile_cache_dir`](super::runtime::compile_cache_dir) of the
+    /// gadget's home.
     pub fn new(
         manifest: Manifest,
         runtime: Arc<WasmRuntime>,
         log: Log,
         source: Arc<dyn GadgetSource + Send + Sync>,
         app_data_dir: &std::path::Path,
+        compile_cache: std::path::PathBuf,
         caps: Arc<torchsnap_caps::ProvisionedCaps>,
     ) -> anyhow::Result<Self> {
         use anyhow::Context;
@@ -913,7 +916,7 @@ impl WasmGadgetBridge {
             },
         };
 
-        let cached = CachedComponent::new(runtime, log, Arc::clone(&source), gadget_data.clone());
+        let cached = CachedComponent::new(runtime, log, Arc::clone(&source), compile_cache);
 
         let app_icon_resolver = caps
             .icon_cache

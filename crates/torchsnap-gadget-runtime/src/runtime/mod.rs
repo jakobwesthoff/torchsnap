@@ -72,7 +72,7 @@ mod request_tests;
 #[cfg(test)]
 mod session_request_tests;
 
-pub use cached_component::CachedComponent;
+pub use cached_component::{CachedComponent, compile_cache_dir};
 pub use engine::WasmRuntime;
 pub use host::sql::{SqlConfig, SqlHandleEntry};
 pub use instance::WasmGadgetInstance;

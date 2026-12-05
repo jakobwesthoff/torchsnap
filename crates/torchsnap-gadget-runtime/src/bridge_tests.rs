@@ -93,6 +93,27 @@ fn test_runtime() -> Arc<WasmRuntime> {
     WasmRuntime::new().expect("runtime construction succeeds")
 }
 
+/// The compile cache of the gadget `source` holds, shared by every test
+/// that builds a bridge over this content, and compiled before the first
+/// of them gets it. A bridge of a test would otherwise compile the fixture
+/// into a temporary directory and write the compiled file again each time.
+/// The tests of `CachedComponent` keep a directory of their own.
+pub(super) fn shared_compile_cache(
+    source: &Arc<dyn GadgetSource + Send + Sync>,
+) -> std::path::PathBuf {
+    let wasm = source.read_wasm().unwrap_or_default();
+    torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
+        let mut cached = CachedComponent::new(
+            test_runtime(),
+            quiet_console(),
+            Arc::clone(source),
+            dir.to_path_buf(),
+        );
+        // A gadget that does not compile fails in the test that enables it.
+        drop(cached.acquire());
+    })
+}
+
 pub(super) fn test_caps() -> Arc<torchsnap_caps::ProvisionedCaps> {
     Arc::new(test_caps_inner())
 }
@@ -107,12 +128,14 @@ fn test_bridge(fixture: &str, app_data_dir: &std::path::Path) -> anyhow::Result<
             .with_context(|| format!("open fixture `{fixture}`"))?,
     );
     let manifest = source.manifest().clone();
+    let compile_cache = shared_compile_cache(&source);
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         app_data_dir,
+        compile_cache,
         test_caps(),
     )
 }
@@ -132,12 +155,14 @@ fn test_bridge_with_caps(
             .with_context(|| format!("open fixture `{fixture}`"))?,
     );
     let manifest = source.manifest().clone();
+    let compile_cache = shared_compile_cache(&source);
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         app_data_dir,
+        compile_cache,
         caps,
     )
 }
@@ -214,12 +239,14 @@ fn settings_page_comes_from_the_manifest() {
 
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest.clone(),
         test_runtime(),
         quiet_console(),
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge construction");
@@ -240,12 +267,14 @@ fn bridge_with_manifest_extra(
         .expect("extended manifest parses");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+    let compile_cache = shared_compile_cache(&source);
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         app_data_dir,
+        compile_cache,
         test_caps(),
     )
     .expect("bridge construction")
@@ -269,12 +298,14 @@ fn bridge_declaring_api(
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         app_data_dir,
+        compile_cache,
         test_caps(),
     )
     .expect("bridge construction");
@@ -365,12 +396,14 @@ fn a_component_for_an_older_api_without_an_api_field_gets_the_same_message() {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         source.manifest().clone(),
         test_runtime(),
         context,
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge construction");
@@ -718,8 +751,17 @@ fn async_bridge_edited(
     );
     let mut manifest = source.manifest().clone();
     edit(&mut manifest);
-    let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
-        .expect("bridge construction");
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        test_runtime(),
+        context,
+        source,
+        dir,
+        compile_cache,
+        caps,
+    )
+    .expect("bridge construction");
     let (sender, receiver) = std::sync::mpsc::channel();
     Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
     Gadget::enable(&bridge).expect("the fixture enables");
@@ -745,8 +787,17 @@ fn requests_bridge(
             .expect("open the fixture"),
     );
     let manifest = source.manifest().clone();
-    let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
-        .expect("bridge construction");
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        test_runtime(),
+        context,
+        source,
+        dir,
+        compile_cache,
+        caps,
+    )
+    .expect("bridge construction");
     let (sender, receiver) = std::sync::mpsc::channel();
     Gadget::set_effect_sink(&bridge, Arc::new(RecordingSink(Mutex::new(sender))));
     Gadget::enable(&bridge).expect("the fixture enables");
@@ -955,12 +1006,14 @@ fn test_bridge_collecting(
     );
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         app_data_dir,
+        compile_cache,
         test_caps(),
     )
     .expect("bridge construction");
@@ -1820,12 +1873,14 @@ fn views_bridge_under(
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(limits).expect("runtime"),
         quiet_console(),
         source,
         tmp,
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -2098,12 +2153,14 @@ fn bridge_with_manifest(
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let mut manifest = source.manifest().clone();
     edit(&mut manifest);
+    let compile_cache = shared_compile_cache(&source);
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         dir,
+        compile_cache,
         test_caps(),
     )
     .expect("bridge construction")
@@ -2252,8 +2309,17 @@ pub(super) fn collecting_bridge_with(
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
-    let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, dir, caps)
-        .expect("bridge construction");
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        test_runtime(),
+        context,
+        source,
+        dir,
+        compile_cache,
+        caps,
+    )
+    .expect("bridge construction");
     Gadget::enable(&bridge).expect("the fixture enables");
     (bridge, collector)
 }
@@ -2859,12 +2925,14 @@ icon = "heroicons:x-mark"
     let manifest = source.manifest().clone();
     let app_data = tempfile::tempdir().expect("tempdir");
 
+    let compile_cache = shared_compile_cache(&source);
     let result = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         app_data.path(),
+        compile_cache,
         test_caps(),
     );
     // Construction is lazy — the error surfaces on first
@@ -3154,12 +3222,14 @@ fn a_trap_during_execute_gives_the_footer_one_line_and_the_log_the_backtrace() {
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -3215,12 +3285,14 @@ fn an_action_that_works_names_no_command_in_the_file_at_level_debug() {
     assert!(collector.set_file_mirror(move |record| {
         sink.lock().expect("never poisoned").push(record.clone());
     }));
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -3260,12 +3332,14 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_without_t
     assert!(collector.set_file_mirror(move |record| {
         sink.lock().expect("never poisoned").push(record.clone());
     }));
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -3417,12 +3491,14 @@ fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(limits).expect("runtime"),
         quiet_console(),
         source,
         tmp,
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -3471,12 +3547,21 @@ fn cutting_bridge_under(
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
-    let bridge = WasmGadgetBridge::new(manifest, runtime, context, source, tmp, test_caps())
-        .expect("bridge")
-        .with_teardown_times(
-            std::time::Duration::from_millis(200),
-            std::time::Duration::from_secs(1),
-        );
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        runtime,
+        context,
+        source,
+        tmp,
+        compile_cache,
+        test_caps(),
+    )
+    .expect("bridge")
+    .with_teardown_times(
+        std::time::Duration::from_millis(200),
+        std::time::Duration::from_secs(1),
+    );
     bridge.enable().expect("the fixture enables");
     let causes = Causes::default();
     let sink = Arc::clone(&causes);
@@ -3604,8 +3689,17 @@ fn catalog_bridge_probed(
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
-    let bridge = WasmGadgetBridge::new(manifest, test_runtime(), context, source, tmp, test_caps())
-        .expect("bridge");
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        manifest,
+        test_runtime(),
+        context,
+        source,
+        tmp,
+        compile_cache,
+        test_caps(),
+    )
+    .expect("bridge");
     let (bridge, probe) = probed(bridge);
     Gadget::enable(&bridge).expect("the fixture enables");
     (bridge, collector, probe)
@@ -4784,12 +4878,14 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -4814,12 +4910,14 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -5015,12 +5113,14 @@ fn calls_that_find_the_slot_empty_after_a_crash_are_no_bug() {
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         tmp.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge");
@@ -5116,12 +5216,14 @@ migrations = ["migrations/001_init.sql"]
         std::time::Duration::from_secs(10),
     ))));
 
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         app_data.path(),
+        compile_cache,
         caps,
     )
     .expect("bridge construction");
@@ -5201,12 +5303,14 @@ fn sql_transaction_bridge_on(
         limit,
     ))));
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         source.manifest().clone(),
         runtime,
         context,
         source,
         app_data,
+        compile_cache,
         caps,
     )
     .expect("bridge construction");
@@ -5656,12 +5760,14 @@ migrations = ["migrations/001_init.sql"]
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&gadget_dir).expect("open directory"));
     let manifest = source.manifest().clone();
+    let compile_cache = shared_compile_cache(&source);
     WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         app_data_dir,
+        compile_cache,
         test_caps(),
     )
 }
@@ -5773,12 +5879,14 @@ cron = "*/5 * * * *"
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&gadget_dir).expect("open directory"));
     let manifest = source.manifest().clone();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         app_data.path(),
+        compile_cache,
         test_caps(),
     )
     .expect("bridge construction");
@@ -5847,12 +5955,14 @@ fn migrating_bridge(
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
     let timers = Arc::new(HandTimers::default());
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         context,
         source,
         tmp,
+        compile_cache,
         test_caps_with_sql(Some(Arc::clone(&storage))),
     )
     .expect("bridge construction")
@@ -6128,12 +6238,14 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         test_runtime(),
         quiet_console(),
         source,
         tmp.path(),
+        compile_cache,
         test_caps_with_sql(Some(Arc::clone(&storage))),
     )
     .expect("bridge construction");

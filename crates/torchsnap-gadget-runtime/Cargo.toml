@@ -37,6 +37,7 @@ unicode-segmentation = "1.13"
 wasmtime = { version = "51.0", default-features = false, features = ["async", "component-model", "winch"] }
 wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"] }
 wasmtime-wasi-io = "51"
+tempfile = "3.27.0"
 
 [target."cfg(unix)".dev-dependencies]
 libc = "0.2.186"
@@ -53,7 +54,6 @@ torchsnap-test-support = { path = "../torchsnap-test-support" }
 httpmock = "0.9"
 image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
 rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
-tempfile = "3.27.0"
 toml = "1.1.2"
 url = "2"
 wit-parser = "=0.263.0"

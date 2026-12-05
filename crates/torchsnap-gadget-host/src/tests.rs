@@ -202,6 +202,25 @@ fn greeting_entry() -> CatalogEntry {
     }
 }
 
+/// The compile cache of the gadget `source` holds, shared by every test
+/// that builds a bridge over this content and compiled before the first of
+/// them gets it.
+fn shared_compile_cache(
+    source: &Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>,
+) -> std::path::PathBuf {
+    let wasm = source.read_wasm().unwrap_or_default();
+    torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
+        let mut cached = torchsnap_gadget_runtime::runtime::CachedComponent::new(
+            torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
+            torchsnap_console::testing::quiet_console(),
+            Arc::clone(source),
+            dir.to_path_buf(),
+        );
+        // A gadget that does not compile fails in the test that enables it.
+        drop(cached.acquire());
+    })
+}
+
 /// The committed catalog-gadget fixture, enabled: it publishes the same
 /// entry at enable.
 fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::WasmGadgetBridge {
@@ -211,12 +230,14 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
         torchsnap_gadget_source::source::DirectorySource::open(&fixture).expect("open the fixture"),
     );
+    let compile_cache = shared_compile_cache(&source);
     let bridge = torchsnap_gadget_runtime::bridge::WasmGadgetBridge::new(
         source.manifest().clone(),
         torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
         torchsnap_console::testing::quiet_console(),
         source,
         dir,
+        compile_cache,
         no_caps(),
     )
     .expect("bridge");

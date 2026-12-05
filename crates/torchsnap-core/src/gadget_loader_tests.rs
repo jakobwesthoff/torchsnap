@@ -566,6 +566,46 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
     );
 }
 
+/// The loader hands the bridge the compile cache in the gadget's home, so
+/// the compiled file of an enabled gadget lands where the app keeps it.
+#[test]
+fn an_enabled_gadget_keeps_its_compiled_file_in_the_compile_cache_of_its_home() {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &quiet_console(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+    )
+    .expect("scan succeeds");
+    fixture
+        .context
+        .store
+        .set("enabled.minimal-gadget", serde_json::Value::Bool(true));
+
+    fixture
+        .host
+        .retry_enable("minimal-gadget")
+        .expect("the switch is on");
+
+    let cache = fixture
+        .dir
+        .path()
+        .join("gadget-home/minimal-gadget/compile-cache");
+    let compiled: Vec<_> = std::fs::read_dir(&cache)
+        .unwrap_or_else(|error| panic!("{}: {error}", cache.display()))
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    assert_eq!(compiled.len(), 1, "{compiled:?}");
+    assert!(
+        compiled[0].to_string_lossy().ends_with(".cwasm"),
+        "{compiled:?}"
+    );
+}
+
 #[test]
 fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
     let mut fixture = fixture();

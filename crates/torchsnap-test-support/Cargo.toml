@@ -4,9 +4,10 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Helpers the tests of the Torchsnap crates share: a capturing logger and a read-only directory guard"
+description = "Helpers the tests of the Torchsnap crates share: a capturing logger, a read-only directory guard and shared compile-cache directories"
 
 [dependencies]
+blake3 = "1.8.3"
 log = { version = "0.4.35", features = ["kv"] }
 
 [lints]

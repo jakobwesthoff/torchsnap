@@ -14,7 +14,8 @@
 //! have unit tests in the model crate.
 
 use super::tests::{
-    FIXTURE_ROOT, Views, finishes_within_ten_seconds, item_keys, next_view_message, test_caps_inner,
+    FIXTURE_ROOT, Views, finishes_within_ten_seconds, item_keys, next_view_message,
+    shared_compile_cache, test_caps_inner,
 };
 use super::*;
 use crate::runtime::WasmRuntime;
@@ -53,12 +54,14 @@ fn hostile_bridge(
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::with_limits(limits).expect("runtime"),
         context,
         source,
         tmp,
+        compile_cache,
         hostile_caps(origin),
     )
     .expect("bridge");

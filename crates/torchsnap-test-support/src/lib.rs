@@ -8,6 +8,7 @@
 //! `torchsnap-architecture`'s `tests/architecture/dependencies.rs` fails
 //! the build when a normal dependency names it.
 
+pub mod compile_cache;
 pub mod log_capture;
 mod read_only_dir;
 

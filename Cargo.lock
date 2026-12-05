@@ -7926,6 +7926,7 @@ dependencies = [
 name = "torchsnap-test-support"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "log",
 ]
 

@@ -324,6 +324,23 @@ fn clipboard_writes(data: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The compile cache of the gadget `source` holds, shared by every test
+/// that builds a bridge over this content and compiled before the first of
+/// them gets it, instead of a compiled file in every test's data directory.
+fn shared_compile_cache(source: &Arc<dyn GadgetSource + Send + Sync>) -> PathBuf {
+    let wasm = source.read_wasm().unwrap_or_default();
+    torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
+        let mut cached = torchsnap_gadget_runtime::runtime::CachedComponent::new(
+            WasmRuntime::new().expect("the runtime builds"),
+            Collector::new(false).log(),
+            Arc::clone(source),
+            dir.to_path_buf(),
+        );
+        // A gadget that does not compile fails in the test that enables it.
+        drop(cached.acquire());
+    })
+}
+
 /// The causes a gadget's crash hook was called with.
 type Crashes = Arc<Mutex<Vec<String>>>;
 
@@ -339,12 +356,14 @@ fn enabled_bridge(
     let manifest = source.manifest().clone();
     let id = manifest.gadget.id.as_str().to_owned();
 
+    let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
         WasmRuntime::new().expect("the runtime builds"),
         Collector::new(false).log(),
         source,
         data,
+        compile_cache,
         caps,
     )
     .expect("the bridge builds from the real component");
@@ -1300,12 +1319,14 @@ end if";
         sink: Arc<dyn GadgetEffectSink>,
     ) -> (WasmGadgetBridge, Crashes) {
         let manifest = source.manifest().clone();
+        let compile_cache = shared_compile_cache(&source);
         let bridge = WasmGadgetBridge::new(
             manifest,
             WasmRuntime::new().expect("the runtime builds"),
             log,
             source,
             data,
+            compile_cache,
             caps,
         )
         .expect("the bridge builds from the real component");

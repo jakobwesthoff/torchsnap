@@ -443,6 +443,8 @@ fn load_single_wasm_gadget(
     let runtime = Arc::clone(&ctx.runtime);
     let console = ctx.console.clone();
     let app_data_dir = ctx.app_data_dir;
+    let compile_cache =
+        crate::wasm::runtime::compile_cache_dir(&app_data_dir.join("gadget-home").join(&gadget_id));
 
     let prefix_context = prefix_context_for(ctx, source_kind, &gadget_id);
 
@@ -459,6 +461,7 @@ fn load_single_wasm_gadget(
                     console,
                     Arc::clone(&source),
                     app_data_dir,
+                    compile_cache,
                     caps,
                 )
                 .map(|bridge| bridge.with_prefix_context(prefix_context))

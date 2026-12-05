@@ -37,6 +37,12 @@ use torchsnap_console::{Level, Log, Operation};
 use torchsnap_gadget_source::source::GadgetSource;
 use torchsnap_host_api::gadget_contract::GadgetMessage;
 
+/// Where the compiled files of a gadget live: `compile-cache` in the
+/// gadget's home.
+pub fn compile_cache_dir(gadget_home: &Path) -> PathBuf {
+    gadget_home.join("compile-cache")
+}
+
 /// Disk-backed compiled component with lazy acquire/release.
 ///
 /// Owned by `WasmGadgetBridge`, one per gadget. Construction
@@ -70,21 +76,20 @@ struct ResolvedCache {
 }
 
 impl CachedComponent {
-    /// Create a new cached component scoped to the given
-    /// gadget data directory. No disk I/O, no compilation.
+    /// Create a new cached component that keeps its compiled files in
+    /// `cache_dir`. No disk I/O, no compilation.
     ///
-    /// `gadget_data` is the gadget's home root
-    /// (`<app_data_dir>/gadget-home/<gadget-id>/`). The cache
-    /// directory is `<gadget_data>/compile-cache/`.
+    /// The directory holds the compiled file of one WASM content: every
+    /// acquire removes the other `.cwasm` files in it (see
+    /// `prune_stale_entries`). The app uses [`compile_cache_dir`].
     pub fn new(
         runtime: Arc<WasmRuntime>,
         log: Log,
         source: Arc<dyn GadgetSource + Send + Sync>,
-        gadget_data: PathBuf,
+        cache_dir: PathBuf,
     ) -> Self {
         let gadget_id = source.manifest().gadget.id.as_str().to_string();
         let console = log.for_gadget(&gadget_id);
-        let cache_dir = gadget_data.join("compile-cache");
         Self {
             runtime,
             log,
@@ -288,10 +293,20 @@ impl CachedComponent {
 
             std::fs::create_dir_all(&self.cache_dir).context("create compile-cache directory")?;
 
-            let tmp_path = cache_path.with_extension("cwasm.tmp");
-            std::fs::write(&tmp_path, &serialized)
+            // Writers of one directory may be other test or app processes,
+            // so each writes a file of its own. The name never ends in
+            // `.cwasm`: the prune of a concurrent acquire removes those.
+            let mut staging = tempfile::Builder::new()
+                .prefix(&format!("{filename}."))
+                .suffix(".tmp")
+                .tempfile_in(&self.cache_dir)
+                .context("create a temp file in the compile-cache directory")?;
+            std::io::Write::write_all(&mut staging, &serialized)
                 .context("write serialized component to temp file")?;
-            std::fs::rename(&tmp_path, &cache_path).context("rename temp file to cache entry")?;
+            staging
+                .persist(&cache_path)
+                .map_err(|error| error.error)
+                .context("rename temp file to cache entry")?;
             Ok(serialized.len())
         })?;
         op.field("cwasm_bytes", cwasm_bytes);
@@ -345,10 +360,17 @@ fn cache_filename(runtime: &WasmRuntime, wasm_bytes: &[u8]) -> String {
     format!("{wasm_hash}.{engine_hash}.cwasm")
 }
 
+/// How long a temporary file is left alone. A write of a compiled
+/// component takes a fraction of a second, so a temporary file older than
+/// this was left by a process that died while writing.
+const TEMPORARY_FILE_GRACE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
+
 /// Remove `.cwasm` files in `cache_dir` that don't match
-/// `keep_filename`. Best-effort: errors on individual
-/// removals are reported through the gadget's console handle but don't
-/// fail the operation.
+/// `keep_filename`, and the `.tmp` files that are older than
+/// [`TEMPORARY_FILE_GRACE`]. A younger `.tmp` file may be the write of
+/// another process. Best-effort: errors on individual removals are
+/// reported through the gadget's console handle but don't fail the
+/// operation.
 fn prune_stale_entries(cache_dir: &Path, keep_filename: &str, console: &Log) {
     let entries = match std::fs::read_dir(cache_dir) {
         Ok(entries) => entries,
@@ -363,9 +385,14 @@ fn prune_stale_entries(cache_dir: &Path, keep_filename: &str, console: &Log) {
         if name_str == keep_filename {
             continue;
         }
-        if name_str.ends_with(".cwasm")
-            && let Err(e) = std::fs::remove_file(entry.path())
-        {
+        let stale = if name_str.ends_with(".cwasm") {
+            true
+        } else if name_str.ends_with(".tmp") {
+            is_older_than_grace(&entry)
+        } else {
+            false
+        };
+        if stale && let Err(e) = std::fs::remove_file(entry.path()) {
             console.write(
                 Level::Warn,
                 "gadget.compile",
@@ -378,6 +405,22 @@ fn prune_stale_entries(cache_dir: &Path, keep_filename: &str, console: &Log) {
             );
         }
     }
+}
+
+/// Whether `entry` is a file whose last write is longer ago than
+/// [`TEMPORARY_FILE_GRACE`]. An entry that cannot be looked at counts as
+/// young: it stays.
+fn is_older_than_grace(entry: &std::fs::DirEntry) -> bool {
+    let Ok(metadata) = entry.metadata() else {
+        return false;
+    };
+    let Ok(modified) = metadata.modified() else {
+        return false;
+    };
+    metadata.is_file()
+        && modified
+            .elapsed()
+            .is_ok_and(|age| age > TEMPORARY_FILE_GRACE)
 }
 
 #[cfg(test)]
