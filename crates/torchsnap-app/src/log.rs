@@ -177,8 +177,13 @@ impl Log for Logger {
         }
     }
 
+    /// Waits for the log file's writer, so quitting loses no record that
+    /// was already logged.
     fn flush(&self) {
         std::io::stderr().flush().ok();
+        if let Some(file) = self.file.get() {
+            file.flush();
+        }
     }
 }
 
@@ -480,7 +485,7 @@ mod tests {
         write(&logger, Level::Warn, "torchsnap_app", "kept warn");
         write(&logger, Level::Error, "gpui", "kept error");
 
-        let text = wait_for_file(&path, 2);
+        let text = flushed_file(&logger, &path);
         assert!(text.contains("WARN torchsnap_app: kept warn"), "{text}");
         assert!(text.contains("ERROR gpui: kept error"), "{text}");
         assert!(!text.contains("not kept"), "{text}");
@@ -501,7 +506,7 @@ mod tests {
         );
 
         assert_eq!(
-            wait_for_file(&path, 1),
+            flushed_file(&logger, &path),
             "2026-11-16T01:02:03+01:00 ERROR gadget:hello-world: the request failed\n"
         );
     }
@@ -521,17 +526,11 @@ mod tests {
         FileSink::start(file).expect("the writer thread starts")
     }
 
-    /// The file's text once it holds `lines` lines; the writer thread is
-    /// asynchronous, so the test polls, bounded.
-    fn wait_for_file(path: &std::path::Path, lines: usize) -> String {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        loop {
-            let text = std::fs::read_to_string(path).unwrap_or_default();
-            if text.lines().count() >= lines || std::time::Instant::now() > deadline {
-                return text;
-            }
-            std::thread::yield_now();
-        }
+    /// The file's text after the logger's writer has written everything
+    /// logged so far.
+    fn flushed_file(logger: &Logger, path: &std::path::Path) -> String {
+        logger.flush();
+        std::fs::read_to_string(path).unwrap_or_default()
     }
 
     #[test]

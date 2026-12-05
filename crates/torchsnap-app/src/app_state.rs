@@ -110,6 +110,8 @@ pub fn shutdown(cx: &mut App) {
     if let Err(error) = cx.global::<AppState>().platform.single_instance.release() {
         log::warn!("the single-instance endpoint stays behind: {error}");
     }
+    // Last, so the records above reach the log file before the process ends.
+    log::logger().flush();
 }
 
 #[cfg(test)]

@@ -62,7 +62,8 @@ unchanged.
   gadget formats its records of every level in release builds, and the
   collector drops all but warn and error.
 - At most two files of about 1 MiB each stay on disk.
-- Records still queued when the process ends are lost. `crash.log`
+- A normal quit flushes the writer, so no logged record is lost. A
+  panic, a kill or a crash can lose the lines still queued. `crash.log`
   covers panics.
 - Messages carry whatever the code logged, paths included. Code that
   logs must not put secrets into `warn` or `error` messages.
