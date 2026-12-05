@@ -1373,10 +1373,9 @@ mod tests {
         let mut backward = crate::shell::testing::tab_order(&mut cx, false);
         backward.reverse();
 
-        // Five fixed sidebar items and the gadget's, the file picker
-        // of the drop zone, then the row's switch, its permission line
-        // and Uninstall.
-        assert_eq!(forward.len(), 5 + 1 + 3 + 1);
+        // The sidebar, the file picker of the drop zone, then the row's
+        // switch, its permission line and Uninstall.
+        assert_eq!(forward.len(), 1 + 1 + 3);
         assert_eq!(forward, backward);
     }
 }

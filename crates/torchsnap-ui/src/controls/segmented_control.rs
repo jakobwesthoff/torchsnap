@@ -12,7 +12,7 @@ use gpui::{
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::roving;
+use crate::roving::{self, Arrows};
 use crate::theme;
 
 use super::interaction::{Handler, interactive};
@@ -175,6 +175,7 @@ impl RenderOnce for SegmentedControl {
                             &event.keystroke.modifiers,
                             index,
                             handles.len(),
+                            Arrows::Any,
                         ) else {
                             return;
                         };

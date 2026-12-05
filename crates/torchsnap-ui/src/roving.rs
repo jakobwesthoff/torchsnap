@@ -9,8 +9,17 @@
 
 use gpui::{App, ElementId, FocusHandle, Modifiers, Window};
 
+/// The keys that move between the members of a group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Arrows {
+    /// Left and Up go back, Right and Down go forward: a radio group.
+    Any,
+    /// Up goes back and Down goes forward: a vertical list.
+    Vertical,
+}
+
 /// The member a key moves to from `current` in a group of `len`, or `None`
-/// if the key is not one of the group's. The four arrows wrap around at the ends,
+/// if the key is not one of the group's. Arrows wrap around at the ends,
 /// Home and End jump to them, and a key with a modifier held is left for
 /// the window's own shortcuts.
 pub(crate) fn target(
@@ -18,17 +27,19 @@ pub(crate) fn target(
     modifiers: &Modifiers,
     current: usize,
     len: usize,
+    arrows: Arrows,
 ) -> Option<usize> {
     if len == 0 || modifiers.modified() {
         return None;
     }
+    let horizontal = arrows == Arrows::Any;
     match key {
         "home" => Some(0),
         "end" => Some(len - 1),
         "down" => Some((current + 1) % len),
         "up" => Some((current + len - 1) % len),
-        "right" => Some((current + 1) % len),
-        "left" => Some((current + len - 1) % len),
+        "right" if horizontal => Some((current + 1) % len),
+        "left" if horizontal => Some((current + len - 1) % len),
         _ => None,
     }
 }
@@ -56,7 +67,7 @@ mod tests {
     use super::*;
 
     fn go(key: &str, current: usize, len: usize) -> Option<usize> {
-        target(key, &Modifiers::default(), current, len)
+        target(key, &Modifiers::default(), current, len, Arrows::Any)
     }
 
     #[test]
@@ -75,14 +86,23 @@ mod tests {
     }
 
     #[test]
+    fn a_vertical_list_ignores_left_and_right() {
+        let target = |key| target(key, &Modifiers::default(), 1, 3, Arrows::Vertical);
+        assert_eq!(target("left"), None);
+        assert_eq!(target("right"), None);
+        assert_eq!(target("down"), Some(2));
+        assert_eq!(target("up"), Some(0));
+    }
+
+    #[test]
     fn other_keys_modifiers_and_empty_groups_give_nothing() {
         assert_eq!(go("a", 0, 3), None);
         assert_eq!(go("tab", 0, 3), None);
         assert_eq!(go("right", 0, 0), None);
         let command = Modifiers::command();
-        assert_eq!(target("right", &command, 0, 3), None);
+        assert_eq!(target("right", &command, 0, 3, Arrows::Any), None);
         let shift = Modifiers::shift();
-        assert_eq!(target("home", &shift, 1, 3), None);
+        assert_eq!(target("home", &shift, 1, 3, Arrows::Any), None);
     }
 
     #[test]

@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A choice with a few options (a segmented control) in the GPUI build is
   one Tab stop on the shown option, and the arrow keys, Home and End
   move to another option and choose it.
+- The settings sidebar in the GPUI build is one Tab stop on the shown page,
+  so Tab reaches the page in one press however many gadgets are listed.
+  The Up and Down arrow keys, Home and End move focus between the
+  entries, and Enter or Space opens the focused one.
 
 ### Fixed
 
