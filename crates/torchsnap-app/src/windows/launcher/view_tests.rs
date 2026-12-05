@@ -63,6 +63,9 @@ struct PortState {
     refusing: bool,
     /// The stamp of each `activate`, in order.
     activation_stamps: Vec<u64>,
+    /// The version each session reported painted last. As the host does,
+    /// the port drops an activation of an older version.
+    painted: HashMap<u64, u64>,
     /// The stamp of each `send`, in order: its value, or `None`.
     stamps: Vec<Option<u64>>,
     routes_asked: usize,
@@ -229,6 +232,13 @@ impl LauncherPort for ViewPort {
         activation: crate::views::activation::UserActivation,
     ) -> bool {
         let mut state = self.state();
+        if state
+            .painted
+            .get(&session.id)
+            .is_some_and(|painted| version < *painted)
+        {
+            return false;
+        }
         state.activation_stamps.push(activation.stamp().value);
         state.calls.push(ViewCall::Activate {
             session: session.clone(),
@@ -240,7 +250,9 @@ impl LauncherPort for ViewPort {
     }
 
     fn report_painted(&self, session: &ViewSession, version: u64) {
-        self.state()
+        let mut state = self.state();
+        state.painted.insert(session.id, version);
+        state
             .calls
             .push(ViewCall::Painted(session.clone(), version));
     }
@@ -3423,7 +3435,7 @@ fn a_destructive_slot_asks_first_and_says_so_to_assistive_technology(cx: &mut Te
 }
 
 #[gpui::test]
-fn return_runs_the_captured_action_with_a_fresh_stamp(cx: &mut TestAppContext) {
+fn return_runs_the_stops_action_in_the_painted_tree_with_a_fresh_stamp(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_trash(&port, cx);
     press(cx, "cmd-backspace");
@@ -3447,11 +3459,11 @@ fn return_runs_the_captured_action_with_a_fresh_stamp(cx: &mut TestAppContext) {
     assert_eq!(
         activations(&port.calls()),
         [(
-            1,
+            2,
             path_of(&tree, &item_stop("dune"), ActionSlot::Delete),
             ActionSlot::Delete
         )],
-        "the version the user saw"
+        "the host dropped the table of the version the overlay opened on"
     );
     assert!(
         latest(&launcher, cx) > before,
@@ -3459,6 +3471,42 @@ fn return_runs_the_captured_action_with_a_fresh_stamp(cx: &mut TestAppContext) {
     );
     assert!(!waiting(&launcher, cx));
     assert_eq!(announced(&launcher, cx), None);
+}
+
+#[gpui::test]
+fn a_click_on_the_confirmations_backdrop_runs_nothing(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+    let backdrop = cx
+        .debug_bounds("view-confirmation")
+        .expect("the overlay is drawn");
+
+    // Where the first book's row lies under the backdrop.
+    cx.simulate_click(
+        backdrop.origin + gpui::point(gpui::px(24.), gpui::px(12.)),
+        gpui::Modifiers::none(),
+    );
+    cx.run_until_parked();
+
+    assert!(activations(&port.calls()).is_empty());
+    assert!(waiting(&launcher, cx), "only the buttons answer");
+}
+
+#[gpui::test]
+fn a_click_on_a_stop_while_the_confirmation_waits_runs_nothing(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_trash(&port, cx);
+    press(cx, "cmd-backspace");
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.click_view_stop(SurfaceStop::Item(1), cx);
+    });
+    cx.run_until_parked();
+
+    assert!(activations(&port.calls()).is_empty());
+    assert!(waiting(&launcher, cx));
+    assert_eq!(selected(&launcher, cx), Some(item_stop("dune")));
 }
 
 #[gpui::test]

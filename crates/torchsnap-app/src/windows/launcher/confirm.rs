@@ -24,8 +24,9 @@ use super::view_stops::StopKey;
 use crate::ports::launcher::ActionSlot;
 
 /// A destructive action waiting for the user's word, with what it ran on
-/// when the overlay opened. Confirming runs exactly that: the action of
-/// the tree version the user saw, even when a newer tree arrived since.
+/// when the overlay opened. A newer tree that changes the stop closes the
+/// overlay, so confirming runs the same action, found again in the tree
+/// painted by then.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Confirmation {
     pub(super) version: u64,
@@ -105,6 +106,8 @@ pub(super) fn overlay(
             div()
                 .id("view-confirmation")
                 .debug_selector(|| "view-confirmation".into())
+                // The rows beneath take no pointer while it shows.
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()

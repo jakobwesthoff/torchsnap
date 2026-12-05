@@ -1773,8 +1773,10 @@ impl Launcher {
     }
 
     /// Runs the destructive action that waited, as the user's fresh
-    /// `activation` confirmed it: the action of the tree version the user
-    /// saw when it opened, which the host drops when it no longer holds it.
+    /// `activation` confirmed it. It runs on the tree painted now: a tree
+    /// that changed the stop closed the overlay, so the stop still reads
+    /// and runs as when it opened, while the host may have dropped the
+    /// table of that older version once a newer one was painted.
     fn confirm_view_action(&mut self, activation: UserActivation, cx: &mut Context<Self>) {
         let now = cx.background_executor().now();
         let Some(open) = &mut self.view else {
@@ -1789,10 +1791,18 @@ impl Launcher {
         let Some(open) = self.view.as_ref().filter(|open| !open.closed) else {
             return;
         };
+        let (version, path) = open
+            .painted
+            .as_ref()
+            .and_then(|(version, tree)| {
+                let action = view_stops::stop_action(&confirmation.stop, tree, confirmation.slot)?;
+                Some((*version, action.path))
+            })
+            .unwrap_or((confirmation.version, confirmation.path.clone()));
         let ran = session::session(cx).port.activate(
             &open.session,
-            confirmation.version,
-            &confirmation.path,
+            version,
+            &path,
             confirmation.slot,
             activation,
         );
@@ -1868,6 +1878,14 @@ impl Launcher {
     /// A click on a stop of the view: it takes the selection and runs its
     /// Enter action.
     pub(super) fn click_view_stop(&mut self, stop: SurfaceStop, cx: &mut Context<Self>) {
+        // While a confirmation waits only its buttons answer the pointer.
+        if self
+            .view
+            .as_ref()
+            .is_some_and(|open| open.confirm.is_some())
+        {
+            return;
+        }
         // Taking the selection is an interaction of its own: the click's
         // number comes after it, so the action runs as the latest one.
         self.hover_view_stop(stop, cx);
