@@ -11,7 +11,7 @@ publish = false
 # host puts on a guest.
 
 [dependencies]
-wit-bindgen = "0.63"
+wit-bindgen = "0.64"
 
 [lib]
 crate-type = ["cdylib"]

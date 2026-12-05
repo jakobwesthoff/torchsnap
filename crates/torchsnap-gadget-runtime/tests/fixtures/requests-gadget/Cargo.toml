@@ -10,7 +10,7 @@ publish = false
 # that may not, and records what the host answered.
 
 [dependencies]
-wit-bindgen = "0.63"
+wit-bindgen = "0.64"
 
 [lib]
 crate-type = ["cdylib"]

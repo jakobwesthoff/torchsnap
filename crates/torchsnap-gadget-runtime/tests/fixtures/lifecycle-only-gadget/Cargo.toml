@@ -9,7 +9,7 @@ publish = false
 # committed `.wasm` artifact next to this file is the canonical test input.
 
 [dependencies]
-wit-bindgen = "0.63"
+wit-bindgen = "0.64"
 
 [lib]
 crate-type = ["cdylib"]

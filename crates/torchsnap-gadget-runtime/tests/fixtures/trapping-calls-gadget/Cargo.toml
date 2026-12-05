@@ -11,7 +11,7 @@ publish = false
 # off after a trap in any of its calls.
 
 [dependencies]
-wit-bindgen = "0.63"
+wit-bindgen = "0.64"
 
 [lib]
 crate-type = ["cdylib"]
