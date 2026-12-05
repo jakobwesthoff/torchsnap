@@ -57,8 +57,14 @@ pub struct UserStamp {
 }
 
 impl UserStamp {
-    /// How long an interaction lends its stamp to the requests it caused.
-    pub const LIFETIME: std::time::Duration = std::time::Duration::from_secs(10);
+    /// How long an interaction lends its stamp to the requests it caused:
+    /// the longest a gadget's command may run, so any request's result can
+    /// still `show-message` or `dismiss`. The launcher acts on those only
+    /// while it is shown and no later interaction happened, which keeps a
+    /// late one from reaching a launcher the user went on in. The window is
+    /// for those two effects only; a check that an opener or clipboard call
+    /// answers a user action needs a short window of its own.
+    pub const LIFETIME: std::time::Duration = std::time::Duration::from_secs(30 * 60);
 
     pub fn is_alive(&self, now: std::time::Instant) -> bool {
         now.saturating_duration_since(self.user_event_at) <= Self::LIFETIME
@@ -694,5 +700,25 @@ mod settings_page_default_tests {
             format!("{action:#}"),
             "the gadget has no action \"settings_clear\""
         );
+    }
+}
+
+#[cfg(test)]
+mod stamp_tests {
+    use super::UserStamp;
+    use std::time::{Duration, Instant};
+
+    /// A request a gadget starts for a key press may run up to a command's
+    /// 30 minutes and still report in a launcher nobody touched since.
+    #[test]
+    fn a_stamp_lives_30_minutes() {
+        let pressed = Instant::now();
+        let stamp = UserStamp {
+            value: 1,
+            user_event_at: pressed,
+        };
+
+        assert!(stamp.is_alive(pressed + Duration::from_secs(30 * 60)));
+        assert!(!stamp.is_alive(pressed + Duration::from_secs(30 * 60) + Duration::from_millis(1)));
     }
 }

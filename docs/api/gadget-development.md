@@ -1342,7 +1342,7 @@ The message of a task reaches `update` like any other, and its `Cmd`
 honours `refresh_search`, `report_problem` and `clear_problem`. A task
 that descends from
 a user action (a row action or a shortcut) inherits the number of that
-key press. Until 10 seconds after the key press, the message of such a
+key press. Until 30 minutes after the key press, the message of such a
 task may also `dismiss` the launcher or `show_message` a line, which the
 launcher shows in its footer headed by the gadget's name. The launcher
 acts on them only while it is shown and the user has done nothing in it

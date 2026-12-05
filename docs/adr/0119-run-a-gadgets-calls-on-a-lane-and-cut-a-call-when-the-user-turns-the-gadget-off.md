@@ -55,7 +55,12 @@ up after 12.
 action, a shortcut press) carries the number of that interaction. A settings
 action carries none, so the requests it starts have no stamp. A request
 starts with the stamp of the call that starts it, and its completion carries
-the stamp until 10 seconds after the interaction. A sleep's completion, a tick, a
+the stamp until 30 minutes after the interaction, the longest a command may
+run, so the result of any request may still show a message or dismiss the
+launcher; the launcher acts on those only while it is shown and no later
+interaction happened. The window is for `show-message` and `dismiss` only: a
+check that an opener or clipboard call answers a user action needs a short
+window of its own. A sleep's completion, a tick, a
 setting change and a scheduled task carry none. The host checks the
 expiry when a completion is queued, when it is drained and when its effects
 are applied.

@@ -460,6 +460,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The result of a gadget's request that a key press started may show its
+  line in the launcher's footer, or dismiss the launcher, up to 30 minutes
+  after the key press instead of 10 seconds, as long as the launcher is
+  still shown and nothing was typed or pressed since.
 - A gadget's command may run for up to 30 minutes instead of 60 seconds.
 - A gadget's HTTP request may ask for a timeout of up to 5 minutes
   instead of 30 seconds; without one it still gets 10 seconds.
