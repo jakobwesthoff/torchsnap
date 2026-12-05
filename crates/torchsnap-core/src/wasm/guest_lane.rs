@@ -60,6 +60,8 @@ pub(crate) struct ViewTrees {
 pub(crate) struct GuestTarget {
     instance: Arc<WasmGadgetInstance>,
     views: ViewTrees,
+    /// The sessions whose ignored images were reported once already.
+    images_reported: std::sync::Mutex<std::collections::HashSet<SessionId>>,
     table: Arc<RequestTable>,
     links: Weak<dyn SlotLinks>,
     clock: Arc<dyn Clock>,
@@ -83,6 +85,7 @@ impl GuestTarget {
         Self {
             instance,
             views: ViewTrees::default(),
+            images_reported: std::sync::Mutex::default(),
             table,
             links,
             clock,
@@ -167,6 +170,7 @@ impl GuestTarget {
     /// sessions; the text it leaves is not read.
     fn session_outcome(
         &self,
+        id: SessionId,
         result: anyhow::Result<
             Result<crate::wasm::bindings::torchsnap::gadget::ui_types::ViewUpdate, String>,
         >,
@@ -186,6 +190,18 @@ impl GuestTarget {
                 };
             }
         };
+        for (level, line) in ignored_parts(
+            &mut self
+                .images_reported
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            id,
+            update.images.len(),
+            update.wake.len(),
+        ) {
+            self.console
+                .write(level, "gadget.ui", line, Vec::new(), None);
+        }
         let tree = match &update.render {
             None => TreeReply::Same,
             Some(tree) => self.view_tree(&WireTree::from(tree.clone())),
@@ -229,6 +245,31 @@ impl GuestTarget {
         }
         converted.tree
     }
+}
+
+/// What a view update carries that this host does not take yet: images,
+/// which arrive with a later step, reported once per session, and the
+/// sessions whose tasks woke, which no session has yet.
+fn ignored_parts(
+    reported: &mut std::collections::HashSet<SessionId>,
+    id: SessionId,
+    images: usize,
+    wake: usize,
+) -> Vec<(Level, String)> {
+    let mut lines = Vec::new();
+    if images > 0 && reported.insert(id) {
+        lines.push((
+            Level::Warn,
+            format!("ignored {images} images of a view: images arrive with a later step"),
+        ));
+    }
+    if wake > 0 {
+        lines.push((
+            Level::Debug,
+            format!("ignored the wake of {wake} sessions: sessions run no tasks yet"),
+        ));
+    }
+    lines
 }
 
 /// How a warning names an event nobody waits for, `None` for the events
@@ -346,11 +387,19 @@ impl LaneTarget for GuestTarget {
     fn end_call(&self) {}
 
     fn open_session(&self, id: SessionId, request: &OpenView) -> SessionOutcome {
-        self.session_outcome(self.instance.ui_open(id, request))
+        self.session_outcome(id, self.instance.ui_open(id, request))
     }
 
     fn update_session(&self, id: SessionId, events: &[UiQueued], resend: bool) -> SessionOutcome {
-        self.session_outcome(self.instance.ui_update(id, events, resend))
+        self.session_outcome(id, self.instance.ui_update(id, events, resend))
+    }
+
+    fn honour_view_effects(&self, effects: Vec<Effect>) {
+        // They are gadget-wide, so they carry no stamp.
+        match self.links.upgrade() {
+            Some(links) => links.honour(None, effects),
+            None => self.debug("the gadget was torn down before its effects were applied"),
+        }
     }
 
     fn close_session(&self, id: SessionId) {
@@ -471,5 +520,25 @@ mod tests {
         ] {
             assert_eq!(background_label(&event), None, "{event:?}");
         }
+    }
+
+    #[test]
+    fn images_of_a_view_are_ignored_with_one_warning_per_session() {
+        let mut reported = std::collections::HashSet::new();
+        let first = ignored_parts(&mut reported, SessionId(1), 2, 0);
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].0, Level::Warn);
+        assert!(first[0].1.contains("ignored 2 images"), "{}", first[0].1);
+        assert!(ignored_parts(&mut reported, SessionId(1), 1, 0).is_empty());
+        assert_eq!(ignored_parts(&mut reported, SessionId(2), 1, 0).len(), 1);
+        assert!(ignored_parts(&mut reported, SessionId(3), 0, 0).is_empty());
+    }
+
+    #[test]
+    fn woken_sessions_are_ignored_with_a_debug_record() {
+        let mut reported = std::collections::HashSet::new();
+        let lines = ignored_parts(&mut reported, SessionId(1), 0, 3);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].0, Level::Debug);
     }
 }

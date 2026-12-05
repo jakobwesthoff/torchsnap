@@ -215,5 +215,224 @@ pub(crate) struct SessionOutcome {
     pub(crate) wake_gadget: bool,
 }
 
+/// What the host does with the effects of one view call.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct JudgedEffects {
+    /// For the launcher, in order.
+    pub(crate) ui: Vec<Effect>,
+    /// Gadget-wide effects a `to_gadget` asked for, which the host carries
+    /// out as it does a background call's.
+    pub(crate) gadget: Vec<Effect>,
+    /// The names of the effects dropped, for the gadget's console.
+    pub(crate) dropped: Vec<&'static str>,
+}
+
+/// What a view call was, for the effects it may ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CallKind {
+    pub(crate) entry: UpdateEntry,
+    /// The call's batch held an event of the user's.
+    pub(crate) stamped: bool,
+    pub(crate) answers_input: bool,
+    /// The host refused the tree the call sent.
+    pub(crate) refused: bool,
+}
+
+impl CallKind {
+    /// How the console names the call.
+    pub(crate) fn name(self) -> &'static str {
+        match (self.entry, self.stamped) {
+            (UpdateEntry::OpenUser, _) => "open",
+            (UpdateEntry::Rebuild, _) => "rebuild",
+            (UpdateEntry::Update, true) => "update with a user event",
+            (UpdateEntry::Update, false) => "update without a user event",
+        }
+    }
+}
+
+/// Judge the effects of a view call by what the call was. The user's open
+/// and a call with a user event may ask for every effect of the view's
+/// own UI, opening Settings only when the call answers what the user typed
+/// or ran. A rebuild may only show a message, and a call without a user
+/// event may only show a message or go back. `refresh-search`,
+/// `report-problem` and `clear-problem`, which a view asks for through
+/// `to_gadget`, pass from every call, as they do at gadget scope. A refused
+/// tree's `set-query` and `select` point into a tree the launcher never
+/// shows, so they go.
+pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects {
+    let mut judged = JudgedEffects::default();
+    for effect in effects {
+        if matches!(
+            effect,
+            Effect::RefreshSearch | Effect::ReportProblem(_) | Effect::ClearProblem
+        ) {
+            judged.gadget.push(effect);
+            continue;
+        }
+        let honoured = match &effect {
+            Effect::SetQuery(_) | Effect::Select(_) if kind.refused => false,
+            Effect::Extension { .. } => false,
+            Effect::ShowMessage(_) => true,
+            _ => match (kind.entry, kind.stamped) {
+                (UpdateEntry::OpenUser, _) | (UpdateEntry::Update, true) => {
+                    !matches!(effect, Effect::OpenSettings) || kind.answers_input
+                }
+                (UpdateEntry::Rebuild, _) => false,
+                (UpdateEntry::Update, false) => matches!(effect, Effect::Close),
+            },
+        };
+        if honoured {
+            judged.ui.push(effect);
+        } else {
+            judged.dropped.push(effect.name());
+        }
+    }
+    judged
+}
+
 /// The most sessions one gadget may have, closing ones counted.
 pub(crate) const MAX_SESSIONS: usize = 8;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use torchsnap_gadget_ui::ViewRequest;
+
+    fn kind(entry: UpdateEntry, stamped: bool, answers_input: bool) -> CallKind {
+        CallKind {
+            entry,
+            stamped,
+            answers_input,
+            refused: false,
+        }
+    }
+
+    /// Every effect a view can return, one of each.
+    fn every_effect() -> Vec<Effect> {
+        vec![
+            Effect::Dismiss,
+            Effect::Close,
+            Effect::OpenView(ViewRequest::named("entry")),
+            Effect::OpenSettings,
+            Effect::ShowMessage("m".into()),
+            Effect::SetQuery("q".into()),
+            Effect::Select("k".into()),
+            Effect::RefreshSearch,
+            Effect::ReportProblem("p".into()),
+            Effect::ClearProblem,
+        ]
+    }
+
+    fn names(effects: &[Effect]) -> Vec<&'static str> {
+        effects.iter().map(Effect::name).collect()
+    }
+
+    #[test]
+    fn each_call_kind_honours_its_row_of_the_effects_matrix() {
+        let ui = |kind: CallKind| names(&judge_view_effects(kind, every_effect()).ui);
+        let all_ui = [
+            "dismiss",
+            "close",
+            "open-view",
+            "open-settings",
+            "show-message",
+            "set-query",
+            "select",
+        ];
+        assert_eq!(ui(kind(UpdateEntry::OpenUser, true, true)), all_ui);
+        assert_eq!(
+            ui(kind(UpdateEntry::Rebuild, false, false)),
+            ["show-message"]
+        );
+        assert_eq!(ui(kind(UpdateEntry::Update, true, true)), all_ui);
+        assert_eq!(
+            ui(kind(UpdateEntry::Update, true, false)),
+            [
+                "dismiss",
+                "close",
+                "open-view",
+                "show-message",
+                "set-query",
+                "select"
+            ],
+            "open-settings needs an answer to what the user typed or ran"
+        );
+        assert_eq!(
+            ui(kind(UpdateEntry::Update, false, false)),
+            ["close", "show-message"]
+        );
+    }
+
+    #[test]
+    fn gadget_wide_effects_pass_from_every_call() {
+        for entry in [
+            UpdateEntry::OpenUser,
+            UpdateEntry::Rebuild,
+            UpdateEntry::Update,
+        ] {
+            for stamped in [false, true] {
+                let judged = judge_view_effects(kind(entry, stamped, false), every_effect());
+                assert_eq!(
+                    names(&judged.gadget),
+                    ["refresh-search", "report-problem", "clear-problem"],
+                    "{entry:?} {stamped}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn what_a_call_may_not_ask_for_is_dropped_by_name() {
+        let judged = judge_view_effects(kind(UpdateEntry::Rebuild, false, false), every_effect());
+        assert_eq!(
+            judged.dropped,
+            [
+                "dismiss",
+                "close",
+                "open-view",
+                "open-settings",
+                "set-query",
+                "select"
+            ]
+        );
+    }
+
+    #[test]
+    fn select_and_set_query_of_a_refused_tree_are_dropped() {
+        let refused = CallKind {
+            refused: true,
+            ..kind(UpdateEntry::Update, true, true)
+        };
+        let judged = judge_view_effects(refused, every_effect());
+        assert!(!names(&judged.ui).contains(&"select"));
+        assert!(!names(&judged.ui).contains(&"set-query"));
+        assert!(names(&judged.ui).contains(&"dismiss"));
+    }
+
+    #[test]
+    fn an_extension_effect_is_dropped() {
+        let judged = judge_view_effects(
+            kind(UpdateEntry::OpenUser, true, true),
+            vec![Effect::Extension {
+                kind: "later".into(),
+                args: Vec::new(),
+            }],
+        );
+        assert!(judged.ui.is_empty());
+        assert_eq!(judged.dropped, ["extension"]);
+    }
+
+    #[test]
+    fn a_call_kind_names_itself_for_the_console() {
+        assert_eq!(kind(UpdateEntry::OpenUser, true, true).name(), "open");
+        assert_eq!(kind(UpdateEntry::Rebuild, false, false).name(), "rebuild");
+        assert_eq!(
+            kind(UpdateEntry::Update, true, false).name(),
+            "update with a user event"
+        );
+        assert_eq!(
+            kind(UpdateEntry::Update, false, false).name(),
+            "update without a user event"
+        );
+    }
+}

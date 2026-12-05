@@ -116,6 +116,11 @@ pub(crate) trait LaneTarget: Send + Sync + 'static {
     /// The view of a session hears that the session ended.
     fn close_session(&self, id: SessionId);
 
+    /// Gadget-wide effects a view call asked for (`refresh-search`,
+    /// `report-problem`, `clear-problem`), carried out as a background
+    /// call's are.
+    fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>);
+
     fn warn(&self, message: &str);
     fn debug(&self, message: &str);
 }
@@ -781,10 +786,12 @@ impl<T: LaneTarget> Shared<T> {
         self.target.end_call();
         let mut state = self.lock();
         let closed = state.closed;
-        let finished = state.sessions.finish(id, &work, outcome, closed);
+        let mut finished = state.sessions.finish(id, &work, outcome, closed);
         if finished.wake && !closed {
             state.push_wake();
         }
+        let gadget_effects = std::mem::take(&mut finished.gadget_effects);
+        let dropped = std::mem::take(&mut finished.dropped);
         if let Some((sink, message)) = finished.message {
             crate::best_effort::discard(
                 sink.send(message),
@@ -792,6 +799,14 @@ impl<T: LaneTarget> Shared<T> {
             );
         }
         self.changed.notify_all();
+        drop(state);
+        // Outside the lock: honouring an effect calls into the host.
+        for line in &dropped {
+            self.target.warn(line);
+        }
+        if !gadget_effects.is_empty() {
+            self.target.honour_view_effects(gadget_effects);
+        }
     }
 
     fn run(self: &Arc<Self>, job: Job<T>) {
@@ -938,6 +953,8 @@ mod tests {
         /// queue answers an unchanged tree.
         session_replies: Mutex<VecDeque<SessionOutcome>>,
         panic_on_session: AtomicBool,
+        /// The gadget-wide effects of view calls.
+        honoured_view: Mutex<Vec<torchsnap_gadget_ui::Effect>>,
     }
 
     impl Fake {
@@ -1071,6 +1088,10 @@ mod tests {
 
         fn close_session(&self, id: SessionId) {
             let _ = self.session_call(format!("close:{}", id.0));
+        }
+
+        fn honour_view_effects(&self, effects: Vec<torchsnap_gadget_ui::Effect>) {
+            self.honoured_view.lock().unwrap().extend(effects);
         }
 
         fn stats(&self, item: &str) -> Result<String, String> {
@@ -2301,5 +2322,58 @@ mod tests {
         );
         assert!(rig.lane.wait_idle(WAIT));
         assert_eq!(received.so_far().len(), 2, "no second end");
+    }
+
+    #[test]
+    fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
+        use torchsnap_gadget_ui::Effect;
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: vec![
+                    Effect::Dismiss,
+                    Effect::RefreshSearch,
+                    Effect::ShowMessage("hi".into()),
+                ],
+            }),
+            wake_gadget: false,
+        });
+        let (sink, received) = view_sink();
+        let mut open = request("list");
+        open.rebuild = true;
+        ViewSessions::open(&*rig.lane, open, sink).expect("opens");
+
+        received.wait(1);
+        assert!(rig.lane.wait_idle(WAIT));
+        let message = received.so_far();
+        assert_eq!(message, ["update 1 v0 c0 Rebuild"]);
+        assert_eq!(
+            *rig.fake.honoured_view.lock().unwrap(),
+            [Effect::RefreshSearch]
+        );
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert_eq!(
+            warns,
+            ["Dropped the dismiss effect of a view's rebuild: it has no meaning there"]
+        );
+    }
+
+    #[test]
+    fn wake_gadget_runs_one_gadget_scope_update_without_events() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: Vec::new(),
+            }),
+            wake_gadget: true,
+        });
+        ViewSessions::send(&*rig.lane, id, query("a"), None);
+
+        assert_eq!(rig.fake.wait_order(3), ["open:1", "update:1", "gadget"]);
+        assert_eq!(rig.fake.wait_for_calls(1), vec![Vec::<Event>::new()]);
+        received.wait(2);
     }
 }

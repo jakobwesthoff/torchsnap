@@ -24,8 +24,8 @@ use crate::commands::types::EntryIcon;
 
 use crate::gadgets::UserStamp;
 use crate::views::{
-    Activated, EndReason, MAX_SESSIONS, OpenRefused, OpenView, SessionId, SessionOutcome,
-    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewMessage, ViewSink,
+    Activated, CallKind, EndReason, MAX_SESSIONS, OpenRefused, OpenView, SessionId, SessionOutcome,
+    TreeReply, UiEvent, UiQueued, UpdateEntry, ViewMessage, ViewSink, judge_view_effects,
 };
 
 /// Where a session is in its life.
@@ -175,6 +175,10 @@ pub(super) struct Finished {
     pub(super) message: Option<(ViewSink, ViewMessage)>,
     /// The gadget scope asks for a call without events.
     pub(super) wake: bool,
+    /// Gadget-wide effects the call asked for, which the target honours.
+    pub(super) gadget_effects: Vec<torchsnap_gadget_ui::Effect>,
+    /// What was dropped of the call's effects, one console line each.
+    pub(super) dropped: Vec<String>,
 }
 
 #[derive(Default)]
@@ -439,6 +443,7 @@ impl Sessions {
                             },
                         )),
                         wake: false,
+                        ..Finished::default()
                     }
                 }
                 None => Finished::default(),
@@ -449,6 +454,7 @@ impl Sessions {
             return Finished {
                 message: None,
                 wake,
+                ..Finished::default()
             };
         };
         match (work, &slot.phase) {
@@ -461,6 +467,7 @@ impl Sessions {
                 Finished {
                     message: None,
                     wake,
+                    ..Finished::default()
                 }
             }
             (SessionWork::Open(request), Phase::Running { entry }) => {
@@ -471,11 +478,13 @@ impl Sessions {
                         // The open the user asked for answers the user; a
                         // rebuild answers nothing they did.
                         let answers_input = !request.rebuild;
-                        let message =
+                        let (message, judged) =
                             publish(id, slot, reply, entry, request.stamp, 0, answers_input);
                         Finished {
                             message: Some((slot.sink.clone(), message)),
                             wake,
+                            gadget_effects: judged.gadget,
+                            dropped: judged.dropped,
                         }
                     }
                     Err(reason) => {
@@ -489,6 +498,7 @@ impl Sessions {
                                 },
                             )),
                             wake,
+                            ..Finished::default()
                         }
                     }
                 }
@@ -505,7 +515,7 @@ impl Sessions {
                     queued.stamp.is_some()
                         && matches!(queued.event, UiEvent::Query(_) | UiEvent::Action(_))
                 });
-                let message = match outcome.reply {
+                let (message, judged) = match outcome.reply {
                     Ok(reply) => publish(
                         id,
                         slot,
@@ -517,22 +527,30 @@ impl Sessions {
                     ),
                     // The session stays with its last good tree; the reply
                     // carried no tree, so nothing asks for a resend.
-                    Err(failed) => ViewMessage::Update {
-                        session: id,
-                        version: slot.version,
-                        tree: None,
-                        refused: None,
-                        failed: Some(failed),
-                        covered,
-                        effects: Vec::new(),
-                        stamp,
-                        entry: UpdateEntry::Update,
-                        answers_input,
-                    },
+                    Err(failed) => (
+                        ViewMessage::Update {
+                            session: id,
+                            version: slot.version,
+                            tree: None,
+                            refused: None,
+                            failed: Some(failed),
+                            covered,
+                            effects: Vec::new(),
+                            stamp,
+                            entry: UpdateEntry::Update,
+                            answers_input,
+                        },
+                        Judged {
+                            gadget: Vec::new(),
+                            dropped: Vec::new(),
+                        },
+                    ),
                 };
                 Finished {
                     message: Some((slot.sink.clone(), message)),
                     wake,
+                    gadget_effects: judged.gadget,
+                    dropped: judged.dropped,
                 }
             }
             // The session closed while its call ran: the result goes, the
@@ -540,6 +558,7 @@ impl Sessions {
             _ => Finished {
                 message: None,
                 wake,
+                ..Finished::default()
             },
         }
     }
@@ -609,7 +628,15 @@ fn publish(
     stamp: Option<UserStamp>,
     covered: u64,
     answers_input: bool,
-) -> ViewMessage {
+) -> (ViewMessage, Judged) {
+    let refused_tree = matches!(reply.tree, TreeReply::Refused(_));
+    let kind = CallKind {
+        entry,
+        stamped: stamp.is_some(),
+        answers_input,
+        refused: refused_tree,
+    };
+    let judged = judge_view_effects(kind, reply.effects);
     let (tree, refused) = match reply.tree {
         TreeReply::Same => {
             slot.resend = false;
@@ -626,18 +653,41 @@ fn publish(
             (None, Some(reason))
         }
     };
-    ViewMessage::Update {
+    let message = ViewMessage::Update {
         session: id,
         version: slot.version,
         tree,
         refused,
         failed: None,
         covered,
-        effects: reply.effects,
+        effects: judged.ui,
         stamp,
         entry,
         answers_input,
-    }
+    };
+    let dropped = judged
+        .dropped
+        .iter()
+        .map(|effect| {
+            format!(
+                "Dropped the {effect} effect of a view's {}: it has no meaning there",
+                kind.name()
+            )
+        })
+        .collect();
+    (
+        message,
+        Judged {
+            gadget: judged.gadget,
+            dropped,
+        },
+    )
+}
+
+/// What a published call leaves for the target beside its message.
+pub(super) struct Judged {
+    gadget: Vec<torchsnap_gadget_ui::Effect>,
+    dropped: Vec<String>,
 }
 
 #[cfg(test)]
