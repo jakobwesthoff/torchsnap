@@ -2,6 +2,308 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `Button` control.
-//!
-//! TODO: F3a fills this module.
+//! The `Button` control: a label or an icon that runs a handler.
+
+use std::rc::Rc;
+
+use gpui::{
+    App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
+    SharedString, StatefulInteractiveElement, Styled, Window, div, px,
+};
+
+use crate::a11y::{Accessible, Role};
+use crate::icon::Icon;
+use crate::theme;
+
+use super::interaction::{Handler, interactive};
+
+/// How loudly a button asks to be pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonVariant {
+    /// The one main action of a view, on the accent colour.
+    Primary,
+    /// Text only until hovered.
+    #[default]
+    Quiet,
+    /// An action that deletes or discards something.
+    Destructive,
+    /// A hairline border and no fill.
+    Outline,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ButtonSize {
+    #[default]
+    Regular,
+    Small,
+}
+
+enum Content {
+    Label(SharedString),
+    Icon(Icon),
+}
+
+#[derive(IntoElement)]
+pub struct Button {
+    id: ElementId,
+    content: Content,
+    accessible: Accessible,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: bool,
+    on_click: Option<Handler>,
+}
+
+impl Button {
+    /// Height of a regular button.
+    pub const HEIGHT: f32 = 32.0;
+    /// Height of a small button.
+    pub const SMALL_HEIGHT: f32 = 24.0;
+
+    /// The height a button of `size` has.
+    pub fn height(size: ButtonSize) -> f32 {
+        match size {
+            ButtonSize::Regular => Self::HEIGHT,
+            ButtonSize::Small => Self::SMALL_HEIGHT,
+        }
+    }
+
+    /// A button whose visible `label` names it.
+    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
+        Self::build(
+            id.into(),
+            Content::Label(label.into()),
+            Accessible::new(Role::Button),
+        )
+    }
+
+    /// A square button showing `icon`. Nothing visible names it, so
+    /// `aria_label` is required. The icon keeps its own tone, which makes
+    /// this a quiet or outline button: the accent and error fills would
+    /// need a light icon.
+    pub fn icon(id: impl Into<ElementId>, icon: Icon, aria_label: impl Into<SharedString>) -> Self {
+        Self::build(
+            id.into(),
+            Content::Icon(icon),
+            Accessible::labelled(Role::Button, aria_label),
+        )
+    }
+
+    fn build(id: ElementId, content: Content, accessible: Accessible) -> Self {
+        Self {
+            id,
+            content,
+            accessible,
+            variant: ButtonVariant::default(),
+            size: ButtonSize::default(),
+            disabled: false,
+            on_click: None,
+        }
+    }
+
+    pub fn variant(mut self, variant: ButtonVariant) -> Self {
+        self.variant = variant;
+        self
+    }
+
+    pub fn size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+
+    /// A disabled button takes no focus and runs no handler.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Runs on a click, and on Enter or Space while focused.
+    pub fn on_click(mut self, handler: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_click = Some(Rc::new(handler));
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn accessible(&self) -> &Accessible {
+        &self.accessible
+    }
+}
+
+impl RenderOnce for Button {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let palette = theme::palette(cx);
+        let height = Button::height(self.size);
+        let (text_size, line_height, padding) = match self.size {
+            ButtonSize::Regular => (14., 20., 12.),
+            ButtonSize::Small => (12., 16., 10.),
+        };
+
+        // Colours at rest, hovered and pressed. An accent or error fill
+        // darkens; the other variants gain a quiet background.
+        let (text, rest, hover, pressed) = match self.variant {
+            ButtonVariant::Primary => (
+                palette.on_accent,
+                Some(palette.accent),
+                palette.accent_hover,
+                palette.accent_hover,
+            ),
+            ButtonVariant::Destructive => (
+                palette.on_accent,
+                Some(palette.error),
+                palette.error.opacity(0.9),
+                palette.error.opacity(0.8),
+            ),
+            ButtonVariant::Quiet => (
+                palette.text_secondary,
+                None,
+                palette.surface_hover,
+                palette.surface_active,
+            ),
+            ButtonVariant::Outline => (
+                palette.text_primary,
+                None,
+                palette.surface_hover,
+                palette.surface_active,
+            ),
+        };
+
+        let mut button = div()
+            .id(self.id)
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .h(px(height))
+            .rounded(px(6.))
+            .text_size(px(text_size))
+            .line_height(px(line_height))
+            .font_weight(FontWeight::MEDIUM)
+            .whitespace_nowrap()
+            .text_color(text);
+        if let Some(fill) = rest {
+            button = button.bg(fill);
+        }
+        if self.variant == ButtonVariant::Outline {
+            button = button.border_1().border_color(palette.border);
+        }
+        match self.content {
+            Content::Label(label) => button = button.px(px(padding)).child(label),
+            Content::Icon(icon) => button = button.w(px(height)).child(icon),
+        }
+        if !self.disabled {
+            button = button
+                .hover(move |style| style.bg(hover))
+                .active(move |style| style.bg(pressed));
+        }
+        let button = self.accessible.apply(button);
+        interactive(button, self.disabled, self.on_click, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{IntoElement, TestAppContext};
+
+    use super::*;
+    use crate::assets::{HeroIconAssets, assets_dir};
+    use crate::controls::testing::{
+        Count, click, focus_first_tab_stop, paints_border, press, target,
+    };
+    use crate::test_support::{laid_out_height, probe};
+
+    fn counted(count: &Count) -> Button {
+        let count = count.clone();
+        Button::new("save", "Save").on_click(move |_, _| count.bump())
+    }
+
+    #[gpui::test]
+    fn each_size_takes_its_fixed_height(cx: &mut TestAppContext) {
+        let regular = laid_out_height(cx, || Button::new("b", "Save").into_any_element());
+        let small = laid_out_height(cx, || {
+            Button::new("b", "Save")
+                .size(ButtonSize::Small)
+                .into_any_element()
+        });
+        assert_eq!(regular, Button::HEIGHT);
+        assert_eq!(small, Button::SMALL_HEIGHT);
+    }
+
+    #[gpui::test]
+    fn an_icon_button_is_a_square_of_its_height(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || {
+            target(Button::icon(
+                "close",
+                Icon::hero(&HeroIconAssets::new(assets_dir()), "x-mark").size(16.),
+                "Close",
+            ))
+        });
+        let bounds = cx.debug_bounds("target").expect("laid out");
+        assert_eq!(f32::from(bounds.size.width), Button::HEIGHT);
+        assert_eq!(f32::from(bounds.size.height), Button::HEIGHT);
+    }
+
+    #[gpui::test]
+    fn a_click_runs_the_handler_once(cx: &mut TestAppContext) {
+        let count = Count::default();
+        let (_, cx) = probe(cx, {
+            let count = count.clone();
+            move || target(counted(&count))
+        });
+        click(cx);
+        assert_eq!(count.get(), 1);
+    }
+
+    #[gpui::test]
+    fn enter_and_space_run_the_handler_on_the_focused_button(cx: &mut TestAppContext) {
+        let count = Count::default();
+        let (_, cx) = probe(cx, {
+            let count = count.clone();
+            move || target(counted(&count))
+        });
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        assert_eq!(count.get(), 1);
+        press(cx, "space");
+        assert_eq!(count.get(), 2);
+    }
+
+    #[gpui::test]
+    fn a_disabled_button_runs_nothing_and_takes_no_focus(cx: &mut TestAppContext) {
+        let count = Count::default();
+        let (_, cx) = probe(cx, {
+            let count = count.clone();
+            move || target(counted(&count).disabled(true))
+        });
+        click(cx);
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        press(cx, "space");
+        assert_eq!(count.get(), 0);
+        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
+        assert!(!paints_border(cx, ring));
+    }
+
+    #[gpui::test]
+    fn the_button_is_a_tab_stop_and_shows_the_focus_ring(cx: &mut TestAppContext) {
+        let count = Count::default();
+        let (_, cx) = probe(cx, {
+            let count = count.clone();
+            move || target(counted(&count))
+        });
+        let ring = cx.update(|_, cx| theme::palette(cx).focus_ring);
+        assert!(!paints_border(cx, ring));
+        focus_first_tab_stop(cx);
+        assert!(paints_border(cx, ring));
+    }
+
+    #[test]
+    fn a_text_button_is_named_by_its_text_and_an_icon_button_by_its_label() {
+        let text = Button::new("save", "Save");
+        assert_eq!(text.accessible(), &Accessible::new(Role::Button));
+        let icon = Button::icon("close", Icon::emoji("x"), "Close");
+        assert_eq!(
+            icon.accessible(),
+            &Accessible::labelled(Role::Button, "Close")
+        );
+    }
+}

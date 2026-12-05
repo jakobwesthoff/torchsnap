@@ -38,6 +38,14 @@ pub struct Palette {
     pub card_shadow_far: Hsla,
     /// The ring around a control focused from the keyboard.
     pub focus_ring: Hsla,
+    /// Background of a hovered quiet control (`--color-surface-hover`).
+    pub surface_hover: Hsla,
+    /// Background of a pressed quiet control (`--color-surface-active`).
+    pub surface_active: Hsla,
+    /// Background of a hovered or pressed accent control (`--color-accent-hover`).
+    pub accent_hover: Hsla,
+    /// Text and thumb colour on an accent or error fill.
+    pub on_accent: Hsla,
 }
 
 impl Palette {
@@ -58,6 +66,10 @@ impl Palette {
             card_shadow_near: rgba(0x0000001f).into(),
             card_shadow_far: rgba(0x00000029).into(),
             focus_ring: rgb(0xff6900).into(),
+            surface_hover: rgb(0xf9fafb).into(),
+            surface_active: rgb(0xf3f4f6).into(),
+            accent_hover: rgb(0xf54a00).into(),
+            on_accent: rgb(0xffffff).into(),
         }
     }
 
@@ -78,6 +90,10 @@ impl Palette {
             card_shadow_near: rgba(0x0000001f).into(),
             card_shadow_far: rgba(0x00000029).into(),
             focus_ring: rgb(0xff6900).into(),
+            surface_hover: rgb(0x2a2a2c).into(),
+            surface_active: rgb(0x3a3a3c).into(),
+            accent_hover: rgb(0xf54a00).into(),
+            on_accent: rgb(0xffffff).into(),
         }
     }
 

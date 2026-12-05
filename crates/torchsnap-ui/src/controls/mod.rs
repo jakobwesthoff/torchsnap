@@ -14,6 +14,7 @@ pub mod copy_button;
 pub mod disclosure;
 pub mod drop_zone;
 pub mod filter_pill;
+mod interaction;
 pub mod key_cap;
 pub mod progress_bar;
 pub mod segmented_control;
@@ -23,3 +24,5 @@ pub mod shortcut_recorder;
 pub mod slider;
 pub mod switch;
 pub mod tag;
+#[cfg(test)]
+mod testing;
