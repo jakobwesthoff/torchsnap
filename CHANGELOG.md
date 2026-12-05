@@ -161,6 +161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI build, "Developer Tools..." never showed in the tray menu.
+  It shows while the developer console is on, also when the app starts
+  with the console on, and hides when it is switched off.
 - In the GPUI build, Enter or Space on a focused settings sidebar item,
   banner button or disclosure header ran its action twice, once on the
   key down and once on the key up. It runs once now.
