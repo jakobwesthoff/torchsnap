@@ -20,3 +20,7 @@ component: gadget-host
 ## Suggested step
 
 Add a `FrecencyCap` struct that wraps `GadgetFrecency` and exposes only the contract methods, with unit tests for each method. `crates/torchsnap-core/src/caps/opener.rs` line 72 is an example of the pattern.
+
+## Same pattern elsewhere
+
+`SettingsCap` (`crates/torchsnap-core/src/caps/settings.rs`, around line 13) and `IconCacheCap` (`caps/icon_cache.rs`, around line 5) are type aliases of the same kind (checked 2026-11-17). Convert them in the same change so the caps follow one shape.
