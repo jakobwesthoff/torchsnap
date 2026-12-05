@@ -242,7 +242,7 @@ impl ControlHost for GpuiControl {
     }
 
     fn shown_count(&self) -> Option<u64> {
-        self.ask(|cx| registry::created_count(WindowId::Launcher, cx))
+        self.ask(|cx| registry::shown_count(WindowId::Launcher, cx))
             .ok()
     }
 
@@ -632,14 +632,14 @@ mod tests {
     // ---- shown count ----
 
     #[gpui::test]
-    fn the_shown_count_follows_the_launcher_windows_created(cx: &mut TestAppContext) {
+    fn the_shown_count_follows_the_launcher_window_being_shown(cx: &mut TestAppContext) {
         let mut rig = rig(cx);
         assert_eq!(
             serve(&mut rig, cx, |control| control.shown_count()),
             Some(0)
         );
         // The launcher's own window type is not under test; any window
-        // registered under its id counts the same way.
+        // registered under its id is counted the same way.
         struct Shown;
         impl Render for Shown {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {

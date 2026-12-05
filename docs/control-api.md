@@ -347,7 +347,8 @@ For the launcher the answer comes once the open is scheduled, a turn of
 the app's event loop before the panel is on screen. A panel whose native
 show is refused is removed and logged, and does not count in
 `status.shownCount`; the answer does not report it. A client that needs
-a newly created launcher on screen waits for `status.shownCount` to rise.
+a shown launcher, new or revived from its fade-out, on screen waits for
+`status.shownCount` to rise.
 
 ---
 

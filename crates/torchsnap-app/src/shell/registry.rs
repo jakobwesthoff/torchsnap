@@ -71,12 +71,20 @@ struct Registry {
     /// A show asked for before the launcher registered. Any number of
     /// early shows are one, since the launcher is either shown or not.
     show_when_registered: bool,
-    /// How many times each window was created, which for the launcher is
-    /// how often it was shown.
+    /// How many times each window was created.
     created: BTreeMap<WindowId, u64>,
     /// The window each `created` count last counted, so a window counts
     /// once however many times it is shown.
     counted: BTreeMap<WindowId, AnyWindowHandle>,
+    /// How many times each window was put on screen, a window that fades
+    /// out and comes back included. For the launcher this is how often it
+    /// was shown.
+    shown: BTreeMap<WindowId, u64>,
+    /// The latest panel show scheduled for each window. A show task that
+    /// finds a newer one scheduled has been overtaken by it and does
+    /// nothing, so a window opened, closed and opened again within one turn
+    /// is ordered front and counted once.
+    show_tokens: BTreeMap<WindowId, u64>,
     /// `on_window_closed` is subscribed once, by the first registration.
     watching_closes: bool,
 }
@@ -252,6 +260,9 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
                     cx,
                 )?;
             } else {
+                // Not counted as a show: no window that opens by activation
+                // fades, so none is ever revived. A window that starts to
+                // fade must count here.
                 fade::revived::<W>(handle, cx);
             }
         }
@@ -293,6 +304,7 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
                 handle.update(cx, |_, window, _| window.activate_window()),
             );
             count_creation(W::ID, handle.into(), cx);
+            count_shown(W::ID, cx);
             Ok(())
         }
         Presentation::Panel => show_panel(handle, platform.as_ref(), FollowUp::Opened, cx),
@@ -306,6 +318,12 @@ fn count_creation(id: WindowId, handle: AnyWindowHandle, cx: &mut App) {
     if registry.counted.insert(id, handle) != Some(handle) {
         *registry.created.entry(id).or_default() += 1;
     }
+}
+
+/// A window counts as shown each time it is put on screen, whether it was
+/// just created or came back from a fade-out.
+fn count_shown(id: WindowId, cx: &mut App) {
+    *registry(cx).shown.entry(id).or_default() += 1;
 }
 
 /// What runs once a panel is on screen.
@@ -340,7 +358,10 @@ fn show_panel<W: WindowSpec>(
     });
     if let (Ok(Some(frame)), Some(platform)) = (frame, platform) {
         let platform = platform.clone();
-        cx.spawn(async move |cx| present_panel(handle, &platform, frame, follow_up, cx))
+        let token = registry(cx).show_tokens.entry(W::ID).or_default();
+        *token += 1;
+        let token = *token;
+        cx.spawn(async move |cx| present_panel(handle, &platform, frame, follow_up, token, cx))
             .detach();
         return Ok(());
     }
@@ -349,13 +370,15 @@ fn show_panel<W: WindowSpec>(
 }
 
 /// The task of [`show_panel`]. It does nothing when the window is no
-/// longer the open one: it may have been hidden, be fading out or have
-/// been replaced since the task was queued.
+/// longer the open one, or when a later show of the same window was
+/// scheduled since: it may have been hidden, be fading out or have been
+/// replaced since the task was queued.
 fn present_panel<W: WindowSpec>(
     handle: WindowHandle<W>,
     platform: &MainThreadPlatform,
     frame: Rect,
     follow_up: FollowUp,
+    token: u64,
     cx: &mut AsyncApp,
 ) {
     // The raw handle is taken afresh before each native call and used at
@@ -363,7 +386,7 @@ fn present_panel<W: WindowSpec>(
     let raw_handle = |cx: &mut AsyncApp| -> Option<RawWindowHandle> {
         handle
             .update(cx, |_, window, cx| {
-                let current = registry(cx).open.get(&W::ID) == Some(&handle.into());
+                let current = is_current_show::<W>(handle, token, cx);
                 current.then(|| present::window_handle(window)).flatten()
             })
             .ok()
@@ -385,12 +408,26 @@ fn present_panel<W: WindowSpec>(
             force_close(W::ID, cx);
             return;
         }
+        // The native calls above ran callbacks that may have scheduled
+        // another show.
+        if !is_current_show::<W>(handle, token, cx) {
+            return;
+        }
         match follow_up {
             FollowUp::Opened => fade::shown::<W>(handle, cx),
             FollowUp::Revived => fade::revived::<W>(handle, cx),
         }
         count_creation(W::ID, handle.into(), cx);
+        count_shown(W::ID, cx);
     });
+}
+
+/// Whether `handle` is still the open window of its id and no later show
+/// of it was scheduled than the one numbered `token`.
+fn is_current_show<W: WindowSpec>(handle: WindowHandle<W>, token: u64, cx: &mut App) -> bool {
+    let registry = registry(cx);
+    registry.open.get(&W::ID) == Some(&handle.into())
+        && registry.show_tokens.get(&W::ID) == Some(&token)
 }
 
 /// Re-reads `may_close` and enables or disables the close button to
@@ -617,6 +654,14 @@ pub fn minimize(id: WindowId, cx: &mut App) {
 pub fn created_count(id: WindowId, cx: &App) -> u64 {
     cx.try_global::<Registry>()
         .and_then(|registry| registry.created.get(&id).copied())
+        .unwrap_or(0)
+}
+
+/// How many times the window `id` was put on screen since the app
+/// started.
+pub fn shown_count(id: WindowId, cx: &App) -> u64 {
+    cx.try_global::<Registry>()
+        .and_then(|registry| registry.shown.get(&id).copied())
         .unwrap_or(0)
 }
 
@@ -990,6 +1035,40 @@ mod tests {
             0,
             "the callback ran although the close was cancelled"
         );
+    }
+
+    #[gpui::test]
+    fn a_show_that_revives_a_fading_panel_counts_as_a_show(cx: &mut TestAppContext) {
+        let (_, closed) = open_fading(cx);
+        cx.update(|cx| assert_eq!(shown_count(WindowId::Launcher, cx), 1));
+        close_faded(&closed, cx);
+
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
+        cx.run_until_parked();
+
+        cx.update(|cx| {
+            assert_eq!(shown_count(WindowId::Launcher, cx), 2);
+            assert_eq!(created_count(WindowId::Launcher, cx), 1, "no second window");
+        });
+    }
+
+    #[gpui::test]
+    fn an_open_close_open_inside_one_turn_is_one_show(cx: &mut TestAppContext) {
+        let fake = fake_platform();
+        cx.update(|cx| {
+            torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+            register::<FadePanel>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+            fade::close_faded(WindowId::Launcher, |_| {}, cx);
+            open(OpenRequest::Launcher, cx).expect("opens again");
+        });
+        cx.run_until_parked();
+
+        assert_eq!(show_count(&fake), 1, "the panel was ordered front twice");
+        cx.update(|cx| {
+            assert_eq!(shown_count(WindowId::Launcher, cx), 1);
+            assert_eq!(created_count(WindowId::Launcher, cx), 1);
+        });
     }
 
     #[gpui::test]
@@ -1632,9 +1711,11 @@ mod tests {
             open(settings("general"), cx).expect("opens");
             open(settings("gadgets"), cx).expect("reopens");
             assert_eq!(created_count(WindowId::Settings, cx), 1);
+            assert_eq!(shown_count(WindowId::Settings, cx), 1);
             assert!(close(WindowId::Settings, cx));
             open(settings("general"), cx).expect("opens again");
             assert_eq!(created_count(WindowId::Settings, cx), 2);
+            assert_eq!(shown_count(WindowId::Settings, cx), 2);
         });
     }
 
@@ -1647,7 +1728,18 @@ mod tests {
             open(OpenRequest::Launcher, cx).expect("the open is scheduled");
         });
         cx.run_until_parked();
-        cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 0));
+        cx.update(|cx| {
+            assert_eq!(created_count(WindowId::Launcher, cx), 0);
+            assert_eq!(shown_count(WindowId::Launcher, cx), 0);
+        });
+    }
+
+    #[gpui::test]
+    fn opening_a_shown_panel_again_is_not_another_show(cx: &mut TestAppContext) {
+        let (_, _) = open_fading(cx);
+        cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
+        cx.run_until_parked();
+        cx.update(|cx| assert_eq!(shown_count(WindowId::Launcher, cx), 1));
     }
 
     #[cfg(not(feature = "window-screenshot"))]

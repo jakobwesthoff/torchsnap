@@ -30,9 +30,12 @@ window that was hidden, is fading out or was replaced since is left
 alone. It takes the raw window handle afresh before each native call.
 
 What belongs to the shown panel follows in the task once both calls
-succeeded: the fade-in starts and the window is counted for
-`shownCount`, once per window however often it is shown. A panel whose
-native call is refused is removed in the task and the refusal is logged.
+succeeded: the fade-in starts and the show is counted for
+`shownCount`. A window that fades out and comes back counts again. A
+show task acts only while it is the latest show scheduled for its
+window, so a window opened, closed and opened again within one turn is
+ordered front and counted once. A panel whose native call is refused is
+removed in the task and the refusal is logged.
 
 ## Consequences
 
@@ -40,9 +43,8 @@ native call is refused is removed in the task and the refusal is logged.
 frame is still reported as `ShellError::NotShown`; a panel whose native
 call is refused is not reported to the caller, only logged and left out
 of `shownCount`. The control command `window.open` for the launcher
-therefore answers once the open is scheduled, and a refused native show
-shows in `shownCount` and the log. The control commands `show` and
-`toggle` never reported a failed open and still do not.
+therefore answers once the open is scheduled. The control commands
+`show` and `toggle` never reported a failed open and still do not.
 
 The fade-in starts after the panel is ordered front, as ADR 97 says, and
 the native calls, the fade and the count land on the executor turn after
