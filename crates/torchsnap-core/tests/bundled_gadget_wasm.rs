@@ -135,8 +135,11 @@ fn with_enabled_gadget_in(id: &str, body: impl FnOnce(&WasmGadgetBridge, &Path))
 type RefusingBackend = Box<dyn Fn(&str, &OpenLimit) -> Result<(), HostError> + Send + Sync>;
 
 /// Provisions what the manifest asks for the way the host does, except
-/// that the clipboard and the opener go nowhere. The HTTP cap is built
-/// but `settings_refresh`, the only message that uses it, is never sent.
+/// that the clipboard and the opener go nowhere and HTTP permits no
+/// origin. Bangs downloads its list from DuckDuckGo when it enables on an
+/// empty store; the refused request fails at once, so no test goes to
+/// the network and no download replaces the rows a test put into bangs'
+/// table.
 fn provision(
     source: &Arc<dyn GadgetSource + Send + Sync>,
     data: &Path,
@@ -176,8 +179,8 @@ fn provision(
             CapRequest::Clipboard => {
                 caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));
             }
-            CapRequest::Http { permissions } => {
-                caps.http = Some(Arc::new(HttpCap::new(permissions.origins)));
+            CapRequest::Http { .. } => {
+                caps.http = Some(Arc::new(HttpCap::new(Vec::new())));
             }
             CapRequest::Opener { permissions } => {
                 let refuse = || -> RefusingBackend {
