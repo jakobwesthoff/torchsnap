@@ -362,6 +362,12 @@ different numbers. An update that also takes completions is in the thread of
 its session and of each request. The warnings about an inline view have no
 session and no thread.
 
+A trap is one call, so the records after it share that call's operation and
+no thread: the error record of the failed call, the `gadget.crash` record
+and, when the switch could not be saved, its warning. Filter by the
+operation to see them together. A call that started while the console was
+off has no operation, and neither do its crash records.
+
 ---
 
 ## Log file

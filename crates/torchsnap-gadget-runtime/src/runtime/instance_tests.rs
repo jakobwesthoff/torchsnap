@@ -330,6 +330,38 @@ fn a_failed_call_keeps_a_typed_error_with_the_trap() {
 }
 
 #[test]
+fn a_failed_call_names_the_operation_it_ran_under() {
+    let collector = torchsnap_console::Collector::new(true);
+    let op = collector.log().op("gadget.search");
+
+    let error = trapped(&op, "call the gadget's query.answer()", unreachable_trap());
+    let id = op.id();
+    op.finish("done");
+
+    let failed = error
+        .chain()
+        .find_map(|link| link.downcast_ref::<GuestCallFailed>())
+        .expect("the error carries the typed failure");
+    assert!(id.is_some(), "an enabled console numbers its operations");
+    assert_eq!(failed.op(), id);
+}
+
+#[test]
+fn a_failed_call_of_a_console_that_is_off_names_no_operation() {
+    let collector = torchsnap_console::Collector::new(false);
+    let op = collector.log().op("gadget.search");
+
+    let error = trapped(&op, "call the gadget's query.answer()", unreachable_trap());
+    op.finish("done");
+
+    let failed = error
+        .chain()
+        .find_map(|link| link.downcast_ref::<GuestCallFailed>())
+        .expect("the error carries the typed failure");
+    assert_eq!(failed.op(), None);
+}
+
+#[test]
 fn a_failure_of_a_host_import_is_a_guest_call_failure_without_a_trap() {
     let collector = torchsnap_console::Collector::new(true);
     let op = collector.log().op("gadget.search");

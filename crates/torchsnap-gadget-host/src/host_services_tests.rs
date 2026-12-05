@@ -189,7 +189,7 @@ impl CrashingProbe {
             .expect("not poisoned")
             .clone()
             .expect("the host installed a crash hook");
-        hook(cause.to_string())
+        hook(cause.to_string(), None)
     }
 
     fn enables(&self) -> usize {
@@ -2512,7 +2512,7 @@ impl ScriptedGadget {
             .expect("not poisoned")
             .clone()
             .expect("the host installed a crash hook");
-        hook("wasm trap: unreachable".to_owned())
+        hook("wasm trap: unreachable".to_owned(), None)
     }
 
     /// The next `search` announces itself and waits to be released.

@@ -630,13 +630,19 @@ impl InstanceSlot {
             ),
             None => (format!("{error:#}"), format!("{error:?}")),
         };
+
+        // The call that trapped is one operation. Its crash records join
+        // it, so the operation chip shows the failed call and the crash
+        // together.
+        let op = failed_call.and_then(GuestCallFailed::op);
+        let console = self.console.with_op(op);
         let turned_off = self
             .crash_hook
             .get()
-            .is_some_and(|hook| hook(cause.clone()));
+            .is_some_and(|hook| hook(cause.clone(), op));
         if turned_off {
             torchsnap_console::record!(
-                self.console,
+                console,
                 Error,
                 "gadget.crash",
                 cause = cause,
@@ -646,7 +652,7 @@ impl InstanceSlot {
             );
         } else {
             torchsnap_console::record!(
-                self.console,
+                console,
                 Error,
                 "gadget.crash",
                 cause = cause,

@@ -1273,6 +1273,7 @@ pub struct GuestCallFailed {
     step: &'static str,
     root_cause: String,
     trap: Option<wasmtime::Trap>,
+    op: Option<torchsnap_console::OpId>,
     cause: anyhow::Error,
 }
 
@@ -1281,6 +1282,13 @@ impl GuestCallFailed {
     /// a host import or from lowering or lifting a value.
     pub fn trap(&self) -> Option<wasmtime::Trap> {
         self.trap
+    }
+
+    /// The console operation of the failed call, so the records written
+    /// after the failure can join it. `None` while the console was off at
+    /// the call's start.
+    pub fn op(&self) -> Option<torchsnap_console::OpId> {
+        self.op
     }
 
     /// The wasmtime error as it came out of the call, backtrace included.
@@ -1314,6 +1322,7 @@ fn trapped_because(
         step,
         root_cause,
         trap: wasm_trap,
+        op: op.id(),
         cause,
     })
 }

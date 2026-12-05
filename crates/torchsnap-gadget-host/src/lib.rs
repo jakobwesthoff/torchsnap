@@ -843,7 +843,7 @@ fn crash_hook(
     shortcut_signal: mpsc::Sender<()>,
     console: Log,
 ) -> CrashHook {
-    Arc::new(move |cause| {
+    Arc::new(move |cause, op| {
         // The app is exiting: the switch stays as the user left it.
         if state.shutting_down.load(Ordering::SeqCst) {
             return false;
@@ -868,7 +868,7 @@ fn crash_hook(
         store.set(&key, serde_json::Value::Bool(false));
         if let Err(error) = store.save() {
             torchsnap_console::record!(
-                console,
+                console.with_op(op),
                 Warn,
                 "gadget.crash";
                 "The switch of the crashed gadget could not be saved: {}",

@@ -3706,11 +3706,36 @@ fn crashing_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, Causes) {
     let (bridge, _instance) = enabled_trapping_calls(tmp);
     let causes = Causes::default();
     let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause| {
+    bridge.set_crash_hook(Arc::new(move |cause, _op| {
         sink.lock().expect("not poisoned").push(cause);
         true
     }));
     (bridge, causes)
+}
+
+/// The records of a trap that turns the gadget off are one operation:
+/// the fail record of the call and the `gadget.crash` record carry its id,
+/// so the operation chip finds both.
+#[test]
+fn the_crash_record_carries_the_operation_of_the_call_that_trapped() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector) = test_bridge_collecting("trapping-calls-gadget", tmp.path());
+    bridge.enable().expect("the fixture enables");
+    bridge.set_crash_hook(Arc::new(|_cause, _op| true));
+
+    bridge.execute("trap").expect_err("the call traps");
+
+    let records = collector.records();
+    let failed = records
+        .iter()
+        .find(|record| record.target != "gadget.crash" && record.level == Level::Error)
+        .expect("the trapped call writes its fail record");
+    let crash = records
+        .iter()
+        .find(|record| record.target == "gadget.crash")
+        .expect("the crash is written");
+    assert!(failed.op.is_some(), "the fail record has an operation");
+    assert_eq!(crash.op, failed.op);
 }
 
 /// The gadget crashed once: its instance is gone, the host heard
@@ -3805,7 +3830,7 @@ fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
     bridge.enable().expect("the fixture enables");
     let causes = Causes::default();
     let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause| {
+    bridge.set_crash_hook(Arc::new(move |cause, _op| {
         sink.lock().expect("not poisoned").push(cause);
         true
     }));
@@ -3876,7 +3901,7 @@ fn cutting_bridge_configured(
     bridge.enable().expect("the fixture enables");
     let causes = Causes::default();
     let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause| {
+    bridge.set_crash_hook(Arc::new(move |cause, _op| {
         sink.lock().expect("not poisoned").push(cause);
         true
     }));
@@ -4205,7 +4230,7 @@ fn a_disable_drops_the_list_and_the_next_enable_publishes_again() {
 fn a_crash_drops_the_list() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector) = catalog_bridge(tmp.path());
-    bridge.set_crash_hook(Arc::new(|_cause| true));
+    bridge.set_crash_hook(Arc::new(|_cause, _op| true));
     assert_eq!(catalog_ids(&bridge), ["greet"]);
 
     assert!(bridge.search("trap", None).is_none());
@@ -5188,7 +5213,7 @@ fn a_search_that_waits_behind_a_trapping_enable_leaves_the_failure_to_enable() {
     let bridge = test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge");
     let causes = Causes::default();
     let sink = Arc::clone(&causes);
-    bridge.set_crash_hook(Arc::new(move |cause| {
+    bridge.set_crash_hook(Arc::new(move |cause, _op| {
         sink.lock().expect("not poisoned").push(cause);
         true
     }));
@@ -5217,7 +5242,7 @@ fn a_re_enable_between_the_teardown_and_the_hook_keeps_its_scheduler() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = Arc::new(test_bridge("trapping-calls-gadget", tmp.path()).expect("bridge"));
     let in_hook = Arc::downgrade(&bridge);
-    bridge.set_crash_hook(Arc::new(move |_cause| {
+    bridge.set_crash_hook(Arc::new(move |_cause, _op| {
         if let Some(bridge) = in_hook.upgrade() {
             bridge.enable().expect("the gadget enables again");
         }
@@ -5258,7 +5283,7 @@ fn a_crash_the_host_declines_is_written_without_saying_it_was_turned_off() {
         test_caps(),
     )
     .expect("bridge");
-    bridge.set_crash_hook(Arc::new(|_cause| false));
+    bridge.set_crash_hook(Arc::new(|_cause, _op| false));
     bridge.enable().expect("the fixture enables");
 
     assert!(bridge.search("trap", None).is_none());
@@ -5290,7 +5315,7 @@ fn a_crash_writes_one_record_with_the_cause_and_the_backtrace() {
         test_caps(),
     )
     .expect("bridge");
-    bridge.set_crash_hook(Arc::new(|_cause| true));
+    bridge.set_crash_hook(Arc::new(|_cause, _op| true));
     bridge.enable().expect("the fixture enables");
 
     assert!(bridge.search("trap", None).is_none());

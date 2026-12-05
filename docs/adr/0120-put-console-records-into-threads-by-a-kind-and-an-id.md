@@ -79,9 +79,11 @@ stays a later step
 
 - Gadget requests set the thread `request:<n>`, and a view session sets
   `session:<n>` on its open, update and close records and on the warnings
-  about its tree and images. The other producers do not set a thread yet,
-  and the console shows and filters their threads from records of tests
-  only until they attach them.
+  about its tree and images. The records after a trap are in no thread but
+  carry the operation of the call that trapped (`Record::op`), as a trap is
+  exactly one call. The other producers do not set a thread yet, and the
+  console shows and filters their threads from records of tests only until
+  they attach them.
 - Adding a kind touches `ThreadKind` only, and the console, the log file and
   the filter take it unchanged.
 - A record with many threads has a long line of fields. The row shows

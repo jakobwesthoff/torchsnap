@@ -1788,7 +1788,19 @@ pub(crate) mod setting_dispatch {
                 .expect("not poisoned")
                 .clone()
                 .expect("the host installed a crash hook");
-            hook(cause.to_string());
+            hook(cause.to_string(), None);
+        }
+
+        /// Like `crash`, for a gadget whose failed call ran as operation `op`.
+        fn crash_in_op(&self, cause: &str, op: torchsnap_console::OpId) {
+            let hook = self
+                .gadget
+                .crash_hook
+                .lock()
+                .expect("not poisoned")
+                .clone()
+                .expect("the host installed a crash hook");
+            hook(cause.to_string(), Some(op));
         }
 
         /// Like `crash`, with the answer of the hook.
@@ -1800,7 +1812,7 @@ pub(crate) mod setting_dispatch {
                 .expect("not poisoned")
                 .clone()
                 .expect("the host installed a crash hook");
-            hook(cause.to_string())
+            hook(cause.to_string(), None)
         }
 
         /// How many shortcut signals arrived since the last call.
@@ -3045,6 +3057,46 @@ pub(crate) mod setting_dispatch {
         assert_eq!(warning.level, torchsnap_console::Level::Warn);
         assert!(warning.message.contains("disk full"), "{}", warning.message);
         assert_eq!(warning.gadget.as_deref(), Some("recorder"));
+    }
+
+    #[test]
+    fn the_warning_of_a_failed_save_carries_the_operation_of_the_crashed_call() {
+        let collector = Collector::new(true);
+        let f = fixture_with(
+            RecordingGadget::default(),
+            true,
+            collector.log(),
+            MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
+        );
+
+        f.crash_in_op("unreachable", 41);
+
+        let warning = collector
+            .records()
+            .into_iter()
+            .find(|record| record.target == "gadget.crash")
+            .expect("the failed save is written to the console");
+        assert_eq!(warning.op, Some(41));
+    }
+
+    #[test]
+    fn the_warning_of_a_failed_save_has_no_operation_when_the_call_had_none() {
+        let collector = Collector::new(true);
+        let f = fixture_with(
+            RecordingGadget::default(),
+            true,
+            collector.log(),
+            MemorySettings::with_keys(&["enabled.recorder"]).failing_save(),
+        );
+
+        f.crash("unreachable");
+
+        let warning = collector
+            .records()
+            .into_iter()
+            .find(|record| record.target == "gadget.crash")
+            .expect("the failed save is written to the console");
+        assert_eq!(warning.op, None);
     }
 
     #[test]

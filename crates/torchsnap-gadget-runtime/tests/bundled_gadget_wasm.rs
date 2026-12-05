@@ -378,7 +378,7 @@ fn enabled_bridge(
     let recorder = Arc::clone(&crashes);
     Gadget::set_crash_hook(
         &bridge,
-        Arc::new(move |cause| {
+        Arc::new(move |cause, _op| {
             recorder
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1345,7 +1345,7 @@ end if";
         let recorder = Arc::clone(&crashes);
         Gadget::set_crash_hook(
             &bridge,
-            Arc::new(move |cause| {
+            Arc::new(move |cause, _op| {
                 recorder
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)

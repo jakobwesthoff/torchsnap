@@ -361,6 +361,13 @@ writes records follows these points.
   about the session's tree and images, for guest and native views alike.
   An update that takes completions is in the session's thread and in each
   request's.
+- A trap is exactly one call, so its records get that call's operation, not
+  a thread. `GuestCallFailed::op` holds the id of the operation the call ran
+  under, `quarantine` writes the `gadget.crash` record under it and hands
+  it to the `CrashHook`, which writes the warning about a switch that could
+  not be saved under it too. The operation chip and the `O` key then find
+  the failed call and its crash records together. A call that started while
+  the console was off has no id, and its crash records have none.
 - A record can be in threads (ADR 0120): the records of one thing across
   calls, such as a request or an install, where an operation is one call.
   Code that knows the console writes through `Log::with_thread(key)` or
