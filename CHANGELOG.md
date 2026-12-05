@@ -112,7 +112,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a statement, also inside one call over long values, and so does a
   statement that waits for a lock on the gadget's database.
   A gadget's database migrations stop after 10 seconds, and the 16 MiB and
-  256-column limits apply to them too. The migrations a start runs share
+  256-column limits apply to them too. A statement of a migration may
+  compile to at most 32 768 instructions; past that the start fails with
+  "the migration statement compiles to more than 32 768 instructions or
+  needs more memory than SQLite could get". The migrations a start runs share
   one transaction, so one that fails leaves the database as it was, and a
   migration that begins, commits, ends or rolls back a transaction fails
   with "not authorized".
@@ -789,8 +792,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CHECK or a trigger with the host's "<name>() is not allowed in a
   gadget's SQL". A function call takes at most 127 arguments, a statement
   at most 1 MiB of SQL and 25 000 instructions, and triggers fire each
-  other at most 16 levels deep; migrations are free of the two statement
-  size limits, as on the host. Before, such a test passed while the host
+  other at most 16 levels deep; a migration's statement may compile to
+  32 768 instructions and the SQL of a migration file be 32 MiB long, as on
+  the host. Before, such a test passed while the host
   refused the statement. The rules are in the crate
   `torchsnap-gadget-sql`, which the host uses as well.
 - A gadget built for a newer gadget API or level gets "<Gadget> needs a

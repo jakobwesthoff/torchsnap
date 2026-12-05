@@ -146,8 +146,17 @@ and a trigger cannot fire itself. `instr`, `replace`, `trim`,
 product of their arguments' lengths, are replaced on a gadget's connection
 by versions that answer as SQLite's and stop at the statement's deadline or
 abort. A function takes at most 127 arguments, and a statement at most
-1 MiB of SQL that compiles to at most 25 000 instructions; migrations are
-free of these two size limits.
+1 MiB of SQL that compiles to at most 25 000 instructions. A statement of
+a migration may compile to at most 32 768 instructions, so a seed of about
+16 000 rows in one `INSERT ... VALUES`, two instructions a row, still
+runs; past that the open fails with "the migration statement compiles to
+more than 32 768 instructions or needs more memory than SQLite could
+get". SQLite checks the instruction limit when it doubles a program's room
+for instructions, starting at 32, so the largest program that compiles
+has the largest power of two at or below the limit. A migration has no SQL
+length limit beyond the 32 MiB of the largest file the host reads: SQLite
+gets the rest of the file with each statement it prepares and refuses a
+text over the limit before it parses it.
 
 Every allocation SQLite makes for a gadget's connection is counted against
 that connection, and the connection may hold at most 128 MiB. A block
@@ -246,7 +255,10 @@ A given-up SQL statement keeps its thread, a core, up to the 128 MiB of its
 connection, and possibly the database's write lock until it ends. A
 statement without a loop ends at the latest after its 25 000 instructions,
 which over values of 16 MiB takes 50 to 370 seconds, and the gadget's
-database does not open meanwhile. A statement that fires triggers runs at
+database does not open meanwhile. A given-up statement of a migration ends
+at the latest after its 32 768 instructions, at 2 to 15 milliseconds an
+instruction over such values 65 to 490 seconds, and a start that tries the
+migrations again meets it again. A statement that fires triggers runs at
 most to the end of the trigger program it is in, since SQLite looks at the
 interrupt each time it enters one, and each program has 25 000
 instructions of its own. `count(*)`, `DROP TABLE`, FTS3's `optimize` and

@@ -1162,6 +1162,44 @@ fn a_migration_with_a_strftime_default_and_many_rows_runs() {
     );
 }
 
+/// A seed of 20 000 rows in one statement compiles to about 40 000
+/// instructions, two per row.
+#[test]
+fn a_migration_statement_past_the_migration_instruction_limit_says_it_is_too_large() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let rows = (0..20_000)
+        .map(|i| format!("({i})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+
+    let error = open_error(
+        &dir,
+        &[&format!(
+            "CREATE TABLE log (n INTEGER); INSERT INTO log (n) VALUES {rows};"
+        )],
+    );
+
+    assert!(
+        error.contains(
+            "the migration statement compiles to more than 32 768 instructions \
+             or needs more memory than SQLite could get"
+        ),
+        "{error}"
+    );
+    assert!(!error.contains(TOO_LARGE), "{error}");
+    assert!(!has_table(&dir, "log"));
+}
+
+/// SQLite gets the rest of a migration file with each statement, so the
+/// SQL length of a migration is the largest file the host reads.
+#[test]
+fn a_migration_takes_sql_as_long_as_the_largest_migration_file() {
+    assert_eq!(
+        u64::try_from(torchsnap_gadget_sql::limits::MAX_MIGRATION_SQL_BYTES),
+        Ok(crate::wasm::source::MAX_ASSET_BYTES)
+    );
+}
+
 #[test]
 fn a_gadget_statement_uses_json_and_window_functions() {
     let dir = tempfile::tempdir().expect("create temp dir");

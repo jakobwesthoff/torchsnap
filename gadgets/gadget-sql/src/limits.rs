@@ -48,13 +48,48 @@ pub fn value_limits(max_value_bytes: usize) -> [(Limit, i32); 3] {
     ]
 }
 
-/// The limits on the size of one statement a call sends. Migrations do not
-/// get them: a migration that seeds a table may compile larger than any
-/// statement a call sends.
+/// The limits on the size of one statement a call sends.
 pub const STATEMENT_SIZE_LIMITS: [(Limit, i32); 2] = [
     (Limit::SQLITE_LIMIT_VDBE_OP, MAX_GUEST_INSTRUCTIONS),
     (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_GUEST_SQL_BYTES),
 ];
+
+/// The most instructions one statement of a gadget's migration may compile
+/// to. A migration that seeds a table compiles larger than a call's
+/// statement: two instructions a row of a `VALUES` list. SQLite checks the
+/// limit when it doubles a program's room for instructions, from 32 up, so
+/// a power of two is the largest program that compiles.
+pub const MAX_MIGRATION_INSTRUCTIONS: i32 = 32_768;
+
+/// The longest SQL text SQLite takes in one go during a migration: the
+/// largest migration file the host reads (`MAX_ASSET_BYTES` in
+/// `torchsnap-core`). SQLite gets the rest of the file with each statement
+/// it prepares, so a smaller limit would refuse a file, not a statement.
+pub const MAX_MIGRATION_SQL_BYTES: i32 = 32 * 1024 * 1024;
+
+/// The limits on the size of one statement of a gadget's migration.
+pub const MIGRATION_SIZE_LIMITS: [(Limit, i32); 2] = [
+    (Limit::SQLITE_LIMIT_VDBE_OP, MAX_MIGRATION_INSTRUCTIONS),
+    (Limit::SQLITE_LIMIT_SQL_LENGTH, MAX_MIGRATION_SQL_BYTES),
+];
+
+/// What a gadget reads when a statement of its migration ran out of
+/// SQLite's memory, which a program past the instruction limit does too.
+pub const MIGRATION_TOO_LARGE: &str = "the migration statement compiles to more than 32 768 \
+                                       instructions or needs more memory than SQLite could get";
+
+/// Marks the failure of a migration statement that ran out of SQLite's
+/// memory, so the host does not name a call's limit for it.
+#[derive(Debug)]
+pub struct MigrationTooLarge;
+
+impl std::fmt::Display for MigrationTooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(MIGRATION_TOO_LARGE)
+    }
+}
+
+impl std::error::Error for MigrationTooLarge {}
 
 #[cfg(test)]
 mod tests;

@@ -5,7 +5,7 @@
 use rusqlite::ffi;
 use rusqlite::limits::Limit;
 
-use super::{STATEMENT_SIZE_LIMITS, value_limits};
+use super::{MIGRATION_SIZE_LIMITS, STATEMENT_SIZE_LIMITS, value_limits};
 
 /// The limits as SQLite's codes, since `Limit` has no equality.
 fn codes(limits: &[(Limit, i32)]) -> Vec<(i32, i32)> {
@@ -42,6 +42,17 @@ fn a_call_s_statement_holds_its_instructions_and_its_sql_length() {
         [
             (ffi::SQLITE_LIMIT_VDBE_OP, 25_000),
             (ffi::SQLITE_LIMIT_SQL_LENGTH, 1024 * 1024),
+        ]
+    );
+}
+
+#[test]
+fn a_migration_s_statement_holds_its_instructions_and_its_sql_length() {
+    assert_eq!(
+        codes(&MIGRATION_SIZE_LIMITS),
+        [
+            (ffi::SQLITE_LIMIT_VDBE_OP, 32_768),
+            (ffi::SQLITE_LIMIT_SQL_LENGTH, 32 * 1024 * 1024),
         ]
     );
 }

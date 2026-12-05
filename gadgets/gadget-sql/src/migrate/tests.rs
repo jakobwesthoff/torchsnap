@@ -3,8 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use rusqlite::Connection;
+use rusqlite::limits::Limit;
 
 use super::run;
+use crate::limits::{MAX_MIGRATION_INSTRUCTIONS, MIGRATION_TOO_LARGE, MigrationTooLarge};
 
 /// A connection with the confinement and the rules of a gadget's, as the
 /// host and the SDK's fake open one.
@@ -236,4 +238,137 @@ fn a_commit_that_fails_rolls_the_migrations_back() {
     assert_eq!(user_version(&conn), 0);
     assert!(conn.is_autocommit());
     assert_gadget_rules_are_back(&conn);
+}
+
+// =========================================================
+// The size of a migration's statements
+// =========================================================
+
+/// The instructions of the largest statement of `sql`, each statement
+/// counted with `EXPLAIN` and then run on `conn`, so a later statement sees
+/// the tables of the ones before it.
+fn largest_statement(conn: &Connection, sql: &str) -> usize {
+    use rusqlite::fallible_iterator::FallibleIterator as _;
+    let mut batch = rusqlite::Batch::new(conn, sql);
+    let mut largest = 0;
+    while let Some(mut statement) = batch.next().expect("the migration parses") {
+        let text = statement.expanded_sql().expect("a statement has its text");
+        let instructions = conn
+            .prepare(&format!("EXPLAIN {text}"))
+            .expect("the statement explains")
+            .query_map([], |_| Ok(()))
+            .expect("the statement explains")
+            .count();
+        largest = largest.max(instructions);
+        statement.raw_query().next().expect("the statement runs");
+    }
+    largest
+}
+
+/// The migration files of every gadget of the workspace, by gadget.
+fn workspace_migrations() -> Vec<(String, Vec<String>)> {
+    let workspace = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut gadgets = Vec::new();
+    for entry in std::fs::read_dir(&workspace).expect("the workspace lists") {
+        let dir = entry.expect("a workspace entry").path().join("migrations");
+        let Ok(files) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut paths: Vec<_> = files
+            .map(|file| file.expect("a migration file").path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
+            .collect();
+        paths.sort();
+        let sql = paths
+            .iter()
+            .map(|path| std::fs::read_to_string(path).expect("a migration reads"))
+            .collect();
+        gadgets.push((dir.display().to_string(), sql));
+    }
+    gadgets
+}
+
+/// A table with a `strftime` default and a seed of `rows` rows in one
+/// statement, as a gadget's first migration may hold.
+fn seed(rows: usize) -> String {
+    let values = (0..rows)
+        .map(|i| format!("({i})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "CREATE TABLE log (n INTEGER, at TEXT NOT NULL \
+         DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))); \
+         INSERT INTO log (n) VALUES {values};"
+    )
+}
+
+/// Each bundled gadget's migrations, every other gadget's of the workspace
+/// and a seed of 2000 rows compile to at most an eighth of the limit, so a
+/// gadget's seed has room to grow.
+#[test]
+fn every_workspace_migration_and_a_seed_of_2000_rows_fit_the_limit_eight_times() {
+    let room = usize::try_from(MAX_MIGRATION_INSTRUCTIONS / 8).expect("positive");
+    let mut migrations = workspace_migrations();
+    assert!(migrations.len() >= 3, "{migrations:?}");
+    migrations.push(("the seed of 2000 rows".to_owned(), vec![seed(2000)]));
+
+    for (gadget, files) in migrations {
+        let counted = gadget_connection();
+        let largest = files
+            .iter()
+            .map(|sql| largest_statement(&counted, sql))
+            .max()
+            .unwrap_or(0);
+        assert!(largest <= room, "{gadget}: {largest} instructions");
+
+        let names: Vec<String> = (1..=files.len()).map(|n| n.to_string()).collect();
+        let named: Vec<(&str, &str)> = names
+            .iter()
+            .map(String::as_str)
+            .zip(files.iter().map(String::as_str))
+            .collect();
+        run(&gadget_connection(), &named).unwrap_or_else(|error| panic!("{gadget}: {error:#}"));
+    }
+}
+
+#[test]
+fn a_migration_statement_past_the_instruction_limit_fails_as_too_large() {
+    let conn = gadget_connection();
+
+    // Two instructions a row: about 40 000.
+    let error = run(&conn, &[("seed.sql", &seed(20_000))]).expect_err("too large");
+
+    assert!(
+        error.downcast_ref::<MigrationTooLarge>().is_some(),
+        "{error:#}"
+    );
+    assert!(
+        format!("{error:#}").starts_with(MIGRATION_TOO_LARGE),
+        "{error:#}"
+    );
+    assert!(tables(&conn).is_empty(), "{:?}", tables(&conn));
+}
+
+/// The statements of the gadget's calls get their own limits; the
+/// migrations' do not stay on the connection.
+#[test]
+fn the_limits_of_the_migrations_are_lifted_afterwards() {
+    let conn = gadget_connection();
+    let limits = |conn: &Connection| {
+        [Limit::SQLITE_LIMIT_VDBE_OP, Limit::SQLITE_LIMIT_SQL_LENGTH]
+            .map(|limit| conn.limit(limit).expect("read a limit"))
+    };
+    let before = limits(&conn);
+
+    run(&conn, &[("a.sql", "CREATE TABLE a (x);")]).expect("runs");
+    let failed = run(
+        &conn,
+        &[
+            ("a.sql", "CREATE TABLE a (x);"),
+            ("b.sql", "SELECT no_such_function();"),
+        ],
+    );
+
+    assert!(failed.is_err());
+    assert_eq!(limits(&conn), before);
 }

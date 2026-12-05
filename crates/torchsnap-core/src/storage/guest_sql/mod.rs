@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use rusqlite::Connection;
-use torchsnap_gadget_sql::limits::TOO_LARGE;
+use torchsnap_gadget_sql::limits::{MigrationTooLarge, TOO_LARGE};
 
 use super::SqlValue;
 use super::sql_storage::{
@@ -436,8 +436,9 @@ impl GuestDatabase {
         }
         // SQLite reports a statement past its instruction limit as out of
         // memory too, and a refusal of the system's allocator looks the
-        // same; neither is the gadget's memory budget.
-        if is_out_of_memory(&error) {
+        // same; neither is the gadget's memory budget. A migration's
+        // statement carries the text of its own limit already.
+        if error.downcast_ref::<MigrationTooLarge>().is_none() && is_out_of_memory(&error) {
             return GuestSqlError::Failed(error.context(TOO_LARGE));
         }
         GuestSqlError::Failed(error)

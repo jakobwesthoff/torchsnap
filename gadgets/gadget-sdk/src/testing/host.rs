@@ -681,7 +681,8 @@ pub mod sql_storage {
     }
 
     /// Runs `statement` with the host's limits on the size of one statement
-    /// of a call, which the migrations of `load_manifest` run without.
+    /// of a call. The migrations of `load_manifest` have limits of their
+    /// own (`torchsnap_gadget_sql::migrate`).
     fn sized<T>(connection: &rusqlite::Connection, statement: impl FnOnce() -> T) -> T {
         let previous = torchsnap_gadget_sql::limits::STATEMENT_SIZE_LIMITS.map(|(limit, value)| {
             let old = connection

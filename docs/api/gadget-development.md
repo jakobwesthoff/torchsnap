@@ -1811,8 +1811,13 @@ keeps working.
 - A function takes at most 127 arguments. A statement may be at most
   1 MiB of SQL and compile to at most 25 000 instructions; past that it
   fails with "the statement compiles to more than 25 000 instructions or
-  needs more memory than SQLite could get". Migrations have no such
-  limit on their size.
+  needs more memory than SQLite could get". A statement of a migration
+  may compile to at most 32 768 instructions, which a seed of about
+  16 000 rows in one `INSERT ... VALUES` reaches; past that the start
+  fails with "the migration statement compiles to more than 32 768
+  instructions or needs more memory than SQLite could get". A migration
+  file has no SQL length limit of its own beyond the 32 MiB the host
+  reads of a file.
 
 The host's own stores (frecency, website metadata cache,
 clipboard history) open their databases through the same

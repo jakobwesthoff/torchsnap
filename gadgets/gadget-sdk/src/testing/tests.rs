@@ -748,6 +748,49 @@ fn table_names() -> Vec<String> {
     .collect()
 }
 
+/// 20 000 rows compile to about 40 000 instructions, two per row.
+#[test]
+fn a_migration_statement_past_the_migration_instruction_limit_is_refused() {
+    let error = load_migrations(
+        "huge-seed",
+        &[&format!(
+            "CREATE TABLE log (n INTEGER);\nINSERT INTO log (n) {};\n",
+            values(20_000)
+        )],
+    )
+    .expect_err("the seed is too large");
+
+    assert!(
+        error.contains(
+            "the migration statement compiles to more than 32 768 instructions \
+             or needs more memory than SQLite could get"
+        ),
+        "{error}"
+    );
+    assert!(table_names().is_empty(), "{:?}", table_names());
+}
+
+/// SQLite refuses a text longer than the limit before it parses it, and
+/// each statement of a migration is prepared with the rest of its file.
+#[test]
+fn a_migration_longer_than_the_largest_file_the_host_reads_is_refused() {
+    let largest = 32 * 1024 * 1024;
+    let comment = "-- padding\n";
+    let at_the_limit = format!(
+        "CREATE TABLE fits (x);\n{}",
+        comment.repeat((largest - 23) / comment.len())
+    );
+    assert!(at_the_limit.len() <= largest);
+    load_migrations("at-the-sql-limit", &[&at_the_limit]).expect("a file at the limit runs");
+
+    let past_the_limit = format!("CREATE TABLE early (x);\n{}", " ".repeat(largest));
+    let error = load_migrations("past-the-sql-limit", &[&past_the_limit])
+        .expect_err("the file is too long");
+
+    assert!(error.contains("statement too long"), "{error}");
+    assert!(table_names().is_empty(), "{:?}", table_names());
+}
+
 /// The host runs a gadget's migrations in a transaction of its own, which
 /// a migration may not end.
 #[test]
@@ -787,11 +830,12 @@ fn migrations_that_ran_are_counted_in_user_version() {
     assert_eq!(version.integer(0), Some(2));
 }
 
-/// The host runs a gadget's migrations without the limits on the size of
-/// one statement, so a seed that a call could not send still applies.
+/// A migration's statement may compile larger than a call's, so a seed
+/// that a call could not send still applies: 10 000 rows compile to about
+/// 20 000 instructions.
 #[test]
-fn a_migration_is_free_of_the_statement_size_limits() {
-    let seed = format!("INSERT INTO log (n) {}", values(20_000));
+fn a_migration_compiles_past_the_instruction_limit_of_a_call() {
+    let seed = format!("INSERT INTO log (n) {}", values(10_000));
     let dir = gadget_with_migration(
         "large-seed",
         &format!("CREATE TABLE log (n INTEGER);\n{seed};\n"),
@@ -805,7 +849,7 @@ fn a_migration_is_free_of_the_statement_size_limits() {
     let row = sql_storage::query_one(&db, "SELECT count(*) FROM log", &[])
         .expect("counts")
         .expect("one row");
-    assert_eq!(row.integer(0), Some(20_000));
+    assert_eq!(row.integer(0), Some(10_000));
     let error = db.execute(&seed, &[]).expect_err("too large for a call");
     assert!(
         error.contains(torchsnap_gadget_sql::limits::TOO_LARGE),

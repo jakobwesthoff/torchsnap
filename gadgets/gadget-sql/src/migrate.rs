@@ -12,11 +12,16 @@
 // `policy::authorize_migration`, which refuses `BEGIN`, `COMMIT`, `END` and
 // `ROLLBACK`: a file that committed half-way and failed afterwards would
 // keep its writes without counting as run, and add them again at every
-// open.
+// open. Each statement of a file compiles to at most
+// `limits::MAX_MIGRATION_INSTRUCTIONS`, which keeps the work of one that its
+// caller gave up finite where no deadline reaches.
 // =========================================================
 
 use anyhow::Context as _;
 use rusqlite::Connection;
+use rusqlite::limits::Limit;
+
+use crate::limits::{MIGRATION_SIZE_LIMITS, MigrationTooLarge};
 
 /// Runs the migrations of `migrations` (a name for errors, and the SQL)
 /// that `conn` has not run yet. `conn` carries the gadget's authorizer
@@ -27,11 +32,26 @@ pub fn run(conn: &Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()>
     if pending.is_empty() {
         return Ok(());
     }
+    let previous = set_limits(conn, &MIGRATION_SIZE_LIMITS)?;
     let migrated = migrate(conn, pending, migrations.len());
+    let limits_restored = set_limits(conn, &previous).map(drop);
     let restored = conn
         .authorizer(Some(crate::policy::authorize_guest))
         .context("install the gadget's SQL allowlists again");
-    migrated.and(restored)
+    migrated.and(limits_restored).and(restored)
+}
+
+/// Sets each of `limits` on `conn` and returns the values they had.
+fn set_limits(conn: &Connection, limits: &[(Limit, i32)]) -> anyhow::Result<Vec<(Limit, i32)>> {
+    limits
+        .iter()
+        .map(|&(limit, value)| {
+            let previous = conn
+                .set_limit(limit, value)
+                .with_context(|| format!("set {limit:?}"))?;
+            Ok((limit, previous))
+        })
+        .collect()
 }
 
 /// How many of the `declared` migrations `conn` ran before.
@@ -65,8 +85,17 @@ fn run_pending(conn: &Connection, pending: &[(&str, &str)], declared: usize) -> 
     for (name, sql) in pending {
         conn.authorizer(Some(crate::policy::authorize_migration))
             .context("install the allowlists of a migration")?;
-        conn.execute_batch(sql)
-            .with_context(|| format!("run migration {name}"))?;
+        conn.execute_batch(sql).map_err(|error| {
+            // SQLite reports a program past the instruction limit as out of
+            // memory.
+            let too_large = error.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory);
+            let error = anyhow::Error::new(error).context(format!("run migration {name}"));
+            if too_large {
+                error.context(MigrationTooLarge)
+            } else {
+                error
+            }
+        })?;
         // The authorizer refuses each statement that ends a transaction,
         // and SQLite reports each rollback of its own as the error of the
         // statement that caused it, so nothing ends the transaction here.
