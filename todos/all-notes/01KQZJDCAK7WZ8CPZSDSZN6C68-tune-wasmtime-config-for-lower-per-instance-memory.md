@@ -16,9 +16,8 @@ each running gadget instance also consumes runtime RAM via
 wasmtime's linear-memory machinery and Cranelift's compiled image
 caching. Several wasmtime `Config` knobs control this directly and
 are currently at their defaults in `WasmRuntime::new()`
-(`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`). On R3's branch
-`rw-r3async` (2026-11-20) that function sets only the component model,
-`Strategy::Winch` and `epoch_interruption(true)`; wasmtime is 51 with
+(`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`). At the head of `gpui-rewrite` (2026-12-05) that function sets only the component model,
+`Strategy::Winch`, `wasm_wide_arithmetic(true)` and `epoch_interruption(true)`; wasmtime is 51 with
 `default-features = false` and the features `component-model` and
 `winch`. Since step U2 each store has a memory budget of its own
 (`GuestLimiter` in `crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, 256 MiB by default), which

@@ -12,11 +12,11 @@ A tree's strings may hold 512 KiB together (`Caps::tree_text_bytes`), because "e
 
 ## Finding
 
-- `gadgets/gadget-ui-host/src/primitive_check.rs`, `own_text_bytes` (lines 504 to 659): an exhaustive destructuring of all twelve props types with `field: _` for every field that is no string, plus `actions_text_bytes` and `icon_text_bytes` (661 to 679). The doc gives the reason: "The props are taken apart field by field, so a string field a primitive gains later fails to compile here until it counts."
-- The cap's reason is layout time, measured: `report.rs:31-36` ("a frame of 512 KiB took 7.4 ms as wrapped code and 9.1 ms as text nodes of 1 KiB").
+- `gadgets/gadget-ui-host/src/primitive_check.rs`, `own_text_bytes` (from line 526): an exhaustive destructuring of all twelve props types with `field: _` for every field that is no string, plus `actions_text_bytes` and `icon_text_bytes` (from line 683). The doc gives the reason: "The props are taken apart field by field, so a string field a primitive gains later fails to compile here until it counts."
+- The cap's reason is layout time, measured: `report.rs`, around line 34 ("a frame of 512 KiB took 7.4 ms as wrapped code and 9.1 ms as text nodes of 1 KiB").
 - What is counted and not laid out: every node's key, an actionable's label and its commands (up to six of 4 KiB each), an overlay's label and dismiss command, an image's source and alt text, an icon's value (a `data:` URL can be long) and label, a tabgroup's `initial`, a list's label.
 - What bounds those without this count: a key is at most 128 bytes (`key_bytes`), a line at most 256 graphemes, a command at most 4 KiB (`action_payload`), the tree at most 2 000 nodes, and the whole JSON at most 16 MiB (`json_bytes`), which is the memory bound.
-- The rows have a twin with the same aim: `Tally` in `rows.rs` (lines 38 to 150).
+- The rows have a twin with the same aim: `Tally` in `rows.rs` (from line 41).
 
 ## Why it is worth less than it costs
 

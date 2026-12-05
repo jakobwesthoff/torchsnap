@@ -37,19 +37,19 @@ code outside `clipboard-rs`:
   the self-written and sensitive checks.
 - Store the bundle ID with the entry in the clipboard's `SqlStorage`
   database (a migration after `MIGRATION_001` in `schema.rs`).
-- Show it with the `EntryIcon::AppIcon(bundle_id)` variant
-  (`crates/torchsnap-host-api/src/commands/types.rs`, ADR 0014), which the
-  host already resolves to the app's icon through the icon cache; no
-  path resolution or icon extraction of its own is needed.
+- Show it with the `Icon::AppIcon(bundle_id)` variant of the ui kit
+  (`gadgets/ui-kit/src/icon.rs`, ADR 0014), which the host resolves to
+  the app's icon through the icon cache; no path resolution or icon
+  extraction of its own is needed. The row's icon is chosen in
+  `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` (`format_icon`).
 - Fall back to the content-type icon when no bundle ID was captured.
 
 ## Current state
 
-The Tauri build showed a heroicon per content type in the history list
-(text, image, files, rich text, URL). In the GPUI rewrite the clipboard
-history view does not exist until step U5 of the gadget API plan
-migrates it; its rows then choose the icons, and this todo extends that
-choice. Checked at base `58eff3b4` on 2026-11-20.
+The history list shows a heroicon per content type (text, image, files,
+rich text, URL), chosen by `format_icon` in
+`crates/torchsnap-builtin-gadgets/src/clipboard/view.rs`. This todo
+extends that choice. Checked against the code on 2026-12-05.
 
 ## Revisit when
 

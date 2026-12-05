@@ -40,7 +40,7 @@ its slot, and `EnableFailures` lives in `crates/torchsnap-host-api/src/gadget_st
 These are free functions and a helper type, not the extraction below.
 
 Step R3 of the GPUI rewrite (branch `rw-r3async`, 2026-11-20) grew the
-struct further: `gadget_host.rs` went from about 5 300 to 6 900 lines (it is now `crates/torchsnap-gadget-host/src/lib.rs`, 3 084 lines after the crate split).
+struct further: `gadget_host.rs` went from about 5 300 to 6 900 lines (it is now `crates/torchsnap-gadget-host/src/lib.rs`, 3 101 lines on 2026-12-05, after the crate split).
 New fields hold crash and problem notes and the status announcer
 (`CrashNotes`, `ProblemNotes`, `StatusAnnouncer` in `crates/torchsnap-host-api/src/gadget_status.rs`)
 and the search refresh (`RefreshHub` in `crates/torchsnap-gadget-host/src/search_refresh.rs`, driven by

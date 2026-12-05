@@ -19,12 +19,12 @@ layout out.
 
 ## What is left
 
-Counted with `rg` on `gpui-rewrite`, 2026-12-01 (new code since 2026-11-29 added sites):
+Counted with `rg` on `gpui-rewrite`, 2026-12-05 (the count of 2026-12-01 was 45, 43 call sites and 36 in 22 files; it dropped slightly):
 
-- `.flex_col()` appears 45 times in 35 `.rs` files. Two of them are in
-  `flex.rs` itself, so 43 call sites remain to convert to `v_flex()`.
+- `.flex_col()` appears 42 times in 33 `.rs` files of `crates/`. Two of them are in
+  `flex.rs` itself, so 40 call sites remain to convert to `v_flex()`.
 - `.flex()` directly followed by `.items_center()` (with or without
-  `.flex_row()`, counted with `rg -U`) appears 36 times in 22 files. These
+  `.flex_row()`, counted with `rg -U`) appears 36 times in 23 files. These
   become `h_flex().items_center()`: unlike Zed, `h_flex()` here does not
   include `items_center`.
 

@@ -19,7 +19,7 @@ if [ -f "$tray" ] && [ "$tray" -nt "$src" ]; then
 
 `just install` runs `assets`, which includes `asset-tray-icon` (`just/install.just`, README "Setting up a fresh checkout"). A fresh checkout writes both `assets/tray-icon/tray-icon-template.png` and `assets/snappy-tray-template-3-44px.png` with about the same mtime, so `-nt` is false and the recipe regenerates the tracked file with `magick` and `tools/png-to-alpha-mask`. That the byte difference comes from the ImageMagick version is not verified.
 
-The same `-nt` pattern appears in the other recipes of `just/assets.just`, for the document icon (line 32) and the time-zone table (line 150).
+The same `-nt` pattern appears in the other recipes of `just/assets.just`, for the document icon (line 33) and the time-zone table (line 151).
 
 ## Impact
 

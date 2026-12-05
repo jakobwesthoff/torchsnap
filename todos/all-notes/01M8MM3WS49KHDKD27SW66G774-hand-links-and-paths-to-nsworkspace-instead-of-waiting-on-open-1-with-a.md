@@ -13,7 +13,7 @@ Found in the simplification review of 2026-11-29. Every open of a URL or a path,
 ## Finding
 
 - `crates/torchsnap-platform/src/macos/opener.rs` (235 lines, tests 558): `open_with`, `wait_within` (poll every `POLL_INTERVAL` = 10 ms), `stop_open` (`killpg(SIGKILL)` with a `SAFETY` block), `reap_in_background`, `Stop::{Cancelled, OutOfTime}`, the `--` end-of-options guard.
-- `OpenLimit` twice: `crates/torchsnap-platform/src/lib.rs:134` and `crates/torchsnap-host-api/src/host.rs:105`, with `OPEN_TIMEOUT` (30 s) at `host.rs:114`; passed through `HostServices::open_*`, `torchsnap-caps/src/opener.rs` (`OpenerBackendFn`), the fakes (`platform/src/fake/opener.rs`, `host-api/src/host_testing.rs`), the headless example, `builtin-gadgets/src/app_launcher.rs:509-514`, `system_preferences.rs:278`.
+- `OpenLimit` twice: `crates/torchsnap-platform/src/lib.rs:133` and `crates/torchsnap-host-api/src/host.rs:106`, with `OPEN_TIMEOUT` (30 s) at `host.rs:115`; passed through `HostServices::open_*`, `torchsnap-caps/src/opener.rs` (`OpenerBackendFn`), the fakes (`platform/src/fake/opener.rs`, `host-api/src/host_testing.rs`), the headless example, `builtin-gadgets/src/app_launcher.rs:527`, `system_preferences.rs:292`.
 - The guest side: `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` builds the limit from the call's deadline (its start plus its limit) and the abort flag, and turns a cut or a passed deadline into a trap (`opened`). The wait counts as wall time like any other time in the call.
 - The app side: `crates/torchsnap-app/src/models/opener_jobs.rs` (135 lines, tests 371) runs every opener call of a window on the blocking pool so the wait holds no GPUI thread (ADR 0039, run gadget, untrusted-input and opener calls of windows on core's blocking pools).
 
@@ -31,7 +31,7 @@ Platform: the Linux and Windows backends (`unsupported/opener.rs`, and the Linux
 
 ## Effort and risk
 
-Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency of the platform crate (`crates/torchsnap-platform/Cargo.toml:36`; `macos/icons.rs` and `application_lookup.rs` use `NSWorkspace`), so no new crate; the open question is the main thread: `NSWorkspace` open calls are documented as thread-safe, but check on the supported macOS versions (`packaging/macos/min-macos`). Check the opener tests (they drive a fake `open` program today), the WASM opener tests in `crates/torchsnap-gadget-runtime/src/runtime/host/opener_tests.rs`, ADR 0039 and ADR 0045 (bound what a gadget guest may use, "Time in the host"), which both describe the open(1) wait.
+Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency of the platform crate (`crates/torchsnap-platform/Cargo.toml:34`; `macos/icons.rs` and `application_lookup.rs` use `NSWorkspace`), so no new crate; the open question is the main thread: `NSWorkspace` open calls are documented as thread-safe, but check on the supported macOS versions (`packaging/macos/min-macos`). Check the opener tests (they drive a fake `open` program today), the WASM opener tests in `crates/torchsnap-gadget-runtime/src/runtime/host/opener_tests.rs`, ADR 0039 and ADR 0045 (bound what a gadget guest may use, "Time in the host"), which both describe the open(1) wait.
 
 ## To assess
 

@@ -13,7 +13,7 @@ Two builds of an unchanged gadget give `.torchsnap` archives with different byte
 
 The cause found on 2026-10-23 is fixed in the packer. `package-gadget` (`just/gadgets.just`, lines 59-63) now runs `cargo torchsnap pack`, and `pack` in `tools/gadget-tool/src/pack.rs` sorts the members and writes fixed timestamps, so the same files pack to the same bytes. The test `the_same_files_pack_to_the_same_bytes` in `tools/gadget-tool/tests/pack.rs` (line 89) covers this for the packer.
 
-What remains is to make sure every bundled gadget goes through this tool and to check the result per gadget.
+Every bundled gadget goes through this tool: `stage-bundled-gadgets` (`just/gadgets.just`) runs `just build-gadget <id>` for each id of `gadgets/bundled.toml`, and `build-gadget` runs `cargo torchsnap build`, which packs through `pack_directory` (`tools/gadget-tool/src/lib.rs`, around line 109). Checked 2026-12-05. What remains is the check per gadget: the packer is deterministic for the same files, but whether two builds of the same gadget produce the same component (`.wasm`) bytes is not verified.
 
 Staging works around it: `tools/stage-bundled-archives` compares entry names and decompressed bytes and keeps an unchanged staged archive (ADR 0031).
 
@@ -23,4 +23,4 @@ Archive hashes cannot identify a gadget build, a release cannot be rebuilt bit f
 
 ## Suggested fix
 
-Check that every gadget in `gadgets/bundled.toml` is packed through `cargo torchsnap pack` and through no other path. Then add a two-build byte check for each of them: build the gadget twice and compare the bytes of the two `.torchsnap` archives.
+Add a two-build byte check for each gadget in `gadgets/bundled.toml`: build the gadget twice and compare the bytes of the two `.torchsnap` archives. If the component bytes differ, find what the compiler embeds (paths, timestamps) and pin it. Once archives are reproducible, the header of `tools/stage-bundled-archives` ("The archives are not byte-reproducible: `zip` stores every entry's mtime") is outdated and gets corrected; the content comparison there may stay as the cheap check ADR 0031 relies on.

@@ -9,7 +9,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, api-design]
 # Replace the 0.9.0-against-live golden list of the API check with fixed fixtures
 
 One test of the gadget API check compares a frozen 0.9.0 WIT with the live
-WIT and asserts the exact list of 57 finding ids. Every change of the live
+WIT and asserts the exact list of 61 finding ids. Every change of the live
 contract changes that list, so the test fails on every WIT change and the
 author pastes the new list in. It detects change, not a wrong rule: each
 rule already has its own small test in `wit.rs`.
@@ -18,13 +18,13 @@ rule already has its own small test in `wit.rs`.
 
 - `crates/torchsnap-core/tests/api_compatibility/main.rs`,
   `the_live_contract_against_the_wit_of_0_9_0_reports_the_changes_since`
-  (about lines 241 to 312): copies
+  (about lines 242 to 323): copies
   `tests/api_compatibility/fixtures/wit-0.9.0/` (two WIT files) next to
   the live schema and corpus and asserts `ids(&found)` equals a literal
-  list of 57 `R1`/`R2`/`R3`/`R5` ids.
-- `git log main..gpui-rewrite -- .../api_compatibility/main.rs` shows 15
-  commits on the file; 11 of them only grow or shrink that list because
-  the WIT changed (for example `e4f026c6d` adds
+  list of 61 `R1`/`R2`/`R3`/`R5` ids.
+- `git log v0.16.0..HEAD -- .../api_compatibility/main.rs` shows 17
+  commits on the file (2026-12-05); most of them only grow or shrink that
+  list because the WIT changed (for example `e4f026c6d` adds
   `R3 torchsnap:gadget/tree/value` and `R3 torchsnap:gadget/ui-types/event`,
   `e6de968fb` adds 25 lines, `6e278b2c7` 20, `108a8db51` 19).
 - `wit.rs` holds about 35 rule tests on small inline contracts
@@ -40,8 +40,8 @@ disk without crashing and finding something in each rule class. That is
 already covered by `a_changed_released_type_fails_the_check` (real files,
 one controlled change, exact expected id) and by
 `the_contract_is_compatible_with_the_released_copy` (real copy against
-live on every run). The 57-id list adds no rule the small tests miss; when
-it fails, nobody checks the 57 ids one by one against the rules, the new
+live on every run). The 61-id list adds no rule the small tests miss; when
+it fails, nobody checks the 61 ids one by one against the rules, the new
 list is pasted in. Cost: one edit per WIT change (11 so far on this
 branch), the `fixtures/wit-0.9.0/` tree kept only for this test, and a
 red test on unrelated WIT work. Since ADR 26 the 0.9 to live comparison

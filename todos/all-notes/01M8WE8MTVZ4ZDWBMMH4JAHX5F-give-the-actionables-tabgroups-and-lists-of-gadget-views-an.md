@@ -7,11 +7,11 @@ tags: [accessibility, gpui-rewrite]
 ---
 # Give the actionables, tabgroups and lists of gadget views an accessibility role
 
-The renderer of gadget view trees gives an accessibility role only to the overlay's dialog (`crates/torchsnap-ui/src/primitive/overlay.rs:96`) and to markdown links (`crates/torchsnap-ui/src/markdown/view.rs:173, 426`). Actionables, tabgroups and lists get none. Found by the architecture review of the view keyboard focus on 2026-12-02 (logbook `design/keyboard-focus/review.md`, finding h); Jakob asked for this todo in asqr round 170.
+The renderer of gadget view trees gives an accessibility role only to the overlay's dialog (`crates/torchsnap-ui/src/primitive/overlay.rs:96`) and to markdown links (`crates/torchsnap-ui/src/markdown/view.rs:175`, also roles for the document, lists and code blocks there). Actionables, tabgroups and lists get none. Found by the architecture review of the view keyboard focus on 2026-12-02 (logbook `design/keyboard-focus/review.md`, finding h); Jakob asked for this todo in asqr round 170.
 
 ## Problem
 
-In the launcher, assistive technology hears a view's selection through the search field's active option (`crates/torchsnap-ui/src/text/text_field.rs`, around lines 328-339 and 1361-1364 on 2026-12-02). A Tab onto a group or a list moves the real focus from the field to a node without a role, so VoiceOver probably announces less after the Tab than before it. Read in the code, not checked with VoiceOver (needs the Mac).
+In the launcher, assistive technology hears a view's selection through the search field's active option (`crates/torchsnap-ui/src/text/text_field.rs`, around lines 317-340 and 1340-1354 on 2026-12-05, `option_node`, `set_active_option`). A Tab onto a group or a list moves the real focus from the field to a node without a role, so VoiceOver probably announces less after the Tab than before it. Read in the code, not checked with VoiceOver (needs the Mac).
 
 ## Suggested fix
 

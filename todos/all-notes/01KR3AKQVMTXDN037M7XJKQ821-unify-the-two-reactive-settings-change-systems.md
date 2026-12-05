@@ -34,7 +34,7 @@ host.handle_setting_changed(key, value);  // path 2
 
 - Two systems solving the same problem (reactive propagation of
   settings changes with coalescing) using incompatible abstractions.
-- The routing logic lives outside both systems in `dispatch.rs`, growing
+- The routing logic lives outside both systems in `settings_dispatch.rs`, growing
   a new branch for each new consumer type.
 - A new subsystem author must choose between two systems with
   different trade-offs and no clear guidance.
@@ -69,7 +69,7 @@ Unify on a single settings-change bus. One approach: extend
 `SettingsNotifier` with a synchronous subscriber variant that handles
 the coalescing semantics `CoalescingDispatcher` provides. Gadgets
 subscribe the same way as FrecencyStore. The routing logic in
-`dispatch.rs` reduces to `notifier.notify()`. `CoalescingDispatcher`
+`settings_dispatch.rs` reduces to `notifier.notify()`. `CoalescingDispatcher`
 becomes unnecessary.
 
 ## Affected files

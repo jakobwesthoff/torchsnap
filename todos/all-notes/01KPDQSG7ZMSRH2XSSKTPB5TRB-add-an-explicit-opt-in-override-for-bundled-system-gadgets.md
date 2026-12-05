@@ -15,7 +15,7 @@ A user-installed gadget may not yet deliberately shadow a bundled system gadget 
 - Letting a user patch or upgrade a bundled gadget independently of an app release, without renaming the gadget and losing its data.
 
 **Proposed UX:**
-- Install refuses by default with "A bundled gadget with id `<id>` ships with Torchsnap. Bundled gadgets cannot be replaced." (`crates/torchsnap-install/src/decision.rs:117`). A built-in gadget id is refused with "A built-in gadget with id `<id>` already exists. Built-in gadgets cannot be replaced." (`decision.rs:109`).
+- Install refuses by default with "A bundled gadget with id `<id>` ships with Torchsnap. Bundled gadgets cannot be replaced." (`crates/torchsnap-install/src/decision.rs`, around line 116). A built-in gadget id is refused with "A built-in gadget with id `<id>` already exists. Built-in gadgets cannot be replaced." (`decision.rs`, around line 108).
 - The settings panel exposes an "Advanced" toggle per gadget: "Override system gadget". Ticking it lets the user retry the install, or keeps an already-installed overriding copy active.
 - Overriding gadgets carry a persistent badge in the gadget list. A one-click "Remove override" action removes the user copy and restores the system gadget.
 

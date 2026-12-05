@@ -205,9 +205,9 @@ New file replacing the mdfind backend in
 
 ### 3. Gadget integration (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`)
 
-- Delete `REFRESH_INTERVAL_SECS`, `RETRY_INTERVAL_SECS`, `last_refresh`,
-  `retry_not_before`, `refreshing` and
-  `maybe_trigger_background_refresh`. Polling is gone.
+- Delete `REFRESH_INTERVAL_SECS`, `RETRY_INTERVAL_SECS`,
+  `last_refresh_unix_seconds`, `retry_not_before_unix_seconds`, the
+  `discovering` gate and `maybe_trigger_background_refresh`. Polling is gone.
 - `enable()` calls `discovery.start(listener)`. The listener updates
   `cache: Arc<RwLock<Vec<DiscoveredApp>>>`:
   - `SnapshotComplete`: replace the cache, then run icon extraction and
@@ -254,8 +254,9 @@ mechanism.
   query, start it, wait for DidFinishGathering with a timeout, and assert
   at least one result under an Applications directory. Caveat: it depends
   on the host's Spotlight state, like the existing
-  `app_path_for_identifier_finds_finder` test depends on Finder being
-  installed.
+  `finder_resolves_to_its_bundle` test in
+  `crates/torchsnap-platform/src/macos/application_lookup_tests.rs`
+  depends on Finder being installed.
 - **Manual verification**: quit and relaunch the app right after a reboot.
   The launcher list should converge to the full set without interaction as
   the index warms.

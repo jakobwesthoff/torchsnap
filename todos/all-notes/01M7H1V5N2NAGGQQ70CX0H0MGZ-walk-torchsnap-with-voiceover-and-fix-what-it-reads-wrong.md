@@ -16,8 +16,8 @@ One walk over the launcher, settings (General, Gadgets, a gadget page), console,
 
 - Order of the nodes, and duplicate announcements of a label that is also a group name. `Row` names its text group with the label and the description and the control next to it, for example the switch, also has the label, so a row may be read twice. Adjust `Row` if it is noisy.
 - Whether zero-size status nodes are announced at all: the launcher selection and "No results", the shortcut recorder's "Shortcut set to ...", the welcome page change, the console "Record copied".
-- Whether the console record counter, a status node whose label changes with every batch, is announced at all while a gadget logs in a loop (the code says no: `accesskit_macos` announces only nodes with a value and a live setting, which the pin never writes). See the todo "Check with VoiceOver whether the console record counter announces".
-- Whether the launcher footer's nested hint groups ("Return, Open") read twice, and the footer's error line once the todo "Announce the launcher footer's error line through a status node" gives it a status node (none exists on 2026-11-20).
+- Whether the console record counter, a status node whose label changes with every batch, is announced at all while a gadget logs in a loop (the code says no: `accesskit_macos` announces only nodes with a value and a live setting, which GPUI itself never writes; `torchsnap-ui` has had `Accessible::announcement` since 2026-12-05, which does, but no status node of the app uses it yet). See the todo "Check with VoiceOver whether the console record counter announces".
+- Whether the launcher footer's nested hint groups ("Return, Open") read twice, and the launcher's notice line, which is a `Role::Alert` (a `Role::Status` while busy) since `launcher_notice.rs` (line 116, checked 2026-12-05); the todo that was to give the footer's error line a status node no longer exists.
 - Whether the modal hides the window behind it from the VoiceOver cursor (`Accessible` writes `set_modal` and `set_hidden`; GPUI has no `aria-modal` at the pin).
 - The text field nodes: typed characters echoed, deletions read, caret moves read.
 

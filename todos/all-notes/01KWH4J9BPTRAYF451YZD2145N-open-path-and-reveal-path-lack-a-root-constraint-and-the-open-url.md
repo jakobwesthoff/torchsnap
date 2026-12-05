@@ -66,15 +66,15 @@ Chains that raise it to code execution (then **high**):
 `check_scheme` returns `Ok(())` on `"*"` before `url::Url::parse`
 (`check_scheme` in `opener.rs`), so:
 - `file:///...` opens an arbitrary existing local file. This is the exact
-  vector ADR 0020 explicitly rejected ("An unrestricted opener lets
-  any installed plugin open arbitrary URLs, including `file://`,
-  `javascript:`, or deep-link schemes", `0037...md:79-83`). The `*` silently
-  re-enables it.
+  vector ADR 0020 names as the reason for the scheme allowlist ("An
+  unrestricted `open-url` lets any installed gadget open `file://`,
+  `javascript:` or deep-link URLs that trigger actions in other
+  applications"). The `*` silently re-enables it.
 - A raw path with no scheme (`/Applications/Foo.app`) fails `Url::parse`,
   but `*` short-circuits, so `/usr/bin/open /Applications/Foo.app`
   launches the app.
 - Custom and deep-link schemes (`zoommtg:`, `slack:`, `tel:`, `ms-...:`) reach the OS handler and can trigger actions in other apps.
-- A bare relative path (`notes.txt`) passes the same way and open(1) resolves it against the working directory of Torchsnap. `open_path` and `reveal_path` refuse every path that is not absolute (`check_absolute` in `crates/torchsnap-caps/src/opener.rs`), so the fix of this route can reuse that check. A test in `crates/torchsnap-caps/src/opener.rs` pins today's behaviour: `cap_with_schemes(&["*"]).open_url("not-a-url")` is `Ok`.
+- A bare relative path (`notes.txt`) passes the same way and open(1) resolves it against the working directory of Torchsnap. `open_path` and `reveal_path` refuse every path that is not absolute (`check_absolute` in `crates/torchsnap-caps/src/opener.rs`), so the fix of this route can reuse that check. A test in `crates/torchsnap-caps/src/opener_tests.rs` (`open_url_wildcard_short_circuits_before_url_parse`) pins today's behaviour: `cap_with_schemes(&["*"]).open_url("not-a-url")` is `Ok`.
 
 Under `*`, `open_url` is a **strict superset of `open_path`** for local
 content. It does everything `open_path` does, skips the absolute-path
@@ -91,8 +91,9 @@ it, which is information disclosure at most. Do not conflate it with `open_path`
 
 ### Severity framing
 Both `open_path` and `open_url` are explicit install-time grants. The user can see `open-path` or `schemes=["*"]` in the manifest. But
-"consent" here is manifest audit, not an interactive dialog (ADR 0020:
-"no runtime prompts... audit... from the manifest alone", `:100-102`). The
+"consent" here is manifest audit, not an interactive dialog (ADR 0020's
+consequences: a reviewer or user audits what a gadget opens "from the
+manifest alone", and the install review shows it). The
 mitigation therefore depends on the user actually reading the manifest. That is
 weaker than an interactive per-permission prompt.
 
@@ -105,10 +106,17 @@ paragraph on opener-class binaries in `docs/api/gadget-development.md`). The san
 therefore applies **no root constraint at all**. Meanwhile `command` itself offers a
 `path-under` argv constraint that canonicalizes an argument under a
 declared root. The safe path is less constrained than the thing it
-replaced. ADR 0020 also promised that `reveal-path` would get "Path
-validation (no traversal, confined to safe roots)... its own design
-pass" (`0037...md:64-72`). It shipped as a bare boolean with none of
-that, so the ADR's own commitment is unmet.
+replaced. The ADR text this todo was
+written against (the Tauri-era ADR, numbered 0037 then) promised that
+`reveal-path` would get "Path validation (no traversal, confined to safe
+roots)... its own design pass". ADR 0020 as it stands at HEAD (2026-12-05)
+says the opposite: "The booleans do not constrain which paths a gadget may
+target: a path-root allowlist would not narrow the threat of a malicious
+author, since the payload can ship inside the archive itself, and the
+legitimate uses need broad access." So the "unmet promise" argument no
+longer stands; the argument that the sanctioned replacement of the banned
+opener binaries has no root constraint does, and it contradicts that ADR
+passage, so a root constraint would amend ADR 0020.
 
 ## Suggested fix
 **`open_path` and `reveal_path`: add a root allowlist and drop the bare
@@ -180,9 +188,9 @@ model.
 - `gadgets/gadget-manifest/src/permissions/command.rs`
   (opener-binary ban in the module doc and the parser, `path-under`
   primitive)
-- `docs/adr/0020-gate-opener-and-http-calls-by-manifest-allowlists-and-leave-a-gadget-s-own-assets-ungated.md:79-83,64-72,100-102`
-  (rejected `file://` and deep-links; unmet reveal-path root-validation
-  promise)
+- `docs/adr/0020-gate-opener-and-http-calls-by-manifest-allowlists-and-leave-a-gadget-s-own-assets-ungated.md`
+  (the opener paragraph of its Decision: scheme allowlist, booleans that
+  do not constrain paths, and why)
 - `docs/api/gadget-development.md` (the `[permissions.opener]` examples
   with `open-path = true` and the opener-class binary paragraph; doc
   framing to correct)
@@ -208,7 +216,7 @@ Facts checked against the code at HEAD `7f392227` on 2026-12-03.
 - Callers: only the native app launcher (`app_launcher.rs`, grants `schemes ["*"]` and both booleans) on the app paths it discovered itself. The system preferences gadget requests both false. Host UI paths (logs, settings) go through `OpenerJobs`, not the cap. No bundled WASM gadget uses them: every bundled `[permissions.opener]` lists schemes only (bangs and open-url: http, https; template: https).
 - What a WASM gadget with the grant can do: open any existing absolute path in its default app, launch any `.app`, open a `.command` (runs in Terminal). It passes no arguments. Reveal only selects a file. Code execution needs a way to put a file on disk, the same chain as the cache bug (todo 01KWH4J9BPTRAYF451YZD2145J).
 - `schemes = ["*"]` lets `open_url` open local content: `check_scheme` returns Ok for `*` before parsing. This needs its own fix whatever is chosen below.
-- ADR 20 promised "its own design pass" for `reveal-path`. That is still unmet.
+- The Tauri-era ADR promised "its own design pass" for `reveal-path`. ADR 0020 at HEAD makes no such promise (see above), so this point is dropped.
 
 ### Options
 

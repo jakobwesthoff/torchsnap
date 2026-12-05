@@ -10,13 +10,16 @@ tags: [security, capabilities]
 `resolve_request` canonicalizes the path before it checks the allowlist, and it returns a different error depending on what canonicalization hit. A gadget can therefore tell absent paths from present but denied ones and read OS error text. (Reading back real home and symlink paths from the denial message, the third leak of the original review, is gone: since `39af93dd` the denial carries a fixed text.) The same order also leaks existence inside an allowed symlink's target. The gadget must already hold a read grant, so this is reconnaissance only, and it is low in impact.
 
 ## Problem
-Read in the code, not reproduced; rechecked on R3's branch `rw-r3async`
-(2026-11-20), where `resolve_request` is unchanged but for the denial
-text.
+Read in the code, not reproduced; rechecked at HEAD (2026-12-05).
+`resolve_request` is unchanged but for the denial text and for calling
+`canonicalize` on `allowlist.on_disk(path)` (the path a gadget names mapped
+to its place on disk, the identity outside tests). The Rust error type is
+`FilesystemCapError` and the WIT case is `denied` (it was
+`permission-denied` when this todo was written).
 
 `resolve_request` (`crates/torchsnap-caps/src/filesystem.rs`) does the
 existence-revealing `std::fs::canonicalize(path)` *before* consulting
-the allowlist, and returns a **different `FilesystemError` variant
+the allowlist, and returns a **different `FilesystemCapError` variant
 depending on what canonicalize hit**, even for paths the gadget has no
 grant on:
 
@@ -28,12 +31,12 @@ let canonical = match std::fs::canonicalize(path) {
     Err(e) => return Err(Io(e)),
 };
 if !allowlist.globset.is_match(&canonical) {
-    return Err(PermissionDenied("the path is outside the paths the gadget may use".into()));
+    return Err(Denied("the path is outside the paths the gadget may use".into()));
 }
 Ok(canonical)
 ```
 
-The variant survives the WIT bridge (`From<FilesystemError> for FsError` in
+The variant survives the WIT bridge (`From<FilesystemCapError> for FsError` in
 `crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs`, where `Io` becomes
 `io(source.to_string())`) as a distinct `fs-error` case, so the guest observes it through
 `read_file` and `metadata`. (`file_exists` collapses to
@@ -46,14 +49,14 @@ The variant survives the WIT bridge (`From<FilesystemError> for FsError` in
 The WIT doc (`fs-error` in the `filesystem` interface of
 `gadgets/gadget-sdk/wit/deps/host/host.wit`, the `torchsnap:host` package)
 itself spells out three distinguishable outcomes. Its text for
-`permission-denied` still says the message is the post-canonicalization
+`denied` still says the message is the post-canonicalization
 path, which has not been true since `39af93dd`. Invalid syntactic paths (`..`, `.`, `//`, NUL) are rejected
 uniformly as `invalid-path` before any I/O, and they leak nothing. For a
 syntactically clean absolute path:
 
 1. **`not-found`**: some component of the path is absent (the classic
    existence bit).
-2. **`permission-denied(msg)`**: the *fully resolved* path exists
+2. **`denied(msg)`**: the *fully resolved* path exists
    (canonicalize succeeded) but is not allowlisted: the existence bit,
    since every component exists and is searchable. The message no longer
    leaks the canonical path; it is a fixed text since `39af93dd`.
@@ -82,7 +85,7 @@ of `is-symlink`.
 Beyond enumeration of arbitrary paths, the current order leaks
 existence *inside an allowed symlink's target dir*. With
 `/allowed/link -> /outside` (existing) and request `/allowed/link/secret`,
-today `secret` present gives `permission-denied`, and `secret` absent gives
+today `secret` present gives `denied`, and `secret` absent gives
 `not-found`. That leaks the existence of `/outside/secret`. The fix below
 closes this too.
 
@@ -107,7 +110,7 @@ limitation.
 
 ## Suggested fix
 Goal: for a path not under any allowlisted root, return **one
-indistinguishable error (`permission-denied`) with a payload that
+indistinguishable error (`denied`) with a payload that
 reveals nothing new**, whether or not the leaf exists. Preserve
 `not-found` *only within* the gadget's own allowlisted roots, which is
 the legitimate "does my allowed file exist" case. Do not reintroduce a
@@ -151,11 +154,11 @@ if !allowlist.globset.is_match(&effective) {
     return deny(request);                       // out-of-allowlist: same whether leaf exists or not
 }
 if !suffix.is_empty() {
-    return Err(FilesystemError::NotFound);       // allowed root, leaf missing
+    return Err(FilesystemCapError::NotFound);       // allowed root, leaf missing
 }
 Ok(effective)                                    // fully exists AND allowed
 
-// deny() => FilesystemError::PermissionDenied with today's fixed text,
+// deny() => FilesystemCapError::Denied with today's fixed text,
 //           never the resolved canonical path.
 ```
 
@@ -164,14 +167,14 @@ Why each piece matters:
   `canonicalize(full_path)`, and on `Ok` the suffix is empty and
   `effective == canonical`. Existing passing tests keep passing.
 - The existence oracle is closed. An out-of-allowlist path returns
-  `permission-denied` whether the leaf exists (first `Ok`, unmatched)
+  `denied` whether the leaf exists (first `Ok`, unmatched)
   or is missing (walk up, unmatched). The result is uniform.
 - The symlink escape via a nonexistent leaf is closed. For
   `/allowed/link -> /outside` and request `/allowed/link/secret`, both a present and an
   absent leaf walk to `base=/outside`, `effective=/outside/secret`, unmatched,
-  giving `permission-denied`. The result is uniform.
+  giving `denied`. The result is uniform.
 - The `io` leak is eliminated for the gate. Non-`NotFound` canonicalize errors
-  (`EACCES`, `ENOTDIR`, `ELOOP`) become `permission-denied`. Deny-by-
+  (`EACCES`, `ENOTDIR`, `ELOOP`) become `denied`. Deny-by-
   default is the only *safe* choice, since walking past an unresolvable
   component and appending it lexically would risk treating an
   unresolved symlink as a plain name (an escape).
@@ -193,7 +196,7 @@ Why each piece matters:
   without an existing ancestor (pathological), so deny.
 
 Doc changes to accompany the fix (`gadgets/gadget-sdk/wit/deps/host/host.wit`,
-the `filesystem` interface): update `permission-denied`. Its message is a
+the `filesystem` interface): update `denied`. Its message is a
 fixed text (already true, the doc is stale), and it no longer implies the
 path "exists", since it covers exists-but-denied and
 missing-outside-allowlist alike. Update `io`: it no longer covers
@@ -210,18 +213,18 @@ OS-string egress.
 ## Tests to add
 1. Oracle closure (core regression): an existing out-of-allowlist path
    and a nonexistent out-of-allowlist path both return
-   `PermissionDenied`.
+   `Denied`.
 2. `io` masking: an `ELOOP` (mutual symlinks `a -> b`, `b -> a`) and an
    `EACCES` (`0000` ancestor dir) outside the allowlist should assert
-   `PermissionDenied`, not `Io`.
-3. Message neutrality: the `PermissionDenied` payload is the fixed text
+   `Denied`, not `Io`.
+3. Message neutrality: the `Denied` payload is the fixed text
    for every case above and contains neither the request nor the resolved
    canonical path (e.g. no `/private/var` for a `/var/...` probe).
 4. Nonexistent-but-allowed still gives `NotFound` (add a `**` or multi-segment
    variant beyond the existing simple case).
 5. Symlink escape with a nonexistent leaf: `/allowed/link -> /outside`,
-   request `/allowed/link/missing` gives `PermissionDenied`, plus the
-   existing-leaf twin, both `PermissionDenied`.
+   request `/allowed/link/missing` gives `Denied`, plus the
+   existing-leaf twin, both `Denied`.
 6. Depth note: a deep nonexistent path issues O(components)
    `canonicalize` syscalls, bounded by `PATH_MAX`. This is not a real DoS.
    Mention it as a known cost rather than adding a cap, or add an explicit

@@ -15,9 +15,9 @@ When a view call brings image bytes, the runtime's intake hashes every new buffe
 `crates/torchsnap-gadget-runtime/src/view_images.rs` (read at `HEAD`):
 
 - `ContentIndex = HashMap<[u8; 32], Vec<Weak<[u8]>>>` and `IntakeState::content` per session (lines 29, 57 to 60).
-- `ImageIntake::shared` (188 to 205): hash, prune dead weak pointers, compare byte for byte against every live buffer with that hash ("so even a hash that collides never swaps one image for another"), keep or return the held one. Called for every new key (161) and every package file read (252).
+- `ImageIntake::shared` (187 to 203): hash, prune dead weak pointers, compare byte for byte against every live buffer with that hash ("so even a hash that collides never swaps one image for another"), keep or return the held one. Called for every new key (161) and every package file read (252).
 - `Hasher = fn(&[u8]) -> [u8; 32]`, the `hash` field and `with_hasher` (37 to 41, 49, 96 to 100): an injectable hash so a test can force a collision.
-- What already settles a key's identity without the index: `IntakeState::sent` (61 to 64) keeps, per key, the buffer a call sent and the one handed on. A resend of the same allocation is taken as is (131 to 135), other bytes under a known key keep the first picture and warn once (140 to 157).
+- What already settles a key's identity without the index: `IntakeState::sent` (61 to 64) keeps, per key, the buffer a call sent and the one handed on. A resend of the same allocation is taken as is (131 to 135), other bytes under a known key replace its picture and warn once (since `95919f6ab`, around lines 128 to 150).
 
 The launcher then hashes again: `crates/torchsnap-app/src/views/content_images.rs`, `Digests::of` (lines 99 to 111), blake3 over the buffer by its address, for the decode cache's key.
 
@@ -35,7 +35,7 @@ If the launcher's cache should not hash either, that is a second question: withi
 
 ## Effort and risk
 
-Small. `view_images_tests.rs` loses the sharing and collision tests. Another change to this file sits uncommitted in the working tree (the image key rule); do this after it lands.
+Small. `view_images_tests.rs` loses the sharing and collision tests. The image key rule change that was uncommitted on 2026-11-29 has landed (`95919f6ab`), so this can start.
 
 ## To assess
 
@@ -68,7 +68,7 @@ now agree with the proposal:
 
 What I would keep from the index's job, if anything: the byte-for-byte
 comparison in `sent` that tells a resend from "other bytes under a known
-key" (lines 140 to 157). It needs no hash, as the slice comparison
+key" (around lines 128 to 150). It needs no hash, as the slice comparison
 checks the length first. One thing to add to the assessment: a package
 file and a key with equal bytes (the `shared` call at line 252) is the
 second case the index merges; I found no gadget that does that either.
@@ -77,4 +77,4 @@ second case the index merges; I found no gadget that does that either.
 
 - Verdict: do. Effort: small.
 - Holds; only the clipboard sends `ImageSource::Key`, and its store refuses duplicate content. Keep the byte comparison in `sent`, as Opus says.
-- Wait for the image-key correction that is uncommitted in `view_images.rs` now.
+- The image-key correction in `view_images.rs` that this waited for has landed (`95919f6ab`).

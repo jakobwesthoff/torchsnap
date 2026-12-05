@@ -12,7 +12,7 @@ Found in the simplification review of 2026-11-29. Every permission item of the i
 
 ## Finding
 
-- `crates/torchsnap-install/src/review.rs`: `enum Severity` (163-169), the field `PermissionItem::severity` (183), `pub fn severity` (330-353), `item` (355-360).
+- `crates/torchsnap-install/src/review.rs`: `enum Severity` (158), the field `PermissionItem::severity` (174), `pub fn severity` (321-346).
 - The one reader: `crates/torchsnap-install/src/permission_groups.rs:196`, `broad: item.severity == Severity::Warning`.
 - No reader in `crates/torchsnap-app/src/` (the review window draws `PermissionGroup`s from `group_permissions`, `crates/torchsnap-app/src/windows/settings/install/review.rs`).
 - Item 7 of the naming survey lists this `Severity` among the five severity ladders to rename; it does not note that two of its levels are unread.

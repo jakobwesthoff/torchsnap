@@ -11,9 +11,9 @@ The dependency check of 2026-12-04 kept global-hotkey at 0.8.0 (newest 0.11.0). 
 
 ## What changes in 0.9 to 0.11
 
-- Since 0.9, `META` is the primary modifier and `HotKey::new` turns `SUPER` into `META` (it used to be the other way round). The hotkey ledger's SUPER/META handling (`hotkey_ledger.rs:68`) and its tests (`hotkey_ledger_tests.rs:97`, `keys_tests.rs:118,130`) follow the old rule.
+- Since 0.9, `META` is the primary modifier and `HotKey::new` turns `SUPER` into `META` (it used to be the other way round). The hotkey ledger's SUPER/META handling (`crates/torchsnap-platform/src/hotkey_ledger.rs:68`) and its tests (`crates/torchsnap-platform/src/hotkey_ledger_tests.rs:97`, `crates/torchsnap-ui/src/keys_tests.rs:120,132`) follow the old rule.
 - Since 0.10, macOS registers hotkeys exclusively and returns `AlreadyRegistered` when another app holds the combination. A shortcut another app already uses then fails to register; the Settings page's report of a taken shortcut has to show that case.
-- `HotKey` has a new public `repeat` field (`hotkey_ledger_tests.rs:449`).
+- `HotKey` has a new public `repeat` field (`crates/torchsnap-platform/src/hotkey_ledger_tests.rs:449`).
 
 The code edits are small; the behaviour change is user-visible and can only be checked on macOS.
 

@@ -71,7 +71,7 @@ Builds on the merged SQL rules (commit bdb6e291; commit 2 moves code out of `gue
 5. Packaging: `bundle`, `bundle-smoke`, `bundle-app --helper`, `verify-bundle`, `sign-bundle` (M).
 6. Helper stderr into the console; an unexpected exit traps and turns the gadget off (M).
 7. Quit and turn-off: close all helpers at once, kill at turn-off (S to M).
-8. Docs: a new ADR amending 0118, 0119, 0080 and 0046; author guide on given-up statements; CHANGELOG; torchsnap-docs note on `next`; delete this todo (M).
+8. Docs: a new ADR amending ADR 0045, which holds the SQL bounds and the given-up rule (the numbers 0118, 0119, 0080 and 0046 this step first named are gone since the ADR consolidation of 2026-12-05); author guide on given-up statements; CHANGELOG; torchsnap-docs note on `next`; delete this todo (M).
 
 ## Risks
 

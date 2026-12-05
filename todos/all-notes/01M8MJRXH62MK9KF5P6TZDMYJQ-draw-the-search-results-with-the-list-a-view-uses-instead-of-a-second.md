@@ -14,9 +14,9 @@ The launcher holds two implementations of "a list of entries the user selects, s
 
 The result list's own machinery, in `crates/torchsnap-app/src/windows/launcher/` unless noted:
 
-- `results.rs` (327 lines): `ListState` with the 8-row window (`visible`, `move_by`, `wheel`, `scroll`, `follow`, `set_page_size`, lines 91 to 235), `HoverGate` (241 to 276), `rows_in` and `page_target` (283 to 323).
-- `results_panel.rs` (344 lines): `ResultsPanel`, the `ResultRows` scroll source that turns scrollbar offsets back into rows (44 to 69), one `ResultRow` built per visible row with its own pointer and click listeners (121 to 156).
-- `shared/launcher_parts/result_row.rs` (232 lines): each row is its own `TreeElement` over a one-entry tree with its own `RowOwner`, so a page of results is eight trees and eight owners.
+- `results.rs` (339 lines): `ListState` with the 8-row window (`visible`, `move_by`, `wheel`, `scroll`, `follow`, `set_page_size`, lines 91 to 235), `HoverGate` (241 to 276), `rows_in` and `page_target` (283 to 323).
+- `results_panel.rs` (377 lines): `ResultsPanel`, the `ResultRows` scroll source that turns scrollbar offsets back into rows (44 to 69), one `ResultRow` built per visible row with its own pointer and click listeners (121 to 156).
+- `shared/launcher_parts/result_row.rs` (223 lines): each row is its own `TreeElement` over a one-entry tree with its own `RowOwner`, so a page of results is eight trees and eight owners.
 - `mod.rs`: `list`, `row_steps`, `hover`, `stop: Stop`, `user_moved`, `rows_changed_at`, `inline_changed_at`, `remembered_row` (lines 339 to 388); `on_scroll` and `scroll_rows` (1242 to 1260); `page_rows`, `apply_card_height`, `inline_height`, `measured_inline` (1414 to 1504); `same_row`, `Runnable`, `Address` (158 to 270).
 - `actions.rs`: `move_selection` and `page_selection` (287 to 344) beside `move_view_selection`.
 - `confirm.rs`: `ConfirmTarget::Row` beside `ConfirmTarget::ViewActionable`.
@@ -25,7 +25,7 @@ The view's machinery for the same jobs: `torchsnap_ui::primitive::keyboard::Keyb
 
 Branches on which of the two shows: `actions.rs` 275, 366; `mod.rs` 1545, 1606, 1620, 1635; `view_panel.rs`/`results_panel.rs` footers; `request_visible_icons` (1747 to 1773) gathers icons three ways.
 
-A difference a user can meet today: the result list selects under the pointer only when the pointer arrives on a row by a real move (`HoverGate::follows`, `results.rs:259`), so a key press is not undone by a tiny move inside the row. A view has no such gate: `ViewOwner::pointed` passes the position, and `Launcher::point_view` (`view.rs:877`) ignores it (`_position`) and selects on every mouse move over an actionable.
+The pointer rule is the same in both since 2026-11-29: the result list selects under the pointer only when the pointer arrives on a row by a real move (`HoverGate::follows`, `results.rs`), so a key press is not undone by a tiny move inside the row, and `Launcher::point_view` (`view.rs:970`) now asks a `HoverGate<String>` the same way. Before that fix a view selected on every mouse move over an actionable.
 
 ## Why it is worth less than it costs
 
@@ -37,7 +37,7 @@ Build the results as one host tree per search state and draw it through the rend
 
 - a `virtual_list` of `list_entry` rows keyed by `source/id`, all rows sent (no excerpt is needed in the host), with the launcher's own action type as `A`;
 - the selection, paging, wheel and scrollbar come from `Keyboard` and `collection.rs`; `ListState`, `ResultRows`, `ResultRow`, `RowOwner`, `row_steps` and `page_target` go;
-- one pointer rule for both: move `HoverGate` into the view path (or into the renderer's `pointed`), which also fixes the difference above;
+- one pointer rule for both: both already use `HoverGate` (a view since 2026-11-29); with one list the gate lives in one place;
 - one dwell and one confirmation target, as a result row is then an actionable of a tree.
 
 What does not fit yet, and must be designed first:
@@ -57,7 +57,6 @@ Large. It touches the launcher's core path and most of its tests. Pixels of the 
 ## To assess
 
 - Is one list worth a redesign of the inline view's place, or is the smaller step (one tree per page, shared pointer rule) the right size?
-- Should a view get the result list's pointer rule now, as a bug fix of its own? I would file that separately once this is assessed.
 - Does anything in the result list depend on being independent of layout (the control channel's snapshot, the tests' speed)?
 
 Found by Fable in the review of 2026-11-29 (rendering).

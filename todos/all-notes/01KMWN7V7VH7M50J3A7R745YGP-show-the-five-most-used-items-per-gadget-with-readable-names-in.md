@@ -8,12 +8,12 @@ component: backend
 
 The Frecency page of Settings shows totals only: events, unique items, events per gadget and the oldest event. This todo adds the five most used items per gadget, shown by their titles. The frecency store keeps only item IDs, so the titles have to be recorded alongside them.
 
-## Today (checked 2026-11-20)
+## Today (checked 2026-11-20, code references re-read 2026-12-05)
 
-- `FrecencyStore::record(gadget_id, item_id)` in `crates/torchsnap-host-api/src/frecency/mod.rs` writes one row per use into `frecency_events`; no title is stored.
-- The host records the use in `resolve_and_record_use` in `crates/torchsnap-gadget-host/src/lib.rs`, right before it runs the action. The entry it resolves comes from the search's `EntryStore` (`crates/torchsnap-host-api/src/entry_store.rs`, `EntryStore::get`), which holds the whole `ScoredEntry`, title included. So the host has the display text at hand without asking the launcher for it.
+- `FrecencyStore::record(&EntryRef)` in `crates/torchsnap-host-api/src/frecency/mod.rs` (an `EntryRef` names the gadget and the item) writes one row per use into `frecency_events`; no title is stored.
+- The host records the use in `resolve_and_record_use` in `crates/torchsnap-gadget-host/src/lib.rs`, right before it runs the action. The entry it resolves (in `resolve_command`) comes from the search's `EntryStore` (`crates/torchsnap-host-api/src/entry_store.rs`, `EntryStore::get`), which holds the whole `ScoredEntry`, title included. So the host has the display text at hand without asking the launcher for it.
 - Gadgets cannot record frecency themselves: the WIT `frecency` interface is read-only (`is-enabled`, `top-items`).
-- `FrecencyStore::stats` returns `FrecencyStats` (totals, events per gadget, oldest event); `MaintenanceModel` in `crates/torchsnap-app/src/models/maintenance.rs` (`frecency_lines`) turns it into the lines of the page's `Item::Stats` (`frecency()` in `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`).
+- `FrecencyStore::stats` returns `FrecencyStats` (totals, events per gadget, oldest event); `MaintenanceModel` in `crates/torchsnap-app/src/models/maintenance.rs` (`frecency_stats`, `frecency_lines` over a `FrecencyUsage`) turns it into the lines of the page's `Item::Stats` (`frecency()` in `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`).
 
 ## Proposal
 
@@ -28,4 +28,4 @@ CREATE TABLE frecency_items (
 ) WITHOUT ROWID;
 ```
 
-`record` takes the title as a third parameter and upserts it, so the text stays current. `resolve_and_record_use` passes the stored entry's `title`. `stats` joins against `frecency_items` and returns the top five per gadget; the maintenance adapter adds them to the stats lines. The startup sweep that deletes events older than 90 days (`sweep_old_events`) also deletes item rows no event references any more, and "Clear history" clears both tables.
+`record` takes the title as a second parameter and upserts it, so the text stays current. `resolve_and_record_use` passes the stored entry's `title`. `stats` joins against `frecency_items` and returns the top five per gadget; the maintenance adapter adds them to the stats lines. The startup sweep that deletes events older than 90 days (`sweep_old_events`) also deletes item rows no event references any more, and "Clear history" clears both tables.

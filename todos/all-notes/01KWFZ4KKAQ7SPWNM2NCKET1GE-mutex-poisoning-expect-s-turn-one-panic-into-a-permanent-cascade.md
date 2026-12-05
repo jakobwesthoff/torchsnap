@@ -24,4 +24,4 @@ Pick a deliberate poisoning strategy and apply it uniformly. Either:
 - recover the guard (`lock().unwrap_or_else(|p| p.into_inner())`) and mark the instance dead so the bridge disables the gadget. This is sound here because `GadgetState` has no invariant that survives a half-finished write, and the subsequent instance teardown discards it; or
 - switch to `parking_lot::Mutex` (no poisoning) plus explicit health tracking.
 
-A repo-wide grep for `not poisoned` shows the full call-site list (399 lines under `crates/` on 2026-12-01, tests included).
+A repo-wide grep for `not poisoned` shows the full call-site list (380 lines under `crates/` on 2026-12-05, tests included).

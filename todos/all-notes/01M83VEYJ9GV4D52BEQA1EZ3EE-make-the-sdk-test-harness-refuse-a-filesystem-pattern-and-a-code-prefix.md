@@ -23,4 +23,4 @@ A gadget author learns of the refusal from the app instead of from `cargo test`.
 
 ## Suggested fix
 
-Move both checks into the shared manifest crate or a crate the SDK already links (the pattern compile needs `globset`, which would become a dependency of the SDK's `testing` feature; check its licence first), and call them from `start_from_with`. The prefix check also covers the prefixes of the views (`G::views()`) and `G::PREFIXES`. Red test first: a fixture manifest with `/a/?.txt`, and a gadget with a duplicate prefix, both fail `start`.
+Move both checks into the shared manifest crate or a crate the SDK already links (the pattern compile needs `globset`, which the SDK's `testing` feature already has as an optional dependency, `gadgets/gadget-sdk/Cargo.toml` line 27, checked 2026-12-05), and call them from `start_from_with`. The prefix check also covers the prefixes of the views (`G::views()`) and `G::PREFIXES`. Red test first: a fixture manifest with `/a/?.txt`, and a gadget with a duplicate prefix, both fail `start`.

@@ -81,7 +81,7 @@ What remains:
   Linux only): run `just test-control` and the takeover tests on the Mac. The
   private-directory reserve `CONTROL_PRIVATE_DIR_RESERVE` is still in
   `macos/single_instance.rs` (`SHORT_DIR_ROOM`, length checks), its tests,
-  `crates/torchsnap-app/tests/control.rs` and `tools/update-rehearsal`; ADR 32
+  and `crates/torchsnap-app/tests/control.rs`; ADR 32
   states the 103-byte rule with it. Removing it moves the point where the
   sockets go to the short directory; do it with the Mac tests (todo
   01M8MKBRXJ touches the same helper).

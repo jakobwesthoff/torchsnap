@@ -12,10 +12,10 @@ The launcher's footer passes through three sets of types that say the same thing
 
 ## Finding
 
-- `crates/torchsnap-ui/src/layout/hint_bar.rs`: `HintBar::new(id, primary, hints)`, `HintBar::error(id, message)`, `HintBar::warning(id, message)` (lines 141, 165, 174), `HintItem { combos, label }` with `HintItem::new(combo, label)` and `.also(combo)`.
+- `crates/torchsnap-ui/src/layout/hint_bar.rs`: `HintBar::new(id, primary, hints)`, `HintBar::error(id, message)`, `HintBar::warning(id, message)` (lines 194, 228, 238), `HintItem { combos, label }` with `HintItem::new(combo, label)` and `.also(combo)`.
 - `crates/torchsnap-app/src/shared/launcher_parts/launcher_footer.rs` (84 lines, plus tests): `LauncherFooter`, `FooterContent::{Hints, Error, Warning}`, the constructors `hints`, `error`, `warning`, `item(Hint) -> HintItem`, a constant that forwards `HintBar::HEIGHT` (the one-line footer of 2026-12-01 removed `MAX_HEIGHT`), and `list_within`, which hands the card's bounds to the hint bar's popover.
 - `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`: `Hint { combo, also, label }` (a `HintItem` with at most two combos) and `FooterState { primary, hints }`.
-- `crates/torchsnap-app/src/windows/launcher/mod.rs:272-302`: `FooterLevel`, `FooterLine`. The match from `FooterLine` to `LauncherFooter::error` or `::warning` is written twice, in `results_panel.rs:156-168` and `view_panel.rs:186-199`.
+- `crates/torchsnap-app/src/windows/launcher/mod.rs` (from line 271): `FooterLevel`, `FooterLine`. The match from `FooterLine` to `LauncherFooter::error` or `::warning` is written twice, in `results_panel.rs` (around lines 175 to 190) and `view_panel.rs` (around lines 125 to 140).
 - `LauncherFooter` has no user outside the launcher window; the welcome preview, the reason `shared/launcher_parts` exists, uses `ResultRow`, `search_row` and `LauncherMascot` only (`windows/welcome/preview.rs:20`).
 
 ## Why it is worth less than it costs

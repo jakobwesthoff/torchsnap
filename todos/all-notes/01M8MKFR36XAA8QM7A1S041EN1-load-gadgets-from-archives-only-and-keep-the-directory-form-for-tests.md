@@ -12,9 +12,9 @@ A gadget can be loaded from a `.torchsnap` archive or from a plain directory wit
 
 ## Finding
 
-- `crates/torchsnap-gadget-source/src/source.rs:225-520`: `DirectorySource` with `resolve_inside_root` and `existing_inside_root` (the symlink-target guard through `path_safety::existing_under_root`, whose only production user this is), `open_regular_file`, `read_directory_file` and the error mapping for files that are no regular file or not downloaded.
-- `crates/torchsnap-gadget-source/src/discovery.rs:92-150`: `scan_gadget_entries` lists archives and directories in two passes so that `foo.torchsnap` shadows `foo/`, in all three roots (System, Dev, User). The module doc calls the directories in the user root "optional directory-form gadgets for development".
-- `crates/torchsnap-core/src/gadget_loader.rs:339-348` picks the source "by directory-ness".
+- `crates/torchsnap-gadget-source/src/source.rs` (about lines 229 to 390 on 2026-12-05): `DirectorySource` with `resolve_inside_root` and `existing_inside_root` (the symlink-target guard through `path_safety::existing_under_root`, whose only production user this is), `open_regular_file`, `read_directory_file` and the error mapping for files that are no regular file or not downloaded.
+- `crates/torchsnap-gadget-source/src/discovery.rs`, `scan_gadget_entries` (line 107): lists archives and directories in two passes so that `foo.torchsnap` shadows `foo/`, in all three roots (System, Dev, User). The module doc calls the directories in the user root "optional directory-form gadgets for development".
+- `crates/torchsnap-core/src/gadget_loader.rs` (around line 392) picks the source "by directory-ness".
 - `crates/torchsnap-install/src/lib.rs` (module doc, uninstall step 2) removes "any archive installed since and the directory form".
 - Two open todos are about this reader alone: `01KWFZ4KKAQ7SPWNM2NCKET1G1-directorysource-reads-residual-check-then-read-race-and-per-read-root.md` (a race between the guard and the read, and a canonicalization per read) and `01KWFZ4KKAQ7SPWNM2NCKET1FY-system-gadget-root-shadows-dev-root-in-a-debug-binary-that-has-a.md`.
 - In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/calculator/` and `gadgets/calculator.torchsnap` (eight archives on 2026-11-29). By the precedence rule the archive is the one that loads; the directory loads only for a gadget that was never packaged.
@@ -47,4 +47,4 @@ Found by Fable in the review of 2026-11-29 (simplification).
 
 - Verdict: refine. Effort: small to medium.
 - Holds (line numbers drifted). I would take the alternative: the directory form only in the Dev root of debug builds, never in the System or User root. That removes the untrusted case and its two open todos' urgency, and keeps the repository's own unpacked gadgets loading.
-- Depends on: the loader fix 01M8MKZHK7 that is running now (same file). Check the open watch-loop todo before removing the directory reader entirely.
+- The loader fix 01M8MKZHK7 has since left the vault (no todo of that ULID exists on 2026-12-05). Check the open watch-loop todo before removing the directory reader entirely.

@@ -10,7 +10,7 @@ tags: [error-handling, capabilities]
 The HTTP capability picks the `HttpError` variant a gadget receives by substring-matching the error text, which embeds the request URL, so a URL can steer the classification. Found in a review of the HTTP capability (`HttpCap`); the review's date is not recorded in the original todo.
 
 ## Problem
-`HttpCapError::from_request_error` (`crates/torchsnap-caps/src/http.rs`, around line 100; unchanged on R3's branch `rw-r3async`, 2026-11-20) does the right thing
+`HttpCapError::from_request_error` (`crates/torchsnap-caps/src/http.rs`, around line 125; unchanged on R3's branch `rw-r3async`, 2026-11-20, and at HEAD, 2026-12-05) does the right thing
 first (a typed `re.is_timeout()`), then falls back to lowercasing the
 entire error chain, which embeds the request URL, and substring-
 matching `"tls"`, `"dns"`, `"ssl"`, `"handshake"`, `"certificate"`,

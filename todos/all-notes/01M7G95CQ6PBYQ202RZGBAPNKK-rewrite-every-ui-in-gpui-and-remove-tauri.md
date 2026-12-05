@@ -11,24 +11,24 @@ Decided 2026-11-15 in the GPUI experiment session (Jakob, several asqr rounds). 
 
 ## Where everything lives
 
-The planning is outside this repository, in the logbook directory `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/` (called LOG below). It is a local directory and not in git, so everything needed to continue is repeated in the todos. If LOG is gone, the todos and the branch are what remain.
+The planning is outside this repository, in the logbook directory `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/` (called LOG below). It is a local directory and not in git, so everything needed to continue is repeated in the todos. If LOG is gone, the todos and the branch are what remain. On the Linux machine the same directory is `/home/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/`.
 
 - `LOG/README.md`: start here (state, git state, how to run the experiment).
 - `LOG/decisions.md`: every settled question with who, when and why. The rewrite starts at the entry of 2026-11-15T19:18.
 - `LOG/plans/rewrite-plan-architecture.md` ("ARCH"): the binding architecture, decisions D1 to D22, crate and module tree, ports and bridge, window shell, component library, settings pages, testing contract, documentation rule, agent checklist.
 - `LOG/plans/rewrite-plan-packages.md` ("PKG"): 73 work packages in 11 waves with owned paths, needs, acceptance and doc notes. The step todos cite its package ids (F1, S5, R6 and so on).
 - `LOG/plans/rewrite-plan-release.md` ("REL"): bundle, signing, notarization, DMG, release recipes, updater module, macOS minimum, gates and CI, update rehearsals (packages R1 to R12).
-- `LOG/plans/rewrite-plan-docs.md` ("DOCS"): ADR registry (0073 and up), todo sweep plan, documentation rule, sibling repositories, evalexpr fix (packages X1 to X8).
+- `LOG/plans/rewrite-plan-docs.md` ("DOCS"): ADR registry (numbers 0073 and up, renumbered on 2026-12-05 when the ADRs were consolidated into 0001 to 0065), todo sweep plan, documentation rule, sibling repositories, evalexpr fix (packages X1 to X8).
 - `LOG/plans/rewrite-plan-changes-1.md` and `rewrite-plan-changes-2.md`: Jakob's binding answers of rounds 2c and 4, summarised below.
 - `LOG/plans/rewrite-review-ledger.md`: the adversarial review of the four plans (about 100 findings, all settled, 2026-11-15 around 20:05). Its agreed fixes win over the plan text where they differ, and an editor agent was applying them to the plan files; read the ledger next to a plan file.
 - `LOG/for-jakob.md`: what needs Jakob at the machine, the decisions the lead took for his review, person-only checks.
 - `LOG/plans/rewrite-research-*.md` (launcher, settings, windows, host, release, docs, GPUI gaps), `LOG/plans/spike-{tray,updater,bundle}.md`, `LOG/plans/research-sparkle-rust.md`, `LOG/plans/rw-probe-screenshots.md`, `LOG/plans/rw-pin-raise-log.md`: research and probes behind the plans.
-- Code: branch `gpui-rewrite`, worktree `/Users/jakob/Development/github/jakobwesthoff/torchsnap-rewrite`. Nothing is pushed. It was created from `gpui-ui` (3a2b622f, the experiment crate `crates/torchsnap-gpui` and `crates/torchsnap-core`) with `main` merged in, plus the evalexpr fix (1ed8af03) and the off-screen screenshot probe (693c55e1). Nothing is pushed. Other worktrees (`torchsnap-gpui`, `torchsnap-gpui-ui`, `torchsnap-gpui-kit`, `torchsnap-rw-f1`, `torchsnap-rw-pb2b`) hold the experiment, the Kit trial and package work in flight at 2026-11-15 20:00.
+- Code: branch `gpui-rewrite`, worktree `/Users/jakob/Development/github/jakobwesthoff/torchsnap-rewrite`. It was created from `gpui-ui` (3a2b622f, the experiment crate `crates/torchsnap-gpui` and `crates/torchsnap-core`) with `main` merged in, plus the evalexpr fix (1ed8af03) and the off-screen screenshot probe (693c55e1). Since 2026-12-05 `main` on GitHub is this branch. Other worktrees (`torchsnap-gpui`, `torchsnap-gpui-ui`, `torchsnap-gpui-kit`, `torchsnap-rw-f1`, `torchsnap-rw-pb2b`) hold the experiment, the Kit trial and package work in flight at 2026-11-15 20:00.
 - Docs: torchsnap-docs branch `gpui-rewrite` (from `next`) holds 12 doc todos filed from DOCS section 4.5; more follow as behaviour settles.
 
 ## Goal and scope
 
-One GPUI application (Rust, macOS first, Linux later) replaces the Tauri app and every React window. All windows are native GPUI windows with native title bars. The host core stays and becomes the Tauri-free library `torchsnap-core`. One release at parity through the existing update feed so 0.16.x users update automatically. The version of that first release is decided later (not 0.17.0 yet).
+One GPUI application (Rust, macOS first, Linux later) replaces the Tauri app and every React window. All windows are native GPUI windows with native title bars. The host core stays and becomes the Tauri-free library `torchsnap-core`. One release at parity through the existing update feed so 0.16.x users update automatically. The first release from this code is 0.17.0 (the version is 0.17.0-beta.3 on 2026-12-05).
 
 ## Binding decisions
 
@@ -40,7 +40,7 @@ From Jakob (asqr rounds, 2026-11-15 from 19:18):
 - Updater: own module on the existing feed and key, with an own update window. Sparkle was checked (it can be used from Rust) and stays a possible later backend behind the updater seam. Updates reach 0.16.x users automatically; the macOS minimum is raised with feed-side protection for old Macs.
 - Theme follows the OS only (no preference, no toggle). Settings design is free: close to native macOS, light and dark, roughly the existing colour scheme. Inter is the font in every window, embedded in the binary, no system font.
 - Gadgets: custom gadget views are out for now (accepted loss). Gadgets declare their settings in the manifest as a full schema (fields, actions, stats) and the host renders consistent generic forms. An unknown item type makes the manifest invalid (rejected with a clear error). The three bundled gadgets are migrated. Calculator and clipboard may not fully work until the gadget UI design exists. The TypeScript gadget SDK is deleted at removal.
-- Four crates are confirmed: `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app`. Splitting further is the lead's call.
+- Four crates were confirmed: `torchsnap-core`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app`. Splitting further was the lead's call; the root workspace has grown to 22 crates with a fixed layering that `crates/torchsnap-architecture` checks (ADR 0033).
 - Accessibility is best effort; every gap becomes a todo tagged `accessibility`.
 - evalexpr AGPL problem is fixed inside the rewrite (done: pinned `=11.3.1`, MIT).
 - No selectable text anywhere, copy buttons instead (Jakob: a copy button in the console is enough, "wahrscheinlich sogar besser").
@@ -75,4 +75,4 @@ Closed since 2026-11-16: "Assemble, sign and package the GPUI app without the Ta
 
 Other open todos of the rewrite, filed during the sweep: the accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo.
 
-The release itself (version decided later, not 0.17.0 yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (the Tauri 3 tracking todo went with them).
+The release itself (0.17.0; the version is 0.17.0-beta.3 on 2026-12-05, the beta.2 tag exists locally, no beta is published yet) and the sibling docs and website follow once the open steps close. The 43 React and Tauri todos were deleted or converted by the sweep (the Tauri 3 tracking todo went with them).

@@ -12,15 +12,15 @@ The window registry keeps a flag, `show_when_registered`, for a show of the laun
 
 ## Finding
 
-- `crates/torchsnap-app/src/shell/registry.rs`: `Registry::show_when_registered` (lines 69 to 71), `register_launcher_control` running the remembered show (174 to 180), `show_launcher_when_ready` (182 to 190) with the comment "The hotkey and the control channel can fire during start, before the launcher window is registered, and neither should lose the show."
+- `crates/torchsnap-app/src/shell/registry.rs`: `Registry::show_when_registered` (line 74), `register_launcher_control` running the remembered show (from line 180), `show_launcher_when_ready` (from line 191) with the comment "The hotkey and the control channel can fire during start, before the launcher window is registered, and neither should lose the show."
 - The one caller: `ControlHost::show` (`crates/torchsnap-app/src/adapters/control_host.rs:250-252`), through `self.ask(..)`, which posts a job to `MainThread`'s queue (`bridge/main_thread.rs`). The queue is drained by a foreground task spawned in `MainThread::start` (lines 85 to 95), and a foreground task runs only when the main thread is back in its run loop.
-- `start::run` (`start.rs:72-96`) is one synchronous function called from GPUI's run closure (`main.rs:39-43`). The control server starts in the `core` step and the launcher registers in the `windows` step of the same call, so no queued job runs between them.
-- The hotkey does not use the flag at all: `actions::show_launcher` (`actions.rs:102-106`) and the tray (`tray.rs:270-273`) read `launcher_control` and do nothing without it. The other control commands answer "the launcher is not ready yet" (`control_host.rs:143-151`).
+- `start::run` (`start.rs`, `run` at line 72) is one synchronous function called from GPUI's run closure (`main.rs:39-43`). The control server starts in the `core` step and the launcher registers in the `windows` step of the same call, so no queued job runs between them.
+- The hotkey does not use the flag at all: `actions::show_launcher` (`actions.rs:102-106`) and the tray (`tray.rs:270-273`) read `launcher_control` and do nothing without it. The other control commands answer "the launcher is not ready yet" (`control_host.rs`, around line 149).
 - If the core does not start, the launcher never registers and the process ends.
 
 ## Why it is worth less than it costs
 
-The flag serves an ordering that the start cannot produce. It costs little code (about 15 lines and its tests in `control_host_tests.rs`, lines 279 to 318), but it states a race in a comment that a reader then has to disprove, and it makes `show` the one control command that behaves differently from `hide`, `toggle` and `dismiss` before the launcher exists.
+The flag serves an ordering that the start cannot produce. It costs little code (about 15 lines and its tests in `adapters/control_host_tests.rs`, from line 269), but it states a race in a comment that a reader then has to disprove, and it makes `show` the one control command that behaves differently from `hide`, `toggle` and `dismiss` before the launcher exists.
 
 ## Proposal
 
@@ -41,4 +41,4 @@ Found by Fable in the review of 2026-11-29 (rendering).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Holds; the one product test that shows first (`tests/control.rs:307`) waits for `ready`, so it does not depend on the flag.
+- Holds; the one product test that shows first (`tests/control.rs`) waits for `ready`, so it does not depend on the flag.

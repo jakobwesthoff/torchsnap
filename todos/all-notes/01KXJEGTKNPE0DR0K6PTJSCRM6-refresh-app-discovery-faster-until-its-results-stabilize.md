@@ -119,7 +119,7 @@ impl Stability {
 ```
 
 Held as `Mutex<Stability>` in `AppLauncherGadget`, next to the existing
-`cache`, `last_refresh` and `refreshing` fields. The fingerprint is a hash
+`cache`, `last_refresh_unix_seconds`, `retry_not_before_unix_seconds` and `discovering` fields. The fingerprint is a hash
 of the sorted `DiscoveredApp::id` list. Known limitation: a metadata-only
 change (a display name edited in `Info.plist` without the path changing)
 does not alter the fingerprint. Whether to include `name` and `bundle_id`

@@ -12,47 +12,50 @@ Installed gadgets with the `website-metadata` permission choose the domain that 
 The website-metadata service is exposed to untrusted WASM gadgets as a
 host capability. It is **not** limited to user-typed URLs or a single
 built-in gadget:
-- WIT: the `website-metadata` interface exports
-  `lookup: func(domain: string, mode: lookup-mode)`, imported by the
-  `gadget` world (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit:858-904,921`). It is gated by
-  manifest `[permissions] website-metadata = true` (`:856-857`).
-- The host shim `GadgetState::lookup`
-  (`crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs:22-45`) reads
-  `self.caps.website_metadata` (present if and only if granted) and forwards
-  `domain` and `mode` to `WebsiteMetadataCap::lookup`
-  (`crates/torchsnap-caps/src/website_metadata.rs:36-48`), then to
-  `WebsiteMetadataService::lookup` (`crates/torchsnap-network/src/website_metadata/mod.rs:372-402`),
-  then to `fetch_and_cache_inner` (`:588`) and the fetch functions.
-- The only callers of `lookup` are the WIT shim and tests. The two
+- WIT: the `website-metadata` interface (`gadgets/gadget-sdk/wit/deps/host/host.wit`)
+  exports `lookup: func(domain: string)` (cache only: a cold cache answers
+  `pending` and fetches nothing), `start-fetch: func(domain: string)` (fetches,
+  without waiting) and `take-fetch` (reads the outcome). It is gated by
+  manifest `[permissions] website-metadata = true`. Before the rewrite the interface
+  had one `lookup(domain, mode)`; `start-fetch` is the gadget-driven fetch now.
+- The host shim `GadgetState::start_fetch`
+  (`crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs`) reads
+  `self.caps.website_metadata` (present if and only if granted) and starts
+  `WebsiteMetadataCap::fetch_async`
+  (`crates/torchsnap-caps/src/website_metadata.rs`), which calls
+  `WebsiteMetadataService::lookup(domain, LookupMode::Blocking)`
+  (`crates/torchsnap-network/src/website_metadata/mod.rs`) on a blocking-pool thread,
+  then `fetch_and_cache_inner` and the fetch functions. The cache-only `lookup` fetches nothing.
+- The only callers of the fetching `lookup` are the WIT shim and tests. The two
   host actions that touch the service (`website_metadata_stats` and
   `clear_website_metadata` in `crates/torchsnap-app/src/models/maintenance.rs`)
-  never call `lookup`. The benign consumers are themselves gadgets (`open-url` calls
-  `lookup_async(&detected.domain)`, and `bangs` calls `favicon_or(...)`).
+  never call it. The benign consumers are themselves gadgets (`open-url` and `bangs`, the two
+  bundled gadgets with `website-metadata = true` in their manifests).
 
 So any installed gadget granted `website-metadata` invokes `lookup`
 with a `domain` **of its choosing**, and `website-metadata.start-fetch` fetches it
 on demand. The one constraint is `validate_domain`
-(`mod.rs:739-765`), which rejects `://`, `/`, `:`, whitespace, and
+(`crates/torchsnap-network/src/website_metadata/mod.rs`, around line 822), which rejects `://`, `/`, `:`, whitespace, and
 leading or trailing dots. That rules out full URLs, ports, and IPv6 literals. But a
 **bare IPv4 literal or internal hostname passes** (`169.254.169.254`,
 `192.168.1.1`, `127.0.0.1`, `localhost`, `metadata.google.internal`).
-The production `url_for_path` (`mod.rs:284`) builds `https://{domain}/`.
+The production `url_for_path` (`mod.rs`, around line 308) builds `https://{domain}/`.
 
 ## SSRF reach
-The service's `Http` client (`mod.rs:253-257`) is built via
+The service's `Http` client (`WebsiteMetadataService::new`, `mod.rs` around line 273; checked again 2026-12-05) is built via
 `Http::builder()` with no `dns_resolver`, no redirect policy, and no
 scheme restriction. It is the same wrapper type as the HTTP capability, with
 no IP filtering on either.
 
 - **(a) Page fetch: the gadget picks the host, giving a reachability oracle and a partial read.**
-  `fetch_page_metadata` (`crates/torchsnap-network/src/website_metadata/fetch.rs:80-88`) GETs
+  `fetch_page_metadata` (`crates/torchsnap-network/src/website_metadata/fetch.rs`, around line 80) GETs
   `https://{domain}/`. Two signals flow back to the gadget via
   `LookupResult`. A **reachability oracle** (`Unreachable`, `ReachableNoData`, or `Hit`,
-  `mod.rs:620-651`) lets a gadget port-scan or host-scan internal **HTTPS**
+  from `fetch_and_cache_inner` in `mod.rs`) lets a gadget port-scan or host-scan internal **HTTPS**
   services by iterating bare hosts, with no victim and no attacker page. There is also a **partial read**: an internal
   HTML endpoint's `<title>`, `<meta description>`, and OG tags are
-  extracted (`crates/torchsnap-network/src/website_metadata/metadata.rs:65-77`) and returned to the gadget in
-  `CacheEntry.title` and `CacheEntry.description` (`crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs:65-69`). That is a narrow internal-content read.
+  extracted (`extract_metadata` in `crates/torchsnap-network/src/website_metadata/metadata.rs`) and returned to the gadget in
+  `CacheEntry.title` and `CacheEntry.description` (`crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs`). That is a narrow internal-content read.
 - **(b) Redirect amplification: an https-forced page fetch becomes arbitrary http SSRF.**
   No redirect policy is set, so reqwest's default applies
   (`Policy::limited(10)`, which follows `https` to `http` downgrades, since
@@ -64,9 +67,9 @@ no IP filtering on either.
   reach arbitrary internal **http** targets and their reachability and
   HTML-metadata surfaces, per (a).
 - **(c) Favicon fetch: a page-controlled URL and a blind GET.**
-  `fetch_favicon_image` (`fetch.rs:167-240`) GETs `favicon_url`, which
+  `fetch_favicon_image` (`fetch.rs`, around line 167) GETs `favicon_url`, which
   is resolved from `<link rel="icon" href="...">` via `base_url.join`
-  (`metadata.rs:300`). An absolute `http://169.254.169.254/...` href is
+  (`metadata.rs`, around line 304). An absolute `http://169.254.169.254/...` href is
   preserved. Since the gadget controls the page (its own domain, or via
   the redirect in (b)), it controls the favicon URL. That means any http or https
   host, port, or path, since reqwest rejects non-http(s) schemes. The only mitigations are a
@@ -76,7 +79,7 @@ no IP filtering on either.
   reads the favicon body. At most it learns "image-shaped" (AssetIcon
   versus the `globe-alt` HeroIcon). This is a blind internal GET, with side effects and port
   probing, and not a read primitive.
-- **(d) `data:` inline.** `decode_data_uri` (`metadata.rs:95-137`)
+- **(d) `data:` inline.** `decode_data_uri` (`metadata.rs`, around line 99)
   accepts only `image/*`, decodes inline with no network access, and stores the
   bytes. A gadget can store arbitrary attacker bytes labelled as an
   image, including SVG. That is served via `torchsnap-favicon://` and rendered

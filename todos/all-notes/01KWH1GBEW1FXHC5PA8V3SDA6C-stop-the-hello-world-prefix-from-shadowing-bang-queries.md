@@ -6,18 +6,18 @@ impact: low
 ---
 # Stop the hello-world prefix from shadowing bang queries
 
-The hello-world demo gadget claims `!` as an exclusive prefix, so any query starting with `!` skips the bangs gadget. That breaks leading-bang syntax such as `!g rust wasm`, which the bangs gadget supports, while mid-query bangs still work. Read in the code, not reproduced; still so on the R3 branch (`rw-r3async`) on 2026-11-20.
+The hello-world demo gadget claims `!` as the prefix of its echo view, so any query starting with `!` opens that view and skips the bangs gadget. That breaks leading-bang syntax such as `!g rust wasm`, which the bangs gadget supports, while mid-query bangs still work. Read in the code, not reproduced; first checked on 2026-11-20, rechecked at HEAD on 2026-12-05, when the claim had moved from the gadget to its view (below).
 
 ## Problem
 
 Two in-tree gadgets claim the same trigger character with incompatible mechanisms:
 
-- hello-world declares `!` in `const PREFIX: Option<&'static str> = Some("!")` on its `Gadget` impl (`gadgets/hello-world/src/lib.rs`), which the host reads through `gadget-events.describe`. Prefix routing is exclusive (ADR 0008): when a gadget's prefix matches the start of the query, only that gadget's `search` runs (`find_prefix_match` in `crates/torchsnap-gadget-host/src/lib.rs`).
+- hello-world has no search prefix (`Gadget::PREFIXES` is empty), but its `EchoView` declares `const PREFIX: Option<&'static str> = Some("!")` (`gadgets/hello-world/src/lib.rs`, around line 134), which the host reads from the view list. Prefix routing is exclusive (ADR 0008) and covers view prefixes as well: the longest matching prefix of the query decides, and a view prefix routes the query to the view (`best_prefix` and `route_of` in `crates/torchsnap-gadget-host/src/lib.rs`).
 - The bangs gadget declares no prefix and detects `!bang` tokens anywhere in the query (`find_bang_token` in `gadgets/bangs/src/lib.rs`). Leading-bang syntax is supported and tested: `find_bang_token_leading` asserts that `"!g rust wasm"` resolves the `g` trigger.
 
-With both gadgets enabled, any query beginning with `!` routes exclusively to hello-world, so `!g rust wasm` shows hello-world's petname rows instead of a bang search. The mid-query form (`rust !g wasm`) still works, which makes the breakage look intermittent.
+With both gadgets enabled, any query beginning with `!` routes exclusively to hello-world, so `!g rust wasm` opens hello-world's echo view instead of a bang search. The mid-query form (`rust !g wasm`) still works, which makes the breakage look intermittent.
 
-The prefix rules (`prefix_owners` in `gadget_host.rs`) only settle collisions between declared prefixes (a bundled gadget wins, then the earlier start); a prefix against another gadget's in-query trigger is not checked.
+The prefix rules (`prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs`) only settle collisions between declared prefixes (a bundled gadget wins, then the earlier start); a prefix against another gadget's in-query trigger is not checked.
 
 ## Impact
 
@@ -27,7 +27,7 @@ The prefix rules (`prefix_owners` in `gadget_host.rs`) only settle collisions be
 
 ## Suggested fix
 
-Change hello-world's demo prefix to something unclaimed, for example `hello:` (the template gadget uses `tpl:`), in `PREFIX`. Its tests call `testing::search_with_prefix` with the prefix, so they change with it. Optionally document in the gadget author docs that `!` belongs to the bangs gadget's in-query syntax.
+Change the echo view's demo prefix to something unclaimed, for example `hello:` (the template gadget uses `tpl:`), in `EchoView::PREFIX`. Its tests in `gadgets/hello-world/src/tests.rs` (the view list assertion and `testing::query_with_prefix`) name the prefix, so they change with it. Optionally document in the gadget author docs that `!` belongs to the bangs gadget's in-query syntax.
 
 ## Relations
 

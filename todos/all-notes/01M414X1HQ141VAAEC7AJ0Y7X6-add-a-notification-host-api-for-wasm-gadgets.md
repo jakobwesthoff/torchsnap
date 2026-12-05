@@ -24,13 +24,15 @@ stop or quit.
 Checked on R3's branch `rw-r3async` (2026-11-20), the async step of the
 GPUI rewrite's gadget plan:
 
-- The world `gadget` (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`)
-  imports `props`, `logging`, `clipboard`, `sql-storage`, `frecency`,
-  `settings`, `opener`, `requests`, `http`, `filesystem`, `assets`,
-  `command`, `platform`, `path-resolver` and `website-metadata`, all as
-  `torchsnap:host/...@0.11.0` from the `torchsnap:host` package
-  (`gadgets/gadget-sdk/wit/deps/host/host.wit`), and no notification
-  interface.
+- The world `gadget` (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`,
+  checked again 2026-12-05) imports `logging`, `clipboard`, `sql-storage`,
+  `frecency`, `settings`, `opener`, `requests`, `http`, `filesystem`,
+  `assets`, `command`, `platform`, `path-resolver` and `website-metadata`,
+  all as `torchsnap:host/...@0.12.0` from the `torchsnap:host` package
+  (`gadgets/gadget-sdk/wit/deps/host/host.wit`), plus the interfaces of the
+  gadget package itself (`tree`, `ui-types`, `catalog`, `ui-host`). None is
+  a notification interface; `ui-host` has a `notify` function, which only
+  queues a message for the gadget's own sessions.
 - No `Cargo.toml` of the four host crates has a notification dependency.
 - Gadget code runs when the host calls one of its exports. Since R3 that
   includes `gadget-events.update`, which the host also calls when a

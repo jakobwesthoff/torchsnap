@@ -7,14 +7,14 @@ tags: [capabilities, gpui-rewrite]
 ---
 # Judge an update across an API bump against the installed manifest's permissions and migrations
 
-When the installed version of a gadget was made for another gadget API than the host's, the install decision and the replace review see only its manifest header. The review then lists every permission of the new version as added and none as removed, and the guard against fewer storage migrations does not fire. Found by the U7 re-planner on 2026-11-23 while checking the update path of a stored 0.10 manifest; it is behaviour of the code before U7, but U7's lockstep bump to 0.11.0 makes every installed gadget hit it at once.
+When the installed version of a gadget was made for another gadget API than the host's, the install decision and the replace review see only its manifest header. The review then lists every permission of the new version as added and none as removed, and the guard against fewer storage migrations does not fire. Found by the U7 re-planner on 2026-11-23 while checking the update path of a stored 0.10 manifest; it is behaviour of the code before U7, but U7's lockstep bump to 0.11.0 made every installed gadget hit it at once, and the bump to 0.12.0 for 0.17.0 does so again.
 
 ## Problem
 
 Read in the code at `883bf3ef`, not reproduced in the app:
 
-- `gadgets/gadget-manifest/src/lib.rs` around lines 407-420: `Manifest::parse` returns a header-only manifest (no `storage`, no `permissions`) when `check_gadget_api()` fails, that is for a manifest of another API.
-- `crates/torchsnap-install/src/decision.rs` around lines 137-175: `previous` is the installed manifest as registered or pending. `sql_migration_count(previous)` is 0 for a header-only manifest, so the check "incoming declares fewer storage migrations than the installed one" (ADR 0018) never refuses. A newer version with fewer migrations than the installed database then installs, and the gadget fails to open its database after the restart.
+- `gadgets/gadget-manifest/src/lib.rs` around line 502: `Manifest::parse` returns a header-only manifest (no `storage`, no `permissions`) when `check_gadget_api()` fails, that is for a manifest of another API.
+- `crates/torchsnap-install/src/decision.rs` around lines 137-190 (`sql_migration_count` at 188): `previous` is the installed manifest as registered or pending. `sql_migration_count(previous)` is 0 for a header-only manifest, so the check "incoming declares fewer storage migrations than the installed one" (ADR 0018) never refuses. A newer version with fewer migrations than the installed database then installs, and the gadget fails to open its database after the restart.
 - The replace review (`review.rs`, `permission_items` with `previous`) compares against no permissions: all incoming permissions show as Added, none as Removed. This asks for more consent than needed, so it is not a consent gap, but the summary misleads.
 
 ## Suggested fix

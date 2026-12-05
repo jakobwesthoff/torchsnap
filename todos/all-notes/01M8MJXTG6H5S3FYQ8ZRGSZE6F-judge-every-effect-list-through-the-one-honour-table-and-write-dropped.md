@@ -13,7 +13,7 @@ Found in the simplification review of 2026-11-29. `Effect::honoured_in` calls it
 ## Finding
 
 - The table: `gadgets/gadget-ui/src/cmd.rs`, `Standing` (10 standings, lines 166-208) and `Effect::honoured_in` (210-257).
-- Judges that use it: `crates/torchsnap-gadget-runtime/src/judge.rs`, `judge_background`; `crates/torchsnap-host-api/src/views/mod.rs`, `judge_view_effects` (around 449-470), which also special-cases the gadget-wide effects before asking the table.
+- Judges that use it: `crates/torchsnap-gadget-runtime/src/judge.rs`, `judge_background`; `crates/torchsnap-host-api/src/views/mod.rs`, `judge_view_effects` (around 497-515), which also special-cases the gadget-wide effects before asking the table.
 - Judges that repeat it by hand:
   - `crates/torchsnap-gadget-host/src/lib.rs`, `apply_effects` (310-407): its own `match (entry_point, effect)` for `ResultAction` and `Shortcut`, plus the "first message only, none when the launcher closes or opens a view" rule, and its own per-kind drop counting.
   - `judge.rs`, `judge_settings_action` (41-62): its own match. It also ignores `OpenSettings` silently, where the table says `SettingsAction` honours it.

@@ -14,9 +14,9 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, api-desi
 
 `crates/torchsnap-core/src/lib.rs:20-36` holds ten `pub use` lines. Some rename on the way: `torchsnap_gadget_runtime` becomes `wasm`, `torchsnap_builtin_gadgets` becomes `gadgets`, `torchsnap_builtin_gadgets::platform` becomes `platform`, `torchsnap_console::record` appears a second time as `record`. The crate doc says why: "so `torchsnap_app` keeps naming them through `torchsnap_core`". ADR 33 records it as "re-exports the modules of the crates below under their former paths".
 
-Counted on 2026-11-29 with `rg -o 'torchsnap_core::\w+'` over `crates/`: 591 paths, the largest groups `error` 84, `best_effort` 73, `gadgets` 70, `settings` 67, `console` 51, `commands` 33, `gadget_host` 27. The app's `Cargo.toml` already depends directly on `torchsnap-console`, `-control`, `-install`, `-updates`, `-markdown` and `-platform`, and five app files import `torchsnap_console` and friends directly, so both spellings exist side by side.
+Counted on 2026-11-29 with `rg -o 'torchsnap_core::\w+'` over `crates/`: 591 paths (668 on 2026-12-05), the largest groups `error` 84, `best_effort` 73, `gadgets` 70, `settings` 67, `console` 51, `commands` 33, `gadget_host` 27. The app's `Cargo.toml` already depends directly on `torchsnap-console`, `-control`, `-install`, `-updates`, `-markdown` and `-platform`, and five app files import `torchsnap_console` and friends directly, so both spellings exist side by side.
 
-What `torchsnap-core` owns itself is small: `gadget_loader.rs` (485 lines) and `mascot/` (about 1 000 lines with data), plus the API compatibility tests.
+What `torchsnap-core` owns itself is small: `gadget_loader.rs` (539 lines on 2026-12-05) and `mascot/` (about 1 000 lines with data), plus the API compatibility tests.
 
 ## Why it is worth less than it costs
 

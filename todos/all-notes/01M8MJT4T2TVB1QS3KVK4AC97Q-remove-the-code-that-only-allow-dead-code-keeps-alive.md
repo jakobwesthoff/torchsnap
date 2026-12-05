@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
 ---
 # Remove the code that only `#[allow(dead_code)]` keeps alive
 
-33 items in production code carry `#[allow(dead_code)]`. Most were written for a caller that never came or exist so that a test can read them back. Since the core split made them `pub` items of library crates, the compiler no longer warns about them either way, so the attribute is the only trace that nobody uses them.
+33 items in production code carried `#[allow(dead_code)]` on 2026-11-29; `rg 'allow\(dead_code'` over `crates/`, `gadgets/` and `tools/` without test files finds 35 attributes on 2026-12-05 (the five `cap_accessor!` lines count one each). Most were written for a caller that never came or exist so that a test can read them back. Since the core split made them `pub` items of library crates, the compiler no longer warns about them either way, so the attribute is the only trace that nobody uses them.
 
 ## Finding
 
@@ -28,7 +28,9 @@ No caller outside tests, or none at all:
 - `crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs:76`: the `caps` field of the system commands gadget.
 - Fields nobody reads: `crates/torchsnap-storage/src/file_storage.rs:83` (`size`), `crates/torchsnap-network/src/website_metadata/metadata.rs:48` (`url`), `favicon_store.rs:167` (`path`).
 
-In use today, attribute stale: `crates/torchsnap-host-api/src/commands/types.rs:354` (`Icon::DataUrl`, constructed in about a dozen places).
+The attribute on `Icon::DataUrl` (`crates/torchsnap-host-api/src/commands/types.rs`), which was in use, is gone.
+
+Line numbers of the list above shifted since 2026-11-29 (for example `SettingsInit::remove` is at `crates/torchsnap-settings/src/lib.rs:121`, `canonical_patterns` at `crates/torchsnap-caps/src/filesystem.rs:103`, the five accessors at `crates/torchsnap-caps/src/lib.rs:103-107`); find each by its symbol.
 
 Intended: `gadgets/gadget-ui/src/cmd.rs:294` (`TaskBounds`, a holder for compile-fail doctests).
 

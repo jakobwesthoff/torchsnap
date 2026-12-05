@@ -14,8 +14,8 @@ The update feed parser of `torchsnap-updates` was ported from `tauri-plugin-upda
 
 `crates/torchsnap-updates/src/feed.rs` (module doc lines 7-16, code lines 79-258):
 
-- `RawFeed.version` has `#[serde(alias = "name")]` (line 103), and a leading `v` is trimmed (line 141).
-- `Targets` (lines 79-83) has two variants. `Static` is `platforms.<key>`. `Dynamic` is the "dynamic server" form of the plugin with top-level `url` and `signature` (lines 169-180), which "serves every platform".
+- `RawFeed.version` has `#[serde(alias = "name")]` (line 108), and a leading `v` is trimmed (line 142).
+- `Targets` (lines 79-83, `Dynamic` at 82) has two variants. `Static` is `platforms.<key>`. `Dynamic` is the "dynamic server" form of the plugin with top-level `url` and `signature` (lines 169-180), which "serves every platform".
 - `Feed::target` tries `darwin-<arch>-app` and then `darwin-<arch>` (lines 239-250).
 
 `tools/release-feed` writes `version` as plain semver and `platforms` with the single key `darwin-aarch64` (`PLATFORM`, line 43; lines 158-162). `crates/torchsnap-updates/src/verify.rs:90-99` has the same kind of tolerance: the signed version and the announced one are compared as semver with a `v` trimmed, and "anything that is not semver on both sides is compared literally, as the plugin does", although `feed::parse` has already refused a version that is not semver.

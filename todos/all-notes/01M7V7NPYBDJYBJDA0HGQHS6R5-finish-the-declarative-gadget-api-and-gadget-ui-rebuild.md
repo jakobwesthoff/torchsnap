@@ -25,7 +25,7 @@ The target picture (architecture sections 1, 2 and 14.3):
 
 ## Steps
 
-Steps 1 to 12 of architecture 14.1 are done on `gpui-rewrite` (checked 2026-12-01): the spike, the new interface, the guest bounds, gadget state as a value, the settings actions, async and subscriptions, results as a tree with the inline view, the published catalog, the removal of the legacy interfaces, launcher views with lists, large collections with the grid and the detail pane, and async tasks in views, closed with their step todos (ADRs 0026 to 0101). The gadget API 0.11 lockstep (U7) merged on 2026-11-24 and the packages are at 0.12.0 now. The clipboard history and the `=` view are launcher views again.
+Steps 1 to 12 of architecture 14.1 are done on `gpui-rewrite` (checked 2026-12-01): the spike, the new interface, the guest bounds, gadget state as a value, the settings actions, async and subscriptions, results as a tree with the inline view, the published catalog, the removal of the legacy interfaces, launcher views with lists, large collections with the grid and the detail pane, and async tasks in views, closed with their step todos (ADR 0026 and the gadget ADRs from 0035 on, renumbered by the ADR consolidation of 2026-12-05). The gadget API 0.11 lockstep (U7) merged on 2026-11-24 and the packages are at 0.12.0 now. The clipboard history and the `=` view are launcher views again.
 
 One step remains: third-party readiness, both packages 1.0.0 (the todo that makes both gadget packages 1.0.0 with the additive-only promise). The plan closes when that step lands.
 

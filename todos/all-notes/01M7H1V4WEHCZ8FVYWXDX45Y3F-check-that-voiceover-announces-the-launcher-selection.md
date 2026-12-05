@@ -13,9 +13,11 @@ The launcher keeps focus in its query field while the arrow keys move the result
 
 The workaround is in place and unverified. The query field mirrors the selected result as one synthetic `ListBoxOption` child, keyed by `source/id` so that each change is a new node, and names it as its active descendant (`crates/torchsnap-app/src/windows/launcher/`, commit 6d1a4e92). AccessKit resolves `active_descendant` on the focused node, and a real row's node id is a private hash, so the field cannot name the row itself. A zero-size `Role::Status` node says "No results" once a search for a non-empty query finished (`windows/launcher/announce.rs`).
 
+Since 2026-12-05 `torchsnap-ui` can write a live region: `Accessible::announcement` (`crates/torchsnap-ui/src/a11y.rs`, commit `83c7ef964`) makes a `Role::Status` node with a value and `Live::Polite`, which is the form macOS announces. The launcher's `status_node` (`windows/launcher/announce.rs`) does not use it yet, and its comment still says GPUI has no live region.
+
 ## Suggested fix
 
-Test with VoiceOver whether a change of the selection is read. If it is not, put the selection sentence back into the status node ("Safari, Web browser, 1 of 12"), which is a small change; that was the first version (commit cfb7a701). The cleaner fix is a `torchsnap-ui` change that puts the results inside the text field's node so that the real rows can be the active descendant.
+Test with VoiceOver whether a change of the selection is read. If it is not, put the selection sentence back into the status node ("Safari, Web browser, 1 of 12"), which is a small change; that was the first version (commit cfb7a701). Build that node with `Accessible::announcement` so it carries a value and is live. The cleaner fix is a `torchsnap-ui` change that puts the results inside the text field's node so that the real rows can be the active descendant.
 
 ## Facts as rows read labels before values
 

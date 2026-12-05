@@ -27,7 +27,7 @@ Refused: a symlink inside `files/`, a path that reaches `sql/storage.sqlite3` th
 
 ## Decisions
 
-- 2026-11-20, rewrite lead: `ImageRef::file` and the `files/` root are not built in step U5, since nothing can write files there. U5's ADR (number 0125, written with step U5) names the source as deferred until a capability writes gadget files.
+- 2026-11-20, rewrite lead: `ImageRef::file` and the `files/` root are not built in step U5, since nothing can write files there. U5's ADR (ADR 0048, "Draw large collections, grids, details and images in launcher views", renumbered by the consolidation of 2026-12-05) names the source as deferred until a capability writes gadget files.
 
 ## Revisit when
 

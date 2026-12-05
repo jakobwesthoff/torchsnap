@@ -12,24 +12,28 @@ The three largest gadgets are dominated by dependency code rather than their own
 
 The three largest gadgets in the workspace are dominated by
 dependency code, not their own logic. Release `.wasm` sizes as
-`just build-gadget` copied them into each gadget directory on the
-R3 branch (`rw-r3async`), 2026-11-20; the first measurement of
-2026-10-21 is in brackets:
+`just build-gadget` copied them into each gadget directory, measured
+on 2026-12-05 at the head of `gpui-rewrite`; the measurements of
+2026-11-20 and 2026-10-21 are in brackets, in that order:
 
 | gadget         | size               | own dependencies besides the SDK     |
 |----------------|--------------------|--------------------------------------|
-| calculator     | 1.77 MB (1.73 MB)  | regex, evalexpr, blake3, serde_json, ulid |
-| open-url       | 1.55 MB (1.38 MB)  | url, addr, serde                     |
-| emoji-picker   | 1.51 MB (1.40 MB)  | nucleo-matcher, serde, serde_json    |
-| zerotier       |  672 KB            | (audit)                              |
-| hello-world    |  400 KB (309 KB)   | nucleo-matcher, serde                |
-| template       |  299 KB            | serde, serde_json                    |
+| calculator     | 2.31 MB (1.77 MB, 1.73 MB) | regex, evalexpr, blake3, serde_json, ulid |
+| emoji-picker   | 1.77 MB (1.51 MB, 1.40 MB) | nucleo-matcher, serde, serde_json    |
+| open-url       | 1.64 MB (1.55 MB, 1.38 MB) | url, addr, serde                     |
+| hello-world    |  733 KB (400 KB, 309 KB)   | nucleo-matcher, serde                |
+| zerotier       |  713 KB (672 KB)           | (audit)                              |
+| template       |  630 KB (299 KB)           | serde, serde_json                    |
+| bangs          |  492 KB                    | (audit)                              |
+| awake          |  407 KB                    | (audit)                              |
 
-`template` is now the practical floor imposed by `wit-bindgen`,
-the SDK (with the model crate `gadget-ui` since step U1) and
-`serde_json`; hello-world sits above it because of
-`nucleo-matcher` and its petname generator. Above the floor it
-is mostly dependency choice, and the calculator alone is
+`awake` is now the smallest gadget and the practical floor imposed
+by `wit-bindgen` and the SDK (with the model crate `gadget-ui`);
+`template` sits above it with `serde_json`, and hello-world with
+`nucleo-matcher` and its petname generator. Every gadget grew since
+2026-11-20, which the todo has not looked into (the gadget API rebuild
+added the SDK executor and the model crate to each of them). Above the
+floor it is mostly dependency choice, and the calculator alone is
 about 6x the floor. The emoji-picker embeds about 1 MB of
 emojibase JSON (`include_str!` in `gadgets/emoji-picker/src/lib.rs`),
 so separate that data from code in its `cargo bloat` output.
@@ -92,7 +96,7 @@ inline.
 are disabled. Use:
 
 ```toml
-ulid = { version = "1.2", default-features = false }
+ulid = { version = "3.0", default-features = false }
 ```
 
 Or replace with a hand-rolled 16-byte ULID using `getrandom` and

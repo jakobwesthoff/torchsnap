@@ -14,10 +14,10 @@ The tests of the gadget host and of the app's adapters implement the `Gadget` an
 
 Types that implement `Gadget` in test code (`rg 'impl .*Gadget for'` over `crates/`, 2026-11-29):
 
-- `crates/torchsnap-gadget-host/src/host_services_tests.rs` (4404 lines), nine: `ShortcutGadget` (line 20), `CrashingGadget` (144), `GatedStart` (293), `StampGadget` (723), `RefreshGadget` (1223), `NativeGadget` (1639), `ScriptedGadget` (2404), `OrderRecorder` (2587), `FailingStart` (3185). Together about 575 lines of struct, constructor and the two trait impls.
-- `crates/torchsnap-gadget-host/src/tests.rs`: `MockGadget` (73) and `RecordingGadget`, the latter used 96 times in that file.
+- `crates/torchsnap-gadget-host/src/host_services_tests.rs` (4526 lines on 2026-12-05), nine: `ShortcutGadget` (line 22), `CrashingGadget` (146), `GatedStart` (296), `StampGadget` (723), `RefreshGadget` (1245), `NativeGadget` (1666), `ScriptedGadget` (2467), `OrderRecorder` (2650), `FailingStart` (3270). Together about 575 lines of struct, constructor and the two trait impls.
+- `crates/torchsnap-gadget-host/src/tests.rs`: `MockGadget` (62) and `RecordingGadget`, the latter used 96 times in that file.
 - `crates/torchsnap-gadget-host/src/lifecycle_tests.rs`: `TestGadget`.
-- `crates/torchsnap-app/src/adapters/launcher_tests.rs`: `CommandGadget`, `InlineGadget`, `ViewGadget`, `GatedGadget` (from line 748).
+- `crates/torchsnap-app/src/adapters/launcher_tests.rs`: `CommandGadget`, `InlineGadget`, `ViewGadget`, `GatedGadget` (from line 772).
 - `crates/torchsnap-app/src/adapters/gadgets_tests.rs`: `ProbeGadget`.
 
 `ScriptedGadget` shows where this wants to go: it already holds an id, prefixes, a queue of answers, a record of what ran, the crash hook and a search gate. `RefreshGadget` and `GatedStart` repeat its gate, `CrashingGadget` and `FailingStart` its hook, `OrderRecorder` and `StampGadget` its record.

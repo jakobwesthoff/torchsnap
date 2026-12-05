@@ -10,7 +10,15 @@ tags: [gpui-rewrite, migration]
 On 2026-11-24 Jakob questioned how much code the GPUI rewrite needs and
 whether its architecture is unfavourable. This plan holds the review and
 the decisions it leads to; each question is a step todo that points here.
-Nothing is refactored before the review steps report and Jakob decides.
+Nothing was refactored before the review steps reported and Jakob decided.
+
+Status 2026-12-05: the review is done and its refactors landed: the
+layout rule (ADR 49, enforced by `crates/torchsnap-architecture`), the
+core split into the crates of the root workspace (ADR 33), and the
+gallery is gone from `crates/torchsnap-ui`. Two steps are open: the
+windows' state and repeated patterns, and the question whether the
+workspace has too many crates. The figures below are the review's of
+2026-11-24 and are not kept current.
 
 ## Principle (Jakob, 2026-11-24, binding for every step and agent)
 

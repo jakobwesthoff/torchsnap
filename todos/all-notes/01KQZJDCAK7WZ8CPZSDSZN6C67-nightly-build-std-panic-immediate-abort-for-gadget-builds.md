@@ -57,7 +57,7 @@ targets = ["wasm32-wasip2"]
 rustup uses the nearest `rust-toolchain.toml` walking up from the working directory. A `cd gadgets` in a recipe therefore picks the nightly, and the host keeps 1.100.0 from the root file. That isolation has to be verified, and it has consequences to decide on:
 
 - Every recipe that runs in `gadgets/` changes toolchain: `build-gadgets`, `check-gadgets`, `test-gadgets` and `lint-gadgets` (`just/gadgets.just`, `just/quality.just`). Clippy with `-D warnings` then runs on the nightly, which lints differently from the pinned release (the root file's comment names exactly that risk).
-- The test fixtures under `crates/torchsnap-core/tests/fixtures/` are built by `just build-test-fixtures` with the root toolchain. They would differ from the gadgets unless they get the same treatment.
+- The test fixtures under `crates/torchsnap-gadget-runtime/tests/fixtures/` are built by `just build-test-fixtures` with the root toolchain. They would differ from the gadgets unless they get the same treatment.
 - The gadget tests run on the host target with the nightly (`cargo test --target <host>`), so `build-std` must not apply to them.
 
 ### Cargo configuration

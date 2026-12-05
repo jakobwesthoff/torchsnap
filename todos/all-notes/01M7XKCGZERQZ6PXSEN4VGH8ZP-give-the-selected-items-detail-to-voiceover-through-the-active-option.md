@@ -7,7 +7,7 @@ tags: [gpui-rewrite, accessibility]
 ---
 # Give the selected item's detail to VoiceOver through the active option
 
-Deferred while planning step U5 of the gadget UI plan, which adds the detail pane to launcher views (2026-11-20). The gadget UI architecture (section 9.10, point 7) says the selected item's detail "can also go into the active option's description, at most 500 characters". The text field's `ActiveOption` (`crates/torchsnap-ui/src/text/text_field.rs`, around lines 311-320) has key, label, position and size, and no description. A VoiceOver user therefore hears the row label of a clipboard entry but not its detail without tabbing into the detail pane.
+Deferred while planning step U5 of the gadget UI plan, which adds the detail pane to launcher views (2026-11-20). The gadget UI architecture (section 9.10, point 7) says the selected item's detail "can also go into the active option's description, at most 500 characters". The text field's `ActiveOption` (`crates/torchsnap-ui/src/text/text_field.rs`, around lines 317-326) has key, label, position and size, and no description. A VoiceOver user therefore hears the row label of a clipboard entry but not its detail without tabbing into the detail pane.
 
 ## Proposal
 

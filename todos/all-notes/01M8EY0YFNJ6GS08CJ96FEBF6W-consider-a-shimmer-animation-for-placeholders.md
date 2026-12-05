@@ -15,9 +15,11 @@ primitives design decided: no loading primitive, only `animate` with
 `pulse`, `slide` and `spin`. The host's loading states before the switch
 drew a shimmer instead: a light band that sweeps across all shapes of a
 placeholder, each shape clipping it at its own offset, so the band never
-crosses the plain space between them (`crates/torchsnap-ui/src/loading/`,
-`shimmer.rs`: period 1400 ms, highlight `text` (the colour role) at 0.10, band 0.4 of
-the box; no band under Reduce Motion).
+crosses the plain space between them (period 1400 ms, highlight `text`
+(the colour role) at 0.10, band 0.4 of the box; no band under Reduce
+Motion). That code, `crates/torchsnap-ui/src/loading/shimmer.rs`, was
+removed in `5d59cc217`; `git show 5d59cc217^:crates/torchsnap-ui/src/loading/shimmer.rs`
+reads it.
 
 `animate` cannot draw that: it changes one child, and the band needs the
 host to lay one sweep over a whole subtree.

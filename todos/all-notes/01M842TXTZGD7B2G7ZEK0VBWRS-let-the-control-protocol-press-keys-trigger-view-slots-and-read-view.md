@@ -12,7 +12,7 @@ The control protocol cannot press a key, trigger a view's slot (such as the hell
 
 ## Today
 
-`crates/torchsnap-control/src/handlers/mod.rs` registers `show`, `hide`, `toggle`, `dismiss`, `query`, `status`, `windows`, `info` and `snapshot`. `snapshot` names an open gadget view (`gadget_view: {gadget_id, view, title}`, `crates/torchsnap-control/src/snapshot.rs`, filled in `crates/torchsnap-app/src/windows/launcher/mod.rs`) but not its content, so a status text such as "Loading" or "200, 456 bytes" is invisible to a test. The protocol is documented in `docs/control-api.md`.
+`crates/torchsnap-control/src/handlers/mod.rs` registers `show`, `hide`, `toggle`, `dismiss`, `query`, `status`, `windows`, `info`, `snapshot` and, for the other windows, `window.open`, `window.close`, `window.snapshot` and `window.screenshot` (checked 2026-12-05); none presses a key or reads a view's content. `snapshot` names an open gadget view (`gadget_view: {gadget_id, view, title}`, `crates/torchsnap-control/src/snapshot.rs`, filled in `crates/torchsnap-app/src/windows/launcher/mod.rs`) but not its content, so a status text such as "Loading" or "200, 456 bytes" is invisible to a test. The protocol is documented in `docs/control-api.md`.
 
 ## Proposal
 

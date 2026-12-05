@@ -13,7 +13,7 @@ The day-to-day developer loop still carries too much manual ceremony. Starting t
 - `just start` is `cargo run --package torchsnap-app --bin torchsnap` (`just/start.just`) and does not (re)build gadgets. In a debug build the app loads the gadget directories of `gadgets/` as its Dev root. If a gadget's source changed but `just build-gadget <name>` was not run, the app picks up the old `.wasm` silently.
 - `just build-gadgets` is all-or-nothing. Iterating on one gadget still rebuilds every other gadget's crate, even ones that didn't change.
 - No watch mode for gadgets.
-- Test fixtures (`crates/torchsnap-core/tests/fixtures/*/`) have their own manual rebuild recipe that is easy to forget when the shared WIT world changes.
+- Test fixtures (`crates/torchsnap-gadget-runtime/tests/fixtures/*/`) have their own manual rebuild recipe that is easy to forget when the shared WIT world changes.
 - `just doctor` (`just/doctor.just`) checks tools (`rustup`, `cargo`, `wasm-tools`, `zip`, the `wasm32-wasip2` target) but not the gadget pipeline: a missing `.wasm`, a stale `.torchsnap` in `target/bundled-gadgets/`, or WIT formatting (`just fmt-check-wit` exists).
 
 ## Proposed directions

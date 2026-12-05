@@ -12,16 +12,16 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 
 ## Finding
 
-`crates/torchsnap-caps/src/http_tests.rs` (1643 lines, 76 tests):
+`crates/torchsnap-caps/src/http_tests.rs` (1679 lines, 79 tests on 2026-12-05):
 
-- Lines 8 to 17: `trait FetchForTests { fn fetch(..) }`, implemented as `self.start(request)?` followed by `block_on`. `rg 'fn fetch' crates/torchsnap-caps/src` finds it only there; the runtime's host calls `http.start(native)` (`crates/torchsnap-gadget-runtime/src/runtime/host/http.rs`, line 58).
+- Lines 7 to 16: `trait FetchForTests { fn fetch(..) }`, implemented as `self.start(request)?` followed by `block_on`. `rg 'fn fetch' crates/torchsnap-caps/src` finds it only there; the runtime's host calls `http.start(native)` (`crates/torchsnap-gadget-runtime/src/runtime/host/http.rs`, line 55).
 - The response cap, tested five times over the same path, four of them sending 16 MiB through `httpmock`:
-  - through `fetch`: `max_body_bytes_limits_response` (line 316), `a_body_over_the_cap_is_refused_without_a_guest_limit` (386), `a_guest_limit_above_the_cap_does_not_raise_it` (392), `a_body_at_the_cap_is_delivered` (398);
-  - awaited: `an_awaited_body_over_the_cap_is_an_error` (682) and `a_guest_limit_lowers_the_awaited_cap_and_cannot_raise_it` (690), which repeats all three cases above in one test;
-  - and the pure function: `a_guest_limit_only_lowers_the_response_cap` (346), a table over `effective_max_body`.
-- Invalid input: `unparseable_url_returns_invalid_url` (86) and `an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it` (518) both call `check_origin` with `"not-a-url"`; `other_invalid_method` (128) and `an_invalid_method_reaches_the_guest_as_other_and_keeps_the_cause` (534) both call `to_reqwest_method` with `"BAD METHOD"`; `an_invalid_method_and_an_invalid_url_are_start_errors` (647) checks both through `start`.
-- Timeouts: `timeout_ms_causes_timeout_error_on_slow_server` (285, a guest timeout through `fetch`) and `an_awaited_request_without_a_guest_timeout_uses_the_awaited_default` (742).
-- `the_response_cap_is_16_mib` (361) asserts the constant's value.
+  - through `fetch`: `max_body_bytes_limits_response` (line 286), `a_body_over_the_cap_is_refused_without_a_guest_limit` (356), `a_guest_limit_above_the_cap_does_not_raise_it` (362), `a_body_at_the_cap_is_delivered` (368);
+  - awaited: `an_awaited_body_over_the_cap_is_an_error` (652) and `a_guest_limit_lowers_the_awaited_cap_and_cannot_raise_it` (660), which repeats all three cases above in one test;
+  - and the pure function: `a_guest_limit_only_lowers_the_response_cap` (316), a table over `effective_max_body`.
+- Invalid input: `unparseable_url_returns_invalid_url` (86) and `an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it` (488) both call `check_origin` with `"not-a-url"`; `other_invalid_method` (128) and `an_invalid_method_reaches_the_guest_as_other_and_keeps_the_cause` (504) both call `to_reqwest_method` with `"BAD METHOD"`; `an_invalid_method_and_an_invalid_url_are_start_errors` (617) checks both through `start`.
+- Timeouts: `timeout_ms_causes_timeout_error_on_slow_server` (255, a guest timeout through `fetch`) and `an_awaited_request_without_a_guest_timeout_uses_the_awaited_default` (712).
+- `the_response_cap_is_16_mib` (331) asserts the constant's value.
 
 ## Why it is worth less than it costs
 

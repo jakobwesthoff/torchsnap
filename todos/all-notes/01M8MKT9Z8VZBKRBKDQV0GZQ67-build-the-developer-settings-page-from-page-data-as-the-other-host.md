@@ -8,17 +8,17 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplificatio
 ---
 # Build the Developer settings page from page data as the other host pages are
 
-The settings window builds a page in one of two ways. Appearance, Frecency and Website metadata are data: a `SettingsPage` of sections and items that `PageView` draws, the same way a gadget's page is drawn (ADR 15 at HEAD, "Settings pages are data"). General, Gadgets and Developer are hand-written views. For Developer the hand-written form holds nothing the data form lacks: a choice, a button, a line of text and two switches, in 285 lines with a host trait, a global to swap it in tests and a view entity of its own.
+The settings window builds a page in one of two ways. Appearance, Frecency and Website metadata are data: a `SettingsPage` of sections and items that `PageView` draws, the same way a gadget's page is drawn (ADR 15 at HEAD, "Settings pages are data"). General, Gadgets and Developer are hand-written views. For Developer the hand-written form holds nothing the data form lacks: a choice, a button, a line of text and two switches, in 288 lines with a host trait, a global to swap it in tests and a view entity of its own.
 
 ## Finding
 
-- `crates/torchsnap-app/src/windows/settings/pages/developer.rs` (285 lines, tests 312): `DeveloperHost` with one method (`log_file`), `AppHost`, `Wiring` as a global and `install_host` (lines 40 to 70), `Services`, the `Developer` entity with a settings observer, `flag_row`, and a `render` that builds a `Select` for the log level, a "Show in Finder" button, the path as text and two `SwitchRow`s by hand.
-- The data form: `pages/host_pages.rs` (`appearance`, `frecency`, `website_metadata`, lines 212 to 340) with `Item::Choice`, `Item::Toggle`, notes, stats and actions from `gadgets/gadget-manifest/src/page.rs`, drawn by `page_view.rs` through a `PageSource` (`sources/host.rs`), whose `HostCalls` already serves stats and actions for the host's own pages (`MaintenanceCalls`).
+- `crates/torchsnap-app/src/windows/settings/pages/developer.rs` (288 lines, tests 369 on 2026-12-05): `DeveloperHost` with one method (`log_file`), `AppHost`, `Wiring` as a global and `install_host` (lines 43 to 75), `Services`, the `Developer` entity with a settings observer, `flag_row`, and a `render` that builds a `Select` for the log level, a "Show in Finder" button, the path as text and two `SwitchRow`s by hand.
+- The data form: `pages/host_pages.rs` (`appearance`, `frecency`, `website_metadata`, lines 215 to 340) with `Item::Choice`, `Item::Toggle`, notes, stats and actions from `gadgets/gadget-manifest/src/page.rs`, drawn by `page_view.rs` through a `PageSource` (`sources/host.rs`), whose `HostCalls` already serves stats and actions for the host's own pages (`MaintenanceCalls`).
 - What Developer needs, item by item: log level is a `Choice` on `LogFileLevel`; Control API and Developer console are `Toggle`s; "Show in Finder" is an action; the path line is a note or a one-line stats item.
 
 ## Why it is worth less than it costs
 
-The hand-written page exists because it was built before, or beside, the data form. It gives the page nothing a user sees. It costs a second way to write a settings row (the labels, selectors and accessibility of a switch row are spelled out again), a test seam of its own (`DeveloperHost` and `Wiring`, used by `screenshots.rs` and the page's tests), and 312 lines of tests that repeat what `page_view/tests.rs` already proves for toggles and choices.
+The hand-written page exists because it was built before, or beside, the data form. It gives the page nothing a user sees. It costs a second way to write a settings row (the labels, selectors and accessibility of a switch row are spelled out again), a test seam of its own (`DeveloperHost` and `Wiring`, used by `screenshots.rs` and the page's tests), and 369 lines of tests that repeat what `page_view/tests.rs` already proves for toggles and choices.
 
 ## Proposal
 

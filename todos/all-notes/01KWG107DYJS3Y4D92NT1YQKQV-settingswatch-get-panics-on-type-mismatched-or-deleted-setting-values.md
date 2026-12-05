@@ -26,11 +26,11 @@ keys once at startup. The claim holds for the startup defaults and
 for nothing after them.
 
 Values reach the watch channels afterwards through
-`crates/torchsnap-gadget-host/src/settings_dispatch.rs:52`
+`crates/torchsnap-gadget-host/src/settings_dispatch.rs` (around line 52)
 (`notifier.notify(key, value.clone())`). That value comes from
-`FileSettingsStore::notify` in
-`crates/torchsnap-settings/src/store.rs` (around lines 328-329),
-which announces `self.get(key).unwrap_or(Value::Null)`. A key that is
+`FileSettingsStore::announce` in
+`crates/torchsnap-settings/src/store.rs` (around line 414),
+which announces `entries.get(key).cloned().unwrap_or(Value::Null)`. A key that is
 gone is therefore announced as `Null`, and a key holding a value of
 the wrong type is announced as that value. The old
 `unwrap_or(Null)` in `dispatch.rs` no longer exists, but the `Null`
@@ -51,12 +51,12 @@ panic too. This happens when:
 
 ## Impact
 Subscribers of `SettingsWatch` are long-lived background
-consumers: `FrecencyStore` (`frecency.enabled`), the control
-server (`control_channel.enabled`), the console and the log file
-level (`crates/torchsnap-app/src/start.rs`,
-`crates/torchsnap-app/src/adapters/console.rs`) and the website
+consumers: `FrecencyStore` (`frecency.enabled`, `crates/torchsnap-host-api/src/frecency/mod.rs`), the control
+server (`control_channel.enabled`, `crates/torchsnap-control/src/lib.rs`), the console's enabled flag
+(`crates/torchsnap-settings/src/console_start.rs`) and the website
 metadata service, whose TTL watcher is a plain thread on
-`blocking_changed` (`WebsiteMetadataService::new`). A panic inside
+`blocking_changed` (`WebsiteMetadataService::new` in
+`crates/torchsnap-network/src/website_metadata/mod.rs`). A panic inside
 `changed().await` unwinds the owning tokio task; a panic inside
 `blocking_changed()` kills the dedicated background thread (e.g.
 a retention-cleanup loop). Either way the subsystem silently
@@ -64,7 +64,8 @@ stops reacting to settings, or stops working entirely, based
 on a store write the backend never validated.
 
 One subscriber already works around the panic: `follow_file_level`
-in `crates/torchsnap-app/src/adapters/console.rs` watches
+in `crates/torchsnap-app/src/adapters/console.rs` and the level watch in
+`crates/torchsnap-settings/src/console_start.rs` watch
 `log_file.level` as plain `serde_json::Value` because "a typed watch
 panics on a value that is no level".
 

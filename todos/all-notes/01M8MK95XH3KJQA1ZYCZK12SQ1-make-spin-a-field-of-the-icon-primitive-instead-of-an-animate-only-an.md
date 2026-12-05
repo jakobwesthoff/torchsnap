@@ -12,11 +12,11 @@ The `animate` primitive has three animations, and one of them, `spin`, is not an
 
 ## Finding
 
-- Wire: `Animation::{Pulse, Slide, Spin}` (`gadgets/ui-kit/src/tokens.rs:453-460`), with the comment "GPUI rotates only SVG, so only an icon may spin".
-- Check: `gadgets/gadget-ui-host/src/primitive_check.rs:359-370` refuses a spin whose child is not an icon ("a spin turns only an icon"), as `MisplacedKind`.
-- Renderer: `crates/torchsnap-ui/src/primitive/animate.rs:50-56` draws no element for a spin and sets `Context::spin` to the animation's id; `Context::spin` (`primitive/mod.rs:312-315`) is reset by every actionable (`actionable.rs:52`); `icon.rs:51-70` reads it and applies the rotation, for a Heroicon only. An emoji or a picture icon inside a spin stands still without a word.
-- Layout: the spec needs a sentence for it in the sizing rules ("A `spin` and a tabgroup draw no element of their own"), and `sizing_of` (`primitive/mod.rs:555`) passes through a spin to the child's sizing.
-- One user: the kit's `spinner` (`gadgets/ui-kit/src/components/feedback.rs:100`). Likewise `slide` has one user (`progress`, line 61) and `pulse` one (the placeholders, line 117).
+- Wire: `Animation::{Pulse, Slide, Spin}` (`gadgets/ui-kit/src/tokens.rs`, `Animation` (around line 530)), with the comment "GPUI rotates only SVG, so only an icon may spin".
+- Check: `gadgets/gadget-ui-host/src/primitive_check.rs:375-385` refuses a spin whose child is not an icon ("a spin turns only an icon"), as `MisplacedKind`.
+- Renderer: `crates/torchsnap-ui/src/primitive/animate.rs` (around line 49) draws no element for a spin and sets `Context::spin` to the animation's id; `Context::spin` (`primitive/mod.rs:454-457`) is reset by every actionable (`actionable.rs:55`); `icon.rs:51-70` reads it and applies the rotation, for a Heroicon only. An emoji or a picture icon inside a spin stands still without a word.
+- Layout: the spec needs a sentence for it in the sizing rules ("A `spin` and a tabgroup draw no element of their own"), and `sizing_of` (`primitive/mod.rs:695`) passes through a spin to the child's sizing.
+- One user: the kit's `spinner` (`gadgets/ui-kit/src/components/feedback.rs:98`). Likewise `slide` has one user (`progress`, line 61) and `pulse` one (the placeholders, line 117).
 
 ## Why it is worth less than it costs
 

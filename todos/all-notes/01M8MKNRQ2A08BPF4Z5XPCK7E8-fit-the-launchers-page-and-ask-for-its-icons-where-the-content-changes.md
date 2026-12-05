@@ -14,11 +14,11 @@ The launcher view observes itself: every `cx.notify()` it makes runs an observer
 
 `crates/torchsnap-app/src/windows/launcher/mod.rs`:
 
-- Lines 501 to 509: `cx.observe_in(&cx.entity(), window, |this, _, window, cx| { this.apply_card_height(); this.request_visible_icons(window, cx); })`.
-- `request_visible_icons` (1742 to 1808) builds, per call, a `Vec` of every icon of the visible rows, the inline view and the open view's tree with cloned `EntryIcon`s and owner strings, a `HashSet` of keys, and a `Vec` of the tasks that left the view.
-- What notifies the launcher: 35 `cx.notify()` sites in `mod.rs` and 26 in `view.rs`, the pointer moving over a row, every search batch, every view message, and each animation frame (`Window::request_animation_frame` notifies the current view, `gpui/src/window.rs:2742`): a pulsing placeholder, the busy bar, a spinner.
-- The gap the pattern leaves: a measurement that arrives while the frame is drawn "does not reach the content observer, so the page follows it here" (`measured_inline`, 1443 to 1447, calls `apply_card_height` by hand), and `fit_to_work_height` calls it by hand as well (1495).
-- `render` mutates in spite of the comment: `self.paint_view(window, cx)` (1590, reports the painted version to the host and may end a confirmation), `confirmation_drawn` and a focus move (1597 to 1600), `self.input.update(.. set_active_option ..)` (1644 to 1645), and `view_panel` takes `&mut self`.
+- Lines 514 to 522: `cx.observe_in(&cx.entity(), window, |this, _, window, cx| { this.apply_card_height(); this.request_visible_icons(window, cx); })`.
+- `request_visible_icons` (from line 1759) builds, per call, a `Vec` of every icon of the visible rows, the inline view and the open view's tree with cloned `EntryIcon`s and owner strings, a `HashSet` of keys, and a `Vec` of the tasks that left the view.
+- What notifies the launcher: 21 `cx.notify()` sites in `mod.rs` and 18 in `view.rs` (2026-12-05; the lead counted 21 and 17 on 2026-11-30), the pointer moving over a row, every search batch, every view message, and each animation frame (`Window::request_animation_frame` notifies the current view, `gpui/src/window.rs:2742`): a pulsing placeholder, the busy bar, a spinner.
+- The gap the pattern leaves: a measurement that arrives while the frame is drawn "does not reach the content observer, so the page follows it here" (`measured_inline`, line 1445, calls `apply_card_height` by hand), and `fit_to_work_height` calls it by hand as well (line 1508).
+- `render` mutates in spite of the comment: `self.paint_view(window, cx)` (line 1603 in `render`, reports the painted version to the host and may end a confirmation), `confirmation_drawn` and a focus move (around line 1610), `self.input.update(.. set_active_option ..)` (line 1658), and `view_panel` takes `&mut self`.
 
 ## Why it is worth less than it costs
 

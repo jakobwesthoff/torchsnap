@@ -12,18 +12,18 @@ The launcher asks the image pool for every picture a frame drew. The pool runs t
 
 ## Finding
 
-`crates/torchsnap-app/src/views/content_images.rs` (432 lines):
+`crates/torchsnap-app/src/views/content_images.rs` (447 lines on 2026-12-05; line numbers below are from 2026-11-29, find the items by name):
 
 - `want` (lines 249 to 285) submits every picture the frame lacks.
 - The pool's bounds: `GADGET_PLACES = 2` running, `MAX_WAITING_PER_SOURCE = 8` waiting (`crates/torchsnap-images/src/image_pool.rs:44, 55`). A frame with 30 thumbnails gets 10 accepted and 20 refused.
-- The refusal path: `ContentLoad::Unavailable` (`models/launcher_jobs.rs:51, 196`), `refused` (line 157), `freed` and `waiting` (159 to 162), `wait_for_a_place` (413 to 428), `ask_refused_again` (317 to 322, also called for every new tree from `view.rs:1203`), the `Loading` arm that tells "refused, not on its way" from "on its way" (268 to 276). Each freed place notifies the entity, the launcher draws a frame, `want` runs over all requests again and submits all refused ones again, of which the pool takes as many as it has room for.
+- The refusal path: `ContentLoad::Unavailable` (`models/launcher_jobs.rs:51, 196`), `refused` (line 157), `freed` and `waiting` (159 to 162), `wait_for_a_place` (413 to 428), `ask_refused_again` (317 to 322, also called for every new tree from `view.rs`, around line 1269), the `Loading` arm that tells "refused, not on its way" from "on its way" (268 to 276). Each freed place notifies the entity, the launcher draws a frame, `want` runs over all requests again and submits all refused ones again, of which the pool takes as many as it has room for.
 - The pixel throttle: `MAX_GADGET_PIXELS_PER_SECOND = 32_000_000` (55), `second` and `next_second` (163 to 166), `take_pixels` (331 to 359) with a one-second timer that notifies again.
 - The result icons have the same loop in another shape: `IconLoad::Unavailable`, `icons_to_ask_again`, `icon_tasks` (`windows/launcher/mod.rs:406-418, 1778-1807, 1845-1857`), with the comment "notifying would only ask again at once".
 - The cache budget (`MAX_GADGET_CACHE_BYTES`, 64 MiB per gadget) is a third bound and is not part of this finding.
 
 ## Why it is worth less than it costs
 
-The pixel limit serves a gadget that keeps the decoder busy. But a gadget can never run more than two decodes at once, each for a box no larger than what a frame drew, and a decode that hangs is handled by the pool (`HUNG_AFTER`). 32 million pixels a second is about twenty full launcher cards at 2x: a view reaches it only by changing its pictures constantly, and then two busy pool threads are already the cap. The limit costs a per-gadget clock, a timer, a branch in `want` and a test with injected limits (`with_limits`).
+The pixel limit serves a gadget that keeps the decoder busy. But a gadget can never run more than two decodes at once, each for a box no larger than what a frame drew, and a decode that hangs is handled by the pool (`HUNG_THRESHOLD` and `MAX_HUNG` in `image_pool.rs`). 32 million pixels a second is about twenty full launcher cards at 2x: a view reaches it only by changing its pictures constantly, and then two busy pool threads are already the cap. The limit costs a per-gadget clock, a timer, a branch in `want` and a test with injected limits (`with_limits`).
 
 The refusal loop serves "the pool is full", which for any picture grid is every first frame. It costs two sets that must stay consistent with the cache's `Loading` state, a watch channel through three layers, and a redraw of the whole launcher per freed place.
 
@@ -39,7 +39,7 @@ What it loses: the explicit per-second ceiling. A gadget that changes thirty pic
 
 ## Effort and risk
 
-Medium. `content_images_tests.rs` (474 lines) pins the refusal and the pixel second and needs rewriting. Check the visual tests of image grids for the order pictures appear in (frame order must stay), and that a view that scrolls fast drops decodes for pictures no longer drawn (the queue is the last frame's requests, so it does).
+Medium. `content_images_tests.rs` (529 lines) pins the refusal and the pixel second and needs rewriting. Check the visual tests of image grids for the order pictures appear in (frame order must stay), and that a view that scrolls fast drops decodes for pictures no longer drawn (the queue is the last frame's requests, so it does).
 
 ## To assess
 

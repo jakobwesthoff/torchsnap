@@ -14,20 +14,20 @@ The launcher draws its mascot for the moment it opens. Beside that, a second pat
 
 `crates/torchsnap-app/src/windows/launcher/mascot_lifecycle.rs`:
 
-- `Plan::{Keep, Clear, Redecode, Draw}` and `plan` (lines 90 to 126).
-- `reconcile` (237 to 276), `redraw` (298 to 311), `apply_settings` (284 to 294), `remember_held` (278 to 282).
-- The subscription to `SettingChanged` for the three mascot keys (166 to 171), kept in the global.
-- `PreparedMascot::file_size` and `random` (lines 50 to 55) exist so `plan` and `reconcile` can compare the held mascot with the settings and the screen scale.
+- `Plan::{Keep, Clear, Redecode, Draw}` (line 92) and `plan` (line 107).
+- `reconcile` (from line 236), `redraw` (297), `apply_settings` (285), `remember_held` (277).
+- The subscription to `SettingChanged` for the three mascot keys (from line 176), kept in the global.
+- `PreparedMascot::file_size` and `random` (lines 51 to 55) exist so `plan` and `reconcile` can compare the held mascot with the settings and the screen scale.
 
-`crates/torchsnap-app/src/windows/launcher/mod.rs`: `apply_mascot_settings` (688 to 696), `set_mascot` (700 to 716), which drops the replaced image from the window's atlas.
+`crates/torchsnap-app/src/windows/launcher/mod.rs`: `apply_mascot_settings` (line 699), `set_mascot` (711), which drops the replaced image from the window's atlas.
 
 Caller of the path: the settings subscription. `WindowSpec::revive` was a second caller until a show during the fade-out began to open a new window.
 
-Why the user cannot reach it: the launcher dismisses on deactivation (`mod.rs:479-484`, `observe_window_activation`), and the settings window activates the app when it opens. `mascot_lifecycle_tests.rs` (539 lines) has 12 mentions of the plan and the reconcile.
+Why the user cannot reach it: the launcher dismisses on deactivation (`mod.rs`, `observe_window_activation` at line 491), and the settings window activates the app when it opens. `mascot_lifecycle_tests.rs` (539 lines) has 12 mentions of the plan and the reconcile.
 
 ## Why it is worth less than it costs
 
-The case is a mascot setting that changes while the launcher is on screen. A person cannot do that: opening the settings hides the launcher, and the next show picks with the new settings (`pick`, lines 195 to 216). What remains is a script on the control channel and the 100 ms of a fade-out. For those, the module is twice as long as picking needs, and the launcher has a way to swap a texture mid-life.
+The case is a mascot setting that changes while the launcher is on screen. A person cannot do that: opening the settings hides the launcher, and the next show picks with the new settings (`pick`, line 196). What remains is a script on the control channel and the 100 ms of a fade-out. For those, the module is twice as long as picking needs, and the launcher has a way to swap a texture mid-life.
 
 ## Proposal
 

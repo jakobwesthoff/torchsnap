@@ -10,9 +10,10 @@ tags: [capabilities]
 The filesystem allowlist substitutes `${...}` variables into a manifest pattern and then compiles the whole result as a glob, so glob metacharacters in the substituted values are read as glob syntax. A home directory with `?[]{}` makes the gadget fail to enable with an error that blames the manifest, and a `*` widens the allowlist silently.
 
 ## Problem
-Read in the code, not reproduced; still so on R3's branch `rw-r3async`
-(2026-11-20). Line hints below are from 2026-07-02 and have drifted;
-the symbols are current.
+Read in the code, not reproduced; still so at HEAD (2026-12-05). Line
+hints below are from 2026-07-02 and have drifted; the symbols are
+current (`compile_fs_patterns` is at `crates/torchsnap-caps/src/filesystem.rs`
+around line 287, and the `?[]{}` check around line 309).
 
 `compile_fs_patterns` substitutes `${...}` variables into the
 pattern string and then compiles the *whole* result as a glob
@@ -79,11 +80,10 @@ variable to reference, never the value:
   leading/trailing hyphen (`validate_gadget_id` in `gadgets/gadget-manifest/src/lib.rs`). No
   metacharacters are possible.
 - `${gadget-archive}` = `source.root_path()`, the on-disk archive path
-  (`crates/torchsnap-gadget-source/src/source.rs:488-490`). The claim is stronger than "the id is
+  (`root_path` in `crates/torchsnap-gadget-source/src/source.rs`). The claim is stronger than "the id is
   clean": the install flow renames the archive to
   `<app_data_dir>/gadgets/<gadget_id>.torchsnap` using the validated id
-  (`crates/torchsnap-install/src/archive_ops.rs:26-60`, `publish_fresh` and
-  `publish_replace`). A malicious author who ships
+  (`publish` in `crates/torchsnap-install/src/archive_ops.rs`, around lines 37-44, which renames to `paths.archive(gadget_id)`). A malicious author who ships
   `evil*.torchsnap` therefore gets normalized to `evil-gadget.torchsnap` on
   install, and the distributed filename never reaches the substitution.
   Native gadgets have a `None` source path, which becomes empty. They are

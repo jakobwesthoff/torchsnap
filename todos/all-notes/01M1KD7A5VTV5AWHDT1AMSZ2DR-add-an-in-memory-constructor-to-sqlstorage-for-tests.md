@@ -37,14 +37,14 @@ pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
 keeps alive, as in `crates/torchsnap-host-api/src/frecency/mod.rs` (around line 483) and
-`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`. There are 30 `SqlStorage::open` call
-sites in `crates/` (counted 2026-12-01, where 21 in `crates/torchsnap-core/src` were counted 2026-11-20 before the split), the majority in test modules.
+`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`. There are 27 `SqlStorage::open(` call
+sites in `crates/` (counted 2026-12-05; 30 on 2026-12-01), the majority in test modules.
 
 The gadget SDK's test harness already does what this todo proposes for
 the host: its fake `sql-storage` opens `rusqlite::Connection::open_in_memory()`
 per test thread (`gadgets/gadget-sdk/src/testing/host.rs`).
 
-This surfaced while fixing a flaky test. `crates/torchsnap-gadget-runtime/src/interface_gate.rs`
+This surfaced while fixing a flaky test. `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs`
 `full_caps()` skipped the tempdir pattern and hardcoded one shared path
 in the system temp dir, so five parallel tests raced to create the same
 file and intermittently failed with "database is locked". Fixed in
@@ -129,7 +129,7 @@ migrated on day one.
 
 Candidates, in rough order of benefit:
 
-- `crates/torchsnap-gadget-runtime/src/interface_gate.rs` `full_caps()`: the motivating case. Would
+- `crates/torchsnap-gadget-runtime/src/interface_gate_tests.rs` `full_caps()`: the motivating case. Would
   drop the `TempDir` from the return type entirely and revert the
   signature back to `fn full_caps() -> ProvisionedCaps`, removing the
   `let (caps, _dir) = ...` noise from five call sites.

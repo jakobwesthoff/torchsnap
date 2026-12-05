@@ -36,8 +36,9 @@ suspect. Places in the rewrite where a change can be dropped:
 - `process_clipboard_change` logs a warning when storing fails, so the
   app log of a failing copy tells this case apart from the two above.
 
-The release has the same concealed-type filter
-(torchsnap: `src-tauri/src/platform/macos/clipboard.rs`).
+The release 0.16 (Tauri) has the same concealed-type filter
+(`src-tauri/src/platform/macos/clipboard.rs` at tag `v0.16.0`; the
+file is gone from the rewrite).
 
 ## Impact
 

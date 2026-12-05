@@ -14,12 +14,12 @@ Deferred while planning step U4 of the gadget UI plan, launcher views with lists
 
 - The vocabulary of the gadget UI architecture (section 11.10) gives actions no shortcut. Items, inlines and the empty state have the six action slots with fixed host keys, and an `action.<slot>.shortcut` property is ignored as unknown. U4 therefore delivers slot keys only, which is not the option Q18 chose. Nothing can break Q18 meanwhile, since no gadget can name a key.
 - The rule as the trust section of the architecture (7.3) states it:
-  - The validator accepts only combinations with Cmd, Ctrl or Alt held, the rule of `Modifiers::guards_typing` (`crates/torchsnap-ui/src/keys.rs`, around lines 54-58). Shift alone does not count.
-  - Refused: an app key of `crates/torchsnap-app/src/keymap.rs` (the `app` keys, around 23-40: Cmd+Q, Cmd+W, Cmd+M, Cmd+comma, Cmd+H, Alt+Cmd+H), a slot key and a text-field key.
+  - The validator accepts only combinations with Cmd, Ctrl or Alt held, the rule of `Modifiers::guards_typing` (`crates/torchsnap-ui/src/keys.rs`, `guards_typing` around line 56). Shift alone does not count.
+  - Refused: an app key of `crates/torchsnap-app/src/keymap.rs` (`app_bindings`, around lines 31-50: Cmd+Q, Cmd+W, Cmd+M, Cmd+comma, Cmd+H, Alt+Cmd+H), a slot key and a text-field key.
   - At most 16 per surface, active only while the surface shows.
   - Footer and action menu draw a shortcut from the same validated value (ADR 0034).
   - A refused shortcut drops the shortcut, not the action.
-- U4's ADR (number 0124, written with step U4) records that U4 delivers slot keys only.
+- U4's ADR (ADR 0005, "Run launcher views as gadget sessions", renumbered by the consolidation of 2026-12-05) is where step U4 recorded its decisions.
 
 ## Proposal
 

@@ -12,15 +12,15 @@ The host keeps four separate stores of "what is wrong with gadget X": enable fai
 
 ## Finding
 
-`crates/torchsnap-host-api/src/gadget_status.rs` (408 lines):
+`crates/torchsnap-host-api/src/gadget_status.rs` (415 lines on 2026-12-05):
 
-- `EnableFailures` (lines 29-73), `CrashNotes` (lines 84-128) and the `notes` half of `ProblemNotes` (lines 165-169, 272-292) are each a `Mutex<BTreeMap<String, String>>` with an `on_change: OnceLock<Box<dyn Fn()>>`, and each repeats `set_on_change`, `record`, `clear`, `snapshot`, `lock` and `announce` with the same bodies.
-- `ProblemNotes` holds a second map `host: Mutex<BTreeMap<String, BTreeMap<HostNoteKind, String>>>` for the host's notes (`Pictures`, `SqlWorker`, `SlowCall`), with its own set, clear, snapshot and a `clears_on_start` rule per kind.
-- `StatusAnnouncer` (lines 132-151) is a fourth `on_change` holder with no data.
-- `crates/torchsnap-gadget-host/src/lib.rs:1577-1588` wires all four `on_change` hooks to the same call, `services.emit(HostEvent::GadgetStatusChanged)`.
-- `GADGET_ENABLE_FAILURES_CHANGED` (line 26, "Emitted to every window") is a leftover of the Tauri event bus; nothing reads it.
+- `EnableFailures` (lines 31-74), `CrashNotes` (lines 86-128) and the `notes` half of `ProblemNotes` (lines 168-172, 272-292) are each a `Mutex<BTreeMap<GadgetId, String>>` with an `on_change: OnceLock<Box<dyn Fn()>>`, and each repeats `set_on_change`, `record`, `clear`, `snapshot`, `lock` and `announce` with the same bodies.
+- `ProblemNotes` holds a second map `host: Mutex<BTreeMap<GadgetId, BTreeMap<HostNoteKind, String>>>` for the host's notes (`Pictures`, `SqlWorker`, `SlowCall`), with its own set, clear, snapshot and a `clears_on_start` rule per kind.
+- `StatusAnnouncer` (lines 133-152) is a fourth `on_change` holder with no data.
+- `crates/torchsnap-gadget-host/src/lib.rs:1597-1609` wires all four `on_change` hooks to the same call, `services.emit(HostEvent::GadgetStatusChanged)`.
+- `GADGET_ENABLE_FAILURES_CHANGED` (line 27, "Emitted to every window") is a leftover of the Tauri event bus; nothing reads it.
 
-On the app side, `GadgetsPort` has `enable_failures()`, `crashes()`, `problems()` and `host_notes()` (`crates/torchsnap-app/src/ports/gadgets.rs:72-86`), the adapter forwards each (`adapters/gadgets.rs:168-190`), `GadgetsModel` keeps four maps and reads all four again on every change (`models/gadgets.rs:135-138`), and the fake port implements the four with setters (`test_support/gadgets.rs`). `failed_gadgets` and `crashed_gadgets` in the model are the same function over two maps (`models/gadgets.rs:275-287`, `314-326`).
+On the app side, `GadgetsPort` has `enable_failures()`, `crashes()`, `problems()` and `host_notes()` (`crates/torchsnap-app/src/ports/gadgets.rs:72-90`), the adapter forwards each (`adapters/gadgets.rs:177-193`), `GadgetsModel` keeps four maps and reads all four again on every change (`models/gadgets.rs:136-139`), and the fake port implements the four with setters (`test_support/gadgets.rs`). `failed_gadgets` and `crashed_gadgets` in the model are the same function over two maps (`models/gadgets.rs`, `failed_gadgets` at 282 and `crashed_gadgets` at 322).
 
 ## Why it is worth less than it costs
 
@@ -38,7 +38,7 @@ What would be lost: nothing a user sees. The four small types currently make it 
 
 ## Effort and risk
 
-Medium. `gadget-host` uses the stores in about 30 places (`lib.rs`, `lifecycle.rs`), the runtime holds `HostNotes` handles (bridge, SQL storage, slow-call report) that can stay as a thin handle on the new store. The tests of `gadget_status_tests.rs` (326 lines) and the lifecycle tests state the clear rules and must still pass in meaning. No pixels, no WIT.
+Medium. `gadget-host` uses the stores in about 30 places (`lib.rs`, `lifecycle.rs`), the runtime holds `HostNotes` handles (bridge, SQL storage, slow-call report) that can stay as a thin handle on the new store. The tests of `gadget_status_tests.rs` (347 lines) and the lifecycle tests state the clear rules and must still pass in meaning. No pixels, no WIT.
 
 ## To assess
 

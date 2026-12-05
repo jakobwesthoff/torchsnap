@@ -85,8 +85,9 @@ which symptom is actually happening:
    pattern matters.
 
 6. **The per-instance mutex.** `WasmGadgetInstance` holds `Mutex<Store>`
-   (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`) during a blocking
-   host import, and `search_generation` makes a search that is not the
+   (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`) during a call,
+   and `newest_search` (the same file) with `search_order` in
+   `crates/torchsnap-gadget-host/src/lib.rs` makes a search that is not the
    latest return early once it gets the lock. Check what a second keystroke
    does while the first still holds the lock.
 
@@ -107,7 +108,6 @@ patch.
 ## References
 
 - `crates/torchsnap-gadget-host/src/lib.rs`, `GadgetHost::search`: the orchestrator's search dispatch and its per-gadget `spawn_blocking` calls.
-- `crates/torchsnap-gadget-runtime/src/runtime/instance.rs`: the per-instance mutex and `search_generation`.
-- `crates/torchsnap-gadget-runtime/src/runtime/host/website_metadata.rs`, `lookup_sync`: the `block_in_place` call.
-- `crates/torchsnap-app/src/windows/launcher/mod.rs`, `apply_message`: how the GPUI launcher takes results.
+- `crates/torchsnap-gadget-runtime/src/runtime/instance.rs`: the per-instance mutex and `newest_search`.
+- `crates/torchsnap-app/src/windows/launcher/mod.rs`, `apply_message`, and `apply_batch` in `crates/torchsnap-app/src/windows/launcher/results.rs`: how the GPUI launcher takes results.
 - Conversation: open-url WASM port commits `72615b6`, `286f724`

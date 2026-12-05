@@ -12,9 +12,9 @@ Found in the simplification review of 2026-11-29. The gadget host registers glob
 
 ## Finding
 
-- `crates/torchsnap-gadget-host/src/lib.rs`: the field `last_registered: Mutex<BTreeMap<String, Shortcut>>` (967-970), written on every answered registration (1853-1856); `keep_unchanged_shortcut_problems` (1888-1918); `enum Registration { Answered, Unanswered }` (996-1004); the `retry_pending`/`is_retry` loop in `run_shortcut_reactor` (1015-1046).
-- The only source of `Err`: `crates/torchsnap-app/src/adapters/host_services.rs:252-267`, `main_thread.ask` with `ASK_TIMEOUT` (`crates/torchsnap-app/src/bridge/main_thread.rs:27`), so a main thread that is blocked for 2 s or gone at shutdown.
-- Tests: about 10 mentions in `host_services_tests.rs`.
+- `crates/torchsnap-gadget-host/src/lib.rs`: the field `last_registered: Mutex<BTreeMap<String, Shortcut>>` (line 976), written on every answered registration (around 1876); `keep_unchanged_shortcut_problems` (line 1915, called at 1891); `enum Registration { Answered, Unanswered }` (line 1008); the `retry_pending`/`is_retry` loop in `run_shortcut_reactor` (from line 1025).
+- The only source of `Err`: `crates/torchsnap-app/src/adapters/host_services.rs` (the `ask` at line 266), `main_thread.ask` with `ASK_TIMEOUT` (`crates/torchsnap-app/src/bridge/main_thread.rs:27`), so a main thread that is blocked for 2 s or gone at shutdown.
+- Tests: about 8 mentions in `host_services_tests.rs`.
 
 ## Why it is worth less than it costs
 

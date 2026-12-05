@@ -5,7 +5,7 @@ component: gadget-host
 ---
 # Replace the FrecencyCap type alias with a full cap struct
 
-`FrecencyCap` is a type alias for `GadgetFrecency`, not a cap struct. `crates/torchsnap-caps/src/frecency.rs` still reads `pub type FrecencyCap = crate::frecency::GadgetFrecency;` (checked on R3's branch `rw-r3async`, 2026-11-20). The other caps (`OpenerCap`, `HttpCap`, `FilesystemCap`) own their implementation and define their own public interface.
+`FrecencyCap` is a type alias for `GadgetFrecency`, not a cap struct. `crates/torchsnap-caps/src/frecency.rs` still reads `pub type FrecencyCap = torchsnap_host_api::frecency::GadgetFrecency;` (checked on R3's branch `rw-r3async`, 2026-11-20). The other caps (`OpenerCap`, `HttpCap`, `FilesystemCap`) own their implementation and define their own public interface.
 
 ## Why this matters
 

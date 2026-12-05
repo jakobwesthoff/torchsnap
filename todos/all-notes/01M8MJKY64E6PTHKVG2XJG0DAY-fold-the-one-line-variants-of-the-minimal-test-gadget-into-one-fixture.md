@@ -8,14 +8,14 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling]
 ---
 # Fold the one-line variants of the minimal test gadget into one fixture that takes its behaviour from the test
 
-The runtime's tests load 38 committed wasm fixtures, 34 of them crates of their own with a `Cargo.toml`, a `Cargo.lock`, a manifest, a README and a build directory. At least seven are copies of `minimal-gadget` that differ in one function body, and five of those have a single user. Every change of the WIT world rebuilds and recommits all of them. One fixture that reads the wanted misbehaviour from a setting or from the query would replace the copies.
+The runtime's tests load 35 committed wasm fixtures, 34 of them crates of their own with a `Cargo.toml`, a `Cargo.lock`, a manifest, a README and a build directory. At least seven are copies of `minimal-gadget` that differ in one function body, and five of those have a single user. Every change of the WIT world rebuilds and recommits all of them. One fixture that reads the wanted misbehaviour from a setting or from the query would replace the copies.
 
 ## Finding
 
-`crates/torchsnap-gadget-runtime/tests/fixtures/` (223 tracked files, 4513 lines of Rust in `*/src/`, 21 MB):
+`crates/torchsnap-gadget-runtime/tests/fixtures/` (211 tracked files, 4384 lines of Rust in `*/src/`, 11 MB on 2026-12-05):
 
 - 24 fixtures call `wit_bindgen::generate!` directly and repeat the same skeleton: the lifecycle, query, gadget-events and `ui::Guest` impls with no-op bodies. 16 of them carry the same "the fixture has no views" block of `ui::Guest`.
-- The header of these seven says "Variant of `minimal-gadget`", and a diff against `minimal-gadget/src/lib.rs` (143 lines) shows only the renamed struct, the header comment and one body:
+- The header of these seven says "Variant of `minimal-gadget`", and a diff against `minimal-gadget/src/lib.rs` (135 lines) shows only the renamed struct, the header comment and one body:
   - `failing-enable-gadget` (133 lines): `enable()` returns `Err`. 5 mentions in the tests.
   - `trapping-execute-gadget` (127): `execute()` panics. 4 mentions.
   - `describe-trap-gadget` (122): `describe()` panics. 1 mention.
@@ -26,7 +26,7 @@ The runtime's tests load 38 committed wasm fixtures, 34 of them crates of their 
 - More single-user fixtures: `bad-prefix-gadget`, `bad-views-gadget`, `events-only-gadget`, `no-lifecycle-gadget`, `changed-lifecycle-gadget`, `changed-type-gadget`, `loop-at-enable` (one mention each outside the fixtures, counted with `rg` over `crates/` and `gadgets/`).
 - The repository already has the other shape: `bounds-gadget` picks its misuse by the query keyword, by the action name and by a settings change (`LOOP_ENABLE`), and 18 test sites share that one file.
 - `just build-test-fixtures` (`just/gadgets.just`) loops over the directories and runs one `cargo build --release` per crate, each outside any workspace, so each resolves and compiles `wit-bindgen` or the SDK into its own `target/`. `tools/checks/l10-gates.sh` in the Linux logbook notes that these build directories took about 7 GB of the build tmpfs and had to run apart from the workspace build.
-- On `gpui-rewrite`, 8 commits rebuilt fixtures and changed 142 `.wasm` files between them (`git log main..gpui-rewrite --numstat -- '.../fixtures/*/*.wasm'`). Each such commit is binary noise in review, and todo `01M83VDFJB734WR64Y9NVPKGXT` records that the bytes also differ per worktree path.
+- Since v0.16.0, 26 commits rebuilt fixtures and changed their `.wasm` files (`git log v0.16.0..HEAD -- '.../fixtures/*/*.wasm'`, 2026-12-05). Each such commit is binary noise in review, and todo `01M83VDFJB734WR64Y9NVPKGXT` records that the bytes also differ per worktree path.
 - `loop-at-start` is `minimal_gadget.wasm` edited by hand in WAT; its README says to redo that by hand after every WIT change of `minimal-gadget`.
 
 ## Why it is worth less than it costs

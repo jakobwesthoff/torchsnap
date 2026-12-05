@@ -13,9 +13,9 @@ A view can set the launcher's footer line with `show-message`, and a failed view
 ## Finding
 
 - `crates/torchsnap-gadget-runtime/src/gadget_notes.rs` (88 lines, tests 68): `GadgetNotes::note` returns a note unless the key had one in the last `NOTE_WINDOW` (2 s). The module doc gives the reason: a gadget refused on every keystroke "would make the line flicker".
-- `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs:1349-1474`: `limit_lines` applies the window to a session's failure text and to each `Effect::ShowMessage`, removing the held ones from the effect list. `HeldLines` and `HeldSince` keep, per session, when the last "held back" record was written and how many lines were dropped since, to word records such as "Held back a view's footer line (one per 2 s): ...; 3 more held back since the last record" and, at a session's end, "2 more footer lines of a view were held back before it ended".
-- `crates/torchsnap-gadget-runtime/src/runtime/lane.rs`: the lane carries `notes` and `held_lines` in its state and calls the limiter when it publishes an update (line 1251) and when a session or the lane ends (lines 560, 1261).
-- `crates/torchsnap-gadget-host/src/lib.rs:986, 1076, 1163` uses a second `GadgetNotes` for the lines the host itself writes about a gadget's search results.
+- `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs` (from line 1379): `limit_lines` applies the window to a session's failure text and to each `Effect::ShowMessage`, removing the held ones from the effect list. `HeldLines` and `HeldSince` keep, per session, when the last "held back" record was written and how many lines were dropped since, to word records such as "Held back a view's footer line (one per 2 s): ...; 3 more held back since the last record" and, at a session's end, "2 more footer lines of a view were held back before it ended".
+- `crates/torchsnap-gadget-runtime/src/runtime/lane.rs`: the lane carries `notes` and `held_lines` in its state and calls the limiter when it publishes an update (line 1324) and when a session or the lane ends (lines 619, 1334).
+- `crates/torchsnap-gadget-host/src/lib.rs:992, 1086, 1140` uses a second `GadgetNotes` for the lines the host itself writes about a gadget's search results.
 
 ## Why it is worth less than it costs
 

@@ -20,14 +20,14 @@ a reference count.
 ## Finding
 
 - `crates/torchsnap-ui/src/primitive/text.rs` line 58 and
-  `primitive/collection.rs` line 649 (section titles): `clone()` of the
+  `primitive/collection.rs` line 692 (section titles): `clone()` of the
   `String`, then `SharedString::from(String)`.
 - GPUI's `SharedString` at rev `2ef6b6b4` wraps a `SmolStr`
   (`crates/gpui_shared_string/gpui_shared_string.rs` line 15);
   `From<String>` (line 158) moves the bytes into a new heap `Arc<str>`
   for any text over 23 bytes, while `From<Arc<str>>` (line 172) keeps
   the `Arc`.
-- `gadgets/ui-kit/src/text.rs` lines 110 and 159: `pub struct
+- `gadgets/ui-kit/src/text.rs` lines 112 and 161: `pub struct
   Line(String)`, `pub struct Block(String)`.
 - Why every frame: `Window::request_animation_frame` notifies the view
   being drawn (`crates/gpui/src/window.rs` line 3327), and

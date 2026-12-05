@@ -22,4 +22,4 @@ All in `crates/torchsnap-builtin-gadgets/src/clipboard/` (base `58eff3b4`, 2026-
 - `storage.rs`: `delete_expired_entries` skips pinned rows; `search_history` orders pinned rows first, or returns them apart for the section; `stats` may count them.
 - The clipboard history view (`view.rs` there) adds the action and the section.
 
-Open question: whether the settings page's "Clear history" action (`settings_clear_history`, `clear_all` in `storage.rs`) removes pinned entries too.
+Open question: whether the settings page's "Clear history" action (the `clear-history` action of `settings_page.rs`, `clear_all` in `storage.rs`) removes pinned entries too.

@@ -13,7 +13,7 @@ use.
 
 ## Gadget ideas to evaluate
 
-The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restart, shutdown, lock screen, empty trash; `crates/torchsnap-core/src/gadgets/system_commands/`) were on this list and are built. A calculator gadget exists too, but it does no currency or unit conversion, so that idea stays.
+The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restart, shutdown, lock screen, empty trash; `crates/torchsnap-builtin-gadgets/src/system_commands/`) were on this list and are built. A calculator gadget exists too, but it does no currency or unit conversion, so that idea stays.
 
 - **File search**: Index and search files by name (like macOS
   Spotlight). Integration with `mdfind` on macOS, `locate`/`fd` on

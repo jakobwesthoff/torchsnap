@@ -18,27 +18,27 @@ either way round, is simpler to state, to check and to learn.
 
 ## Finding
 
-- The one refusal: `gadgets/ui-kit/src/stops.rs` lines 454 to 460
+- The one refusal: `gadgets/ui-kit/src/stops.rs` lines 524 to 530
   (`props.look.pressed.is_some()` outside `Leaf::Actionable` refuses with
-  `Placement::PressedOutsideActionable`, lines 212 to 214 and 293 to
-  295); tests `stops_tests.rs` lines 428 to 470 and
-  `gadget-ui-host/src/primitive_check_tests.rs` line 73. The spec,
+  `Placement::PressedOutsideActionable`, variant at line 278, message at
+  line 357); tests `gadgets/ui-kit/src/stops_tests.rs` lines 563 to 602 and
+  `gadgets/gadget-ui-host/src/primitive_check_tests.rs` line 73. The spec,
   "States": "the host refuses a `div` with a `pressed` look outside every
   actionable".
 - Ignored without a word, by the same reasoning (no actionable, no
   state):
   - a `div`'s `hover` look outside an actionable (spec: "A `hover` look
     stands on any `div`; outside an actionable nothing shows it";
-    `primitive/look.rs` `pointer_group` returns `None`, line 96);
+    `crates/torchsnap-ui/src/primitive/look.rs` `pointer_group` returns `None`, line 94);
   - a `div`'s `focused` and `disabled` looks outside an actionable (the
     context's `ActionableState` is the default there); `selected` does
     show outside an actionable, but only in a list's placeholder, which
-    the renderer draws selected itself (`collection.rs` lines 667 to
-    669);
+    the renderer draws selected itself (`crates/torchsnap-ui/src/primitive/collection.rs`, around
+    line 711);
   - `color_in.pressed` and `color_in.hover` of a `text`, `time` or `icon`
     outside an actionable: the walk checks only `DivProps::look`;
   - `color_in.pressed` of an icon under a spinning `animate`:
-    `primitive/icon.rs` lines 51 to 56, with a `TODO` that GPUI cannot
+    `crates/torchsnap-ui/src/primitive/icon.rs` lines 51 to 56, with a `TODO` that GPUI cannot
     rotate an SVG that has an id. The spec says "A spinning icon takes no
     `pressed` colour".
 
@@ -91,6 +91,7 @@ refused. No pixels change.
 - Verdict: refine. Effort: small. Holds against the code.
 - Correction: the review brief (`common.md`) records the round 82 decision as "a `pressed` look needs a `hover` look: documented and refused rather than supported". So the precedent is refusal, which also matches ADR 50 (the host repairs nothing). I would take option 1, refuse every state look or `color_in` state outside an actionable (with `selected` allowed in a placeholder), after the sweep of the kit and the bundled trees the todo asks for.
 - Do with 01M8MK95XH.
+- Sweep of 2026-12-05: `docs/spec/gadget-ui.md`, "States", now allows "a `pressed` look or colour with or without a `hover` one", so the round 82 precedent of refusing a `pressed` look without `hover` is no longer in the spec. Check the precedent before choosing option 1.
 
 ## Relations
 

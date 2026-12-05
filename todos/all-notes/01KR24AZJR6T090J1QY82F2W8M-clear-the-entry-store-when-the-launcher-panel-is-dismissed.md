@@ -11,9 +11,8 @@ The host's entry store keeps the last search session's entries after the launche
 
 The GPUI launcher (`crates/torchsnap-app/src/windows/launcher/session.rs`)
 clears its query on dismiss, then fades the window out and closes it
-(`fade::close_faded`). `revive()` in `window.rs` empties a launcher that
-is shown again while it fades. The launcher's own result list therefore
-does not survive a dismiss.
+(`fade::close_faded`). The launcher's own result list therefore does
+not survive a dismiss.
 
 What remains is in the core host. `EntryStore`
 (`crates/torchsnap-host-api/src/entry_store.rs`) holds the most recent search
@@ -25,10 +24,11 @@ field (`crates/torchsnap-gadget-host/src/lib.rs`) and clears it only at
 the start of each search (`entry_store.begin_search`).
 
 When the launcher is dismissed without a new search, the entries stay in
-memory until the next search starts. Still so on R3's branch
-`rw-r3async` (2026-11-20). Step U3 of the gadget rebuild puts the inline
-view into the entry store as well (U3 todo, "The entry store resolves the
-inline's six slots"), which makes the residue larger.
+memory until the next search starts. Still so at the head of
+`gpui-rewrite` (2026-12-05): `begin_search` and `clear_inline` are the
+only clearing calls in `entry_store.rs`. The entry store also holds the
+winning inline view (`InlineSlot`, `insert_inline`), which makes the
+residue larger.
 
 This is bounded: at most one search session's worth of entries
 (typically a few hundred small structs). The stale entries cannot be

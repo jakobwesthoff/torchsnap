@@ -17,18 +17,18 @@ reads.
 
 ## Finding
 
-- `crates/torchsnap-ui/src/primitive/actionable.rs` lines 65 to 91:
+- `crates/torchsnap-ui/src/primitive/actionable.rs` lines 65 to 92:
   `if report.is_some() || reveal.is_some()` adds `on_children_prepainted`
   and calls `report.laid_out(path, bounds)`.
 - The readers: `FrameReport::bounds_of` from `primitive/keyboard.rs`
-  lines 407 (`takes`, through `group_arrows`) and 428 (`move_in`,
+  lines 373 (`takes`, through `group_arrows`) and 400 (`move_in`,
   through `neighbour`), both for `Stop::Group` members.
   `FrameReport::bounds` (report.rs) has no product caller.
   `group_arrows` returns no arrows for fewer than two members
-  (`primitive/stops.rs` line 321) and `neighbour` finds none, so a lone
+  (`primitive/stops.rs` line 200) and `neighbour` finds none, so a lone
   actionable's bounds are not needed either.
 - A list or grid draws its rows in view plus 200 points of overscan on
-  each side (`collection.rs` line 34), each with an actionable at its
+  each side (`collection.rs` line 36), each with an actionable at its
   root: for the clipboard history about 15 to 20 entries a frame, each a
   boxed closure and a map insert, at the display's rate while anything
   animates.

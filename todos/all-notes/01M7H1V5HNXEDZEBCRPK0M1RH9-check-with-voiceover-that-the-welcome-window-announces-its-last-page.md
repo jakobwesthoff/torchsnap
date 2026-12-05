@@ -16,9 +16,11 @@ No automated test sees the accessibility focus, and no run with VoiceOver has ha
 - Whether VoiceOver reads a zero-size `Role::Status` node at all.
 - Whether VoiceOver reads the last page twice, once for the heading that takes focus and once for the status node.
 
+Since 2026-12-05 `torchsnap-ui` can write a live region (`Accessible::announcement` in `crates/torchsnap-ui/src/a11y.rs`, commit `83c7ef964`: a `Role::Status` node with a value and `Live::Polite`). `page_status` in `welcome/mod.rs` still builds a plain labelled status node and its comment still says GPUI has no live region.
+
 ## Suggested fix
 
-Walk through the four pages with VoiceOver. If the last page is read twice, drop `page_status` or its text for that page. If a page change on pages 1 to 3 is not read at all, focus the page heading there as well, which VoiceOver announces by focus.
+Walk through the four pages with VoiceOver. If the last page is read twice, drop `page_status` or its text for that page. If a page change on pages 1 to 3 is not read at all, build `page_status` with `Accessible::announcement`, or focus the page heading there as well, which VoiceOver announces by focus.
 
 ## Relations
 

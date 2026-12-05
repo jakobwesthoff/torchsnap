@@ -14,9 +14,9 @@ The host parses the markdown nodes of a view's tree before the launcher draws th
 
 `crates/torchsnap-gadget-runtime/src/view_markdown.rs` (204 lines):
 
-- The cap: `take_permitted` (lines 60-125) counts links across the nodes of a tree against `Caps::HOST.markdown_links()` (200 by the test `links_past_200_keep_their_text_without_a_target`). Past the cap it builds a copy of the document without the surplus targets (`keep_links`) and pushes the warning "A view's tree has more than 200 links; the later ones keep their text without a target". `gadgets/gadget-ui-host/src/report.rs:80-84` documents the cap the same way.
+- The cap: `take_permitted` (from line 60) counts links across the nodes of a tree against `Caps::HOST.markdown_links()` (200 by the test `links_past_200_keep_their_text_without_a_target`). Past the cap it builds a copy of the document without the surplus targets (`keep_links`) and pushes the warning "A view's tree has more than 200 links; the later ones keep their text without a target". `gadgets/gadget-ui-host/src/report.rs` (`markdown_links`, around line 77) documents the cap the same way.
 - The cache: `MarkdownIntake::parsed` is a `Mutex<HashMap<SessionId, HashMap<String, Parsed>>>`; `Parsed` holds the hash, the document and its links. Each call hashes every markdown source, reuses the entry of the same path when the hash matches, parses otherwise, and replaces the session's map with the nodes of the newest tree. `forget` removes a session's map when it ends. One test covers it (`an_unchanged_node_is_not_parsed_again`).
-- A view sends its tree only when it changed (the SDK compares a fingerprint, `gadgets/gadget-sdk/src/views.rs:440-444`), so the cache helps in one situation: a tree that changed somewhere else while a markdown node stayed the same.
+- A view sends its tree only when it changed (the SDK compares a fingerprint, `gadgets/gadget-sdk/src/views.rs`, around line 439), so the cache helps in one situation: a tree that changed somewhere else while a markdown node stayed the same.
 
 ## Why it is worth less than it costs
 

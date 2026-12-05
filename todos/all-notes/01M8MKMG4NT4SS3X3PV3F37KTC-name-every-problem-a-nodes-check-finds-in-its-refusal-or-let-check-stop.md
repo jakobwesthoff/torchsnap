@@ -18,16 +18,16 @@ and the `Report` type goes.
 
 ## Finding
 
-- `gadgets/ui-kit/src/check.rs` lines 30 to 75: `Problem`, `Report`
+- `gadgets/ui-kit/src/check.rs` (`Problem` at line 39, `Report` at 46): `Problem`, `Report`
   with `problem`, `problems`, `into_problems`, `is_empty` and the
   helpers `size`, `space`, `points`, `fraction`, `within`, ...
 - The one product caller: `gadgets/gadget-ui-host/src/primitive_check.rs`
-  lines 291 to 299, `report.into_problems().into_iter().next()`, turned
+  line 306 (`node.check`) and 307, `report.into_problems().into_iter().next()`, turned
   into one `RefusalKind::BadValue` with `field: message`.
 - `rg 'Report::new\(\)|\.check\(&mut|into_problems'` outside tests finds
   only that site. The tests read the whole list:
-  `gadgets/ui-kit/src/wire_tests.rs` lines 416 to 428 (`problems`,
-  `fields`), for example line 607 `assert_eq!(fields(&grid),
+  `gadgets/ui-kit/src/wire_tests.rs` lines 491 to 503 (`problems`,
+  `fields`), for example line 680 `assert_eq!(fields(&grid),
   ["min_cell_width", "aspect"])`.
 
 ## Why it is worth less than it costs

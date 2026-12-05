@@ -10,18 +10,18 @@ tags: [capabilities]
 `FilesystemCap::metadata` makes a syscall on the raw request path before validating it, and it maps any failure of that syscall to "not a symlink". The result is a robustness and consistency gap at a permission-sensitive boundary, not a permission bypass.
 
 ## Problem
-Read in the code, not reproduced; still so on R3's branch `rw-r3async`
-(2026-11-20).
+Read in the code, not reproduced; still so at HEAD
+(2026-12-05).
 
 `FilesystemCap::metadata` starts with a `symlink_metadata` call
 on the raw, still-unvalidated request path
 (`FilesystemCap::metadata` in `crates/torchsnap-caps/src/filesystem.rs`,
-around lines 225-231):
+around line 240; the error type is now `FilesystemCapError` and the call goes through `self.allowlist.on_disk(path)`, which maps the gadget's path to its place on disk, still before validation):
 
 ```rust
-pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemError> {
+pub fn metadata(&self, path: &str) -> Result<FileMetadata, FilesystemCapError> {
     tokio::task::block_in_place(|| {
-        let is_symlink = std::fs::symlink_metadata(path)
+        let is_symlink = std::fs::symlink_metadata(self.allowlist.on_disk(path))
             .map(|m| m.file_type().is_symlink())
             .unwrap_or(false);
 
@@ -36,8 +36,8 @@ Three issues in that ordering:
    (empty, NUL, relative, traversal), yet a syscall on the
    gadget-supplied string happens first. The result is discarded
    when validation fails, so nothing leaks. The host's `read`
-   (`gadgets/gadget-sdk/wit/deps/host/host.wit:438`) and `exists`
-   (`host.wit:447`, a plain bool) paths validate *before* touching the filesystem,
+   (the `filesystem` interface of `gadgets/gadget-sdk/wit/deps/host/host.wit`) and `exists`
+   (a plain bool there) paths validate *before* touching the filesystem,
    and this one silently deviates from that pattern.
 2. **Swallowed error.** `unwrap_or(false)` maps any
    `symlink_metadata` failure (EACCES on a parent dir, I/O
@@ -61,11 +61,11 @@ boundary where the code should be boringly uniform.
 Run `resolve_request` first, then compute `is_symlink`. A path
 that fails validation or the allowlist then never reaches any
 syscall. Propagate `symlink_metadata` errors as
-`FilesystemError::Io` instead of defaulting to `false`, or
+`FilesystemCapError::Io` instead of defaulting to `false`, or
 document why "unknown" collapses to `false`. Tests after the reorder: a
-relative or `..` path returns `InvalidPath`, and an allowed symlink still
+relative or `..` path returns an invalid-path error, and an allowed symlink still
 reports `is_symlink: true`.
 
 ## Also found by Fable
 
-Added in the simplification review of 2026-11-29. No gadget of the repository calls `filesystem.metadata` (`rg 'filesystem::metadata' gadgets/<each gadget>/src` finds nothing; `filesystem::read` has one user, ZeroTier, and `filesystem::exists` one, awake). The bug described here sits in a function without a caller. Removing `metadata` from the WIT `filesystem` interface, the SDK and `FilesystemCap` (`crates/torchsnap-caps/src/filesystem.rs:247`) closes it without a fix; before 1.0 that is a hard cut ADR 26 allows. It can return, written against the allowlist first, when a gadget needs a file's size or kind.
+Added in the simplification review of 2026-11-29. No gadget of the repository calls `filesystem.metadata` (`rg 'filesystem::metadata' gadgets/<each gadget>/src` finds nothing; `filesystem::read` has one user, ZeroTier, and `filesystem::exists` one, awake). The bug described here sits in a function without a caller. Removing `metadata` from the WIT `filesystem` interface, the SDK and `FilesystemCap` (`crates/torchsnap-caps/src/filesystem.rs`, around line 240), and the host import in `crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs` (around line 98) and the SDK wrapper in `gadgets/gadget-sdk/src/filesystem.rs` closes it without a fix; before 1.0 that is a hard cut ADR 26 allows. It can return, written against the allowlist first, when a gadget needs a file's size or kind.

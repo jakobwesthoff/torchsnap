@@ -25,7 +25,7 @@ only the availability probe is path-bound.
 ## Why deferred
 
 Host-side, a bundle-identifier-to-path resolution already exists
-(`crates/torchsnap-platform/src/macos/app_discovery_tests.rs`, via LaunchServices),
+(`MacApplicationLookup::path_for_bundle_identifier` in `crates/torchsnap-platform/src/macos/application_lookup.rs`, via LaunchServices),
 but it is not exposed to gadgets as a queryable capability. The
 `app-icon` entry-icon variant added for real Amphetamine icons
 (ADR 0014) deliberately returns no resolution outcome to the guest.
@@ -45,7 +45,7 @@ resolution path.
   `TODO` on the probe
 - `gadgets/awake/src/backend/amphetamine.rs`: AppleScript control
   channel, location-independent
-- `crates/torchsnap-platform/src/macos/app_discovery_tests.rs`: existing
-  bundle-id to path resolution, not exposed to gadgets
+- `crates/torchsnap-platform/src/macos/application_lookup.rs`: existing
+  bundle-id to path resolution, not exposed to gadgets as a query
 - `docs/adr/0014-embed-the-fonts-and-the-heroicons-resolve-shipped-files-by-name-and-let-gadgets-name-icons-the-host-resolves.md`: `app-icon` entry
   icon variant; resolution outcome is not observable by the guest

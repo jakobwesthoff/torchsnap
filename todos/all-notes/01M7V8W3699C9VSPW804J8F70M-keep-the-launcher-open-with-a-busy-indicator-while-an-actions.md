@@ -11,7 +11,7 @@ tags: [ux, gpui-rewrite]
 From the gadget UI design round 2 (2026-11-20). Before step R3 of the
 gadget API plan, an action such as `awake 1h` or joining a ZeroTier
 network froze the launcher until its work was done and then closed it.
-R3 (branch `rw-r3async`) moved that work into tasks with the simpler
+R3 (merged; its branch `rw-r3async` is gone) moved that work into tasks with the simpler
 behaviour the maintainer decided to start with: the action answers
 `dismiss` at once and runs its work with `Cmd::run`, so the launcher
 closes at Enter and an error goes only to the gadget's console. He asked
@@ -19,13 +19,13 @@ for this todo to do it "better" later.
 
 ## Today, after R3
 
-Read in R3's worktree on 2026-11-20 (`6a1320a5`):
+Read on 2026-11-20 in R3's worktree (`6a1320a5`) and again at the head of `gpui-rewrite` on 2026-12-05:
 
 - awake: `Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])`
   where `work` is a `Cmd::run` (`gadgets/awake/src/lib.rs`, test
   `starting_a_session_dismisses_at_once_and_runs_the_script_in_a_task`).
   zerotier does the same for a membership change
-  (`gadgets/zerotier/src/lib.rs`, `change_membership`).
+  (`gadgets/zerotier/src/lib.rs`, `change_membership`, with `Cmd::task` for the work).
 - A background call's `dismiss` and `show-message` reach the launcher
   through `crates/torchsnap-app/src/windows/launcher/gadget_effects.rs`
   (`apply`), only while the launcher is visible and only with the stamp

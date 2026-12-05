@@ -12,14 +12,15 @@ The architecture test that guards which crate may depend on which holds the same
 
 ## Finding
 
-`crates/torchsnap-architecture/tests/architecture/dependencies.rs` (1 092 lines):
+`crates/torchsnap-architecture/tests/architecture/dependencies.rs` (1 190 lines on 2026-12-05):
 
-- `CRATE_RULES` (lines 128-450): a `CrateRule { name, transitive_bans, direct_bans }` per crate. For `torchsnap-ui`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool` and the kit, `transitive_bans` names 20 to 27 crates one by one. The file holds 321 lines that are a single `"torchsnap-...",` string.
-- `UI_MAY_USE`, `MODEL_MAY_USE`, `SQL_RULES_MAY_USE`, `UI_HOST_MAY_USE`, `GADGET_TOOL_MAY_USE` (lines 480-496): the crates each of them may use, one to two names each.
-- `rule_gaps` (lines 502-525): "a new crate is sorted into one of the two lists when it is added", so adding a crate to the workspace means adding its name to up to seven ban lists.
-- `CORE_FAMILY_LAYERS` (lines 588-758): for each crate of the core family the `torchsnap-*` crates it may depend on directly; "a dependency that is not listed is a new edge that needs a decision".
-- `"tauri*"` is banned in 13 rules. No crate of the workspace is named `tauri` any more; the only match in `Cargo.lock` is `tauri-winrt-notification`, which GPUI pulls on Windows and which the test has to explain away (line 17).
-- 22 tests at the end feed hand-made graphs to prove each list catches its case.
+- `CRATE_RULES` (from line 127): a `CrateRule { name, transitive_bans, direct_bans }` per crate. For `torchsnap-ui`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool` and the kit, `transitive_bans` names 20 to 27 crates one by one. The file holds 286 lines that are a single `"torchsnap-...",` string (2026-12-05).
+- `UI_MAY_USE`, `MODEL_MAY_USE`, `MARKDOWN_MAY_USE`, `SQL_RULES_MAY_USE`, `UI_HOST_MAY_USE`, `GADGET_TOOL_MAY_USE` (lines 510 to 533): the crates each of them may use, one to two names each.
+- `rule_gaps` (from line 539): "a new crate is sorted into one of the two lists when it is added", so adding a crate to the workspace means adding its name to up to seven ban lists.
+- `CORE_FAMILY_LAYERS` (from line 632): for each crate of the core family the `torchsnap-*` crates it may depend on directly; "a dependency that is not listed is a new edge that needs a decision".
+- The `"tauri*"` bans of the first review are gone (no `tauri` string in a rule on 2026-12-05). The only `tauri` left is the doc of `SHIPPED_TARGETS` (line 17), which explains that GPUI pulls `tauri-winrt-notification` on Windows only.
+
+- 24 tests at the end feed hand-made graphs to prove each list catches its case.
 
 ## Why it is worth less than it costs
 
@@ -29,9 +30,9 @@ The transitive bans add one thing an allowed-edge table does not: they would cat
 
 ## Proposal
 
-One table for every crate of both workspaces: crate, the `torchsnap-*` crates it may depend on directly, and whether it may link GPUI. A dependency not in a crate's row fails. Keep the few global bans for outside crates. Delete `CRATE_RULES`' per-crate name lists, the `*_MAY_USE` constants, `rule_gaps`, and the `tauri*` bans. The synthetic-graph tests shrink to one per kind of rule.
+One table for every crate of both workspaces: crate, the `torchsnap-*` crates it may depend on directly, and whether it may link GPUI. A dependency not in a crate's row fails. Keep the few global bans for outside crates. Delete `CRATE_RULES`' per-crate name lists, the `*_MAY_USE` constants, `rule_gaps`. The synthetic-graph tests shrink to one per kind of rule.
 
-What would be lost: nothing that a direct-edge rule over the whole workspace does not also catch. `docs/development.md` and ADR 0033 [build the UI in GPUI and split the host into crates with a fixed layering] print the ban table and would print the edge table instead, which is also the picture Jakob asked for when he said he no longer knows how the crates fit together.
+What would be lost: nothing that a direct-edge rule over the whole workspace does not also catch. `docs/development.md` and ADR 0033 (build the UI in GPUI and split the host into crates with a fixed layering) print the ban table and would print the edge table instead, which is also the picture Jakob asked for when he said he no longer knows how the crates fit together.
 
 ## Effort and risk
 

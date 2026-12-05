@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 ---
 # Give the launcher port one scripted fake instead of fifteen hand-written ones and the demo backend
 
-Every other port of `torchsnap-app` has one fake in `test_support/` that its tests share (`FakeGadgets`, `FakeSettings`, `FakeUpdate`, `FakeShortcuts`, `FakeInstall`, `FakeConsole`). `LauncherPort` has none. Its tests carry fifteen implementations of the trait written by hand, 61 to 189 lines each, most of whose methods are the same no-ops. Beside them lives `MockLauncher`, a demo backend from the early rewrite with a fuzzy matcher and a scan of `/Applications`, which one test file still uses as an arbitrary port.
+Every other port of `torchsnap-app` has one fake in `test_support/` that its tests share (`FakeGadgets`, `FakeSettings`, `FakeUpdate`, `FakeShortcuts`, `FakeInstall`, `FakeConsole`). `LauncherPort` has none. Its tests carry sixteen implementations of the trait written by hand (fifteen on 2026-11-29, one more since in the docs gallery), 61 to 189 lines each, most of whose methods are the same no-ops. Beside them lives `MockLauncher`, a demo backend from the early rewrite with a fuzzy matcher and a scan of `/Applications`, which one test file still uses as an arbitrary port.
 
 ## Finding
 
@@ -20,12 +20,13 @@ Implementations of `LauncherPort` (`crates/torchsnap-app/src/ports/launcher.rs`,
 - `windows/launcher/jobs_tests.rs`: `Probe` (80)
 - `windows/launcher/session_tests.rs`: `EmptyPort` (61)
 - `windows/launcher/screenshots.rs`: `FixtureBackend` (74), `InlineFixtureBackend` (69), `ViewFixtureBackend` (84)
+- `windows/launcher/screenshots/docs_gallery/rows.rs`: `RowsBackend` (about 80, added with the docs gallery)
 - `models/launcher_jobs_tests.rs`: `Unreachable` (63), `HungIcons` (81), `SomeHung` (75)
 - `adapters/launcher_window_tests.rs`: `CorePort` (154)
 
 Together about 1330 lines of `impl` blocks, before the structs and their constructors. `EmptyPort` shows the shape: 61 lines to say "finds nothing": `execute` and `execute_inline` return `KeepOpen`, `icon_bytes` `None`, `open_view` `Err(Closed)`, `send` `None`, `activate` `false`, two empty bodies. A new required method of the trait means fifteen edits.
 
-`test_support/mock_launcher.rs` (596 lines) with `mock_launcher_tests.rs` (234 lines, 12 tests):
+`test_support/mock_launcher.rs` (599 lines) with `mock_launcher_tests.rs` (232 lines, 12 tests):
 
 - its module doc: "A stand-in launcher port over the real system but without `torchsnap-core`. It searches the installed apps ... and answers the way the host does: a catalog batch first, then a slower 'query gadget' batch from another thread";
 - it has its own `fuzzy_match` (line 246), `url_encode` (583), `APP_DIRS` over `/Applications`, and `std::thread::sleep` of 5 ms and 120 ms per search;
@@ -48,7 +49,7 @@ What would be lost: nothing a user sees. The screenshot scenes keep their fixed 
 
 ## Effort and risk
 
-Medium: mechanical, but it touches the launcher's largest test files (`view_session_tests.rs` has 7741 lines). Do it file by file; each file's tests must pass unchanged. The screenshots must stay pixel-equal.
+Medium: mechanical, but it touches the launcher's largest test files (`view_session_tests.rs` has 8748 lines). Do it file by file; each file's tests must pass unchanged. The screenshots must stay pixel-equal.
 
 ## To assess
 

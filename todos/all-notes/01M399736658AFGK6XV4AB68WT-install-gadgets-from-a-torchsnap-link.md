@@ -85,7 +85,7 @@ Every path and symbol above was checked on the `gpui-rewrite` branch on
   distribution channel beyond direct download" as a revisit trigger.
   Its other trigger, network and filesystem imports, has already
   fired: the HTTP (ADR 0020) and command (ADR 0021) APIs exist. The
-  ADR for this feature has to revisit 0036, not route around it.
+  ADR for this feature has to revisit ADR 0019, not route around it.
 - **Any web page can fire the link.** Browsers ask the first time,
   and many offer "always allow" for the site. After that, a page can
   trigger installs without a click. So the review dialog is

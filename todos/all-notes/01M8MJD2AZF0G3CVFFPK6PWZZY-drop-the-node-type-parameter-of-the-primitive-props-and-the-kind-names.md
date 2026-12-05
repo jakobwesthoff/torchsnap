@@ -21,9 +21,9 @@ names.
 
 `gadgets/ui-kit/src/primitives.rs`:
 
-- `DivProps<N>` (line 54), `VirtualListProps<N>` (528), `VirtualGridProps<N>`
-  (639), `ActionableProps<A, N>` (788), `TabgroupProps<N>` (843),
-  `OverlayProps<A, N>` (887), `AnimateProps<N>` (925) take the node type as
+- `DivProps<N>` (line 54), `VirtualListProps<N>` (573), `VirtualGridProps<N>`
+  (678), `ActionableProps<A, N>` (802), `TabgroupProps<N>` (857),
+  `OverlayProps<A, N>` (901), `AnimateProps<N>` (939) take the node type as
   a parameter. The module doc (lines 8 to 12) gives the reason: "The wire
   tree holds wire nodes there, the GPUI backend elements ... `map_nodes`
   turns one into the other."
@@ -34,8 +34,8 @@ names.
   renderer's `render` functions (`crates/torchsnap-ui/src/primitive/div.rs`
   line 23 and its siblings), `stops.rs`, the components and the gadgets'
   tests. `rg 'Props<' gadgets crates` finds no other instantiation.
-- `map_nodes` is defined seven times (lines 92, 585, 683, 807, 861, 900,
-  931, about 85 lines) and `rg map_nodes` finds no caller in the
+- `map_nodes` is defined seven times (lines 94, 630, 716, 821, 875, 914,
+  945, about 85 lines) and `rg map_nodes` finds no caller in the
   repository, tests included.
 - The parameter costs more than the dead functions. Lines 46 to 49 explain
   that a plain `#[serde(default)]` on a field holding `N` or `A` would ask

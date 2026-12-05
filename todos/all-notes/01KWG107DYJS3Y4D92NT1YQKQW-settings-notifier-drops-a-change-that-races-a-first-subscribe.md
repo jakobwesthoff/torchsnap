@@ -10,20 +10,20 @@ impact: low
 
 ## Problem
 `SettingsNotifier::notify` ignores keys that have no channel yet
-(`crates/torchsnap-settings/src/notifier.rs:145-154`):
+(`SettingsNotifier::notify`, `crates/torchsnap-settings/src/notifier.rs`, around lines 145-157):
 
 ```rust
 pub fn notify(&self, key: &str, value: Value) {
     let channels = self.channels.lock().expect("channels not poisoned");
     if let Some(tx) = channels.get(key) {
-        let _ = tx.send(value);
+        torchsnap_base::best_effort::discard(tx.send(value), "the receiver may be gone");
     }
 }
 ```
 
 Subscribers create the channel via `watch_with_initial(key,
 initial)` where `initial` is a value the *caller* read from the
-store beforehand (`crates/torchsnap-settings/src/notifier.rs:121-140`).
+store beforehand (`SettingsNotifier::watch_with_initial`, same file, around lines 121-143).
 The function creates the channel under the lock. Between the caller's
 store read and that channel insertion, a concurrent change can fire
 `notify()`, which finds no channel and drops the update. The
@@ -38,9 +38,11 @@ first-subscription race window is real and invisible.
 ## Impact
 A settings change written exactly while a subscriber wires up is
 lost, and the subsystem runs with the old value until the next
-change. The subscribers in the GPUI app (`FrecencyStore`, the
-control server, the website metadata service, the console's
-followers in `crates/torchsnap-app/src/start.rs` and
+change. The subscribers in the GPUI app (`FrecencyStore` in
+`crates/torchsnap-host-api/src/frecency/mod.rs`, the control server in
+`crates/torchsnap-control/src/lib.rs`, the website metadata service in
+`crates/torchsnap-network/src/website_metadata/mod.rs`, the console's
+followers in `crates/torchsnap-settings/src/console_start.rs` and
 `crates/torchsnap-app/src/adapters/console.rs`) are created during
 app start, before a window can write a setting, so no writer is
 known to hit the window today. Any later subscriber, or a writer

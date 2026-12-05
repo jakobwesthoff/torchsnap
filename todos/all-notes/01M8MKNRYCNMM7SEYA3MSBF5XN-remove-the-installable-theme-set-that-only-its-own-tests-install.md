@@ -12,7 +12,7 @@ The theme of `torchsnap-ui` is built for an exchangeable set of colours: `ThemeS
 
 ## Finding
 
-`crates/torchsnap-ui/src/theme/mod.rs`: `ThemeSet` and `ThemeSet::standard` (lines 54 to 75), `Theme::install` (139 to 154), `installed_set` (156 to 159), `ThemeState::set` (200), and the three places that rebuild the theme from the installed set (`sync` at 125, `set_reduce_motion` at 164, `force` at 185). The module doc (line 12) says an app "installs its own `ThemeSet` with `Theme::install`". `rg 'Theme::install|ThemeSet' crates` outside this file finds `theme/tests.rs` only (10 lines).
+`crates/torchsnap-ui/src/theme/mod.rs`: `ThemeSet` and `ThemeSet::standard` (from line 51), `Theme::install` (line 136), `installed_set` (153), `ThemeState::set` (201), and the places that rebuild the theme from the installed set (`sync` at 112, `set_reduce_motion` at 162, `force` at 184). The module doc (line 12) says an app "installs its own `ThemeSet` with `Theme::install`". `rg 'Theme::install|ThemeSet' crates` outside this file finds `theme/tests.rs` only (10 lines).
 
 ## Why it is worth less than it costs
 

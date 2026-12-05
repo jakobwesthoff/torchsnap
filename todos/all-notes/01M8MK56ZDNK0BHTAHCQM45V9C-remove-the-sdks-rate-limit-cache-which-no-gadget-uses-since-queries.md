@@ -14,7 +14,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, api-desi
 
 - `gadgets/gadget-sdk/src/cache.rs` (105 lines) with `cache_tests.rs`: its module doc explains itself by "the launcher invokes a gadget's `query()` synchronously on every keystroke. Repeating an expensive fetch on each call is wasteful".
 - Users among the gadgets (`rg 'RateLimitCache|cache::' gadgets/<each gadget>`): only `gadgets/zerotier/src/lib.rs:37`, which imports the constant `DEFAULT_TTL` and compares an age against it (line 104). Nobody uses the type.
-- `docs/api/gadget-development.md:2687-2690` documents the module as part of the SDK.
+- `docs/api/gadget-development.md:2816` documents the module as part of the SDK.
 - The same old wording survives in `gadgets/gadget-sdk/src/website_metadata.rs:164` ("per-keystroke `query()`, where a network round-trip is unacceptable").
 
 ## Why it is worth less than it costs

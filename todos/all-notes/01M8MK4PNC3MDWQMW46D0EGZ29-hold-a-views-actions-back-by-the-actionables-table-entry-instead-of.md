@@ -12,7 +12,7 @@ When a gadget changes what the selected entry of its view shows or runs just bef
 
 ## Finding
 
-`crates/torchsnap-app/src/windows/launcher/view.rs`:
+`crates/torchsnap-app/src/windows/launcher/view.rs` (the line numbers below are from 2026-11-29 and have drifted by 10 to 70 lines; find items by name. On 2026-12-05 `user_input` is at 457, `in_dwell` at 499, `node_at` at 540):
 
 - State in `OpenedView`: `painted: Option<(u64, Arc<ViewTree>)>` (line 207) beside `tree` (164), `selected_changed: Option<(String, Instant)>` (212), `last_change: Option<(Instant, bool)>` (215), `input_at` (217), `host_moved` (221).
 - `OpenedView::paint` (395 to 418) runs from `Launcher::render` through `paint_view` (1656). For each new version it finds the selected node in the tree painted before and in the new one with `node_at` and compares them (`node_at(&before.tree, &host) != node_at(&tree.tree, &host)`, line 413).
