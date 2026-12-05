@@ -55,6 +55,16 @@ fn command_rule_with_a_relative_binary() {
 }
 
 #[test]
+fn command_rule_for_an_opener() {
+    assert_eq!(
+        rejected("[[permissions.command]]\nbinary = \"/usr/bin/open\""),
+        "Command rule 0: the binary \"/usr/bin/open\" is an opener, which starts whatever \
+         application is registered for its argument; use `[permissions.opener] open-path = true` \
+         instead"
+    );
+}
+
+#[test]
 fn command_rule_with_an_argument_after_rest() {
     assert_eq!(
         rejected(

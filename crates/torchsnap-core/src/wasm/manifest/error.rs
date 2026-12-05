@@ -134,6 +134,12 @@ pub enum PermissionError {
     )]
     BinaryNeitherAbsoluteNorBare { rule: usize, binary: String },
     #[error(
+        "Command rule {rule}: the binary \"{binary}\" is an opener, which starts whatever \
+         application is registered for its argument; use `[permissions.opener] open-path = true` \
+         instead"
+    )]
+    OpenerBinary { rule: usize, binary: String },
+    #[error(
         "`[[permissions.command]]` rule {rule} declares an argv constraint at position \
          {position} after a `rest` constraint \u{2014} `rest` must be the trailing position"
     )]
