@@ -38,13 +38,20 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   of its own that runs two jobs at once on threads of 8 MiB stack. It holds
   at most 64 jobs, running and queued, and refuses more at once. Each source
   of pictures has a share (`ImagePool::spawn_for` with a `DecodeSource`): a
-  gadget by its id, a website's favicon by its host or stored file. A
+  gadget by its id, a website's favicon by its host. The launcher learns a
+  stored favicon's host from the favicon store, which records it when it
+  stores the favicon or the metadata cache names it; a favicon the store
+  has not learned in this process takes a share of its stored file. A
   source runs one job at a time and holds at most 8 more waiting; its ninth
-  is refused. A job that has run for 15 seconds counts as hung: its turn
-  goes to the next waiting job of another source, which runs on a thread
-  of its own, for up to 6 hung jobs; a gadget whose job hung loses its
-  waiting jobs and gets no more for the process, a website's waiting jobs
-  run once the hung one ends. The launcher's icons
+  is refused. Every job, favicons included, counts as hung once it has run
+  for 15 seconds itself; time in the queue does not count. The pool judges
+  its running jobs on every submit, every end of a job and whenever a
+  waiter's deadline passes (`ImagePool::check_overdue`); no waiter marks a
+  job by its source. A hung job's turn goes to the next waiting job of
+  another source, which runs on a thread of its own, for up to 6 hung
+  jobs; a gadget whose job hung loses its waiting jobs and gets no more for
+  the process, a website's waiting jobs run once the hung one ends. The
+  launcher's icons
   (`LauncherJobs::icon`), the gadget icons of Settings
   (`GadgetsModel::icon_image`) and the decode of a website's favicon in the
   website metadata service use it. Pictures the app ships are decoded
@@ -58,21 +65,24 @@ core's pool a decode that never ends holds a thread that gadget calls need.
   included, or the row shows the fallback icon. A job that a thread had
   been running for 2 seconds by then hangs on its picture: the icon stays
   failed and is not submitted again, at any size for a gadget icon of the
-  settings page. A job that never left the queue, that started less than 2
-  seconds before the deadline, or that the pool refused, is asked for
-  again: at the next request of the launcher's visible rows, and for a
-  gadget icon of the settings page after 60 seconds. The launcher shows the
-  fallback icon for such a row meanwhile, and drops the load of a row that
-  left the view. A job that ends as the deadline fires gives its answer.
-  The sizes of one gadget icon are decoded one after the other, so the same
-  bytes take one thread at a time.
+  settings page. The view remembers this for the picture; the pool counts
+  the job as hung only by the rule above. A job that never left the queue,
+  that started less than 2 seconds before the deadline, or that the pool
+  refused, is asked for again: at the next request of the launcher's
+  visible rows, and for a gadget icon of the settings page after 60
+  seconds. The launcher shows the fallback icon for such a row meanwhile,
+  and drops the load of a row that left the view. A job that ends as the
+  deadline fires gives its answer. The sizes of one gadget icon are decoded
+  one after the other, so the same bytes take one thread at a time.
 - An icon in the host's icon cache, which only the host writes, decodes on
   core's pool. `LauncherPort::is_host_icon` tells them by path, without
   file system access, and every other path decodes on the image pool.
 - A favicon decode that a thread had been running for 2 seconds and that
   does not end within 10 seconds hangs on its bytes: the favicon is never
   decoded again in the process, the lookup does not try another favicon
-  path of the site, and the domain settles without a favicon. A decode that
+  path of the site, and the domain settles without a favicon. The pool
+  counts the job as hung by the 15 second rule above, like any other. A
+  decode that
   never left the queue in 10 seconds, that started less than 2 seconds
   before, or that the pool refuses, leaves the favicon out of the lookup
   result without caching that: the service keeps the result in memory for
