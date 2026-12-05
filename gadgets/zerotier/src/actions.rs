@@ -16,11 +16,10 @@
 //!   currently joined, disconnect first so the daemon and
 //!   the gadget's state stay in sync.
 //!
-//! All three return the cache-invalidation signal to the
-//! caller; the lib-level orchestration calls
-//! [`torchsnap_gadget_sdk::cache::RateLimitCache::invalidate`] to make the
-//! next `search()` reflect post-action state without waiting
-//! for TTL.
+//! All three wait for the daemon, so they run inside the action's
+//! task. The lib-level orchestration marks the list of networks stale
+//! and polls it once the task has finished, so the next `search()`
+//! reflects the post-action state.
 
 use torchsnap_gadget_sdk::sql_storage::SqlHandle;
 
@@ -32,14 +31,14 @@ use crate::history;
 /// for re-Connect to a previously-known network. The history
 /// row is upserted so the network surfaces in subsequent
 /// renders even before the next `list_networks` refresh.
-pub fn connect(
+pub async fn connect(
     client: &Client,
     db: &SqlHandle,
     id: &str,
     name_hint: &str,
     now_ms: i64,
 ) -> Result<(), String> {
-    client.join_network(id).map_err(|e| e.to_string())?;
+    client.join_network(id).await.map_err(|e| e.to_string())?;
     // Seed a placeholder row so the launcher can show the
     // network as "joined, requesting configuration" before
     // the next live refresh confirms its `OK` status.
@@ -66,8 +65,8 @@ pub fn connect(
 /// Disconnect from a network. The history row stays — the
 /// network downgrades to "Stored, not currently joined" on
 /// the next render.
-pub fn disconnect(client: &Client, id: &str) -> Result<(), String> {
-    client.leave_network(id).map_err(|e| e.to_string())?;
+pub async fn disconnect(client: &Client, id: &str) -> Result<(), String> {
+    client.leave_network(id).await.map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -76,7 +75,7 @@ pub fn disconnect(client: &Client, id: &str) -> Result<(), String> {
 /// last cached `list_networks` response) — pass `false` to
 /// skip the `DELETE` call when the row is already
 /// known-only.
-pub fn forget(
+pub async fn forget(
     client: &Client,
     db: &SqlHandle,
     id: &str,
@@ -88,7 +87,7 @@ pub fn forget(
         // cache predates the change. Swallow `NotFound`
         // status errors so Forget always proceeds to drop
         // the history row.
-        match client.leave_network(id) {
+        match client.leave_network(id).await {
             Ok(()) => {}
             Err(ApiError::HttpStatus { status: 404, .. }) => {}
             Err(e) => return Err(e.to_string()),
@@ -100,14 +99,9 @@ pub fn forget(
 
 #[cfg(test)]
 mod tests {
-    // The action helpers wrap host-import calls (`http::fetch`
-    // via `Client`, `sql::*` via `SqlHandle`) — neither is
-    // available in the native-target test runner, so the
-    // exercising of `connect` / `disconnect` / `forget` lives
-    // in the WASM-runtime integration tests under
-    // `crates/torchsnap-core/tests/`.
-    //
-    // The unit-testable invariants this module exposes
-    // (entry-id parsing, intent classification) live in
-    // `query.rs`, where they are covered exhaustively.
+    // `connect`, `disconnect` and `forget` run inside the action
+    // tasks of the gadget, so the tests of `lib.rs` exercise them
+    // through the Toggle and Forget actions with the SDK's request
+    // fakes. The unit-testable invariants this module does not own
+    // (entry-id parsing, intent classification) live in `query.rs`.
 }

@@ -11,6 +11,7 @@
 //! branches on these to pick a failure-state title.
 
 use thiserror::Error;
+use torchsnap_gadget_sdk::RequestError;
 use torchsnap_gadget_sdk::torchsnap::host::http_types::HttpError;
 
 #[derive(Debug, Error)]
@@ -44,6 +45,16 @@ pub enum ApiError {
 }
 
 impl ApiError {
+    /// Map the outcome of a failed request. The host refuses a request
+    /// before it starts when the manifest does not allow it, which is a
+    /// configuration bug and not a daemon problem.
+    pub fn from_request(err: RequestError<HttpError>) -> Self {
+        match err {
+            RequestError::Rejected(why) => Self::Transport(format!("request refused: {why}")),
+            RequestError::Failed(error) => Self::from_http(error),
+        }
+    }
+
     /// Map a host `http-error` into the gadget's error model.
     /// `connection-refused` is the strong signal for "daemon
     /// not running", and `permission-denied` here means the
@@ -63,5 +74,37 @@ impl ApiError {
             }
             HttpError::Other(msg) => Self::Transport(msg),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_request_is_a_transport_problem_naming_the_reason() {
+        let error = ApiError::from_request(RequestError::Rejected("no origin rule".into()));
+        assert!(
+            matches!(&error, ApiError::Transport(text) if text.contains("no origin rule")),
+            "{error:?}"
+        );
+    }
+
+    #[test]
+    fn a_failed_request_maps_like_the_http_error() {
+        let refused = ApiError::from_request(RequestError::Failed(HttpError::ConnectionRefused(
+            "down".into(),
+        )));
+        assert!(
+            matches!(refused, ApiError::DaemonUnreachable(_)),
+            "{refused:?}"
+        );
+        let timeout = ApiError::from_request(RequestError::Failed(HttpError::Timeout));
+        assert!(
+            matches!(timeout, ApiError::DaemonUnreachable(_)),
+            "{timeout:?}"
+        );
+        let dns = ApiError::from_request(RequestError::Failed(HttpError::DnsFailed("x".into())));
+        assert!(matches!(dns, ApiError::Transport(_)), "{dns:?}");
     }
 }
