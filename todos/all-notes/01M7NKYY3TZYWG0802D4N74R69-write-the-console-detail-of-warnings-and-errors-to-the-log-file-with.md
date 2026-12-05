@@ -19,7 +19,7 @@ Jakob decided on 2026-11-17 (asqr 01M7NJVMB9SR5XDDDCW4DW33C9 and 01M7NKJ0WGGPG12
 
 ## Order
 
-After rw-diag (todos 01M7MPRS6DA7, 01M7MQECSKA7, 01M7MVVCB5WG), which changes what reaches the file.
+Builds on the diagnostics work merged as e39aa3f0 (ADRs 0108, 0109), which decides what reaches the file.
 
 ## Tests
 
