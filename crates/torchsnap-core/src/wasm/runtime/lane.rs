@@ -2540,6 +2540,42 @@ mod tests {
     }
 
     #[test]
+    fn an_open_without_the_users_stamp_may_ask_only_what_a_rebuild_may() {
+        use torchsnap_gadget_ui::Effect;
+        let rig = rig();
+        rig.fake.answer_sessions_with(SessionOutcome {
+            reply: Ok(SessionReply {
+                tree: TreeReply::Same,
+                effects: vec![Effect::Dismiss, Effect::ShowMessage("hi".into())],
+                subscriptions: Vec::new(),
+            }),
+            wake_gadget: false,
+        });
+        let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
+        // Neither a rebuild nor stamped: no user asked for this open.
+        ViewSessions::open(&*rig.lane, request("list"), sink).expect("opens");
+
+        assert!(rig.lane.wait_idle(WAIT));
+        let Ok(ViewMessage::Update {
+            effects,
+            answers_input,
+            ..
+        }) = messages.try_recv()
+        else {
+            panic!("an update");
+        };
+        assert_eq!(effects, [Effect::ShowMessage("hi".into())]);
+        assert!(!answers_input, "it answers nothing the user did");
+        let warns = rig.fake.warns.lock().unwrap().clone();
+        assert_eq!(
+            warns,
+            [
+                "Dropped the dismiss effect of a view's open without a user event: it has no meaning there"
+            ]
+        );
+    }
+
+    #[test]
     fn wake_gadget_runs_one_gadget_scope_update_without_events() {
         let rig = rig();
         let (id, received) = open_session(&rig);

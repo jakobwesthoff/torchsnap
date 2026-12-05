@@ -269,7 +269,8 @@ impl CallKind {
     /// How the console names the call.
     pub(crate) fn name(self) -> &'static str {
         match (self.entry, self.stamped) {
-            (UpdateEntry::OpenUser, _) => "open",
+            (UpdateEntry::OpenUser, true) => "open",
+            (UpdateEntry::OpenUser, false) => "open without a user event",
             (UpdateEntry::Rebuild, _) => "rebuild",
             (UpdateEntry::Update, true) => "update with a user event",
             (UpdateEntry::Update, false) => "update without a user event",
@@ -280,7 +281,8 @@ impl CallKind {
 /// Judge the effects of a view call by what the call was. The user's open
 /// and a call with a user event may ask for every effect of the view's
 /// own UI, opening Settings only when the call answers what the user typed
-/// or ran. A rebuild may only show a message, and a call without a user
+/// or ran. A rebuild and an open without the user's stamp may only show a
+/// message, and a call without a user
 /// event may only show a message or go back. `refresh-search`,
 /// `report-problem` and `clear-problem`, which a view asks for through
 /// `to_gadget`, pass from every call, as they do at gadget scope. A refused
@@ -301,10 +303,10 @@ pub(crate) fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> Judged
             Effect::Extension { .. } => false,
             Effect::ShowMessage(_) => true,
             _ => match (kind.entry, kind.stamped) {
-                (UpdateEntry::OpenUser, _) | (UpdateEntry::Update, true) => {
+                (UpdateEntry::OpenUser, true) | (UpdateEntry::Update, true) => {
                     !matches!(effect, Effect::OpenSettings) || kind.answers_input
                 }
-                (UpdateEntry::Rebuild, _) => false,
+                (UpdateEntry::Rebuild, _) | (UpdateEntry::OpenUser, false) => false,
                 (UpdateEntry::Update, false) => matches!(effect, Effect::Close),
             },
         };
@@ -367,6 +369,11 @@ mod tests {
             "select",
         ];
         assert_eq!(ui(kind(UpdateEntry::OpenUser, true, true)), all_ui);
+        assert_eq!(
+            ui(kind(UpdateEntry::OpenUser, false, false)),
+            ["show-message"],
+            "an open without the user's stamp is held to a rebuild's row"
+        );
         assert_eq!(
             ui(kind(UpdateEntry::Rebuild, false, false)),
             ["show-message"]
@@ -452,6 +459,10 @@ mod tests {
     #[test]
     fn a_call_kind_names_itself_for_the_console() {
         assert_eq!(kind(UpdateEntry::OpenUser, true, true).name(), "open");
+        assert_eq!(
+            kind(UpdateEntry::OpenUser, false, false).name(),
+            "open without a user event"
+        );
         assert_eq!(kind(UpdateEntry::Rebuild, false, false).name(), "rebuild");
         assert_eq!(
             kind(UpdateEntry::Update, true, false).name(),

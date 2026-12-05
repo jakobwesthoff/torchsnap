@@ -654,9 +654,10 @@ impl Sessions {
                     Ok(reply) => {
                         slot.phase = Phase::Open;
                         let mut warnings = subscribe(&self.timers, id, slot, &reply);
-                        // The open the user asked for answers the user; a
-                        // rebuild answers nothing they did.
-                        let answers_input = !request.rebuild;
+                        // The open the user asked for, which carries their
+                        // stamp, answers the user; a rebuild answers nothing
+                        // they did.
+                        let answers_input = !request.rebuild && request.stamp.is_some();
                         let (message, judged) =
                             publish(id, slot, reply, entry, request.stamp, 0, answers_input);
                         warnings.extend(judged.dropped);
@@ -1431,11 +1432,16 @@ mod tests {
     }
 
     #[test]
-    fn a_user_open_answers_input_and_a_rebuild_does_not() {
-        for (rebuild, expected) in [(false, true), (true, false)] {
+    fn a_user_open_answers_input_and_a_rebuild_or_an_unstamped_open_does_not() {
+        for (rebuild, stamped, expected) in [
+            (false, true, true),
+            (false, false, false),
+            (true, false, false),
+        ] {
             let mut sessions = Sessions::default();
             let mut open = request();
             open.rebuild = rebuild;
+            open.stamp = stamped.then(|| stamp(1));
             sessions.open(SessionId(1), open, quiet()).expect("opens");
             let work = sessions.take_work(SessionId(1)).expect("the open");
             let finished = sessions.finish(SessionId(1), &work, Ok(Some(valid("a"))), false);
@@ -1450,7 +1456,10 @@ mod tests {
             else {
                 panic!("an update");
             };
-            assert_eq!(answers_input, expected, "rebuild {rebuild}");
+            assert_eq!(
+                answers_input, expected,
+                "rebuild {rebuild}, stamped {stamped}"
+            );
             assert_eq!(
                 entry,
                 if rebuild {
