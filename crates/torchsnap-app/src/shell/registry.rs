@@ -569,8 +569,9 @@ fn remove_window(window: &mut Window) {
 // Listing
 // =========================================================
 
-/// The open windows other than the launcher, which the launcher reports
-/// itself.
+/// The open windows, the launcher included while it is shown. A window is
+/// listed only while it is open, so `visible` is always true and a
+/// launcher that is fading out is not listed. The titles are empty.
 pub fn list(cx: &mut App) -> Vec<WindowInfo> {
     let open: Vec<(WindowId, AnyWindowHandle)> = registry(cx)
         .open
@@ -974,6 +975,19 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.windows().is_empty());
         cx.update(|cx| assert!(!is_closing(WindowId::Launcher, cx)));
+    }
+
+    #[gpui::test]
+    fn the_list_has_the_launcher_while_it_is_open_but_not_while_it_fades(cx: &mut TestAppContext) {
+        open_fading(cx);
+        let labels = |cx: &mut TestAppContext| {
+            cx.update(|cx| list(cx).into_iter().map(|w| w.label).collect::<Vec<_>>())
+        };
+        assert_eq!(labels(cx), ["main"]);
+
+        close_faded(cx);
+
+        assert!(labels(cx).is_empty(), "a fading launcher is not open");
     }
 
     #[gpui::test]

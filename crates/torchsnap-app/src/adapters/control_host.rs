@@ -373,6 +373,43 @@ mod tests {
         }
     }
 
+    /// A stand-in for a window without parameters: it registers under `$id`
+    /// and opens for the requests matching `$request`.
+    macro_rules! plain_window {
+        ($name:ident, $id:expr, $request:pat) => {
+            struct $name;
+
+            impl Render for $name {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    div()
+                }
+            }
+
+            impl WindowSpec for $name {
+                const ID: WindowId = $id;
+                const PRESENTATION: Presentation = Presentation::Activate;
+                type Params = ();
+
+                fn params(request: OpenRequest) -> Option<()> {
+                    matches!(request, $request).then_some(())
+                }
+                fn options(_: &(), _: &App) -> WindowOptions {
+                    WindowOptions::default()
+                }
+                fn build(_: (), _: &mut Window, _: &mut Context<Self>) -> Self {
+                    Self
+                }
+                fn reopen(&mut self, _: (), _: &mut Window, _: &mut Context<Self>) {}
+                fn snapshot(&self, _: &App) -> Value {
+                    Value::Null
+                }
+            }
+        };
+    }
+
+    plain_window!(Shown, WindowId::Launcher, OpenRequest::Launcher);
+    plain_window!(Dev, WindowId::Console, OpenRequest::Console);
+
     #[derive(Default)]
     struct ShowCount(usize);
 
@@ -640,30 +677,6 @@ mod tests {
         );
         // The launcher's own window type is not under test; any window
         // registered under its id is counted the same way.
-        struct Shown;
-        impl Render for Shown {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-            }
-        }
-        impl WindowSpec for Shown {
-            const ID: WindowId = WindowId::Launcher;
-            const PRESENTATION: Presentation = Presentation::Activate;
-            type Params = ();
-            fn params(request: OpenRequest) -> Option<()> {
-                matches!(request, OpenRequest::Launcher).then_some(())
-            }
-            fn options(_: &(), _: &App) -> WindowOptions {
-                WindowOptions::default()
-            }
-            fn build(_: (), _: &mut Window, _: &mut Context<Self>) -> Self {
-                Self
-            }
-            fn reopen(&mut self, _: (), _: &mut Window, _: &mut Context<Self>) {}
-            fn snapshot(&self, _: &App) -> Value {
-                Value::Null
-            }
-        }
         cx.update(|cx| {
             registry::register::<Shown>(cx);
             registry::open(OpenRequest::Launcher, cx).expect("opens");
@@ -736,6 +749,32 @@ mod tests {
             windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
             ["settings"]
         );
+    }
+
+    #[gpui::test]
+    fn the_host_lists_every_open_window_by_its_label(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(|cx| {
+            registry::register::<Win>(cx);
+            registry::register::<Shown>(cx);
+            registry::register::<Dev>(cx);
+        });
+
+        let mut windows = serve(&mut rig, cx, |control| {
+            control.window_open("settings", None).expect("opens");
+            control.window_open("main", None).expect("opens");
+            control.window_open("devtools", None).expect("opens");
+            control.windows()
+        });
+
+        // The order is the `windows` handler's business; the host lists
+        // each open window once, under the label the API documents.
+        windows.sort_by(|a, b| a.label.cmp(&b.label));
+        assert_eq!(
+            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["devtools", "main", "settings"]
+        );
+        assert!(windows.iter().all(|w| w.visible && w.title.is_empty()));
     }
 
     #[gpui::test]

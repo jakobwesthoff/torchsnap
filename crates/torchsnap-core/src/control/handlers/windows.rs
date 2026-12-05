@@ -5,7 +5,8 @@
 // =========================================================
 // Windows Handler
 //
-// Lists the host's open windows with their visibility and focus.
+// Lists the host's open windows, sorted by label, with their visibility
+// and focus.
 // =========================================================
 
 use serde_json::Value;
@@ -17,7 +18,11 @@ pub struct WindowsHandler;
 
 impl Handler for WindowsHandler {
     fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
-        Ok(serde_json::json!({ "windows": host.windows() }))
+        // The order is part of the API, so it is fixed here for every host
+        // instead of left to the order a host happens to enumerate in.
+        let mut windows = host.windows();
+        windows.sort_by(|a, b| a.label.cmp(&b.label));
+        Ok(serde_json::json!({ "windows": windows }))
     }
 }
 
@@ -43,6 +48,31 @@ mod tests {
                 {"label": "main", "title": "", "visible": true, "focused": false}
             ]})
         );
+    }
+
+    #[test]
+    fn windows_are_listed_sorted_by_label() {
+        let host = MockControlHost::default();
+        // The hosts list in their own order (the app's registry uses its
+        // window ids), the documented answer is ordered by label.
+        for label in ["settings", "main", "devtools"] {
+            host.windows.lock().expect("not poisoned").push(WindowInfo {
+                label: label.into(),
+                title: String::new(),
+                visible: true,
+                focused: false,
+            });
+        }
+
+        let answer = WindowsHandler.handle(Value::Null, &host).expect("answers");
+
+        let labels: Vec<&str> = answer["windows"]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|window| window["label"].as_str().expect("a label"))
+            .collect();
+        assert_eq!(labels, ["devtools", "main", "settings"]);
     }
 
     #[test]

@@ -62,6 +62,8 @@ pub trait ControlHost: Send + Sync + 'static {
     /// What the launcher shows right now.
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError>;
 
+    /// The open windows, in any order: the `windows` handler sorts them by
+    /// label. A hidden launcher is not open and not listed.
     fn windows(&self) -> Vec<WindowInfo>;
 
     fn info(&self) -> Result<HostInfo, ControlError>;
