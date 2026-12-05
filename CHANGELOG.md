@@ -16,7 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spends waiting for Torchsnap (a web request, a command, opening a link or
   file) does not count
   against that limit, but a call that has waited 30 seconds more than its
-  limit is stopped too, and a request or command is cut short at that point.
+  limit is stopped too, and a request, a command or the opening of a link or
+  file is cut short at that point. Turning a gadget off also cuts short the
+  opening of a link or file it is waiting for.
   A command's input, its wait and its output share the command's timeout,
   and the processes a command started end with its call. A gadget's SQL
   statement counts as the gadget's own time and is interrupted when that is

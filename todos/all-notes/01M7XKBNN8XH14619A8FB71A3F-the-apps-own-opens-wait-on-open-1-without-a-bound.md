@@ -2,7 +2,6 @@
 title: "The app's own opens wait on open(1) without a bound"
 kind: bug
 component: backend
-status: blocked
 origin: implementation
 tags: [gpui-rewrite, concurrency]
 ---
@@ -31,7 +30,3 @@ Test: with a recording opener, `OpenerJobs` passes a limit with a deadline for e
 
 - The deadline: long enough for a slow LaunchServices start, short enough that clicks cannot pile up threads. No number is measured.
 - Whether ADR 0106 gets a line for the bound.
-
-## Relations
-
-- Depends on: [An opener import waits on open(1) without a timeout or a cut](01M7XF931Q1D7AVMEEB0N9DKEP-an-opener-import-waits-on-open-1-without-a-timeout-or-a-cut.md)

@@ -81,7 +81,8 @@ answers the last list it returned.
 dropped, timers stop and the open requests are cancelled. The host then waits
 up to 3 seconds for the running call. A call that is still running is cut: an
 abort flag stops a guest loop at the next 50 ms epoch tick, a WASI wait and a
-SQL statement end on it, and the host waits 1 second more. A gadget that
+SQL statement end on it, an `opener` call kills `/usr/bin/open` and its process
+group, and the host waits 1 second more. A gadget that
 still has not stopped gets one warn record, and its capabilities are released
 on a thread the host waits for at most 1 second more. A user disable
 therefore takes at most about 5 seconds. A call that has run for more than 2
