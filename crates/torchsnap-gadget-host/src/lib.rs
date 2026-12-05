@@ -2010,8 +2010,9 @@ impl GadgetHost {
             let gadget = Arc::clone(gadget);
 
             let prefix_for_search = prefix_owned.clone();
-            // Held until the batch is sent, so a refresh of this gadget
-            // cannot overtake it.
+            // Held until the search sent `Done`: the gadget's answer is the
+            // whole search, so a refresh of it comes after the search ends
+            // and cannot overtake its batch or its end.
             let keystroke = self.refresh.keystroke(&source);
             let searched_text = stripped.clone();
             let order = self.search_order(generation);
@@ -2053,12 +2054,12 @@ impl GadgetHost {
             self.update_inline(generation, &source, inline, false, on_results);
             self.refresh
                 .record(generation, &source, &searched_text, Some(&prefix_owned));
-            drop(keystroke);
             self.finish_inline(generation, on_results);
             torchsnap_base::best_effort::discard(
                 on_results.send(SearchMessage::Done),
                 "the receiver may be gone",
             );
+            drop(keystroke);
             return;
         }
 

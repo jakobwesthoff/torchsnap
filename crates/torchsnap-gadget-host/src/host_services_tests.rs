@@ -1337,6 +1337,50 @@ fn collecting_sink() -> (Arc<dyn ResultSink>, Received, std::sync::mpsc::Receive
     (sink, received, arrived_rx)
 }
 
+/// A [`collecting_sink`] that holds the search at its word that no inline
+/// view comes, until a refresh arrived or `hold` is over. A search sends
+/// that word in its last steps, so a refresh that could overtake the
+/// search's `Done` does, every time.
+fn sink_that_waits_at_the_inline_word(
+    hold: std::time::Duration,
+) -> (Arc<dyn ResultSink>, Received, std::sync::mpsc::Receiver<()>) {
+    let received: Received = Arc::default();
+    let kept = Arc::clone(&received);
+    let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
+    let (refreshed_tx, refreshed_rx) = std::sync::mpsc::channel();
+    let refreshed_rx = Mutex::new(refreshed_rx);
+    let sink: Arc<dyn ResultSink> = Arc::new(
+        move |message: SearchMessage| -> Result<(), torchsnap_host_api::sinks::SinkClosed> {
+            let refreshed = matches!(message, SearchMessage::Refreshed { .. });
+            let no_inline = matches!(message, SearchMessage::Inline(None));
+            kept.lock().expect("not poisoned").push(message);
+            torchsnap_base::best_effort::discard(
+                arrived_tx.send(()),
+                "the test may stop listening",
+            );
+            if refreshed {
+                torchsnap_base::best_effort::discard(
+                    refreshed_tx.send(()),
+                    "the search may have stopped waiting",
+                );
+            }
+            if no_inline {
+                // Nothing to do when the hold runs out: it means no refresh
+                // came while the search was held.
+                torchsnap_base::best_effort::discard(
+                    refreshed_rx
+                        .lock()
+                        .expect("not poisoned")
+                        .recv_timeout(hold),
+                    "no refresh came while the search was held",
+                );
+            }
+            Ok(())
+        },
+    );
+    (sink, received, arrived_rx)
+}
+
 /// The messages of a search as lines, rows and inline views alike, in
 /// the order they came.
 fn messages_of(received: &Received) -> Vec<String> {
@@ -3282,7 +3326,10 @@ fn a_refresh_asked_while_the_gadget_answers_a_keystroke_arrives_after_the_keystr
     let host = Arc::new(fixture.host);
     host.refresh.bind(Arc::downgrade(&host));
     host.slots[0].running.store(true, Ordering::SeqCst);
-    let (sink, received, arrived) = collecting_sink();
+    // The refresh starts on a runtime task of its own, so only a held
+    // search shows whether it may start before the search sent `Done`.
+    let (sink, received, arrived) =
+        sink_that_waits_at_the_inline_word(std::time::Duration::from_millis(500));
     let (entered, release) = gadget.hold_next_search();
     let searching = {
         let host = Arc::clone(&host);
