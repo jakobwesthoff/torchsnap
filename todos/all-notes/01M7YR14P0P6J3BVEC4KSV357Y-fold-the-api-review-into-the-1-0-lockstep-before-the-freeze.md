@@ -1,0 +1,36 @@
+---
+title: "Fold the API review into the 1.0 lockstep before the freeze"
+kind: plan
+component: gadget-sdk
+impact: high
+origin: review
+tags: [gpui-rewrite, rewrite-review, api-design]
+---
+# Fold the API review into the 1.0 lockstep before the freeze
+
+The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-ledger.md`, every id below with evidence and the agreed fix) found shapes that the 1.0.0 freeze of step U7 would lock in. Each item lands in U7's last 0.x lockstep commit (C4) or before the freeze; U7's plan (`plans/rw-u7-plan.md`) takes them as its change list, and architecture section 13 is updated to the result before C4 (OA17).
+
+## Agreed changes
+
+- (OA2) Effects carry their Cmd boundary: `effects: list<list<effect>>` in gadget-update and view-update; the host judges each inner list and drops it whole on an unknown extension without `optional: flag(true)` (architecture 5.4); tests per entry point and a two-event batch test.
+- (OA5) Every growable export takes an input record ending in `props`: `search(request: search-request)`, the update state, `stats-request`, a close-info for `ui.close`; enable, disable and the two describes stay bare, with the reason in U7's ADR. The SDK keeps the author-facing signatures. J1's rename can ride along.
+- (OA6) `requests.start-*` return a typed `start-error` (permission-denied, invalid, busy, not-in-call, other); the services' start-time cases that never reach `take-*` are removed in 0.x after a per-case check; `http-error.permission-denied` stays, documented for a redirect or resolved address outside the grant (the redirect todo 01KWH4J9BPTRAYF451YZD2145M is decided before C4); `website-metadata-error.permission-denied` goes (the gate refuses the import). SDK `RequestError` split, non_exhaustive, with a separate `Lost`.
+- (OA7) `catalog.publish` returns a publish-outcome (accepted, cut, reason, props); the SDK forgets its last-published copy on refusal and surfaces the outcome (a warn by default, a hook for report-problem).
+- (OA3, OA4) `search-response` gets a typed `wake-gadget` and `open-request` a `collection: option<collection-state>` (done in U4's 0.9.0); the remaining record props and extension kinds are registered in new `records` and `extensions` sections of vocabulary.json (extensions empty at 1.0), pinned by a conformance test and rendered in U7's levels table.
+- (OA12) The WIT doc of `view-update.wake` names the self-wake (own id, 50 ms floor, at most 8, unknown ids ignored); gadget-update.wake points to wake-gadget.
+- (OA13) `stats` returns a tree (a ts.facts node); `timer` gains `props`; setting-change, prop, extension and image-bytes are confirmed final with one line of reason each in the ADR.
+- (OA14) host.wit's package header states once that importing a gated interface without its grant refuses the gadget at load, and lists the gated interfaces; the website-metadata and opener docs follow; U7's doc note carries the four refusal shapes as a table.
+- (OA15) A manifest addition within 1.x raises the gadget package line (content unchanged) in the same release; U7's check R6 accepts such a bump and the release guard flags a manifest schema change without one (J4, J5 in the questions file).
+- (OA16) "command" names the action payload in every WIT doc and architecture 13; the settings item's `message` is described as its id.
+- (OA18) `fs-error` gains not-downloaded, too-large(u64), not-a-file; permission-denied's doc says the text names no path; assets-error's doc is audited.
+- (OA19) A typed `sql-error` (full, too-large, busy, constraint, invalid, other) on execute and query, classified by one function in gadgets/gadget-sql that the host and the SDK fake share; the SDK testing harness can inject busy; `connection` returns a result instead of trapping.
+- (FA3) The model crate's value enums, Slot, Icon, ImageRef, CollectionLayout, TaskKind, Action and Actions get `#[non_exhaustive]`; the `*Node` structs leave the author-facing `ui::` re-export for a model module without a stability promise; a source-scan test pins it.
+
+## Open with Jakob
+
+OA8 (opener and clipboard calls without a user stamp or a rate limit), OA9 (the SQL rules in the 1.x promise, gadget-sql's versioning) and SA6b (an author tool outside the monorepo) are questions in `plans/questions-for-jakob-2026-11-21.md`; their answers join this list.
+
+## Relations
+
+- Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
+- Relates to: [Make both gadget packages 1.0.0 with the additive-only promise](01M7V7V4PMH270VXMTR8972F2S-make-both-gadget-packages-1-0-0-with-the-additive-only-promise.md)
