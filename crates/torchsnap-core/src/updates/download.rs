@@ -6,9 +6,9 @@
 //!
 //! The engine fetches the feed and the archive through [`Downloader`],
 //! so its tests run on a fake without a network. [`HttpDownloader`] is
-//! the real one: blocking `ureq` with rustls and the macOS certificate
-//! store, redirects followed (GitHub release downloads redirect to a
-//! CDN).
+//! the real one: core's `reqwest` (rustls, the macOS certificate store)
+//! driven to completion on core's runtime, redirects followed (GitHub
+//! release downloads redirect to a CDN).
 //!
 //! A body is read into memory, as the Tauri updater does, and the read
 //! stops at a caller-given limit: an announced `Content-Length` above it
@@ -16,14 +16,19 @@
 //! it.
 
 use std::fmt;
-use std::io::{self, Read};
 use std::time::Duration;
 
+use reqwest::header::ACCEPT;
+use reqwest::redirect;
 use url::Url;
 
+use crate::runtime;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-const RESPONSE_TIMEOUT: Duration = Duration::from_secs(60);
-const CHUNK_BYTES: usize = 64 * 1024;
+/// The longest wait for the next bytes of a response, so a stalled
+/// download fails while a slow one keeps going.
+const READ_TIMEOUT: Duration = Duration::from_secs(60);
+const MAX_REDIRECTS: usize = 10;
 
 /// A successful (2xx) response. 204 arrives here with an empty body.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +64,7 @@ impl std::error::Error for DownloadError {}
 pub trait Downloader: Send + Sync {
     /// GETs `url` with `Accept: <accept>` and returns at most `limit`
     /// body bytes. `progress` receives the bytes read so far and the
-    /// announced length.
+    /// announced length. Blocks; must not be called from an async task.
     fn get(
         &self,
         url: &Url,
@@ -70,26 +75,28 @@ pub trait Downloader: Send + Sync {
 }
 
 pub struct HttpDownloader {
-    agent: ureq::Agent,
+    client: reqwest::Client,
 }
 
 impl HttpDownloader {
     /// With `https_only`, every request and every redirect target must
     /// be https.
     pub fn new(https_only: bool) -> Self {
-        let tls = ureq::tls::TlsConfig::builder()
-            .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-            .build();
-        let agent = ureq::Agent::config_builder()
+        // Without transparent decompression the body is the exact bytes
+        // the server sent, which is what the signature covers.
+        let client = reqwest::Client::builder()
             .https_only(https_only)
-            .http_status_as_error(false)
-            .tls_config(tls)
-            .timeout_connect(Some(CONNECT_TIMEOUT))
-            .timeout_recv_response(Some(RESPONSE_TIMEOUT))
+            .redirect(redirect::Policy::limited(MAX_REDIRECTS))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .read_timeout(READ_TIMEOUT)
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
             .user_agent("Torchsnap updater")
             .build()
-            .new_agent();
-        Self { agent }
+            .expect("a client with these settings always builds");
+        Self { client }
     }
 }
 
@@ -101,57 +108,74 @@ impl Downloader for HttpDownloader {
         limit: u64,
         progress: &mut dyn FnMut(u64, Option<u64>),
     ) -> Result<Response, DownloadError> {
-        let response = self
-            .agent
-            .get(url.as_str())
-            .header("Accept", accept)
-            .call()
-            .map_err(|error| DownloadError::Transport(error.to_string()))?;
-        let status = response.status().as_u16();
-        if !(200..300).contains(&status) {
-            return Err(DownloadError::Status(status));
-        }
-        let body = response.into_body();
-        let content_length = body.content_length();
-        let body = read_capped(&mut body.into_reader(), content_length, limit, progress)?;
-        Ok(Response { status, body })
+        let transport = |error: reqwest::Error| DownloadError::Transport(error.to_string());
+        runtime::block_on(async {
+            let mut response = self
+                .client
+                .get(url.as_str())
+                .header(ACCEPT, accept)
+                .send()
+                .await
+                .map_err(transport)?;
+            let status = response.status().as_u16();
+            if !(200..300).contains(&status) {
+                return Err(DownloadError::Status(status));
+            }
+            let mut body = CappedBody::new(response.content_length(), limit)?;
+            while let Some(chunk) = response.chunk().await.map_err(transport)? {
+                body.push(&chunk, progress)?;
+            }
+            Ok(Response {
+                status,
+                body: body.finish()?,
+            })
+        })
     }
 }
 
-fn read_capped(
-    reader: &mut dyn Read,
+/// Collects a body chunk by chunk and stops at the limit.
+struct CappedBody {
+    body: Vec<u8>,
     content_length: Option<u64>,
     limit: u64,
-    progress: &mut dyn FnMut(u64, Option<u64>),
-) -> Result<Vec<u8>, DownloadError> {
-    if content_length.is_some_and(|length| length > limit) {
-        return Err(DownloadError::TooLarge { limit });
-    }
-    let mut body = Vec::new();
-    let mut chunk = vec![0_u8; CHUNK_BYTES];
-    loop {
-        let read = match reader.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(read) => read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) => return Err(DownloadError::Transport(error.to_string())),
-        };
-        if body.len() as u64 + read as u64 > limit {
+}
+
+impl CappedBody {
+    fn new(content_length: Option<u64>, limit: u64) -> Result<Self, DownloadError> {
+        if content_length.is_some_and(|length| length > limit) {
             return Err(DownloadError::TooLarge { limit });
         }
-        body.extend_from_slice(&chunk[..read]);
-        progress(body.len() as u64, content_length);
+        Ok(Self {
+            body: Vec::new(),
+            content_length,
+            limit,
+        })
     }
-    // `ureq` reports a connection closed early when it knows the
-    // length; this covers readers that do not.
-    if content_length.is_some_and(|length| length != body.len() as u64) {
-        return Err(DownloadError::Transport(format!(
-            "the body ended after {} of {} bytes",
-            body.len(),
-            content_length.unwrap_or_default()
-        )));
+
+    fn push(
+        &mut self,
+        chunk: &[u8],
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<(), DownloadError> {
+        if self.body.len() as u64 + chunk.len() as u64 > self.limit {
+            return Err(DownloadError::TooLarge { limit: self.limit });
+        }
+        self.body.extend_from_slice(chunk);
+        progress(self.body.len() as u64, self.content_length);
+        Ok(())
     }
-    Ok(body)
+
+    fn finish(self) -> Result<Vec<u8>, DownloadError> {
+        if let Some(length) = self.content_length
+            && length != self.body.len() as u64
+        {
+            return Err(DownloadError::Transport(format!(
+                "the body ended after {} of {length} bytes",
+                self.body.len()
+            )));
+        }
+        Ok(self.body)
+    }
 }
 
 #[cfg(test)]
@@ -162,6 +186,25 @@ mod tests {
     use super::*;
 
     type ProgressCall = (u64, Option<u64>);
+
+    /// Feeds `reader` through a [`CappedBody`] in 64 KiB chunks, as the
+    /// network delivers it.
+    fn read_capped(
+        reader: &mut dyn std::io::Read,
+        content_length: Option<u64>,
+        limit: u64,
+        progress: &mut dyn FnMut(u64, Option<u64>),
+    ) -> Result<Vec<u8>, DownloadError> {
+        let mut body = CappedBody::new(content_length, limit)?;
+        let mut chunk = vec![0_u8; 64 * 1024];
+        loop {
+            let read = reader.read(&mut chunk).unwrap();
+            if read == 0 {
+                return body.finish();
+            }
+            body.push(&chunk[..read], progress)?;
+        }
+    }
 
     fn get(
         downloader: &HttpDownloader,
@@ -217,7 +260,7 @@ mod tests {
 
     #[test]
     fn an_announced_length_beyond_the_limit_fails_before_reading() {
-        let mut never_read = std::io::repeat(0).take(u64::MAX);
+        let mut never_read = std::io::Read::take(std::io::repeat(0), u64::MAX);
         assert_eq!(
             read_capped(&mut never_read, Some(5000), 4096, &mut |_, _| {
                 panic!("nothing is read")

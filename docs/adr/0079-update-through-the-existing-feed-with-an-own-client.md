@@ -91,9 +91,10 @@ The engine checks, in this order, and stops at the first failure:
    removed.
 7. `verify_staged` runs before anything installed is touched.
 
-The HTTP client is `ureq` (blocking, rustls, platform certificate
-verifier). The other new core dependencies are `minisign-verify`,
-`flate2` and `tar`.
+The HTTP client is core's `reqwest` (rustls, platform certificate
+verifier), driven to completion on core's runtime, with transparent
+decompression off so the body is the signed bytes. The new core
+dependencies are `minisign-verify`, `flate2` and `tar`.
 
 This amends ADR 0053 where it names `tauri-plugin-updater` as the
 client. The feed, the key, the archive and the release steps of ADR
