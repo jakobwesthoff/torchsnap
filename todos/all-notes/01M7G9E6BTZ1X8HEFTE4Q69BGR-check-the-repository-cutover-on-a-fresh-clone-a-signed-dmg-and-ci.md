@@ -12,7 +12,7 @@ The removal of Tauri and the React frontend (T1), the recipe cutover (R9) and th
 
 ## Remaining
 
-- A fresh clone starts: `just start` (the build part passed on 2026-11-17: a cold clone of 2299f1bb ran `just doctor`, `just install` and `just fullcycle` with exit 0, 17 min 50 s with 4 jobs; log in the rewrite logbook, `plans/fresh-clone-check-2026-11-17.md`). Two wording nits it found: `just install` prints "Bang data: done (0 lines)" because `bang.json` is one minified line (`just/bangs.just` line 20 counts lines), and the README says `just install` "makes the tray icon" although the icon is tracked and reported "up to date".
+- A fresh clone starts: `just start` (the build part passed on 2026-11-17: a cold clone of 2299f1bb ran `just doctor`, `just install` and `just fullcycle` with exit 0, 17 min 50 s with 4 jobs; log in the rewrite logbook, `plans/fresh-clone-check-2026-11-17.md`).
 - A release builds a signed and notarized DMG with the new recipes (`just release-build <version>`).
 - CI runs for the first time on a runner (`.github/workflows/ci.yml`), including its Metal toolchain step, which downloads the component only when `xcrun metal` fails. Nothing of the workflow has run on a runner yet.
 
