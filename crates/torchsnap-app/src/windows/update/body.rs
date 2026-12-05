@@ -19,8 +19,19 @@ use torchsnap_ui::theme;
 use super::words::{self, Choice};
 use super::{UpdateWindow, open_url};
 
+/// The title and its line as one status, so a reader says each phase as
+/// it begins (checking, downloading, installing, up to date).
+pub(super) fn header_accessible(phase: &Phase) -> Accessible {
+    let label = match words::subtitle(phase) {
+        Some(subtitle) => format!("{}. {subtitle}", words::title(phase).trim_end_matches('.')),
+        None => words::title(phase),
+    };
+    Accessible::labelled(Role::Status, label)
+}
+
 pub fn header(phase: &Phase) -> impl IntoElement {
-    div()
+    header_accessible(phase)
+        .apply(div().id("update-header"))
         .flex()
         .flex_col()
         .flex_none()
