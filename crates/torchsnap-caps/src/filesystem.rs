@@ -113,20 +113,42 @@ struct FsAllowlist {
     globset: GlobSet,
     #[allow(dead_code)]
     canonical_patterns: Vec<String>,
-    /// The canonical directory a cap built by [`FilesystemCap::below_root`]
-    /// reads every path below.
-    #[cfg(any(test, feature = "test-support"))]
-    root: Option<PathBuf>,
+    /// Where the files of the paths a gadget names are on disk.
+    location: Box<dyn DiskLocation>,
 }
 
 impl FsAllowlist {
     /// The path on disk that a gadget's `path` names.
     fn on_disk<'a>(&self, path: &'a str) -> Cow<'a, Path> {
-        #[cfg(any(test, feature = "test-support"))]
-        if let Some(root) = &self.root {
-            return Cow::Owned(root.join(path.trim_start_matches('/')));
-        }
+        self.location.on_disk(path)
+    }
+}
+
+/// Where the file of a path a gadget names is on disk.
+trait DiskLocation: std::fmt::Debug + Send + Sync {
+    fn on_disk<'a>(&self, path: &'a str) -> Cow<'a, Path>;
+}
+
+/// A path names the file of that path on the machine's disk.
+#[derive(Debug)]
+struct AsNamed;
+
+impl DiskLocation for AsNamed {
+    fn on_disk<'a>(&self, path: &'a str) -> Cow<'a, Path> {
         Cow::Borrowed(Path::new(path))
+    }
+}
+
+/// Every path names the file of that path below the canonical directory
+/// `root`, which a test makes into its own filesystem.
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug)]
+struct BelowRoot(PathBuf);
+
+#[cfg(any(test, feature = "test-support"))]
+impl DiskLocation for BelowRoot {
+    fn on_disk<'a>(&self, path: &'a str) -> Cow<'a, Path> {
+        Cow::Owned(self.0.join(path.trim_start_matches('/')))
     }
 }
 
@@ -188,7 +210,7 @@ impl FilesystemCap {
         {
             anyhow::bail!("the pattern \"{outside}\" lies outside the test root \"{text}\"");
         }
-        allowlist.root = Some(root);
+        allowlist.location = Box::new(BelowRoot(root));
         Ok(Self { allowlist })
     }
 
@@ -329,8 +351,7 @@ fn compile_fs_patterns(
     Ok(FsAllowlist {
         globset,
         canonical_patterns,
-        #[cfg(any(test, feature = "test-support"))]
-        root: None,
+        location: Box::new(AsNamed),
     })
 }
 
