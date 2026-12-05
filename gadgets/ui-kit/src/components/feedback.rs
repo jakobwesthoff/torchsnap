@@ -12,8 +12,8 @@ use super::{fixed, flex, line_text, padding};
 use crate::primitives::{AnimateProps, DivProps, IconProps, Sizing};
 use crate::text::Line;
 use crate::tokens::{
-    Align, Animation, Axis, Border, Fill, IconSize, Justify, Look, Overflow, OverflowMode, Radius,
-    Style, TextSize, Tone, Weight,
+    Align, Animation, Axis, Color, IconSize, Justify, Look, Overflow, OverflowMode, Radius, Step,
+    Style, TextSize, Weight,
 };
 use crate::{Dimensions, Edges, Icon, Primitive, Size};
 
@@ -24,7 +24,7 @@ pub const PROGRESS_GAP: f32 = 4.0;
 
 /// A div filled with `fill`, rounded by `radius`, sized `width` by
 /// `height`.
-fn shape<A>(width: Size, height: Size, fill: Fill, radius: Radius) -> DivProps<Primitive<A>> {
+fn shape<A>(width: Size, height: Size, fill: Color, radius: Radius) -> DivProps<Primitive<A>> {
     DivProps {
         sizing: fixed(width, height),
         look: Look {
@@ -47,7 +47,7 @@ pub fn progress<A>(label: Option<&Line>, fraction: Option<f32>) -> Primitive<A> 
         Some(fraction) => Primitive::from(shape(
             Size::Fraction(fraction.clamp(0.0, 1.0)),
             Size::Fraction(1.0),
-            Fill::Accent,
+            Color::Accent(Step::of(9)),
             Radius::Full,
         )),
         None => Primitive::from(AnimateProps {
@@ -55,7 +55,7 @@ pub fn progress<A>(label: Option<&Line>, fraction: Option<f32>) -> Primitive<A> 
             child: Primitive::from(shape(
                 Size::Fraction(0.4),
                 Size::Fraction(1.0),
-                Fill::Accent,
+                Color::Accent(Step::of(9)),
                 Radius::Full,
             )),
         }),
@@ -63,7 +63,7 @@ pub fn progress<A>(label: Option<&Line>, fraction: Option<f32>) -> Primitive<A> 
     let mut track = shape(
         Size::Fraction(1.0),
         Size::Points(PROGRESS_BAR_HEIGHT),
-        Fill::Line,
+        Color::Border,
         Radius::Full,
     );
     track.overflow = Overflow {
@@ -79,7 +79,7 @@ pub fn progress<A>(label: Option<&Line>, fraction: Option<f32>) -> Primitive<A> 
         Axis::Vertical,
         PROGRESS_GAP,
         vec![
-            line_text(label, TextSize::Sm, Weight::Regular, Tone::Muted),
+            line_text(label, TextSize::Sm, Weight::Regular, Color::TextSecondary),
             track,
         ],
     );
@@ -94,8 +94,8 @@ pub fn spinner<A>() -> Primitive<A> {
         child: Primitive::from(IconProps {
             icon: Icon::HeroIcon("arrow-path".into()),
             size: IconSize::Md,
-            tone: Tone::Muted,
-            tone_in: Default::default(),
+            color: Color::TextSecondary,
+            color_in: Default::default(),
             label: None,
         }),
     })
@@ -116,7 +116,7 @@ fn bar<A>(width: Size, height: f32) -> Primitive<A> {
     Primitive::from(shape(
         width,
         Size::Points(height),
-        Fill::Placeholder,
+        Color::Placeholder,
         Radius::Sm,
     ))
 }
@@ -127,7 +127,7 @@ pub fn placeholder_entry<A>(size: EntrySize) -> Primitive<A> {
     let icon = Primitive::from(shape(
         Size::Points(ENTRY_ICON_BOX),
         Size::Points(ENTRY_ICON_BOX),
-        Fill::Placeholder,
+        Color::Placeholder,
         Radius::Lg,
     ));
     let mut texts = flex(
@@ -147,7 +147,7 @@ pub fn placeholder_entry<A>(size: EntrySize) -> Primitive<A> {
     row.look = Look {
         base: Style {
             border: Edges {
-                left: Some(Border::Clear),
+                left: Some(Color::Clear),
                 ..Edges::default()
             },
             border_width: Some(2.0),
@@ -164,7 +164,7 @@ pub fn placeholder_cell<A>() -> Primitive<A> {
     let mut square = shape(
         Size::Fraction(0.5),
         Size::Auto,
-        Fill::Placeholder,
+        Color::Placeholder,
         Radius::Md,
     );
     square.sizing.aspect = Some(1.0);
@@ -186,7 +186,7 @@ pub fn placeholder_block<A>() -> Primitive<A> {
     pulse(Primitive::from(shape(
         Size::Fraction(1.0),
         Size::Fraction(1.0),
-        Fill::Placeholder,
+        Color::Placeholder,
         Radius::Md,
     )))
 }

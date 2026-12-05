@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use crate::check::{ASPECT, BORDER_WIDTH, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
 use crate::text::{Block, Line};
 use crate::tokens::{
-    Align, Animation, Axis, Display, Family, IconSize, ImageFit, Justify, Look, Overflow, States,
-    TextAlign, TextSize, TimeStyle, Tone, Weight,
+    Align, Animation, Axis, Color, Display, Family, IconSize, ImageFit, Justify, Look, Overflow,
+    States, TextAlign, TextSize, TimeStyle, Weight,
 };
 use crate::{Actions, Dimensions, Edges, Icon, Key, Size, Space, is_default};
 
@@ -278,10 +278,10 @@ pub struct TextProps {
     #[serde(default, skip_serializing_if = "is_default")]
     pub family: Family,
     #[serde(default, skip_serializing_if = "is_default")]
-    pub tone: Tone,
-    /// The tone while the nearest actionable above is in a state.
+    pub color: Color,
+    /// The colour while the nearest actionable above is in a state.
     #[serde(default, skip_serializing_if = "is_default")]
-    pub tone_in: States<Tone>,
+    pub color_in: States<Color>,
     /// The lines the text takes at most; the last one ends in an
     /// ellipsis. `None` lets it wrap as far as its box allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -307,8 +307,8 @@ impl Default for TextProps {
             size: TextSize::default(),
             weight: Weight::default(),
             family: Family::default(),
-            tone: Tone::default(),
-            tone_in: States::default(),
+            color: Color::default(),
+            color_in: States::default(),
             max_lines: None,
             wrap: true,
             align: TextAlign::default(),
@@ -361,9 +361,9 @@ pub struct TimeProps {
     #[serde(default, skip_serializing_if = "is_default")]
     pub family: Family,
     #[serde(default, skip_serializing_if = "is_default")]
-    pub tone: Tone,
+    pub color: Color,
     #[serde(default, skip_serializing_if = "is_default")]
-    pub tone_in: States<Tone>,
+    pub color_in: States<Color>,
 }
 
 impl PrimitiveProps for TimeProps {
@@ -379,9 +379,9 @@ pub struct IconProps {
     #[serde(default, skip_serializing_if = "is_default")]
     pub size: IconSize,
     #[serde(default, skip_serializing_if = "is_default")]
-    pub tone: Tone,
+    pub color: Color,
     #[serde(default, skip_serializing_if = "is_default")]
-    pub tone_in: States<Tone>,
+    pub color_in: States<Color>,
     /// What a screen reader says for the icon. Without one the icon is
     /// decorative and skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]

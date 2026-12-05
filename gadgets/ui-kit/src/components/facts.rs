@@ -7,7 +7,7 @@
 use super::{flex, line_text, padding};
 use crate::primitives::{Sizing, TimeProps};
 use crate::text::Line;
-use crate::tokens::{Align, Axis, TextSize, TimeStyle, Tone, Weight};
+use crate::tokens::{Align, Axis, Color, TextSize, TimeStyle, Weight};
 use crate::{Dimensions, Primitive, Size, Space};
 
 /// How tall one fact is as a row, and as a cell.
@@ -68,15 +68,15 @@ pub fn facts<A>(facts: Vec<Fact>, layout: FactsLayout) -> Primitive<A> {
 
 fn value<A>(value: FactValue, size: TextSize) -> Primitive<A> {
     match value {
-        FactValue::Text(text) => line_text(&text, size, Weight::Regular, Tone::Normal),
+        FactValue::Text(text) => line_text(&text, size, Weight::Regular, Color::Text),
         FactValue::Time { unix_seconds } => Primitive::from(TimeProps {
             unix_seconds,
             style: TimeStyle::Relative,
             size,
             weight: Weight::Regular,
             family: Default::default(),
-            tone: Tone::Normal,
-            tone_in: Default::default(),
+            color: Color::Text,
+            color_in: Default::default(),
         }),
     }
 }
@@ -91,7 +91,7 @@ fn fact_row<A>(fact: Fact) -> Primitive<A> {
             &fact.label,
             TextSize::Base,
             Weight::Regular,
-            Tone::Muted,
+            Color::TextSecondary,
         )],
     );
     label.sizing.shrink = 0.0;
@@ -114,7 +114,12 @@ fn fact_row<A>(fact: Fact) -> Primitive<A> {
 
 /// The label in caption size over the value.
 fn fact_cell<A>(fact: Fact) -> Primitive<A> {
-    let label = line_text(&fact.label, TextSize::Sm, Weight::Regular, Tone::Muted);
+    let label = line_text(
+        &fact.label,
+        TextSize::Sm,
+        Weight::Regular,
+        Color::TextSecondary,
+    );
     let mut cell = flex(
         Axis::Vertical,
         2.0,
@@ -141,7 +146,12 @@ pub fn status_line<A>(text: &Line) -> Primitive<A> {
     let mut row = flex(
         Axis::Horizontal,
         0.0,
-        vec![line_text(text, TextSize::Sm, Weight::Regular, Tone::Muted)],
+        vec![line_text(
+            text,
+            TextSize::Sm,
+            Weight::Regular,
+            Color::TextSecondary,
+        )],
     );
     row.layout.padding = padding(16.0, 16.0, 0.0, 0.0);
     Primitive::from(row)

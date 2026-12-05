@@ -11,7 +11,7 @@ use gpui::{
     Div, InteractiveElement, Stateful, StatefulInteractiveElement, StyleRefinement, Styled, div,
 };
 use torchsnap_ui_kit::Edges;
-use torchsnap_ui_kit::tokens::{Look, States, Style, Tone};
+use torchsnap_ui_kit::tokens::{Color, Look, States, Style};
 
 use super::{ActionableState, Context, style};
 use crate::theme::Theme;
@@ -27,8 +27,9 @@ pub(super) fn in_state<T: Copy>(base: T, states: &States<T>, context: &Context) 
         .unwrap_or(base)
 }
 
-pub(super) fn tone_in(tone: Tone, tones: &States<Tone>, context: &Context) -> Tone {
-    in_state(tone, tones, context)
+/// The colour of a text, time or icon in the context's state.
+pub(super) fn color_in(color: Color, colors: &States<Color>, context: &Context) -> Color {
+    in_state(color, colors, context)
 }
 
 /// `deviation` on top of `base`: what the deviation sets replaces, the
@@ -67,12 +68,11 @@ fn refinement(
     deviation: Style,
     theme: &Theme,
 ) -> impl FnOnce(StyleRefinement) -> StyleRefinement + use<> {
-    let palette = theme.colors;
-    let metrics = theme.metrics;
+    let theme = *theme;
     move |refinement| {
         let mut target = div();
         *target.style() = refinement;
-        let mut target = style::apply_style(target, &deviation, &palette, &metrics);
+        let mut target = style::apply_style(target, &deviation, &theme);
         target.style().clone()
     }
 }
@@ -87,7 +87,7 @@ pub(super) fn apply_look<E: Styled + InteractiveElement>(
     theme: &Theme,
 ) -> E {
     let style = look_in(look, context.state);
-    let element = style::apply_style(element, &style, &theme.colors, &theme.metrics);
+    let element = style::apply_style(element, &style, theme);
     match (&context.group, look.hover) {
         (Some(group), Some(hover)) => element.group_hover(group.clone(), refinement(hover, theme)),
         _ => element,

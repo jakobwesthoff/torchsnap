@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A `text`: its size, weight, family and tone in the state of the
+//! A `text`: its size, weight, family and colour in the state of the
 //! actionable above, a line limit and highlights.
 
 use std::rc::Rc;
@@ -24,8 +24,8 @@ pub(super) fn render<A: Clone + 'static>(
     cx: &mut App,
 ) -> AnyElement {
     let theme = Theme::of(cx);
-    let tone = look::tone_in(props.tone, &props.tone_in, context);
-    let colour = style::text_colour(tone, &theme.colors);
+    let color = look::color_in(props.color, &props.color_in, context);
+    let colour = style::colour(color, &theme);
     let element = style::text_style(
         div(),
         props.size,

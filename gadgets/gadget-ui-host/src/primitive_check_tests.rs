@@ -157,7 +157,7 @@ mod components {
     use torchsnap_ui_kit::components::*;
     use torchsnap_ui_kit::primitives::{Alt, ImageProps, ImageSource};
     use torchsnap_ui_kit::text::{Block, Line};
-    use torchsnap_ui_kit::tokens::{Axis, Tone};
+    use torchsnap_ui_kit::tokens::{Axis, Scale};
     use torchsnap_ui_kit::{Actions, Icon, Primitive};
 
     use super::*;
@@ -183,7 +183,7 @@ mod components {
                 Accessory::Text(line("2 KB")),
                 Accessory::Badge {
                     label: line("Pinned"),
-                    tone: Tone::Accent,
+                    scale: Scale::Accent,
                 },
             ],
             actions: Actions::new().primary("Paste", format!("paste:{key}")),
@@ -207,7 +207,7 @@ mod components {
             })
         };
         passes("list entry", entry("one"));
-        passes("badge", badge(&line("Beta"), Tone::Warning));
+        passes("badge", badge(&line("Beta"), Scale::Warning));
         passes("card", card(text("2 + 2 = 4")));
         passes(
             "group",

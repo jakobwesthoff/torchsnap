@@ -10,7 +10,7 @@ use super::frames::selection_edge;
 use super::{badge, fixed, flex, line_text, padding};
 use crate::primitives::{ActionableProps, IconProps, Sizing, TextProps, TimeProps};
 use crate::text::{Block, Line};
-use crate::tokens::{Axis, IconSize, TextSize, TimeStyle, Tone, Weight};
+use crate::tokens::{Axis, Color, IconSize, Scale, TextSize, TimeStyle, Weight};
 use crate::{Actions, Dimensions, Icon, Key, Primitive, Size};
 
 /// The room of a list entry's icon: the icon stands centred in a square of
@@ -57,7 +57,7 @@ pub enum Accessory {
     },
     Badge {
         label: Line,
-        tone: Tone,
+        scale: Scale,
     },
     Icon(Icon),
 }
@@ -141,8 +141,8 @@ fn icon_box<A>(icon: Icon) -> Primitive<A> {
     let glyph = Primitive::from(IconProps {
         icon,
         size: IconSize::Lg,
-        tone: Tone::Normal,
-        tone_in: Default::default(),
+        color: Color::Text,
+        color_in: Default::default(),
         label: None,
     });
     let mut frame = flex(Axis::Horizontal, 0.0, vec![glyph]);
@@ -171,7 +171,7 @@ fn texts<A>(
         lines.push(Primitive::from(TextProps {
             text: Block::from(subtitle.clone()),
             size: TextSize::Sm,
-            tone: Tone::Muted,
+            color: Color::TextSecondary,
             max_lines: Some(size.subtitle_lines()),
             ..TextProps::default()
         }));
@@ -185,22 +185,24 @@ fn texts<A>(
 
 fn accessory<A>(accessory: Accessory) -> Primitive<A> {
     match accessory {
-        Accessory::Text(text) => line_text(&text, TextSize::Sm, Weight::Regular, Tone::Muted),
+        Accessory::Text(text) => {
+            line_text(&text, TextSize::Sm, Weight::Regular, Color::TextSecondary)
+        }
         Accessory::Time { unix_seconds } => Primitive::from(TimeProps {
             unix_seconds,
             style: TimeStyle::Relative,
             size: TextSize::Sm,
             weight: Weight::Regular,
             family: Default::default(),
-            tone: Tone::Muted,
-            tone_in: Default::default(),
+            color: Color::TextSecondary,
+            color_in: Default::default(),
         }),
-        Accessory::Badge { label, tone } => badge(&label, tone),
+        Accessory::Badge { label, scale } => badge(&label, scale),
         Accessory::Icon(icon) => Primitive::from(IconProps {
             icon,
             size: IconSize::Sm,
-            tone: Tone::Muted,
-            tone_in: Default::default(),
+            color: Color::TextSecondary,
+            color_in: Default::default(),
             label: None,
         }),
     }

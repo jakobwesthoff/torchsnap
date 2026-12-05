@@ -24,8 +24,8 @@ pub(super) fn render<A: Clone + 'static>(
     cx: &mut App,
 ) -> AnyElement {
     let theme = Theme::of(cx);
-    let tone = look::tone_in(props.tone, &props.tone_in, context);
-    let colour = style::text_colour(tone, &theme.colors);
+    let color = look::color_in(props.color, &props.color_in, context);
+    let colour = style::colour(color, &theme);
     let frame = style::text_style(
         div(),
         props.size,

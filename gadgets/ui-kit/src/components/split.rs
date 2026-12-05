@@ -8,7 +8,7 @@ use super::facts::{Fact, FactsLayout, facts};
 use super::frames::divider;
 use super::{flex, padding};
 use crate::primitives::{DivProps, ImageProps, Sizing};
-use crate::tokens::{Align, Axis, Border, Look, Overflow, OverflowMode, Style};
+use crate::tokens::{Align, Axis, Color, Look, Overflow, OverflowMode, Style};
 use crate::{Dimensions, Edges, Key, Primitive, Size};
 
 /// The padding of the detail pane around its content.
@@ -134,7 +134,7 @@ fn detail_pane<A>(detail: Detail<A>) -> Primitive<A> {
     pane.look = Look {
         base: Style {
             border: Edges {
-                left: Some(Border::Subtle),
+                left: Some(Color::Divider),
                 ..Edges::default()
             },
             ..Style::default()

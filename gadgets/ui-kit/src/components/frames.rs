@@ -9,7 +9,7 @@ use super::{flex, line_text, padding};
 use crate::primitives::{DivProps, Sizing};
 use crate::text::Line;
 use crate::tokens::{
-    Align, Axis, Border, Fill, Look, Overflow, OverflowMode, Radius, Style, TextSize, Tone, Weight,
+    Align, Axis, Color, Look, Overflow, OverflowMode, Radius, Step, Style, TextSize, Weight,
 };
 use crate::{Dimensions, Edges, Primitive, Size};
 
@@ -62,13 +62,13 @@ pub(super) fn selection_edge() -> Look {
     };
     Look {
         base: Style {
-            border: left(Border::Clear),
+            border: left(Color::Clear),
             border_width: Some(2.0),
             ..Style::default()
         },
         selected: Some(Style {
-            fill: Some(Fill::Selection),
-            border: left(Border::Accent),
+            fill: Some(Color::Selection),
+            border: left(Color::Accent(Step::of(9))),
             ..Style::default()
         }),
         ..Look::default()
@@ -93,8 +93,8 @@ pub fn group<A>(title: Option<&Line>, children: Vec<Primitive<A>>) -> Primitive<
     };
     body.look = Look {
         base: Style {
-            fill: Some(Fill::Surface),
-            border: Edges::all(Some(Border::Strong)),
+            fill: Some(Color::Surface),
+            border: Edges::all(Some(Color::Border)),
             radius: Some(Radius::Lg),
             ..Style::default()
         },
@@ -106,7 +106,12 @@ pub fn group<A>(title: Option<&Line>, children: Vec<Primitive<A>>) -> Primitive<
     let mut heading = flex(
         Axis::Horizontal,
         0.0,
-        vec![line_text(title, TextSize::Sm, Weight::Regular, Tone::Muted)],
+        vec![line_text(
+            title,
+            TextSize::Sm,
+            Weight::Regular,
+            Color::TextSecondary,
+        )],
     );
     heading.layout.padding = padding(4.0, 4.0, 0.0, 0.0);
     heading.sizing.size.height = Size::Points(GROUP_TITLE_HEIGHT);
@@ -141,7 +146,7 @@ pub fn divider<A>(parent: Axis) -> Primitive<A> {
         },
         look: Look {
             base: Style {
-                fill: Some(Fill::Line),
+                fill: Some(Color::Border),
                 ..Style::default()
             },
             ..Look::default()

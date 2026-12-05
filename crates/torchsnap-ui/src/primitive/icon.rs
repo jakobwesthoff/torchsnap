@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! An `icon`: a Heroicon in its tone, an emoji, or a picture from the
+//! An `icon`: a Heroicon in its colour, an emoji, or a picture from the
 //! owner. A spin of the `animate` above turns a Heroicon.
 
 use std::rc::Rc;
@@ -31,8 +31,8 @@ pub(super) fn render<A: Clone + 'static>(
 ) -> AnyElement {
     let theme = Theme::of(cx);
     let side = px(style::icon_side(props.size));
-    let tone = look::tone_in(props.tone, &props.tone_in, context);
-    let colour = style::tone_colour(tone, &theme.colors);
+    let color = look::color_in(props.color, &props.color_in, context);
+    let colour = style::colour(color, &theme);
     let frame = div()
         .flex_none()
         .size(side)

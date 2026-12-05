@@ -34,16 +34,16 @@ fn every_primitive() -> Wire {
     let icon = Wire::from(IconProps {
         icon: Icon::HeroIcon("clipboard".into()),
         size: IconSize::Sm,
-        tone: Tone::Muted,
-        tone_in: States::default(),
+        color: Color::TextSecondary,
+        color_in: States::default(),
         label: None,
     });
     let title = Wire::from(TextProps {
         text: block("Hello world"),
         max_lines: Some(1),
         highlights: vec![0, 1],
-        tone_in: States {
-            selected: Some(Tone::Accent),
+        color_in: States {
+            selected: Some(Color::Accent(Step::of(9))),
             ..States::default()
         },
         ..TextProps::default()
@@ -62,7 +62,7 @@ fn every_primitive() -> Wire {
         },
         look: Look {
             selected: Some(Style {
-                fill: Some(Fill::Selection),
+                fill: Some(Color::Selection),
                 ..Style::default()
             }),
             ..Look::default()
@@ -80,7 +80,7 @@ fn every_primitive() -> Wire {
     let bar = Wire::from(DivProps {
         look: Look {
             base: Style {
-                fill: Some(Fill::Tint(Tone::Muted)),
+                fill: Some(Color::Neutral(Step::of(3))),
                 radius: Some(Radius::Sm),
                 ..Style::default()
             },
@@ -265,7 +265,7 @@ fn a_node_is_an_object_with_the_primitives_name_as_its_only_key() {
     let row = json!({ "div": {
         "key": "clip-42",
         "layout": { "axis": "horizontal", "align": "center" },
-        "look": { "selected": { "fill": "selection", "border": { "left": "accent" } } },
+        "look": { "selected": { "fill": "selection", "border": { "left": { "accent": 9 } } } },
         "children": [
             { "icon": { "icon": { "hero-icon": "clipboard" } } },
             { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }
@@ -277,7 +277,7 @@ fn a_node_is_an_object_with_the_primitives_name_as_its_only_key() {
     };
     assert_eq!(
         div.look.selected.and_then(|style| style.border.left),
-        Some(Border::Accent)
+        Some(Color::Accent(Step::of(9)))
     );
     assert_eq!(
         div.layout.gap,
@@ -326,8 +326,8 @@ fn an_unknown_field_is_refused_at_any_depth() {
             "shadow",
         ),
         (
-            json!({ "div": { "children": [{ "icon": { "icon": { "emoji": "🙂" }, "color": "red" } }] } }),
-            "color",
+            json!({ "div": { "children": [{ "icon": { "icon": { "emoji": "🙂" }, "tint": "red" } }] } }),
+            "tint",
         ),
     ] {
         let error = serde_json::from_value::<Wire>(tree).expect_err("an unknown field");
@@ -557,9 +557,9 @@ fn check_reports_text_lines_highlights_and_blank_labels() {
 #[test]
 fn the_look_tokens_have_their_wire_names() {
     let style = Style {
-        fill: Some(Fill::AccentHover),
+        fill: Some(Color::Accent(Step::of(10))),
         border: Edges {
-            left: Some(Border::Clear),
+            left: Some(Color::Clear),
             ..Edges::default()
         },
         border_width: Some(2.0),
@@ -568,16 +568,46 @@ fn the_look_tokens_have_their_wire_names() {
     assert_eq!(
         serde_json::to_value(style).expect("a style writes"),
         json!({
-            "fill": "accent_hover",
+            "fill": { "accent": 10 },
             "border": { "left": "clear" },
             "border_width": 2.0,
             "radius": "xl"
         })
     );
-    let placeholder: Fill = serde_json::from_value(json!("placeholder")).expect("a fill reads");
-    assert_eq!(placeholder, Fill::Placeholder);
+    let placeholder: Color = serde_json::from_value(json!("placeholder")).expect("a role reads");
+    assert_eq!(placeholder, Color::Placeholder);
     let large: IconSize = serde_json::from_value(json!("lg")).expect("an icon size reads");
     assert_eq!(large, IconSize::Lg);
+}
+
+#[test]
+fn a_colour_is_a_role_a_step_of_a_scale_or_a_scale_s_contrast() {
+    let read = |value| serde_json::from_value::<Color>(value);
+    assert_eq!(
+        read(json!("text_muted")).expect("a role reads"),
+        Color::TextMuted
+    );
+    assert_eq!(
+        read(json!({ "danger": 11 })).expect("a step reads"),
+        Color::Danger(Step::of(11))
+    );
+    assert_eq!(
+        read(json!({ "contrast": "warning" })).expect("a contrast reads"),
+        Color::Contrast(Scale::Warning)
+    );
+    assert_eq!(
+        serde_json::to_value(Color::Neutral(Step::of(1))).expect("a step writes"),
+        json!({ "neutral": 1 })
+    );
+}
+
+#[test]
+fn a_colour_step_outside_one_to_twelve_does_not_decode() {
+    for step in [0, 13] {
+        let error = serde_json::from_value::<Color>(json!({ "accent": step }))
+            .expect_err("only steps 1 to 12 exist");
+        assert!(error.to_string().contains("1 to 12"), "{error}");
+    }
 }
 
 #[test]

@@ -18,7 +18,7 @@ use gpui::{
 };
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::Section;
-use torchsnap_ui_kit::tokens::Tone;
+use torchsnap_ui_kit::tokens::Color;
 
 use super::report::CollectionFrame;
 use super::{Context, TreeOwner, child_key, draw, style};
@@ -272,7 +272,7 @@ impl<A: Clone + 'static> Collection<'_, A> {
 
         let theme = Theme::of(cx);
         let header_step = TextStep::Xs.of(&theme.metrics);
-        let header_colour = style::text_colour(Tone::Muted, &theme.colors);
+        let header_colour = style::colour(Color::TextSecondary, &theme);
         let mut drawn = Vec::with_capacity(visible.len());
         for (line, top) in &lines.lines[visible] {
             let place = div().absolute().left_0().w_full().top(px(*top));

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui::{AppContext, TestAppContext, VisualTestContext, px};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::text::Line;
-use torchsnap_ui_kit::tokens::{Axis, Fill, Overflow, OverflowMode, TextSize};
+use torchsnap_ui_kit::tokens::{Axis, Color, Overflow, OverflowMode, Step, TextSize};
 use torchsnap_ui_kit::{Actions, Dimensions, Primitive, Size};
 
 use super::animate::SLIDE_LEAD;
@@ -19,7 +19,7 @@ use super::*;
 use crate::controls::testing::{click_selector, paints_background};
 use crate::test_support::probe;
 use crate::theme::{Colors, Metrics, Theme};
-use torchsnap_ui_kit::tokens::{Look, States, Style, Tone};
+use torchsnap_ui_kit::tokens::{Look, Scale, States, Style};
 
 fn line(text: &str) -> Line {
     Line::new(text).expect("a test's line fits")
@@ -376,7 +376,7 @@ fn selectable_entry() -> Primitive<String> {
         sizing: width(40.0),
         look: Look {
             selected: Some(Style {
-                fill: Some(Fill::Selection),
+                fill: Some(Color::Selection),
                 ..Style::default()
             }),
             ..Look::default()
@@ -499,10 +499,10 @@ fn an_actionable_asks_its_owner_for_its_state_by_path(cx: &mut TestAppContext) {
 fn disabled_wins_over_focused_and_selected() {
     let states = States {
         hover: None,
-        selected: Some(Tone::Accent),
-        focused: Some(Tone::Success),
+        selected: Some(Color::Accent(Step::of(9))),
+        focused: Some(Color::Success(Step::of(11))),
         pressed: None,
-        disabled: Some(Tone::Muted),
+        disabled: Some(Color::TextSecondary),
     };
     let scope = |selected, focused, disabled| Context {
         path: "test".into(),
@@ -517,20 +517,20 @@ fn disabled_wins_over_focused_and_selected() {
         report: None,
     };
     assert_eq!(
-        in_state(Tone::Normal, &states, &scope(false, false, false)),
-        Tone::Normal
+        in_state(Color::Text, &states, &scope(false, false, false)),
+        Color::Text
     );
     assert_eq!(
-        in_state(Tone::Normal, &states, &scope(true, false, false)),
-        Tone::Accent
+        in_state(Color::Text, &states, &scope(true, false, false)),
+        Color::Accent(Step::of(9))
     );
     assert_eq!(
-        in_state(Tone::Normal, &states, &scope(true, true, false)),
-        Tone::Success
+        in_state(Color::Text, &states, &scope(true, true, false)),
+        Color::Success(Step::of(11))
     );
     assert_eq!(
-        in_state(Tone::Normal, &states, &scope(true, true, true)),
-        Tone::Muted
+        in_state(Color::Text, &states, &scope(true, true, true)),
+        Color::TextSecondary
     );
 }
 
@@ -557,36 +557,42 @@ fn every_text_size_is_its_step_of_the_scale() {
     }
 }
 
-#[test]
-fn the_look_tokens_map_to_the_palette() {
-    let palette = Colors::light();
-    assert_eq!(
-        style::fill_colour(Fill::Selection, &palette),
-        palette.selection
-    );
-    assert_eq!(style::fill_colour(Fill::Accent, &palette), palette.accent);
-    assert_eq!(
-        style::fill_colour(Fill::Tint(Tone::Danger), &palette),
-        palette.error.opacity(0.15)
-    );
-    assert_eq!(
-        style::fill_colour(Fill::Tint(Tone::Muted), &palette),
-        palette.text_secondary.opacity(0.15)
-    );
-    assert_eq!(
-        style::border_colour(torchsnap_ui_kit::tokens::Border::Accent, &palette),
-        palette.accent
-    );
-    assert_eq!(style::tone_colour(Tone::Warning, &palette), palette.warning);
-    assert_eq!(
-        style::text_colour(Tone::Warning, &palette),
-        palette.text_primary,
-        "amber is too faint for text"
-    );
-    assert_eq!(
-        style::text_colour(Tone::Muted, &palette),
-        palette.text_secondary
-    );
+#[gpui::test]
+fn a_role_takes_the_palette_s_colour_and_a_step_the_scale_s(cx: &mut TestAppContext) {
+    use crate::theme::radix::{ACCENT, NEUTRAL, WARNING};
+    let standard = cx.update(|cx| Theme::of(cx));
+    for (dark, palette) in [(false, Colors::light()), (true, Colors::dark())] {
+        let theme = Theme {
+            appearance: if dark {
+                crate::theme::Appearance::Dark
+            } else {
+                crate::theme::Appearance::Light
+            },
+            colors: palette,
+            ..standard
+        };
+        assert_eq!(style::colour(Color::Selection, &theme), palette.selection);
+        assert_eq!(
+            style::colour(Color::TextSecondary, &theme),
+            palette.text_secondary
+        );
+        assert_eq!(
+            style::colour(Color::Divider, &theme),
+            palette.border_divider
+        );
+        assert_eq!(
+            style::colour(Color::Accent(Step::of(9)), &theme),
+            ACCENT.step(9, dark)
+        );
+        assert_eq!(
+            style::colour(Color::Neutral(Step::of(3)), &theme),
+            NEUTRAL.step(3, dark)
+        );
+        assert_eq!(
+            style::colour(Color::Contrast(Scale::Warning), &theme),
+            WARNING.contrast()
+        );
+    }
 }
 
 #[test]
@@ -661,7 +667,7 @@ fn a_pulse_shows_its_child_only_after_the_loading_wait(cx: &mut TestAppContext) 
         sizing: width(20.0),
         look: Look {
             base: Style {
-                fill: Some(Fill::Accent),
+                fill: Some(Color::Accent(Step::of(9))),
                 ..Style::default()
             },
             ..Look::default()
@@ -690,7 +696,7 @@ fn a_clear_thick_border_keeps_its_room(cx: &mut TestAppContext) {
         look: Look {
             base: Style {
                 border: torchsnap_ui_kit::Edges {
-                    left: Some(torchsnap_ui_kit::tokens::Border::Clear),
+                    left: Some(torchsnap_ui_kit::tokens::Color::Clear),
                     ..torchsnap_ui_kit::Edges::default()
                 },
                 border_width: Some(2.0),
@@ -785,23 +791,23 @@ fn a_virtual_list_is_as_high_as_its_pane_however_many_rows_it_has(cx: &mut TestA
 
 #[test]
 fn a_state_look_keeps_what_it_does_not_set() {
-    use torchsnap_ui_kit::tokens::{Border, Radius};
+    use torchsnap_ui_kit::tokens::Radius;
     let look = Look {
         base: Style {
-            fill: Some(Fill::Subtle),
+            fill: Some(Color::SurfaceSubtle),
             radius: Some(Radius::Md),
             ..Style::default()
         },
         selected: Some(Style {
-            fill: Some(Fill::Selection),
+            fill: Some(Color::Selection),
             border: torchsnap_ui_kit::Edges {
-                left: Some(Border::Accent),
+                left: Some(Color::Accent(Step::of(9))),
                 ..torchsnap_ui_kit::Edges::default()
             },
             ..Style::default()
         }),
         disabled: Some(Style {
-            fill: Some(Fill::Raised),
+            fill: Some(Color::SurfaceSubtle),
             ..Style::default()
         }),
         ..Look::default()
@@ -811,18 +817,18 @@ fn a_state_look_keeps_what_it_does_not_set() {
         ..ActionableState::default()
     };
     let style = look_in(&look, selected);
-    assert_eq!(style.fill, Some(Fill::Selection));
+    assert_eq!(style.fill, Some(Color::Selection));
     assert_eq!(style.radius, Some(Radius::Md), "the base's radius stays");
-    assert_eq!(style.border.left, Some(Border::Accent));
+    assert_eq!(style.border.left, Some(Color::Accent(Step::of(9))));
     let both = ActionableState {
         disabled: true,
         ..selected
     };
     let style = look_in(&look, both);
-    assert_eq!(style.fill, Some(Fill::Raised), "disabled wins");
+    assert_eq!(style.fill, Some(Color::SurfaceSubtle), "disabled wins");
     assert_eq!(
         style.border.left,
-        Some(Border::Accent),
+        Some(Color::Accent(Step::of(9))),
         "and keeps the selected edge"
     );
 }
@@ -960,7 +966,7 @@ fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
                 sizing: width(40.0),
                 look: Look {
                     selected: Some(Style {
-                        fill: Some(Fill::Selection),
+                        fill: Some(Color::Selection),
                         ..Style::default()
                     }),
                     ..Look::default()

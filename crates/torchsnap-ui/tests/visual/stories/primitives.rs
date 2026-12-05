@@ -18,8 +18,8 @@ use torchsnap_ui_kit::primitives::{
 };
 use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::tokens::{
-    Align, Axis, Border, Display, Fill, Grid, Look, Radius, States, Style, TextSize, TimeStyle,
-    Tone, TrackMin, Tracks, Weight,
+    Align, Axis, Color, Display, Grid, Look, Radius, Scale, States, Step, Style, TextSize,
+    TimeStyle, TrackMin, Tracks, Weight,
 };
 use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Primitive, Size, Space};
 
@@ -28,7 +28,7 @@ use super::Story;
 pub const STORIES: &[Story] = &[
     Story::new("Primitives", "rows in their states", rows).sized(360.0, 200.0),
     Story::new("Primitives", "text sizes", text_sizes).sized(360.0, 260.0),
-    Story::new("Primitives", "tones and fills", tones).sized(360.0, 120.0),
+    Story::new("Primitives", "scales and fills", scales).sized(360.0, 120.0),
     Story::new("Primitives", "grid div", grid_div).sized(360.0, 120.0),
     Story::new("Primitives", "virtual list with sections", list).sized(360.0, 220.0),
     Story::new("Primitives", "virtual grid", grid).sized(360.0, 180.0),
@@ -95,11 +95,11 @@ pub(super) fn drawn(tree: Primitive<String>) -> AnyElement {
     TreeElement::new("story", Rc::new(tree), owner).into_any_element()
 }
 
-fn text(text: &str, size: TextSize, tone: Tone) -> Primitive<String> {
+fn text(text: &str, size: TextSize, color: Color) -> Primitive<String> {
     Primitive::from(TextProps {
         text: block(text),
         size,
-        tone,
+        color,
         ..TextProps::default()
     })
 }
@@ -123,9 +123,9 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
     let icon = Primitive::from(IconProps {
         icon: Icon::HeroIcon("clipboard".into()),
         size: torchsnap_ui_kit::tokens::IconSize::Md,
-        tone: Tone::Muted,
-        tone_in: States {
-            selected: Some(Tone::Accent),
+        color: Color::TextSecondary,
+        color_in: States {
+            selected: Some(Color::Accent(Step::of(9))),
             ..States::default()
         },
         label: None,
@@ -141,9 +141,9 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
     let subtitle = Primitive::from(TextProps {
         text: block("Copied from the terminal"),
         size: TextSize::Xs,
-        tone: Tone::Muted,
-        tone_in: States {
-            selected: Some(Tone::Normal),
+        color: Color::TextSecondary,
+        color_in: States {
+            selected: Some(Color::Text),
             ..States::default()
         },
         max_lines: Some(1),
@@ -162,7 +162,7 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
         unix_seconds: 1_764_201_000,
         style: TimeStyle::Relative,
         size: TextSize::Xs,
-        tone: Tone::Muted,
+        color: Color::TextSecondary,
         ..TimeProps::default()
     });
     let row = Primitive::from(DivProps {
@@ -178,15 +178,15 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
                 ..Style::default()
             },
             selected: Some(Style {
-                fill: Some(Fill::Selection),
+                fill: Some(Color::Selection),
                 border: Edges {
-                    left: Some(Border::Accent),
+                    left: Some(Color::Accent(Step::of(9))),
                     ..Edges::default()
                 },
                 ..Style::default()
             }),
             disabled: Some(Style {
-                fill: Some(Fill::Subtle),
+                fill: Some(Color::SurfaceSubtle),
                 ..Style::default()
             }),
             ..Look::default()
@@ -230,24 +230,25 @@ fn text_sizes(_: &mut Window, _: &mut App) -> AnyElement {
         2.0,
         sizes
             .into_iter()
-            .map(|(size, name)| text(name, size, Tone::Normal))
+            .map(|(size, name)| text(name, size, Color::Text))
             .collect(),
     ))
 }
 
-fn tones(_: &mut Window, _: &mut App) -> AnyElement {
-    let tones = [
-        (Tone::Normal, "normal"),
-        (Tone::Muted, "muted"),
-        (Tone::Accent, "accent"),
-        (Tone::Success, "success"),
-        (Tone::Warning, "warning"),
-        (Tone::Danger, "danger"),
+fn scales(_: &mut Window, _: &mut App) -> AnyElement {
+    // Each scale as a pill: its text step on its fill at rest.
+    let scales = [
+        (Scale::Neutral, "neutral"),
+        (Scale::Accent, "accent"),
+        (Scale::Success, "success"),
+        (Scale::Warning, "warning"),
+        (Scale::Danger, "danger"),
+        (Scale::Info, "info"),
     ];
-    let badges = tones
+    let badges = scales
         .into_iter()
-        .map(|(tone, name)| {
-            let label = text(name, TextSize::Xs, tone);
+        .map(|(scale, name)| {
+            let label = text(name, TextSize::Xs, scale.step(Step::of(11)));
             Primitive::from(DivProps {
                 layout: Layout {
                     padding: Edges {
@@ -260,7 +261,7 @@ fn tones(_: &mut Window, _: &mut App) -> AnyElement {
                 },
                 look: Look {
                     base: Style {
-                        fill: Some(Fill::Tint(tone)),
+                        fill: Some(scale.step(Step::of(3))),
                         radius: Some(Radius::Full),
                         ..Style::default()
                     },
@@ -279,30 +280,35 @@ fn tones(_: &mut Window, _: &mut App) -> AnyElement {
         children: badges,
         ..DivProps::default()
     });
-    let boxes = [Fill::Subtle, Fill::Raised, Fill::Accent, Fill::Selection]
-        .into_iter()
-        .map(|fill| {
-            Primitive::from(DivProps {
-                sizing: Sizing {
-                    size: Dimensions {
-                        width: Size::Points(40.0),
-                        height: Size::Points(24.0),
-                    },
-                    ..Sizing::default()
+    let boxes = [
+        Color::SurfaceSubtle,
+        Color::SurfaceSubtle,
+        Color::Accent(Step::of(9)),
+        Color::Selection,
+    ]
+    .into_iter()
+    .map(|fill| {
+        Primitive::from(DivProps {
+            sizing: Sizing {
+                size: Dimensions {
+                    width: Size::Points(40.0),
+                    height: Size::Points(24.0),
                 },
-                look: Look {
-                    base: Style {
-                        fill: Some(fill),
-                        border: Edges::all(Some(Border::Subtle)),
-                        radius: Some(Radius::Sm),
-                        ..Style::default()
-                    },
-                    ..Look::default()
+                ..Sizing::default()
+            },
+            look: Look {
+                base: Style {
+                    fill: Some(fill),
+                    border: Edges::all(Some(Color::Divider)),
+                    radius: Some(Radius::Sm),
+                    ..Style::default()
                 },
-                ..DivProps::default()
-            })
+                ..Look::default()
+            },
+            ..DivProps::default()
         })
-        .collect();
+    })
+    .collect();
     let fills = Primitive::from(DivProps {
         layout: Layout {
             gap: Space::Points(6.0),
@@ -320,12 +326,12 @@ fn grid_div(_: &mut Window, _: &mut App) -> AnyElement {
             .into_iter()
             .enumerate()
             .map(|(index, name)| {
-                let tone = if index % 2 == 0 {
-                    Tone::Muted
+                let color = if index % 2 == 0 {
+                    Color::TextSecondary
                 } else {
-                    Tone::Normal
+                    Color::Text
                 };
-                text(name, TextSize::Xs, tone)
+                text(name, TextSize::Xs, color)
             })
             .collect();
     drawn(Primitive::from(DivProps {
@@ -356,7 +362,7 @@ fn placeholder_row() -> Primitive<String> {
             },
             look: Look {
                 base: Style {
-                    fill: Some(Fill::Tint(Tone::Muted)),
+                    fill: Some(Color::Neutral(Step::of(3))),
                     radius: Some(Radius::Sm),
                     ..Style::default()
                 },
@@ -397,7 +403,7 @@ fn placeholder_cell() -> Primitive<String> {
         },
         look: Look {
             base: Style {
-                fill: Some(Fill::Tint(Tone::Muted)),
+                fill: Some(Color::Neutral(Step::of(3))),
                 radius: Some(Radius::Sm),
                 ..Style::default()
             },
@@ -475,8 +481,8 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
             let icon = Primitive::from(IconProps {
                 icon: Icon::HeroIcon(name.into()),
                 size: torchsnap_ui_kit::tokens::IconSize::Md,
-                tone: Tone::Normal,
-                tone_in: States::default(),
+                color: Color::Text,
+                color_in: States::default(),
                 label: Some(line(name)),
             });
             Primitive::from(DivProps {
@@ -538,7 +544,7 @@ fn text_layout(_: &mut Window, _: &mut App) -> AnyElement {
             },
             look: Look {
                 base: Style {
-                    border: Edges::all(Some(Border::Subtle)),
+                    border: Edges::all(Some(Color::Divider)),
                     ..Style::default()
                 },
                 ..Look::default()

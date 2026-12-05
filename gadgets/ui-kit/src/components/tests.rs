@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::tokens::{Border, Fill, IconSize};
+use crate::tokens::{Color, IconSize, Scale, Step};
 use crate::{Icon, Report};
 
 type Tree = Primitive<String>;
@@ -68,7 +68,7 @@ fn full_entry() -> ListEntry<String> {
             },
             Accessory::Badge {
                 label: line("Pinned"),
-                tone: Tone::Accent,
+                scale: Scale::Accent,
             },
             Accessory::Icon(Icon::HeroIcon("star".into())),
         ],
@@ -98,10 +98,10 @@ fn a_list_entry_is_as_tall_as_its_size_and_marks_its_selection() {
         panic!("the entry's child is its row");
     };
     assert_eq!(row.sizing.size.height, Size::Points(76.0));
-    assert_eq!(row.look.base.border.left, Some(Border::Clear));
+    assert_eq!(row.look.base.border.left, Some(Color::Clear));
     let selected = row.look.selected.expect("a selected look");
-    assert_eq!(selected.fill, Some(Fill::Selection));
-    assert_eq!(selected.border.left, Some(Border::Accent));
+    assert_eq!(selected.fill, Some(Color::Selection));
+    assert_eq!(selected.border.left, Some(Color::Accent(Step::of(9))));
 }
 
 #[test]
@@ -142,25 +142,25 @@ fn entry_sizes_grow_by_a_line_of_twenty_points() {
 // =========================================================
 
 #[test]
-fn a_badge_is_its_label_on_the_tint_of_its_tone() {
-    let tree: Tree = badge(&line("Beta"), Tone::Warning);
+fn a_badge_is_its_label_on_step_3_of_its_scale() {
+    let tree: Tree = badge(&line("Beta"), Scale::Warning);
     let Primitive::Div(frame) = &tree else {
         panic!("a badge is a div");
     };
-    assert_eq!(frame.look.base.fill, Some(Fill::Tint(Tone::Warning)));
+    assert_eq!(frame.look.base.fill, Some(Color::Warning(Step::of(3))));
     assert_eq!(frame.sizing.size.height, Size::Points(BADGE_HEIGHT));
     assert_eq!(texts(&tree), ["Beta"]);
     assert!(checks_clean(&tree));
 }
 
 #[test]
-fn a_neutral_badge_writes_its_label_muted() {
-    let tree: Tree = badge(&line("Draft"), Tone::Normal);
-    let tone = nodes(&tree).into_iter().find_map(|node| match node {
-        Primitive::Text(text) => Some(text.tone),
+fn a_neutral_badge_writes_its_label_in_the_secondary_text() {
+    let tree: Tree = badge(&line("Draft"), Scale::Neutral);
+    let color = nodes(&tree).into_iter().find_map(|node| match node {
+        Primitive::Text(text) => Some(text.color),
         _ => None,
     });
-    assert_eq!(tone, Some(Tone::Muted));
+    assert_eq!(color, Some(Color::TextSecondary));
 }
 
 // =========================================================
@@ -184,7 +184,7 @@ fn a_card_holds_its_child_between_its_heights_and_marks_its_selection() {
     assert_eq!(frame.sizing.max.height, Size::Points(CARD_MAX_HEIGHT));
     assert_eq!(
         frame.look.selected.and_then(|style| style.fill),
-        Some(Fill::Selection)
+        Some(Color::Selection)
     );
     assert_eq!(texts(&tree), ["2 + 2 = 4"]);
     assert!(checks_clean(&tree));
@@ -198,7 +198,7 @@ fn a_group_puts_a_hairline_between_its_children_under_its_title() {
     let hairlines = nodes(&tree)
         .into_iter()
         .filter(
-            |node| matches!(node, Primitive::Div(div) if div.look.base.fill == Some(Fill::Line)),
+            |node| matches!(node, Primitive::Div(div) if div.look.base.fill == Some(Color::Border)),
         )
         .count();
     assert_eq!(hairlines, 2);
@@ -211,7 +211,7 @@ fn a_group_without_a_title_is_its_body() {
     let Primitive::Div(body) = &tree else {
         panic!("a group is a div");
     };
-    assert_eq!(body.look.base.fill, Some(Fill::Surface));
+    assert_eq!(body.look.base.fill, Some(Color::Surface));
 }
 
 #[test]
@@ -288,11 +288,11 @@ fn facts_as_cells_wrap_at_their_width() {
 fn a_status_line_is_one_muted_line() {
     let tree: Tree = status_line(&line("3 items"));
     assert_eq!(texts(&tree), ["3 items"]);
-    let tone = nodes(&tree).into_iter().find_map(|node| match node {
-        Primitive::Text(text) => Some((text.tone, text.max_lines)),
+    let color = nodes(&tree).into_iter().find_map(|node| match node {
+        Primitive::Text(text) => Some((text.color, text.max_lines)),
         _ => None,
     });
-    assert_eq!(tone, Some((Tone::Muted, Some(1))));
+    assert_eq!(color, Some((Color::TextSecondary, Some(1))));
 }
 
 // =========================================================
@@ -327,26 +327,26 @@ fn a_button_is_an_actionable_whose_frame_follows_its_kind() {
         ..Button::new("save", line("Save"), crate::Actions::new())
     });
     let frame = frame_of(&primary);
-    assert_eq!(frame.look.base.fill, Some(Fill::Accent));
+    assert_eq!(frame.look.base.fill, Some(Color::Accent(Step::of(9))));
     assert_eq!(
         frame.look.hover.and_then(|s| s.fill),
-        Some(Fill::AccentHover)
+        Some(Color::Accent(Step::of(10)))
     );
     assert_eq!(frame.sizing.size.height, Size::Points(BUTTON_HEIGHT));
-    let tone = nodes(&primary).into_iter().find_map(|node| match node {
-        Primitive::Text(text) => Some(text.tone),
+    let color = nodes(&primary).into_iter().find_map(|node| match node {
+        Primitive::Text(text) => Some(text.color),
         _ => None,
     });
-    assert_eq!(tone, Some(Tone::OnAccent));
+    assert_eq!(color, Some(Color::Contrast(Scale::Accent)));
     assert!(checks_clean(&primary));
 
     let outline: Tree = button(Button::new("cancel", line("Cancel"), crate::Actions::new()));
     let frame = frame_of(&outline);
     assert_eq!(frame.look.base.fill, None);
-    assert_eq!(frame.look.base.border.top, Some(Border::Strong));
+    assert_eq!(frame.look.base.border.top, Some(Color::Border));
     assert_eq!(
         frame.look.focused.and_then(|s| s.border.top),
-        Some(Border::Accent)
+        Some(Color::Accent(Step::of(9)))
     );
 }
 
@@ -569,7 +569,7 @@ fn every_placeholder_pulses_in_the_placeholder_fill() {
         );
         assert!(nodes(tree).into_iter().any(|node| matches!(
             node,
-            Primitive::Div(div) if div.look.base.fill == Some(Fill::Placeholder)
+            Primitive::Div(div) if div.look.base.fill == Some(Color::Placeholder)
         )));
         assert!(checks_clean(tree));
     }

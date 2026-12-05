@@ -144,17 +144,37 @@ theme.
 | Size | `2xs` 10 px, `xs` 11 px, `sm` 12 px, `md` 13 px, `base` 14 px, `lg` 16 px, `xl` 18 px, `2xl` 20 px, `3xl` 28 px |
 | Weight | `regular`, `medium`, `semibold` |
 | Family | `sans`, `mono` |
-| Tone | `normal`, `muted`, `accent`, `success`, `warning`, `danger` |
+| Colour | a colour (see "Colours") |
 
 The steps are all the text sizes of the theme. The text steps of
 `torchsnap-ui` (`TextStep`) use the same scale.
+
+### Colours
+
+One `Color` serves text, icons, fills and borders. It is a role or a step
+of a colour scale.
+
+| Kind | Values |
+|---|---|
+| Role | `text`, `text_secondary`, `text_muted`, `surface`, `surface_subtle`, `hover`, `active`, `selection`, `border`, `divider`, `placeholder`, `clear` |
+| Step | `{"<scale>": <step>}` with the scale `neutral`, `accent`, `danger`, `warning`, `success` or `info` and the step 1 to 12 |
+| Contrast | `{"contrast": "<scale>"}`: text and icons on step 9 of the scale |
+
+The host resolves a role for the light and the dark appearance, and may
+give it different steps in each, such as the selected row's fill. A step
+is the same step in both appearances; every scale has its own values per
+appearance, so a step keeps its job and its contrast in both. The jobs of
+the steps: 1 and 2 backgrounds, 3 to 5 the fills of an element at rest,
+under the pointer and pressed, 6 to 8 borders, 9 and 10 the solid colour
+and its hover, 11 and 12 text. `clear` is no colour, but a border's room.
+A step outside 1 to 12 does not decode.
 
 ### Divs
 
 | Token | Values |
 |---|---|
-| Fill | `none`, `subtle`, `raised`, `surface`, `line`, `hover`, `active`, `accent`, `accent_hover`, `danger`, `selection`, a muted fill per tone, `placeholder` |
-| Border, per side | `none`, `subtle`, `strong`, `accent`, `clear` (no colour, but the border's room) |
+| Fill | `none` or a colour |
+| Border, per side | `none` or a colour |
 | Border width | points, 0 to 4, for every side that has a border; 1 when no look sets one |
 | Radius | `none`, `sm` 4 px, `md` 6 px, `lg` 8 px, `xl` 12 px, `full` |
 
@@ -173,10 +193,10 @@ top, right, bottom, left.
 
 A `div` can name a deviation of its look for each state: `hover`,
 `selected`, `focused`, `pressed`, `disabled`. It takes the state from its
-nearest actionable ancestor, so the text inside a row can change its tone
+nearest actionable ancestor, so the text inside a row can change its colour
 when the row is selected. The host decides which state applies; the
 gadget decides how each state looks, the focus look included. A `text`,
-`time` or `icon` names its tone per state in `tone_in`.
+`time` or `icon` names its colour per state in `color_in`.
 
 ```rust
 pub struct Look {
@@ -189,8 +209,8 @@ pub struct Look {
 }
 
 pub struct Style {
-    pub fill: Option<Fill>,
-    pub border: Edges<Option<Border>>,
+    pub fill: Option<Color>,
+    pub border: Edges<Option<Color>>,
     pub border_width: Option<f32>,
     pub radius: Option<Radius>,
 }
@@ -201,8 +221,8 @@ pub struct Style {
 | Primitive | What it is |
 |---|---|
 | `div` | Flex or grid container with layout, look, state variants and overflow per axis |
-| `text` | Text with size, weight, family, tone, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that does not wrap keeps each line whole for a parent that clips or scrolls it |
-| `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and tone |
+| `text` | Text with size, weight, family, colour, a line limit, highlights, an alignment (`start`, `center`, `end`) and whether it wraps; a text that does not wrap keeps each line whole for a parent that clips or scrolls it |
+| `time` | A point in time with a style (relative, date, date and time), which the host formats and keeps current with its clock; it takes the text props size, weight, family and colour |
 | `icon` | An icon, `sm` 16 px, `md` 20 px or `lg` 28 px (an emoji at 80 % of that) |
 | `image` | An image |
 | `markdown` | Markdown with links; each link is a tab stop |
@@ -393,7 +413,7 @@ of a `div` or `child` of an actionable.
 { "div": {
     "key": "clip-42",
     "layout": { "axis": "horizontal", "align": "center" },
-    "look": { "selected": { "fill": "selection", "border": { "left": "accent" } } },
+    "look": { "selected": { "fill": "selection", "border": { "left": { "accent": 9 } } } },
     "children": [
       { "icon": { "icon": { "hero-icon": "clipboard" } } },
       { "text": { "text": "Hello world", "size": "base", "max_lines": 1 } }

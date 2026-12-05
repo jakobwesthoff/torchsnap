@@ -10,7 +10,7 @@
 use gpui::{AnyElement, App, Window};
 use torchsnap_ui_kit::components::*;
 use torchsnap_ui_kit::primitives::{DivProps, Layout, TextProps};
-use torchsnap_ui_kit::tokens::{Align, Axis, Tone};
+use torchsnap_ui_kit::tokens::{Align, Axis, Scale};
 use torchsnap_ui_kit::{Actions, Icon, Primitive, Space};
 
 use super::Story;
@@ -61,7 +61,7 @@ fn entry(key: &str, title: &str, size: EntrySize) -> Primitive<String> {
             Accessory::Text(line("2 KB")),
             Accessory::Badge {
                 label: line("Pinned"),
-                tone: Tone::Accent,
+                scale: Scale::Accent,
             },
         ],
         highlights: vec![0, 1, 2],
@@ -81,16 +81,16 @@ fn entries(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn badges(_: &mut Window, _: &mut App) -> AnyElement {
-    let tones = [
-        ("Draft", Tone::Normal),
-        ("New", Tone::Accent),
-        ("Done", Tone::Success),
-        ("Beta", Tone::Warning),
-        ("Failed", Tone::Danger),
+    let scales = [
+        ("Draft", Scale::Neutral),
+        ("New", Scale::Accent),
+        ("Done", Scale::Success),
+        ("Beta", Scale::Warning),
+        ("Failed", Scale::Danger),
     ];
-    let badges = tones
+    let badges = scales
         .into_iter()
-        .map(|(label, tone)| badge(&line(label), tone))
+        .map(|(label, scale)| badge(&line(label), scale))
         .collect();
     drawn(Primitive::from(DivProps {
         layout: Layout {

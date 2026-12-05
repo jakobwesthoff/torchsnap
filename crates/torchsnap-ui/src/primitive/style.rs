@@ -4,78 +4,62 @@
 
 //! The tokens of the primitives mapped to the theme, and their layout
 //! props applied to a GPUI `Div`. Every colour, size and radius comes from
-//! `Palette` and `Metrics`; a primitive names none of its own.
+//! the theme's palette, scales and metrics; a primitive names none of its
+//! own.
 
 use gpui::{AbsoluteLength, DefiniteLength, Div, FontWeight, Hsla, Length, Styled, px, relative};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::tokens::{
-    Align, Axis, Border, Display, Family, Fill, IconSize, Justify, Radius, Style, TextSize, Tone,
+    Align, Axis, Color, Display, Family, IconSize, Justify, Radius, Scale, Style, TextSize,
     TrackMin, Tracks, Weight,
 };
 use torchsnap_ui_kit::{Size, Space};
 
 use crate::text::label::TextStep;
-use crate::theme::{Metrics, Palette, Theme};
+use crate::theme::{Appearance, Theme, radix};
 
 // =========================================================
 // Colours
 // =========================================================
 
-/// The colour of a text in `tone`. Warning text takes the primary text
-/// colour: the amber reaches 2.13:1 on the light surface, too little for
-/// text, so only an icon carries it.
-pub fn text_colour(tone: Tone, palette: &Palette) -> Hsla {
-    match tone {
-        Tone::Warning => palette.text_primary,
-        other => tone_colour(other, palette),
-    }
-}
-
-/// The colour of an icon in `tone`, and the hue of a tinted fill.
-pub fn tone_colour(tone: Tone, palette: &Palette) -> Hsla {
-    match tone {
-        Tone::Normal => palette.text_primary,
-        Tone::Muted => palette.text_secondary,
-        Tone::Accent => palette.accent,
-        Tone::Success => palette.success,
-        Tone::Warning => palette.warning,
-        Tone::Danger => palette.error,
-        Tone::OnAccent => palette.on_accent,
-    }
-}
-
-pub fn fill_colour(fill: Fill, palette: &Palette) -> Hsla {
-    match fill {
-        Fill::Subtle => palette.surface_subtle,
-        Fill::Raised => palette.surface_subtle,
-        Fill::Surface => palette.surface,
-        Fill::Line => palette.border,
-        Fill::Hover => palette.surface_hover,
-        Fill::Active => palette.surface_active,
-        Fill::Accent => palette.accent,
-        Fill::AccentHover => palette.accent_hover,
-        Fill::Danger => palette.error,
-        Fill::Selection => palette.selection,
+/// The colour of `color` in the theme's appearance: a role from the
+/// theme's palette, a step from its scale for the appearance. Every text,
+/// icon, fill and border of a primitive takes its colour here.
+pub fn colour(color: Color, theme: &Theme) -> Hsla {
+    let palette = &theme.colors;
+    let dark = theme.appearance == Appearance::Dark;
+    match color {
+        Color::Text => palette.text_primary,
+        Color::TextSecondary => palette.text_secondary,
+        Color::TextMuted => palette.text_muted,
+        Color::Surface => palette.surface,
+        Color::SurfaceSubtle => palette.surface_subtle,
+        Color::Hover => palette.surface_hover,
+        Color::Active => palette.surface_active,
+        Color::Selection => palette.selection,
+        Color::Border => palette.border,
+        Color::Divider => palette.border_divider,
         // The skeleton tint of the host's own placeholders.
-        Fill::Placeholder => palette.text_muted.opacity(crate::loading::SKELETON_OPACITY),
-        // The faint tint a badge has: its tone at 15 %. A muted or normal
-        // tint is the secondary text's, as on a neutral badge.
-        Fill::Tint(tone) => {
-            let hue = match tone {
-                Tone::Normal | Tone::Muted => palette.text_secondary,
-                other => tone_colour(other, palette),
-            };
-            hue.opacity(0.15)
-        }
+        Color::Placeholder => palette.text_muted.opacity(crate::loading::SKELETON_OPACITY),
+        Color::Clear => gpui::transparent_black(),
+        Color::Neutral(step) => radix::NEUTRAL.step(step.get(), dark),
+        Color::Accent(step) => radix::ACCENT.step(step.get(), dark),
+        Color::Danger(step) => radix::DANGER.step(step.get(), dark),
+        Color::Warning(step) => radix::WARNING.step(step.get(), dark),
+        Color::Success(step) => radix::SUCCESS.step(step.get(), dark),
+        Color::Info(step) => radix::INFO.step(step.get(), dark),
+        Color::Contrast(scale) => scale_of(scale).contrast(),
     }
 }
 
-pub fn border_colour(border: Border, palette: &Palette) -> Hsla {
-    match border {
-        Border::Subtle => palette.border_divider,
-        Border::Strong => palette.border,
-        Border::Accent => palette.accent,
-        Border::Clear => gpui::transparent_black(),
+fn scale_of(scale: Scale) -> &'static radix::Scale {
+    match scale {
+        Scale::Neutral => &radix::NEUTRAL,
+        Scale::Accent => &radix::ACCENT,
+        Scale::Danger => &radix::DANGER,
+        Scale::Warning => &radix::WARNING,
+        Scale::Success => &radix::SUCCESS,
+        Scale::Info => &radix::INFO,
     }
 }
 
@@ -237,15 +221,11 @@ pub fn apply_sizing<E: Styled>(element: E, sizing: &Sizing) -> E {
 /// One look of a `div`: its fill, borders and radius. Sides with
 /// different border tokens take the colour of the first side that has
 /// one, since GPUI draws one border colour per element.
-pub fn apply_style<E: Styled>(
-    element: E,
-    style: &Style,
-    palette: &Palette,
-    metrics: &Metrics,
-) -> E {
+pub fn apply_style<E: Styled>(element: E, style: &Style, theme: &Theme) -> E {
+    let metrics = &theme.metrics;
     let mut element = element;
     if let Some(fill) = style.fill {
-        element = element.bg(fill_colour(fill, palette));
+        element = element.bg(colour(fill, theme));
     }
     let border = style.border;
     // `check` holds a width within 0 to 4 points.
@@ -267,7 +247,7 @@ pub fn apply_style<E: Styled>(
         .flatten()
         .next()
     {
-        element = element.border_color(border_colour(token, palette));
+        element = element.border_color(colour(token, theme));
     }
     match style.radius {
         None => element,

@@ -11,7 +11,7 @@ use super::{fixed, flex, line_text, padding};
 use crate::primitives::{ActionableProps, IconProps, OverlayProps, TabgroupProps, TextProps};
 use crate::text::{Block, Line};
 use crate::tokens::{
-    Align, Axis, Border, Fill, IconSize, Justify, Look, Radius, Style, TextAlign, TextSize, Tone,
+    Align, Axis, Color, IconSize, Justify, Look, Radius, Scale, Step, Style, TextAlign, TextSize,
     Weight,
 };
 use crate::{Actions, Edges, Icon, Key, Primitive, Size};
@@ -77,29 +77,35 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
         ButtonSize::Regular => (BUTTON_HEIGHT, 12.0, TextSize::Base),
         ButtonSize::Small => (SMALL_BUTTON_HEIGHT, 10.0, TextSize::Sm),
     };
-    let (fill, hover, pressed, border, tone) = match button.kind {
+    let (fill, hover, pressed, border, color) = match button.kind {
         ButtonKind::Primary => (
-            Some(Fill::Accent),
-            Fill::AccentHover,
-            Fill::AccentHover,
-            Border::Clear,
-            Tone::OnAccent,
+            Some(Color::Accent(Step::of(9))),
+            Color::Accent(Step::of(10)),
+            Color::Accent(Step::of(10)),
+            Color::Clear,
+            Color::Contrast(Scale::Accent),
         ),
         // The danger fill keeps its colour under the pointer and the press.
         ButtonKind::Destructive => (
-            Some(Fill::Danger),
-            Fill::Danger,
-            Fill::Danger,
-            Border::Clear,
-            Tone::OnAccent,
+            Some(Color::Danger(Step::of(9))),
+            Color::Danger(Step::of(9)),
+            Color::Danger(Step::of(9)),
+            Color::Clear,
+            Color::Contrast(Scale::Accent),
         ),
-        ButtonKind::Quiet => (None, Fill::Hover, Fill::Active, Border::Clear, Tone::Muted),
+        ButtonKind::Quiet => (
+            None,
+            Color::Hover,
+            Color::Active,
+            Color::Clear,
+            Color::TextSecondary,
+        ),
         ButtonKind::Outline => (
             None,
-            Fill::Hover,
-            Fill::Active,
-            Border::Strong,
-            Tone::Normal,
+            Color::Hover,
+            Color::Active,
+            Color::Border,
+            Color::Text,
         ),
     };
     let mut children = Vec::new();
@@ -107,12 +113,12 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
         children.push(Primitive::from(IconProps {
             icon,
             size: IconSize::Sm,
-            tone,
-            tone_in: Default::default(),
+            color,
+            color_in: Default::default(),
             label: None,
         }));
     }
-    children.push(line_text(&button.label, text_size, Weight::Medium, tone));
+    children.push(line_text(&button.label, text_size, Weight::Medium, color));
 
     let mut frame = flex(Axis::Horizontal, 6.0, children);
     frame.layout.justify = Justify::Center;
@@ -142,7 +148,7 @@ pub fn button<A>(button: Button<A>) -> Primitive<A> {
             hover: in_state(hover),
             pressed: in_state(pressed),
             focused: Some(Style {
-                border: edges(Border::Accent),
+                border: edges(Color::Accent(Step::of(9))),
                 ..Style::default()
             }),
             ..Look::default()
@@ -181,8 +187,8 @@ pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
         let glyph = Primitive::from(IconProps {
             icon,
             size: IconSize::Lg,
-            tone: Tone::Normal,
-            tone_in: Default::default(),
+            color: Color::Text,
+            color_in: Default::default(),
             label: None,
         });
         let mut frame = flex(Axis::Horizontal, 0.0, vec![glyph]);
@@ -194,13 +200,13 @@ pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
         &empty.title,
         TextSize::Base,
         Weight::Semibold,
-        Tone::Normal,
+        Color::Text,
     ));
     if let Some(description) = &empty.description {
         children.push(Primitive::from(TextProps {
             text: Block::from(description.clone()),
             size: TextSize::Sm,
-            tone: Tone::Muted,
+            color: Color::TextSecondary,
             align: TextAlign::Center,
             ..TextProps::default()
         }));
@@ -244,7 +250,7 @@ pub fn dialog<A>(dialog: Dialog<A>) -> Primitive<A> {
         &dialog.title,
         TextSize::Lg,
         Weight::Semibold,
-        Tone::Normal,
+        Color::Text,
     )];
     children.extend(dialog.body);
     if !dialog.buttons.is_empty() {

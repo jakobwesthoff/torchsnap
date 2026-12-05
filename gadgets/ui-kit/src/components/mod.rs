@@ -39,7 +39,7 @@ pub use split::{DETAIL_IMAGE_MAX_WIDTH, DETAIL_PADDING, Detail, Share, detail_im
 
 use crate::primitives::{DivProps, Layout, Sizing, TextProps};
 use crate::text::{Block, Line};
-use crate::tokens::{Align, Axis, Family, TextSize, Tone, Weight};
+use crate::tokens::{Align, Axis, Color, Family, TextSize, Weight};
 use crate::{Dimensions, Edges, Primitive, Size, Space};
 
 // =========================================================
@@ -83,14 +83,14 @@ fn fixed(width: Size, height: Size) -> Sizing {
     }
 }
 
-/// A line of text in `size` and `tone`, cut to one line.
-fn line_text<A>(text: &Line, size: TextSize, weight: Weight, tone: Tone) -> Primitive<A> {
+/// A line of text in `size` and `color`, cut to one line.
+fn line_text<A>(text: &Line, size: TextSize, weight: Weight, color: Color) -> Primitive<A> {
     Primitive::from(TextProps {
         text: Block::from(text.clone()),
         size,
         weight,
         family: Family::Sans,
-        tone,
+        color,
         max_lines: Some(1),
         ..TextProps::default()
     })
