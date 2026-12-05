@@ -1,0 +1,247 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! `GadgetsPort` over core's `GadgetHost` and the WASM source registry.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use futures::future::BoxFuture;
+use futures::stream::BoxStream;
+use futures::{FutureExt as _, StreamExt as _};
+use tokio::sync::broadcast;
+use torchsnap_core::gadget_host::GadgetHost;
+use torchsnap_core::gadgets::{self, GadgetMetadata};
+use torchsnap_core::host::HostEvent;
+use torchsnap_core::settings::page::SettingsPage;
+use torchsnap_core::sinks::{MessageSink, SinkClosed};
+use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_core::wasm::source::GadgetSourceKind;
+use torchsnap_core::wasm::source_registry::GadgetSourceRegistry;
+
+use crate::bridge::pump::{self, Broadcast};
+use crate::ports::PortError;
+use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
+
+/// The native gadgets Settings list. The commands and system-commands
+/// gadgets have no metadata: they are internal and always on.
+fn native_metadata() -> [GadgetMetadata; 3] {
+    [
+        gadgets::app_launcher::metadata(),
+        gadgets::clipboard::metadata(),
+        gadgets::system_preferences::metadata(),
+    ]
+}
+
+pub struct CoreGadgets {
+    host: Arc<GadgetHost>,
+    registry: GadgetSourceRegistry,
+    /// The host's events, as `HostServices::emit` sends them.
+    events: broadcast::Sender<HostEvent>,
+}
+
+impl CoreGadgets {
+    pub fn new(
+        host: Arc<GadgetHost>,
+        registry: GadgetSourceRegistry,
+        events: broadcast::Sender<HostEvent>,
+    ) -> Self {
+        Self {
+            host,
+            registry,
+            events,
+        }
+    }
+}
+
+/// Describes each gadget of `sources` that Settings list, sorted by name.
+fn describe(
+    sources: HashMap<String, GadgetSourceKind>,
+    manifests: &HashMap<String, Manifest>,
+    mut pages: HashMap<String, SettingsPage>,
+) -> Vec<GadgetDescription> {
+    let natives = native_metadata();
+    let mut described: Vec<GadgetDescription> = sources
+        .into_iter()
+        .filter_map(|(id, source)| {
+            let settings_page = pages.remove(&id);
+            if let Some(manifest) = manifests.get(&id) {
+                return Some(GadgetDescription {
+                    name: manifest.gadget.name.clone(),
+                    description: manifest.gadget.description.clone(),
+                    icon: GadgetIconRef::Manifest(manifest.gadget.icon.clone()),
+                    version: Some(manifest.gadget.version.clone()),
+                    source,
+                    permissions: manifest.permissions.clone(),
+                    settings_page,
+                    id,
+                });
+            }
+            let native = natives.iter().find(|native| native.id == id)?;
+            Some(GadgetDescription {
+                name: native.label.to_owned(),
+                description: native.description.to_owned(),
+                icon: GadgetIconRef::Iconify(native.icon),
+                version: None,
+                source,
+                permissions: None,
+                settings_page,
+                id,
+            })
+        })
+        .collect();
+    described.sort_by_key(|gadget| gadget.name.to_lowercase());
+    described
+}
+
+/// The host events the gadgets model reacts to.
+fn gadgets_change(item: Broadcast<HostEvent>) -> Option<GadgetsChange> {
+    match item {
+        Broadcast::Item(HostEvent::GadgetEnableFailuresChanged) => {
+            Some(GadgetsChange::EnableFailuresChanged)
+        }
+        Broadcast::Item(HostEvent::ShortcutProblemsChanged) => None,
+        Broadcast::Lagged(_) => Some(GadgetsChange::Resync),
+    }
+}
+
+/// A settings page message answers once; anything the gadget streams
+/// besides is dropped.
+struct DiscardSink;
+
+impl MessageSink for DiscardSink {
+    fn send(&self, _value: serde_json::Value) -> Result<(), SinkClosed> {
+        Err(SinkClosed)
+    }
+}
+
+impl GadgetsPort for CoreGadgets {
+    fn list(&self) -> Vec<GadgetDescription> {
+        let manifests: HashMap<String, Manifest> = self
+            .registry
+            .read()
+            // A writer that panicked left the map itself intact: entries
+            // are inserted whole.
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .map(|(id, source)| (id.clone(), source.manifest().clone()))
+            .collect();
+        describe(
+            self.host.gadget_sources(),
+            &manifests,
+            self.host.settings_pages(),
+        )
+    }
+
+    fn changes(&self) -> BoxStream<'static, GadgetsChange> {
+        pump::broadcast_stream(self.events.subscribe())
+            .filter_map(|item| async move { gadgets_change(item) })
+            .boxed()
+    }
+
+    fn enable_failures(&self) -> BTreeMap<String, String> {
+        self.host.enable_failures()
+    }
+
+    fn retry_enable(&self, id: &str) -> Result<(), PortError> {
+        self.host.retry_enable(id).map_err(|error| {
+            PortError::new("The gadget did not start").with_detail(format!("{error:#}"))
+        })
+    }
+
+    fn message(
+        &self,
+        id: &str,
+        method: &str,
+        payload: String,
+    ) -> BoxFuture<'static, Result<String, PortError>> {
+        let host = self.host.clone();
+        let (id, method) = (id.to_owned(), method.to_owned());
+        let job = torchsnap_core::runtime::spawn_blocking(move || {
+            let payload: serde_json::Value = serde_json::from_str(&payload)?;
+            let answer = host.handle_message(&id, &method, payload, Arc::new(DiscardSink))?;
+            anyhow::Ok(answer.to_string())
+        });
+        async move {
+            match job.await {
+                Ok(Ok(answer)) => Ok(answer),
+                Ok(Err(error)) => {
+                    Err(PortError::new("The gadget did not answer")
+                        .with_detail(format!("{error:#}")))
+                }
+                Err(error) => {
+                    Err(PortError::new("The gadget did not answer").with_detail(error.to_string()))
+                }
+            }
+        }
+        .boxed()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(id: &str, name: &str) -> Manifest {
+        Manifest::parse(&format!(
+            r#"
+            [gadget]
+            id = "{id}"
+            name = "{name}"
+            description = "Evaluates expressions"
+            version = "1.2.0"
+            wasm = "{id}.wasm"
+            icon = "heroicons:calculator"
+            "#
+        ))
+        .expect("the manifest parses")
+    }
+
+    #[test]
+    fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
+        let sources = HashMap::from([
+            ("clipboard-manager".to_owned(), GadgetSourceKind::Builtin),
+            ("commands".to_owned(), GadgetSourceKind::Builtin),
+            ("calculator".to_owned(), GadgetSourceKind::System),
+        ]);
+        let manifests = HashMap::from([(
+            "calculator".to_owned(),
+            manifest("calculator", "Calculator"),
+        )]);
+        let page = SettingsPage {
+            sections: Vec::new(),
+        };
+        let pages = HashMap::from([("calculator".to_owned(), page.clone())]);
+
+        let described = describe(sources, &manifests, pages);
+
+        let ids: Vec<&str> = described.iter().map(|gadget| gadget.id.as_str()).collect();
+        assert_eq!(ids, ["calculator", "clipboard-manager"]);
+        let calculator = &described[0];
+        assert_eq!(calculator.version.as_deref(), Some("1.2.0"));
+        assert_eq!(calculator.source, GadgetSourceKind::System);
+        assert_eq!(calculator.settings_page, Some(page));
+        let clipboard = &described[1];
+        assert_eq!(clipboard.name, gadgets::clipboard::metadata().label);
+        assert_eq!(clipboard.version, None);
+        assert!(matches!(clipboard.icon, GadgetIconRef::Iconify(_)));
+        assert_eq!(clipboard.settings_page, None);
+    }
+
+    #[test]
+    fn enable_failure_events_and_lags_reach_the_model_and_shortcut_events_do_not() {
+        assert_eq!(
+            gadgets_change(Broadcast::Item(HostEvent::GadgetEnableFailuresChanged)),
+            Some(GadgetsChange::EnableFailuresChanged)
+        );
+        assert_eq!(
+            gadgets_change(Broadcast::Item(HostEvent::ShortcutProblemsChanged)),
+            None
+        );
+        assert_eq!(
+            gadgets_change(Broadcast::Lagged(2)),
+            Some(GadgetsChange::Resync)
+        );
+    }
+}

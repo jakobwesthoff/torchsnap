@@ -136,6 +136,7 @@ pub mod prelude {
         website_metadata_host,
     };
     pub use super::{cache, command, logging, settings, sql_storage, website_metadata};
+    pub use super::{debug, error, info, trace, warn};
     // Macros re-exported through the prelude so a single
     // `use torchsnap_gadget_sdk::prelude::*;` is enough to
     // write a minimal gadget.

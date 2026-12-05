@@ -47,6 +47,7 @@ gadgets/*.torchsnap
 # The committed `*.wasm` next to each fixture's Cargo.toml is
 # the canonical test input, rebuilt via `just build-test-fixtures`.
 src-tauri/tests/fixtures/*/target/
+crates/torchsnap-core/tests/fixtures/*/target/
 
 # DuckDuckGo bang database — downloaded at build time by `just asset-bang-data`,
 # ships inside the .torchsnap archive. Not checked in.

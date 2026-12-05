@@ -133,12 +133,12 @@ fn detect_url(query: &str) -> Option<DetectedUrl> {
 
 impl LifecycleGuest for OpenUrlPlugin {
     fn enable() -> Result<(), String> {
-        logging::log(logging::LogLevel::Info, "Open URL enabled", &[], None);
+        info!("Open URL enabled");
         Ok(())
     }
 
     fn disable() {
-        logging::log(logging::LogLevel::Info, "Open URL disabled", &[], None);
+        info!("Open URL disabled");
     }
 
     fn on_setting_changed(_key: String, _value: String) {

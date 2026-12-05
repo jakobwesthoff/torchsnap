@@ -14,3 +14,8 @@ wit-bindgen = "0.63"
 
 [lib]
 crate-type = ["cdylib"]
+
+# An empty workspace of its own keeps the root workspace from claiming
+# this crate, as the root `exclude` does not reach below the fixtures
+# directory.
+[workspace]

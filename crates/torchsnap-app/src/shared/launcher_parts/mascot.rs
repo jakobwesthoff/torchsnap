@@ -5,9 +5,9 @@
 //! Snappy above the card: which variant to show, where it goes, and its
 //! pixels.
 //!
-//! The data comes from the repository's mascot export at run time
-//! (`src/derived/mascots.json`, `src/derived/mascot-groups.json`,
-//! `public/images/mascot/`). The draw is the React launcher's
+//! The data comes from the mascot export at run time, found through the
+//! platform's `Resources` (`mascot/derived/` and `mascot/images/` in the
+//! bundle, the React build's directories in a debug checkout). The draw is the React launcher's
 //! (`src/mascot/selection.ts`) without its seasonal layer: only the
 //! all-year pool takes part. Placement follows `src/launcher/placement.ts`.
 
@@ -18,6 +18,7 @@ use std::sync::Arc;
 use error_context::Context as _;
 use gpui::RenderImage;
 use serde::Deserialize;
+use torchsnap_platform::{ResourceName, Resources};
 
 /// Always in the all-year pool, and the one shown with `randomMascots` off.
 pub const ORIGINAL: &str = "original";
@@ -91,17 +92,33 @@ pub struct MascotCatalog {
     pub all_year: Vec<String>,
 }
 
+/// The two directories of the mascot export.
+#[derive(Debug, Clone)]
+pub struct MascotDirs {
+    pub images: PathBuf,
+    pub derived: PathBuf,
+}
+
+impl MascotDirs {
+    /// `None` when either directory exists nowhere.
+    pub fn from_resources(resources: &dyn Resources) -> Option<Self> {
+        Some(Self {
+            images: resources.resolve(ResourceName::MascotImages)?,
+            derived: resources.resolve(ResourceName::MascotDerived)?,
+        })
+    }
+}
+
 impl MascotCatalog {
-    pub fn load(repo_root: &Path) -> Result<Self, String> {
-        let read = |relative: &str| {
-            std::fs::read_to_string(repo_root.join(relative)).context(|| format!("read {relative}"))
+    /// Reads `mascots.json` and `mascot-groups.json` from `derived_dir`.
+    pub fn load(derived_dir: &Path) -> Result<Self, String> {
+        let read = |file: &str| {
+            std::fs::read_to_string(derived_dir.join(file)).context(|| format!("read {file}"))
         };
         let mascots: HashMap<String, MascotInfo> =
-            serde_json::from_str(&read("src/derived/mascots.json")?)
-                .context(|| "parse mascots.json".into())?;
-        let groups: HashMap<String, GroupInfo> =
-            serde_json::from_str(&read("src/derived/mascot-groups.json")?)
-                .context(|| "parse mascot-groups.json".into())?;
+            serde_json::from_str(&read("mascots.json")?).context(|| "parse mascots.json".into())?;
+        let groups: HashMap<String, GroupInfo> = serde_json::from_str(&read("mascot-groups.json")?)
+            .context(|| "parse mascot-groups.json".into())?;
         Ok(Self::from_data(mascots, &groups))
     }
 
@@ -265,10 +282,8 @@ pub fn file_size_for(size: f32, scale: f32) -> u32 {
         .unwrap_or(FILE_SIZES[FILE_SIZES.len() - 1])
 }
 
-pub fn image_path(repo_root: &Path, variant: &str, file_size: u32) -> PathBuf {
-    repo_root.join(format!(
-        "public/images/mascot/snappy-{variant}-{file_size}.webp"
-    ))
+pub fn image_path(images_dir: &Path, variant: &str, file_size: u32) -> PathBuf {
+    images_dir.join(format!("snappy-{variant}-{file_size}.webp"))
 }
 
 /// Decodes one mascot file into the BGRA frame GPUI paints. `mirrored`
@@ -476,10 +491,54 @@ mod tests {
 
     #[test]
     fn the_shipped_export_loads() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let catalog = MascotCatalog::load(&root).expect("the repository has the export");
+        let resources = torchsnap_platform::macos::resources::MacResources::new();
+        let dirs = MascotDirs::from_resources(&resources).expect("the checkout has the export");
+        let catalog = MascotCatalog::load(&dirs.derived).expect("the export parses");
         assert!(catalog.all_year.len() > 100);
         let variant = draw(&catalog, true, &RecentCharacters::default(), || 0.5);
-        assert!(image_path(&root, &variant, 384).exists());
+        assert!(image_path(&dirs.images, &variant, 384).exists());
+    }
+
+    #[test]
+    fn the_dirs_come_from_the_resolver_by_name() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fake = torchsnap_platform::fake::Fake::new();
+        assert!(MascotDirs::from_resources(&fake).is_none());
+        for sub in ["mascot/images", "mascot/derived"] {
+            std::fs::create_dir_all(tmp.path().join(sub)).expect("create dir");
+        }
+        fake.state().resource_dir = Some(tmp.path().to_owned());
+        let dirs = MascotDirs::from_resources(&fake).expect("both directories exist");
+        assert_eq!(dirs.images, tmp.path().join("mascot/images"));
+        assert_eq!(dirs.derived, tmp.path().join("mascot/derived"));
+    }
+
+    #[test]
+    fn the_catalog_reads_its_files_from_the_derived_dir() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        assert!(
+            MascotCatalog::load(tmp.path()).is_err(),
+            "no files, no catalog"
+        );
+        std::fs::write(
+            tmp.path().join("mascots.json"),
+            r#"{"original": {"character": "snappy", "group": "Heroes", "nsfw": false}}"#,
+        )
+        .expect("write mascots");
+        std::fs::write(
+            tmp.path().join("mascot-groups.json"),
+            r#"{"Heroes": {"seasonal": false}}"#,
+        )
+        .expect("write groups");
+        let catalog = MascotCatalog::load(tmp.path()).expect("both files parse");
+        assert_eq!(catalog.all_year, ["original"]);
+    }
+
+    #[test]
+    fn an_image_path_names_the_variant_and_size() {
+        assert_eq!(
+            image_path(Path::new("/res/mascot/images"), "original", 192),
+            Path::new("/res/mascot/images/snappy-original-192.webp")
+        );
     }
 }

@@ -2,84 +2,508 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Structured logging helpers for gadgets.
+//! Logging for gadgets.
 //!
-//! Flat re-exports of the host's `logging` interface plus
-//! convenience macros modelled on `tracing::info!` /
-//! `tracing::error!`. The macros cover the common case — a
-//! message with optional `key => value` metadata pairs, no
-//! parent span — so gadget code doesn't drown in
-//! `logging_host::log(logging_host::LogLevel::Info, "...",
-//! &[], None)` boilerplate.
+//! The five macros [`trace!`](crate::trace), [`debug!`](crate::debug),
+//! [`info!`](crate::info), [`warn!`](crate::warn) and
+//! [`error!`](crate::error) take typed `key = value` pairs, a
+//! semicolon and a format string:
 //!
-//! Call [`log`] / [`span_start`] / [`span_end`] directly when
-//! you need the full WIT surface (explicit metadata arrays,
-//! span handles). The macros deliberately don't forward
-//! span handles — span-scoped logging is a deliberate
-//! opt-in, and the default of "log outside any span" matches
-//! how nearly every log call site in existing gadgets is
-//! already written.
+//! ```ignore
+//! use torchsnap_gadget_sdk::prelude::*;
+//!
+//! info!("Enabled with {} petnames", names.len());
+//! warn!(url = url, status = 503; "Fetch failed, keeping the cached list");
+//! ```
+//!
+//! The macros ask the host whether it collects records and format
+//! nothing when it does not, which is the default for every user.
+//!
+//! Something that takes time is an [`Op`]. It writes one record when
+//! it ends, with the time it took:
+//!
+//! ```ignore
+//! let names = logging::op("Generated petnames")
+//!     .run(|| generate_petnames(50_000));
+//! ```
 
-pub use crate::logging_host::{LogLevel, log, span_end, span_start};
+use std::fmt::Display;
+use std::time::{Duration, Instant};
 
-/// Log at `info` level. Use `log_info!("msg", key => value, …)`.
-///
-/// The `key => value` pairs are captured by value and
-/// converted via `ToString`, so scalars (`i32`, `bool`) and
-/// owned strings all work without manual conversion.
-#[macro_export]
-macro_rules! log_info {
-    ($msg:expr $(, $key:expr => $val:expr)* $(,)?) => {
-        $crate::__log_impl!($crate::logging::LogLevel::Info, $msg $(, $key => $val)*)
-    };
+pub use crate::logging_host::{Field, Level, Value};
+
+// =========================================================
+// The host boundary
+//
+// Native tests cannot call a WIT import, so a test build writes to a
+// thread-local list instead.
+// =========================================================
+
+/// True while the host collects records.
+#[cfg(not(test))]
+pub fn enabled() -> bool {
+    crate::logging_host::enabled()
 }
 
-/// Log at `warn` level. See [`log_info!`] for the arg shape.
-#[macro_export]
-macro_rules! log_warn {
-    ($msg:expr $(, $key:expr => $val:expr)* $(,)?) => {
-        $crate::__log_impl!($crate::logging::LogLevel::Warn, $msg $(, $key => $val)*)
-    };
+/// Write one record. `duration` is in microseconds and is the time
+/// of the whole thing the record reports.
+#[cfg(not(test))]
+pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
+    crate::logging_host::log(level, message, fields, duration);
 }
 
-/// Log at `error` level. See [`log_info!`] for the arg shape.
-#[macro_export]
-macro_rules! log_error {
-    ($msg:expr $(, $key:expr => $val:expr)* $(,)?) => {
-        $crate::__log_impl!($crate::logging::LogLevel::Error, $msg $(, $key => $val)*)
-    };
+#[cfg(test)]
+pub use test_sink::{enabled, log};
+
+// =========================================================
+// Values
+// =========================================================
+
+/// What a field value can be made from. An unsigned integer above
+/// `i64::MAX` becomes text, since a record has no unsigned variant.
+pub trait ToValue {
+    fn to_value(&self) -> Value;
 }
 
-/// Log at `debug` level. See [`log_info!`] for the arg shape.
-#[macro_export]
-macro_rules! log_debug {
-    ($msg:expr $(, $key:expr => $val:expr)* $(,)?) => {
-        $crate::__log_impl!($crate::logging::LogLevel::Debug, $msg $(, $key => $val)*)
-    };
+macro_rules! to_value_int {
+    ($($ty:ty),*) => {$(
+        impl ToValue for $ty {
+            fn to_value(&self) -> Value {
+                Value::Int(i64::from(*self))
+            }
+        }
+    )*};
+}
+to_value_int!(i8, i16, i32, i64, u8, u16, u32);
+
+impl ToValue for u64 {
+    fn to_value(&self) -> Value {
+        i64::try_from(*self).map_or_else(|_| Value::Text(self.to_string()), Value::Int)
+    }
 }
 
-/// Log at `trace` level. See [`log_info!`] for the arg shape.
-#[macro_export]
-macro_rules! log_trace {
-    ($msg:expr $(, $key:expr => $val:expr)* $(,)?) => {
-        $crate::__log_impl!($crate::logging::LogLevel::Trace, $msg $(, $key => $val)*)
-    };
+impl ToValue for usize {
+    fn to_value(&self) -> Value {
+        (*self as u64).to_value()
+    }
 }
 
-/// Internal dispatcher for the log macros.
-///
-/// The WIT `log` function takes `metadata: &[(String, String)]`
-/// (by value after `wit-bindgen` name-mangling, but the caller
-/// side sees owned `String`s in the tuple). The macro
-/// stringifies each `$val` via `.to_string()` and collects an
-/// owned `Vec` so temporaries live long enough for the call.
+impl ToValue for f64 {
+    fn to_value(&self) -> Value {
+        Value::Float(*self)
+    }
+}
+
+impl ToValue for f32 {
+    fn to_value(&self) -> Value {
+        Value::Float(f64::from(*self))
+    }
+}
+
+impl ToValue for bool {
+    fn to_value(&self) -> Value {
+        Value::Flag(*self)
+    }
+}
+
+impl ToValue for Duration {
+    fn to_value(&self) -> Value {
+        Value::Duration(micros(*self))
+    }
+}
+
+impl ToValue for str {
+    fn to_value(&self) -> Value {
+        Value::Text(self.to_owned())
+    }
+}
+
+impl ToValue for String {
+    fn to_value(&self) -> Value {
+        Value::Text(self.clone())
+    }
+}
+
+impl<T: ToValue + ?Sized> ToValue for &T {
+    fn to_value(&self) -> Value {
+        (**self).to_value()
+    }
+}
+
+/// A value shown through `Display`, for anything that has no
+/// `ToValue` of its own: `info!(error = logging::display(&e); "failed")`.
+pub struct Shown<T>(T);
+
+pub fn display<T: Display>(value: T) -> Shown<T> {
+    Shown(value)
+}
+
+impl<T: Display> ToValue for Shown<T> {
+    fn to_value(&self) -> Value {
+        Value::Text(self.0.to_string())
+    }
+}
+
+fn micros(duration: Duration) -> u64 {
+    u64::try_from(duration.as_micros()).unwrap_or(u64::MAX)
+}
+
+/// Build one field. The macros call this.
+#[doc(hidden)]
+pub fn field(key: &str, value: &dyn ToValue) -> Field {
+    Field {
+        key: key.to_owned(),
+        value: value.to_value(),
+    }
+}
+
+// =========================================================
+// Macros
+// =========================================================
+
+/// Write a record at the level of the macro that calls this.
 #[macro_export]
 #[doc(hidden)]
-macro_rules! __log_impl {
-    ($level:expr, $msg:expr $(, $key:expr => $val:expr)*) => {{
-        let metadata: &[(String, String)] = &[
-            $( ($key.to_string(), $val.to_string()) ),*
-        ];
-        $crate::logging::log($level, $msg, metadata, None);
+macro_rules! __log {
+    ($level:ident ; $($key:ident = $value:expr),* ; $($format:tt)+) => {{
+        if $crate::logging::enabled() {
+            let fields = [$($crate::logging::field(::std::stringify!($key), &$value)),*];
+            $crate::logging::log(
+                $crate::logging::Level::$level,
+                &::std::format!($($format)+),
+                &fields,
+                ::std::option::Option::None,
+            );
+        }
     }};
+}
+
+/// Log at `trace` level. See the module documentation for the syntax.
+#[macro_export]
+macro_rules! trace {
+    ($($key:ident = $value:expr),+ ; $($format:tt)+) => {
+        $crate::__log!(Trace ; $($key = $value),+ ; $($format)+)
+    };
+    ($($format:tt)+) => { $crate::__log!(Trace ; ; $($format)+) };
+}
+
+/// Log at `debug` level. See the module documentation for the syntax.
+#[macro_export]
+macro_rules! debug {
+    ($($key:ident = $value:expr),+ ; $($format:tt)+) => {
+        $crate::__log!(Debug ; $($key = $value),+ ; $($format)+)
+    };
+    ($($format:tt)+) => { $crate::__log!(Debug ; ; $($format)+) };
+}
+
+/// Log at `info` level. See the module documentation for the syntax.
+#[macro_export]
+macro_rules! info {
+    ($($key:ident = $value:expr),+ ; $($format:tt)+) => {
+        $crate::__log!(Info ; $($key = $value),+ ; $($format)+)
+    };
+    ($($format:tt)+) => { $crate::__log!(Info ; ; $($format)+) };
+}
+
+/// Log at `warn` level. See the module documentation for the syntax.
+#[macro_export]
+macro_rules! warn {
+    ($($key:ident = $value:expr),+ ; $($format:tt)+) => {
+        $crate::__log!(Warn ; $($key = $value),+ ; $($format)+)
+    };
+    ($($format:tt)+) => { $crate::__log!(Warn ; ; $($format)+) };
+}
+
+/// Log at `error` level. See the module documentation for the syntax.
+#[macro_export]
+macro_rules! error {
+    ($($key:ident = $value:expr),+ ; $($format:tt)+) => {
+        $crate::__log!(Error ; $($key = $value),+ ; $($format)+)
+    };
+    ($($format:tt)+) => { $crate::__log!(Error ; ; $($format)+) };
+}
+
+// =========================================================
+// Operations
+// =========================================================
+
+/// Something that takes time. It writes one record when it ends:
+/// Info from [`finish`](Op::finish), Error from [`fail`](Op::fail),
+/// Warn when it is dropped without either. A panic traps the whole
+/// component and the host reports it, so the drop case covers an
+/// early `return`.
+///
+/// While the host collects nothing the operation reads no clock.
+pub struct Op {
+    message: String,
+    started: Option<Instant>,
+    fields: Vec<Field>,
+    ended: bool,
+}
+
+/// Start an operation. `message` is what the record says when the
+/// operation succeeds.
+pub fn op(message: impl Into<String>) -> Op {
+    Op {
+        message: message.into(),
+        started: enabled().then(Instant::now),
+        fields: Vec::new(),
+        ended: false,
+    }
+}
+
+impl Op {
+    /// Add a field to the record the operation writes.
+    pub fn field(mut self, key: &str, value: impl ToValue) -> Self {
+        self.set_field(key, value);
+        self
+    }
+
+    /// [`field`](Self::field) for an operation that is held in a
+    /// variable.
+    pub fn set_field(&mut self, key: &str, value: impl ToValue) {
+        if self.started.is_some() {
+            self.fields.push(field(key, &value));
+        }
+    }
+
+    /// Write the Info record with the time since the operation began.
+    pub fn finish(mut self) {
+        self.write(Level::Info, None);
+    }
+
+    /// Write an Error record: the message, then the error.
+    pub fn fail(mut self, error: &dyn Display) {
+        let text = format!("{}: {error}", self.message);
+        self.write(Level::Error, Some(text));
+    }
+
+    /// Run `work` and finish on `Ok`, fail on `Err`.
+    pub fn run<T, E: Display>(self, work: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+        let result = work();
+        match &result {
+            Ok(_) => self.finish(),
+            Err(error) => self.fail(error),
+        }
+        result
+    }
+
+    fn write(&mut self, level: Level, message: Option<String>) {
+        self.ended = true;
+        let Some(started) = self.started else { return };
+        let message = message.as_deref().unwrap_or(&self.message);
+        log(
+            level,
+            message,
+            &self.fields,
+            Some(micros(started.elapsed())),
+        );
+    }
+}
+
+impl Drop for Op {
+    fn drop(&mut self) {
+        if !self.ended {
+            let text = format!("{} ended without a result", self.message);
+            self.write(Level::Warn, Some(text));
+        }
+    }
+}
+
+// =========================================================
+// Test sink
+// =========================================================
+
+#[cfg(test)]
+mod test_sink {
+    use std::cell::{Cell, RefCell};
+
+    use super::{Field, Level};
+
+    /// One record as the host would receive it.
+    #[derive(Debug, Clone)]
+    pub struct Written {
+        pub level: Level,
+        pub message: String,
+        pub fields: Vec<Field>,
+        pub duration: Option<u64>,
+    }
+
+    thread_local! {
+        static ENABLED: Cell<bool> = const { Cell::new(true) };
+        static WRITTEN: RefCell<Vec<Written>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub fn enabled() -> bool {
+        ENABLED.with(Cell::get)
+    }
+
+    pub fn log(level: Level, message: &str, fields: &[Field], duration: Option<u64>) {
+        WRITTEN.with(|written| {
+            written.borrow_mut().push(Written {
+                level,
+                message: message.to_owned(),
+                fields: fields.to_vec(),
+                duration,
+            });
+        });
+    }
+
+    pub fn set_enabled(enabled: bool) {
+        ENABLED.with(|flag| flag.set(enabled));
+    }
+
+    pub fn take() -> Vec<Written> {
+        WRITTEN.with(|written| std::mem::take(&mut *written.borrow_mut()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::test_sink::{set_enabled, take};
+    use super::*;
+
+    fn fresh() {
+        set_enabled(true);
+        take();
+    }
+
+    /// The generated types derive no `PartialEq`, so tests compare
+    /// what they print.
+    fn shown(value: impl std::fmt::Debug) -> String {
+        format!("{value:?}")
+    }
+
+    #[test]
+    fn unsigned_values_above_i64_max_become_text() {
+        assert_eq!(shown(5u64.to_value()), shown(Value::Int(5)));
+        assert_eq!(
+            shown(u64::MAX.to_value()),
+            shown(Value::Text(u64::MAX.to_string()))
+        );
+    }
+
+    #[test]
+    fn a_duration_is_written_in_microseconds() {
+        assert_eq!(
+            shown(Duration::from_millis(3).to_value()),
+            shown(Value::Duration(3_000))
+        );
+    }
+
+    #[test]
+    fn display_wraps_anything_that_prints() {
+        assert_eq!(
+            shown(display(2.5f64).to_value()),
+            shown(Value::Text("2.5".into()))
+        );
+    }
+
+    #[test]
+    fn a_macro_writes_typed_fields_in_order_with_the_formatted_message() {
+        fresh();
+        crate::warn!(url = "https://x", status = 503, cached = true; "Fetch of {} failed", "list");
+        let written = take();
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0].level, Level::Warn);
+        assert_eq!(written[0].message, "Fetch of list failed");
+        assert_eq!(
+            shown(&written[0].fields),
+            shown(vec![
+                field("url", &"https://x"),
+                field("status", &503),
+                field("cached", &true),
+            ])
+        );
+        assert_eq!(written[0].duration, None);
+    }
+
+    #[test]
+    fn a_macro_without_fields_takes_a_plain_format_string() {
+        fresh();
+        crate::info!("Enabled with {} petnames", 3);
+        crate::trace!("t");
+        crate::debug!("d");
+        crate::error!("e");
+        let levels: Vec<_> = take().into_iter().map(|w| w.level).collect();
+        assert_eq!(
+            levels,
+            [Level::Info, Level::Trace, Level::Debug, Level::Error]
+        );
+    }
+
+    #[test]
+    fn a_macro_formats_nothing_while_the_host_does_not_collect() {
+        struct Counts<'a>(&'a Cell<u32>);
+        impl Display for Counts<'_> {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                self.0.set(self.0.get() + 1);
+                f.write_str("x")
+            }
+        }
+        fresh();
+        let formatted = Cell::new(0);
+        set_enabled(false);
+        crate::info!(n = 1; "{}", Counts(&formatted));
+        assert_eq!(formatted.get(), 0);
+        assert!(take().is_empty());
+        set_enabled(true);
+    }
+
+    #[test]
+    fn finish_writes_one_info_record_with_the_duration_and_fields() {
+        fresh();
+        op("Generated petnames").field("count", 50_000).finish();
+        let written = take();
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0].level, Level::Info);
+        assert_eq!(written[0].message, "Generated petnames");
+        assert_eq!(
+            shown(&written[0].fields),
+            shown(vec![field("count", &50_000)])
+        );
+        assert!(written[0].duration.is_some());
+    }
+
+    #[test]
+    fn run_finishes_on_ok_and_fails_with_the_error_on_err() {
+        fresh();
+        let ok: Result<u32, String> = op("Loaded bookmarks").run(|| Ok(3));
+        assert_eq!(ok, Ok(3));
+        let err: Result<u32, String> = op("Loaded bookmarks").run(|| Err("no file".into()));
+        assert!(err.is_err());
+        let written = take();
+        assert_eq!(written[0].level, Level::Info);
+        assert_eq!(written[1].level, Level::Error);
+        assert_eq!(written[1].message, "Loaded bookmarks: no file");
+    }
+
+    #[test]
+    fn an_operation_dropped_by_an_early_return_writes_one_warn_record() {
+        fn work() -> Result<(), &'static str> {
+            let op = op("Synced");
+            Err("early")?;
+            op.finish();
+            Ok(())
+        }
+        fresh();
+        assert!(work().is_err());
+        let written = take();
+        assert_eq!(written.len(), 1);
+        assert_eq!(written[0].level, Level::Warn);
+        assert_eq!(written[0].message, "Synced ended without a result");
+    }
+
+    #[test]
+    fn an_operation_while_the_host_does_not_collect_writes_nothing() {
+        fresh();
+        set_enabled(false);
+        op("Quiet").field("n", 1).finish();
+        let dropped = op("Dropped");
+        drop(dropped);
+        set_enabled(true);
+        assert!(take().is_empty());
+    }
 }

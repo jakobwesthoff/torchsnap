@@ -23,13 +23,16 @@ use gpui::{
 
 use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
-use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+use torchsnap_ui::assets::HeroIconAssets;
 
+use crate::app_state::AppState;
+use crate::models::launcher_session::LauncherSession;
+use crate::models::settings::SettingsModel;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
 use crate::shared::launcher_parts::icons::{self, IconCache, IconState};
-use crate::shared::launcher_parts::mascot;
+use crate::shared::launcher_parts::mascot::{self, MascotDirs};
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shared::launcher_parts::{
     Card, LauncherFooter, LauncherMascot, ResultIcon, ResultRow, SearchRow,
@@ -413,7 +416,7 @@ impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
 
-        let mascot = session::session(cx).mascot.clone();
+        let mascot = session::prepared_mascot(cx);
         let mascot_placement = mascot
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
@@ -592,11 +595,18 @@ impl Launcher {
 /// Environment, for screenshots and benchmarks without a key press:
 /// `TORCHSNAP_GPUI_SHOW=1` shows the launcher once the first mascot is
 /// decoded, `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
-pub fn init(port: Arc<dyn LauncherPort>, cx: &mut App) {
-    cx.set_global(session::LauncherSession::new(
+pub fn init(
+    port: Arc<dyn LauncherPort>,
+    launcher_session: Entity<LauncherSession>,
+    settings: Entity<SettingsModel>,
+    cx: &mut App,
+) {
+    cx.set_global(session::LauncherWindow::new(
         port,
-        Arc::new(HeroIconAssets::new(assets_dir())),
-        crate::start::repo_root(),
+        Arc::new(HeroIconAssets::new()),
+        MascotDirs::from_resources(cx.global::<AppState>().platform.resources.as_ref()),
+        launcher_session,
+        settings,
     ));
     session::prepare_next_mascot(cx);
     registry::register::<Launcher>(cx);
@@ -648,9 +658,9 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext, WindowHandle};
 
     use super::*;
-    use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
+    use torchsnap_platform::macos::resources::MacResources;
 
-    use super::session::LauncherSession;
+    use super::session::LauncherWindow;
     use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
     use crate::shared::launcher_parts::slots::ALL_SLOTS;
 
@@ -732,16 +742,26 @@ mod tests {
         backend: Arc<TestBackend>,
         cx: &mut TestAppContext,
     ) -> (Entity<Launcher>, &mut VisualTestContext) {
-        let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         cx.update(|cx| {
             cx.bind_keys(bindings());
-            cx.set_global(LauncherSession::new(
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
                 backend,
-                Arc::new(HeroIconAssets::new(assets_dir())),
-                crate_dir.join("../.."),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                launcher_session,
+                settings,
             ));
         });
         cx.add_window_view(Launcher::new)
+    }
+
+    /// A settings model over an empty fake store: every key at its
+    /// default.
+    pub(super) fn test_settings(cx: &mut App) -> Entity<SettingsModel> {
+        use crate::test_support::settings::{FakeSettings, settings_model};
+        settings_model(FakeSettings::new([]), cx)
     }
 
     fn backend(entries: Vec<SourcedEntry>) -> Arc<TestBackend> {
@@ -995,10 +1015,14 @@ mod tests {
         fake.main_thread().install();
         cx.update(|cx| {
             cx.bind_keys(bindings());
-            cx.set_global(LauncherSession::new(
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
                 backend,
-                Arc::new(HeroIconAssets::new(assets_dir())),
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                launcher_session,
+                settings,
             ));
             registry::register::<Launcher>(cx);
             registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
@@ -1093,10 +1117,14 @@ mod tests {
         let fake = torchsnap_platform::fake::Fake::new();
         fake.main_thread().install();
         cx.update(|cx| {
-            cx.set_global(LauncherSession::new(
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            let settings = test_settings(cx);
+            cx.set_global(LauncherWindow::new(
                 backend(Vec::new()),
-                Arc::new(HeroIconAssets::new(assets_dir())),
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."),
+                Arc::new(HeroIconAssets::new()),
+                MascotDirs::from_resources(&MacResources::new()),
+                launcher_session,
+                settings,
             ));
             registry::register::<Launcher>(cx);
             session::set_query("waiting".into(), cx);

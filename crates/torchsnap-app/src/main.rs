@@ -6,10 +6,11 @@
 //! section 5.6, steps 1 to 5), then [`start::run`] inside the run closure.
 //!
 //! Environment:
-//! - `TORCHSNAP_REPO_ROOT`: the repository with the mascot export, by
-//!   default the checkout this binary was built from.
-//! - `TORCHSNAP_RESOURCE_DIR`: where bundled gadgets are read from (see
-//!   `adapters/core.rs`).
+//! - `TORCHSNAP_RESOURCE_DIR`: a directory laid out like
+//!   `Contents/Resources`, read before the bundle's own.
+//! - `TORCHSNAP_REPO_ROOT`: the checkout the mascot export and the bundled
+//!   gadgets come from in a debug build, by default the one it was built
+//!   from. A release build has no checkout fallback.
 //! - `TORCHSNAP_GPUI_SHOW`, `TORCHSNAP_GPUI_QUERY`: see
 //!   `windows::launcher::init`.
 
@@ -29,9 +30,7 @@ fn main() {
     // starts: no Dock icon and no menu bar, like the Tauri build (ADR 0007),
     // and no Dock icon flashing up first. Nothing sets the policy later.
     let application = gpui_platform::application()
-        .with_assets(torchsnap_ui::assets::HeroIconAssets::new(
-            torchsnap_ui::assets::assets_dir(),
-        ))
+        .with_assets(torchsnap_ui::assets::HeroIconAssets::new())
         .with_windowing(WindowingRequest::Headless);
     let application = bridge::open_intake::register(application);
     let application = bridge::on_reopen(application);

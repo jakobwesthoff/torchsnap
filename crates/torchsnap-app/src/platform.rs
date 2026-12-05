@@ -7,7 +7,8 @@
 use std::sync::Arc;
 
 use gpui::{App, Global};
-use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks};
+use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
+use torchsnap_ui::theme::Theme;
 
 use crate::adapters::host_services::HotkeyHandlers;
 use crate::app_state::AppState;
@@ -29,7 +30,9 @@ pub fn init(cx: &mut App) {
     let main_thread = cx.try_global::<MainThread>().cloned();
     let launch_target = main_thread.clone();
     let sinks = PlatformSinks {
-        on_hotkey: Arc::new(move |id| press.press(id)),
+        on_hotkey: Arc::new(move |id| {
+            press.press(id);
+        }),
         on_launch: Arc::new(move |launch| match &launch_target {
             Some(main_thread) => {
                 let action = single_instance::route(&launch);
@@ -47,10 +50,7 @@ pub fn init(cx: &mut App) {
     let (platform, main_thread) = build(&sinks);
     main_thread.install();
     cx.set_global(Hotkeys(handlers));
-    cx.set_global(AppState {
-        platform,
-        on_quit: None,
-    });
+    cx.set_global(AppState::new(platform));
 }
 
 #[cfg(target_os = "macos")]
@@ -66,4 +66,51 @@ fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
 #[cfg(not(target_os = "macos"))]
 fn build(_sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
     (Platform::unsupported(), MainThreadPlatform::unsupported())
+}
+
+// =========================================================
+// Reduce Motion
+// =========================================================
+
+/// Copies the system's Reduce Motion setting into the theme.
+pub fn apply_reduce_motion(appearance: &dyn SystemAppearance, cx: &mut App) {
+    Theme::set_reduce_motion(appearance.reduce_motion(), cx);
+}
+
+/// Reads Reduce Motion from the system and hands it to the theme. The
+/// start step of the theme runs before [`init`] builds the services, so
+/// this reads the system itself instead of going through `AppState`.
+///
+/// The setting is re-read each time the launcher is shown: AppKit posts a
+/// notification when it changes, but this app listens to none, and the
+/// launcher panel is the window the user sees.
+pub fn sync_reduce_motion(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    apply_reduce_motion(&torchsnap_platform::macos::appearance::MacAppearance, cx);
+    #[cfg(not(target_os = "macos"))]
+    apply_reduce_motion(&*Platform::unsupported().appearance, cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::TestAppContext;
+    use torchsnap_platform::fake::Fake;
+    use torchsnap_ui::theme::Theme;
+
+    use super::*;
+
+    #[gpui::test]
+    fn the_system_setting_reaches_the_theme_and_follows_changes(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        cx.update(|cx| {
+            apply_reduce_motion(&fake, cx);
+            assert!(!Theme::of(cx).reduce_motion);
+            fake.state().reduce_motion = true;
+            apply_reduce_motion(&fake, cx);
+            assert!(Theme::of(cx).reduce_motion);
+            fake.state().reduce_motion = false;
+            apply_reduce_motion(&fake, cx);
+            assert!(!Theme::of(cx).reduce_motion);
+        });
+    }
 }

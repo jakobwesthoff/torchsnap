@@ -497,7 +497,7 @@ impl UpdateMachine {
                 needs_macos: format_macos(needs),
             },
             Err(e) => {
-                eprintln!("update check failed: {e} ({e:?})");
+                log::error!("update check failed: {e} ({e:?})");
                 CheckEnd::Failed {
                     message: e.to_string(),
                 }
@@ -563,7 +563,7 @@ impl UpdateMachine {
                 // The marker goes down before the relaunch is arranged,
                 // so the new process finds it however quickly it starts.
                 if let Err(e) = marker::write(&self.config.data_dir) {
-                    eprintln!("failed to write the show-launcher marker: {e:#}");
+                    log::warn!("failed to write the show-launcher marker: {e:#}");
                 }
                 self.config.backend.relaunch()
             });
@@ -571,7 +571,7 @@ impl UpdateMachine {
         match result {
             Ok(()) => InstallOutcome::Installed,
             Err(e) => {
-                eprintln!("installing the update failed: {e} ({e:?})");
+                log::error!("installing the update failed: {e} ({e:?})");
                 self.lock().install_failed();
                 self.set_phase(Phase::Failed {
                     message: e.to_string(),
@@ -630,7 +630,7 @@ impl UpdateMachine {
     fn store(&self, key: &str, value: Value) {
         self.config.settings.set(key, value);
         if let Err(e) = self.config.settings.save() {
-            eprintln!("failed to save {key}: {e:#}");
+            log::warn!("failed to save {key}: {e:#}");
         }
     }
 }

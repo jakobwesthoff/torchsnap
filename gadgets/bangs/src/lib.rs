@@ -54,39 +54,24 @@ impl LifecycleGuest for BangsPlugin {
         let db = sql_storage::connection();
         match check_has_data(&db) {
             Ok(true) => {
-                logging::log(
-                    logging::LogLevel::Info,
-                    "Bangs enabled (existing data in SQL store)",
-                    &[],
-                    None,
-                );
+                info!("Bangs enabled (existing data in SQL store)");
             }
             Ok(false) => {
                 // First launch after install, or the SQL
                 // store was cleared. Try network first; fall
                 // back to the bundled `bang.json`.
                 import_from_best_source(&db);
-                logging::log(
-                    logging::LogLevel::Info,
-                    "Bangs enabled (imported bang database)",
-                    &[],
-                    None,
-                );
+                info!("Bangs enabled (imported bang database)");
             }
             Err(e) => {
-                logging::log(
-                    logging::LogLevel::Error,
-                    &format!("Bangs enable: could not check SQL state: {e}"),
-                    &[],
-                    None,
-                );
+                error!("Bangs enable: could not check SQL state: {e}");
             }
         }
         Ok(())
     }
 
     fn disable() {
-        logging::log(logging::LogLevel::Info, "Bangs disabled", &[], None);
+        info!("Bangs disabled");
     }
 
     fn on_setting_changed(_key: String, _value: String) {
@@ -541,19 +526,9 @@ fn import_from_best_source(db: &SqlHandle) {
     match try_import_from_network(db) {
         Ok(()) => {}
         Err(e) => {
-            logging::log(
-                logging::LogLevel::Warn,
-                &format!("Bangs: network import failed ({e}); falling back to bundled data"),
-                &[],
-                None,
-            );
+            warn!("Bangs: network import failed ({e}); falling back to bundled data");
             if let Err(e) = import_from_builtin(db) {
-                logging::log(
-                    logging::LogLevel::Error,
-                    &format!("Bangs: bundled import also failed: {e}"),
-                    &[],
-                    None,
-                );
+                error!("Bangs: bundled import also failed: {e}");
             }
         }
     }

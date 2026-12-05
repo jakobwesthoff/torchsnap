@@ -111,7 +111,7 @@ pub fn load_wasm_gadgets(
     prov_ctx: &crate::gadget_host::ProvisioningContext,
 ) -> anyhow::Result<usize> {
     let runtime: Arc<crate::wasm::runtime::WasmRuntime> = crate::wasm::runtime::WasmRuntime::new()?;
-    let log_sender = &log_ctx.sender;
+    let console = &log_ctx.console;
 
     let roots = crate::wasm::discovery::enumerate_search_roots(resource_dir, app_data_dir);
 
@@ -137,7 +137,7 @@ pub fn load_wasm_gadgets(
                 match open_gadget_source(&path) {
                     Ok(s) => s,
                     Err(e) => {
-                        log_loader_error(log_sender, &path, source_kind, &e);
+                        log_loader_error(console, &path, source_kind, &e);
                         continue;
                     }
                 };
@@ -149,43 +149,31 @@ pub fn load_wasm_gadgets(
             // instead of silently.
             let gadget_id = source.manifest().gadget.id.as_str().to_string();
             if !loaded_ids.insert(gadget_id.clone()) {
-                log_sender.send(crate::wasm::logging::LogItem {
-                    seq: 0,
-                    timestamp: std::time::SystemTime::now(),
-                    source: crate::wasm::logging::LogSource::Host,
-                    kind: crate::wasm::logging::LogItemKind::Message {
-                        level: crate::wasm::logging::LogLevel::Warn,
-                        message: format!(
-                            "gadget id `{gadget_id}` already loaded from an earlier root — skipping {}",
-                            path.display()
-                        ),
-                        metadata: vec![
-                            ("gadget_id".to_string(), gadget_id.clone()),
-                            ("source".to_string(), format!("{source_kind:?}")),
-                            ("skipped_path".to_string(), path.display().to_string()),
-                        ],
-                        span_id: None,
-                    },
-                });
+                crate::record!(
+                    console.for_gadget(&gadget_id),
+                    Warn,
+                    "gadget.load",
+                    path = path,
+                    source = format!("{source_kind:?}");
+                    "Skipped {} at {}: already loaded from an earlier root",
+                    gadget_id,
+                    path.display()
+                );
                 continue;
             }
 
+            let version = source.manifest().gadget.version.clone();
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
-                    log_sender.send(crate::wasm::logging::LogItem {
-                        seq: 0,
-                        timestamp: std::time::SystemTime::now(),
-                        source: crate::wasm::logging::LogSource::Host,
-                        kind: crate::wasm::logging::LogItemKind::Message {
-                            level: crate::wasm::logging::LogLevel::Info,
-                            message: format!("Loaded gadget: {gadget_id} ({source_kind:?})"),
-                            metadata: vec![
-                                ("gadget_id".to_string(), gadget_id),
-                                ("source".to_string(), format!("{source_kind:?}")),
-                            ],
-                            span_id: None,
-                        },
-                    });
+                    crate::record!(
+                        console.for_gadget(&gadget_id),
+                        Info,
+                        "gadget.load",
+                        version = version,
+                        source = format!("{source_kind:?}"),
+                        path = path;
+                        "Loaded {gadget_id} {version} ({source_kind:?})"
+                    );
                     count += 1;
                 }
                 Err(e) => {
@@ -196,7 +184,7 @@ pub fn load_wasm_gadgets(
                     // (such as a WASM binary that does not
                     // compile) returns before the slot is added.
                     loaded_ids.remove(&gadget_id);
-                    log_loader_error(log_sender, &path, source_kind, &e);
+                    log_loader_error(console, &path, source_kind, &e);
                 }
             }
         }
@@ -220,29 +208,24 @@ fn open_gadget_source(
     }
 }
 
-/// Emit a load-failure log entry. Used for both source-open
-/// and bridge-construction failures so the two failure modes
-/// surface identically in the devtools log viewer.
+/// Write the load-failure record. Used for both source-open and
+/// bridge-construction failures so the two surface identically in the
+/// console.
 fn log_loader_error(
-    log_sender: &crate::wasm::logging::channel::LogSender,
+    console: &crate::console::Log,
     path: &std::path::Path,
     source_kind: crate::wasm::source::GadgetSourceKind,
     error: &anyhow::Error,
 ) {
-    log_sender.send(crate::wasm::logging::LogItem {
-        seq: 0,
-        timestamp: std::time::SystemTime::now(),
-        source: crate::wasm::logging::LogSource::Host,
-        kind: crate::wasm::logging::LogItemKind::Message {
-            level: crate::wasm::logging::LogLevel::Error,
-            message: format!("Failed to load {}: {error:#}", path.display()),
-            metadata: vec![
-                ("source".to_string(), format!("{source_kind:?}")),
-                ("path".to_string(), path.display().to_string()),
-            ],
-            span_id: None,
-        },
-    });
+    crate::record!(
+        console,
+        Error,
+        "gadget.load",
+        path = path,
+        source = format!("{source_kind:?}");
+        "Could not load {}: {error:#}",
+        path.display()
+    );
 }
 
 /// Host state shared across every gadget discovered during a
@@ -463,5 +446,124 @@ mod tests {
         let sources = fixture.host.gadget_sources();
         assert!(sources.contains_key("minimal-gadget"));
         assert!(!sources.contains_key("broken"));
+    }
+
+    // ---- console records -----------------------------------
+
+    use crate::console::{Level, Origin, Record, Value};
+
+    /// Everything the scan wrote, without the collector's start note.
+    fn written(collector: &crate::console::Collector) -> Vec<Arc<Record>> {
+        collector.records().into_iter().skip(1).collect()
+    }
+
+    #[test]
+    fn loading_a_gadget_writes_one_host_record_about_it_with_version_source_and_path() {
+        let mut fixture = fixture();
+        install_minimal(fixture.dir.path(), "minimal-gadget");
+        let (log_ctx, collector) = LogContext::test_context_collecting();
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &log_ctx,
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        // A debug build also scans the repository's own gadget directory,
+        // so the records about other gadgets are not this test's.
+        let loads: Vec<_> = written(&collector)
+            .into_iter()
+            .filter(|r| r.target == "gadget.load" && r.gadget.as_deref() == Some("minimal-gadget"))
+            .collect();
+        assert_eq!(loads.len(), 1, "{loads:#?}");
+        let load = &loads[0];
+        assert_eq!(load.origin, Origin::Host);
+        assert_eq!(load.level, Level::Info);
+        assert_eq!(load.gadget.as_deref(), Some("minimal-gadget"));
+        assert!(
+            load.message.starts_with("Loaded minimal-gadget "),
+            "{}",
+            load.message
+        );
+        let keys: Vec<_> = load.fields.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["version", "source", "path"]);
+    }
+
+    #[test]
+    fn a_broken_gadget_writes_one_error_record_naming_its_path() {
+        let mut fixture = fixture();
+        let broken = fixture.dir.path().join("gadgets/broken");
+        std::fs::create_dir_all(&broken).expect("create broken dir");
+        std::fs::write(broken.join("manifest.toml"), "this is not a manifest")
+            .expect("write manifest");
+        let (log_ctx, collector) = LogContext::test_context_collecting();
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &log_ctx,
+            &new_registry(),
+            fixture.dir.path(),
+            None,
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let records: Vec<_> = written(&collector)
+            .into_iter()
+            .filter(|r| r.message.contains("gadgets/broken"))
+            .collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, Level::Error);
+        assert_eq!(records[0].target, "gadget.load");
+        assert!(
+            records[0].message.starts_with("Could not load "),
+            "{}",
+            records[0].message
+        );
+        assert!(records[0].message.contains("broken"));
+        let path = records[0]
+            .fields
+            .iter()
+            .find(|(k, _)| k == "path")
+            .expect("path field");
+        assert!(
+            matches!(&path.1, Value::Text(p) if p.ends_with("gadgets/broken")),
+            "{path:?}"
+        );
+    }
+
+    #[test]
+    fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
+        let mut fixture = fixture();
+        let resources = fixture.dir.path().join("resources");
+        install_minimal(&resources, "minimal-gadget");
+        install_minimal(fixture.dir.path(), "minimal-gadget-copy");
+        let (log_ctx, collector) = LogContext::test_context_collecting();
+
+        load_wasm_gadgets(
+            &mut fixture.host,
+            &log_ctx,
+            &new_registry(),
+            fixture.dir.path(),
+            Some(&resources),
+            &fixture.context,
+        )
+        .expect("scan succeeds");
+
+        let skipped: Vec<_> = written(&collector)
+            .into_iter()
+            .filter(|r| r.level == Level::Warn)
+            .collect();
+        assert_eq!(skipped.len(), 1, "{skipped:#?}");
+        assert_eq!(skipped[0].gadget.as_deref(), Some("minimal-gadget"));
+        assert!(
+            skipped[0]
+                .message
+                .contains("already loaded from an earlier root")
+        );
     }
 }

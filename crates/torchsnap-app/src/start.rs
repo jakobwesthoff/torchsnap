@@ -8,15 +8,16 @@
 //! (update verify mode, single-instance guard, the application builder)
 //! are in `main.rs`.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use gpui::App;
 
 use crate::adapters;
-use crate::app_state::AppState;
+use crate::app_state::{self, AppState};
 use crate::bridge::main_thread::{self, MainThread};
+use crate::ports::gadgets::GadgetsPort;
 use crate::ports::launcher::LauncherPort;
+use crate::ports::settings::SettingsPort;
 use crate::{install, keymap, models, platform, shortcuts, tray, update, welcome, windows};
 
 /// One method per start step, in the order [`run`] calls them.
@@ -67,21 +68,13 @@ pub fn run(steps: &mut impl StartSteps, cx: &mut App) -> bool {
     true
 }
 
-/// The checkout the binary was built from, or `TORCHSNAP_REPO_ROOT`:
-/// where the mascot export and the Tauri bundle's gadgets are read from.
-///
-/// TODO: resolve resources through the platform's `Resources`, with the
-/// checkout only in debug builds (F2b).
-pub fn repo_root() -> PathBuf {
-    std::env::var_os("TORCHSNAP_REPO_ROOT")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
-}
-
-/// The steps of the real app.
+/// The steps of the real app. Core's ports wait here from the core step
+/// to the steps that build the models and the launcher.
 #[derive(Default)]
 pub struct AppStart {
     launcher: Option<Arc<dyn LauncherPort>>,
+    settings: Option<Arc<dyn SettingsPort>>,
+    gadgets: Option<Arc<dyn GadgetsPort>>,
 }
 
 impl StartSteps for AppStart {
@@ -91,10 +84,12 @@ impl StartSteps for AppStart {
 
     fn theme(&mut self, cx: &mut App) {
         torchsnap_ui::theme::init(cx);
+        platform::sync_reduce_motion(cx);
     }
 
     fn log(&mut self, _cx: &mut App) {
         crate::log::init();
+        crate::crash::install_in_app_data(crate::adapters::core::APP_IDENTIFIER);
     }
 
     fn main_thread(&mut self, cx: &mut App) {
@@ -117,10 +112,13 @@ impl StartSteps for AppStart {
         let main_thread = cx.global::<MainThread>().clone();
         let platform = cx.global::<AppState>().platform.clone();
         let hotkeys = cx.global::<platform::Hotkeys>().0.clone();
-        match adapters::core::start(&repo_root(), main_thread, platform, hotkeys, cx) {
+        match adapters::core::start(main_thread, platform, hotkeys, cx) {
             Ok(core) => {
                 self.launcher = Some(core.launcher);
+                self.settings = Some(core.settings);
+                self.gadgets = Some(core.gadgets);
                 cx.global_mut::<AppState>().on_quit = Some(core.shutdown);
+                app_state::install_quit_hook(cx);
                 true
             }
             Err(error) => {
@@ -131,12 +129,16 @@ impl StartSteps for AppStart {
     }
 
     fn models(&mut self, cx: &mut App) {
-        models::init(cx);
+        // The core step stored both ports, or the start ended there.
+        if let (Some(settings), Some(gadgets)) = (self.settings.take(), self.gadgets.take()) {
+            models::init(settings, gadgets, cx);
+        }
     }
 
     fn windows(&mut self, cx: &mut App) {
         if let Some(launcher) = self.launcher.clone() {
-            windows::launcher::init(launcher, cx);
+            let models = app_state::models(cx);
+            windows::launcher::init(launcher, models.launcher_session, models.settings, cx);
         }
     }
 

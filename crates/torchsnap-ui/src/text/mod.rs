@@ -3,8 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Text editing: the GPUI-free editor state and the `TextField` entity.
-//!
-//! TODO: F4 fills this module.
 
 pub mod editor_state;
 pub mod text_field;

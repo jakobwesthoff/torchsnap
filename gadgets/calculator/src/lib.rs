@@ -95,12 +95,12 @@ impl LifecycleGuest for CalculatorPlugin {
         HISTORY_ENABLED.with(|c| c.set(settings::get_or("historyEnabled", true)));
         RETENTION_DAYS.with(|c| c.set(settings::get_or::<u32>("retentionDays", 30)));
 
-        logging::log(logging::LogLevel::Info, "Calculator enabled", &[], None);
+        info!("Calculator enabled");
         Ok(())
     }
 
     fn disable() {
-        logging::log(logging::LogLevel::Info, "Calculator disabled", &[], None);
+        info!("Calculator disabled");
     }
 
     fn on_setting_changed(key: String, value: String) {
@@ -323,7 +323,7 @@ fn copy_method(req: CopyPayload) -> Result<serde_json::Value, String> {
             match save_to_history(&db, &req.expression, &entry) {
                 Ok(()) => true,
                 Err(e) => {
-                    torchsnap_gadget_sdk::log_warn!("saving copied result to history failed", "error" => e);
+                    torchsnap_gadget_sdk::warn!(error = torchsnap_gadget_sdk::logging::display(&e); "saving copied result to history failed");
                     false
                 }
             }

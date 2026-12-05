@@ -182,10 +182,9 @@ mod tests {
         let ran = Rc::new(Cell::new(0));
         let counter = ran.clone();
         cx.update(|cx| {
-            cx.set_global(AppState {
-                platform: Platform::unsupported(),
-                on_quit: Some(Box::new(move || counter.set(counter.get() + 1))),
-            });
+            let mut state = AppState::new(Platform::unsupported());
+            state.on_quit = Some(Box::new(move || counter.set(counter.get() + 1)));
+            cx.set_global(state);
             init(cx);
             cx.dispatch_action(&Quit);
         });

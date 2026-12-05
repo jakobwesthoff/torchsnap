@@ -11,7 +11,7 @@
 //! `Cancel` are bound by the components that take them (a modal, a
 //! select).
 
-use gpui::{App, KeyBinding, StyleRefinement, Window, actions};
+use gpui::{App, BoxShadow, KeyBinding, StyleRefinement, Window, actions};
 
 use crate::theme;
 
@@ -48,14 +48,17 @@ pub fn move_focus(forward: bool, window: &mut Window, cx: &mut App) {
 
 /// The style of a control focused from the keyboard, for
 /// `focus_visible`: a 2 px ring in the accent colour.
+///
+/// The ring is an inset box shadow with a spread and no blur. A border of
+/// the same width would be part of the box and make a hugging control
+/// 4 px wider while it has focus. The shadow is painted below the
+/// control's children, so a child that fills the control's edge covers it.
 pub fn focus_ring(style: StyleRefinement, cx: &App) -> StyleRefinement {
-    let palette = theme::palette(cx);
+    let ring = BoxShadow::new(gpui::px(0.), gpui::px(0.), theme::palette(cx).focus_ring)
+        .spread_radius(gpui::px(2.))
+        .inset();
     let mut style = style;
-    style.border_widths.top = Some(gpui::px(2.).into());
-    style.border_widths.right = Some(gpui::px(2.).into());
-    style.border_widths.bottom = Some(gpui::px(2.).into());
-    style.border_widths.left = Some(gpui::px(2.).into());
-    style.border_color = Some(palette.focus_ring);
+    style.box_shadow = Some(vec![ring]);
     style
 }
 
@@ -105,11 +108,17 @@ mod tests {
     }
 
     #[gpui::test]
-    fn the_focus_ring_draws_the_accent_border(cx: &mut TestAppContext) {
+    fn the_focus_ring_is_a_2px_inset_spread_shadow_that_leaves_the_border_alone(
+        cx: &mut TestAppContext,
+    ) {
         cx.update(|cx| {
             let style = focus_ring(StyleRefinement::default(), cx);
-            assert_eq!(style.border_color, Some(theme::palette(cx).focus_ring));
-            assert_eq!(style.border_widths.top, Some(gpui::px(2.).into()));
+            let ring = theme::palette(cx).focus_ring;
+            let shadow = BoxShadow::new(gpui::px(0.), gpui::px(0.), ring)
+                .spread_radius(gpui::px(2.))
+                .inset();
+            assert_eq!(style.box_shadow, Some(vec![shadow]));
+            assert_eq!(style.border_widths.top, None);
         });
     }
 }

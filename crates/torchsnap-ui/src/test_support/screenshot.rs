@@ -91,9 +91,7 @@ where
     let text_system = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
     let mut cx = HeadlessAppContext::with_platform(
         text_system,
-        std::sync::Arc::new(crate::assets::HeroIconAssets::new(
-            crate::assets::assets_dir(),
-        )),
+        std::sync::Arc::new(crate::assets::HeroIconAssets::new()),
         gpui_platform::current_headless_renderer,
     );
 

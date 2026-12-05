@@ -21,6 +21,7 @@
 
 use std::path::PathBuf;
 
+use crate::console::{Collector, Level, Log};
 use crate::paths::PathResolver;
 use crate::wasm::argv_matcher::{self, CompiledCommandRule};
 use crate::wasm::manifest::CommandPermissionDef;
@@ -121,6 +122,12 @@ pub struct CommandCap {
     /// Where each spawn's private directories are created (see
     /// [`SpawnDirs`]).
     spawn_base: PathBuf,
+    /// Where the capability's own records go. Off until
+    /// [`CommandCap::with_console`] attaches the gadget's handle.
+    console: Log,
+    /// Findings of the load-time check that wait for a console to
+    /// be written to.
+    load_notes: Vec<String>,
 }
 
 /// Compile `rules_raw` and check that no root or fixed value of them
@@ -133,18 +140,19 @@ pub fn check_command_rules(
     gadget_data_dir: &std::path::Path,
 ) -> anyhow::Result<()> {
     let writable = WritableAreas::for_gadget(gadget_data_dir, resolver)?;
-    compile_checked_rules(rules_raw, resolver, &writable).map(|_| ())
+    compile_checked_rules(rules_raw, resolver, &writable, &mut Vec::new()).map(|_| ())
 }
 
 fn compile_checked_rules(
     rules_raw: &[CommandPermissionDef],
     resolver: &impl PathResolver,
     writable: &WritableAreas,
+    notes: &mut Vec<String>,
 ) -> anyhow::Result<Vec<CompiledCommandRule>> {
     let mut rules = Vec::with_capacity(rules_raw.len());
     for (index, raw) in rules_raw.iter().enumerate() {
         let rule = argv_matcher::compile_rule(raw, index, resolver)?;
-        check_rule_locations(&rule, index, writable)?;
+        check_rule_locations(&rule, index, writable, notes)?;
         rules.push(rule);
     }
     Ok(rules)
@@ -162,14 +170,28 @@ impl CommandCap {
         gadget_data_dir: PathBuf,
     ) -> anyhow::Result<Self> {
         let writable = WritableAreas::for_gadget(&gadget_data_dir, resolver)?;
-        let rules = compile_checked_rules(rules_raw, resolver, &writable)?;
+        let mut load_notes = Vec::new();
+        let rules = compile_checked_rules(rules_raw, resolver, &writable, &mut load_notes)?;
         let spawn_base = default_spawn_base();
         sweep_stale_spawn_dirs(&spawn_base, STALE_SPAWN_DIR_AGE);
         Ok(Self {
             rules,
             writable,
             spawn_base,
+            console: Collector::new(false).log(),
+            load_notes,
         })
+    }
+
+    /// Write this capability's records through `console`, the
+    /// gadget's handle, and write the notes of the load-time check
+    /// that were waiting for it.
+    pub fn with_console(mut self, console: Log) -> Self {
+        for note in self.load_notes.drain(..) {
+            console.write(Level::Warn, "gadget.cap.command", note, Vec::new(), None);
+        }
+        self.console = console;
+        self
     }
 
     /// Construct from pre-compiled rules. Test-only escape
@@ -189,6 +211,8 @@ impl CommandCap {
                 package: None,
             },
             spawn_base: default_spawn_base(),
+            console: Collector::new(false).log(),
+            load_notes: Vec::new(),
         }
     }
 
@@ -233,12 +257,14 @@ impl CommandCap {
 
         // Lives until `run` returns, after the child has exited or been
         // killed, so the directories outlast every use by the child.
-        let spawn_dirs = SpawnDirs::create(&self.spawn_base).map_err(|e| {
-            CommandCapError::SpawnFailed(format!(
-                "create the spawn directory in \"{}\": {e}",
-                self.spawn_base.display()
-            ))
-        })?;
+        let spawn_dirs = SpawnDirs::create(&self.spawn_base)
+            .map_err(|e| {
+                CommandCapError::SpawnFailed(format!(
+                    "create the spawn directory in \"{}\": {e}",
+                    self.spawn_base.display()
+                ))
+            })?
+            .with_console(self.console.clone());
 
         let cwd = guest_cwd
             .or(rule_default_cwd)
@@ -413,9 +439,11 @@ fn check_rule_locations(
     rule: &CompiledCommandRule,
     rule_index: usize,
     writable: &WritableAreas,
+    notes: &mut Vec<String>,
 ) -> anyhow::Result<()> {
     use argv_matcher::CompiledArgvConstraint as C;
 
+    let notes = std::cell::RefCell::new(notes);
     let check = |path: &std::path::Path, scope: Scope, field: &str| -> anyhow::Result<()> {
         match writable.holds(path, scope) {
             Containment::Inside => anyhow::bail!(
@@ -424,11 +452,11 @@ fn check_rule_locations(
                 writable.describe_area_near(path, scope)
             ),
             Containment::Undetermined(reason) => {
-                eprintln!(
+                notes.borrow_mut().push(format!(
                     "Command rule {rule_index}: {field} \"{}\" is checked when a call uses it, \
                      since it cannot be resolved now: {reason}",
                     path.display()
-                );
+                ));
                 Ok(())
             }
             Containment::Outside => Ok(()),
@@ -665,6 +693,8 @@ struct SpawnDirs {
     cwd: PathBuf,
     home: PathBuf,
     tmp: PathBuf,
+    /// Where the failure to remove the tree is reported.
+    console: Log,
 }
 
 impl SpawnDirs {
@@ -687,7 +717,13 @@ impl SpawnDirs {
             cwd,
             home,
             tmp,
+            console: Collector::new(false).log(),
         })
+    }
+
+    fn with_console(mut self, console: Log) -> Self {
+        self.console = console;
+        self
     }
 
     fn cwd(&self) -> &std::path::Path {
@@ -709,8 +745,12 @@ impl Drop for SpawnDirs {
         // `remove_dir_all` cannot empty.
         make_tree_removable(&self.root);
         if let Err(e) = std::fs::remove_dir_all(&self.root) {
-            eprintln!(
-                "command: could not remove spawn directory \"{}\": {e}",
+            crate::record!(
+                self.console,
+                Warn,
+                "gadget.cap.command",
+                path = self.root;
+                "Could not remove the spawn directory \"{}\": {e}",
                 self.root.display()
             );
         }
@@ -2650,5 +2690,19 @@ end if";
             String::from_utf8_lossy(&result.stderr)
         );
         assert_eq!(result.stdout, b"ok\n");
+    }
+
+    #[test]
+    fn attaching_a_console_writes_the_load_time_notes_once_as_warn_records() {
+        let collector = Collector::new(true);
+        let mut cap = CommandCap::from_compiled_rules(vec![], PathBuf::from("/tmp/test"));
+        cap.load_notes = vec!["Command rule 0: cwd is checked when a call uses it".into()];
+        let cap = cap.with_console(collector.log().for_gadget("zerotier"));
+        assert!(cap.load_notes.is_empty());
+        let records: Vec<_> = collector.records().into_iter().skip(1).collect();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].level, Level::Warn);
+        assert_eq!(records[0].target, "gadget.cap.command");
+        assert_eq!(records[0].gadget.as_deref(), Some("zerotier"));
     }
 }

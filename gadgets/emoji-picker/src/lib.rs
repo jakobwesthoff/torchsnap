@@ -505,12 +505,12 @@ impl LifecycleGuest for EmojiPickerPlugin {
             }
         });
 
-        logging::log(logging::LogLevel::Info, "Emoji picker enabled", &[], None);
+        info!("Emoji picker enabled");
         Ok(())
     }
 
     fn disable() {
-        logging::log(logging::LogLevel::Info, "Emoji picker disabled", &[], None);
+        info!("Emoji picker disabled");
     }
 
     fn on_setting_changed(_key: String, _value: String) {

@@ -124,12 +124,17 @@ impl MainThread {
         self
     }
 
-    /// The same queue, but `ask` takes every caller for the main thread.
-    /// For the test of that refusal.
+    /// The same queue, but every caller counts as the main thread. For
+    /// tests of the main-thread paths, since a test thread never is.
     #[cfg(test)]
-    fn claiming_the_main_thread(mut self) -> Self {
+    pub(crate) fn claiming_the_main_thread(mut self) -> Self {
         self.on_main_thread = || true;
         self
+    }
+
+    /// Whether the caller runs on the GPUI foreground thread.
+    pub fn is_current(&self) -> bool {
+        (self.on_main_thread)()
     }
 
     /// Enters the closing state: `ask` fails with

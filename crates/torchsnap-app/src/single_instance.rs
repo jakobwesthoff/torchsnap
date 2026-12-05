@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use gpui::App;
 use torchsnap_platform::{ForwardedLaunch, InstanceRole, SingleInstance};
 
+use crate::bridge::open_intake::{self, OpenIntake};
 use crate::windows;
 
 /// What the running instance does with a forwarded launch.
@@ -45,16 +46,15 @@ pub fn route(launch: &ForwardedLaunch) -> LaunchAction {
 
 /// Runs `action` on the main thread.
 pub fn deliver(action: LaunchAction, cx: &mut App) {
+    deliver_to(action, open_intake::intake(), cx);
+}
+
+/// Paths go to `intake`, which keeps them until the install model takes
+/// them (start step 18).
+fn deliver_to(action: LaunchAction, intake: &OpenIntake, cx: &mut App) {
     match action {
         LaunchAction::ShowLauncher => windows::launcher::session::show(cx),
-        // TODO: hand the paths to `OpenIntake` once it exists, which
-        // queues them for the install model (F6, S6).
-        LaunchAction::Open(paths) => {
-            log::info!(
-                "single instance: {} file(s) to open: {paths:?}",
-                paths.len()
-            );
-        }
+        LaunchAction::Open(paths) => intake.push(paths),
     }
 }
 
@@ -125,6 +125,27 @@ mod tests {
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             cwd: PathBuf::from("/work/dir"),
         }
+    }
+
+    #[gpui::test]
+    fn forwarded_paths_go_to_the_open_intake(cx: &mut gpui::TestAppContext) {
+        let intake = OpenIntake::default();
+        let received = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = received.clone();
+        intake.attach(move |paths| sink.lock().expect("no panics while held").extend(paths));
+
+        cx.update(|cx| {
+            deliver_to(
+                LaunchAction::Open(vec![PathBuf::from("/work/dir/a.torchsnap")]),
+                &intake,
+                cx,
+            );
+        });
+
+        assert_eq!(
+            *received.lock().expect("no panics while held"),
+            [PathBuf::from("/work/dir/a.torchsnap")]
+        );
     }
 
     #[test]

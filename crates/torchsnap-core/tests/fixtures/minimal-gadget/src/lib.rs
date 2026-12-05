@@ -35,7 +35,19 @@ struct MinimalPlugin;
 export!(MinimalPlugin);
 
 impl LifecycleGuest for MinimalPlugin {
-    fn enable() -> Result<(), String> { Ok(()) }
+    // Writes one record, so the host tests can follow a guest log call
+    // from the import to the console.
+    fn enable() -> Result<(), String> {
+        use torchsnap::gadget::logging::{Field, Level, Value, enabled, log};
+        if enabled() {
+            let fields = [Field {
+                key: "answer".to_string(),
+                value: Value::Int(42),
+            }];
+            log(Level::Info, "minimal gadget enabled", &fields, None);
+        }
+        Ok(())
+    }
 
     fn disable() {}
 

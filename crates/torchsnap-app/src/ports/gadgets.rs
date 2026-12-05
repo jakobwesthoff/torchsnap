@@ -42,7 +42,6 @@ pub enum GadgetIconRef {
     Iconify(&'static str),
     /// What a WASM gadget's manifest names.
     Manifest(GadgetIcon),
-    None,
 }
 
 /// Something about the gadgets changed in the host.

@@ -7,12 +7,24 @@
 //!
 //! The platform's `Hotkeys` reports presses by id only. The id to handler
 //! map lives here in [`HotkeyHandlers`], which the press sink and this
-//! adapter share.
+//! adapter share. A press runs its handler on core's blocking pool: a
+//! gadget's handler runs gadget code, which must not run on the main
+//! thread, where a host call that asks the main thread would wait for
+//! itself.
+//!
+//! How each `HostServices` method reaches its target (section 5.4 of the
+//! architecture): directories are values captured at start; opener and
+//! clipboard call the platform on the calling thread; windows and quit
+//! are posted to the main thread; `emit` goes to a broadcast channel the
+//! models pump; `register_shortcuts` registers directly on the main thread
+//! and asks it from anywhere else.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use tokio::sync::broadcast;
+use tokio::task::JoinHandle;
 use torchsnap_core::app_dirs::AppDirs;
 use torchsnap_core::host::{HostEvent, HostServices, ShortcutRegistration};
 use torchsnap_platform::{HotkeyBinding, HotkeyId, MainThreadPlatform, Platform};
@@ -27,15 +39,11 @@ pub struct HotkeyHandlers {
 }
 
 impl HotkeyHandlers {
-    /// Runs the handler of `id`, if one is registered.
-    ///
-    /// TODO: run it on core's blocking pool, so a gadget's handler never
-    /// runs core code on the main thread (F6).
-    pub fn press(&self, id: HotkeyId) {
-        let handler = self.lock().get(&id).cloned();
-        if let Some(handler) = handler {
-            handler();
-        }
+    /// Runs the handler of `id` on core's blocking pool, if one is
+    /// registered. The handle is for tests; the press sink drops it.
+    pub fn press(&self, id: HotkeyId) -> Option<JoinHandle<()>> {
+        let handler = self.lock().get(&id).cloned()?;
+        Some(torchsnap_core::runtime::spawn_blocking(move || handler()))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<HotkeyId, Arc<dyn Fn() + Send + Sync>>> {
@@ -53,6 +61,7 @@ pub struct GpuiHostServices {
     main_thread: MainThread,
     platform: Platform,
     hotkeys: Arc<HotkeyHandlers>,
+    events: broadcast::Sender<HostEvent>,
 }
 
 impl GpuiHostServices {
@@ -62,6 +71,7 @@ impl GpuiHostServices {
         main_thread: MainThread,
         platform: Platform,
         hotkeys: Arc<HotkeyHandlers>,
+        events: broadcast::Sender<HostEvent>,
     ) -> Self {
         Self {
             dirs,
@@ -69,6 +79,7 @@ impl GpuiHostServices {
             main_thread,
             platform,
             hotkeys,
+            events,
         }
     }
 }
@@ -188,7 +199,7 @@ impl HostServices for GpuiHostServices {
         &self,
         registrations: Vec<ShortcutRegistration>,
     ) -> BTreeMap<String, String> {
-        if torchsnap_platform::is_main_thread() {
+        if self.main_thread.is_current() {
             return replace_hotkeys(MainThreadPlatform::current(), &self.hotkeys, registrations);
         }
         let keys: Vec<String> = registrations
@@ -205,17 +216,51 @@ impl HostServices for GpuiHostServices {
             })
     }
 
-    fn emit(&self, _event: HostEvent) {}
+    /// Nobody listening is not an error: the models subscribe after core
+    /// started.
+    fn emit(&self, event: HostEvent) {
+        self.events.send(event).ok();
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use futures::executor::block_on;
+    use gpui::TestAppContext;
     use torchsnap_platform::HotKey;
     use torchsnap_platform::fake::Fake;
 
     use super::*;
+    use crate::bridge::main_thread::Recorder;
+
+    fn dirs() -> AppDirs {
+        AppDirs {
+            home_dir: "/Users/jane".into(),
+            config_dir: "/Users/jane/Library/Application Support".into(),
+            data_dir: "/Users/jane/Library/Application Support".into(),
+            app_data_dir: "/Users/jane/Library/Application Support/app.torchsnap".into(),
+            app_cache_dir: "/Users/jane/Library/Caches/app.torchsnap".into(),
+        }
+    }
+
+    /// The adapter over a fake platform and a recording `MainThread`.
+    fn services(
+        fake: &Fake,
+        main_thread: MainThread,
+    ) -> (Arc<GpuiHostServices>, broadcast::Receiver<HostEvent>) {
+        let (events, received) = broadcast::channel(8);
+        let services = Arc::new(GpuiHostServices::new(
+            dirs(),
+            None,
+            main_thread,
+            fake.platform(),
+            Arc::new(HotkeyHandlers::default()),
+            events,
+        ));
+        (services, received)
+    }
 
     fn registration(
         key: &str,
@@ -248,10 +293,37 @@ mod tests {
         );
         assert!(refused.is_empty());
         let id = "Alt+KeyB".parse::<HotKey>().expect("parses").id();
-        handlers.press(id);
+        block_on(handlers.press(id).expect("the hotkey has a handler")).expect("the handler ran");
         assert_eq!(first.load(Ordering::Relaxed), 0);
         assert_eq!(second.load(Ordering::Relaxed), 1);
         assert_eq!(fake.state().hotkeys.len(), 2);
+    }
+
+    #[test]
+    fn a_press_runs_its_handler_off_the_pressing_thread() {
+        let fake = Fake::new();
+        let handlers = HotkeyHandlers::default();
+        let ran_on = Arc::new(std::sync::Mutex::new(None));
+        let record = ran_on.clone();
+        replace_hotkeys(
+            Some(fake.main_thread()),
+            &handlers,
+            vec![ShortcutRegistration {
+                settings_key: "gadget.a".into(),
+                shortcut: "Alt+KeyA".parse::<HotKey>().expect("parses"),
+                on_press: Arc::new(move || {
+                    *record.lock().expect("no panics while held") =
+                        Some(std::thread::current().id());
+                }),
+            }],
+        );
+        let press = handlers
+            .press("Alt+KeyA".parse::<HotKey>().expect("parses").id())
+            .expect("the hotkey has a handler");
+        block_on(press).expect("the handler ran");
+        let ran_on = *ran_on.lock().expect("no panics while held");
+        assert_ne!(ran_on, Some(std::thread::current().id()));
+        assert!(ran_on.is_some());
     }
 
     #[test]
@@ -265,7 +337,11 @@ mod tests {
             vec![registration("gadget.a", "Alt+KeyA", &presses)],
         );
         replace_hotkeys(Some(fake.main_thread()), &handlers, Vec::new());
-        handlers.press("Alt+KeyA".parse::<HotKey>().expect("parses").id());
+        assert!(
+            handlers
+                .press("Alt+KeyA".parse::<HotKey>().expect("parses").id())
+                .is_none()
+        );
         assert_eq!(presses.load(Ordering::Relaxed), 0);
     }
 
@@ -278,5 +354,109 @@ mod tests {
             vec![registration("globalShortcut", "Alt+Space", &presses)],
         );
         assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+    }
+
+    /// Section 5.4: a gadget shortcut whose handler writes the clipboard
+    /// runs entirely off the main thread.
+    #[gpui::test]
+    fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = Fake::new();
+        let (main_thread, mut recorder): (MainThread, Recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+        let host: Arc<dyn HostServices> = services.clone();
+        let registration = ShortcutRegistration {
+            settings_key: "gadgets.clipboard-manager.shortcut.open-clipboard".into(),
+            shortcut: "Alt+KeyV".parse::<HotKey>().expect("parses"),
+            on_press: Arc::new(move || {
+                host.write_clipboard("copied by a gadget").ok();
+            }),
+        };
+        replace_hotkeys(
+            Some(fake.main_thread()),
+            &services.hotkeys,
+            vec![registration],
+        );
+
+        let press = services
+            .hotkeys
+            .press("Alt+KeyV".parse::<HotKey>().expect("parses").id())
+            .expect("the hotkey has a handler");
+        block_on(press).expect("the handler ran");
+
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+        assert_eq!(recorder.received(), 0);
+        assert_eq!(
+            fake.state().clipboard.as_deref(),
+            Some("copied by a gadget")
+        );
+    }
+
+    #[gpui::test]
+    fn register_shortcuts_on_the_main_thread_registers_directly(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.main_thread().install();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread.claiming_the_main_thread());
+        let presses = Arc::new(AtomicUsize::new(0));
+
+        let refused = services.register_shortcuts(vec![registration(
+            "globalShortcut",
+            "Alt+Space",
+            &presses,
+        )]);
+
+        assert!(refused.is_empty());
+        assert_eq!(fake.state().hotkeys.len(), 1);
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn register_shortcuts_off_the_main_thread_asks_it(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        // The closure runs on this thread, which plays the main thread.
+        fake.main_thread().install();
+        let (main_thread, mut recorder) = MainThread::recording();
+        let (services, _events) = services(&fake, main_thread);
+        let presses = Arc::new(AtomicUsize::new(0));
+        let registrations = vec![registration("globalShortcut", "Alt+Space", &presses)];
+
+        let caller = std::thread::spawn(move || services.register_shortcuts(registrations));
+        assert!(cx.update(|cx| recorder.run_next(cx)));
+
+        assert!(caller.join().expect("the caller did not panic").is_empty());
+        assert_eq!(fake.state().hotkeys.len(), 1);
+    }
+
+    #[gpui::test]
+    fn register_shortcuts_reports_every_key_when_the_main_thread_is_closing(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = Fake::new();
+        let (main_thread, mut recorder) = MainThread::recording();
+        main_thread.begin_closing();
+        let (services, _events) = services(&fake, main_thread);
+        let presses = Arc::new(AtomicUsize::new(0));
+        let registrations = vec![registration("globalShortcut", "Alt+Space", &presses)];
+
+        let refused = std::thread::spawn(move || services.register_shortcuts(registrations))
+            .join()
+            .expect("the caller did not panic");
+
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    #[test]
+    fn emit_reaches_the_models_broadcast() {
+        let fake = Fake::new();
+        let (main_thread, _recorder) = MainThread::recording();
+        let (services, mut events) = services(&fake, main_thread);
+        services.emit(HostEvent::GadgetEnableFailuresChanged);
+        assert_eq!(
+            events.try_recv(),
+            Ok(HostEvent::GadgetEnableFailuresChanged)
+        );
     }
 }

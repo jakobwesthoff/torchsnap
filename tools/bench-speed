@@ -7,7 +7,8 @@
 # bench-speed: launcher latency benchmark for Torchsnap
 #
 # Measures two things through the control channel, so the same
-# scenario runs against the Tauri app and against `torchsnap-gpui`:
+# scenario runs against the Tauri app and against the GPUI build
+# (`torchsnap` from crate `torchsnap-app`):
 #
 #   show_ack    `show` sent until its response arrives.
 #   show_ready  `show` sent until `snapshot` reports

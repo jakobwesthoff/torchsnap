@@ -25,6 +25,7 @@ pub mod fake;
 pub mod geometry;
 #[cfg(target_os = "macos")]
 pub mod macos;
+mod resource_name;
 pub mod unsupported;
 
 use std::cell::RefCell;
@@ -38,6 +39,7 @@ pub use global_hotkey::hotkey::HotKey;
 pub use raw_window_handle::RawWindowHandle;
 
 pub use geometry::{Rect, Screen, screen_at};
+pub use resource_name::{REQUIRED_RESOURCES, ResourceName};
 
 // =========================================================
 // Errors
@@ -160,9 +162,17 @@ pub trait SystemAppearance: Send + Sync {
 
 /// Files the app ships next to its binary.
 pub trait Resources: Send + Sync {
-    /// `Contents/Resources` of the bundle, an override, or in debug builds
-    /// the checkout. `None` when none of them exists.
+    /// `Contents/Resources` of the bundle, or the directory
+    /// `TORCHSNAP_RESOURCE_DIR` names. `None` when neither exists.
     fn resource_dir(&self) -> Option<PathBuf>;
+
+    /// Where `name` lives: below [`Resources::resource_dir`], and in debug
+    /// builds in the checkout as the last choice. `None` when it exists
+    /// nowhere.
+    fn resolve(&self, name: ResourceName) -> Option<PathBuf> {
+        let path = self.resource_dir()?.join(name.bundle_path());
+        path.exists().then_some(path)
+    }
 }
 
 /// A later launch of the app while one runs.
@@ -187,6 +197,10 @@ pub enum InstanceRole {
 pub trait SingleInstance: Send + Sync {
     fn acquire(&self) -> PlatformResult<InstanceRole>;
     fn forward(&self, launch: &ForwardedLaunch) -> PlatformResult<()>;
+    /// Gives the endpoint up at quit: stops serving it and removes it, so
+    /// the next start does not have to probe a stale one. Does nothing
+    /// for a secondary or a second call.
+    fn release(&self) -> PlatformResult<()>;
 }
 
 /// Swaps an installed bundle for a staged one and relaunches it. The rules

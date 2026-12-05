@@ -127,15 +127,22 @@ mod tests {
     use gpui::TestAppContext;
 
     use super::*;
-    use crate::assets::assets_dir;
     use crate::test_support::laid_out_height;
+
+    fn decoded_square(side: u32) -> Arc<RenderImage> {
+        let pixels = image::RgbaImage::from_pixel(side, side, image::Rgba([200, 30, 30, 255]));
+        Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
+    }
 
     #[gpui::test]
     fn every_source_fills_a_box_of_its_size(cx: &mut TestAppContext) {
-        let builders: [fn() -> Icon; 3] = [
-            || Icon::hero(&HeroIconAssets::new(assets_dir()), "power"),
+        let builders: [fn() -> Icon; 4] = [
+            || Icon::hero(&HeroIconAssets::new(), "power"),
             Icon::fallback,
             || Icon::emoji("🧮"),
+            // A favicon or an app icon: decoded by the caller at the drawn
+            // size.
+            || Icon::image(decoded_square(40)),
         ];
         for build in builders {
             let height = laid_out_height(cx, move || build().into_any_element());
@@ -147,7 +154,7 @@ mod tests {
 
     #[test]
     fn an_unknown_name_shows_the_fallback() {
-        let icon = Icon::hero(&HeroIconAssets::new(assets_dir()), "no-such-icon");
+        let icon = Icon::hero(&HeroIconAssets::new(), "no-such-icon");
         let IconSource::Hero(path) = icon.source else {
             panic!("a hero icon");
         };
