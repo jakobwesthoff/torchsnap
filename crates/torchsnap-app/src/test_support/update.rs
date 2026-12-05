@@ -129,6 +129,8 @@ pub fn offer(version: &str) -> Offer {
 struct PortState {
     phase: Option<Phase>,
     calls: Vec<String>,
+    /// The version each `install` and `skip` named, in call order.
+    versions: Vec<Option<String>>,
     install_outcome: Option<InstallOutcome>,
     subscribers: Vec<mpsc::UnboundedSender<UpdateEvent>>,
 }
@@ -199,6 +201,11 @@ impl FakeUpdate {
         self.lock().calls.clone()
     }
 
+    /// The version each `install` and `skip` named, in call order.
+    pub fn versions(&self) -> Vec<Option<String>> {
+        self.lock().versions.clone()
+    }
+
     /// How many subscribers still listen.
     pub fn listening(&self) -> usize {
         self.lock()
@@ -224,16 +231,19 @@ impl UpdatePort for FakeUpdate {
         self.lock().calls.push(format!("check {trigger:?}"));
     }
 
-    fn install(&self) -> InstallOutcome {
+    fn install(&self, version: Option<&str>) -> InstallOutcome {
         let mut state = self.lock();
         state.calls.push("install".into());
+        state.versions.push(version.map(str::to_owned));
         state
             .install_outcome
             .unwrap_or(InstallOutcome::NothingToInstall)
     }
 
-    fn skip(&self) {
-        self.lock().calls.push("skip".into());
+    fn skip(&self, version: &str) {
+        let mut state = self.lock();
+        state.calls.push("skip".into());
+        state.versions.push(Some(version.to_owned()));
     }
 
     fn window_closed(&self) {

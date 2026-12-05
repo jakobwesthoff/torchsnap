@@ -254,6 +254,7 @@ mod tests {
         let reply = cx.update(install);
         cx.run_until_parked();
         assert_eq!(fake.calls(), ["install"]);
+        assert_eq!(fake.versions(), [Some("0.17.0".to_owned())]);
         assert_eq!(reply["state"], "available");
     }
 

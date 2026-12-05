@@ -247,7 +247,7 @@ mod tests {
     use std::cell::Cell;
 
     use gpui::TestAppContext;
-    use torchsnap_core::updates::state::{InstallOutcome, Phase};
+    use torchsnap_core::updates::state::{Available, InstallOutcome, Phase};
 
     use super::*;
     use crate::test_support::settings::{FakeSettings, settings_model};
@@ -290,6 +290,18 @@ mod tests {
         QUIT.with(|quit| quit.set(quit.get() + 1));
     }
 
+    /// An update the window offers; the install names its version.
+    fn offered() -> Phase {
+        Phase::Available(Available {
+            installed: "0.16.0".into(),
+            version: "0.17.0".into(),
+            releases: vec![],
+            pending_gadget_changes: 0,
+            location_problem: None,
+            download_url: String::new(),
+        })
+    }
+
     fn model_over(
         fake: &Arc<FakeUpdate>,
         on_installed: fn(&mut App),
@@ -304,7 +316,7 @@ mod tests {
 
     #[gpui::test]
     fn a_finished_install_quits_the_app(cx: &mut TestAppContext) {
-        let fake = FakeUpdate::new(Phase::Idle);
+        let fake = FakeUpdate::new(offered());
         let model = model_over(&fake, quit_counter, cx);
         QUIT.with(|quit| quit.set(0));
         fake.set_install_outcome(InstallOutcome::Installed);
@@ -317,7 +329,7 @@ mod tests {
 
     #[gpui::test]
     fn a_failed_install_keeps_the_app_running(cx: &mut TestAppContext) {
-        let fake = FakeUpdate::new(Phase::Idle);
+        let fake = FakeUpdate::new(offered());
         let model = model_over(&fake, quit_counter, cx);
         QUIT.with(|quit| quit.set(0));
         fake.set_install_outcome(InstallOutcome::Failed);

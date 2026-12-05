@@ -179,6 +179,11 @@ struct Inner {
     update: Option<Offer>,
     /// Last failed check in this process, for the retry floor.
     last_failure: Option<i64>,
+    /// The version "Skip This Version" was pressed for in this process.
+    /// The settings hold it across restarts, but they are written after
+    /// the transition, so a check that ends in between would still see
+    /// the old value there.
+    skipped: Option<String>,
     /// Who the running check reports to, if one runs. A manual request
     /// during an automatic check turns it into a manual one, so its end
     /// is shown in the window.
@@ -228,6 +233,7 @@ impl Inner {
             phase: Phase::Idle,
             update: None,
             last_failure: None,
+            skipped: None,
             check: None,
         }
     }
@@ -269,8 +275,10 @@ impl Inner {
         }
     }
 
-    /// Apply the outcome of the running check.
-    fn finish_check(&mut self, end: CheckEnd, skipped: Option<&str>, now: i64) -> Effects {
+    /// Apply the outcome of the running check. `stored_skip` is the
+    /// skipped version the settings held when the check ended.
+    fn finish_check(&mut self, end: CheckEnd, stored_skip: Option<&str>, now: i64) -> Effects {
+        let skipped = self.skipped.as_deref().or(stored_skip);
         let trigger = self.check.take().expect("a check ends only after it began");
         let manual = trigger == Trigger::Manual;
         // An install owns the phase and the offer from its claim on. The
@@ -342,14 +350,20 @@ impl Inner {
     }
 
     /// Take the update to install, if the phase allows installing or a
-    /// failed install step left the offer for a retry. The effects carry
-    /// the `Downloading` phase, which stops every later request from
-    /// taking the same offer once the caller applies them.
-    fn claim_install(&mut self) -> Option<(Offer, Effects)> {
+    /// failed install step left the offer for a retry. `version` is the
+    /// one the user pressed Install for; a newer offer that replaced it in
+    /// the meantime is not installed unseen. `None` takes the offer as it
+    /// is, for a retry whose window shows no version. The effects carry the
+    /// `Downloading` phase, which stops every later request from taking
+    /// the same offer once the caller applies them.
+    fn claim_install(&mut self, version: Option<&str>) -> Option<(Offer, Effects)> {
         if !(installable(&self.phase) || retryable(&self.phase)) {
             return None;
         }
         let offer = self.update.clone()?;
+        if version.is_some_and(|version| offer.version.to_string() != version) {
+            return None;
+        }
         let effects = Effects {
             phase: Some(Phase::Downloading {
                 version: offer.version.to_string(),
@@ -369,12 +383,13 @@ impl Inner {
     }
 
     /// Forget the offered update; returns its version for the skip list.
-    /// Only an offer that waits can be skipped: in any other phase the
-    /// request is a stale click.
-    fn skip(&mut self) -> Option<String> {
-        let version = skip_target(&self.phase)?;
+    /// Only the offer that waits can be skipped, and only by the version
+    /// the user saw: any other request is a stale click.
+    fn skip(&mut self, version: &str) -> Option<String> {
+        let target = skip_target(&self.phase).filter(|target| target == version)?;
         self.update = None;
-        Some(version)
+        self.skipped = Some(target.clone());
+        Some(target)
     }
 
     /// A failed install keeps the offer when "Try Again" can run the
@@ -644,12 +659,14 @@ impl UpdateMachine {
     // ---- window actions ----
 
     /// Download and install the offered update, or run the install again
-    /// for the same offer after a failed install step. The caller quits
-    /// the app on [`InstallOutcome::Installed`].
-    pub fn install(&self) -> InstallOutcome {
+    /// for the same offer after a failed install step. `version` is the
+    /// one the caller shows: when another offer replaced it, nothing
+    /// installs. `None` is for a retry whose window shows no version. The
+    /// caller quits the app on [`InstallOutcome::Installed`].
+    pub fn install(&self, version: Option<&str>) -> InstallOutcome {
         // The claim and the move to `Downloading` are one step, so of
         // several requests at once only the first gets the offer.
-        let claimed = self.step(|inner| match inner.claim_install() {
+        let claimed = self.step(|inner| match inner.claim_install(version) {
             Some((offer, effects)) => (Some(offer), effects),
             None => (None, Effects::default()),
         });
@@ -720,11 +737,11 @@ impl UpdateMachine {
         }
     }
 
-    /// Never offer this version again in automatic checks. Returns the
+    /// Never offer `version` again in automatic checks. Returns the
     /// machine to idle; closing the window is the caller's part. Does
-    /// nothing unless an offer waits.
-    pub fn skip(&self) {
-        let skipped = self.step(|inner| match inner.skip() {
+    /// nothing unless that version is the offer that waits.
+    pub fn skip(&self, version: &str) {
+        let skipped = self.step(|inner| match inner.skip(version) {
             Some(version) => (
                 Some(version),
                 Effects {
@@ -1268,11 +1285,11 @@ mod tests {
     fn a_claim_needs_an_installable_phase() {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
-        assert!(inner.claim_install().is_none());
+        assert!(inner.claim_install(Some("0.12.0")).is_none());
         inner.phase = available("0.12.0", None);
-        assert!(inner.claim_install().is_some());
+        assert!(inner.claim_install(Some("0.12.0")).is_some());
         inner.phase = available("0.12.0", Some(LocationProblem::DiskImage));
-        assert!(inner.claim_install().is_none());
+        assert!(inner.claim_install(Some("0.12.0")).is_none());
     }
 
     #[test]
@@ -1281,12 +1298,47 @@ mod tests {
         inner.update = Some(offer("0.12.0", Value::Null, None));
         inner.phase = available("0.12.0", None);
 
-        let (claimed, effects) = inner.claim_install().expect("the offer waits");
+        let (claimed, effects) = inner
+            .claim_install(Some("0.12.0"))
+            .expect("the offer waits");
         assert_eq!(claimed.version, v("0.12.0"));
         assert_eq!(effects.phase, Some(downloading()));
         inner.apply(&effects);
 
-        assert!(inner.claim_install().is_none());
+        assert!(inner.claim_install(Some("0.12.0")).is_none());
+    }
+
+    #[test]
+    fn a_claim_and_a_skip_name_the_version_on_offer() {
+        let mut inner = Inner::new();
+        inner.update = Some(offer("0.13.0", Value::Null, None));
+        inner.phase = available("0.13.0", None);
+
+        assert!(inner.claim_install(Some("0.12.0")).is_none());
+        assert_eq!(inner.skip("0.12.0"), None);
+        assert!(
+            inner.claim_install(None).is_some(),
+            "a retry without a version takes the offer as it is"
+        );
+        assert!(inner.update.is_some(), "the offer on show is untouched");
+        assert_eq!(inner.skipped, None);
+
+        assert_eq!(inner.skip("0.13.0").as_deref(), Some("0.13.0"));
+        assert_eq!(inner.skipped.as_deref(), Some("0.13.0"));
+    }
+
+    #[test]
+    fn a_skipped_version_is_not_offered_to_a_check_that_read_the_settings_earlier() {
+        let mut inner = Inner::new();
+        inner.phase = available("0.12.0", None);
+        inner.update = Some(offer("0.12.0", Value::Null, None));
+        inner.skip("0.12.0");
+        inner.begin_check(Trigger::Automatic);
+
+        let effects = inner.finish_check(found("0.12.0"), None, NOW);
+
+        assert_eq!(effects.phase, None);
+        assert!(!effects.show_window);
     }
 
     #[test]
@@ -1294,7 +1346,7 @@ mod tests {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
         inner.phase = downloading();
-        assert_eq!(inner.skip(), None);
+        assert_eq!(inner.skip("0.12.0"), None);
         assert!(inner.update.is_some(), "the install keeps its offer");
     }
 
@@ -1303,7 +1355,7 @@ mod tests {
         let mut inner = Inner::new();
         inner.phase = available("0.12.0", None);
         inner.update = Some(offer("0.12.0", Value::Null, None));
-        assert_eq!(inner.skip().as_deref(), Some("0.12.0"));
+        assert_eq!(inner.skip("0.12.0").as_deref(), Some("0.12.0"));
         assert!(inner.update.is_none());
     }
 
@@ -1312,7 +1364,7 @@ mod tests {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
         inner.phase = failed(FailedStep::Download, "x");
-        assert!(inner.claim_install().is_some());
+        assert!(inner.claim_install(Some("0.12.0")).is_some());
     }
 
     #[test]
@@ -1322,7 +1374,7 @@ mod tests {
         inner.install_failed(FailedStep::Relaunch);
         inner.phase = failed(FailedStep::Relaunch, "x");
         assert!(inner.update.is_none());
-        assert!(inner.claim_install().is_none());
+        assert!(inner.claim_install(Some("0.12.0")).is_none());
     }
 
     #[test]
@@ -1330,7 +1382,7 @@ mod tests {
         let mut inner = Inner::new();
         inner.update = Some(offer("0.12.0", Value::Null, None));
         inner.phase = failed(FailedStep::Check, "x");
-        assert!(inner.claim_install().is_none());
+        assert!(inner.claim_install(Some("0.12.0")).is_none());
     }
 
     // ---- what the window shows ----
@@ -1500,6 +1552,11 @@ mod tests {
     }
 
     fn rig() -> Rig {
+        rig_over(|settings| settings)
+    }
+
+    /// A rig whose machine reads its settings through `wrap`.
+    fn rig_over(wrap: impl FnOnce(Arc<FileSettingsStore>) -> Arc<dyn SettingsStore>) -> Rig {
         let dir = tempfile::tempdir().expect("temp dir");
         let backend = Arc::new(FakeBackend::default());
         let settings = Arc::new(
@@ -1509,7 +1566,7 @@ mod tests {
         let clock = Arc::new(Mutex::new(NOW));
         let mut config = UpdateConfig::new(
             backend.clone(),
-            settings.clone(),
+            wrap(settings.clone()),
             dir.path().join("data"),
             CheckContext {
                 installed: v("0.11.1"),
@@ -1702,7 +1759,10 @@ mod tests {
                 needs_macos: "26.0".into()
             }
         );
-        assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::NothingToInstall
+        );
         assert_eq!(rig.settings.get(LAST_CHECK_KEY), Some(json!(NOW)));
     }
 
@@ -1848,7 +1908,7 @@ mod tests {
         assert_eq!(rig.checks_made(), 1, "no second check ran");
         rig.script_install(Ok(()));
         assert_eq!(
-            rig.machine.install(),
+            rig.machine.install(Some("0.12.0")),
             InstallOutcome::Installed,
             "the offer survived the request"
         );
@@ -1901,7 +1961,7 @@ mod tests {
         let (during, outcome) = std::thread::scope(|scope| {
             let check = scope.spawn(|| rig.machine.run_check(Trigger::Automatic));
             check_gate.wait_entered();
-            let install = scope.spawn(|| rig.machine.install());
+            let install = scope.spawn(|| rig.machine.install(Some("0.12.0")));
             install_gate.wait_entered();
             *rig.clock.lock().unwrap() += 100;
             check_gate.release();
@@ -1966,9 +2026,9 @@ mod tests {
         rig.script_install(Ok(()));
 
         let during = std::thread::scope(|scope| {
-            let install = scope.spawn(|| rig.machine.install());
+            let install = scope.spawn(|| rig.machine.install(Some("0.12.0")));
             gate.wait_entered();
-            rig.machine.skip();
+            rig.machine.skip("0.12.0");
             let during = rig.machine.phase();
             gate.release();
             install.join().expect("the install did not panic");
@@ -1995,6 +2055,130 @@ mod tests {
         assert_eq!(rig.machine.phase(), up_to_date());
     }
 
+    /// Settings that hold the first read of the skipped version until the
+    /// test lets it go on, so a skip can land right after the read.
+    struct HoldsTheSkippedVersionRead {
+        store: Arc<FileSettingsStore>,
+        gate: Arc<Mutex<Option<Gate>>>,
+    }
+
+    impl SettingsStore for HoldsTheSkippedVersionRead {
+        fn get(&self, key: &str) -> Option<Value> {
+            let value = self.store.get(key);
+            if key == SKIPPED_VERSION_KEY {
+                let gate = self.gate.lock().unwrap().take();
+                if let Some(gate) = gate {
+                    gate.pass();
+                }
+            }
+            value
+        }
+
+        fn set(&self, key: &str, value: Value) {
+            self.store.set(key, value);
+        }
+
+        fn delete(&self, key: &str) -> bool {
+            self.store.delete(key)
+        }
+
+        fn keys(&self) -> Vec<String> {
+            self.store.keys()
+        }
+
+        fn entries(&self) -> Vec<(String, Value)> {
+            self.store.entries()
+        }
+
+        fn save(&self) -> Result<(), crate::settings::store::SettingsStoreError> {
+            self.store.save()
+        }
+
+        fn notify(&self, key: &str) {
+            self.store.notify(key);
+        }
+
+        fn subscribe(
+            &self,
+        ) -> tokio::sync::broadcast::Receiver<crate::settings::store::SettingChange> {
+            self.store.subscribe()
+        }
+    }
+
+    /// A skip that lands after an automatic check read the skipped
+    /// version and before the check ends: the check found the version the
+    /// user just skipped, and must not offer it again.
+    #[test]
+    fn a_skip_during_an_automatic_check_is_respected_by_its_end() {
+        let slot = Arc::new(Mutex::new(None));
+        let rig = rig_over({
+            let slot = slot.clone();
+            move |store| Arc::new(HoldsTheSkippedVersionRead { store, gate: slot })
+        });
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        rig.offered("0.12.0");
+        let (backend_side, gate) = gate();
+        *slot.lock().unwrap() = Some(backend_side);
+
+        let before = std::thread::scope(|scope| {
+            scope.spawn(|| rig.machine.run_check(Trigger::Automatic));
+            gate.wait_entered();
+            rig.machine.skip("0.12.0");
+            let before = rig.events().len();
+            gate.release();
+            before
+        });
+
+        assert_eq!(rig.machine.phase(), Phase::Idle);
+        assert!(
+            !rig.events()[before..].contains(&UpdateEvent::ShowWindow),
+            "{:?}",
+            rig.events()
+        );
+    }
+
+    /// The window shows version 0.12.0; an automatic check replaces the
+    /// offer by 0.13.0 before the window has handled the change. A press
+    /// on Install or Skip means 0.12.0 and must not act on 0.13.0.
+    fn offer_replaced_behind_the_windows_back() -> Rig {
+        let rig = rig();
+        rig.offered("0.12.0");
+        rig.machine.run_check(Trigger::Automatic);
+        rig.offered("0.13.0");
+        rig.machine.run_check(Trigger::Automatic);
+        assert!(
+            matches!(rig.machine.phase(), Phase::Available(a) if a.version == "0.13.0"),
+            "{:?}",
+            rig.machine.phase()
+        );
+        rig
+    }
+
+    #[test]
+    fn an_install_for_a_replaced_offer_installs_nothing() {
+        let rig = offer_replaced_behind_the_windows_back();
+        rig.script_install(Ok(()));
+
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::NothingToInstall
+        );
+
+        assert!(rig.backend.installed_versions.lock().unwrap().is_empty());
+        assert!(matches!(rig.machine.phase(), Phase::Available(_)));
+    }
+
+    #[test]
+    fn a_skip_for_a_replaced_offer_skips_nothing() {
+        let rig = offer_replaced_behind_the_windows_back();
+
+        rig.machine.skip("0.12.0");
+
+        assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), None);
+        assert!(matches!(rig.machine.phase(), Phase::Available(_)));
+    }
+
     /// Both threads press Install at the same time; the backend installs
     /// once and the other press finds nothing to install.
     #[test]
@@ -2009,7 +2193,7 @@ mod tests {
             let outcomes = std::thread::scope(|scope| {
                 let press = || {
                     start.wait();
-                    rig.machine.install()
+                    rig.machine.install(Some("0.12.0"))
                 };
                 let first = scope.spawn(press);
                 let second = scope.spawn(press);
@@ -2089,7 +2273,10 @@ mod tests {
         ];
         rig.script_install(Ok(()));
 
-        assert_eq!(rig.machine.install(), InstallOutcome::Installed);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::Installed
+        );
 
         assert_eq!(
             rig.phases(),
@@ -2133,7 +2320,7 @@ mod tests {
             })
             .collect();
         rig.script_install(Ok(()));
-        rig.machine.install();
+        rig.machine.install(Some("0.12.0"));
         let downloaded: Vec<u64> = rig
             .phases()
             .into_iter()
@@ -2153,7 +2340,7 @@ mod tests {
         let expected = InstallError::Verification("bad".into());
         rig.script_install(Err(InstallError::Verification("bad".into())));
 
-        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
 
         let Phase::Failed { step, error } = rig.machine.phase() else {
             panic!("expected a failure");
@@ -2177,7 +2364,7 @@ mod tests {
         }));
         rig.script_install(Ok(()));
 
-        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
         assert!(matches!(
             rig.machine.phase(),
             Phase::Failed {
@@ -2185,7 +2372,10 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(rig.machine.install(), InstallOutcome::Installed);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::Installed
+        );
 
         assert_eq!(rig.checks_made(), 1, "the retry did not check again");
         let versions = rig.backend.installed_versions.lock().unwrap().clone();
@@ -2199,8 +2389,11 @@ mod tests {
         rig.machine.run_check(Trigger::Manual);
         rig.script_install(Err(InstallError::AuthorizationCancelled));
         rig.script_install(Ok(()));
-        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
-        assert_eq!(rig.machine.install(), InstallOutcome::Installed);
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::Installed
+        );
     }
 
     #[test]
@@ -2214,7 +2407,7 @@ mod tests {
             host: None,
             source: DownloadError::Transport("dns error".into()),
         }));
-        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
         rig.script_check(Err(unreachable_feed()));
         rig.machine.run_check(Trigger::Manual);
         assert!(matches!(
@@ -2224,7 +2417,10 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::NothingToInstall
+        );
     }
 
     #[test]
@@ -2239,7 +2435,7 @@ mod tests {
             .unwrap()
             .push_back(Err(InstallError::Relaunch("no open".into())));
 
-        assert_eq!(rig.machine.install(), InstallOutcome::Failed);
+        assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
         let Phase::Failed { step, error } = rig.machine.phase() else {
             panic!("expected a failure");
         };
@@ -2248,7 +2444,7 @@ mod tests {
         assert!(sentence.contains("could not restart"), "{sentence}");
         assert!(failure_detail(&error).contains("no open"));
         assert_eq!(
-            rig.machine.install(),
+            rig.machine.install(Some("0.12.0")),
             InstallOutcome::NothingToInstall,
             "the new bundle is in place, so there is nothing to retry"
         );
@@ -2257,7 +2453,10 @@ mod tests {
     #[test]
     fn nothing_installs_without_an_offer() {
         let rig = rig();
-        assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::NothingToInstall
+        );
         assert_eq!(rig.machine.phase(), Phase::Idle);
     }
 
@@ -2270,7 +2469,10 @@ mod tests {
             Some(LocationProblem::DiskImage),
         ))));
         rig.machine.run_check(Trigger::Manual);
-        assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::NothingToInstall
+        );
         assert!(rig.backend.installed_versions.lock().unwrap().is_empty());
     }
 
@@ -2279,10 +2481,13 @@ mod tests {
         let rig = rig();
         rig.offered("0.12.0");
         rig.machine.run_check(Trigger::Manual);
-        rig.machine.skip();
+        rig.machine.skip("0.12.0");
         assert_eq!(rig.machine.phase(), Phase::Idle);
         assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), Some(json!("0.12.0")));
-        assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
+        assert_eq!(
+            rig.machine.install(Some("0.12.0")),
+            InstallOutcome::NothingToInstall
+        );
     }
 
     /// The settings mirror in the app learns of the machine's writes only
@@ -2302,7 +2507,7 @@ mod tests {
             }
         );
 
-        rig.machine.skip();
+        rig.machine.skip("0.12.0");
         assert_eq!(
             announced.try_recv().expect("skippedVersion announced"),
             crate::settings::store::SettingChange {
@@ -2315,7 +2520,7 @@ mod tests {
     #[test]
     fn skip_without_an_offer_stores_nothing() {
         let rig = rig();
-        rig.machine.skip();
+        rig.machine.skip("0.12.0");
         assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), None);
     }
 
@@ -2327,7 +2532,7 @@ mod tests {
         rig.machine.window_closed();
         assert!(matches!(rig.machine.phase(), Phase::Available(_)));
 
-        rig.machine.skip();
+        rig.machine.skip("0.12.0");
         rig.script_check(Ok(CheckOutcome::UpToDate));
         rig.machine.run_check(Trigger::Manual);
         rig.machine.window_closed();

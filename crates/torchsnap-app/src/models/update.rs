@@ -39,6 +39,11 @@ pub struct UpdateModel {
     port: Arc<dyn UpdatePort>,
     settings: Entity<SettingsModel>,
     phase: Phase,
+    /// The version of the offer the window shows or last showed, which
+    /// "Install", "Try Again" and "Skip" name when they reach the machine.
+    /// A failed install step keeps it for the retry; any other phase
+    /// without an offer clears it.
+    offered: Option<String>,
     pool: BlockingPool,
     _pump: Task<()>,
 }
@@ -65,8 +70,10 @@ impl UpdateModel {
         // Subscribing first is what keeps a change that lands during the
         // first read: it waits on the stream and wins over the read.
         let _pump = pump::pump(port.changes(), cx.weak_entity(), cx, Self::apply);
+        let phase = port.phase();
         Self {
-            phase: port.phase(),
+            offered: offered_version(&phase, None),
+            phase,
             port,
             settings,
             pool,
@@ -78,6 +85,7 @@ impl UpdateModel {
         match event {
             UpdateEvent::PhaseChanged(phase) => {
                 if phase != self.phase {
+                    self.offered = offered_version(&phase, self.offered.take());
                     self.phase = phase;
                     cx.notify();
                 }
@@ -116,10 +124,18 @@ impl UpdateModel {
     }
 
     /// Downloads and installs the offered update, then asks the app to
-    /// quit.
+    /// quit. The machine gets the version the window shows, so an offer
+    /// that replaced it unseen is not installed. Without an offer in view
+    /// there is nothing to install, except the retry of a failed install
+    /// step, which the window shows without a version.
     pub fn install(&mut self, cx: &mut Context<Self>) {
+        let retry = matches!(&self.phase, Phase::Failed { step, .. } if step.retries_install());
+        if self.offered.is_none() && !retry {
+            return;
+        }
+        let version = self.offered.clone();
         let port = self.port.clone();
-        let job = self.pool.run(cx, move || port.install());
+        let job = self.pool.run(cx, move || port.install(version.as_deref()));
         cx.spawn(async move |this, cx| match job.await {
             Ok(InstallOutcome::Installed) => {
                 torchsnap_ui::released::ignore_released(
@@ -135,8 +151,12 @@ impl UpdateModel {
 
     /// Never offers the shown version again in automatic checks.
     pub fn skip_version(&mut self, cx: &mut Context<Self>) {
+        let Phase::Available(available) = &self.phase else {
+            return;
+        };
+        let version = available.version.clone();
         let port = self.port.clone();
-        self.run_blocking("skip", move || port.skip(), cx);
+        self.run_blocking("skip", move || port.skip(&version), cx);
     }
 
     /// The update window was closed, by any of its controls.
@@ -177,6 +197,17 @@ impl UpdateModel {
     }
 }
 
+/// The version of the offer `phase` shows. A failed install step keeps
+/// `previous`, as the retry runs for the same offer.
+fn offered_version(phase: &Phase, previous: Option<String>) -> Option<String> {
+    match phase {
+        Phase::Available(available) => Some(available.version.clone()),
+        Phase::Downloading { version, .. } | Phase::Installing { version } => Some(version.clone()),
+        Phase::Failed { step, .. } if step.retries_install() => previous,
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -184,7 +215,8 @@ mod tests {
 
     use gpui::{AppContext as _, Subscription, TestAppContext};
     use serde_json::json;
-    use torchsnap_core::updates::state::Available;
+    use torchsnap_core::error::SharedError;
+    use torchsnap_core::updates::state::{Available, FailedStep};
 
     use super::*;
     use crate::test_support::settings::{FakeSettings, settings_model};
@@ -319,7 +351,65 @@ mod tests {
         rig.fake.set_install_outcome(InstallOutcome::Installed);
         rig.act(cx, |model, cx| model.install(cx));
         assert_eq!(rig.fake.calls(), ["install"]);
+        assert_eq!(rig.fake.versions(), [Some("0.17.0".to_owned())]);
         assert_eq!(*rig.events.borrow(), [UpdateModelEvent::Installed]);
+    }
+
+    #[gpui::test]
+    fn the_install_names_the_version_the_window_shows(cx: &mut TestAppContext) {
+        let rig = rig(available("0.17.0"), cx);
+        rig.act(cx, |model, cx| model.install(cx));
+        rig.fake.announce_phase(available("0.18.0"));
+        cx.run_until_parked();
+        rig.act(cx, |model, cx| model.install(cx));
+        assert_eq!(
+            rig.fake.versions(),
+            [Some("0.17.0".to_owned()), Some("0.18.0".to_owned())]
+        );
+    }
+
+    #[gpui::test]
+    fn a_retry_after_a_failed_download_names_the_offer_it_failed_for(cx: &mut TestAppContext) {
+        let rig = rig(available("0.17.0"), cx);
+        rig.fake.announce_phase(Phase::Downloading {
+            version: "0.17.0".into(),
+            downloaded: 0,
+            total: None,
+        });
+        rig.fake.announce_phase(Phase::Failed {
+            step: FailedStep::Download,
+            error: SharedError::from(anyhow::anyhow!("dns")),
+        });
+        cx.run_until_parked();
+        rig.act(cx, |model, cx| model.install(cx));
+        assert_eq!(rig.fake.versions(), [Some("0.17.0".to_owned())]);
+    }
+
+    #[gpui::test]
+    fn a_retry_whose_offer_the_model_never_saw_installs_without_a_version(cx: &mut TestAppContext) {
+        let rig = rig(
+            Phase::Failed {
+                step: FailedStep::Download,
+                error: SharedError::from(anyhow::anyhow!("dns")),
+            },
+            cx,
+        );
+        rig.act(cx, |model, cx| model.install(cx));
+        assert_eq!(rig.fake.versions(), [None]);
+    }
+
+    #[gpui::test]
+    fn without_an_offer_in_view_nothing_is_installed_or_skipped(cx: &mut TestAppContext) {
+        let rig = rig(Phase::Idle, cx);
+        rig.act(cx, |model, cx| model.install(cx));
+        rig.act(cx, |model, cx| model.skip_version(cx));
+        rig.fake.announce_phase(Phase::Failed {
+            step: FailedStep::Check,
+            error: SharedError::from(anyhow::anyhow!("offline")),
+        });
+        cx.run_until_parked();
+        rig.act(cx, |model, cx| model.install(cx));
+        assert!(rig.fake.calls().is_empty(), "{:?}", rig.fake.calls());
     }
 
     #[gpui::test]
@@ -340,6 +430,7 @@ mod tests {
         rig.act(cx, |model, cx| model.skip_version(cx));
         rig.act(cx, |model, _| model.window_closed());
         assert_eq!(rig.fake.calls(), ["skip", "window_closed"]);
+        assert_eq!(rig.fake.versions(), [Some("0.17.0".to_owned())]);
     }
 
     #[gpui::test]

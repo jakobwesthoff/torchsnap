@@ -150,12 +150,12 @@ impl UpdatePort for CoreUpdate {
         self.machine.run_check(trigger);
     }
 
-    fn install(&self) -> InstallOutcome {
-        self.machine.install()
+    fn install(&self, version: Option<&str>) -> InstallOutcome {
+        self.machine.install(version)
     }
 
-    fn skip(&self) {
-        self.machine.skip();
+    fn skip(&self, version: &str) {
+        self.machine.skip(version);
     }
 
     fn window_closed(&self) {
@@ -290,7 +290,7 @@ mod tests {
         rig.update.check(Trigger::Manual);
         let mut changes = rig.update.changes();
 
-        let outcome = rig.update.install();
+        let outcome = rig.update.install(Some("0.17.0"));
 
         assert_eq!(outcome, InstallOutcome::Installed);
         let phases = phases(&drain(&mut changes));
@@ -326,7 +326,7 @@ mod tests {
             .script_install(vec![], Err(InstallError::AuthorizationCancelled));
         rig.update.check(Trigger::Manual);
 
-        let outcome = rig.update.install();
+        let outcome = rig.update.install(Some("0.17.0"));
 
         assert_eq!(outcome, InstallOutcome::Failed);
         assert!(
@@ -387,7 +387,7 @@ mod tests {
             .push_check(Ok(CheckOutcome::Available(offer("0.17.0"))));
         rig.update.check(Trigger::Manual);
 
-        rig.update.skip();
+        rig.update.skip("0.17.0");
 
         assert_eq!(rig.update.phase(), Phase::Idle);
         assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), Some(json!("0.17.0")));

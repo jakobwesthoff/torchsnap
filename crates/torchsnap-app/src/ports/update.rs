@@ -29,12 +29,15 @@ pub trait UpdatePort: Send + Sync + 'static {
     /// asks for the window.
     fn check(&self, trigger: Trigger);
 
-    /// Downloads and installs the offered update. The caller quits the
-    /// app on [`InstallOutcome::Installed`].
-    fn install(&self) -> InstallOutcome;
+    /// Downloads and installs the offered update, which the caller names
+    /// by `version`: an offer that replaced it unseen is not installed.
+    /// `None` is for a retry whose window shows no version. The caller
+    /// quits the app on [`InstallOutcome::Installed`].
+    fn install(&self, version: Option<&str>) -> InstallOutcome;
 
-    /// Never offers the shown version again in automatic checks.
-    fn skip(&self);
+    /// Never offers `version`, the one the caller shows, again in
+    /// automatic checks.
+    fn skip(&self, version: &str);
 
     /// The update window was closed.
     fn window_closed(&self);
