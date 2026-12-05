@@ -16,7 +16,7 @@
 // =========================================================
 
 use std::ops::{Deref, DerefMut};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -62,6 +62,8 @@ pub struct WasmGadgetInstance {
     pub(crate) search_generation: AtomicU64,
     /// Sets the time limit of every guest call.
     timing: Arc<CallTiming>,
+    /// Ends the running call at its next epoch look.
+    abort: Arc<AtomicBool>,
 }
 
 impl WasmGadgetInstance {
@@ -69,18 +71,27 @@ impl WasmGadgetInstance {
     /// by `WasmRuntime::instantiate`. Crate-private — the
     /// only legitimate caller is the engine.
     pub(crate) fn from_parts(
-        store: Store<GadgetState>,
+        mut store: Store<GadgetState>,
         exports: GadgetExports,
         console: Log,
         timing: Arc<CallTiming>,
     ) -> Self {
+        let abort = store.data_mut().budget.abort_handle();
         Self {
             store: Mutex::new(store),
             exports,
             console,
             search_generation: AtomicU64::new(0),
             timing,
+            abort,
         }
+    }
+
+    /// Ends the call that runs now, and every later one, at the next look of
+    /// the epoch callback: the gadget is being turned off and its store is
+    /// not used again.
+    pub(crate) fn abort(&self) {
+        self.abort.store(true, Ordering::SeqCst);
     }
 
     /// Apply a closure to a mutable reference to the gadget's
@@ -210,6 +221,9 @@ pub(super) fn bound_hit(
     error: &wasmtime::Error,
 ) -> Option<String> {
     match error.downcast_ref::<wasmtime::Trap>() {
+        Some(wasmtime::Trap::Interrupt) if state.budget.aborted() => {
+            Some("was stopped because the gadget was turned off".to_owned())
+        }
         Some(wasmtime::Trap::Interrupt) if state.budget.stopped_at_ceiling() => Some(format!(
             "ran longer than {} in all, time in calls to the host included",
             describe_duration(state.budget.ceiling())

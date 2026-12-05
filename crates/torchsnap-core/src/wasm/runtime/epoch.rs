@@ -13,6 +13,7 @@
 // deadline set for a call never expires before the call starts.
 // =========================================================
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 #[cfg(test)]
 use std::thread::JoinHandle;
@@ -65,6 +66,9 @@ pub(crate) struct CallBudget {
     /// budget that an import holds.
     waits: Arc<Mutex<HostWaits>>,
     stopped_at_ceiling: bool,
+    /// Set from outside when the call must end now, so the epoch callback
+    /// stops it at its next look.
+    abort: Option<Arc<AtomicBool>>,
 }
 
 impl CallBudget {
@@ -76,7 +80,27 @@ impl CallBudget {
             ceiling: Duration::ZERO,
             waits: Arc::default(),
             stopped_at_ceiling: false,
+            abort: None,
         }
+    }
+
+    /// The flag that ends the running call at its next look. Once it has
+    /// been asked for, the budget looks every tick instead of at the end of
+    /// the time that is left, so an abort takes effect within one tick.
+    pub(crate) fn abort_handle(&mut self) -> Arc<AtomicBool> {
+        Arc::clone(self.abort.get_or_insert_with(Arc::default))
+    }
+
+    /// Whether an abort handle was handed out.
+    pub(crate) fn can_abort(&self) -> bool {
+        self.abort.is_some()
+    }
+
+    /// Whether the call was ended from outside.
+    pub(crate) fn aborted(&self) -> bool {
+        self.abort
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
     fn waits(&self) -> MutexGuard<'_, HostWaits> {
@@ -127,6 +151,9 @@ impl CallBudget {
         let Some(started) = self.started else {
             return Verdict::Stop;
         };
+        if self.aborted() {
+            return Verdict::Stop;
+        }
         let elapsed = now.saturating_duration_since(started);
         if elapsed >= self.ceiling {
             self.stopped_at_ceiling = true;
@@ -138,7 +165,10 @@ impl CallBudget {
         }
         // The epoch may move right after the deadline is set, so one more
         // tick than the wait needs keeps the next look from coming early.
-        let wait = (self.limit - guest).min(self.ceiling - elapsed);
+        let mut wait = (self.limit - guest).min(self.ceiling - elapsed);
+        if self.abort.is_some() {
+            wait = wait.min(self.tick);
+        }
         let tick = self.tick.as_nanos().max(1);
         Verdict::Continue(u64::try_from(wait.as_nanos().div_ceil(tick) + 1).unwrap_or(u64::MAX))
     }
@@ -239,7 +269,15 @@ impl CallTiming {
             self.limits.limit(class),
             self.limits.host_allowance,
         );
-        store.set_epoch_deadline(self.limits.deadline_ticks(class));
+        // A call that can be aborted is looked at after its first tick, and
+        // the budget asks for the next look one tick on, so the abort flag
+        // is read often. The look is cheap: it compares two instants.
+        let ticks = if store.data().budget.can_abort() {
+            1
+        } else {
+            self.limits.deadline_ticks(class)
+        };
+        store.set_epoch_deadline(ticks);
         running
     }
 }
@@ -450,6 +488,29 @@ mod tests {
 
         // 40 ms used, 60 ms left: 12 ticks of 5 ms, and one more.
         assert_eq!(budget.verdict(after(t0, 40)), Verdict::Continue(13));
+    }
+
+    #[test]
+    fn an_abort_stops_a_call_that_has_time_left() {
+        let (mut budget, t0) = budget();
+        let abort = budget.abort_handle();
+
+        assert_eq!(budget.verdict(after(t0, 10)), Verdict::Continue(2));
+        abort.store(true, Ordering::SeqCst);
+
+        assert_eq!(budget.verdict(after(t0, 11)), Verdict::Stop);
+        assert!(budget.aborted());
+        assert!(!budget.stopped_at_ceiling());
+    }
+
+    #[test]
+    fn a_call_that_can_be_aborted_is_looked_at_every_tick() {
+        let (mut budget, t0) = budget();
+        let _abort = budget.abort_handle();
+
+        // 60 ms are left, but an abort must not wait for them: one tick of
+        // 5 ms, and one more.
+        assert_eq!(budget.verdict(after(t0, 40)), Verdict::Continue(2));
     }
 
     #[test]

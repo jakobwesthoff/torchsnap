@@ -106,6 +106,26 @@ pub struct WasmGadgetBridge {
     /// alongside their ids ready to be consumed by the
     /// scheduler loop in `enable()`.
     parsed_tasks: Vec<ParsedTask>,
+    /// How long a disable waits for a running call before it cuts it.
+    teardown_times: TeardownTimes,
+}
+
+/// The waits of a disable that meets a running call.
+#[derive(Clone, Copy)]
+struct TeardownTimes {
+    /// For the running call to finish by itself.
+    idle_wait: std::time::Duration,
+    /// For it to stop after it was cut.
+    abort_wait: std::time::Duration,
+}
+
+impl Default for TeardownTimes {
+    fn default() -> Self {
+        Self {
+            idle_wait: std::time::Duration::from_secs(3),
+            abort_wait: std::time::Duration::from_secs(1),
+        }
+    }
 }
 
 // =========================================================
@@ -166,6 +186,9 @@ struct InstanceSlot {
     /// The prefixes the running gadget described. Empty while it does not
     /// run, so the host routes nothing to it.
     prefixes: std::sync::RwLock<Arc<[String]>>,
+    /// Set while `enable()` runs, so a switch that goes off meanwhile can
+    /// cut the start.
+    starting: AtomicBool,
 }
 
 impl InstanceSlot {
@@ -521,6 +544,20 @@ impl WasmGadgetBridge {
         Ok(requests)
     }
 
+    /// Replaces the waits of a disable that meets a running call.
+    #[cfg(test)]
+    fn with_teardown_times(
+        mut self,
+        idle_wait: std::time::Duration,
+        abort_wait: std::time::Duration,
+    ) -> Self {
+        self.teardown_times = TeardownTimes {
+            idle_wait,
+            abort_wait,
+        };
+        self
+    }
+
     /// Say how this gadget's prefixes relate to the bundled gadgets', so
     /// `enable` can refuse one that sits under a bundled prefix.
     #[must_use]
@@ -607,6 +644,7 @@ impl WasmGadgetBridge {
             request_ids: Arc::new(AtomicU64::new(0)),
             lane: Mutex::new(None),
             prefixes: std::sync::RwLock::new(Arc::from([])),
+            starting: AtomicBool::new(false),
         });
 
         Ok(Self {
@@ -619,6 +657,7 @@ impl WasmGadgetBridge {
             app_icon_resolver,
             console,
             parsed_tasks,
+            teardown_times: TeardownTimes::default(),
         })
     }
 
@@ -896,6 +935,64 @@ impl WasmGadgetBridge {
             })
     }
 
+    fn start_up(&self) -> anyhow::Result<()> {
+        // Settings show the error under the gadget's switch (ADR 63). The
+        // user gets what they can do about it, and the versions go to the
+        // log for the gadget's developer.
+        self.manifest
+            .check_gadget_api()
+            .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
+
+        // A gadget that does not ship with the app may not claim a prefix
+        // a bundled gadget owns. The list is read now, not at
+        // construction, because the loader fills it while it loads.
+        if let Some(PrefixContext::Other(bundled)) = &self.prefix_context {
+            let bundled = bundled
+                .read()
+                .expect("the loader does not panic holding it");
+            prefix_rules::check_against_bundled(&self.manifest.gadget.prefixes, &bundled)?;
+        }
+
+        // `gadget.compile` writes the error when preparing fails.
+        let instance = self.ensure_instance().map_err(|error| {
+            // A component without `api` that was built for another WIT
+            // version fails to link. The error names the version.
+            // The interface gate reports another API as a typed error; a
+            // component the gate let through can still fail to link.
+            let mismatch = error
+                .downcast_ref::<api::ApiMismatch>()
+                .cloned()
+                .or_else(|| api::from_linker_error(&format!("{error:#}")));
+            match mismatch {
+                Some(mismatch) => self.api_mismatch_error(&mismatch),
+                None => error,
+            }
+        })?;
+
+        if let Err(error) = instance.exports.check_manifest(&self.manifest) {
+            self.slot.fail_start(instance, false);
+            return Err(error);
+        }
+
+        instance.set_gadget_source(Arc::clone(&self.gadget_source));
+
+        // The instance wrote the `gadget.enable` record, an Error
+        // when the guest failed.
+        if let Err(e) = instance.enable() {
+            self.slot.fail_start(instance, false);
+            return Err(e);
+        }
+
+        if let Err(error) = self.finish_start(&instance) {
+            let healthy = !is_guest_call_failure(&error);
+            self.slot.fail_start(instance, healthy);
+            return Err(error);
+        }
+
+        self.spawn_scheduler(instance);
+        Ok(())
+    }
+
     /// What follows the guest's `start`: the gadget describes itself, the
     /// host checks the prefixes it describes, the gadget answers its first
     /// update (which carries what `start` and its first tasks asked for),
@@ -999,61 +1096,86 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
-        // Settings show the error under the gadget's switch (ADR 63). The
-        // user gets what they can do about it, and the versions go to the
-        // log for the gadget's developer.
-        self.manifest
-            .check_gadget_api()
-            .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
+        self.slot.starting.store(true, Ordering::SeqCst);
+        let started = self.start_up();
+        self.slot.starting.store(false, Ordering::SeqCst);
+        started
+    }
 
-        // A gadget that does not ship with the app may not claim a prefix
-        // a bundled gadget owns. The list is read now, not at
-        // construction, because the loader fills it while it loads.
-        if let Some(PrefixContext::Other(bundled)) = &self.prefix_context {
-            let bundled = bundled
-                .read()
-                .expect("the loader does not panic holding it");
-            prefix_rules::check_against_bundled(&self.manifest.gadget.prefixes, &bundled)?;
+    fn abort_start(&self) {
+        if !self.slot.starting.load(Ordering::SeqCst) {
+            return;
         }
+        if let Some(instance) = self.current_instance() {
+            instance.abort();
+        }
+    }
 
-        // `gadget.compile` writes the error when preparing fails.
-        let instance = self.ensure_instance().map_err(|error| {
-            // A component without `api` that was built for another WIT
-            // version fails to link. The error names the version.
-            // The interface gate reports another API as a typed error; a
-            // component the gate let through can still fail to link.
-            let mismatch = error
-                .downcast_ref::<api::ApiMismatch>()
-                .cloned()
-                .or_else(|| api::from_linker_error(&format!("{error:#}")));
-            match mismatch {
-                Some(mismatch) => self.api_mismatch_error(&mismatch),
-                None => error,
+    fn begin_shutdown(&self) {
+        self.stop_scheduler();
+        if let Some(lane) = self.slot.lane() {
+            lane.close();
+        }
+    }
+
+    fn disable(&self) {
+        self.disable_by(std::time::Instant::now() + self.teardown_times.idle_wait);
+    }
+
+    fn disable_by(&self, deadline: std::time::Instant) {
+        self.stop_scheduler();
+
+        // Out of the slot first: a call that the cut stops below is then
+        // not the crash of the instance the slot holds.
+        let lane = self.slot.lane();
+        let Some(instance) = self.take_instance() else {
+            return;
+        };
+
+        let mut stopped = true;
+        if let Some(lane) = lane {
+            let wait = self
+                .teardown_times
+                .idle_wait
+                .min(deadline.saturating_duration_since(std::time::Instant::now()));
+            if !lane.wait_idle(wait) {
+                stopped = false;
+                instance.abort();
+                stopped = lane.wait_idle(self.teardown_times.abort_wait) && stopped;
             }
-        })?;
-
-        if let Err(error) = instance.exports.check_manifest(&self.manifest) {
-            self.slot.fail_start(instance, false);
-            return Err(error);
         }
 
-        instance.set_gadget_source(Arc::clone(&self.gadget_source));
-
-        // The instance wrote the `gadget.enable` record, an Error
-        // when the guest failed.
-        if let Err(e) = instance.enable() {
-            self.slot.fail_start(instance, false);
-            return Err(e);
+        if stopped {
+            crate::best_effort::discard(
+                instance.disable(),
+                "the instance records its own failures in the console",
+            );
+            instance.clear_caps();
+        } else {
+            self.log(
+                Level::Warn,
+                "gadget.disable",
+                format!(
+                    "{} did not stop in time and was turned off",
+                    self.manifest.gadget.name
+                ),
+            );
+            // A call that ignored the cut still holds the store, and
+            // clearing the capabilities waits for it. The thread that
+            // waits is left behind when the wait is over.
+            let (done, finished) = std::sync::mpsc::channel();
+            let stuck = Arc::clone(&instance);
+            std::thread::spawn(move || {
+                stuck.clear_caps();
+                crate::best_effort::discard(done.send(()), "the disable gave up waiting");
+            });
+            crate::best_effort::discard(
+                finished.recv_timeout(self.teardown_times.abort_wait),
+                "a stuck call keeps the capabilities until it ends",
+            );
         }
 
-        if let Err(error) = self.finish_start(&instance) {
-            let healthy = !is_guest_call_failure(&error);
-            self.slot.fail_start(instance, healthy);
-            return Err(error);
-        }
-
-        self.spawn_scheduler(instance);
-        Ok(())
+        self.slot.release_component();
     }
 
     fn set_crash_hook(&self, hook: crate::gadgets::CrashHook) {
@@ -1068,23 +1190,6 @@ impl Gadget for WasmGadgetBridge {
             self.slot.effect_sink.set(sink),
             "the host installs one sink per gadget; a second install is ignored",
         );
-    }
-
-    fn disable(&self) {
-        self.stop_scheduler();
-
-        let Some(instance) = self.take_instance() else {
-            return;
-        };
-
-        crate::best_effort::discard(
-            instance.disable(),
-            "the instance records its own failures in the console",
-        );
-
-        instance.clear_caps();
-
-        self.slot.release_component();
     }
 
     fn setting_changed(&self, key: &str, value: serde_json::Value) {
@@ -2950,6 +3055,107 @@ migrations = ["migrations/001_init.sql"]
         receiver
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the call did not return in time");
+    }
+
+    /// The bounds fixture under the default limits, enabled, whose disable
+    /// waits 200 ms for a running call before it cuts it, with the records
+    /// it writes and the causes a crash hook hears.
+    fn cutting_bridge(
+        tmp: &std::path::Path,
+    ) -> (Arc<WasmGadgetBridge>, crate::console::Collector, Causes) {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("bounds-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let manifest = source.manifest().clone();
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge =
+            WasmGadgetBridge::new(manifest, test_runtime(), context, source, tmp, test_caps())
+                .expect("bridge")
+                .with_teardown_times(
+                    std::time::Duration::from_millis(200),
+                    std::time::Duration::from_secs(1),
+                );
+        bridge.enable().expect("the fixture enables");
+        let causes = Causes::default();
+        let sink = Arc::clone(&causes);
+        bridge.set_crash_hook(Arc::new(move |cause| {
+            sink.lock().expect("not poisoned").push(cause);
+            true
+        }));
+        (Arc::new(bridge), collector, causes)
+    }
+
+    #[test]
+    fn a_disable_cuts_a_looping_action_once_the_idle_wait_is_over() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector, causes) = cutting_bridge(tmp.path());
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+        let running = Arc::clone(&bridge);
+        let action = std::thread::spawn(move || ErasedSearch::execute(&*running, "loop"));
+        let waiting_since = std::time::Instant::now();
+        while lane.busy_for().is_none() {
+            assert!(
+                waiting_since.elapsed() < std::time::Duration::from_secs(10),
+                "the loop never started"
+            );
+            std::thread::yield_now();
+        }
+        let disabling = std::time::Instant::now();
+        let turning_off = Arc::clone(&bridge);
+        finishes_within_ten_seconds(move || turning_off.disable());
+
+        assert!(
+            disabling.elapsed() < std::time::Duration::from_secs(5),
+            "the cut ends the loop long before its 10 s limit: {:?}",
+            disabling.elapsed()
+        );
+        let answer = action.join().expect("the action thread ends");
+        assert!(answer.is_err(), "the cut call has no answer");
+        assert!(!bridge.instance_is_some(), "the instance is gone");
+        assert!(
+            causes.lock().expect("not poisoned").is_empty(),
+            "a user's disable is not a crash"
+        );
+        let warned = warnings(&collector);
+        assert!(
+            warned
+                .iter()
+                .any(|message| message.contains("did not stop in time")),
+            "{warned:?}"
+        );
+    }
+
+    #[test]
+    fn a_switch_that_goes_off_while_the_gadget_starts_aborts_its_instance() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = enabled_bridge("minimal-gadget", tmp.path());
+        let instance = bridge.current_instance().expect("an enabled gadget lives");
+        let aborted = || instance.with_state_mut(|state| state.budget.aborted());
+
+        Gadget::abort_start(&bridge);
+        assert!(!aborted(), "a gadget that is not starting is left alone");
+
+        bridge.slot.starting.store(true, Ordering::SeqCst);
+        Gadget::abort_start(&bridge);
+        assert!(aborted());
+    }
+
+    #[test]
+    fn beginning_the_shutdown_closes_the_lane_and_a_disable_still_ends_the_rest() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, _receiver) = async_bridge(tmp.path());
+        let lane = bridge.lane().expect("an enabled gadget has a lane");
+
+        Gadget::begin_shutdown(&bridge);
+        assert!(lane.is_closed());
+
+        Gadget::disable_by(
+            &bridge,
+            std::time::Instant::now() + std::time::Duration::from_secs(3),
+        );
+        assert!(!bridge.instance_is_some());
+        assert!(bridge.lane().is_none());
     }
 
     #[test]

@@ -177,7 +177,12 @@ impl SearchGuest for BoundsGadget {
         }
     }
 
-    fn execute(_command: String) -> Result<Vec<Effect>, String> {
+    fn execute(command: String) -> Result<Vec<Effect>, String> {
+        if command == "loop" {
+            loop {
+                black_box(0u64);
+            }
+        }
         Ok(Vec::new())
     }
 }

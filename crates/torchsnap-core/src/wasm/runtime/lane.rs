@@ -356,10 +356,6 @@ impl<T: LaneTarget> GadgetLane<T> {
     }
 
     /// Waits until no call runs. `false` when `timeout` passed first.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the teardown waits for a running call")
-    )]
     pub(crate) fn wait_idle(&self, timeout: Duration) -> bool {
         let deadline = Instant::now() + timeout;
         let mut state = self.shared.lock();
