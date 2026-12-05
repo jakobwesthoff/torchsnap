@@ -39,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so Tab reaches the page in one press however many gadgets are listed.
   The Up and Down arrow keys, Home and End move focus between the
   entries, and Enter or Space opens the focused one.
+- An action with a confirmation question in the GPUI build moves focus to
+  the confirm button when the question appears and back to the first
+  button when it ends, so Enter or Space answers it without a Tab.
+  Escape takes the question back. Assistive technology reads the two
+  buttons as a group named by the question.
 
 ### Fixed
 
