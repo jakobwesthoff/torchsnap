@@ -1,0 +1,23 @@
+[package]
+name = "torchsnap-test-sql-transaction-gadget"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Test-only fixture crate. Targets wasm32-wasip2 and is built via the
+# `just build-test-fixtures` recipe. Variant of `minimal-gadget` that
+# opens an SQL transaction and leaves it open, on demand, in a call
+# that returns, in one that traps and in a failing `enable()`. Used to
+# test that the host rolls back what an instance left open when the
+# instance ends.
+
+[dependencies]
+wit-bindgen = "0.63"
+
+[lib]
+crate-type = ["cdylib"]
+
+# An empty workspace of its own keeps the root workspace from claiming
+# this crate, as the root `exclude` does not reach below the fixtures
+# directory.
+[workspace]

@@ -558,6 +558,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget that crashes, is stopped at its time limit, fails to start or is
+  turned off between its own `BEGIN` and `COMMIT` no longer leaves its
+  database inside that transaction. Torchsnap rolls the transaction back
+  and writes a warning to the console. Before, the gadget's next start
+  found the half-done writes, could not begin a transaction of its own,
+  and lost every later write when Torchsnap quit.
 - A gadget icon whose path has a `..` segment is dropped with a warning
   instead of being passed on to the archive check.
 - A file read refuses a path with a symlink in any directory, such as one

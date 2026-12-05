@@ -1,0 +1,13 @@
+[gadget]
+id = "sql-transaction-gadget"
+name = "SQL Transaction Test Gadget"
+description = "Test-only fixture that leaves SQL transactions open on demand"
+version = "0.0.0"
+wasm = "sql_transaction_gadget.wasm"
+icon = "heroicons:circle-stack"
+
+[permissions]
+sql-storage = true
+
+[storage.sql]
+migrations = ["migrations/001_init.sql"]
