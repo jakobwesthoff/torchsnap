@@ -45,7 +45,12 @@ pub use command::{ArgvConstraint, CommandPermissionDef};
 pub use command::{is_opener_name, path_tokens};
 
 /// `[permissions]` block.
+///
+/// A key this table, its sub-tables or a command rule does not know
+/// refuses the manifest: a misspelt grant would otherwise read as not
+/// granted, and the gadget would meet the refusal far from the typo.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct PermissionsDef {
     /// `[permissions.opener]` — URL-opening + path-handling
     /// capabilities.
@@ -372,5 +377,51 @@ mod tests {
         assert!(perms.website_metadata);
         assert!(perms.http.is_some());
         assert_eq!(perms.command.len(), 1);
+    }
+
+    // =====================================================
+    // Permissions: unknown keys
+    // =====================================================
+
+    /// A misspelt key would otherwise read as a permission not granted, and
+    /// the gadget would meet the refusal far from the typo. Each case is
+    /// refused on its own, naming the key.
+    #[test]
+    fn an_unknown_key_in_a_permission_table_refuses_the_manifest() {
+        let accepted = [
+            ("[permissions]\nsql_storage = true", "sql_storage"),
+            ("[permissions]\nclipbaord = true", "clipbaord"),
+            (
+                "[permissions.htpp]\norigins = [\"https://example.com\"]",
+                "htpp",
+            ),
+            (
+                "[permissions.opener]\nschemes = [\"https\"]\nopen_path = true",
+                "open_path",
+            ),
+            (
+                "[permissions.http]\norigins = [\"https://example.com\"]\norigin = []",
+                "origin",
+            ),
+            (
+                "[permissions.filesystem]\nread = [\"/etc/hosts\"]\nwrite = [\"/tmp/x\"]",
+                "write",
+            ),
+            (
+                "[[permissions.command]]\nbinary = \"ls\"\ntimeout-ms = 1",
+                "timeout-ms",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(extra, key)| match Manifest::parse(&minimal(extra)) {
+            Ok(_) => Some(format!("{extra}: parses")),
+            Err(error) => {
+                let text = crate::chain::Chain(&error).to_string();
+                (!text.contains(&format!("unknown field `{key}`")))
+                    .then(|| format!("{extra}: {text}"))
+            }
+        })
+        .collect::<Vec<_>>();
+        assert!(accepted.is_empty(), "{accepted:#?}");
     }
 }

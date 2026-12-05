@@ -36,6 +36,7 @@ use crate::vars::{ParseTimeResolver, PathResolver};
 /// covers all remaining positions and may only appear at
 /// the trailing position.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct CommandPermissionDef {
     /// The binary the rule grants: an absolute path, or a bare
     /// name looked up on the child's `PATH`. Validated at

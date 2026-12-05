@@ -37,6 +37,7 @@ use super::super::error::PermissionError;
 ///
 /// Each entry must also be in `origins`; `"*"` is not allowed there.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct HttpPermissionsDef {
     /// Stored as normalized `ascii_serialization()` origins,
     /// except for the literal `"*"` which is preserved as-is.

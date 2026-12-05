@@ -24,6 +24,7 @@ use crate::vars::{ParseTimeResolver, PathResolver, is_windows_drive_path};
 ///
 /// An empty `read` list is a manifest authoring error.
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct FsPermissionsDef {
     /// Patterns the gadget may read from. `${...}` tokens are
     /// preserved verbatim — substitution and glob compilation

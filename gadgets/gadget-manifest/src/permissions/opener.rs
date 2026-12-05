@@ -24,6 +24,7 @@ use super::super::error::PermissionError;
 /// error (the section is declared without granting
 /// anything).
 #[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct OpenerPermissionsDef {
     /// URL schemes accepted by `opener::open-url`.
     #[serde(default)]

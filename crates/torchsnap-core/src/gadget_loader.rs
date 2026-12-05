@@ -1241,8 +1241,7 @@ mod tests {
 
     #[test]
     fn a_bad_command_rule_gives_the_rule_and_the_problem_as_the_reason() {
-        let failure =
-            failure_of_minimal_gadget_with("\n[[permissions.command]]\nbinary = \"\"\nargs = []\n");
+        let failure = failure_of_minimal_gadget_with("\n[[permissions.command]]\nbinary = \"\"\n");
 
         assert_eq!(
             failure.reason(),

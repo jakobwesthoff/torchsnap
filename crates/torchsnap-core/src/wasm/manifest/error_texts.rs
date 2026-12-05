@@ -830,6 +830,24 @@ fn sql_table_without_the_permission() {
     );
 }
 
+/// The whole text names the key and the keys the table knows; the
+/// Gadgets page shows the first line, which says where.
+#[test]
+fn an_unknown_key_in_the_permissions() {
+    let extra = "[permissions]\nsql_storage = true";
+    assert_eq!(
+        rejected_manifest(&minimal(extra)),
+        "invalid manifest: TOML parse error at line 10, column 1\n   |\n10 | sql_storage = true\n   \
+         | ^^^^^^^^^^^\nunknown field `sql_storage`, expected one of `opener`, `http`, \
+         `filesystem`, `command`, `website-metadata`, `settings`, `frecency`, `sql-storage`, \
+         `clipboard`, `icon-cache`, `path-resolver`, `inline-view`\n"
+    );
+    assert_eq!(
+        reason(extra),
+        "invalid manifest: TOML parse error at line 10, column 1"
+    );
+}
+
 mod typed_manifest {
     use super::*;
     use crate::wasm::manifest::tasks::ScheduleError;
