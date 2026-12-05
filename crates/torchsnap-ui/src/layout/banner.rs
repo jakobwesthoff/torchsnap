@@ -39,6 +39,8 @@ pub struct Banner {
     message: SharedString,
     action: Option<(SharedString, Handler)>,
     dismiss: Option<(SharedString, Handler)>,
+    /// Prefix of the debug selectors of the buttons.
+    selector: &'static str,
 }
 
 impl Banner {
@@ -58,7 +60,17 @@ impl Banner {
             message: message.into(),
             action: None,
             dismiss: None,
+            selector: "banner",
         }
+    }
+
+    /// Names the buttons' debug selectors `<selector>-action` and
+    /// `<selector>-dismiss` instead of `banner-action` and
+    /// `banner-dismiss`, so a window with two banners can tell them apart.
+    #[must_use]
+    pub fn selector(mut self, selector: &'static str) -> Self {
+        self.selector = selector;
+        self
     }
 
     /// A text button after the message, such as "Restart".
@@ -105,10 +117,11 @@ impl RenderOnce for Banner {
             BannerKind::Notice => (palette.text_secondary, INFO_ICON),
         };
 
+        let selector = self.selector;
         let action = self.action.map(|(label, handler)| {
             Accessible::labelled(Role::Button, label.clone())
                 .apply(tab_stop_button(("action", 0_usize), handler, cx))
-                .debug_selector(|| "banner-action".into())
+                .debug_selector(move || format!("{selector}-action"))
                 .flex_none()
                 .h(px(Self::BUTTON_SIZE))
                 .px(px(6.))
@@ -125,7 +138,7 @@ impl RenderOnce for Banner {
         let dismiss = self.dismiss.map(|(label, handler)| {
             Accessible::labelled(Role::Button, label).apply(
                 tab_stop_button(("dismiss", 0_usize), handler, cx)
-                    .debug_selector(|| "banner-dismiss".into())
+                    .debug_selector(move || format!("{selector}-dismiss"))
                     .flex_none()
                     .size(px(Self::BUTTON_SIZE))
                     .flex()
@@ -231,6 +244,21 @@ mod tests {
                 .dismiss("Dismiss", move |_, _| dismissed.set(dismissed.get() + 1))
                 .into_any_element()
         }
+    }
+
+    #[gpui::test]
+    fn a_named_banner_names_its_buttons_after_itself(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || {
+            Banner::new("b", BannerKind::Error, "Could not save")
+                .selector("save-failure")
+                .action("Retry", |_, _| {})
+                .dismiss("Dismiss", |_, _| {})
+                .into_any_element()
+        });
+        assert!(cx.debug_bounds("save-failure-action").is_some());
+        assert!(cx.debug_bounds("save-failure-dismiss").is_some());
+        assert!(cx.debug_bounds("banner-action").is_none());
+        assert!(cx.debug_bounds("banner-dismiss").is_none());
     }
 
     #[gpui::test]

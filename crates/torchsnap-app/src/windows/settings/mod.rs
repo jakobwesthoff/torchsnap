@@ -220,12 +220,11 @@ impl Settings {
         let error = self.save_failure.as_ref()?;
         let settings = self.settings.clone();
         Some(
-            Banner::new("save-failure", BannerKind::Error, error.to_string()).action(
-                "Retry",
-                move |_, cx| {
+            Banner::new("save-failure", BannerKind::Error, error.to_string())
+                .selector("save-failure")
+                .action("Retry", move |_, cx| {
                     settings.update(cx, |settings, cx| settings.retry_save(cx));
-                },
-            ),
+                }),
         )
     }
 

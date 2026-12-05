@@ -608,18 +608,10 @@ fn the_banner_clears_after_the_next_successful_save(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("save-failure").is_none());
 }
 
-/// Clicks the Retry button of the save banner. The start-failure banner
-/// has a button with the same selector, so the click goes by the save
-/// banner's own bounds.
+/// Clicks the Retry button of the save banner. The start-failure card
+/// has a button of its own under another selector.
 fn click_save_retry(cx: &mut VisualTestContext) {
-    let banner = cx.debug_bounds("save-failure").expect("the banner shows");
-    // The bounds include the page's padding above and to the right of
-    // the bar; the button is inside the bar's own padding.
-    let retry = gpui::point(
-        banner.right() - px(PAGE_PADDING.1 + 12. + 20.),
-        banner.bottom() - px(torchsnap_ui::layout::banner::Banner::HEIGHT / 2.),
-    );
-    cx.simulate_click(retry, Modifiers::none());
+    click(cx, "save-failure-action");
 }
 
 #[gpui::test]
