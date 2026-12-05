@@ -244,6 +244,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The launcher's text cursor shows with the window instead of a while
+  after it. Typing already worked at once.
 - The GPUI launcher leaves the screen at once when it hides. AppKit's
   default window animation faded it out over about 170 ms, which was
   most of why it seemed slower to close than the Tauri build (median
