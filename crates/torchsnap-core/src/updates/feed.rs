@@ -352,6 +352,22 @@ mod tests {
     }
 
     #[test]
+    fn macos_versions_compare_by_number_not_by_text() {
+        let mut json = static_feed("0.17.0", &["darwin-aarch64"]);
+        json["min_macos"] = "11.10".into();
+        let feed = feed(json).unwrap();
+        assert_eq!(
+            feed.decide(&v("0.16.0"), (11, 9, 0), "aarch64"),
+            Ok(Decision::Unsupported { needs: (11, 10, 0) })
+        );
+        assert!(matches!(
+            feed.decide(&v("0.16.0"), (11, 10, 0), "aarch64"),
+            Ok(Decision::Available(_))
+        ));
+        assert_eq!(parse_macos_version("11"), parse_macos_version("11.0.0"));
+    }
+
+    #[test]
     fn macos_version_rejects_anything_but_one_to_three_numbers() {
         for text in [
             "", "11.", ".11", "11..0", "11.0.0.1", "eleven", "11.x", " 11", "-11", "+11",
