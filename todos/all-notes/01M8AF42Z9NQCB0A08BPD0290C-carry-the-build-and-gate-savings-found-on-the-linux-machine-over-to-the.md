@@ -25,6 +25,15 @@ The Mac's gates are `plans/tools/lead-gates.sh` and `plans/tools/gate-plan.py` i
 ## In the machine setup: consider for the Mac
 
 - Cargo's intermediate build output goes to a directory outside the worktree (`CARGO_BUILD_BUILD_DIR`, `{workspace-path-hash}` per workspace), next to kache's store on the same file system, so kache can hand out hits without a copy. On the Mac every worktree keeps it in `target.noindex`. Whether one APFS volume for build dir and store lets kache clone instead of copy is to be measured.
+- The build dir on a tmpfs, with kache kept (Jakob, 2026-11-26). On Linux, six fixed rebuild scenarios took 455 s instead of 461 s and wrote 0.41 GB instead of 1.86 GB against the NVMe build dir. A cold `cargo test --workspace --no-run` took 241 s with kache and 768 s without. The tmpfs grew to 17 GB over a night of runs. On the Mac a RAM disk needs `hdiutil` and copies every kache hit across volumes (old logbook `plans/disk-writes.md`), so measure there again.
+
+## In the way of working: apply on the Mac too
+
+- Tests in tiers (Jakob, 2026-11-26): while developing, only the affected test (`just test-unit`, `just test-target`). Per commit, the changed crates' unit tests and clippy. The full gates once per task, with small tasks bundled. Changes to low crates bundled. No idle waiting on a run. The Torchsnap project memory `fewer-test-runs` holds it.
+
+## To watch
+
+- cargo's `resolver.feature-unification = "workspace"` would end the one-time rebuild of each package's feature set under `-p`. cargo 1.98.1 ignores it without `-Zfeature-unification` (tried 2026-11-26). Take it up once it is stable.
 
 ## Done when
 
