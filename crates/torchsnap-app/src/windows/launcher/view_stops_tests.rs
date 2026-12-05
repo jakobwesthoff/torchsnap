@@ -656,6 +656,44 @@ fn the_inline_stop_pages_like_a_view_paged_from_its_inline() {
 }
 
 #[test]
+fn the_scroll_moves_only_as_far_as_the_shown_stop_needs() {
+    let (stops, layout) = plain_rows(20, false);
+    let geometry = StopGeometry {
+        stops: &stops,
+        layout: Some(&layout),
+        measure: SurfaceMeasure {
+            list_top: 0.0,
+            inline: None,
+            height: 20.0 * ROW_HEIGHT,
+            above: 0.0,
+            list_viewport: None,
+        },
+    };
+    let viewport = 5.0 * ROW_HEIGHT;
+    let row = |index: usize| stops.get(index).expect("a row");
+    // A row that ends exactly where the viewport does is in sight.
+    assert_eq!(geometry.scroll_to_show(&row(4), 0.0, viewport), 0.0);
+    // One that ends a row past it moves the scroll by that row, and one
+    // far below by what it takes to end at the viewport's end.
+    assert_eq!(geometry.scroll_to_show(&row(5), 0.0, viewport), ROW_HEIGHT);
+    assert_eq!(
+        geometry.scroll_to_show(&row(10), 0.0, viewport),
+        6.0 * ROW_HEIGHT
+    );
+    // A row inside the viewport leaves a scroll that is not at the top as it
+    // is.
+    assert_eq!(
+        geometry.scroll_to_show(&row(4), 2.0 * ROW_HEIGHT, viewport),
+        2.0 * ROW_HEIGHT
+    );
+    // A row above the viewport moves it up to the row's top.
+    assert_eq!(
+        geometry.scroll_to_show(&row(2), 8.0 * ROW_HEIGHT, viewport),
+        2.0 * ROW_HEIGHT
+    );
+}
+
+#[test]
 fn a_result_row_is_as_tall_as_a_single_row_of_a_view() {
     assert_eq!(
         RowSize::Single.points(),
