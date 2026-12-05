@@ -217,6 +217,18 @@ fn search_for<G: Gadget>(
             });
         }
     }
+    // The host drops an inline view the manifest does not grant before it
+    // validates the answer, and keeps the rows. Without a loaded manifest
+    // the fakes limit nothing.
+    if done.value.inline.is_some() {
+        let granted = state::with(|s| s.permissions.as_ref().is_none_or(|p| p.inline_view));
+        assert!(
+            granted,
+            "the host drops the inline view of the answer to {query:?}: the gadget has no \
+             `inline-view` permission; grant it with `inline-view = true` under `[permissions]` \
+             in manifest.toml"
+        );
+    }
     // The host validates every answer: a tree it refuses or repairs fails
     // the test, naming the rule or the repairs.
     match answer::checked_trees(&done.value) {

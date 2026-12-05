@@ -67,6 +67,8 @@ pub(crate) struct Permissions {
     pub sql_storage: bool,
     pub website_metadata: bool,
     pub path_resolver: bool,
+    /// Whether the host keeps an inline view the gadget answers with.
+    pub inline_view: bool,
 }
 
 /// The limits of `[permissions.opener]`.

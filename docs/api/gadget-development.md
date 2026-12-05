@@ -1261,7 +1261,7 @@ holds the effects the start asked for.
 
 | Driver | What it does |
 |---|---|
-| `search(&gadget, query)`, `search_with_prefix(&gadget, prefix, query)` | Calls `search` and returns its response and `Cmd`. Fails the test when the host would refuse the rows or the inline view, naming the rule, or repair them (see [Repairs](#repairs)). |
+| `search(&gadget, query)`, `search_with_prefix(&gadget, prefix, query)` | Calls `search` and returns its response and `Cmd`. Fails the test when the host would refuse the rows or the inline view, naming the rule, or repair them (see [Repairs](#repairs)), and when the gadget answers with an inline view the manifest does not grant (`inline-view = true` under `[permissions]`), which the host drops. |
 | `update(&mut gadget, event)` | Delivers an event and returns the `Cmd` the host would act on, with the effects of the tasks it started that finished without waiting on the host. |
 | `stats(&gadget, item)` | Calls `stats`. |
 | `catalog(&gadget)` | Returns the list `catalog` declares. Fails the test when it differs from the list the SDK published last ("the catalog changed since it was last published"), when the host would refuse or repair the published tree (see [Repairs](#repairs)), or when an action's message does not survive its JSON. |

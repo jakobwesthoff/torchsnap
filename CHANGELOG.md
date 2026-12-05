@@ -57,10 +57,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the launcher".
 - The SDK's `testing::search` fails a gadget's test when Torchsnap would
   refuse or repair the answer, naming the rule or each repair (a text or
-  list cut at its limit, a highlight dropped). A test about a repair
-  allows it with `Fakes::current().allow_repairs(true)` and reads it with
-  `testing::repairs()`. `testing::validate` returns the rows and the view above the
-  results as Torchsnap takes them, `testing::dump` writes a view as text
+  list cut at its limit, a highlight dropped), and when the answer has a
+  view above the results that the manifest does not grant with
+  `inline-view = true`. A test about a repair allows it with
+  `Fakes::current().allow_repairs(true)` and reads it with
+  `testing::repairs()`. `testing::validate` returns the rows and the view
+  above the results as Torchsnap takes them, `testing::dump` writes a view as text
   for snapshot tests, and `testing::content_text` lists a view's texts.
 - The control channel's `snapshot` reports the gadget view above the
   results as `inlineView` with its gadget, key and title, and

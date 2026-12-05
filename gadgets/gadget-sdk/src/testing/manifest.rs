@@ -108,6 +108,7 @@ impl Manifest {
             sql_storage: flag("sql-storage"),
             website_metadata: flag("website-metadata"),
             path_resolver: flag("path-resolver"),
+            inline_view: flag("inline-view"),
         };
         state::with(|s| s.permissions = Some(granted));
     }

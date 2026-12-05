@@ -85,6 +85,14 @@ fn started() -> TestGadget<Answers> {
     start_from::<Answers>(std::path::Path::new("/nonexistent/answers")).expect("the gadget starts")
 }
 
+/// `Answers` started with the manifest of the SDK's fixture `name`.
+fn started_with_manifest(name: &str) -> TestGadget<Answers> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    start_from::<Answers>(&dir).expect("the gadget starts")
+}
+
 #[test]
 fn validate_gives_the_inline_view_the_host_would_show() {
     let gadget = started();
@@ -288,6 +296,46 @@ action.primary.command=\"{\\\"Copy\\\":\\\"4\\\"}\" action.copy.command=\"{\\\"C
     ts.text text=\"2+2\" style=\"caption\" tone=\"muted\"
 ";
     assert_eq!(dump(&answer("4", "2+2")), expected);
+}
+
+// ---- the inline-view permission -----------------------------
+
+#[test]
+fn an_inline_answer_without_the_permission_fails_with_the_hosts_reason() {
+    let gadget = started_with_manifest("grants-none");
+
+    let message = failure_of(|| search(&gadget, "2+2"));
+
+    assert!(
+        message.contains("the gadget has no `inline-view` permission"),
+        "{message}"
+    );
+    assert!(message.contains("inline-view = true"), "{message}");
+}
+
+#[test]
+fn an_inline_answer_with_the_permission_passes() {
+    let gadget = started_with_manifest("grants-inline-view");
+    let (response, _) = search(&gadget, "2+2");
+    assert!(response.inline.is_some());
+}
+
+#[test]
+fn rows_without_the_permission_pass() {
+    let gadget = started_with_manifest("grants-none");
+    let (response, _) = search(&gadget, "anything");
+    assert_eq!(response.rows().len(), 1);
+}
+
+#[test]
+fn the_permission_check_comes_before_validation() {
+    // The host drops the view before it validates it, so a view it would
+    // also refuse fails on the permission.
+    let gadget = started_with_manifest("grants-none");
+
+    let message = failure_of(|| search(&gadget, "blank"));
+
+    assert!(message.contains("`inline-view` permission"), "{message}");
 }
 
 without_views!(Answers);

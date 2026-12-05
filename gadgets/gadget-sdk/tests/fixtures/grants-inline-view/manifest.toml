@@ -1,0 +1,5 @@
+[gadget]
+id = "fixture"
+
+[permissions]
+inline-view = true
