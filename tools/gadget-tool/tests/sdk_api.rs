@@ -6,15 +6,18 @@
 
 mod common;
 
-use std::ffi::OsStr;
 use std::path::Path;
 
-use common::{MANIFEST, Sandbox, fake_sdk, gadget, write};
+use common::{Build, MANIFEST, Sandbox, fake_sdk, gadget, stub_cargo, write};
 use torchsnap_gadget_tool::Error;
 use torchsnap_gadget_tool::inspect;
 
+/// The real cargo's answer, through the stub so it runs without a rustc
+/// wrapper. `inspect::sdk_api` asks cargo nothing but `metadata`.
 fn sdk_api(cargo_toml: &Path) -> Result<String, Error> {
-    inspect::sdk_api(OsStr::new(env!("CARGO")), cargo_toml)
+    let stub = tempfile::TempDir::new().expect("a temporary directory");
+    let cargo = stub_cargo(stub.path(), Build::Silent);
+    inspect::sdk_api(cargo.as_os_str(), cargo_toml)
 }
 
 #[test]

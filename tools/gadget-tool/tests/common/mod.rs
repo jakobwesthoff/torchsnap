@@ -104,10 +104,14 @@ pub enum Build<'a> {
 /// cargo, so the tool resolves real packages; every other call is
 /// recorded (working directory, then arguments) and answered as `build`
 /// says.
+///
+/// The real cargo runs without a rustc wrapper. Its answer does not depend
+/// on one, and a wrapper such as kache would serve each of the rustc
+/// probes cargo makes in the fresh sandbox, about 0.1 s per call.
 pub fn stub_cargo(root: &Path, build: Build<'_>) -> PathBuf {
     let calls = root.join("stub/calls.txt");
     let mut script = format!(
-        "#!/bin/sh\nif [ \"$1\" = metadata ]; then exec '{real}' \"$@\"; fi\n\
+        "#!/bin/sh\nif [ \"$1\" = metadata ]; then RUSTC_WRAPPER= exec '{real}' \"$@\"; fi\n\
          mkdir -p '{dir}'\n{{ pwd; printf '%s\\n' \"$@\"; echo; }} >> '{calls}'\n",
         real = env!("CARGO"),
         dir = calls.parent().expect("has a parent").display(),
