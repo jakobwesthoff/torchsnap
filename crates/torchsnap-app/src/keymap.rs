@@ -60,24 +60,38 @@ pub fn text_field_bindings() -> Vec<KeyBinding> {
         text_field::CONTEXT,
         crate::windows::launcher::DETAIL_OVERFLOW
     );
+    // GPUI writes the platform modifier as `cmd` on macOS and as `super`
+    // on Linux, so the field's keys are matched in its own notation.
+    let delete_to_start = unparsed("cmd-backspace");
+    let scroll_or_delete = unparsed("ctrl-u");
     text_field::bindings()
         .into_iter()
-        .map(
-            |binding| match binding.keystrokes()[0].inner().unparse().as_str() {
-                "cmd-backspace" => KeyBinding::new(
+        .map(|binding| {
+            let keys = binding.keystrokes()[0].inner().unparse();
+            if keys == delete_to_start {
+                KeyBinding::new(
                     "cmd-backspace",
                     text_field::DeleteToStart,
                     Some(&without_delete_slot),
-                ),
-                "ctrl-u" => KeyBinding::new(
+                )
+            } else if keys == scroll_or_delete {
+                KeyBinding::new(
                     "ctrl-u",
                     text_field::DeleteToStart,
                     Some(&without_detail_scroll),
-                ),
-                _ => binding,
-            },
-        )
+                )
+            } else {
+                binding
+            }
+        })
         .collect()
+}
+
+/// `keys` as GPUI writes them back on this platform.
+pub(crate) fn unparsed(keys: &str) -> String {
+    gpui::Keystroke::parse(keys)
+        .expect("the app's own keystrokes parse")
+        .unparse()
 }
 
 /// Every binding of the app, in the order they are installed. A binding
