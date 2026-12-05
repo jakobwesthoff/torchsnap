@@ -3783,52 +3783,6 @@ end if";
 
     // ─── no process outlives the call ─────────────────────
 
-    /// Whether no process of the group `group` is left. A killed process
-    /// takes a moment to go, so the group gets a few seconds.
-    #[cfg(unix)]
-    fn group_ends_soon(group: i32) -> bool {
-        for _ in 0..300 {
-            // SAFETY: signal 0 only asks whether the group exists.
-            let alive = unsafe { libc::kill(-group, 0) } == 0;
-            if !alive {
-                return true;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        false
-    }
-
-    /// Runs `script` with `sh` and returns the group id the script wrote
-    /// to `$1`, with the call's result.
-    #[cfg(unix)]
-    async fn run_script_noting_its_group(
-        script: &str,
-        timeout_ms: u64,
-    ) -> (Result<CommandResult, CommandCapError>, i32) {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let note = dir.path().join("group");
-        let note_arg = note.to_string_lossy().into_owned();
-        let result = run_raw(
-            "/bin/sh",
-            &[
-                "-c",
-                &format!("echo $$ > \"$1\"; {script}"),
-                "sh",
-                &note_arg,
-            ],
-            None,
-            timeout_ms,
-            1024,
-        )
-        .await;
-        let group = std::fs::read_to_string(&note)
-            .expect("the script noted its group")
-            .trim()
-            .parse()
-            .expect("a process id");
-        (result, group)
-    }
-
     /// The shell exits at once, but the `sleep` it started holds the pipes,
     /// so the call is still draining them when its ceiling passes. The
     /// clock is paused and the call left unpolled until the shell is
@@ -3878,19 +3832,34 @@ end if";
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_detached_process_does_not_outlive_a_normal_exit() {
+        let scratch = tempfile::TempDir::new().expect("tempdir");
+        let fifo = scratch.path().join("talk");
+        make_fifo(&fifo);
+        let fifo_arg = fifo.to_string_lossy().into_owned();
         // The shell applies the redirections before it forks, so the
         // background process never holds the call's pipes. Redirecting
         // inside the forked process leaves a window in which it does, and
         // a loaded machine stretches that window past the drain grace.
-        let (result, group) = run_script_noting_its_group(
-            "{ sleep 1000 & } </dev/null >/dev/null 2>&1; exit 0",
+        // The `sleep` keeps the fifo open, so the fifo ends when it is gone.
+        let script = "exec 3> \"$1\"; { sleep 1000 & } </dev/null >/dev/null 2>&1; exit 0";
+        let listener = listen(fifo);
+
+        let result = run_raw(
+            "/bin/sh",
+            &["-c", script, "sh", &fifo_arg],
+            None,
             10_000,
+            1024,
         )
         .await;
 
         let result = result.expect("the shell exits normally");
         assert_eq!(result.exit_code, Some(0));
-        assert!(group_ends_soon(group), "the group {group} is still running");
+        assert_eq!(
+            hear(&listener, "the detached process ends").await,
+            Heard::End,
+            "the detached process outlived the call"
+        );
     }
 
     // ─── the awaited twin ─────────────────────────────────
