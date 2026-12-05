@@ -20,7 +20,7 @@ let schedule = Schedule::from_str(&normalized)...
 ```
 
 This duplicates `manifest::tasks::parse_cron_schedule`
-(`wasm/manifest/tasks.rs`), which performs the identical
+(`gadgets/gadget-manifest/src/tasks.rs`), which performs the identical
 wrapping plus the friendly field-count pre-check
 (`ScheduleError::FieldCount`). The two copies
 must stay in sync. Any fix to the normalization, such as the

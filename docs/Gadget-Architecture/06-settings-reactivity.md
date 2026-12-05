@@ -437,7 +437,7 @@ The Settings window draws each gadget's page from data (ADR 0077): host
 pages are built in Rust, native gadgets return theirs from
 `Gadget::settings_page`, and WASM gadgets declare theirs in
 `[settings-page]` of the manifest
-(`crates/torchsnap-core/src/settings/page.rs`). The window reads and
+(`gadgets/gadget-manifest/src/page.rs`). The window reads and
 writes through the `SettingsModel` described above, so a write in one
 window shows in the others through the same model.
 

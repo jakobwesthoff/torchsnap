@@ -15,6 +15,11 @@
 //! torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
 //! ```
 //!
+//! [`start`] reads the gadget's `manifest.toml` with the host's own
+//! parse (`torchsnap-gadget-manifest`): a manifest the host refuses fails
+//! the start with the host's text, and the fakes hold the grants as the
+//! host would.
+//!
 //! The state of the fakes belongs to the thread of the test. A fresh
 //! state starts with [`fakes`], and lasts until the next one on that
 //! thread. A fake that has no sensible native answer, such as a

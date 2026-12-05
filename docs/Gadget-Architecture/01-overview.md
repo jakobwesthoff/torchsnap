@@ -13,7 +13,7 @@ no gadget type. `torchsnap:gadget` holds the gadget's exports and the
 types they share. Until the packages reach 1.0.0, each change to a
 package's WIT takes its next minor, and the bundled gadgets, the other
 gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
-with it (ADR 0115). `HOST_GADGET_API` (`wasm/manifest/api.rs`) is the
+with it (ADR 0115). `HOST_GADGET_API` (`gadgets/gadget-manifest/src/api.rs`) is the
 `major.minor` both packages share, `"0.9"`. The Rust SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` carry
 the same version, 0.9.0 (ADR 0056).
@@ -458,7 +458,11 @@ and the validator of every tree) live in the crate
 `gadgets/gadget-ui/`, which `torchsnap-core` takes as a path dependency
 too. The rules of a gadget's SQL connection (allowlists, function
 replacements, limits, size bound) live in `gadgets/gadget-sql/`, which
-core's gadget connection and the SDK's `testing` SQL fake both call.
+core's gadget connection and the SDK's `testing` SQL fake both call. The
+rules of a gadget's manifest (its schema, `Manifest::parse` and every
+check it runs) live in `gadgets/gadget-manifest/`, which core
+re-exports and the SDK's `testing` harness calls, so a gadget's tests
+refuse the manifest the host refuses, with the host's text (ADR 0127).
 
 - A gadget implements `Gadget` (`gadget.rs`) on the type that holds its
   state: `start`, `stop`, `update`, `subscriptions`, `search`, `stats`,

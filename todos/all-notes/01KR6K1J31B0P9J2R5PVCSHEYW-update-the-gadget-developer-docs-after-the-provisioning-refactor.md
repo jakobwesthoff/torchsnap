@@ -11,7 +11,7 @@ The provisioning refactor made every capability a manifest opt-in and moved capa
 
 Done: torchsnap-docs (`src/content/docs/development/manifest.mdx`) documents the flat booleans (`clipboard`, `frecency`, `settings`, `sql-storage`, `path-resolver`, `website-metadata`), that `sql-storage` needs both the permission and a `[storage.sql]` section, and the parameterized subsections. The template gadget's `manifest.toml` demonstrates `[permissions]` with comments.
 
-What the code does: the manifest permissions struct (`crates/torchsnap-core/src/wasm/manifest/permissions/mod.rs`) has the fields `settings`, `sql_storage`, `path_resolver`, `frecency`, `clipboard` and `website_metadata`, and the interface gate refuses an import without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`, which gates `settings`, `path-resolver` and `sql-storage` like the others).
+What the code does: the manifest permissions struct (`gadgets/gadget-manifest/src/permissions/mod.rs`) has the fields `settings`, `sql_storage`, `path_resolver`, `frecency`, `clipboard` and `website_metadata`, and the interface gate refuses an import without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`, which gates `settings`, `path-resolver` and `sql-storage` like the others).
 
 ## Remaining
 

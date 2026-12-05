@@ -407,6 +407,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: `testing::start` and `Fakes::load_manifest` read
+  the manifest with Torchsnap's own rules, so a gadget's test fails where
+  Torchsnap would refuse the gadget: a bad cron schedule or task id, a
+  settings page it refuses, a `wasm`, icon or migration path outside the
+  gadget, a bad `api`, `level`, `version` or id, an unknown permission
+  key. The error reads "the host refuses <dir>/manifest.toml: " with the
+  line the Gadgets page shows and the rest of the error below it. A
+  gadget built for another gadget API or a higher level fails to start
+  with Torchsnap's version message. The fakes hold an HTTP origin in the
+  form Torchsnap compares, so `HTTPS://Example.com/` grants
+  `https://example.com`.
+- A gadget manifest with a key that `[permissions]`, one of its tables or
+  a `[[permissions.command]]` rule does not know is refused, naming the
+  key. Such a key used to read as no permission.
+- A gadget's `version` must be a semantic version such as `1.2.0`. An
+  installed gadget with another version no longer loads and its card says
+  why; installing a new version over it works as a fresh install and
+  keeps its data. The install review's "Replaces version X with Y" for
+  versions it could not order is gone.
+- A key at the top of a gadget manifest or in its `[gadget]` table that
+  Torchsnap does not read puts a warning in the gadget's console, and the
+  SDK's tests print the same line. The gadget loads.
+- A refused gadget id names the id to use: `app.calc` reads "use
+  `app-calc`", `plügin` "use `plugin`". A reverse-domain id is written
+  with hyphens, such as `app-torchsnap-calculator`.
 - The Clipboard History entry and Cmd+Shift+V say "Clipboard: this view
   is not available" in the launcher's footer, naming the gadget, where
   they said "view not available yet" after the entry's title.

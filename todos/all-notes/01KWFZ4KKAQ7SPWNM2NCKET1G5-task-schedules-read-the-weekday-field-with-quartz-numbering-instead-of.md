@@ -10,7 +10,7 @@ Scheduled task cron expressions are documented as 5-field POSIX cron, but the pa
 
 ## Problem
 
-`parse_cron_schedule` (`crates/torchsnap-core/src/wasm/manifest/tasks.rs`) documents the gadget-facing syntax as "5-field POSIX cron" and converts it by wrapping:
+`parse_cron_schedule` (`gadgets/gadget-manifest/src/tasks.rs`) documents the gadget-facing syntax as "5-field POSIX cron" and converts it by wrapping:
 
 ```rust
 let normalized = format!("0 {schedule} *");

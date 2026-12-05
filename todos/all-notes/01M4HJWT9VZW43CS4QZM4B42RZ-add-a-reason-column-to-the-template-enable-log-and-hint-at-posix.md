@@ -24,7 +24,7 @@ This is a small but pedagogically valuable change. It shows gadget authors the r
 
 ## #31: Friendlier rejection of Quartz `@daily` and `@hourly` macros
 
-**Where:** `parse_cron_schedule` in `crates/torchsnap-core/src/wasm/manifest/tasks.rs`, before the 5-field count check that returns `ScheduleError::FieldCount` (the check landed in `3ecc17c`; the error became the `ScheduleError` enum since).
+**Where:** `parse_cron_schedule` in `gadgets/gadget-manifest/src/tasks.rs`, before the 5-field count check that returns `ScheduleError::FieldCount` (the check landed in `3ecc17c`; the error became the `ScheduleError` enum since).
 
 **The thing:** gadget authors who write `@daily` or `@hourly` (Quartz aliases for common schedules) get a generic "expected 5-field POSIX cron, got 1 field(s)" error. The 1-field count is technically correct but not actionable: the author thinks `@daily` is a field, not an alias they should expand.
 

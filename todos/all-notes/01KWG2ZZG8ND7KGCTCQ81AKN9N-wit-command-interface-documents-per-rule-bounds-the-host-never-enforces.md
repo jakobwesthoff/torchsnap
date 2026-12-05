@@ -20,7 +20,7 @@ The host todo in Relations establishes that the per-rule `timeout-ms-max`, `max-
 
 The WIT file is the contract gadget authors read (it also feeds the SDK's rustdoc via wit-bindgen), so the inaccuracy propagates further than the manifest-parser comments the host todo covers.
 
-Verified-accurate claims in the same doc block (no action needed): the default cwd is an empty directory created per call (`SpawnDirs` in `crates/torchsnap-core/src/caps/command.rs`), and manifest-time rule overlap rejection exists (`detect_command_rule_overlap` in `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`).
+Verified-accurate claims in the same doc block (no action needed): the default cwd is an empty directory created per call (`SpawnDirs` in `crates/torchsnap-core/src/caps/command.rs`), and manifest-time rule overlap rejection exists (`detect_command_rule_overlap` in `gadgets/gadget-manifest/src/permissions/command.rs`).
 
 ## Suggested fix
 

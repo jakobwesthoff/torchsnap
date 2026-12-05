@@ -100,7 +100,7 @@ weaker than an interactive per-permission prompt.
 subsystem *bans* opener-class binaries (`open`, `xdg-open`, `start`)
 at manifest parse, and redirects authors to `[permissions.opener]
 open-path = true` (the module doc of
-`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`, and the
+`gadgets/gadget-manifest/src/permissions/command.rs`, and the
 paragraph on opener-class binaries in `docs/api/gadget-development.md`). The sanctioned replacement for a banned-as-dangerous primitive
 therefore applies **no root constraint at all**. Meanwhile `command` itself offers a
 `path-under` argv constraint that canonicalizes an argument under a
@@ -174,10 +174,10 @@ model.
   opens and reveals with `/usr/bin/open --`)
 - `crates/torchsnap-platform/src/unsupported/opener.rs` (the unsupported
   backend)
-- `crates/torchsnap-core/src/wasm/manifest/permissions/opener.rs` (bool grants, no roots)
+- `gadgets/gadget-manifest/src/permissions/opener.rs` (bool grants, no roots)
 - `crates/torchsnap-core/src/caps/filesystem.rs` (reusable `compile_fs_patterns` and
   `path_in_allowlist`)
-- `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`
+- `gadgets/gadget-manifest/src/permissions/command.rs`
   (opener-binary ban in the module doc and the parser, `path-under`
   primitive)
 - `docs/adr/0037-wasm-plugin-opener-api.md:79-83,64-72,100-102`

@@ -76,7 +76,7 @@ variable to reference, never the value:
 - `${gadget-data}` = `app_data_dir.join("gadget-home").join(gadget_id)`
   (`GadgetHost` in `crates/torchsnap-core/src/gadget_host.rs`), where `gadget_id` is the validated manifest
   `GadgetId`: non-empty, lowercase ASCII alphanumeric plus hyphen, no
-  leading/trailing hyphen (`crates/torchsnap-core/src/wasm/manifest/mod.rs:174-204`). No
+  leading/trailing hyphen (`validate_gadget_id` in `gadgets/gadget-manifest/src/lib.rs`). No
   metacharacters are possible.
 - `${gadget-archive}` = `source.root_path()`, the on-disk archive path
   (`crates/torchsnap-core/src/wasm/source.rs:488-490`). The claim is stronger than "the id is
@@ -91,9 +91,9 @@ variable to reference, never the value:
 
 A literal `*`/`**` in a manifest pattern is the gadget author's own
 declared allowlist entry, visible in the manifest text the user
-consents to at install (`crates/torchsnap-core/src/wasm/manifest/permissions/filesystem.rs:20-22`). That is
+consents to at install (`gadgets/gadget-manifest/src/permissions/filesystem.rs`). That is
 the declared grant surface by design, not injection. Traversal in patterns
-is rejected at parse (`crates/torchsnap-core/src/wasm/manifest/permissions/filesystem.rs:85-93`), and request
+is rejected at parse (`gadgets/gadget-manifest/src/permissions/filesystem.rs`), and request
 paths reject `..`/`.`/`//`/NUL/relative paths and are canonicalized before
 glob matching (`filesystem.rs:300-349`, which also closes symlink
 escape).

@@ -18,7 +18,7 @@ in `crates/torchsnap-core/src/caps/http.rs`) with
 `danger_accept_invalid_certs(true)` (`HttpBuilder::build` in
 `crates/torchsnap-core/src/network/http.rs`). No manifest field gates it,
 since `HttpPermissionsDef`
-(`crates/torchsnap-core/src/wasm/manifest/permissions/http.rs`) carries
+(`gadgets/gadget-manifest/src/permissions/http.rs`) carries
 only `origins`. The WIT comment on `http-request` frames the legitimate
 use as local daemons with self-signed certs (Docker over TLS, k3s). That
 is a loopback or private scenario, which matters for the fix. Checked on

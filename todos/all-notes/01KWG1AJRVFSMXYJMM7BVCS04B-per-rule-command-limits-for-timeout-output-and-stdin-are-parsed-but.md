@@ -12,7 +12,7 @@ Three of the per-rule constraints on `[[permissions.command]]` rules are parsed 
 ## Problem
 `[[permissions.command]]` rules carry three per-rule limit
 fields, parsed and documented in
-`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`:
+`gadgets/gadget-manifest/src/permissions/command.rs`:
 
 - `timeout-ms-max`: "Requests specifying a longer timeout are
   clamped down."

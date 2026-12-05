@@ -34,16 +34,18 @@ The API review of 2026-11-21 (reviewers OA and FA, logbook `plans/api-review-led
 - Not 1.0 yet. U7 makes every change this list and the questions below need for a stable 1.0, but the packages stay 0.x; Jakob declares 1.0 later in a release of its own. Until then breaks are allowed.
 - Release guard (follow-up asqr session, 2026-11-21): the guard's checks go live now. Before 1.0 a breaking change stays possible by switching the check off explicitly for that change, documented in the README and wherever else needed, so every break is noticed.
 - J1: the WIT `search` becomes `query` in U7, together with OA5's input record. The SDK follows: `Gadget::search` becomes `Gadget::query`.
-- J4: `version` must be semver, unknown top-level keys warn, unknown `[permissions]` keys refuse the manifest.
 - J5: a manifest addition raises the package line (OA15), with the 0.x caveat above.
 - J7: a gadget built for a newer API than the host is refused at install and load with a "needs a newer Torchsnap" message.
 - J8: changes stay possible until the first release ships the version.
 - J12 (SA6b): U7 brings an author tool (or cargo subcommand) that builds, copies the wasm, stamps the API version and packs; `just build-gadget` calls it.
 - J13: redirect hops and resolved private addresses are checked, refused as `http-error.permission-denied` (item netredir, before C4).
-- J3: gadget ids are hyphenated reverse-domain ids (option b'), and ids contain no dots; the idea that the system normalises ids (every non-alphanumeric character to `-`, runs of `-` collapsed) was raised. The follow-up answer: keep refusing an id that is not valid, with a suggested form; no ban on `--`.
 - J10 (a): `open-url`, `open-path`, `reveal-path` and `clipboard.write-text` need a user activation. The activation check uses its own short window, not the 30-minute stamp lifetime that the limits item sets for show-message and dismiss.
 - J11 (a): views get actions of their own, shown in the footer (view-scoped actions).
 - J2: a Unix-socket transport does not go into the HTTP request; if a gadget needs it, it gets its own capability and its own API.
+
+## Landed elsewhere
+
+- J3 (gadget ids: hyphenated reverse-domain, no dots, a refused id names the id to use, `--` allowed) and J4 (`version` semver, unknown top-level keys warn, unknown `[permissions]` keys refuse): in the shared manifest rules, ADR 0127 (`gadgets/gadget-manifest`).
 
 ## Open with Jakob
 

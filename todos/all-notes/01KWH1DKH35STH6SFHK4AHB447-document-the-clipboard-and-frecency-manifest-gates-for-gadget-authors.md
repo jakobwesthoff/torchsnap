@@ -9,7 +9,7 @@ A gadget that imports the `clipboard` or `frecency` interface needs `clipboard =
 
 ## State (checked 2026-11-20)
 
-The manifest parser has the boolean opt-ins (`clipboard`, `frecency`, also `settings`, `sql-storage` and `path-resolver`, in `crates/torchsnap-core/src/wasm/manifest/permissions/mod.rs`), and the interface gate refuses a component that imports a gated interface without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`).
+The manifest parser has the boolean opt-ins (`clipboard`, `frecency`, also `settings`, `sql-storage` and `path-resolver`, in `gadgets/gadget-manifest/src/permissions/mod.rs`), and the interface gate refuses a component that imports a gated interface without its permission (`is_provisioned` in `crates/torchsnap-core/src/wasm/interface_gate.rs`).
 
 Already documented:
 

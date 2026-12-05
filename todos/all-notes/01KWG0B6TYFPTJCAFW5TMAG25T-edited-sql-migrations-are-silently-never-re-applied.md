@@ -19,7 +19,7 @@ edited SQL is never executed, and no error or warning surfaces.
 
 This matters most for gadget authors: `[storage.sql]`
 migrations are plain files in the gadget
-(`crates/torchsnap-core/src/wasm/manifest/storage.rs`), and during development the natural
+(`gadgets/gadget-manifest/src/storage.rs`), and during development the natural
 mistake is to edit `001_init.sql` instead of adding
 `002_change.sql`. The dev database (under
 `<app_data_dir>/gadget-home/<id>/sql/`) keeps the old schema

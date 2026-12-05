@@ -1244,14 +1244,25 @@ fn opening_a_url_asks_the_opener_and_dismisses() {
 ### Starting
 
 `testing::start::<G>()` starts the gadget on fresh fakes. It reads the
-`manifest.toml` of the crate under test: `[settings]` seeds the settings
-fake, the `[storage.sql]` migrations run in order on an in-memory SQLite
-database, and the manifest's grants limit the fakes as the host would
-(an opener scheme or an HTTP origin the manifest does not grant is
-refused). It fails, as the host refuses the manifest, when the manifest
-has a `[gadget] prefixes` key, and for a gadget that
-`gadgets/bundled.toml` lists, when `PREFIXES` differs from its entry in
-the `[prefixes]` table. `start_with(|fakes| ..)` seeds the fakes before the gadget
+`manifest.toml` of the crate under test with the host's own parse:
+`[settings]` seeds the settings fake, the `[storage.sql]` migrations run
+in order on an in-memory SQLite database, and the manifest's grants
+limit the fakes as the host would (an opener scheme or an HTTP origin
+the manifest does not grant is refused). It fails where the host
+refuses the manifest, for any of the rules under
+[Manifest](#manifest-manifesttoml), with the host's text:
+
+```text
+the host refuses /path/to/gadget/manifest.toml: invalid schedule for task `cleanup`: ...
+```
+
+After the manifest path comes the line the Gadgets page shows. A TOML
+error's line says only where, so the lines below it say what is wrong.
+A gadget built for another gadget API or a higher level fails with the
+host's version message. A key the host does not read prints the host's
+warning to the test's output, and the test goes on. For a gadget that
+`gadgets/bundled.toml` lists, the start also fails when `PREFIXES`
+differs from its entry in the `[prefixes]` table. `start_with(|fakes| ..)` seeds the fakes before the gadget
 starts, `start_from(dir)` and `start_from_with(dir, ..)` take another
 manifest directory, and `restart(&mut gadget)` stops the gadget and
 starts a new value on the same fakes. `TestGadget::start_effects()`
@@ -1371,10 +1382,22 @@ The limits of SQL, files, HTTP and commands are under each service in
 
 ## Manifest (`manifest.toml`)
 
-The full schema is in the `crates/torchsnap-core/src/wasm/manifest/` module
-directory (`mod.rs`, `api.rs`, `prefix_rules.rs`, `settings_page.rs`,
-`permissions/*.rs`, `storage.rs`, `tasks.rs`, `paths.rs`). Every table is
-documented inline there.
+The full schema is in the crate `torchsnap-gadget-manifest`
+(`gadgets/gadget-manifest/src/`: `lib.rs`, `api.rs`, `settings_page.rs`,
+`page.rs`, `permissions/*.rs`, `storage.rs`, `tasks.rs`, `paths.rs`).
+Every table is documented inline there. The host and the SDK's
+`testing` harness parse a manifest with the same code, so a gadget's
+tests refuse what Torchsnap refuses (see [Starting](#starting)). The
+rules for the prefixes a gadget names in code are the host's
+(`crates/torchsnap-core/src/wasm/manifest/prefix_rules.rs`).
+
+A key at the top of the manifest or in its `[gadget]` table that
+Torchsnap does not read, such as a misspelt `prefixs` or a `[permission]`
+table, does not stop the gadget from loading. Torchsnap writes a warning
+to the gadget's console for each one: "manifest.toml has the key
+`gadget.prefixs`, which this Torchsnap does not know and ignores". Keys
+inside the other tables are not checked this way; `[permissions]` and
+`[settings-page]` refuse an unknown key.
 
 ### `[gadget]` (required)
 
@@ -1383,7 +1406,7 @@ documented inline there.
 id          = "mygadget"            # lowercase a-z 0-9 hyphens; no leading/trailing -
 name        = "My Gadget"
 description = "Short one-liner"
-version     = "0.1.0"
+version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
 api         = "0.9"                  # optional; written by `just build-gadget`
@@ -1433,9 +1456,19 @@ read and decoded off the main thread, and the default icon shows until it
 is ready.
 
 `id` validation is enforced by `validate_gadget_id` in
-`crates/torchsnap-core/src/wasm/manifest/mod.rs`; the same string becomes the
+`gadgets/gadget-manifest/src/lib.rs`; the same string becomes the
 SQL namespace, settings prefix, frecency scope, data directory
-name.
+name. An id is lowercase letters, digits and hyphens, with no hyphen at
+either end; two hyphens in a row are allowed. A refused id names the id
+to use: "gadget id `app.calc` contains invalid character `.`: only
+lowercase letters, digits and hyphens are allowed, use `app-calc`".
+Write a reverse-domain id with hyphens, such as
+`app-torchsnap-calculator`.
+
+`version` is a semantic version such as `1.2.0` or `1.0.0-beta.1`. A
+manifest with another value, such as `latest` or `1.0`, fails to load
+with "invalid `gadget.version`: `latest` is not a semantic version such
+as `1.2.0`", checked for every gadget API.
 
 ### `[settings]`
 
@@ -1500,9 +1533,9 @@ The settings page, described in [Settings page](#settings-page).
 ### `[frontend]` (ignored)
 
 `[frontend]`, `[frontend.views]`, `[frontend.inline-views]` and
-`[frontend.settings]` parse and have no effect: the host reads none of
-the files they name and checks none of their paths (ADR 0078). Delete
-them.
+`[frontend.settings]` have no effect: the host reads none of the files
+they name and checks none of their paths (ADR 0078), and warns about the
+`frontend` key in the gadget's console. Delete them.
 
 ### `[permissions]`
 
@@ -1511,6 +1544,9 @@ means the gadget has no access to that service. The host checks every
 import of the component before it starts: a component that imports a
 service its manifest does not grant does not start, with the error
 "gadget `<id>` imports interfaces without matching permissions: [...]".
+A key that `[permissions]`, one of its tables or a
+`[[permissions.command]]` rule does not know, such as `sql_storage` for
+`sql-storage`, refuses the manifest with an error naming the key.
 Grant the permissions of the services the gadget's code calls:
 
 | Service | Permission |
@@ -1563,7 +1599,7 @@ cwd    = "${home}/projects"
 The argv-constraint vocabulary (`literal`, `enum`, `glob`,
 `regex`, `path-under`, `any-string`, `rest`) is documented on the
 `ArgvConstraint` enum in
-`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs` and ADR 0040.
+`gadgets/gadget-manifest/src/permissions/command.rs` and ADR 0040.
 `binary` is an absolute path or a bare program name; a relative
 path such as `bin/tool` is rejected. `cwd` is the root of the
 working directories a call may use (see the `command` section
@@ -2210,7 +2246,7 @@ paths. The manifest is rejected when a key is empty or contains
 `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*` and `npm_config_*`
 families, and the interpreter, pager, editor, ssh and git hooks
 listed in `REJECTED_ENV_KEYS` in
-`crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`.
+`gadgets/gadget-manifest/src/permissions/command.rs`.
 
 `opener`-class binaries (`open`, `xdg-open`, `start`) are rejected at
 manifest parse time, by base name in any directory and in any letter
