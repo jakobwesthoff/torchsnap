@@ -64,14 +64,15 @@ impl From<HttpResponse> for bindings::torchsnap::gadget::http::HttpResponse {
 
 impl From<HttpCapError> for bindings::torchsnap::gadget::http::HttpError {
     fn from(e: HttpCapError) -> Self {
+        let message = e.guest_message();
         match e {
-            HttpCapError::PermissionDenied(msg) => Self::PermissionDenied(msg),
-            HttpCapError::ConnectionRefused(msg) => Self::ConnectionRefused(msg),
+            HttpCapError::PermissionDenied(_) => Self::PermissionDenied(message),
+            HttpCapError::ConnectionRefused(_) => Self::ConnectionRefused(message),
             HttpCapError::Timeout => Self::Timeout,
-            HttpCapError::DnsFailed(msg) => Self::DnsFailed(msg),
-            HttpCapError::TlsFailed(msg) => Self::TlsFailed(msg),
-            HttpCapError::InvalidUrl(msg) => Self::InvalidUrl(msg),
-            HttpCapError::Other(msg) => Self::Other(msg),
+            HttpCapError::DnsFailed(_) => Self::DnsFailed(message),
+            HttpCapError::TlsFailed(_) => Self::TlsFailed(message),
+            HttpCapError::InvalidUrl(_) => Self::InvalidUrl(message),
+            HttpCapError::InvalidMethod { .. } | HttpCapError::Other(_) => Self::Other(message),
         }
     }
 }

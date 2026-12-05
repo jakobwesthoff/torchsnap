@@ -22,6 +22,7 @@
 use std::path::PathBuf;
 
 use crate::console::{Collector, Level, Log};
+use crate::error::Cause;
 use crate::paths::PathResolver;
 use crate::wasm::argv_matcher::{self, CompiledCommandRule};
 use crate::wasm::manifest::CommandPermissionDef;
@@ -63,14 +64,72 @@ fn resolve_max_output_bytes(requested: Option<u64>) -> u64 {
 /// for the WIT type.
 #[derive(Debug, thiserror::Error)]
 pub enum CommandCapError {
-    #[error("permission denied: {0}")]
-    PermissionDenied(String),
-    #[error("spawn failed: {0}")]
-    SpawnFailed(String),
+    #[error("permission denied: {message}")]
+    PermissionDenied {
+        message: String,
+        #[source]
+        source: Option<Cause>,
+    },
+    #[error("spawn failed: {message}")]
+    SpawnFailed {
+        message: String,
+        #[source]
+        source: Option<Cause>,
+    },
     #[error("command timed out")]
     Timeout,
     #[error("output too large")]
     OutputTooLarge(Vec<u8>, Vec<u8>),
+}
+
+impl CommandCapError {
+    /// A call the rule or the writable areas do not allow.
+    fn denied(message: impl Into<String>) -> Self {
+        Self::PermissionDenied {
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    /// A denial that follows from `source`, such as a path that escapes
+    /// its root.
+    fn denied_by(message: impl Into<String>, source: impl Into<Cause>) -> Self {
+        Self::PermissionDenied {
+            message: message.into(),
+            source: Some(source.into()),
+        }
+    }
+
+    /// A spawn that cannot start for a reason of the host's own.
+    fn spawn_failed(message: impl Into<String>) -> Self {
+        Self::SpawnFailed {
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    /// A spawn that cannot start because `source` failed.
+    fn spawn_failed_by(message: impl Into<String>, source: impl Into<Cause>) -> Self {
+        Self::SpawnFailed {
+            message: message.into(),
+            source: Some(source.into()),
+        }
+    }
+
+    /// The text of the WIT variant's payload: the message and the outer
+    /// message of its source, which is what a gadget saw before the
+    /// source was kept. The chain below goes to the host's log only.
+    pub fn guest_message(&self) -> String {
+        match self {
+            Self::PermissionDenied { message, source } | Self::SpawnFailed { message, source } => {
+                match source {
+                    Some(source) => format!("{message}: {source}"),
+                    None => message.clone(),
+                }
+            }
+            Self::Timeout | Self::OutputTooLarge(..) => self.to_string(),
+        }
+    }
 }
 
 // =========================================================
@@ -234,7 +293,7 @@ impl CommandCap {
         options: CommandOptions,
     ) -> Result<CommandResult, CommandCapError> {
         let Ok(rule) = argv_matcher::matches(&self.rules, binary, &options.args) else {
-            return Err(CommandCapError::PermissionDenied(format!(
+            return Err(CommandCapError::denied(format!(
                 "no `[[permissions.command]]` rule accepts `{binary}` with the given argv"
             )));
         };
@@ -245,7 +304,7 @@ impl CommandCap {
             self.writable
                 .deny_touching(std::path::Path::new(value), Scope::Argument)
                 .map_err(|reason| {
-                    CommandCapError::PermissionDenied(format!("argument \"{value}\" {reason}"))
+                    CommandCapError::denied(format!("argument \"{value}\" {reason}"))
                 })?;
         }
         let env_overrides = check_env_overrides(rule, &options.env, &self.writable)?;
@@ -259,10 +318,13 @@ impl CommandCap {
         // killed, so the directories outlast every use by the child.
         let spawn_dirs = SpawnDirs::create(&self.spawn_base)
             .map_err(|e| {
-                CommandCapError::SpawnFailed(format!(
-                    "create the spawn directory in \"{}\": {e}",
-                    self.spawn_base.display()
-                ))
+                CommandCapError::spawn_failed_by(
+                    format!(
+                        "create the spawn directory in \"{}\"",
+                        self.spawn_base.display()
+                    ),
+                    e,
+                )
             })?
             .with_console(self.console.clone());
 
@@ -535,7 +597,7 @@ fn check_guest_cwd(
         return Ok(None);
     };
     let Some(root) = &rule.cwd else {
-        return Err(CommandCapError::PermissionDenied(format!(
+        return Err(CommandCapError::denied(format!(
             "the rule for \"{}\" declares no cwd, so a call cannot choose a working directory",
             rule.binary
         )));
@@ -545,7 +607,7 @@ fn check_guest_cwd(
         .components()
         .any(|component| component == std::path::Component::ParentDir)
     {
-        return Err(CommandCapError::PermissionDenied(format!(
+        return Err(CommandCapError::denied(format!(
             "working directory \"{guest}\" contains \"..\""
         )));
     }
@@ -557,37 +619,39 @@ fn check_guest_cwd(
             | PathError::DanglingSymlink(_)
             | PathError::EscapesRoot { .. }),
         ) => {
-            return Err(CommandCapError::PermissionDenied(format!(
-                "working directory \"{guest}\" is not inside the rule's cwd: {e}"
-            )));
+            return Err(CommandCapError::denied_by(
+                format!("working directory \"{guest}\" is not inside the rule's cwd"),
+                e,
+            ));
         }
         Err(
             e @ (PathError::RootNotAbsolute(_)
             | PathError::RootCanonicalize { .. }
             | PathError::CandidateCanonicalize(_)),
         ) => {
-            return Err(CommandCapError::SpawnFailed(format!(
-                "resolve working directory \"{guest}\": {e}"
-            )));
+            return Err(CommandCapError::spawn_failed_by(
+                format!("resolve working directory \"{guest}\""),
+                e,
+            ));
         }
     };
 
     writable
         .deny_touching(&canonical, Scope::Configuration)
         .map_err(|reason| {
-            CommandCapError::PermissionDenied(format!("working directory \"{guest}\" {reason}"))
+            CommandCapError::denied(format!("working directory \"{guest}\" {reason}"))
         })?;
 
     match std::fs::metadata(&canonical) {
         Ok(meta) if meta.is_dir() => Ok(Some(canonical)),
-        Ok(_) => Err(CommandCapError::SpawnFailed(format!(
+        Ok(_) => Err(CommandCapError::spawn_failed(format!(
             "working directory \"{}\" is not a directory",
             canonical.display()
         ))),
-        Err(e) => Err(CommandCapError::SpawnFailed(format!(
-            "working directory \"{}\": {e}",
-            canonical.display()
-        ))),
+        Err(e) => Err(CommandCapError::spawn_failed_by(
+            format!("working directory \"{}\"", canonical.display()),
+            e,
+        )),
     }
 }
 
@@ -598,24 +662,27 @@ fn prepare_rule_root(
     root: &std::path::Path,
     writable: &WritableAreas,
 ) -> Result<PathBuf, CommandCapError> {
-    let deny = |reason: String| {
-        CommandCapError::PermissionDenied(format!("the rule's cwd \"{}\" {reason}", root.display()))
-    };
     writable
         .deny_touching(root, Scope::Configuration)
-        .map_err(deny)?;
+        .map_err(|reason| rule_cwd_denied(root, &reason))?;
     let canonical = std::fs::create_dir_all(root)
         .and_then(|()| root.canonicalize())
         .map_err(|e| {
-            CommandCapError::SpawnFailed(format!(
-                "prepare the rule's cwd \"{}\": {e}",
-                root.display()
-            ))
+            CommandCapError::spawn_failed_by(
+                format!("prepare the rule's cwd \"{}\"", root.display()),
+                e,
+            )
         })?;
     writable
         .deny_touching(&canonical, Scope::Configuration)
-        .map_err(deny)?;
+        .map_err(|reason| rule_cwd_denied(root, &reason))?;
     Ok(canonical)
+}
+
+/// The refusal for a rule root that lies in, or around, an area the
+/// gadget can write. `reason` is the writable areas' own wording.
+fn rule_cwd_denied(root: &std::path::Path, reason: &str) -> CommandCapError {
+    CommandCapError::denied(format!("the rule's cwd \"{}\" {reason}", root.display()))
 }
 
 // =========================================================
@@ -826,33 +893,34 @@ fn check_env_overrides(
 ) -> Result<Vec<(std::ffi::OsString, std::ffi::OsString)>, CommandCapError> {
     use argv_matcher::CompiledArgvConstraint as C;
 
-    let deny = |message: String| Err(CommandCapError::PermissionDenied(message));
     let mut checked = Vec::with_capacity(overrides.len());
     for (key, value) in overrides {
         let Some((_, constraint)) = rule.env.iter().find(|(declared, _)| declared == key) else {
-            return deny(format!(
+            return Err(CommandCapError::denied(format!(
                 "the rule for \"{}\" does not declare the environment variable {key}",
                 rule.binary
-            ));
+            )));
         };
         if value.contains('\0') {
-            return deny(format!("the value of {key} contains a NUL byte"));
+            return Err(CommandCapError::denied(format!(
+                "the value of {key} contains a NUL byte"
+            )));
         }
         let value = match constraint {
             C::PathUnder(root) => checked_path_value(key, value, root, writable)?,
             other => {
                 if !argv_matcher::value_matches(other, value) {
-                    return deny(format!(
+                    return Err(CommandCapError::denied(format!(
                         "the value of {key} does not meet the rule's constraint"
-                    ));
+                    )));
                 }
                 if matches!(other, C::Regex(_) | C::Glob(_) | C::AnyString)
                     && value.chars().any(std::path::is_separator)
                 {
-                    return deny(format!(
+                    return Err(CommandCapError::denied(format!(
                         "the value of {key} contains a path separator; declare it as \
                          path-under to pass a path"
-                    ));
+                    )));
                 }
                 value.into()
             }
@@ -876,21 +944,20 @@ fn checked_path_value(
         .components()
         .any(|component| component == std::path::Component::ParentDir)
     {
-        return Err(CommandCapError::PermissionDenied(format!(
+        return Err(CommandCapError::denied(format!(
             "the value of {key} contains \"..\""
         )));
     }
     let canonical =
         crate::wasm::path_safety::canonical_under_root(requested, root).map_err(|e| {
-            CommandCapError::PermissionDenied(format!(
-                "the value of {key} is not inside the declared root: {e}"
-            ))
+            CommandCapError::denied_by(
+                format!("the value of {key} is not inside the declared root"),
+                e,
+            )
         })?;
     writable
         .deny_touching(&canonical, Scope::Configuration)
-        .map_err(|reason| {
-            CommandCapError::PermissionDenied(format!("the value of {key} {reason}"))
-        })?;
+        .map_err(|reason| CommandCapError::denied(format!("the value of {key} {reason}")))?;
     Ok(canonical.into_os_string())
 }
 
@@ -976,14 +1043,14 @@ async fn run_child_with_caps(
 
     let mut child = command
         .spawn()
-        .map_err(|e| CommandCapError::SpawnFailed(format!("spawn `{binary}`: {e}")))?;
+        .map_err(|e| CommandCapError::spawn_failed_by(format!("spawn `{binary}`"), e))?;
 
     if let Some(bytes) = stdin_bytes
         && let Some(mut child_stdin) = child.stdin.take()
         && let Err(e) = child_stdin.write_all(&bytes).await
     {
         let _ = kill_child_with_grace(&mut child).await;
-        return Err(CommandCapError::SpawnFailed(format!("writing stdin: {e}")));
+        return Err(CommandCapError::spawn_failed_by("writing stdin", e));
     }
 
     let stdout = child
@@ -1035,9 +1102,7 @@ async fn run_child_with_caps(
                 stderr: stderr_bytes,
             })
         }
-        Ok(Err(e)) => Err(CommandCapError::SpawnFailed(format!(
-            "waiting for child: {e}"
-        ))),
+        Ok(Err(e)) => Err(CommandCapError::spawn_failed_by("waiting for child", e)),
         Err(_elapsed) => {
             let _ = kill_child_with_grace(&mut child).await;
 
@@ -1217,8 +1282,8 @@ mod tests {
             },
         );
         match result {
-            Err(CommandCapError::PermissionDenied(msg)) => {
-                assert!(msg.contains("/bin/echo"));
+            Err(CommandCapError::PermissionDenied { message, .. }) => {
+                assert!(message.contains("/bin/echo"));
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
         }
@@ -1417,7 +1482,7 @@ mod tests {
         let result = cap.run(&missing.to_string_lossy(), options(&[]));
 
         assert!(
-            matches!(result, Err(CommandCapError::SpawnFailed(_))),
+            matches!(result, Err(CommandCapError::SpawnFailed { .. })),
             "{result:?}"
         );
         assert_eq!(entries(&base), Vec::<String>::new());
@@ -1466,7 +1531,7 @@ mod tests {
             let result = cap.run("/bin/pwd", opts);
 
             assert!(
-                matches!(result, Err(CommandCapError::PermissionDenied(_))),
+                matches!(result, Err(CommandCapError::PermissionDenied { .. })),
                 "{case}: {result:?}"
             );
             assert_eq!(entries(&base), Vec::<String>::new(), "{case}");
@@ -1533,7 +1598,7 @@ mod tests {
         let result = cap.run("/bin/pwd", options(&[]));
 
         assert!(
-            matches!(result, Err(CommandCapError::SpawnFailed(_))),
+            matches!(result, Err(CommandCapError::SpawnFailed { .. })),
             "{result:?}"
         );
     }
@@ -2375,14 +2440,14 @@ mod tests {
 
     fn assert_denied(result: Result<CommandResult, CommandCapError>) {
         assert!(
-            matches!(result, Err(CommandCapError::PermissionDenied(_))),
+            matches!(result, Err(CommandCapError::PermissionDenied { .. })),
             "expected PermissionDenied, got {result:?}"
         );
     }
 
     fn assert_spawn_failed(result: Result<CommandResult, CommandCapError>) {
         assert!(
-            matches!(result, Err(CommandCapError::SpawnFailed(_))),
+            matches!(result, Err(CommandCapError::SpawnFailed { .. })),
             "expected SpawnFailed, got {result:?}"
         );
     }
@@ -2711,5 +2776,98 @@ end if";
         assert_eq!(records[0].level, Level::Warn);
         assert_eq!(records[0].target, "gadget.cap.command");
         assert_eq!(records[0].gadget.as_deref(), Some("zerotier"));
+    }
+
+    // ─── What a gadget sees, and what the host keeps ─────────
+
+    use crate::wasm::bindings::torchsnap::gadget::command::CommandError as WitCommandError;
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_missing_program_reaches_the_guest_as_a_spawn_failure_with_the_os_reason() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let missing = root.path().join("no-such-program");
+        let missing = missing.to_string_lossy().into_owned();
+        let base = root.path().join("spawn-base");
+        std::fs::create_dir_all(&base).expect("spawn base");
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: missing.clone(),
+                argv: vec![],
+                cwd: None,
+                env: vec![],
+            }],
+            gadget_paths(root.path(), "spawner").gadget_data,
+        )
+        .with_spawn_base(base);
+
+        let error = cap
+            .run(&missing, options(&[]))
+            .expect_err("nothing to spawn");
+
+        let io = crate::error::find_source::<std::io::Error>(&error)
+            .unwrap_or_else(|| panic!("{error:?} has no io::Error among its sources"));
+        assert_eq!(io.kind(), std::io::ErrorKind::NotFound);
+        match WitCommandError::from(error) {
+            WitCommandError::SpawnFailed(message) => assert_eq!(
+                message,
+                format!("spawn `{missing}`: No such file or directory (os error 2)")
+            ),
+            other => panic!("expected SpawnFailed, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_missing_spawn_base_reaches_the_guest_with_the_os_reason_and_keeps_it() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let missing_base = root.path().join("missing");
+        let cap = spawning_cap(root.path()).with_spawn_base(missing_base.clone());
+
+        let error = cap
+            .run("/bin/pwd", options(&[]))
+            .expect_err("no spawn base");
+
+        assert!(
+            crate::error::find_source::<std::io::Error>(&error).is_some(),
+            "{error:?} has no io::Error among its sources"
+        );
+        match WitCommandError::from(error) {
+            WitCommandError::SpawnFailed(message) => assert!(
+                message.starts_with(&format!(
+                    "create the spawn directory in \"{}\": No such file or directory (os error 2)",
+                    missing_base.display()
+                )),
+                "{message}"
+            ),
+            other => panic!("expected SpawnFailed, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_guest_cwd_outside_the_rule_root_keeps_the_path_error_and_its_text() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        projects(root.path());
+        let elsewhere = root.path().join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).expect("elsewhere");
+        let elsewhere = std::fs::canonicalize(&elsewhere).expect("canonical");
+        let cap = pwd_cap(root.path(), Some("${home}/projects"));
+
+        let error = cap
+            .run("/bin/pwd", with_cwd(&elsewhere))
+            .expect_err("outside the root");
+
+        assert!(
+            crate::error::find_source::<crate::wasm::path_safety::PathError>(&error).is_some(),
+            "{error:?} has no PathError among its sources"
+        );
+        match WitCommandError::from(error) {
+            WitCommandError::PermissionDenied(message) => assert!(
+                message.starts_with(&format!(
+                    "working directory \"{}\" is not inside the rule's cwd: ",
+                    elsewhere.display()
+                )),
+                "{message}"
+            ),
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
     }
 }

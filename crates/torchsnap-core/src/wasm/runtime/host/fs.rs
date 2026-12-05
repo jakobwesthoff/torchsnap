@@ -27,7 +27,7 @@ impl From<FilesystemError> for bindings::torchsnap::gadget::filesystem::FsError 
             FilesystemError::PermissionDenied(msg) => FsError::PermissionDenied(msg),
             FilesystemError::InvalidPath(msg) => FsError::InvalidPath(msg),
             FilesystemError::NotFound => FsError::NotFound,
-            FilesystemError::Io(msg) => FsError::Io(msg),
+            FilesystemError::Io(source) => FsError::Io(source.to_string()),
         }
     }
 }

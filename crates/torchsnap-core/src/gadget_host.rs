@@ -3221,7 +3221,7 @@ mod host_services_tests {
             .write_text("copied")
             .expect_err("the services refuse");
 
-        assert!(error.to_string().contains("pasteboard busy"), "{error}");
+        assert!(error.guest_message().contains("pasteboard busy"), "{error}");
     }
 
     #[test]

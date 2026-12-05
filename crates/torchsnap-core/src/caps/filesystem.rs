@@ -48,8 +48,8 @@ pub enum FilesystemError {
     InvalidPath(String),
     #[error("not found")]
     NotFound,
-    #[error("io: {0}")]
-    Io(String),
+    #[error("io error")]
+    Io(#[source] std::io::Error),
 }
 
 // =========================================================
@@ -116,7 +116,7 @@ impl FilesystemCap {
             let canonical = resolve_request(&self.allowlist, path)?;
             std::fs::read(&canonical).map_err(|e| match e.kind() {
                 std::io::ErrorKind::NotFound => FilesystemError::NotFound,
-                _ => FilesystemError::Io(e.to_string()),
+                _ => FilesystemError::Io(e),
             })
         })
     }
@@ -140,7 +140,7 @@ impl FilesystemCap {
             let canonical = resolve_request(&self.allowlist, path)?;
             let meta = std::fs::metadata(&canonical).map_err(|e| match e.kind() {
                 std::io::ErrorKind::NotFound => FilesystemError::NotFound,
-                _ => FilesystemError::Io(e.to_string()),
+                _ => FilesystemError::Io(e),
             })?;
 
             let modified_unix_ms = meta
@@ -338,7 +338,7 @@ fn resolve_request(allowlist: &FsAllowlist, path: &str) -> Result<PathBuf, Files
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(FilesystemError::NotFound);
         }
-        Err(e) => return Err(FilesystemError::Io(e.to_string())),
+        Err(e) => return Err(FilesystemError::Io(e)),
     };
 
     if !allowlist.globset.is_match(&canonical) {
@@ -700,5 +700,49 @@ mod tests {
         let cap = FilesystemCap::new(&["${xdg-config}/*.txt".into()], &ctx)
             .expect("construction succeeds");
         assert!(!cap.allowlist.canonical_patterns.is_empty());
+    }
+
+    // ─── What a gadget sees, and what the host keeps ─────────
+
+    /// A cap that allows `*.txt` under the config directory, and a
+    /// directory named `folder.txt` there: allowed by the gate, but not
+    /// readable as a file.
+    fn cap_with_a_directory_named_like_a_file(tmp: &TempDir) -> (FilesystemCap, PathBuf) {
+        let ctx = ctx_for(tmp);
+        let folder = ctx.platform.xdg_config.join("folder.txt");
+        std::fs::create_dir_all(&folder).expect("mkdir folder");
+        let cap = FilesystemCap::new(&["${xdg-config}/*.txt".into()], &ctx).expect("compile");
+        (cap, folder)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_io_failure_reaches_the_guest_as_the_os_message() {
+        use crate::wasm::bindings::torchsnap::gadget::filesystem::FsError as Wit;
+
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, folder) = cap_with_a_directory_named_like_a_file(&tmp);
+
+        let error = cap
+            .read_file(folder.to_str().expect("utf-8 path"))
+            .expect_err("a directory is not a file");
+
+        match Wit::from(error) {
+            Wit::Io(message) => assert_eq!(message, "Is a directory (os error 21)"),
+            other => panic!("expected Io, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_io_failure_keeps_the_io_error_as_its_source() {
+        let tmp = TempDir::new().expect("tempdir");
+        let (cap, folder) = cap_with_a_directory_named_like_a_file(&tmp);
+
+        let error = cap
+            .read_file(folder.to_str().expect("utf-8 path"))
+            .expect_err("a directory is not a file");
+
+        let io = crate::error::find_source::<std::io::Error>(&error)
+            .unwrap_or_else(|| panic!("{error:?} has no io::Error among its sources"));
+        assert_eq!(io.raw_os_error(), Some(21));
     }
 }

@@ -375,15 +375,11 @@ impl Search for AppLauncherGadget {
 
         match command {
             Command::Open(id) => {
-                opener
-                    .open_path(&id)
-                    .map_err(|e| anyhow::anyhow!(e))
-                    .context("open application")?;
+                opener.open_path(&id).context("open application")?;
             }
             Command::Reveal(id) => {
                 opener
                     .reveal_path(&id)
-                    .map_err(|e| anyhow::anyhow!(e))
                     .context("reveal application in file manager")?;
             }
         }
@@ -407,7 +403,9 @@ fn unix_now() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::caps::OpenerCap;
     use crate::commands::types::Action;
+    use crate::host::HostError;
     use crate::platform::app_discovery::AppDiscoveryError;
     use std::collections::VecDeque;
     use std::path::{Path, PathBuf};
@@ -549,6 +547,52 @@ mod tests {
 
     fn gadget_with(icon_dir: &Path, discovery: ScriptedDiscovery) -> AppLauncherGadget {
         AppLauncherGadget::new(caps_with_icons_in(icon_dir), discovery)
+    }
+
+    #[test]
+    fn a_refused_open_names_the_step_and_keeps_the_host_error() {
+        let opener = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec![],
+                open_path: true,
+                reveal_path: true,
+            },
+            Box::new(|_| Ok(())),
+            Box::new(|_| Err(HostError::OpenPath("no such bundle".into()))),
+            Box::new(|_| Err(HostError::RevealPath("no such bundle".into()))),
+        );
+        let caps = Arc::new(ProvisionedCaps {
+            opener: Some(Arc::new(opener)),
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        });
+        let (discovery, _calls) = ScriptedDiscovery::new(vec![]);
+        let gadget = AppLauncherGadget::new(caps, discovery);
+
+        let open = gadget
+            .execute(Command::Open("/Applications/Gone.app".into()))
+            .expect_err("the opener refuses");
+        let reveal = gadget
+            .execute(Command::Reveal("/Applications/Gone.app".into()))
+            .expect_err("the opener refuses");
+
+        assert!(crate::error::find_source::<HostError>(open.as_ref()).is_some());
+        assert_eq!(
+            format!("{open:#}"),
+            "open application: backend failure: open the path: no such bundle"
+        );
+        assert_eq!(
+            format!("{reveal:#}"),
+            "reveal application in file manager: backend failure: reveal the path: no such bundle"
+        );
     }
 
     /// The ids of the cached apps, read without triggering a refresh.

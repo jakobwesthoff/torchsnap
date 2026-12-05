@@ -56,8 +56,8 @@ impl From<CommandResult> for bindings::torchsnap::gadget::command::CommandResult
 impl From<CommandCapError> for bindings::torchsnap::gadget::command::CommandError {
     fn from(e: CommandCapError) -> Self {
         match e {
-            CommandCapError::PermissionDenied(msg) => Self::PermissionDenied(msg),
-            CommandCapError::SpawnFailed(msg) => Self::SpawnFailed(msg),
+            CommandCapError::PermissionDenied { .. } => Self::PermissionDenied(e.guest_message()),
+            CommandCapError::SpawnFailed { .. } => Self::SpawnFailed(e.guest_message()),
             CommandCapError::Timeout => Self::Timeout,
             CommandCapError::OutputTooLarge(stdout, stderr) => {
                 Self::OutputTooLarge((stdout, stderr))
@@ -107,8 +107,10 @@ impl bindings::torchsnap::gadget::command::Host for GadgetState {
                 stderr: r.stderr.clone(),
             }),
             Err(e) => Err(match e {
-                CommandCapError::PermissionDenied(msg) => WitErr::PermissionDenied(msg.clone()),
-                CommandCapError::SpawnFailed(msg) => WitErr::SpawnFailed(msg.clone()),
+                CommandCapError::PermissionDenied { .. } => {
+                    WitErr::PermissionDenied(e.guest_message())
+                }
+                CommandCapError::SpawnFailed { .. } => WitErr::SpawnFailed(e.guest_message()),
                 CommandCapError::Timeout => WitErr::Timeout,
                 CommandCapError::OutputTooLarge(stdout, stderr) => {
                     WitErr::OutputTooLarge((stdout.clone(), stderr.clone()))

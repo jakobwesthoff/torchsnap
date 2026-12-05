@@ -15,8 +15,18 @@ use crate::host::HostError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClipboardError {
-    #[error("clipboard backend failure: {0}")]
-    BackendFailure(String),
+    #[error("clipboard backend failure")]
+    BackendFailure(#[source] HostError),
+}
+
+impl ClipboardError {
+    /// The text of the WIT variant's payload. The host's chain is part
+    /// of it, so a gadget sees what the clipboard backend reported.
+    pub fn guest_message(&self) -> String {
+        match self {
+            Self::BackendFailure(error) => format!("write to clipboard: {}", error.reported()),
+        }
+    }
 }
 
 /// Platform clipboard write function: takes the text to write,
@@ -33,9 +43,7 @@ impl ClipboardCap {
     }
 
     pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
-        (self.writer)(text).map_err(|error| {
-            ClipboardError::BackendFailure(format!("write to clipboard: {}", error.reported()))
-        })
+        (self.writer)(text).map_err(ClipboardError::BackendFailure)
     }
 }
 
@@ -65,7 +73,7 @@ mod tests {
         }));
         let err = cap.write_text("anything").unwrap_err();
         assert!(matches!(err, ClipboardError::BackendFailure(_)));
-        assert!(err.to_string().contains("backend broke"));
+        assert!(err.guest_message().contains("backend broke"));
     }
 
     #[test]
@@ -82,14 +90,47 @@ mod tests {
         let error = cap.write_text("anything").expect_err("the backend fails");
 
         assert_eq!(
-            error.to_string(),
-            "clipboard backend failure: write to clipboard: pasteboard busy: locked by another app"
+            error.guest_message(),
+            "write to clipboard: pasteboard busy: locked by another app"
         );
     }
 
     #[test]
     fn error_display_includes_message() {
-        let err = ClipboardError::BackendFailure("test error".into());
-        assert!(err.to_string().contains("test error"));
+        let err = ClipboardError::BackendFailure(HostError::Clipboard("test error".into()));
+        assert!(err.guest_message().contains("test error"));
+    }
+
+    #[test]
+    fn a_failing_backend_reaches_the_guest_as_write_to_clipboard_and_the_host_chain() {
+        use crate::wasm::bindings::torchsnap::gadget::clipboard::ClipboardError as Wit;
+
+        let cap = ClipboardCap::new(Box::new(|_| {
+            Err(HostError::Clipboard(Box::new(std::io::Error::other(
+                "pasteboard busy",
+            ))))
+        }));
+
+        let error = cap.write_text("anything").expect_err("the backend fails");
+
+        match Wit::from(error) {
+            Wit::BackendFailure(message) => {
+                assert_eq!(message, "write to clipboard: pasteboard busy");
+            }
+        }
+    }
+
+    #[test]
+    fn a_failing_backend_keeps_the_host_error_as_its_source() {
+        let cap = ClipboardCap::new(Box::new(|_| {
+            Err(HostError::Clipboard("backend broke".into()))
+        }));
+
+        let error = cap.write_text("anything").expect_err("the backend fails");
+
+        assert!(
+            crate::error::find_source::<HostError>(&error).is_some(),
+            "{error:?} has no HostError among its sources"
+        );
     }
 }

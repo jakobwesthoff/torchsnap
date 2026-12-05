@@ -200,7 +200,6 @@ impl Search for SystemPreferencesGadget {
         self.caps
             .opener()
             .open_url(&url)
-            .map_err(|e| anyhow::anyhow!(e))
             .context("open settings pane")?;
         Ok(PostAction::Dismiss)
     }
@@ -322,5 +321,46 @@ mod tests {
 
         assert!(format!("{error:#}").contains("cannot open network"));
         assert!(opened.lock().expect("recorder not poisoned").is_empty());
+    }
+
+    #[test]
+    fn a_refused_open_names_the_step_and_keeps_the_host_error() {
+        let opener = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec!["*".into()],
+                open_path: false,
+                reveal_path: false,
+            },
+            Box::new(|_| Err(HostError::OpenUrl("no handler".into()))),
+            Box::new(|_| Ok(())),
+            Box::new(|_| Ok(())),
+        );
+        let caps = ProvisionedCaps {
+            opener: Some(Arc::new(opener)),
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        };
+        let gadget = SystemPreferencesGadget::new(Arc::new(caps), FakeDiscovery { opens: true });
+
+        let error = gadget
+            .execute(Command::OpenPane("network".into()))
+            .expect_err("the opener refuses");
+
+        assert!(
+            crate::error::find_source::<HostError>(error.as_ref()).is_some(),
+            "{error:#} has no HostError among its sources"
+        );
+        assert_eq!(
+            format!("{error:#}"),
+            "open settings pane: backend failure: open the URL: no handler"
+        );
     }
 }

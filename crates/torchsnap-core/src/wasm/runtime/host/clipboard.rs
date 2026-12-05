@@ -18,7 +18,7 @@ use super::super::GadgetState;
 impl From<ClipboardError> for bindings::torchsnap::gadget::clipboard::ClipboardError {
     fn from(e: ClipboardError) -> Self {
         match e {
-            ClipboardError::BackendFailure(msg) => Self::BackendFailure(msg),
+            ClipboardError::BackendFailure(_) => Self::BackendFailure(e.guest_message()),
         }
     }
 }

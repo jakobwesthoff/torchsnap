@@ -19,9 +19,9 @@ use super::super::GadgetState;
 impl From<OpenerError> for bindings::torchsnap::gadget::opener::OpenerError {
     fn from(e: OpenerError) -> Self {
         match e {
-            OpenerError::PermissionDenied(msg) => Self::PermissionDenied(msg),
-            OpenerError::InvalidUrl(msg) => Self::InvalidUrl(msg),
-            OpenerError::BackendFailure(msg) => Self::BackendFailure(msg),
+            OpenerError::PermissionDenied(_) => Self::PermissionDenied(e.guest_message()),
+            OpenerError::InvalidUrl { .. } => Self::InvalidUrl(e.guest_message()),
+            OpenerError::BackendFailure(_) => Self::BackendFailure(e.guest_message()),
         }
     }
 }

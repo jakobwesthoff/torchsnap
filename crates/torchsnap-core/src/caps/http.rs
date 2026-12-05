@@ -17,6 +17,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use crate::error::Cause;
 use crate::network::Http;
 
 // =========================================================
@@ -55,21 +56,47 @@ pub struct HttpResponse {
 pub enum HttpCapError {
     #[error("origin not permitted: {0}")]
     PermissionDenied(String),
-    #[error("connection refused: {0}")]
-    ConnectionRefused(String),
+    #[error("connection refused")]
+    ConnectionRefused(#[source] Cause),
     #[error("request timed out")]
     Timeout,
-    #[error("dns lookup failed: {0}")]
-    DnsFailed(String),
-    #[error("tls handshake failed: {0}")]
-    TlsFailed(String),
-    #[error("invalid url: {0}")]
-    InvalidUrl(String),
-    #[error("transport error: {0}")]
-    Other(String),
+    #[error("dns lookup failed")]
+    DnsFailed(#[source] Cause),
+    #[error("tls handshake failed")]
+    TlsFailed(#[source] Cause),
+    #[error("invalid url")]
+    InvalidUrl(#[source] url::ParseError),
+    /// The WIT contract has no variant for this: a gadget sees it as
+    /// `other`.
+    #[error("invalid HTTP method `{method}`")]
+    InvalidMethod {
+        method: String,
+        #[source]
+        source: Cause,
+    },
+    #[error("transport error")]
+    Other(#[source] Cause),
 }
 
 impl HttpCapError {
+    /// The text of the WIT variant's payload: the outer message of the
+    /// source, which is what a gadget saw before the source was kept.
+    /// The chain below goes to the host's log only.
+    pub fn guest_message(&self) -> String {
+        match self {
+            Self::PermissionDenied(origin) => origin.clone(),
+            Self::ConnectionRefused(source)
+            | Self::DnsFailed(source)
+            | Self::TlsFailed(source)
+            | Self::Other(source) => source.to_string(),
+            Self::InvalidUrl(source) => format!("could not parse URL: {source}"),
+            Self::InvalidMethod { method, source } => {
+                format!("invalid HTTP method `{method}`: {source}")
+            }
+            Self::Timeout => self.to_string(),
+        }
+    }
+
     fn from_request_error(e: anyhow::Error) -> Self {
         if let Some(re) = e.downcast_ref::<reqwest::Error>()
             && re.is_timeout()
@@ -88,14 +115,14 @@ impl HttpCapError {
             || any_contains("econnrefused")
             || any_contains("connection reset")
         {
-            return Self::ConnectionRefused(e.to_string());
+            return Self::ConnectionRefused(e.into());
         }
         if any_contains("dns")
             || any_contains("name resolution")
             || any_contains("nodename nor servname")
             || any_contains("failed to lookup address")
         {
-            return Self::DnsFailed(e.to_string());
+            return Self::DnsFailed(e.into());
         }
         if any_contains("tls")
             || any_contains("certificate")
@@ -104,10 +131,10 @@ impl HttpCapError {
             || any_contains("ssl")
             || any_contains("handshake")
         {
-            return Self::TlsFailed(e.to_string());
+            return Self::TlsFailed(e.into());
         }
 
-        Self::Other(e.to_string())
+        Self::Other(e.into())
     }
 }
 
@@ -209,8 +236,7 @@ fn check_origin(allowed: &[String], url: &str) -> Result<(), HttpCapError> {
     if allowed.iter().any(|o| o == "*") {
         return Ok(());
     }
-    let parsed = url::Url::parse(url)
-        .map_err(|e| HttpCapError::InvalidUrl(format!("could not parse URL: {e}")))?;
+    let parsed = url::Url::parse(url).map_err(HttpCapError::InvalidUrl)?;
     let origin = parsed.origin().ascii_serialization();
     if allowed.iter().any(|o| o == &origin) {
         Ok(())
@@ -227,8 +253,12 @@ fn to_reqwest_method(method: HttpMethod) -> Result<reqwest::Method, HttpCapError
         HttpMethod::Patch => Ok(reqwest::Method::PATCH),
         HttpMethod::Delete => Ok(reqwest::Method::DELETE),
         HttpMethod::Head => Ok(reqwest::Method::HEAD),
-        HttpMethod::Other(s) => reqwest::Method::from_bytes(s.as_bytes())
-            .map_err(|e| HttpCapError::Other(format!("invalid HTTP method `{s}`: {e}"))),
+        HttpMethod::Other(s) => {
+            reqwest::Method::from_bytes(s.as_bytes()).map_err(|e| HttpCapError::InvalidMethod {
+                method: s,
+                source: Box::new(e),
+            })
+        }
     }
 }
 
@@ -354,8 +384,8 @@ mod tests {
         let err = HttpCapError::PermissionDenied("test-origin".into());
         assert!(err.to_string().contains("test-origin"));
 
-        let err = HttpCapError::InvalidUrl("bad".into());
-        assert!(err.to_string().contains("bad"));
+        let err = HttpCapError::InvalidUrl(url::ParseError::RelativeUrlWithoutBase);
+        assert!(err.guest_message().contains("relative URL"));
     }
 
     // ─── HttpPermissions ───────────────────────────────────
@@ -521,5 +551,96 @@ mod tests {
             result.is_err(),
             "should fail when response exceeds max_body_size"
         );
+    }
+
+    // ─── What a gadget sees, and what the host keeps ─────────
+
+    /// A request to a local port nothing listens on, so the connection is
+    /// refused.
+    fn refused_request() -> (HttpCap, HttpRequest) {
+        let port = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
+            listener.local_addr().expect("local address").port()
+        };
+        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+        let request = HttpRequest {
+            url: format!("http://127.0.0.1:{port}/"),
+            method: HttpMethod::Get,
+            headers: vec![],
+            body: None,
+            timeout_ms: Some(2_000),
+            max_body_size: None,
+            insecure_tls: false,
+        };
+        (cap, request)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_connection_reaches_the_guest_as_the_outer_message() {
+        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+
+        let (cap, request) = refused_request();
+
+        let error = cap.fetch(request).expect_err("nothing listens");
+
+        match Wit::from(error) {
+            Wit::ConnectionRefused(message) => {
+                assert_eq!(message, "send HTTP request");
+            }
+            other => panic!("expected ConnectionRefused, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_refused_connection_keeps_the_transport_error_as_its_source() {
+        let (cap, request) = refused_request();
+
+        let error = cap.fetch(request).expect_err("nothing listens");
+
+        assert!(
+            crate::error::find_source::<reqwest::Error>(&error).is_some(),
+            "{error:?} has no reqwest::Error among its sources"
+        );
+    }
+
+    #[test]
+    fn an_unparseable_url_reaches_the_guest_with_the_parse_error_and_keeps_it() {
+        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+
+        let error =
+            check_origin(&["https://example.com".into()], "not-a-url").expect_err("is not a URL");
+
+        assert!(
+            crate::error::find_source::<url::ParseError>(&error).is_some(),
+            "{error:?} has no url::ParseError among its sources"
+        );
+        match Wit::from(error) {
+            Wit::InvalidUrl(message) => {
+                assert_eq!(message, "could not parse URL: relative URL without a base");
+            }
+            other => panic!("expected InvalidUrl, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_invalid_method_reaches_the_guest_as_other_and_keeps_the_cause() {
+        use crate::wasm::bindings::torchsnap::gadget::http::HttpError as Wit;
+
+        let error = to_reqwest_method(HttpMethod::Other("BAD METHOD".into()))
+            .expect_err("a space is not a token character");
+
+        assert!(
+            std::error::Error::source(&error).is_some(),
+            "{error:?} keeps no cause"
+        );
+        match Wit::from(error) {
+            Wit::Other(message) => {
+                assert_eq!(
+                    message,
+                    "invalid HTTP method `BAD METHOD`: invalid HTTP method"
+                );
+            }
+            other => panic!("expected Other, got {other:?}"),
+        }
     }
 }

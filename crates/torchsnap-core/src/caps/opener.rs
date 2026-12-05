@@ -20,24 +20,31 @@
 use crate::host::HostError;
 
 /// Error type for opener operations.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum OpenerError {
+    #[error("permission denied: {0}")]
     PermissionDenied(String),
-    InvalidUrl(String),
-    BackendFailure(String),
+    #[error("invalid URL: {url}")]
+    InvalidUrl {
+        url: String,
+        #[source]
+        source: url::ParseError,
+    },
+    #[error("backend failure")]
+    BackendFailure(#[source] HostError),
 }
 
-impl std::fmt::Display for OpenerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl OpenerError {
+    /// The text of the WIT variant's payload: the URL that did not
+    /// parse, or what the host reported for a failed backend.
+    pub fn guest_message(&self) -> String {
         match self {
-            OpenerError::PermissionDenied(msg) => write!(f, "permission denied: {msg}"),
-            OpenerError::InvalidUrl(msg) => write!(f, "invalid URL: {msg}"),
-            OpenerError::BackendFailure(msg) => write!(f, "backend failure: {msg}"),
+            Self::PermissionDenied(message) => message.clone(),
+            Self::InvalidUrl { url, .. } => url.clone(),
+            Self::BackendFailure(error) => error.reported(),
         }
     }
 }
-
-impl std::error::Error for OpenerError {}
 
 /// Permission configuration for constructing an `OpenerCap`.
 pub struct OpenerPermissions {
@@ -50,11 +57,6 @@ pub struct OpenerPermissions {
 /// returns the host's error on failure. Shared shape for
 /// `open_url_fn`, `open_path_fn`, and `reveal_path_fn`.
 type OpenerBackendFn = Box<dyn Fn(&str) -> Result<(), HostError> + Send + Sync>;
-
-/// What a gadget sees of a failed backend: what the host reported.
-fn backend_failure(error: HostError) -> OpenerError {
-    OpenerError::BackendFailure(error.reported())
-}
 
 pub struct OpenerCap {
     schemes: Vec<String>,
@@ -103,7 +105,7 @@ impl OpenerCap {
 
     pub fn open_url(&self, url: &str) -> Result<(), OpenerError> {
         check_scheme(&self.schemes, url)?;
-        (self.open_url_fn)(url).map_err(backend_failure)
+        (self.open_url_fn)(url).map_err(OpenerError::BackendFailure)
     }
 
     pub fn open_path(&self, path: &str) -> Result<(), OpenerError> {
@@ -112,7 +114,7 @@ impl OpenerCap {
                 "open-path not granted".into(),
             ));
         }
-        (self.open_path_fn)(path).map_err(backend_failure)
+        (self.open_path_fn)(path).map_err(OpenerError::BackendFailure)
     }
 
     pub fn reveal_path(&self, path: &str) -> Result<(), OpenerError> {
@@ -121,7 +123,7 @@ impl OpenerCap {
                 "reveal-path not granted".into(),
             ));
         }
-        (self.reveal_path_fn)(path).map_err(backend_failure)
+        (self.reveal_path_fn)(path).map_err(OpenerError::BackendFailure)
     }
 }
 
@@ -129,7 +131,10 @@ fn check_scheme(allowed: &[String], url: &str) -> Result<(), OpenerError> {
     if allowed.iter().any(|s| s == "*") {
         return Ok(());
     }
-    let parsed = url::Url::parse(url).map_err(|_| OpenerError::InvalidUrl(url.to_string()))?;
+    let parsed = url::Url::parse(url).map_err(|source| OpenerError::InvalidUrl {
+        url: url.to_string(),
+        source,
+    })?;
     let scheme = parsed.scheme();
     if allowed.iter().any(|s| s.eq_ignore_ascii_case(scheme)) {
         Ok(())
@@ -215,7 +220,7 @@ mod tests {
         let err = cap_with_schemes(&["https"])
             .open_url("not-a-url")
             .unwrap_err();
-        assert!(matches!(err, OpenerError::InvalidUrl(_)));
+        assert!(matches!(err, OpenerError::InvalidUrl { .. }));
     }
 
     #[test]
@@ -360,16 +365,16 @@ mod tests {
         assert_eq!(
             cap.open_url("https://example.com")
                 .expect_err("fails")
-                .to_string(),
-            "backend failure: no handler for the URL: lookup failed"
+                .guest_message(),
+            "no handler for the URL: lookup failed"
         );
         assert_eq!(
-            cap.open_path("/x").expect_err("fails").to_string(),
-            "backend failure: path refused"
+            cap.open_path("/x").expect_err("fails").guest_message(),
+            "path refused"
         );
         assert_eq!(
-            cap.reveal_path("/x").expect_err("fails").to_string(),
-            "backend failure: reveal refused"
+            cap.reveal_path("/x").expect_err("fails").guest_message(),
+            "reveal refused"
         );
     }
 
@@ -424,10 +429,70 @@ mod tests {
         let err = OpenerError::PermissionDenied("test".into());
         assert!(err.to_string().contains("test"));
 
-        let err = OpenerError::InvalidUrl("bad-url".into());
+        let err = OpenerError::InvalidUrl {
+            url: "bad-url".into(),
+            source: url::ParseError::RelativeUrlWithoutBase,
+        };
         assert!(err.to_string().contains("bad-url"));
 
-        let err = OpenerError::BackendFailure("oops".into());
-        assert!(err.to_string().contains("oops"));
+        let err = OpenerError::BackendFailure(HostError::OpenUrl("oops".into()));
+        assert!(err.guest_message().contains("oops"));
+    }
+
+    // ─── What a gadget sees, and what the host keeps ─────────
+
+    fn opener_with(backend: fn() -> HostError) -> OpenerCap {
+        OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec!["https".into()],
+                open_path: true,
+                reveal_path: true,
+            },
+            Box::new(move |_| Err(backend())),
+            Box::new(|_| Ok(())),
+            Box::new(|_| Ok(())),
+        )
+    }
+
+    #[test]
+    fn a_failing_backend_reaches_the_guest_as_the_host_chain() {
+        use crate::wasm::bindings::torchsnap::gadget::opener::OpenerError as Wit;
+
+        let cap = opener_with(|| {
+            HostError::OpenUrl(Box::new(std::io::Error::other("no handler for the URL")))
+        });
+
+        let error = cap.open_url("https://example.com").expect_err("fails");
+
+        assert!(
+            matches!(Wit::from(error), Wit::BackendFailure(message) if message == "no handler for the URL")
+        );
+    }
+
+    #[test]
+    fn a_failing_backend_keeps_the_host_error_as_its_source() {
+        let cap = opener_with(|| HostError::OpenUrl("no handler".into()));
+
+        let error = cap.open_url("https://example.com").expect_err("fails");
+
+        assert!(
+            crate::error::find_source::<HostError>(&error).is_some(),
+            "{error:?} has no HostError among its sources"
+        );
+    }
+
+    #[test]
+    fn an_unparseable_url_reaches_the_guest_as_the_url_and_keeps_the_parse_error() {
+        use crate::wasm::bindings::torchsnap::gadget::opener::OpenerError as Wit;
+
+        let cap = opener_with(|| HostError::OpenUrl("unused".into()));
+
+        let error = cap.open_url("not a url").expect_err("is not a URL");
+
+        assert!(
+            crate::error::find_source::<url::ParseError>(&error).is_some(),
+            "{error:?} has no url::ParseError among its sources"
+        );
+        assert!(matches!(Wit::from(error), Wit::InvalidUrl(url) if url == "not a url"));
     }
 }
