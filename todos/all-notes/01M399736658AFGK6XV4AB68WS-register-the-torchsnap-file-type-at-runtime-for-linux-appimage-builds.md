@@ -39,9 +39,10 @@ variable holds the image path):
 - Helpers. appimaged and AppImageLauncher write their own desktop files. Two
   entries for the same app show up twice in "Open With". Detect them, or at
   least document it.
-- Overlap with the URL scheme. Once `torchsnap://` links exist (see the todo
-  for them), their `x-scheme-handler/torchsnap` registration needs the same
-  desktop file, so there must not be two competing ones.
+- Overlap with the URL scheme. Once `torchsnap://` links exist (the todo
+  "Install gadgets from a torchsnap:// link"), their
+  `x-scheme-handler/torchsnap` registration needs the same desktop file,
+  so there must not be two competing ones.
 
 ## Done when
 

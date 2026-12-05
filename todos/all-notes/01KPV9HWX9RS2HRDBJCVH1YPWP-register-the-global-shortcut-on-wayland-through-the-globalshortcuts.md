@@ -32,7 +32,8 @@ the control socket over `socat`. Its recipe lived in the Fedora howto, which is
 deleted, and `docs/control-api.md` documents the socket only with its macOS
 path. Whether the GPUI app's control socket works the same way on Linux is not
 checked, since the app does not build there yet (see the todo for the Linux
-build).
+build). Where the socket lives on Linux is open in the todo "Decide the
+control socket's Linux location and the control API's authentication".
 
 ## Decision
 
