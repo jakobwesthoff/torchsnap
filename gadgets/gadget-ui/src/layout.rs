@@ -20,6 +20,8 @@ pub const INLINE_MAX_HEIGHT: f32 = 140.0;
 pub const ROW_HEIGHT: f32 = 56.0;
 /// The height of a section's title row in a view's list.
 pub const SECTION_HEADER_HEIGHT: f32 = 28.0;
+/// The room a grid keeps free on its left and on its right.
+pub const GRID_INSET: f32 = 12.0;
 
 /// Line heights and fixed sizes in points.
 #[derive(Debug, Clone, Copy, PartialEq)]

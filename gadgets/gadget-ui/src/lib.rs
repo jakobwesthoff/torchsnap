@@ -28,6 +28,9 @@ mod encode_tests;
 pub mod filter;
 #[cfg(test)]
 mod filter_tests;
+pub mod geometry;
+#[cfg(test)]
+mod geometry_tests;
 mod inline;
 mod item;
 pub mod layout;
@@ -82,6 +85,7 @@ pub mod ui {
     pub use crate::encode::{
         DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results,
     };
+    pub use crate::geometry;
     pub use crate::inline::{Inline, InlineParts, ScoredInline, content, inline};
     pub use crate::item::{Accessory, Item, item};
     pub use crate::layout;
