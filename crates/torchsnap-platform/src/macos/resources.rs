@@ -5,7 +5,7 @@
 //! `Contents/Resources` of the bundle, an override, and the checkout
 //! in debug builds only.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::{ResourceName, Resources};
 
@@ -20,7 +20,7 @@ pub const RESOURCE_DIR_ENV: &str = "TORCHSNAP_RESOURCE_DIR";
 fn checkout_root() -> Option<PathBuf> {
     std::env::var_os("TORCHSNAP_REPO_ROOT")
         .map(PathBuf::from)
-        .or_else(|| Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")))
+        .or_else(|| Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")))
 }
 
 #[cfg(not(debug_assertions))]
