@@ -518,9 +518,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with a scheme shows its row at once with the domain as title, and the
   page title follows.
 - Bangs answers from the bundled list at the first start and replaces it
-  with the DuckDuckGo list when the download succeeds. A failed "Refresh
-  bang database" is no longer shown on the settings page; it is a warn
-  record named `refresh` in the log file and the developer console.
+  with the DuckDuckGo list when the download succeeds. A failed download
+  at the first start is a warn record named `refresh` in the log file and
+  the developer console. A failed "Refresh bang database" shows under the
+  bangs switch in Settings until a later refresh succeeds, and is a warn
+  record as well.
 - Awake and ZeroTier no longer wait for the host inside a search; they
   answer from their last status or network list and refresh it in the
   background.

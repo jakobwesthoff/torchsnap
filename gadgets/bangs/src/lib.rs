@@ -19,9 +19,12 @@
 // present and skip both.
 //
 // The settings page's "Refresh bang database" action starts the
-// same `refresh` task on demand via the `settings_refresh`
-// action. A download that fails is a warn record naming the
-// task and leaves the stored rows as they are.
+// same download on demand via the `settings_refresh` action. A
+// failed download leaves the stored rows as they are. At the first
+// start it is only a warn record naming the `refresh` task, since
+// being offline is normal there. A manual refresh that fails also
+// reports a problem, which Settings show on the bangs card until
+// a later refresh succeeds and clears it.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
@@ -70,6 +73,8 @@ enum Command {
     /// The host looked the service's domain up, so its favicon may be in
     /// the cache now.
     FaviconReady,
+    /// The refresh the settings page asked for ended.
+    Refreshed(Result<(), String>),
 }
 
 /// A row for a resolved URL: the URL is its subtitle, Enter opens it
@@ -124,12 +129,21 @@ impl Gadget for BangsPlugin {
                 Err(e) => Cmd::show_message(format!("open URL: {e}")),
             },
             GadgetEvent::Msg(Command::FaviconReady) => Cmd::refresh_search(),
+            GadgetEvent::Msg(Command::Refreshed(Ok(()))) => Cmd::clear_problem(),
+            GadgetEvent::Msg(Command::Refreshed(Err(e))) => {
+                // The note shows only the latest failure; the record keeps
+                // each one in the log.
+                warn!("refresh failed: {e}");
+                Cmd::report_problem(format!("Refreshing the bang database failed: {e}"))
+            }
             GadgetEvent::Msg(Command::CopyUrl(url)) => match clipboard::write_text(&url) {
                 Ok(()) => Cmd::dismiss(),
                 Err(e) => Cmd::show_message(format!("copy URL to clipboard: {e}")),
             },
             GadgetEvent::SettingsAction(action) => match action.as_str() {
-                "settings_refresh" => Cmd::run(REFRESH_TASK, refresh_from_network()),
+                "settings_refresh" => Cmd::task(REFRESH_TASK, async {
+                    Command::Refreshed(refresh_from_network().await)
+                }),
                 other => {
                     warn!("The settings page ran an action bangs does not declare: {other}");
                     Cmd::show_message(format!("unknown settings action: {other}"))
@@ -741,7 +755,11 @@ mod tests {
     fn a_network_error_keeps_the_bundled_bangs_and_warns_naming_the_refresh() {
         let mut gadget = started_offline();
         let _ = records_at(Level::Warn);
-        let _ = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
+        let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
+        assert!(
+            cmd.effects().is_empty(),
+            "a failed download at the start is no problem note: {cmd:?}"
+        );
         assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
         assert_eq!(
             row_value(&stats_rows(&gadget), "Source").as_deref(),
@@ -760,7 +778,7 @@ mod tests {
     fn an_http_error_status_keeps_the_bundled_bangs_and_warns() {
         let mut gadget = started_offline();
         let _ = records_at(Level::Warn);
-        let _ = testing::answer_http(
+        let cmd = testing::answer_http(
             &mut gadget,
             NETWORK_URL,
             Ok(HttpResponse {
@@ -769,6 +787,7 @@ mod tests {
                 body: Vec::new(),
             }),
         );
+        assert!(cmd.effects().is_empty(), "{cmd:?}");
         assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
         let warned = records_at(Level::Warn);
         assert!(
@@ -977,14 +996,15 @@ mod tests {
     }
 
     #[test]
-    fn the_refresh_action_downloads_again_and_has_nothing_to_say() {
+    fn the_refresh_action_downloads_again_and_clears_the_problem_when_it_succeeds() {
         let mut gadget = started_offline();
         let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
         assert!(waiting_for().is_empty());
         let cmd = settings_action(&mut gadget, "settings_refresh");
         assert!(cmd.effects().is_empty(), "{cmd:?}");
         assert_eq!(waiting_for(), [NETWORK_URL]);
-        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+        let cmd = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+        assert_eq!(cmd.effects(), [Effect::ClearProblem]);
         assert_eq!(total_bangs(&gadget).as_deref(), Some("1"));
         assert_eq!(
             row_value(&stats_rows(&gadget), "Source").as_deref(),
@@ -993,13 +1013,20 @@ mod tests {
     }
 
     #[test]
-    fn a_refresh_that_cannot_download_warns_and_keeps_the_data() {
+    fn a_refresh_that_cannot_download_reports_a_problem_warns_and_keeps_the_data() {
         let mut gadget = started_offline();
         let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
         let _ = settings_action(&mut gadget, "settings_refresh");
         let _ = records_at(Level::Warn);
         let cmd = testing::answer_http(&mut gadget, NETWORK_URL, Err(HttpError::Timeout));
-        assert!(cmd.effects().is_empty(), "{cmd:?}");
+        assert!(
+            matches!(
+                cmd.effects(),
+                [Effect::ReportProblem(text)]
+                    if text.starts_with("Refreshing the bang database failed: fetch bang.js")
+            ),
+            "{cmd:?}"
+        );
         assert_eq!(total_bangs(&gadget).as_deref(), Some("2"));
         let warned = records_at(Level::Warn);
         assert!(
@@ -1008,6 +1035,32 @@ mod tests {
                 .any(|message| message.contains("refresh") && message.contains("fetch bang.js")),
             "{warned:?}"
         );
+    }
+
+    #[test]
+    fn a_refresh_after_a_failed_one_clears_the_problem() {
+        let mut gadget = started_offline();
+        let _ = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(BANGS));
+        let _ = settings_action(&mut gadget, "settings_refresh");
+        let failed = testing::answer_http(
+            &mut gadget,
+            NETWORK_URL,
+            Ok(HttpResponse {
+                status: 503,
+                headers: Vec::new(),
+                body: Vec::new(),
+            }),
+        );
+        assert!(
+            matches!(failed.effects(), [Effect::ReportProblem(text)] if text.contains("HTTP 503")),
+            "{failed:?}"
+        );
+
+        let _ = settings_action(&mut gadget, "settings_refresh");
+        let succeeded = testing::answer_http(&mut gadget, NETWORK_URL, http_ok(NETWORK_BANGS));
+
+        assert_eq!(succeeded.effects(), [Effect::ClearProblem]);
+        assert_eq!(total_bangs(&gadget).as_deref(), Some("1"));
     }
 
     #[test]
