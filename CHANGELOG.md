@@ -244,6 +244,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The GPUI launcher leaves the screen at once when it hides. AppKit's
+  default window animation faded it out over about 170 ms, which was
+  most of why it seemed slower to close than the Tauri build (median
+  185 ms from the hide request to the window being gone, now 32 ms).
 - A built-in gadget whose registration fails no longer stops the GPUI
   app from starting. The failure goes to the log and to the notice about
   gadgets that did not load, and the other gadgets start. This happens

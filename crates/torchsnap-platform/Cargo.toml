@@ -43,3 +43,8 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints.clippy]
 unwrap_used = "deny"
+
+# Needs the main thread, so it brings its own `main`.
+[[test]]
+name = "panel"
+harness = false
