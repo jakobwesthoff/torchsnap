@@ -237,10 +237,24 @@ fn take_held() -> Option<Held> {
     })
 }
 
+/// Whether a call runs on the gadget right now, with its value out of the
+/// cell.
+fn is_busy() -> bool {
+    CELL.with(|cell| matches!(*cell.borrow(), Slot::Busy))
+}
+
 /// Start the gadget. A gadget that is still held is stopped first.
-/// `Err` is the text the gadget gave for refusing to start. The
-/// `Ok` side lists the effects of the start that were dropped.
+/// `Err` is the text the gadget gave for refusing to start, or says the
+/// gadget is busy: the call that holds the value puts it back when it
+/// ends and would overwrite the new one, which would be dropped without
+/// a `stop`. The `Ok` side lists the effects of the start that were
+/// dropped.
 pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
+    if is_busy() {
+        let why = Unavailable::Busy;
+        warn_unavailable("start", &why);
+        return Err(why.to_string());
+    }
     if let Some(held) = take_held() {
         let type_name = held.type_name;
         crate::warn!(
@@ -263,8 +277,13 @@ pub fn start<G: Gadget>() -> Result<Vec<Dropped>, String> {
 }
 
 /// Stop whatever gadget is held, by the stop its own type stored, and
-/// empty the cell. A cell that holds nothing stays as it is.
+/// empty the cell. A cell that holds nothing stays as it is, and so does
+/// one whose value a running call holds: that value is not here to stop.
 pub fn stop() {
+    if is_busy() {
+        warn_unavailable("stop", &Unavailable::Busy);
+        return;
+    }
     if let Some(held) = take_held() {
         (held.stop)(held.value);
     }

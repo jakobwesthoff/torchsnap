@@ -19,6 +19,12 @@ use crate::{
 
 thread_local! {
     static STOPS: Cell<u32> = const { Cell::new(0) };
+    static STARTS: Cell<u32> = const { Cell::new(0) };
+}
+
+/// How many `Counter` values were built on this thread.
+fn starts() -> u32 {
+    STARTS.with(Cell::get)
 }
 
 fn stops() -> u32 {
@@ -51,6 +57,8 @@ enum Msg {
     Show(String),
     Both,
     Reenter,
+    ReenterStart,
+    ReenterStop,
 }
 
 /// Records every event it sees, so a test can read what reached it.
@@ -63,6 +71,7 @@ impl Gadget for Counter {
     type Msg = Msg;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
+        STARTS.with(|starts| starts.set(starts.get() + 1));
         Ok((
             Counter {
                 count: 0,
@@ -89,6 +98,16 @@ impl Gadget for Counter {
             GadgetEvent::Msg(Msg::Reenter) => {
                 let inner = search::<Counter>("x", None);
                 self.seen.push(format!("reenter:{:?}", inner.err()));
+                Cmd::none()
+            }
+            GadgetEvent::Msg(Msg::ReenterStart) => {
+                let inner = start::<Counter>();
+                self.seen.push(format!("reenter-start:{inner:?}"));
+                Cmd::none()
+            }
+            GadgetEvent::Msg(Msg::ReenterStop) => {
+                stop();
+                self.seen.push("reenter-stop".into());
                 Cmd::none()
             }
             GadgetEvent::Shortcut(id) => {
@@ -273,6 +292,7 @@ fn fakes_fresh() {
     stop();
     stop();
     STOPS.with(|stops| stops.set(0));
+    STARTS.with(|starts| starts.set(0));
 }
 
 fn titles(response: &SearchResponse<Msg>) -> Vec<String> {
@@ -304,6 +324,42 @@ fn a_call_from_inside_a_call_finds_the_gadget_busy_and_leaves_it_intact() {
     assert_eq!(seen(), ["reenter:Some(Busy)"]);
     let answer = search::<Counter>("q", None).expect("the value is back");
     assert_eq!(titles(&answer.value).len(), 1);
+}
+
+#[test]
+fn a_start_from_inside_a_call_is_refused_and_builds_no_second_value() {
+    start_counter();
+    dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::Bump)).expect("started");
+    dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::ReenterStart)).expect("started");
+    assert_eq!(
+        seen(),
+        [
+            "msg:Bump",
+            "reenter-start:Err(\"gadget is busy with another call\")"
+        ]
+    );
+    assert_eq!(
+        starts(),
+        1,
+        "no second value was built to be dropped unseen"
+    );
+    assert_eq!(stops(), 0);
+    assert_eq!(with_gadget::<Counter, _>(|c| c.count), Ok(1));
+}
+
+#[test]
+fn a_stop_from_inside_a_call_warns_and_leaves_the_gadget_started() {
+    start_counter();
+    dispatch::<Counter>(Entry::Result, GadgetEvent::Msg(Msg::ReenterStop)).expect("started");
+    assert_eq!(seen(), ["reenter-stop"]);
+    assert_eq!(stops(), 0);
+    let warned = warnings();
+    assert!(
+        warned
+            .iter()
+            .any(|w| w.contains("stop call did not reach the gadget: gadget is busy")),
+        "{warned:?}"
+    );
 }
 
 #[test]
