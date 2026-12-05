@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amended by [118. Let a native gadget's settings action report what it did](0118-let-a-native-gadget-s-settings-action-report-what-it-did.md)
+
 Amended by [109. Give the gadget API 0.11 its shape and the manifest ids and permissions](0109-give-the-gadget-api-0-11-its-shape-and-the-manifest-ids-and-permissions.md)
 
 Amended by [78. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0078-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)

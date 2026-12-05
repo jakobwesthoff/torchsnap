@@ -297,12 +297,18 @@ pub struct PrefixClaim {
     pub view_title: Option<String>,
 }
 
-/// What an action item of a settings page reports. `message` is the text a
-/// gadget wants the user to read, which is a failure for every action
-/// there is.
+/// What an action item of a settings page reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
 pub struct SettingsActionReply {
+    /// Why the action failed. The page shows it in red under the item
+    /// until the action runs again.
     pub message: Option<String>,
+    /// What an action that worked found or did, such as the number of
+    /// entries a rescan found. The page shows it under the item for a few
+    /// seconds; a `message` beside it wins. Only native gadgets set it: the
+    /// WASM bridge answers with `message` alone.
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 // =========================================================

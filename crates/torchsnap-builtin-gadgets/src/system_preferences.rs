@@ -16,14 +16,15 @@
 // stays fully platform-agnostic.
 //
 // No background refresh is needed — the set of settings panes
-// only changes on OS updates.
+// only changes on OS updates. The settings page has a "Rescan now"
+// button that runs the start's discovery again.
 //
 // Actions:
 //   - Open (primary): open the settings pane
 // =========================================================
 
 use std::collections::HashSet;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use anyhow::Context;
 
@@ -34,11 +35,19 @@ use torchsnap_host_api::host::{OPEN_WAIT, OpenLimit};
 use torchsnap_images::icons::IconCache;
 use torchsnap_storage::StorageKey;
 
-use torchsnap_host_api::gadget_contract::{Gadget, Search};
+use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
+use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
+
+/// The id of the settings page's rescan button.
+const RESCAN_ACTION: &str = "rescan";
 
 pub struct SystemPreferencesGadget {
     caps: Arc<ProvisionedCaps>,
     cache: Arc<RwLock<Vec<SettingsPane>>>,
+    /// Held for each discovery, so a rescan pressed while the start
+    /// discovers waits for it, and the start's late icon swap cannot
+    /// put back the list the rescan replaced.
+    discovering: Mutex<()>,
     discovery: Arc<dyn SettingsDiscovery>,
 }
 
@@ -60,8 +69,89 @@ impl SystemPreferencesGadget {
         Self {
             caps,
             cache: Arc::new(RwLock::new(Vec::new())),
+            discovering: Mutex::new(()),
             discovery: Arc::new(discovery),
         }
+    }
+
+    /// Discover the panes and replace the cached ones. The list is
+    /// published at once with fallback icons, then once more with the
+    /// icons drawn, so the search lists the panes without waiting for
+    /// the icons. A failure keeps the cached panes. Returns how many
+    /// panes the discovery found.
+    fn refresh_panes(&self) -> anyhow::Result<usize> {
+        // The lock guards no data, so one a panicking discovery poisoned
+        // is as good as any.
+        let _discovering = self
+            .discovering
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let icon_cache = self.caps.icon_cache();
+
+        let mut panes = self
+            .discovery
+            .discover()
+            .context("run the settings pane discovery")?;
+        {
+            let mut guard = self.cache.write().expect("settings cache not poisoned");
+            *guard = panes.clone();
+        }
+
+        let valid_keys = cache_pane_icons(icon_cache, &*self.discovery, &mut panes);
+        icon_cache.cleanup("system-preferences", &valid_keys);
+
+        let found = panes.len();
+        let mut guard = self.cache.write().expect("settings cache not poisoned");
+        *guard = panes;
+        Ok(found)
+    }
+
+    /// The settings page's rescan: the start's discovery once more. The
+    /// reply says how many panes it found, or why it failed.
+    fn rescan(&self) -> SettingsActionReply {
+        match self.refresh_panes() {
+            Ok(found) => SettingsActionReply {
+                message: None,
+                notice: Some(found_panes(found)),
+            },
+            Err(e) => {
+                log::warn!("settings pane rescan failed: {e:#}");
+                SettingsActionReply {
+                    message: Some(format!("Could not rescan the settings panes: {e:#}")),
+                    notice: None,
+                }
+            }
+        }
+    }
+}
+
+/// What a rescan that found `count` panes reports.
+fn found_panes(count: usize) -> String {
+    match count {
+        0 => "Found no settings panes".to_owned(),
+        1 => "Found 1 settings pane".to_owned(),
+        n => format!("Found {n} settings panes"),
+    }
+}
+
+/// The settings page: the rescan button.
+fn settings_page() -> SettingsPage {
+    SettingsPage {
+        sections: vec![Section {
+            title: None,
+            items: vec![Item::Action {
+                label: "Rescan settings panes".to_owned(),
+                description: Some(
+                    "Look for new and removed System Settings panes, as after a macOS update"
+                        .to_owned(),
+                ),
+                action: RESCAN_ACTION.to_owned(),
+                style: ActionStyle::Normal,
+                button: Some("Rescan now".to_owned()),
+                confirm: None,
+                enabled_when: Vec::new(),
+            }],
+        }],
     }
 }
 
@@ -122,29 +212,23 @@ impl Gadget for SystemPreferencesGadget {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
-        let icon_cache = self.caps.icon_cache();
-
-        match self.discovery.discover() {
-            Ok(mut panes) => {
-                // Publish the pane list right away with fallback icons.
-                {
-                    let mut guard = self.cache.write().expect("settings cache not poisoned");
-                    *guard = panes.clone();
-                }
-
-                // Render and cache SF Symbol icons for each pane.
-                let valid_keys = cache_pane_icons(icon_cache, &*self.discovery, &mut panes);
-                icon_cache.cleanup("system-preferences", &valid_keys);
-
-                // Swap in icon-enriched entries.
-                let mut guard = self.cache.write().expect("settings cache not poisoned");
-                *guard = panes;
-            }
-            Err(e) => {
-                log::warn!("settings pane discovery failed: {e:#}");
-            }
+        if let Err(e) = self.refresh_panes() {
+            log::warn!("settings pane discovery failed: {e:#}");
         }
         Ok(())
+    }
+
+    fn settings_page(&self) -> Option<SettingsPage> {
+        Some(settings_page())
+    }
+
+    /// Runs on the host's blocking pool, so the discovery it waits for
+    /// does not hold up the settings window.
+    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+        match item {
+            RESCAN_ACTION => Ok(self.rescan()),
+            other => anyhow::bail!("the system settings page has no action \"{other}\""),
+        }
     }
 }
 

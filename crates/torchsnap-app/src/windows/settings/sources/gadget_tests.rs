@@ -21,6 +21,7 @@ use crate::windows::settings::page_view::PageView;
 fn a_reply_with_a_message_is_a_failure_the_page_shows_in_red() {
     let reply = SettingsActionReply {
         message: Some("Could not reach the server".to_owned()),
+        notice: None,
     };
 
     let error = outcome_of_settings_action(reply).expect_err("a message is a failure");
@@ -29,13 +30,45 @@ fn a_reply_with_a_message_is_a_failure_the_page_shows_in_red() {
 }
 
 #[test]
-fn a_reply_without_a_message_reports_nothing() {
+fn a_reply_without_a_message_or_a_notice_reports_nothing() {
     for message in [None, Some(String::new())] {
-        assert_eq!(
-            outcome_of_settings_action(SettingsActionReply { message }),
-            Ok(ActionOutcome::default())
-        );
+        for notice in [None, Some(String::new())] {
+            assert_eq!(
+                outcome_of_settings_action(SettingsActionReply {
+                    message: message.clone(),
+                    notice,
+                }),
+                Ok(ActionOutcome::default())
+            );
+        }
     }
+}
+
+#[test]
+fn a_reply_with_a_notice_is_the_note_the_page_shows_for_a_few_seconds() {
+    let reply = SettingsActionReply {
+        message: None,
+        notice: Some("Found 214 applications".to_owned()),
+    };
+
+    assert_eq!(
+        outcome_of_settings_action(reply),
+        Ok(ActionOutcome {
+            message: Some("Found 214 applications".to_owned()),
+        })
+    );
+}
+
+#[test]
+fn a_message_beside_a_notice_is_still_the_failure() {
+    let reply = SettingsActionReply {
+        message: Some("Could not reach the server".to_owned()),
+        notice: Some("Found 214 applications".to_owned()),
+    };
+
+    let error = outcome_of_settings_action(reply).expect_err("a message is a failure");
+
+    assert_eq!(error.message, "Could not reach the server");
 }
 
 // =========================================================
@@ -173,6 +206,7 @@ fn the_message_of_an_action_reply_is_the_rows_inline_error(cx: &mut TestAppConte
                 "settings_refresh",
                 Ok(SettingsActionReply {
                     message: Some("it failed".to_owned()),
+                    notice: None,
                 }),
             );
         },
@@ -183,6 +217,30 @@ fn the_message_of_an_action_reply_is_the_rows_inline_error(cx: &mut TestAppConte
         .page
         .read_with(&rig.cx, |page, _| page.action_error((0, 2)));
     assert_eq!(error, Some("it failed".to_owned()));
+}
+
+#[gpui::test]
+fn the_notice_of_an_action_reply_is_the_rows_note(cx: &mut TestAppContext) {
+    let mut rig = open_page(
+        &[],
+        |gadgets| {
+            gadgets.script_action(
+                "bangs",
+                "settings_refresh",
+                Ok(SettingsActionReply {
+                    message: None,
+                    notice: Some("Found 3 lists".to_owned()),
+                }),
+            );
+        },
+        cx,
+    );
+    rig.click("control-0-2");
+    let (error, message) = rig.page.read_with(&rig.cx, |page, _| {
+        (page.action_error((0, 2)), page.action_message((0, 2)))
+    });
+    assert_eq!(error, None);
+    assert_eq!(message, Some("Found 3 lists".to_owned()));
 }
 
 #[gpui::test]

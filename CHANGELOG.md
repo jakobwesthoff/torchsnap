@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The settings pages of the App Launcher and System Settings gadgets have
+  a "Rescan now" button. It looks for new and removed applications or
+  settings panes at once and says how many it found, so an app installed
+  a minute ago shows up in the search without waiting for the next
+  background refresh or a restart.
+
 - For gadget authors: a `virtual_list` or `virtual_grid` marked `active`
   takes the search field's keys, as a tabgroup marked `active` does, so a
   view with two lists can give the field to the second. `ui::active`

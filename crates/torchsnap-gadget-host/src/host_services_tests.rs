@@ -1680,6 +1680,7 @@ impl Gadget for NativeGadget {
         anyhow::ensure!(item == "clear", "no action \"{item}\"");
         Ok(torchsnap_host_api::gadget_contract::SettingsActionReply {
             message: Some("the cache is locked".into()),
+            notice: None,
         })
     }
 }

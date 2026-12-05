@@ -26,6 +26,13 @@ own list in the related todo.
   (`crates/torchsnap-ui/tests/visual/stories/primitives.rs`), which only
   have Linux references: `just test-visual-update`, look at the twelve
   new PNGs, commit them. Until then `just test-visual` fails on the Mac.
+- The "Rescan now" buttons of the application and the system settings
+  gadgets (2026-11-29, built on Linux with fake discoveries): press both,
+  compare the counts with the real applications and panes, install or
+  remove an application and see it come or go in search after a rescan,
+  and time an application rescan with a cold icon cache: the settings
+  window gives up after 10 seconds ("The gadget did not answer in
+  time"), though the rescan goes on.
 - The macOS references of the launcher scenes that changed on Linux:
   `launcher-view-grid-{light,dark}` (the emoji caption in `base` on a
   28 pt row, `e413b4c2`) and `launcher-view-placeholders-{light,dark}`

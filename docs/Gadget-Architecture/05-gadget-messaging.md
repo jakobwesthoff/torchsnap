@@ -45,10 +45,16 @@ as a `PortError` with the `anyhow` chain as its detail.
 `stats` answers the gadget's tree, checked by
 `Primitive::from_wire(&tree, Root::Stats, &Caps::HOST)` as a display-only
 tree of primitives. A tree the host refuses is the error of the item.
-`settings_action` answers a `SettingsActionReply { message }`: `None`
-when the action worked, the failure text otherwise. The page shows the
-message as a red error under the item until the action runs again
-(ADR 0101).
+`settings_action` answers a `SettingsActionReply { message, notice }`.
+`message` is `None` when the action worked, the failure text otherwise;
+the page shows it as a red error under the item until the action runs
+again (ADR 0101). `notice` is what an action that worked found or did,
+which the page shows under the item for a few seconds; a `message` beside
+it wins (`outcome_of_settings_action` in
+`crates/torchsnap-app/src/windows/settings/sources/gadget.rs`). Only
+native gadgets set `notice`, such as the App Launcher's "Found 214
+applications" after a rescan; the WASM bridge answers with `message`
+alone.
 
 ## WASM bridge
 

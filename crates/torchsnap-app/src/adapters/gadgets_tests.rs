@@ -307,6 +307,7 @@ impl Gadget for ProbeGadget {
             "panic" => panic!("the gadget broke"),
             _ => Ok(SettingsActionReply {
                 message: Some(format!("{item} done")),
+                notice: None,
             }),
         }
     }

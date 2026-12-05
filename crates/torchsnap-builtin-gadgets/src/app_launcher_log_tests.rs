@@ -162,3 +162,36 @@ fn a_panicking_refresh_logs_the_panic_message_as_an_error() {
         errors[0].1
     );
 }
+
+#[test]
+fn a_rescan_logs_start_and_finish_with_count_and_duration() {
+    install_logger();
+    let (_dir, gadget) = gadget(FixedDiscovery(vec!["Safari", "Mail"]));
+
+    gadget
+        .settings_action("rescan")
+        .expect("the page's action answers");
+
+    let records = records_of(thread::current().id());
+    assert_start_then_finish(&records, 2);
+    assert!(
+        records[0].1.starts_with("rescan "),
+        "the records name the rescan: {records:?}"
+    );
+}
+
+#[test]
+fn a_failed_rescan_logs_a_warning_with_the_cause() {
+    install_logger();
+    let (_dir, gadget) = gadget(Failing);
+
+    gadget
+        .settings_action("rescan")
+        .expect("a failed rescan is a reply, not an error");
+
+    let records = records_of(thread::current().id());
+    assert_eq!(records.len(), 2, "records: {records:?}");
+    assert!(records[0].1.contains("started"));
+    assert_eq!(records[1].0, log::Level::Warn);
+    assert!(records[1].1.contains("mdfind timed out"));
+}

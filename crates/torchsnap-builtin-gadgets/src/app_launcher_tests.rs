@@ -54,6 +54,10 @@ const WAIT: Duration = Duration::from_secs(10);
 struct ScriptedDiscovery {
     script: Mutex<VecDeque<Result<Vec<DiscoveredApp>, AppDiscoveryError>>>,
     calls: Arc<AtomicUsize>,
+    /// The calls inside `discover` right now, and the most there ever
+    /// were at once.
+    in_flight: AtomicUsize,
+    most_at_once: Arc<AtomicUsize>,
     started: Option<Mutex<Sender<()>>>,
     release: Option<Mutex<Receiver<()>>>,
 }
@@ -64,10 +68,17 @@ impl ScriptedDiscovery {
         let discovery = Self {
             script: Mutex::new(script.into()),
             calls: Arc::clone(&calls),
+            in_flight: AtomicUsize::new(0),
+            most_at_once: Arc::new(AtomicUsize::new(0)),
             started: None,
             release: None,
         };
         (discovery, calls)
+    }
+
+    /// The most calls that were inside `discover` at the same time.
+    fn most_at_once(&self) -> Arc<AtomicUsize> {
+        Arc::clone(&self.most_at_once)
     }
 
     /// Send a message on every call, as soon as it begins.
@@ -88,6 +99,8 @@ impl ScriptedDiscovery {
 impl AppDiscovery for ScriptedDiscovery {
     fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        let now_in_flight = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+        self.most_at_once.fetch_max(now_in_flight, Ordering::SeqCst);
         if let Some(started) = &self.started {
             torchsnap_base::best_effort::discard(
                 started.lock().expect("sender lock").send(()),
@@ -101,6 +114,7 @@ impl AppDiscovery for ScriptedDiscovery {
                 .recv()
                 .expect("the test releases the call");
         }
+        self.in_flight.fetch_sub(1, Ordering::SeqCst);
         self.script
             .lock()
             .expect("script lock")
@@ -358,6 +372,15 @@ fn make_due(gadget: &AppLauncherGadget) {
     gadget.retry_not_before.store(0, Ordering::SeqCst);
 }
 
+/// Whether a discovery holds the gadget's gate.
+fn a_discovery_runs(gadget: &AppLauncherGadget) -> bool {
+    *gadget
+        .discovering
+        .running
+        .lock()
+        .expect("the gate is not poisoned")
+}
+
 #[test]
 fn a_failed_refresh_is_not_retried_by_the_next_search() {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
@@ -473,7 +496,7 @@ fn a_search_during_a_running_refresh_spawns_nothing() {
         .recv_timeout(WAIT)
         .expect("the refresh reached discover");
     assert!(
-        gadget.refreshing.load(Ordering::SeqCst),
+        a_discovery_runs(&gadget),
         "the flag is held while the refresh runs"
     );
     assert_eq!(gadget.retry_not_before.load(Ordering::SeqCst), 0);
@@ -520,7 +543,7 @@ fn a_panicking_refresh_releases_the_refresh_flag() {
     let (gadget, _, _) = panicking_refresh();
 
     assert!(
-        !gadget.refreshing.load(Ordering::SeqCst),
+        !a_discovery_runs(&gadget),
         "the refresh flag stays set after a panic"
     );
 }
@@ -669,7 +692,7 @@ fn entries_lists_the_cached_apps_and_leaves_the_refresh_flag_clear() {
 
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].id, "/Applications/One.app");
-    assert!(!gadget.refreshing.load(Ordering::SeqCst));
+    assert!(!a_discovery_runs(&gadget));
 }
 
 // =========================================================
@@ -696,4 +719,354 @@ fn a_retry_stamp_further_ahead_than_the_retry_interval_is_ignored() {
     let now = 10_000;
     assert!(refresh_is_due(now, 0, now + RETRY_INTERVAL_SECS + 1));
     assert!(refresh_is_due(now, 0, now + 10_000));
+}
+
+// =========================================================
+// Rescan from the settings page
+// =========================================================
+
+/// How long a test watches for a call that must wait not to reach
+/// `discover`. A call that does not wait reaches it at once.
+const NO_CALL_WINDOW: Duration = Duration::from_millis(300);
+
+fn rescan(gadget: &AppLauncherGadget) -> torchsnap_host_api::gadget_contract::SettingsActionReply {
+    gadget
+        .settings_action("rescan")
+        .expect("the page's action answers")
+}
+
+#[test]
+fn the_page_holds_one_rescan_button_without_a_confirmation() {
+    use torchsnap_settings::page::{ActionStyle, GadgetNamespace, Item};
+
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _) = ScriptedDiscovery::new(vec![]);
+    let page = gadget_with(dir.path(), discovery)
+        .settings_page()
+        .expect("the gadget has a page");
+
+    page.validate(&GadgetNamespace::new(Default::default(), []))
+        .expect("the page is valid");
+    let [section] = page.sections.as_slice() else {
+        panic!("one section, got {}", page.sections.len());
+    };
+    let [
+        Item::Action {
+            action,
+            style,
+            button,
+            confirm,
+            description,
+            ..
+        },
+    ] = section.items.as_slice()
+    else {
+        panic!("one action item");
+    };
+    assert_eq!(action, "rescan");
+    assert_eq!(*style, ActionStyle::Normal);
+    assert_eq!(button.as_deref(), Some("Rescan now"));
+    assert_eq!(*confirm, None);
+    assert!(
+        description
+            .as_deref()
+            .is_some_and(|text| text.contains("every 5 minutes")),
+        "the note names the background refresh: {description:?}"
+    );
+}
+
+#[test]
+fn a_rescan_replaces_the_list_and_the_icons_and_reports_the_count() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) = ScriptedDiscovery::new(vec![
+        Ok(vec![app("One"), app("Two")]),
+        Ok(vec![app("Two"), app("Three"), app("Four")]),
+    ]);
+    let gadget = gadget_with(dir.path(), discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    let reply = rescan(&gadget);
+
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(reply.message, None);
+    assert_eq!(reply.notice.as_deref(), Some("Found 3 applications"));
+    assert_eq!(
+        cached_ids(&gadget),
+        [
+            "/Applications/Two.app",
+            "/Applications/Three.app",
+            "/Applications/Four.app"
+        ]
+    );
+    assert_eq!(cached_icon_paths(&gadget).len(), 3);
+    assert_eq!(files_below(dir.path()).len(), 3, "the icon of One is gone");
+}
+
+#[test]
+fn the_search_lists_what_a_rescan_found() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _) =
+        ScriptedDiscovery::new(vec![Ok(vec![app("One")]), Ok(vec![app("One"), app("New")])]);
+    let gadget = gadget_with(dir.path(), discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    rescan(&gadget);
+    let titles: Vec<String> = gadget
+        .entries()
+        .into_iter()
+        .map(|entry| entry.title)
+        .collect();
+
+    assert_eq!(titles, ["One", "New"]);
+}
+
+#[test]
+fn a_rescan_of_one_application_says_application() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _) = ScriptedDiscovery::new(vec![Ok(vec![app("One")])]);
+    let gadget = gadget_with(dir.path(), discovery);
+
+    assert_eq!(
+        rescan(&gadget).notice.as_deref(),
+        Some("Found 1 application")
+    );
+}
+
+#[test]
+fn a_rescan_that_finds_nothing_says_so() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _) = ScriptedDiscovery::new(vec![Ok(vec![])]);
+    let gadget = gadget_with(dir.path(), discovery);
+
+    assert_eq!(
+        rescan(&gadget).notice.as_deref(),
+        Some("Found no applications")
+    );
+}
+
+#[test]
+fn a_rescan_runs_inside_the_refresh_interval() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) = ScriptedDiscovery::new(vec![Ok(vec![app("One")]), Ok(vec![])]);
+    let gadget = gadget_with(dir.path(), discovery);
+    gadget.enable().expect("discovery succeeds");
+    assert!(
+        gadget.maybe_trigger_background_refresh().is_none(),
+        "the interval holds the searches off"
+    );
+
+    rescan(&gadget);
+
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_rescan_runs_inside_the_retry_window_of_a_failed_refresh() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) =
+        ScriptedDiscovery::new(vec![failure(), Ok(vec![app("One"), app("Two")])]);
+    let gadget = gadget_with(dir.path(), discovery);
+    trigger_and_join(&gadget);
+    assert!(
+        gadget.maybe_trigger_background_refresh().is_none(),
+        "the back-off holds the searches off"
+    );
+
+    let reply = rescan(&gadget);
+
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(reply.notice.as_deref(), Some("Found 2 applications"));
+}
+
+#[test]
+fn a_successful_rescan_restarts_the_refresh_interval() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) = ScriptedDiscovery::new(vec![Ok(vec![app("One")])]);
+    let gadget = gadget_with(dir.path(), discovery);
+
+    let before = unix_now();
+    rescan(&gadget);
+    let after = unix_now();
+
+    let last = gadget.last_refresh.load(Ordering::SeqCst);
+    assert!(
+        (before..=after).contains(&last),
+        "last_refresh {last} outside [{before}, {after}]"
+    );
+    assert!(gadget.maybe_trigger_background_refresh().is_none());
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_failed_rescan_keeps_the_list_and_the_icons_and_says_why() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _) = ScriptedDiscovery::new(vec![Ok(vec![app("One"), app("Two")]), failure()]);
+    let gadget = gadget_with(dir.path(), discovery);
+    gadget.enable().expect("discovery succeeds");
+    let ids = cached_ids(&gadget);
+    let icons = cached_icon_paths(&gadget);
+
+    let reply = rescan(&gadget);
+
+    assert_eq!(
+        reply.message.as_deref(),
+        Some(
+            "Could not rescan the applications: run the application discovery: \
+             list the installed applications: discovery failed"
+        )
+    );
+    assert_eq!(reply.notice, None);
+    assert_eq!(cached_ids(&gadget), ids);
+    assert_eq!(cached_icon_paths(&gadget), icons);
+    assert_eq!(files_below(dir.path()).len(), 2);
+}
+
+#[test]
+fn a_failed_rescan_holds_the_searches_off_for_the_retry_interval() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) = ScriptedDiscovery::new(vec![failure()]);
+    let gadget = gadget_with(dir.path(), discovery);
+
+    rescan(&gadget);
+
+    assert!(
+        gadget.maybe_trigger_background_refresh().is_none(),
+        "a search right after a failed rescan spawned a refresh"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn an_unknown_settings_action_is_an_error() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) = ScriptedDiscovery::new(vec![]);
+    let gadget = gadget_with(dir.path(), discovery);
+
+    let error = gadget
+        .settings_action("clear-history")
+        .expect_err("the page has no such action");
+
+    assert_eq!(
+        format!("{error:#}"),
+        "the app launcher settings page has no action \"clear-history\""
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_rescan_during_a_background_refresh_runs_after_it() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) =
+        ScriptedDiscovery::new(vec![Ok(vec![app("One")]), Ok(vec![app("One"), app("Two")])]);
+    let most_at_once = discovery.most_at_once();
+    let (discovery, started) = discovery.announcing_calls();
+    let (discovery, release) = discovery.held_until_released();
+    let gadget = gadget_with(dir.path(), discovery);
+    let refresh = gadget
+        .maybe_trigger_background_refresh()
+        .expect("the first search starts a refresh");
+    started
+        .recv_timeout(WAIT)
+        .expect("the refresh reached discover");
+
+    let (rescan_waited, reply) = thread::scope(|scope| {
+        let rescan = scope.spawn(|| rescan(&gadget));
+        let waited = started.recv_timeout(NO_CALL_WINDOW).is_err();
+        // Both releases go out whatever the rescan did, so a rescan that
+        // did not wait ends too and the scope does not hang.
+        release.send(()).expect("the refresh is waiting");
+        release.send(()).expect("the rescan is waiting");
+        (waited, rescan.join().expect("the rescan does not panic"))
+    });
+    refresh.join().expect("refresh thread does not panic");
+
+    assert!(rescan_waited, "the rescan discovered beside the refresh");
+    assert_eq!(most_at_once.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "the rescan ran after it");
+    assert_eq!(reply.notice.as_deref(), Some("Found 2 applications"));
+    assert_eq!(
+        cached_ids(&gadget),
+        ["/Applications/One.app", "/Applications/Two.app"]
+    );
+}
+
+#[test]
+fn a_rescan_during_the_start_runs_after_the_starts_discovery() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) =
+        ScriptedDiscovery::new(vec![Ok(vec![app("One")]), Ok(vec![app("One"), app("Two")])]);
+    let most_at_once = discovery.most_at_once();
+    let (discovery, started) = discovery.announcing_calls();
+    let (discovery, release) = discovery.held_until_released();
+    let gadget = gadget_with(dir.path(), discovery);
+
+    let (rescan_waited, reply) = thread::scope(|scope| {
+        let start = scope.spawn(|| gadget.enable());
+        started
+            .recv_timeout(WAIT)
+            .expect("the start reached discover");
+        let rescan = scope.spawn(|| rescan(&gadget));
+        let waited = started.recv_timeout(NO_CALL_WINDOW).is_err();
+        release.send(()).expect("the start is waiting");
+        release.send(()).expect("the rescan is waiting");
+        start
+            .join()
+            .expect("the start does not panic")
+            .expect("the start succeeds");
+        (waited, rescan.join().expect("the rescan does not panic"))
+    });
+
+    assert!(rescan_waited, "the rescan discovered beside the start");
+    assert_eq!(most_at_once.load(Ordering::SeqCst), 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(reply.notice.as_deref(), Some("Found 2 applications"));
+    assert_eq!(
+        cached_ids(&gadget),
+        ["/Applications/One.app", "/Applications/Two.app"]
+    );
+}
+
+#[test]
+fn a_search_during_a_rescan_starts_no_refresh() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, calls) = ScriptedDiscovery::new(vec![Ok(vec![app("One")])]);
+    let (discovery, started) = discovery.announcing_calls();
+    let (discovery, release) = discovery.held_until_released();
+    let gadget = gadget_with(dir.path(), discovery);
+
+    let search_spawned = thread::scope(|scope| {
+        let rescan = scope.spawn(|| rescan(&gadget));
+        started
+            .recv_timeout(WAIT)
+            .expect("the rescan reached discover");
+        let search = gadget.maybe_trigger_background_refresh();
+        release.send(()).expect("the rescan is waiting");
+        let spawned = search.is_some();
+        if let Some(refresh) = search {
+            release.send(()).expect("the refresh is waiting");
+            refresh.join().expect("refresh thread does not panic");
+        }
+        rescan.join().expect("the rescan does not panic");
+        spawned
+    });
+
+    assert!(
+        !search_spawned,
+        "a search during a rescan spawned a refresh"
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_panicking_rescan_releases_the_refresh_flag() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let gadget = AppLauncherGadget::new(caps_with_icons_in(dir.path()), PanickingDiscovery);
+
+    let outcome = panic::catch_unwind(panic::AssertUnwindSafe(|| gadget.settings_action("rescan")));
+
+    assert!(outcome.is_err(), "the rescan did not panic");
+    assert!(
+        !a_discovery_runs(&gadget),
+        "the refresh flag stays set after a panic"
+    );
 }

@@ -104,13 +104,15 @@ pub fn page_view(
 
 /// How an action's reply reaches the page. A message of the gadget is a
 /// failure: the page shows it in red under the action until the next run.
-/// This one function decides between that and a plain note under the
-/// action.
+/// A notice is the plain note under the action that fades after a few
+/// seconds. This one function decides between the two.
 fn outcome_of_settings_action(reply: SettingsActionReply) -> Result<ActionOutcome, PortError> {
-    match reply.message.filter(|message| !message.is_empty()) {
-        Some(message) => Err(PortError::new(message)),
-        None => Ok(ActionOutcome::default()),
+    if let Some(message) = reply.message.filter(|message| !message.is_empty()) {
+        return Err(PortError::new(message));
     }
+    Ok(ActionOutcome {
+        message: reply.notice.filter(|notice| !notice.is_empty()),
+    })
 }
 
 #[cfg(test)]

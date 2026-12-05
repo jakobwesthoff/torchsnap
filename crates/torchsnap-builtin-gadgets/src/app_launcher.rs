@@ -13,7 +13,9 @@
 // blocking the search path. A refresh that fails keeps the cached
 // list and the icons. A search within 30 seconds of a failed
 // refresh starts no new one, so a failing discovery costs one
-// attempt per 30 seconds of searching, not one per keystroke.
+// attempt per 30 seconds of searching, not one per keystroke. The
+// settings page's "Rescan now" runs a discovery at once, whatever the
+// interval and the back-off say. One discovery runs at a time.
 //
 // Icons are extracted via `AppDiscovery::icon` and
 // cached on disk as WebP. The `IconCache` handles mtime-based
@@ -26,8 +28,8 @@
 
 use std::collections::HashSet;
 use std::panic;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -42,7 +44,8 @@ use torchsnap_storage::StorageKey;
 
 use torchsnap_host_api::gadget_contract::Search;
 
-use torchsnap_host_api::gadget_contract::Gadget;
+use torchsnap_host_api::gadget_contract::{Gadget, SettingsActionReply};
+use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 /// How long before the cached app list is considered stale and
 /// a background refresh is triggered.
@@ -56,7 +59,7 @@ pub struct AppLauncherGadget {
     cache: Arc<RwLock<Vec<DiscoveredApp>>>,
     last_refresh: Arc<AtomicI64>,
     retry_not_before: Arc<AtomicI64>,
-    refreshing: Arc<AtomicBool>,
+    discovering: Arc<DiscoveryGate>,
     discovery: Arc<dyn AppDiscovery>,
 }
 
@@ -80,7 +83,7 @@ impl AppLauncherGadget {
             cache: Arc::new(RwLock::new(Vec::new())),
             last_refresh: Arc::new(AtomicI64::new(0)),
             retry_not_before: Arc::new(AtomicI64::new(0)),
-            refreshing: Arc::new(AtomicBool::new(false)),
+            discovering: Arc::new(DiscoveryGate::default()),
             discovery: Arc::new(discovery),
         }
     }
@@ -94,26 +97,19 @@ impl AppLauncherGadget {
     /// Returns the thread's handle when one was spawned. `entries()`
     /// lets it go; tests join it.
     fn maybe_trigger_background_refresh(&self) -> Option<thread::JoinHandle<()>> {
-        // Atomic compare-and-swap prevents multiple concurrent
-        // refresh threads if entries() is called rapidly.
-        if self
-            .refreshing
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::Relaxed)
-            .is_err()
-        {
-            return None;
-        }
+        // A search that finds a discovery running starts none, so
+        // keystrokes in quick succession start one refresh thread at most.
+        let entry = self.discovering.try_enter()?;
 
-        // The due check runs while this search holds the flag, so it
-        // sees the stamp a finishing refresh thread wrote before it
-        // cleared the flag.
+        // The due check runs while this search holds the gate, so it
+        // sees the stamps the discovery before it wrote before it gave
+        // the gate back.
         let due = refresh_is_due(
             unix_now(),
             self.last_refresh.load(Ordering::SeqCst),
             self.retry_not_before.load(Ordering::SeqCst),
         );
         if !due {
-            self.refreshing.store(false, Ordering::SeqCst);
             return None;
         }
 
@@ -121,8 +117,8 @@ impl AppLauncherGadget {
         let timestamp = Arc::clone(&self.last_refresh);
         let end = RefreshEnd {
             retry_not_before: Arc::clone(&self.retry_not_before),
-            refreshing: Arc::clone(&self.refreshing),
             failed: true,
+            _gate: entry,
         };
         let discovery = Arc::clone(&self.discovery);
         let icon_cache = Arc::clone(self.caps.icon_cache());
@@ -132,21 +128,11 @@ impl AppLauncherGadget {
             // closure that only touched `end.failed` would capture
             // that field alone and drop the guard here, at once.
             let mut end = end;
-            let refresh = || match discover_logged(&*discovery, "background") {
-                Ok(mut apps) => {
-                    let valid_keys = extract_icons(&icon_cache, &*discovery, &mut apps);
-                    icon_cache.cleanup("app-launcher", &valid_keys);
-
-                    let mut guard = cache.write().expect("app cache not poisoned");
-                    *guard = apps;
-                    timestamp.store(unix_now(), Ordering::Relaxed);
-                    end.failed = false;
-                }
-                Err(e) => {
-                    // Keep serving the old cache rather than clearing it.
-                    log::warn!("background app discovery failed: {e:#}");
-                }
-            };
+            let refresh =
+                || match replace_apps(&*discovery, &icon_cache, &cache, &timestamp, "background") {
+                    Ok(_) => end.failed = false,
+                    Err(e) => log::warn!("background app discovery failed: {e:#}"),
+                };
 
             // The panic hook's output goes to stderr, which a release
             // build started from Finder discards. Logging the message
@@ -161,12 +147,106 @@ impl AppLauncherGadget {
             }
         }))
     }
+
+    /// The settings page's rescan: a discovery now, whatever the
+    /// refresh interval or the back-off after a failure say. It replaces
+    /// the list and the icons as a background refresh does. The reply
+    /// says how many applications it found, or why it failed.
+    fn rescan(&self) -> SettingsActionReply {
+        // A refresh that runs may have listed the folders before the
+        // change the user pressed the button for. The rescan therefore
+        // waits for it to end and then discovers on its own, rather
+        // than answering with that refresh's list.
+        let mut end = RefreshEnd {
+            retry_not_before: Arc::clone(&self.retry_not_before),
+            failed: true,
+            _gate: self.discovering.enter(),
+        };
+        let replaced = replace_apps(
+            &*self.discovery,
+            self.caps.icon_cache(),
+            &self.cache,
+            &self.last_refresh,
+            "rescan",
+        );
+        match replaced {
+            Ok(found) => {
+                end.failed = false;
+                SettingsActionReply {
+                    message: None,
+                    notice: Some(found_apps(found)),
+                }
+            }
+            Err(e) => {
+                log::warn!("app rescan failed: {e:#}");
+                SettingsActionReply {
+                    message: Some(format!("Could not rescan the applications: {e:#}")),
+                    notice: None,
+                }
+            }
+        }
+    }
+}
+
+/// One discovery that replaces the cached list and its icons and stamps
+/// the time of the success. A failure keeps the cached list rather than
+/// clearing it. Returns how many applications the discovery found.
+fn replace_apps(
+    discovery: &dyn AppDiscovery,
+    icon_cache: &IconCache,
+    cache: &RwLock<Vec<DiscoveredApp>>,
+    last_refresh: &AtomicI64,
+    kind: &str,
+) -> anyhow::Result<usize> {
+    let mut apps = discover_logged(discovery, kind)?;
+    let valid_keys = extract_icons(icon_cache, discovery, &mut apps);
+    icon_cache.cleanup("app-launcher", &valid_keys);
+
+    let found = apps.len();
+    let mut guard = cache.write().expect("app cache not poisoned");
+    *guard = apps;
+    last_refresh.store(unix_now(), Ordering::Relaxed);
+    Ok(found)
+}
+
+/// What a rescan that found `count` applications reports.
+fn found_apps(count: usize) -> String {
+    match count {
+        0 => "Found no applications".to_owned(),
+        1 => "Found 1 application".to_owned(),
+        n => format!("Found {n} applications"),
+    }
+}
+
+/// The id of the settings page's rescan button.
+const RESCAN_ACTION: &str = "rescan";
+
+/// The settings page: the rescan button.
+fn settings_page() -> SettingsPage {
+    SettingsPage {
+        sections: vec![Section {
+            title: None,
+            items: vec![Item::Action {
+                label: "Rescan applications".to_owned(),
+                description: Some(
+                    "Look for new and removed applications, as Torchsnap does on its own \
+                     every 5 minutes"
+                        .to_owned(),
+                ),
+                action: RESCAN_ACTION.to_owned(),
+                style: ActionStyle::Normal,
+                button: Some("Rescan now".to_owned()),
+                confirm: None,
+                enabled_when: Vec::new(),
+            }],
+        }],
+    }
 }
 
 /// Run discovery and log its start, and on success its result count
-/// and duration. `kind` names the scan in the records ("initial" or
-/// "background"). A failure is logged by the caller, which decides
-/// how to treat it.
+/// and duration. `kind` names the scan in the records ("initial",
+/// "background" or "rescan"). A failure is logged by the caller, which
+/// decides how to treat it.
 fn discover_logged(discovery: &dyn AppDiscovery, kind: &str) -> anyhow::Result<Vec<DiscoveredApp>> {
     log::info!("{kind} app discovery started");
     let started = Instant::now();
@@ -181,17 +261,17 @@ fn discover_logged(discovery: &dyn AppDiscovery, kind: &str) -> anyhow::Result<V
     Ok(apps)
 }
 
-/// What ends a refresh thread, on every way out of it including a
-/// panic. A refresh that did not succeed holds off the next one for
-/// `RETRY_INTERVAL_SECS`, and the refresh flag is cleared after the
-/// stamp so a search that takes the flag sees the stamp. Without
-/// this, a panic would leave the flag set and stop all refreshes
-/// until the app restarts.
+/// What ends a background refresh or a rescan, on every way out of it
+/// including a panic. One that did not succeed holds off the next
+/// background refresh for `RETRY_INTERVAL_SECS`. The gate is given back
+/// after the stamp, since fields drop after `drop` has run, so a search
+/// that takes the gate sees the stamp. Without this, a panic would keep
+/// the gate and stop all refreshes until the app restarts.
 struct RefreshEnd {
     retry_not_before: Arc<AtomicI64>,
-    refreshing: Arc<AtomicBool>,
-    /// Cleared by the thread once the new list is published.
+    /// Cleared once the new list is published.
     failed: bool,
+    _gate: GateEntry,
 }
 
 impl Drop for RefreshEnd {
@@ -200,7 +280,58 @@ impl Drop for RefreshEnd {
             self.retry_not_before
                 .store(unix_now() + RETRY_INTERVAL_SECS, Ordering::SeqCst);
         }
-        self.refreshing.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Whether a discovery runs. One runs at a time: a search that finds
+/// one running starts none, and a rescan or the start waits for it to
+/// end.
+///
+/// A poisoned lock is taken as it is: the flag is only ever set or
+/// cleared whole, so a panic elsewhere cannot leave it half written,
+/// and `GateEntry::drop` must not panic while a panic unwinds.
+#[derive(Default)]
+struct DiscoveryGate {
+    running: Mutex<bool>,
+    ended: Condvar,
+}
+
+impl DiscoveryGate {
+    /// The gate, if no discovery runs.
+    fn try_enter(self: &Arc<Self>) -> Option<GateEntry> {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if *running {
+            return None;
+        }
+        *running = true;
+        Some(GateEntry(Arc::clone(self)))
+    }
+
+    /// The gate, once the discovery that runs, if any, has ended.
+    fn enter(self: &Arc<Self>) -> GateEntry {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        while *running {
+            running = self
+                .ended
+                .wait(running)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        *running = true;
+        GateEntry(Arc::clone(self))
+    }
+}
+
+/// A discovery's hold on the gate, given back when it drops.
+struct GateEntry(Arc<DiscoveryGate>);
+
+impl Drop for GateEntry {
+    fn drop(&mut self) {
+        *self
+            .0
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = false;
+        self.0.ended.notify_all();
     }
 }
 
@@ -279,6 +410,11 @@ impl Gadget for AppLauncherGadget {
     fn enable(&self) -> anyhow::Result<()> {
         let icon_cache = self.caps.icon_cache();
 
+        // The start holds the gate as well, so a rescan pressed while it
+        // runs waits for it, and a search starts no discovery beside it.
+        // A failed start sets no back-off: the first search retries it.
+        let _discovering = self.discovering.enter();
+
         // Called on a dedicated background thread by the host.
         //
         // Phase 1: Discover apps and publish immediately so search
@@ -307,6 +443,19 @@ impl Gadget for AppLauncherGadget {
             }
         }
         Ok(())
+    }
+
+    fn settings_page(&self) -> Option<SettingsPage> {
+        Some(settings_page())
+    }
+
+    /// Runs on the host's blocking pool, so the discovery it waits for
+    /// does not hold up the settings window.
+    fn settings_action(&self, item: &str) -> anyhow::Result<SettingsActionReply> {
+        match item {
+            RESCAN_ACTION => Ok(self.rescan()),
+            other => anyhow::bail!("the app launcher settings page has no action \"{other}\""),
+        }
     }
 }
 
