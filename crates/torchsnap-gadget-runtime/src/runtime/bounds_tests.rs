@@ -540,6 +540,17 @@ fn host_wait_limits() -> GuestLimits {
     }
 }
 
+/// Quick calls get 100 ms of compute and 300 ms more in the host: a
+/// ceiling four times the limit, so a call stopped at the ceiling is told
+/// apart from one stopped at the limit, without the tests that run into it
+/// waiting a whole second.
+fn ceiling_limits() -> GuestLimits {
+    GuestLimits {
+        host_allowance: Duration::from_millis(300),
+        ..fast_limits()
+    }
+}
+
 #[test]
 fn a_wait_in_the_host_longer_than_the_limit_is_not_a_timeout() {
     let (_runtime, instance) = instance_under(host_wait_limits());
@@ -550,7 +561,7 @@ fn a_wait_in_the_host_longer_than_the_limit_is_not_a_timeout() {
 
 #[test]
 fn a_loop_of_waits_in_the_host_is_stopped_at_the_ceiling() {
-    let (_runtime, instance) = instance_under(host_wait_limits());
+    let (_runtime, instance) = instance_under(ceiling_limits());
     let started = Instant::now();
 
     let error = answers_within_ten_seconds(move || search(&instance, "sleep-loop"))
@@ -559,12 +570,12 @@ fn a_loop_of_waits_in_the_host_is_stopped_at_the_ceiling() {
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
     let elapsed = started.elapsed();
     assert!(
-        elapsed >= Duration::from_millis(1_100),
-        "stopped after {elapsed:?}, before the ceiling of 1.1 s"
+        elapsed >= Duration::from_millis(400),
+        "stopped after {elapsed:?}, before the ceiling of 400 ms"
     );
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's query.answer(): ran longer than 1100 ms in all, time in calls to the host included"
+        "call the gadget's query.answer(): ran longer than 400 ms in all, time in calls to the host included"
     );
 }
 
@@ -590,7 +601,7 @@ fn a_loop_of_host_calls_that_copy_but_do_not_wait_is_stopped_at_the_quick_limit(
 
 #[test]
 fn a_sleep_of_a_minute_is_cut_at_the_ceiling() {
-    let (_runtime, instance) = instance_under(host_wait_limits());
+    let (_runtime, instance) = instance_under(ceiling_limits());
     let started = Instant::now();
 
     let error = answers_within_ten_seconds(move || search(&instance, "sleep"))
@@ -599,12 +610,12 @@ fn a_sleep_of_a_minute_is_cut_at_the_ceiling() {
     assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
     let elapsed = started.elapsed();
     assert!(
-        elapsed >= Duration::from_millis(1_100),
-        "stopped after {elapsed:?}, before the ceiling of 1.1 s"
+        elapsed >= Duration::from_millis(400),
+        "stopped after {elapsed:?}, before the ceiling of 400 ms"
     );
     assert_eq!(
         failed_call(&error).to_string(),
-        "call the gadget's query.answer(): ran longer than 1100 ms in all, time in calls to the host included"
+        "call the gadget's query.answer(): ran longer than 400 ms in all, time in calls to the host included"
     );
 }
 

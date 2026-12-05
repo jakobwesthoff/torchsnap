@@ -187,8 +187,9 @@ fn execute(command: String) -> Result<Vec<Effect>, String> {
     }
     if command == "late" {
         // Answers after the launcher stopped waiting for the action, with
-        // effects a late answer may and may not still carry out.
-        std::thread::sleep(std::time::Duration::from_secs(3));
+        // effects a late answer may and may not still carry out. The test
+        // that runs it gives up waiting after 110 ms.
+        std::thread::sleep(std::time::Duration::from_secs(1));
         return Ok(vec![
             Effect::ShowMessage("done".to_owned()),
             Effect::RerunQuery,

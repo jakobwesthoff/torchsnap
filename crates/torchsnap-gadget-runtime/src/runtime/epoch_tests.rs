@@ -534,8 +534,10 @@ fn an_idle_ticker_thread_ends_when_its_owner_drops() {
 }
 
 /// An interval no test waits for. A thread that sleeps one interval before
-/// it looks again can only be cut short by being told.
-const LONG_TICK: Duration = Duration::from_secs(2);
+/// it looks again can only be cut short by being told. Half of it is the
+/// bound for the thread's exit, which takes microseconds, so it leaves
+/// room for a loaded machine.
+const LONG_TICK: Duration = Duration::from_secs(1);
 
 /// Runs a ticker of [`LONG_TICK`] through its first tick, so its thread now
 /// waits a whole interval for the next one. `end` then ends the ticker, and

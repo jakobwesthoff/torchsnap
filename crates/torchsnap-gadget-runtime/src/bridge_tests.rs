@@ -3542,6 +3542,16 @@ fn cutting_bridge_under(
     tmp: &std::path::Path,
     runtime: Arc<WasmRuntime>,
 ) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector, Causes) {
+    cutting_bridge_configured(tmp, runtime, |bridge| bridge)
+}
+
+/// [`cutting_bridge_under`] with `configure` applied to the bridge before
+/// it is enabled, for settings the enable reads, such as the lane's.
+fn cutting_bridge_configured(
+    tmp: &std::path::Path,
+    runtime: Arc<WasmRuntime>,
+    configure: impl FnOnce(WasmGadgetBridge) -> WasmGadgetBridge,
+) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector, Causes) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("bounds-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
@@ -3562,6 +3572,7 @@ fn cutting_bridge_under(
         std::time::Duration::from_millis(200),
         std::time::Duration::from_secs(1),
     );
+    let bridge = configure(bridge);
     bridge.enable().expect("the fixture enables");
     let causes = Causes::default();
     let sink = Arc::clone(&causes);
@@ -4010,9 +4021,12 @@ fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
         tick: std::time::Duration::from_millis(5),
         ..Default::default()
     };
-    let (bridge, _collector, _causes) = cutting_bridge_under(
+    // The lane's margin scaled down from its 2 s: the caller then gives up
+    // after 200 ms, still far from the call's 30 s limit.
+    let (bridge, _collector, _causes) = cutting_bridge_configured(
         tmp.path(),
         WasmRuntime::with_limits(limits).expect("runtime"),
+        |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );
     let started = std::time::Instant::now();
     let (answered, answer) = std::sync::mpsc::channel();
@@ -4042,9 +4056,12 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         long_slow: std::time::Duration::from_millis(10),
         ..Default::default()
     };
-    let (bridge, collector, _causes) = cutting_bridge_under(
+    // The caller gives up after 110 ms, long before the fixture's `late`
+    // answers.
+    let (bridge, collector, _causes) = cutting_bridge_configured(
         tmp.path(),
         WasmRuntime::with_limits(limits).expect("runtime"),
+        |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );
     let applied = recording_sink(&bridge);
     let stamp = torchsnap_host_api::user_stamp::UserStamp {
@@ -4083,10 +4100,29 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
 
 // ---- a direct call that runs long ----------------------
 
+/// Like [`bridge_behind_a_direct_search`], but returns only once the
+/// search has held the store for longer than `busy`, so the call has run
+/// too long.
+fn bridge_behind_a_long_direct_search(
+    tmp: &std::path::Path,
+    busy: std::time::Duration,
+    query: &'static str,
+) -> (
+    Arc<WasmGadgetBridge>,
+    std::thread::JoinHandle<Option<GadgetResponse>>,
+) {
+    let (bridge, search) = bridge_behind_a_direct_search(tmp, busy, query);
+    let holding_since = std::time::Instant::now();
+    while holding_since.elapsed() <= busy {
+        std::thread::yield_now();
+    }
+    (bridge, search)
+}
+
 /// A bounds-gadget bridge whose direct `search(query)` runs on a thread of
 /// its own, with the busy times scaled down to `busy` and a disable that
-/// would wait 5 s for a running call. Returns once the search has held the
-/// store for longer than `busy`, with the search's thread.
+/// would wait 5 s for a running call. Returns as soon as the search holds
+/// the store, with the search's thread.
 fn bridge_behind_a_direct_search(
     tmp: &std::path::Path,
     busy: std::time::Duration,
@@ -4127,18 +4163,17 @@ fn bridge_behind_a_direct_search(
         );
         std::thread::yield_now();
     }
-    let holding_since = std::time::Instant::now();
-    while holding_since.elapsed() <= busy {
-        std::thread::yield_now();
-    }
     (bridge, search)
 }
 
 #[test]
 fn a_search_is_skipped_while_a_direct_search_has_run_too_long() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _looping) =
-        bridge_behind_a_direct_search(tmp.path(), std::time::Duration::from_millis(50), "loop");
+    let (bridge, _looping) = bridge_behind_a_long_direct_search(
+        tmp.path(),
+        std::time::Duration::from_millis(50),
+        "loop",
+    );
     let searching = Arc::clone(&bridge);
 
     let answer = answers_within_three_seconds(move || searching.search("grow-ok", None));
@@ -4152,27 +4187,35 @@ fn a_search_is_skipped_while_a_direct_search_has_run_too_long() {
 #[test]
 fn a_search_waits_for_a_call_that_has_not_run_long() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, sleeping) = bridge_behind_a_direct_search(
-        tmp.path(),
-        std::time::Duration::from_secs(10),
-        "sleep-300ms",
-    );
+    // A busy time far above the first call's 300 ms sleep, so that call
+    // never counts as having run too long.
+    let (bridge, sleeping) =
+        bridge_behind_a_direct_search(tmp.path(), std::time::Duration::from_secs(5), "sleep-300ms");
     let searching = Arc::clone(&bridge);
+    let behind_since = std::time::Instant::now();
 
     answers_within_three_seconds(move || searching.search("grow-ok", None));
 
+    // The first call took the store just before, so a search that waits
+    // for it returns only after most of its sleep. A skipped one returns at
+    // once; `grow-ok` answers nothing either way, so only the time tells.
+    let waited = behind_since.elapsed();
     assert!(
-        sleeping.is_finished(),
-        "the second search ran only after the first one ended"
+        waited >= std::time::Duration::from_millis(150),
+        "the second search answered after {waited:?}, before the first one's sleep was over"
     );
+    sleeping.join().expect("the first search ends");
     bridge.disable();
 }
 
 #[test]
 fn a_disable_cuts_a_direct_call_that_ran_too_long_at_once() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, _looping) =
-        bridge_behind_a_direct_search(tmp.path(), std::time::Duration::from_millis(50), "loop");
+    let (bridge, _looping) = bridge_behind_a_long_direct_search(
+        tmp.path(),
+        std::time::Duration::from_millis(50),
+        "loop",
+    );
     let started = std::time::Instant::now();
     let quitting = Arc::clone(&bridge);
 
@@ -4212,7 +4255,7 @@ fn assert_refresh_asked(applied: &std::sync::mpsc::Receiver<Applied>, gadget: &s
 #[test]
 fn a_skipped_search_is_asked_again_when_the_call_ends() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let (bridge, sleeping) = bridge_behind_a_direct_search(
+    let (bridge, sleeping) = bridge_behind_a_long_direct_search(
         tmp.path(),
         std::time::Duration::from_millis(50),
         "sleep-300ms",

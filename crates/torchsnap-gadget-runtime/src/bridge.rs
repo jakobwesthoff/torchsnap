@@ -379,6 +379,9 @@ struct InstanceSlot {
     request_ids: Arc<AtomicU64>,
     /// The lane of the live instance. Built and dropped with it.
     lane: Mutex<Option<Arc<GuestLane>>>,
+    /// Added to a lane caller's answer wait before it gives up: the lane's
+    /// own default, unless a test scales it down.
+    lane_answer_margin: std::time::Duration,
     /// The prefixes the running gadget described. Empty while it does not
     /// run, so the host routes nothing to it.
     prefixes: std::sync::RwLock<Arc<[String]>>,
@@ -489,7 +492,10 @@ impl InstanceSlot {
             Arc::new(target),
             clock,
             Arc::new(RuntimeTimers),
-            LaneConfig::default(),
+            LaneConfig {
+                answer_margin: self.lane_answer_margin,
+                ..LaneConfig::default()
+            },
             Arc::clone(&self.session_ids),
         ));
         link.bind(&lane);
@@ -829,6 +835,16 @@ impl WasmGadgetBridge {
         self
     }
 
+    /// Replaces the margin a lane caller waits past its answer wait, before
+    /// the first enable.
+    #[cfg(test)]
+    fn with_lane_answer_margin(mut self, margin: std::time::Duration) -> Self {
+        Arc::get_mut(&mut self.slot)
+            .expect("no start has shared the slot yet")
+            .lane_answer_margin = margin;
+        self
+    }
+
     /// Replaces both times a busy call is waited behind with `busy`.
     #[cfg(test)]
     fn with_busy_times(mut self, busy: std::time::Duration) -> Self {
@@ -946,6 +962,7 @@ impl WasmGadgetBridge {
             effect_sink: std::sync::OnceLock::new(),
             request_ids: Arc::new(AtomicU64::new(0)),
             lane: Mutex::new(None),
+            lane_answer_margin: LaneConfig::default().answer_margin,
             prefixes: std::sync::RwLock::new(Arc::from([])),
             views: std::sync::RwLock::new(Arc::from([])),
             published: std::sync::RwLock::new(None),

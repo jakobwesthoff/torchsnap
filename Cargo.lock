@@ -7680,6 +7680,7 @@ dependencies = [
  "torchsnap-test-support",
  "unicode-segmentation",
  "url",
+ "wasmparser",
  "wasmtime",
  "wasmtime-wasi",
  "wasmtime-wasi-io",

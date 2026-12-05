@@ -721,16 +721,53 @@ fn wasm_of(dir: &std::path::Path) -> Option<std::path::PathBuf> {
     Some(dir.join(wasm))
 }
 
-/// Every import of the component at `path` that names the gadget API.
-fn api_imports(runtime: &WasmRuntime, path: &std::path::Path) -> Vec<String> {
+/// The component at `path`, compiled.
+fn compiled(runtime: &WasmRuntime, path: &std::path::Path) -> wasmtime::component::Component {
     let wasm = std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let component = runtime.compile(&wasm).expect("the component compiles");
+    runtime.compile(&wasm).expect("the component compiles")
+}
+
+/// Every import of `component` that names the gadget API.
+fn api_imports_of(
+    runtime: &WasmRuntime,
+    component: &wasmtime::component::Component,
+) -> Vec<String> {
     component
         .component_type()
         .imports(runtime.engine())
         .map(|(name, _)| name.to_owned())
         .filter(|name| name.starts_with("torchsnap:"))
         .collect()
+}
+
+/// Every import of the component at `path` that names the gadget API.
+fn api_imports(runtime: &WasmRuntime, path: &std::path::Path) -> Vec<String> {
+    api_imports_of(runtime, &compiled(runtime, path))
+}
+
+/// The same imports as [`api_imports`], read from the component's own
+/// import section without compiling it, for the tests that only need the
+/// names. Nested modules and components carry import sections of their
+/// own, so only the outermost one counts.
+fn declared_api_imports(path: &std::path::Path) -> Vec<String> {
+    let wasm = std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let mut depth = 0;
+    let mut names = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
+        match payload.unwrap_or_else(|e| panic!("parse {}: {e}", path.display())) {
+            wasmparser::Payload::Version { .. } => depth += 1,
+            wasmparser::Payload::End(_) => depth -= 1,
+            wasmparser::Payload::ComponentImportSection(imports) if depth == 1 => {
+                for import in imports {
+                    let import = import.unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+                    names.push(import.name.full_name().into_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    names.retain(|name| name.starts_with("torchsnap:"));
+    names
 }
 
 /// The version part every import of the host's own track holds: the
@@ -747,7 +784,6 @@ const FROZEN_FIXTURES: [&str; 3] = ["old-api-gadget", "previous-api-gadget", "ne
 /// refusal and hide behind a test that expects one.
 #[test]
 fn every_committed_fixture_but_the_frozen_ones_imports_only_the_hosts_track() {
-    let runtime = test_runtime();
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut checked = 0;
     for entry in std::fs::read_dir(&fixtures).expect("the fixtures directory exists") {
@@ -756,7 +792,7 @@ fn every_committed_fixture_but_the_frozen_ones_imports_only_the_hosts_track() {
         if FROZEN_FIXTURES.iter().any(|frozen| dir.ends_with(frozen)) {
             continue;
         }
-        for import in api_imports(&runtime, &wasm) {
+        for import in declared_api_imports(&wasm) {
             assert!(
                 import.contains(&hosts_track()),
                 "{}: {import}",
@@ -824,6 +860,25 @@ fn the_wit_declares_none_of_the_removed_request_calls_and_no_lookup_mode() {
     }
 }
 
+/// The fixture check reads the import section instead of compiling, so it
+/// stands only while the section names what the compiled component
+/// imports. One fixture of the host's track and one of an old track keep
+/// that true.
+#[test]
+fn the_import_section_names_what_the_compiled_component_imports() {
+    let runtime = test_runtime();
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for fixture in ["bounds-gadget", "old-api-gadget"] {
+        let wasm = wasm_of(&fixtures.join(fixture)).expect("the fixture has a manifest");
+        let mut declared = declared_api_imports(&wasm);
+        let mut compiled = api_imports(&runtime, &wasm);
+        declared.sort();
+        compiled.sort();
+        assert!(!compiled.is_empty(), "{fixture} imports the gadget API");
+        assert_eq!(declared, compiled, "{fixture}");
+    }
+}
+
 #[test]
 fn the_old_api_fixture_stays_on_the_old_api() {
     let runtime = test_runtime();
@@ -867,7 +922,8 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
             );
             continue;
         }
-        let imports = api_imports(&runtime, &built);
+        let component = compiled(&runtime, &built);
+        let imports = api_imports_of(&runtime, &component);
         for import in &imports {
             assert!(
                 import.contains(&hosts_track()),
@@ -875,8 +931,6 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
                 built.display()
             );
         }
-        let wasm = std::fs::read(&built).expect("read the build");
-        let component = runtime.compile(&wasm).expect("the component compiles");
         let (caps, _dir) = full_caps();
         let caps = Arc::new(caps);
         // `full_caps` leaves three capabilities out, so the gate's

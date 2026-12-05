@@ -57,6 +57,7 @@ rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
 toml = "1.1.2"
 url = "2"
 wit-parser = "=0.263.0"
+wasmparser = { version = "=0.263.0", default-features = false, features = ["component-model", "std"] }
 
 # Sets the signal mask of every thread in its process, which the libtest
 # harness's own threads would get in the way of, so it brings its own `main`.

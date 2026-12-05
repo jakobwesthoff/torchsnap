@@ -421,6 +421,17 @@ fn turning_the_gadget_off_while_its_view_loops_returns_near_the_teardown_limit()
         ..Default::default()
     };
     let (bridge, _) = hostile_bridge(tmp.path(), limits, "https://granted.test");
+    // The idle grace scaled down from the app's 3 s: what the test shows is
+    // that the turn-off does not wait for the loop, which holds for any
+    // grace far below the loop's call limit.
+    let bridge = Arc::new(
+        Arc::try_unwrap(bridge)
+            .unwrap_or_else(|_| panic!("the bridge has one owner"))
+            .with_teardown_times(
+                std::time::Duration::from_millis(300),
+                std::time::Duration::from_secs(1),
+            ),
+    );
     let (id, _received, _) = open_hostile(&bridge, "nodes:3");
     let lane = bridge.lane().expect("lane");
     Gadget::view_sessions(&*bridge).expect("sessions").send(
