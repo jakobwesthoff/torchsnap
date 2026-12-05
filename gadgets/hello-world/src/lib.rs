@@ -5,12 +5,14 @@
 // =========================================================
 // Hello World Gadget
 //
-// Validates the end-to-end WASM gadget pipeline with both
-// catalog and query search modes:
+// Validates the end-to-end WASM gadget pipeline with the
+// catalog, a search and a view:
 //
 // - Catalog: returns a single "Say Hello" entry
 // - Query:   generates 50,000 petname entries when it starts
 //            and fuzzy-matches them using nucleo-matcher
+// - View:    `!` opens the echo view, which shows what is typed
+//            after it and copies it
 // =========================================================
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +26,7 @@ struct HelloWorld {
     petnames: Vec<String>,
 }
 
-define_gadget!(HelloWorld);
+define_gadget!(HelloWorld, views: [EchoView]);
 
 /// What the gadget's actions do.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -37,7 +39,6 @@ enum Command {
 
 impl Gadget for HelloWorld {
     type Msg = Command;
-    const PREFIXES: &'static [&'static str] = &["!"];
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
         let op = logging::op("Generated petnames");
@@ -69,15 +70,10 @@ impl Gadget for HelloWorld {
         query: &str,
         matched_prefix: Option<&str>,
     ) -> (SearchResponse<Command>, Cmd<Command>) {
-        if query.is_empty() {
+        // `!` belongs to the echo view, so a search only ever runs
+        // without a prefix.
+        if query.is_empty() || matched_prefix.is_some() {
             return (SearchResponse::nothing(), Cmd::none());
-        }
-
-        // Behind the "!" prefix the gadget takes the query for itself
-        // and answers with no rows, which exercises the host's
-        // handling of an empty claimed query.
-        if matched_prefix.is_some() {
-            return (SearchResponse::results(vec![]), Cmd::none());
         }
 
         // Without a prefix, fuzzy-search the petname corpus.
@@ -100,6 +96,71 @@ impl Gadget for HelloWorld {
                 .keywords(["hello", "greet", "test"])
                 .primary("Run", Command::Greet),
         ]
+    }
+}
+
+// =========================================================
+// The echo view, behind `!`
+// =========================================================
+
+/// Shows what is typed after `!` and copies it.
+struct EchoView {
+    query: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+enum EchoMsg {
+    Copy(String),
+}
+
+impl View for EchoView {
+    const NAME: &'static str = "echo";
+    const PREFIX: Option<&'static str> = Some("!");
+
+    type Context = HelloWorld;
+    type Msg = EchoMsg;
+
+    fn open(_: &HelloWorld, request: OpenRequest) -> Result<(Self, Cmd<EchoMsg>), String> {
+        Ok((
+            EchoView {
+                query: request.query,
+            },
+            Cmd::none(),
+        ))
+    }
+
+    fn update(&mut self, _: &HelloWorld, event: Event<EchoMsg>) -> Cmd<EchoMsg> {
+        match event {
+            Event::Query(query) => {
+                self.query = query;
+                Cmd::none()
+            }
+            Event::Msg(EchoMsg::Copy(text)) => match clipboard::write_text(&text) {
+                Ok(()) => Cmd::dismiss(),
+                Err(error) => Cmd::show_message(format!("copy to clipboard: {error}")),
+            },
+            _ => Cmd::none(),
+        }
+    }
+
+    fn view(&self) -> ui::Node<EchoMsg> {
+        let typed = self.query.trim();
+        // Until something is typed the echo says what to do and has
+        // nothing to copy.
+        let echo = if typed.is_empty() {
+            ui::inline(
+                "echo",
+                "Type something after !",
+                ui::text("Type something after !"),
+            )
+        } else {
+            ui::inline("echo", typed, ui::text(typed))
+                .primary("Copy", EchoMsg::Copy(typed.to_owned()))
+        };
+        ui::vstack()
+            .child(ui::text("Hello from WASM gadget!").title())
+            .child(echo)
+            .into()
     }
 }
 
@@ -131,11 +192,64 @@ mod tests {
     }
 
     #[test]
-    fn behind_the_bang_prefix_the_gadget_answers_with_no_rows() {
+    fn the_bang_prefix_belongs_to_the_echo_view_and_no_search_runs_behind_it() {
+        assert!(<HelloWorld as Gadget>::PREFIXES.is_empty());
+        let views = <HelloWorld as torchsnap_gadget_sdk::GadgetViews>::views();
+        assert_eq!(views.len(), 1);
+        assert_eq!(
+            (views[0].name.as_str(), views[0].prefix.as_deref()),
+            ("echo", Some("!"))
+        );
         let gadget = started();
-        let (response, _) = testing::search_with_prefix(&gadget, "!", "x");
-        assert!(!response.is_nothing());
-        assert!(response.rows().is_empty());
+        assert!(
+            testing::search_with_prefix(&gadget, "!", "x")
+                .0
+                .is_nothing()
+        );
+    }
+
+    #[test]
+    fn the_echo_view_shows_the_typed_text_and_copies_it() {
+        let gadget = started();
+        let mut echo =
+            testing::open::<EchoView>(&gadget, OpenRequest::new("")).expect("the view opens");
+        let _ = echo.query("hi there");
+
+        assert_eq!(
+            echo.outline(),
+            ["option \"hi there\" 1 of 1"],
+            "the echo is the one stop"
+        );
+        let cmd = echo.run_slot("echo", Slot::Primary);
+        assert_eq!(cmd.effects(), [Effect::Dismiss]);
+        assert_eq!(testing::clipboard_text().as_deref(), Some("hi there"));
+    }
+
+    #[test]
+    fn the_echo_view_greets_above_the_echo() {
+        let gadget = started();
+        let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("x")).expect("opens");
+        let header: Vec<String> = echo
+            .tree()
+            .header()
+            .iter()
+            .flat_map(testing::content_text)
+            .collect();
+        assert_eq!(header, ["Hello from WASM gadget!"]);
+    }
+
+    #[test]
+    fn an_empty_query_shows_the_hint_without_actions() {
+        let gadget = started();
+        let echo = testing::open::<EchoView>(&gadget, OpenRequest::new("")).expect("opens");
+        let inline = echo.tree().inline().expect("the echo");
+        assert_eq!(inline.title(), "Type something after !");
+        assert!(inline.actions().primary.is_none());
+    }
+
+    #[test]
+    fn the_manifest_asks_for_no_inline_view() {
+        assert!(!include_str!("../manifest.toml").contains("inline-view"));
     }
 
     #[test]
