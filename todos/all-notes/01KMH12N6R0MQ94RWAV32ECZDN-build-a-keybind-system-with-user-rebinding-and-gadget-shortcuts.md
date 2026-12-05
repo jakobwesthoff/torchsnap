@@ -1,22 +1,19 @@
 ---
 title: "Build a keybind system with user rebinding and gadget shortcuts"
 kind: feature
-component: frontend
+component: ui
 ---
 # Build a keybind system with user rebinding and gadget shortcuts
 
-Extend nutty's in-app keybinding infrastructure into a general-purpose
-keybind system that supports user configuration and gadget-defined
-shortcuts. The in-app engine is already in place (full keybinding
-engine, `useKeyBindings` hook, emacs bindings, and launcher ESC and
-navigation wiring), so the remaining work is the registry, the user
-overrides, the settings page and the gadget API.
+Extend the in-app key bindings into a general-purpose keybind system that supports user configuration and gadget-defined shortcuts.
 
-## Reference
+## What exists
 
-Nutty uses `KeyBindingProvider` and related hooks from acornkit for
-in-app keybindings. The global OS shortcut is separate and handled by
-`tauri-plugin-global-shortcut`.
+- One in-app binding table: `crates/torchsnap-app/src/keymap.rs` installs every binding from `bindings()` functions, the shared `app` keys and one function per window module (ADR 0075). A key the UI shows is drawn from the same constants.
+- The shortcut recorder (`crates/torchsnap-ui/src/controls/shortcut_recorder.rs`) and the shortcut sections of the settings pages: the global launcher shortcut on General, and the shortcut items a gadget declares on its own page (`crates/torchsnap-app/src/windows/settings/pages/gadget.rs`).
+- Global OS shortcuts in `crates/torchsnap-core/src/shortcuts.rs`, registered through the `Hotkeys` trait of `crates/torchsnap-platform`.
+
+What remains is user overrides for the in-app keys, the conflict rules for gadget shortcuts and a gadget API for in-app keys.
 
 ## Requirements
 
@@ -30,21 +27,23 @@ in-app keybindings. The global OS shortcut is separate and handled by
   same keybind? Priority system? User override? Error?
 - **Context-aware**: Some keybinds only apply in certain states
   (e.g. within the launcher vs within settings, or when a specific
-  gadget result is selected)
+  gadget result is selected). GPUI key contexts already separate the
+  windows.
 - **Discoverability**: Show available keybinds somewhere (footer
   hints, settings page, cheat sheet command)
 
 ## Design questions
 
-- Where is the keybind registry? Rust side, JS side, or both?
+- Where do user overrides live, and how do they reach `keymap.rs`, which
+  installs its bindings once at start from constants?
 - Are keybinds stored in the settings store alongside other
   settings, or a separate config file?
 - How do gadgets declare their default keybinds in their manifest?
 - Should modifier keys on result rows be part of this system or the
   action model? ADR 0055 fixes them per action slot (`primary` Enter,
   `secondary` Cmd+Enter, `copy` Cmd+C, `reveal` Cmd+Shift+R, `delete`
-  Cmd+Backspace, `open-settings` Cmd+,), in one frontend table. User
-  rebinding would change that table.
+  Cmd+Backspace, `open-settings` Cmd+,), in one table of the launcher
+  window. User rebinding would change that table.
 
 ## Gadget-defined actions with their own bindings
 
@@ -69,9 +68,7 @@ ADR 0055 defers these. Points raised so far, none decided:
 
 ## Implementation sketch
 
-1. Define a `KeybindRegistry` that maps action IDs to key combos
-2. Store user overrides in settings store
-3. Provide a `useKeybind(actionId, handler)` hook for components
-4. Settings UI page showing all registered keybinds with rebind
-   capability
-5. Gadget API: `registerKeybind({ id, defaultCombo, description })`
+1. A registry that maps action IDs to key combos, fed by the table of `keymap.rs` and by gadget declarations.
+2. Store user overrides in the settings store and apply them when the bindings are installed.
+3. A settings page showing all registered keybinds with rebind capability, using the shortcut recorder.
+4. Gadget API: a way to declare `{ id, default combo, description }` in the manifest, next to the shortcut items gadgets declare today.

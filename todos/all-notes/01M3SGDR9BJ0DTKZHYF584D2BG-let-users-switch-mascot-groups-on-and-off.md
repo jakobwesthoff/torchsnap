@@ -1,7 +1,7 @@
 ---
 title: "Let users switch mascot groups on and off"
 kind: feature
-component: frontend
+component: ui
 origin: discussion
 tags: [ux]
 ---
@@ -9,17 +9,21 @@ tags: [ux]
 
 Split out of the per-character selection (ADR 0059) on 2026-09-30,
 because the user left the settings page out of that work. The pools are
-built by `buildMascotPools` in `src/mascot/variants.ts`; leaving a
-switched-off group's mascots out of its `data` argument is enough for
-the draw, and it adds `original` to the all-year pool whatever the data
-holds.
+built by `build_mascot_pools` in `crates/torchsnap-core/src/mascot/pools.rs`;
+leaving a switched-off group's mascots out of its `data` argument is
+enough for the draw, and it adds `original` to the all-year pool whatever
+the data holds.
 
 ## What is wanted
 
 A switch per mascot group in the settings. The 23 groups and their
-`label`, `description` and `seasonal` flag arrive in
-`src/derived/mascot-groups.json` from torchsnap-mascot (ADR 0058); the
-labels and descriptions were written for this page.
+`label`, `description` and `seasonal` flag arrive in the export's
+`mascot-groups.json` from torchsnap-mascot (ADR 0058), which
+`parse_groups` in `crates/torchsnap-core/src/mascot/pools.rs` reads; the
+labels and descriptions were written for this page. No per-group settings
+key exists yet (`crates/torchsnap-core/src/settings/keys.rs`) and the
+Appearance page (`crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`)
+has no group switches.
 
 ## Decided
 
@@ -35,13 +39,14 @@ labels and descriptions were written for this page.
 
 ## Open
 
-- Page layout: a section of its own ("Snappy", with the four existing
-  mascot switches moved out of Appearance) or a list inside Appearance.
+- Page layout: a section of its own ("Snappy", with the existing mascot
+  switches moved out of Appearance) or a list inside Appearance. The page
+  is data (ADR 0077), so a list of 23 switches is a page definition, not
+  a window to build.
 - Storage: suggested is one list setting of the switched-off groups
-  (for example `disabledMascotGroups`, default `[]` ensured in
-  `src-tauri/src/lib.rs`), so a group added by a later export is on by
-  default and a removed group's id is ignored. Settings values are JSON
-  values (`SettingsInit::ensure`), so a list works.
+  (for example `disabledMascotGroups`, a typed key with default `[]`), so
+  a group added by a later export is on by default and a removed group's
+  id is ignored. Settings values are JSON values, so a list works.
 - The last switch needs no special handling. Decided for the selection
   (user, 2026-09-30): `original`, the plain Snappy, is never hidden and
   always in the all-year pool, whatever the switches say. With every

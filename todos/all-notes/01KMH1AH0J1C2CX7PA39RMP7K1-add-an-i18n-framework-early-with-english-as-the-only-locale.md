@@ -1,7 +1,7 @@
 ---
 title: "Add an i18n framework early, with English as the only locale"
 kind: feature
-component: frontend
+component: ui
 ---
 # Add an i18n framework early, with English as the only locale
 
@@ -11,7 +11,7 @@ harder than baking in the infrastructure from the start.
 
 ## What needs to be localized
 
-- Built-in command names ("Quit", "Settings", "Toggle Theme")
+- Built-in command names ("Quit", "Settings")
 - Settings panel labels and descriptions
 - Placeholder text ("Type to search")
 - Error messages and status text
@@ -19,32 +19,20 @@ harder than baking in the infrastructure from the start.
   names)
 - Keyboard shortcut display (Cmd vs Ctrl, platform-specific names)
 
-## Library candidates (frontend)
+## Library candidates
 
-- **i18next** + **react-i18next**: Industry standard. Large
-  ecosystem, pluralization, interpolation, namespaces. Might be
-  overkill for a desktop app.
-- **FormatJS / react-intl**: ICU MessageFormat based. Good for
-  plurals and complex formatting. Heavier.
-- **Lingui**: Lightweight, compile-time extraction, good DX.
-  Macro-based API (t`Hello`) feels natural. Smaller bundle.
-- **typesafe-i18n**: TypeScript-first, compile-time checks, very
-  small runtime. Good fit for a TS-heavy project.
-- **Simple key-value JSON**: Roll our own minimal system with
-  typed key lookups. No library overhead but no pluralization
-  or formatting built in.
+All strings of the GPUI build are Rust strings: window text in
+`crates/torchsnap-app`, component text in `crates/torchsnap-ui`, tray
+labels in `crates/torchsnap-platform` and error messages in
+`crates/torchsnap-core`. There is no i18n code anywhere yet.
 
-Lingui or typesafe-i18n seem like the best fit: lightweight, good
-TypeScript integration, and small enough for a desktop app.
-
-## Rust-side strings
-
-- Tray menu item labels, notification text, and error messages
-  originate on the Rust side
-- Options: `rust-i18n` crate, `fluent` (Mozilla's i18n system),
-  or pass locale to Rust and have it select from a simple map
-- The Rust side has fewer strings, so a simpler approach may
-  suffice
+- **`rust-i18n`**: key lookup from YAML or JSON files, compile-time embedding.
+- **`fluent`** (Mozilla's i18n system): plurals, genders and
+  interpolation as part of the message syntax; heavier.
+- **Simple key-value map**: roll our own minimal system with typed key
+  lookups. No dependency, no pluralization or formatting built in.
+- Whichever is chosen, check the licence of the exact version and of its
+  dependencies first (CLAUDE.md, "Dependencies").
 
 ## Gadget i18n
 
@@ -57,8 +45,10 @@ TypeScript integration, and small enough for a desktop app.
 
 ## What needs to happen
 
-1. Evaluate library candidates: build a small proof of concept with
-   2 or 3 options
+1. Evaluate the candidates: build a small proof of concept with
+   2 or 3 options, including how a component such as `Button` takes a
+   translated label and how accessibility names (ADR 0085) are translated
+   with it
 2. Pick one and integrate into the project
 3. Extract all hardcoded English strings into translation keys
 4. Set up the translation file structure (e.g. `locales/en.json`)

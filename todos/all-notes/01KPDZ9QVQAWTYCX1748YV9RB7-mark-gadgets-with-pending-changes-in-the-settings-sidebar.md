@@ -1,16 +1,16 @@
 ---
 title: "Mark gadgets with pending changes in the Settings sidebar"
 kind: improvement
-component: frontend
+component: ui
 tags: [ux]
 ---
 # Mark gadgets with pending changes in the Settings sidebar
 
-The Gadgets list in Settings shows installs, updates and uninstalls that wait for a restart. Those rows are dimmed, carry a note such as "Removed on restart", and offer Undo. They are built from the `pending_gadget_changes` command (`src/settings/install/usePendingChanges.ts`). The sidebar does not reflect this: a gadget that is removed on restart still has its settings entry under "Gadgets", looking like any other.
+The Gadgets page in Settings shows installs, updates and uninstalls that wait for a restart. Those rows are dimmed, carry a note such as "Removed on restart", and offer Undo (`crates/torchsnap-app/src/windows/settings/pages/gadgets.rs`, from the pending changes of the install model). The sidebar does not reflect this: a gadget that is removed on restart still has its settings entry under "Gadgets", looking like any other.
 
 ## Proposal
 
-Mute the sidebar entry of a gadget with a pending uninstall, so its settings read as inert until the restart. `SidebarButton` has no muted or disabled variant yet, so add one (for example `text-text-tertiary`). `SettingsPanel` passes the pending state to it, which needs the pending changes as well.
+Mute the sidebar entry of a gadget with a pending uninstall, so its settings read as inert until the restart. `SidebarItem` (`crates/torchsnap-ui/src/layout/sidebar.rs`) has no muted or disabled variant yet, so add one that draws the label in the muted text colour of the palette. The settings window has to pass the pending state to the sidebar, which needs the pending changes as well.
 
 ## Open questions
 

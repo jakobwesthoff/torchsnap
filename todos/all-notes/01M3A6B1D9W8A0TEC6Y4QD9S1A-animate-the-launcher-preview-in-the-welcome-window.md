@@ -1,19 +1,13 @@
 ---
 title: "Animate the launcher preview in the welcome window"
 kind: feature
-component: frontend
+component: ui
 status: needs-discussion
 tags: [ux]
 ---
 # Animate the launcher preview in the welcome window
 
-The first page of the welcome window shows a still picture of the
-launcher (`src/welcome/LauncherPreview.tsx`): the query "gho", three
-results with the matched letters highlighted, Snappy on top. It is the
-static launcher preview from the torchsnap.app hero, rebuilt from the
-app's components, and it fades in with the page. The maintainer wants
-it animated later; for 0.12.0 the still picture is enough (decided
-2026-09-24 after testing the first welcome window).
+The first page of the welcome window shows a still picture of the launcher (`crates/torchsnap-app/src/windows/welcome/preview.rs`): the query "gho", two results with the matched letters highlighted, Snappy on top. It is built from the launcher's own parts (`Card`, `SearchRow`, `ResultRow`, `LauncherMascot`) and fades in with the page (`fade_step` in `pages.rs`). The maintainer wants it animated later; for 0.12.0 the still picture was enough (decided 2026-09-24 after testing the first welcome window).
 
 ## Starting point
 
@@ -35,6 +29,9 @@ statically") because it distracted there. Its files, retrievable with
 
 - Storyboard: which queries, how many, and whether the results change
   while typing or only at the end.
-- Whether to reuse the web demo code or build on the app's real
-  launcher components.
-- Reduced motion keeps the still picture.
+- The preview already uses the app's real launcher components, so the web
+  demo code would serve as a script (queries and timing), not as code to
+  reuse.
+- Reduced motion keeps the still picture; `reduce_motion` is read from the
+  platform (`crates/torchsnap-ui/src/theme/mod.rs`) and the welcome pages
+  already honour it.

@@ -1,7 +1,7 @@
 ---
 title: "Submit feature requests and bug reports from inside Torchsnap"
 kind: feature
-component: frontend
+component: ui
 status: needs-discussion
 origin: idea
 tags: [ux]
@@ -31,13 +31,14 @@ These need answers before anyone starts:
   account), a GitHub issue created through an API (needs a token or a
   relay service), or an endpoint on torchsnap.app that collects them.
 - What the hidden setting looks like. The settings module
-  (`src-tauri/src/settings/`) has no hidden settings today, so a first
-  one needs a mechanism: a key that only exists in the settings file, a
-  key combination in the settings window, or something else.
+  (`crates/torchsnap-core/src/settings/`, typed keys in `keys.rs`) has no
+  hidden settings today, so a first one needs a mechanism: a key that only
+  exists in the settings file, a key combination in the settings window, or
+  something else.
 - Who sees the entry point. Only people who turned on the hidden
   setting, or every user once the flow is proven.
 - Where the entry point lives: the tray menu, the settings window, a
   launcher command, or several of these.
 - Which diagnostics a bug report attaches (app version, macOS version,
-  enabled gadgets, recent logs from the devtools log stream), and how
+  enabled gadgets, recent logs from the dev console collector or the log file of ADR 91), and how
   the user reviews them before sending. This touches privacy.
