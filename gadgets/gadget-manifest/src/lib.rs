@@ -614,7 +614,7 @@ mod tests {
              [permissions]\nsql-storage = true\nsettings = true\n\
              [[settings-page.section]]\ntitle = \"Main\"\n\
              [[settings-page.section.item]]\ntype = \"toggle\"\nkey = \"flag\"\nlabel = \"Flag\"",
-            api::HOST_GADGET_API
+            api::GADGET_PACKAGE_API.track()
         )))
         .expect("the manifest parses");
         assert!(

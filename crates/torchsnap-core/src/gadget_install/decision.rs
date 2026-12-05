@@ -237,7 +237,12 @@ pub fn decide_uninstall(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::wasm::manifest::Manifest;
+    use crate::wasm::manifest::{Manifest, api};
+
+    /// The manifest line of a gadget built for the minor after this host's.
+    fn newer_api() -> String {
+        format!("api = \"{}\"", api::GADGET_PACKAGE_API.newer_track())
+    }
 
     fn manifest(version: &str, extra: &str) -> Manifest {
         Manifest::parse(&format!(
@@ -273,7 +278,7 @@ mod tests {
 
     #[test]
     fn a_gadget_built_for_a_newer_api_is_rejected_with_the_advice_to_update_torchsnap() {
-        let incoming = manifest("1.0.0", "api = \"0.11\"");
+        let incoming = manifest("1.0.0", &newer_api());
 
         let InstallDecision::Reject { reason, .. } = decide_install(None, None, &incoming) else {
             panic!("a gadget for another API is refused");
@@ -288,7 +293,7 @@ mod tests {
     #[test]
     fn a_gadget_for_another_api_is_refused_even_when_it_would_replace_one() {
         let previous = manifest("1.0.0", "");
-        let incoming = manifest("2.0.0", "api = \"0.11\"");
+        let incoming = manifest("2.0.0", &newer_api());
         let registered = Registration::User {
             manifest: Box::new(previous),
             is_directory: false,
@@ -301,7 +306,10 @@ mod tests {
 
     #[test]
     fn a_gadget_for_the_hosts_api_is_decided_as_before() {
-        let incoming = manifest("1.0.0", "api = \"0.10\"");
+        let incoming = manifest(
+            "1.0.0",
+            &format!("api = \"{}\"", api::GADGET_PACKAGE_API.track()),
+        );
 
         assert!(matches!(
             decide_install(None, None, &incoming),

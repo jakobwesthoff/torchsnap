@@ -2318,6 +2318,15 @@ mod tests {
     }
 
     /// The messages of the records of `collector` at warn level.
+    /// The versioned name of an interface of the gadget package, as the
+    /// host's exports and error texts spell it.
+    fn wit_name(interface: &str) -> String {
+        format!(
+            "torchsnap:gadget/{interface}@{}.0",
+            api::GADGET_PACKAGE_API.track()
+        )
+    }
+
     fn warnings(collector: &crate::console::Collector) -> Vec<String> {
         collector
             .records()
@@ -2344,9 +2353,10 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            [
-                "built for gadget API 0.2, this Torchsnap needs 0.10, rebuild the gadget against the current SDK"
-            ],
+            [format!(
+                "built for gadget API 0.2, this Torchsnap needs {}, rebuild the gadget against the current SDK",
+                api::GADGET_PACKAGE_API.track()
+            )],
             "developers find the versions in the log"
         );
     }
@@ -2354,9 +2364,10 @@ mod tests {
     #[test]
     fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.11", tmp.path());
+        let (bridge, collector) =
+            bridge_declaring_api(&api::GADGET_PACKAGE_API.newer_track(), tmp.path());
 
-        let error = Gadget::enable(&bridge).expect_err("0.11 is not the host's API");
+        let error = Gadget::enable(&bridge).expect_err("the next minor is not the host's API");
 
         assert_eq!(
             format!("{error:#}"),
@@ -2364,14 +2375,19 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            ["built for gadget API 0.11, this Torchsnap supports up to 0.10, update Torchsnap"]
+            [format!(
+                "built for gadget API {}, this Torchsnap supports up to {}, update Torchsnap",
+                api::GADGET_PACKAGE_API.newer_track(),
+                api::GADGET_PACKAGE_API.track()
+            )]
         );
     }
 
     #[test]
     fn a_gadget_built_for_the_hosts_api_enables() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.10", tmp.path());
+        let (bridge, collector) =
+            bridge_declaring_api(&api::GADGET_PACKAGE_API.track(), tmp.path());
 
         Gadget::enable(&bridge).expect("the API matches");
 
@@ -2404,9 +2420,10 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            [
-                "built for gadget API 0.1, this Torchsnap needs 0.10, rebuild the gadget against the current SDK"
-            ]
+            [format!(
+                "built for gadget API 0.1, this Torchsnap needs {}, rebuild the gadget against the current SDK",
+                api::GADGET_PACKAGE_API.track()
+            )]
         );
     }
 
@@ -2453,7 +2470,7 @@ mod tests {
             warnings(&collector)
                 .iter()
                 .any(|warning| warning.contains("rebuild the gadget")
-                    && warning.contains(&format!("needs {}", api::HOST_GADGET_API))),
+                    && warning.contains(&format!("needs {}", api::GADGET_PACKAGE_API.track()))),
             "{:?}",
             warnings(&collector)
         );
@@ -4081,7 +4098,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.10.0"),
+            format!("{error:#}").contains(&wit_name("gadget-events")),
             "{error:#}"
         );
         assert!(
@@ -4104,7 +4121,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.10.0"),
+            format!("{error:#}").contains(&wit_name("gadget-events")),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -4119,7 +4136,7 @@ mod tests {
         let error = Gadget::enable(&bridge).expect_err("no search answers `ps:`");
 
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/search@0.10.0"),
+            format!("{error:#}").contains(&wit_name("search")),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -4162,7 +4179,7 @@ mod tests {
             let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
             let message = format!("{error:#}");
             assert!(
-                message.contains("torchsnap:gadget/gadget-events@0.10.0")
+                message.contains(&wit_name("gadget-events"))
                     && message.contains("settings page stats or action items"),
                 "{item:?}: {message}"
             );
@@ -4192,14 +4209,18 @@ mod tests {
         let execute =
             ErasedSearch::execute(&bridge, "command").expect_err("no gadget-events export");
         assert!(
-            format!("{execute:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.10.0"),
+            format!("{execute:#}").contains(&format!(
+                "the gadget does not export {}",
+                wit_name("gadget-events")
+            )),
             "{execute:#}"
         );
         let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no gadget-events export");
         assert!(
-            format!("{press:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.10.0"),
+            format!("{press:#}").contains(&format!(
+                "the gadget does not export {}",
+                wit_name("gadget-events")
+            )),
             "{press:#}"
         );
     }
@@ -4465,8 +4486,10 @@ mod tests {
         let error = Gadget::enable(&bridge).expect_err("lifecycle is required");
 
         assert!(
-            format!("{error:#}")
-                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.10.0"),
+            format!("{error:#}").contains(&format!(
+                "the gadget does not export {}",
+                wit_name("lifecycle")
+            )),
             "{error:#}"
         );
     }
@@ -4480,7 +4503,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/search@0.10.0"),
+            chain.contains(&format!("type-checking export {}", wit_name("search"))),
             "{chain}"
         );
     }
@@ -4495,7 +4518,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.10.0"),
+            chain.contains(&format!("type-checking export {}", wit_name("lifecycle"))),
             "{chain}"
         );
         assert!(!bridge.instance_is_some());
@@ -4538,11 +4561,11 @@ mod tests {
     fn the_api_message_wins_over_a_prefix_under_a_bundled_one() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = bridge_with_manifest("requests-gadget", tmp.path(), |manifest| {
-            manifest.gadget.api = Some("0.11".to_owned());
+            manifest.gadget.api = Some(api::GADGET_PACKAGE_API.newer_track());
         })
         .with_prefix_context(bundled(&["rq"]));
 
-        let error = Gadget::enable(&bridge).expect_err("api 0.11 is newer");
+        let error = Gadget::enable(&bridge).expect_err("the next minor is newer");
 
         assert!(
             format!("{error:#}").contains("needs a newer version of Torchsnap"),

@@ -298,6 +298,16 @@ mod tests {
         (caps, dir)
     }
 
+    /// `name` with `@TRACK` read as this host's `major.minor` and `@NEWER` as
+    /// the next minor, so a version bump moves the table and no test literal.
+    fn versioned(name: &str) -> String {
+        name.replace("@TRACK", &format!("@{}", api::GADGET_PACKAGE_API.track()))
+            .replace(
+                "@NEWER",
+                &format!("@{}", api::GADGET_PACKAGE_API.newer_track()),
+            )
+    }
+
     /// Caps with nothing provisioned.
     fn empty_caps() -> ProvisionedCaps {
         ProvisionedCaps {
@@ -528,16 +538,16 @@ mod tests {
     fn classify_skips_wasi_and_judges_the_rest_by_package_and_interface() {
         assert_eq!(classify("wasi:cli/stdout@0.2.9"), Import::Wasi);
         for ungated in [
-            "torchsnap:host/logging@0.10.0",
-            "torchsnap:host/http-types@0.10.0",
-            "torchsnap:host/command-types@0.10.0",
-            "torchsnap:host/requests@0.10.0",
-            "torchsnap:gadget/ui-types@0.10.0",
-            "torchsnap:gadget/tree@0.10.0",
-            "torchsnap:gadget/catalog@0.10.0",
-            "torchsnap:gadget/ui-host@0.10.0",
+            "torchsnap:host/logging@TRACK.0",
+            "torchsnap:host/http-types@TRACK.0",
+            "torchsnap:host/command-types@TRACK.0",
+            "torchsnap:host/requests@TRACK.0",
+            "torchsnap:gadget/ui-types@TRACK.0",
+            "torchsnap:gadget/tree@TRACK.0",
+            "torchsnap:gadget/catalog@TRACK.0",
+            "torchsnap:gadget/ui-host@TRACK.0",
         ] {
-            assert_eq!(classify(ungated), Import::Ungated, "{ungated}");
+            assert_eq!(classify(&versioned(ungated)), Import::Ungated, "{ungated}");
         }
         assert!(
             matches!(
@@ -547,7 +557,7 @@ mod tests {
             "a catalog of another track is the API mismatch"
         );
         assert_eq!(
-            classify("torchsnap:host/opener@0.10.0"),
+            classify(&versioned("torchsnap:host/opener@TRACK.0")),
             Import::Gated("opener".to_owned())
         );
         assert_eq!(
@@ -559,19 +569,20 @@ mod tests {
     #[test]
     fn classify_refuses_every_name_it_does_not_know() {
         for name in [
-            "torchsnap:gadget/search@0.10.0",
-            "torchsnap:gadget/telepathy@0.10.0",
-            "torchsnap:gadget/clipboard@0.10.0",
-            "torchsnap:host/types@0.10.0",
-            "torchsnap:gadget/requests@0.10.0",
-            "torchsnap:gadget/gadget-events@0.10.0",
-            "torchsnap:other/clipboard@0.10.0",
+            "torchsnap:gadget/search@TRACK.0",
+            "torchsnap:gadget/telepathy@TRACK.0",
+            "torchsnap:gadget/clipboard@TRACK.0",
+            "torchsnap:host/types@TRACK.0",
+            "torchsnap:gadget/requests@TRACK.0",
+            "torchsnap:gadget/gadget-events@TRACK.0",
+            "torchsnap:other/clipboard@TRACK.0",
             "torchsnap:host",
-            "foo:bar/clipboard@0.10.0",
+            "foo:bar/clipboard@TRACK.0",
             "clipboard",
             "",
         ] {
-            assert_eq!(classify(name), Import::Unknown(name.to_owned()), "{name}");
+            let name = versioned(name);
+            assert_eq!(classify(&name), Import::Unknown(name.clone()), "{name}");
         }
     }
 
@@ -587,12 +598,12 @@ mod tests {
             matches!(&previous, Import::Mismatch(m) if m.to_string().contains("rebuild")),
             "{previous:?}"
         );
-        let newer = classify("torchsnap:gadget/no-such-interface@0.11.0");
+        let newer = classify(&versioned("torchsnap:gadget/no-such-interface@NEWER.0"));
         assert!(
             matches!(&newer, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{newer:?}"
         );
-        let host_package = classify("torchsnap:host/clipboard@0.11.0");
+        let host_package = classify(&versioned("torchsnap:host/clipboard@NEWER.0"));
         assert!(
             matches!(&host_package, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{host_package:?}"
@@ -602,45 +613,49 @@ mod tests {
     #[test]
     fn classify_reads_a_version_only_from_the_two_torchsnap_packages() {
         for name in [
-            "xtorchsnap:host/a@0.11.0",
+            "xtorchsnap:host/a@NEWER.0",
             "xtorchsnap:gadget/a@0.1.0",
-            "other:torchsnap:host/a@0.11.0",
-            "foo/torchsnap:gadget/a@0.11.0",
-            "torchsnap:hosts/a@0.11.0",
-            "torchsnap:host2/a@0.11.0",
-            "Torchsnap:Gadget/a@0.11.0",
+            "other:torchsnap:host/a@NEWER.0",
+            "foo/torchsnap:gadget/a@NEWER.0",
+            "torchsnap:hosts/a@NEWER.0",
+            "torchsnap:host2/a@NEWER.0",
+            "Torchsnap:Gadget/a@NEWER.0",
             "wasix:cli/stdout@0.2.9",
-            "torchsnap:gadget/a/b@0.11.0",
+            "torchsnap:gadget/a/b@NEWER.0",
         ] {
-            assert_eq!(classify(name), Import::Unknown(name.to_owned()), "{name}");
+            let name = versioned(name);
+            assert_eq!(classify(&name), Import::Unknown(name.clone()), "{name}");
         }
     }
 
     #[test]
     fn classify_reads_the_track_of_a_prerelease_or_a_build_version() {
         for name in [
-            "torchsnap:host/clipboard@0.10.0-rc.1",
-            "torchsnap:host/clipboard@0.10.0+build.7",
-            "torchsnap:host/clipboard@0.10.0-rc.1+build.7",
+            "torchsnap:host/clipboard@TRACK.0-rc.1",
+            "torchsnap:host/clipboard@TRACK.0+build.7",
+            "torchsnap:host/clipboard@TRACK.0-rc.1+build.7",
         ] {
             assert_eq!(
-                classify(name),
+                classify(&versioned(name)),
                 Import::Gated("clipboard".to_owned()),
                 "{name}"
             );
         }
         for name in [
-            "torchsnap:host/clipboard@0.11.0-rc.1",
+            "torchsnap:host/clipboard@NEWER.0-rc.1",
             "torchsnap:gadget/types@0.3.0+build.7",
         ] {
-            assert!(matches!(classify(name), Import::Mismatch(_)), "{name}");
+            assert!(
+                matches!(classify(&versioned(name)), Import::Mismatch(_)),
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
         assert_eq!(
-            classify("torchsnap:host/clipboard@0.10.1"),
+            classify(&versioned("torchsnap:host/clipboard@TRACK.1")),
             Import::Gated("clipboard".to_owned())
         );
     }
@@ -654,7 +669,7 @@ mod tests {
 
     #[test]
     fn the_gate_refuses_an_import_of_the_removed_types_interface() {
-        let name = format!("torchsnap:gadget/types@{}.0", api::HOST_GADGET_API);
+        let name = versioned("torchsnap:gadget/types@TRACK.0");
         assert_eq!(classify(&name), Import::Unknown(name.clone()));
     }
 
@@ -774,16 +789,15 @@ mod tests {
 
     #[test]
     fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
-        let imports = [
-            "wasi:cli/stdout@0.2.9",
-            "torchsnap:gadget/zzz@0.10.0",
-            "foo:bar/x@1.0.0",
-        ];
+        let zzz = versioned("torchsnap:gadget/zzz@TRACK.0");
+        let imports = ["wasi:cli/stdout@0.2.9", zzz.as_str(), "foo:bar/x@1.0.0"];
         let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("unknown");
         assert_eq!(
             error.to_string(),
-            "gadget `g` imports interfaces this Torchsnap does not provide: \
-             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.10.0]"
+            format!(
+                "gadget `g` imports interfaces this Torchsnap does not provide: \
+                 [foo:bar/x@1.0.0, {zzz}]"
+            )
         );
     }
 
@@ -824,7 +838,7 @@ mod tests {
 
     /// The version part every import of the host's own track holds.
     fn hosts_track() -> String {
-        format!("@{}.", api::HOST_GADGET_API)
+        format!("@{}.", api::GADGET_PACKAGE_API.track())
     }
 
     /// A fixture built before the last WIT change would load as a
@@ -857,7 +871,7 @@ mod tests {
     #[test]
     fn the_blocking_interfaces_are_unknown_to_the_gate() {
         for interface in ["http", "command"] {
-            let import = format!("torchsnap:host/{interface}@0.10.0");
+            let import = versioned(&format!("torchsnap:host/{interface}@TRACK.0"));
             assert_eq!(classify(&import), Import::Unknown(import.clone()));
         }
     }
