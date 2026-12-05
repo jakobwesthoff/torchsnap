@@ -112,7 +112,6 @@ doctor:
 
     echo ""
     echo "WASM gadget toolchain:"
-    check zip             "create .torchsnap gadget archives" "brew install zip"
     check wasm-tools      "inspect/validate WASM components"  "cargo install wasm-tools"
 
     # Check that the wasm32-wasip2 target is installed.

@@ -10,7 +10,6 @@
 # shared `gadget-sdk` workspace member (which has a `Cargo.toml` but no
 # gadget manifest) is transparently skipped.
 
-WASM_BUILD_DIR := "gadgets/target/wasm32-wasip2/release"
 BUNDLED_DIR := "target/bundled-gadgets"
 
 # Build all WASM gadgets
@@ -24,15 +23,17 @@ build-gadgets:
         fi
     done
 
-# Compiles the WASM binary and copies the artifact to the gadget root
-# so DirectorySource can find it via the manifest's `wasm` path during
-# development.
+# `cargo torchsnap build` (tools/gadget-tool) builds the crate for
+# `wasm32-wasip2`, copies the component to the path the manifest's
+# `wasm` names, writes the gadget API of the SDK the crate resolves into
+# the manifest, refuses a manifest the host would refuse and packs
+# `gadgets/<name>.torchsnap`. Authors outside this repository run the
+# same command, installed with `cargo install --git`.
 
 # Build a single WASM gadget by name
 build-gadget name:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir="gadgets/{{ name }}"
 
     # The bangs gadget ships its gitignored bang database as the offline
     # fallback; `tools/verify-bundle` fails a bundle without it.
@@ -40,99 +41,26 @@ build-gadget name:
         just ensure-bang-data
     fi
 
-    # Run cargo from inside the gadget workspace so
-    # `gadgets/.cargo/config.toml` (which sets the default
-    # target to `wasm32-wasip2`) is picked up and we share
-    # the workspace-level `gadgets/target/` build cache
-    # across every gadget.
-    (cd gadgets && cargo build --manifest-path "{{ name }}/Cargo.toml" --release)
-
-    # Read the wasm filename from the manifest and copy the
-    # built artifact to the gadget root directory.
-    wasm_file=$(tools/toml-get "$dir/manifest.toml" gadget.wasm)
-    # Cargo names the artifact after the crate name with
-    # hyphens replaced by underscores.
-    crate_name=$(tools/toml-get "$dir/Cargo.toml" package.name | tr '-' '_')
-    src="{{ WASM_BUILD_DIR }}/${crate_name}.wasm"
-    if [ -f "$src" ]; then
-        cp "$src" "$dir/$wasm_file"
-        echo "Copied $src → $dir/$wasm_file"
-    else
-        echo "Warning: expected artifact not found: $src"
-        exit 1
-    fi
-
-    # The manifest names the gadget API of the WIT package the build
-    # used, so the host can say "rebuild the gadget" instead of showing
-    # a linker error when it meets a component for another API.
-    tools/stamp-gadget-api "$dir/manifest.toml"
-
-    just package-gadget "{{ name }}"
+    cargo run --quiet --manifest-path "{{ justfile_directory() }}/Cargo.toml" \
+        -p torchsnap-gadget-tool --bin cargo-torchsnap -- build "gadgets/{{ name }}"
 
 # Package a gadget directory into a .torchsnap zip archive.
 #
-# **Blacklist semantics**: every file under the gadget directory
-# is included by default. The recipe excludes only known build
-# artifacts and source files that shouldn't ship to users. This
-# means new manifest features that reference additional files
-# (e.g. SQL migrations, asset bundles, fixture data) work
-# automatically — gadget authors don't need to update this
-# recipe whenever they add a new file kind, and we can't
-# silently leave a file out of the archive that the runtime
-# loader expects to find.
-#
-# Excluded paths (build inputs and developer-only artifacts):
-#
-# - `target/`        — Rust build output, the compiled `.wasm`
-#                       lives at the gadget root after
-#                       `build-gadget` copies it there
-# - `Cargo.toml`,
-#   `Cargo.lock`     — Rust build manifests, not runtime config
-# - `src/`           — Rust source, only the compiled binary
-#                       ships
-# - `.gitignore`,
-#   `.git/`          — VCS metadata
-# - `*.torchsnap`    — never include a stale archive in a new
-#                       archive
+# **Blacklist semantics**: every file under the gadget directory is
+# included by default, except the build inputs `target/`, `Cargo.toml`,
+# `Cargo.lock`, `src/`, `.gitignore` and `.git/` at its root and any
+# `*.torchsnap` file. New manifest features that reference additional
+# files (SQL migrations, asset bundles, fixture data) work without a
+# change here, and no file the runtime loader expects is left out
+# silently. The tool checks the manifest as `build-gadget` does and
+# needs the component at the path the manifest names.
 
 # Package a gadget directory into a .torchsnap zip archive
 package-gadget name:
     #!/usr/bin/env bash
     set -euo pipefail
-    dir="gadgets/{{ name }}"
-
-    # Sanity check: the WASM binary must exist at the path
-    # the manifest declares, or the archive would hold a gadget
-    # the host cannot run.
-    wasm_file=$(tools/toml-get "$dir/manifest.toml" gadget.wasm)
-    if [ ! -f "$dir/$wasm_file" ]; then
-        echo "Error: WASM binary not found: $dir/$wasm_file"
-        echo "Run 'just build-gadget {{ name }}' first"
-        exit 1
-    fi
-
-    archive="gadgets/{{ name }}.torchsnap"
-
-    # Remove any stale archive from a previous run before
-    # packing. `zip -r` would otherwise update-in-place, which
-    # leaves files from the previous run inside the archive
-    # even if they no longer exist on disk.
-    rm -f "$archive"
-
-    # Pack everything under the gadget directory using `zip -r`,
-    # excluding the blacklist patterns documented above. Paths
-    # inside the archive are relative to the gadget root.
-    cd "$dir"
-    zip -r "../../$archive" . \
-        -x 'target/*' \
-        -x 'Cargo.toml' \
-        -x 'Cargo.lock' \
-        -x 'src/*' \
-        -x '.gitignore' \
-        -x '.git/*' \
-        -x '*.torchsnap'
-
-    echo "Packaged → $archive"
+    cargo run --quiet --manifest-path "{{ justfile_directory() }}/Cargo.toml" \
+        -p torchsnap-gadget-tool --bin cargo-torchsnap -- pack "gadgets/{{ name }}"
 
 # Stage the curated set of bundled WASM gadgets into
 # `target/bundled-gadgets/` so `tools/bundle-app` can copy them

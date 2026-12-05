@@ -80,8 +80,8 @@ There is **no `cargo-component`**. Gadget crates depend on the
 `wit_bindgen::generate!` invocation. A gadget compiles with
 `cargo build --release` in the `gadgets/` workspace, whose default
 target `gadgets/.cargo/config.toml` sets to `wasm32-wasip2`;
-`just build-gadget` runs that build and puts the component where the
-app finds it (see [Building](#building)).
+`cargo torchsnap build` (run by `just build-gadget`) runs that build and
+puts the component where the app finds it (see [Building](#building)).
 
 ---
 
@@ -201,20 +201,51 @@ service modules and the logging macros into scope.
 
 ### Building
 
-From the repository root:
+`cargo torchsnap build [<dir>]` builds the gadget in `<dir>` (default:
+the current directory), stamps its manifest and packs it. It is a cargo
+subcommand from the `torchsnap-gadget-tool` crate of the Torchsnap
+repository:
 
 ```sh
-just build-gadget mygadget
+cargo install --git https://github.com/jakobwesthoff/torchsnap torchsnap-gadget-tool
 ```
 
-The recipe runs `cargo build --release` for the gadget under
-`gadgets/`, where `gadgets/.cargo/config.toml` makes `wasm32-wasip2`
-the default target. It copies the component from
-`gadgets/target/wasm32-wasip2/release/mygadget_gadget.wasm` to the
-path the manifest's `wasm` field names inside `gadgets/mygadget/`,
-writes the gadget API of the WIT packages into `manifest.toml` as
-`api` (and `level = 1` when the manifest names no level, see
-[`[gadget]`](#gadget-required)), and packs `gadgets/mygadget.torchsnap`.
+In the repository, `just build-gadget mygadget` runs
+`cargo torchsnap build gadgets/mygadget` without installing anything.
+The command works in this order, and writes nothing before the manifest
+check passes:
+
+1. It reads the gadget API from the `torchsnap-gadget-sdk` the gadget
+   resolves (`cargo metadata`): `major.minor` of the package line in the
+   SDK's `wit/torchsnap-gadget.wit`. A gadget outside the repository gets
+   the number of the SDK it builds with.
+2. It sets `api` in `[gadget]` to that number, and `level = 1` when the
+   manifest names no level (see [`[gadget]`](#gadget-required)). Comments
+   and key order stay, and a second run changes nothing.
+3. It checks the stamped manifest with the rules Torchsnap applies when
+   it enables a gadget or reviews an install. Whatever Torchsnap would
+   refuse stops the command with the same words: a bad `version`, a path
+   that leaves the gadget, an unknown permission key, SQL storage
+   without its table, a `prefixes` key, and an `api` or `level` this
+   Torchsnap does not run. A key Torchsnap ignores, or a database size
+   past its cap, prints a `warning:` line and does not stop the build.
+4. It runs `cargo build --release --target wasm32-wasip2` for the
+   gadget's crate (the target must be installed:
+   `rustup target add wasm32-wasip2`) and copies the component cargo
+   reports to the path `gadget.wasm` names. The crate needs
+   `crate-type = ["cdylib"]` in its `[lib]`.
+5. It writes `<dir>.torchsnap` next to the directory, for example
+   `gadgets/mygadget.torchsnap`. The archive holds every file under
+   `<dir>` except `target/`, `Cargo.toml`, `Cargo.lock`, `src/`,
+   `.gitignore` and `.git/` at the top of the directory, and any
+   `*.torchsnap` file. A new file kind a manifest points at (migrations,
+   assets) needs no change to the command.
+
+`cargo torchsnap pack [<dir>]` runs steps 3 and 5 for a gadget that is
+built already. It does not run cargo and does not change the manifest;
+it stops when the component is missing at the path the manifest names
+and when the manifest's `api` or `level` is one Torchsnap does not run.
+`just package-gadget mygadget` runs it.
 
 A plain `cargo build --release -p mygadget-gadget` compiles the
 component but copies nothing to the path the manifest names, so the app
@@ -1978,8 +2009,8 @@ description = "Short one-liner"
 version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.10"                 # optional; written by `just build-gadget`
-level       = 1                      # optional; written by `just build-gadget`
+api         = "0.10"                 # optional; written by `cargo torchsnap build`
+level       = 1                      # optional; written by `cargo torchsnap build`
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -1999,14 +2030,15 @@ the versions: "built for gadget API 0.9, this Torchsnap needs 0.10,
 rebuild the gadget against the current SDK". Without `api` the host
 reads the version from a versioned import of another API, such as
 `torchsnap:gadget/...@0.3.0`, and shows the same message.
-`just build-gadget` writes the value of the WIT packages into
-`manifest.toml` before it packs the archive. A value that is not
+`cargo torchsnap build` (which `just build-gadget` runs) writes the
+value of the WIT packages into `manifest.toml` before it packs the
+archive. A value that is not
 `major.minor` fails the manifest load.
 
 `level` is the UI level the gadget was built for, a positive integer.
 1 is the only level. A gadget that declares a higher one does not
 start, with the same "needs a newer version of Torchsnap" message.
-`just build-gadget` writes `level = 1` when the manifest names none.
+`cargo torchsnap build` writes `level = 1` when the manifest names none.
 The host checks `api` and `level` before it parses the settings page and
 before it refuses a `prefixes` key, so a gadget for another API gets the
 version message and not a page or prefix error.

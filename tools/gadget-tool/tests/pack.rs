@@ -143,3 +143,55 @@ fn an_archive_that_cannot_be_written_is_a_write_error() {
         pack(&dir, &sandbox.root.join("no/such/parent/x.torchsnap")).expect_err("no parent");
     assert!(matches!(error, Error::Write { .. }), "{error}");
 }
+
+/// The tree and the members `zip -r . -x 'target/*' 'Cargo.toml' ...` made
+/// for the recipe this tool replaced, recorded once with the real `zip`.
+#[test]
+fn the_members_are_those_the_zip_recipe_made() {
+    let sandbox = Sandbox::new();
+    let dir = sandbox.root.join("demo");
+    for file in [
+        "manifest.toml",
+        "demo.wasm",
+        "README.md",
+        "assets/bang.json",
+        "assets/src/keep.txt",
+        "migrations/001.sql",
+        "Cargo.toml",
+        "Cargo.lock",
+        ".gitignore",
+        "src/lib.rs",
+        "target/debug/x",
+        ".git/HEAD",
+        "old.torchsnap",
+        "assets/nested.torchsnap",
+        "nested/target/z",
+        "nested/Cargo.toml",
+    ] {
+        write(&dir.join(file), "x");
+    }
+    fs::create_dir_all(dir.join("empty")).expect("created");
+    let archive = sandbox.root.join("demo.torchsnap");
+    pack(&dir, &archive).expect("packs");
+    let mut packed = members(&archive);
+    packed.sort();
+    assert_eq!(
+        packed,
+        [
+            "README.md",
+            "assets/",
+            "assets/bang.json",
+            "assets/src/",
+            "assets/src/keep.txt",
+            "demo.wasm",
+            "empty/",
+            "manifest.toml",
+            "migrations/",
+            "migrations/001.sql",
+            "nested/",
+            "nested/Cargo.toml",
+            "nested/target/",
+            "nested/target/z",
+        ]
+    );
+}

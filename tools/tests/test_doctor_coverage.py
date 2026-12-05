@@ -723,7 +723,7 @@ class DoctorToolsTest(unittest.TestCase):
 
     def test_the_real_doctor_recipe_is_read_through_both_forms(self):
         listed = doctor_tools(DOCTOR.read_text())
-        for expected in ("rustup", "cargo-about", "xcodebuild", "metal", "zip", "wasm-tools"):
+        for expected in ("rustup", "cargo-about", "xcodebuild", "metal", "wasm-tools"):
             self.assertIn(expected, listed)
         self.assertNotIn("cargo-audit", listed)
 
@@ -754,10 +754,10 @@ class FullcycleTest(unittest.TestCase):
     def test_the_walk_reaches_what_fullcycle_really_runs(self):
         dump = load_dump()
         recipes = set(reachable(dump))
-        for expected in ("bundle-smoke", "build-gadget", "package-gadget", "asset-bang-data"):
+        for expected in ("bundle-smoke", "build-gadget", "asset-bang-data"):
             self.assertIn(expected, recipes)
         tools = called_tools(dump)
-        for expected in ("zip", "wasm-tools", "cargo-about", "curl", "jq", "shellcheck", "cargo"):
+        for expected in ("wasm-tools", "cargo-about", "curl", "jq", "shellcheck", "cargo"):
             self.assertIn(expected, tools)
 
     def test_doctor_lists_every_tool_fullcycle_calls(self):

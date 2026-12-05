@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the live contract the new copy, and `release-build` refuses a copy that
   differs from it.
 
+- For gadget authors: `cargo torchsnap build [<dir>]` builds a gadget for
+  `wasm32-wasip2`, copies the component to the path `gadget.wasm` names,
+  writes the gadget API of the SDK the gadget resolves into `manifest.toml`
+  (and `level = 1` when there is none), refuses a manifest Torchsnap would
+  refuse and packs `<dir>.torchsnap`. `cargo torchsnap pack [<dir>]` packs
+  a gadget that is built already after the same manifest check. Install
+  the tool with `cargo install --git https://github.com/jakobwesthoff/torchsnap torchsnap-gadget-tool`.
+  `just build-gadget` and `just package-gadget` run it, so a repository
+  gadget is judged by the same rules.
+
 - The install review and the gadget cards show how long a program a
   gadget may run, how much output it may keep and how much input it may
   be given, when the gadget's rule limits them. A card lists a program's

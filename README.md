@@ -63,7 +63,7 @@ Design rationale for individual subsystems lives in
    among them rustup, jq, git, ripgrep, shellcheck, cargo-about,
    bash 5 or newer (the `/bin/bash` of macOS is 3.2; `brew install
    bash` and put it before `/bin/bash` on `PATH`), Python 3.11 or
-   newer, Xcode with its Metal toolchain, zip, wasm-tools,
+   newer, Xcode with its Metal toolchain, wasm-tools,
    ImageMagick, curl and uv, and lists how to install the missing
    ones.
 2. Run `just install`. It generates the gitignored assets the build
