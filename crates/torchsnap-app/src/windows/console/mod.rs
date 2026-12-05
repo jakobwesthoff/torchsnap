@@ -23,7 +23,7 @@ use gpui::{
 };
 use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, move_focus};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, keep_focus, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::{Button, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
 use torchsnap_ui::keys::Combo;
@@ -191,7 +191,12 @@ impl ConsoleWindow {
             field
         });
 
+        let focus = cx.focus_handle();
         let subscriptions = vec![
+            // The operation chip and the "new" button come and go. When the
+            // one that has focus goes, focus returns to the window so that
+            // its keys keep working.
+            keep_focus(&focus, window, cx),
             cx.subscribe_in(&model, window, Self::on_model_event),
             cx.observe(&columns, |_, _, cx| cx.notify()),
             cx.observe(&model, |this, _, cx| {
@@ -224,7 +229,7 @@ impl ConsoleWindow {
             columns,
             applied_revision: 0,
             filter,
-            focus: cx.focus_handle(),
+            focus,
             list_focus: cx.focus_handle().tab_stop(true),
             pending: 0,
             copied_all: false,

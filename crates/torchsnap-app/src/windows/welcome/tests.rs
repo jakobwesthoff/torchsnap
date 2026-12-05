@@ -724,6 +724,43 @@ fn going_back_from_the_last_page_by_the_arrow_returns_focus_to_the_forward_butto
 }
 
 // =========================================================
+// Keys survive a focused element that goes away
+// =========================================================
+
+#[gpui::test]
+fn a_go_back_button_that_goes_away_while_focused_leaves_the_windows_keys_working(
+    cx: &mut TestAppContext,
+) {
+    let (rig, handle, mut visual) = done_with_problem(
+        ShortcutProblem::Rejected {
+            error: torchsnap_core::error::SharedError::msg("taken"),
+        },
+        cx,
+    );
+    let root = handle
+        .read_with(&visual, |welcome, cx| welcome.focus_handle(cx))
+        .expect("the window is open");
+    press(&mut visual, "tab");
+    assert!(exists(&mut visual, "welcome-go-back-to-shortcut"));
+    assert!(!visual.update(|window, _| root.is_focused(window)));
+
+    // The shortcut starts to work, so the button that has focus is gone.
+    rig.shortcuts.replace([]);
+    visual.run_until_parked();
+    assert!(!exists(&mut visual, "welcome-go-back-to-shortcut"));
+
+    assert!(
+        visual.update(|window, _| root.is_focused(window)),
+        "the window took focus back"
+    );
+    press(&mut visual, "tab");
+    assert!(
+        !visual.update(|window, _| root.is_focused(window)),
+        "Tab, bound under the window's key context, moves focus on"
+    );
+}
+
+// =========================================================
 // The last page and finishing
 // =========================================================
 

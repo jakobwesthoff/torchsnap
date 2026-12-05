@@ -345,6 +345,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The welcome and the developer console windows keep their keys when the
+  control that has keyboard focus goes away, such as the console's
+  operation chip after it is pressed: focus returns to the window, so Tab
+  and the window's shortcuts keep working until the next click.
 - On the last page of the welcome window keyboard focus starts on the
   page heading, which Tab skips, so that a second Return does not open
   the launcher and finish the welcome before the shortcut was tried.

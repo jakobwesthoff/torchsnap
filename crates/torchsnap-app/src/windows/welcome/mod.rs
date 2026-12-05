@@ -26,7 +26,7 @@ use torchsnap_core::shortcuts::ShortcutProblem;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, ButtonVariant, ShortcutKeys, Switch};
 use torchsnap_ui::icon::Icon;
@@ -129,7 +129,18 @@ impl Welcome {
             ShortcutSection::new(spec, key_source, section, section_shortcuts, window, cx)
         });
 
+        // Without a focused element Tab and the keymap have no window to
+        // reach.
+        let focus = cx.focus_handle();
+        let forward_focus = cx.focus_handle();
+        let heading_focus = cx.focus_handle();
+        window.focus(&forward_focus, cx);
+
         let subscriptions = vec![
+            // The way back on the last page appears and goes with the
+            // shortcut's problem. When the element that has focus goes,
+            // focus returns to the window so that its keys keep working.
+            keep_focus(&focus, window, cx),
             cx.observe_in(&model, window, |this, model, window, cx| {
                 let page = model.read(cx).page();
                 if page != this.shown_page {
@@ -154,12 +165,6 @@ impl Welcome {
             }),
         ];
 
-        // Without a focused element Tab and the keymap have no window to
-        // reach.
-        let focus = cx.focus_handle();
-        let forward_focus = cx.focus_handle();
-        let heading_focus = cx.focus_handle();
-        window.focus(&forward_focus, cx);
         let shown_page = model.read(cx).page();
 
         let mascot = load_mascot(DONE_MASCOT_SIZE, window, cx);

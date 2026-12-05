@@ -1908,3 +1908,64 @@ fn a_second_copy_while_one_waits_replaces_it(cx: &mut TestAppContext) {
         .expect("alive");
     assert_eq!(copies, 1, "the first copy was dropped before it finished");
 }
+
+// =========================================================
+// Keys survive a focused element that goes away
+// =========================================================
+
+/// Presses and releases `key`. A focused button clicks on the release.
+fn press(visual: &mut VisualTestContext, key: &str) {
+    let keystroke = gpui::Keystroke::parse(key).expect("the test names a valid key");
+    visual.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    visual.simulate_event(gpui::KeyUpEvent { keystroke });
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+fn the_window_keys_work_after_the_focused_operation_chip_clears_itself(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(
+        vec![sourced(1, None, Some(7)), sourced(2, None, Some(8))],
+        0,
+    );
+    visual.run_until_parked();
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down o");
+    let operation = |handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext| {
+        handle
+            .read_with(visual, |window, cx| {
+                window.model.read(cx).view().operation()
+            })
+            .expect("alive")
+    };
+    assert_eq!(operation(handle, visual), Some(7), "the chip is shown");
+    let (root, filter) = handle
+        .read_with(visual, |window, cx| {
+            (window.focus.clone(), window.filter.focus_handle(cx))
+        })
+        .expect("alive");
+
+    // The chip follows the filter in the tab order and clears the
+    // operation when pressed, which removes the chip that has focus.
+    visual.simulate_keystrokes("cmd-f");
+    press(visual, "tab");
+    press(visual, "enter");
+    assert_eq!(operation(handle, visual), None, "the chip cleared itself");
+
+    assert!(
+        visual.update(|window, _| root.is_focused(window)),
+        "the window took focus back"
+    );
+    assert!(!visual.update(|window, _| filter.is_focused(window)));
+    visual.simulate_keystrokes("cmd-f");
+    assert!(
+        visual.update(|window, _| filter.is_focused(window)),
+        "the find key, bound under the window's context, still works"
+    );
+}
