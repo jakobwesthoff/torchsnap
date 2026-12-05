@@ -52,8 +52,12 @@ Core builds one file copy of each record and the app formats it.
   and invisible formatting characters (C0, DEL, C1, soft hyphen, zero
   width and bidirectional controls, line and paragraph separators, BOM)
   and the backslash are escaped, then the text is cut in the middle to
-  its cap with a marker. Redaction runs before any cut so a cut cannot
-  leave half a URL.
+  its cap with a marker. The cut to 64 KiB keeps the first and the last
+  32 KiB. A word (up to whitespace, a quote or a bracket, where a URL
+  ends) that one of its two seams splits loses its piece on that side
+  when the whole word holds a `://`, so no part of a URL is left without
+  its scheme. Redaction runs before the cut to the cap, so that cut
+  cannot leave half a URL.
 - Caps: a message is cut to 1 KiB when it is limited (what a gadget
   writes, and the host records of its capability calls) and to 4 KiB for
   every other host record. The limiter counts the bytes of the message
