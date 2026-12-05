@@ -6,9 +6,11 @@ tags: [ux]
 ---
 # Support user-provided themes beyond light and dark
 
-The GPUI build has two fixed palettes, `Palette::light()` and
-`Palette::dark()` in `crates/torchsnap-ui/src/theme/colors.rs`, and follows
-the OS appearance (ADR 0076; the Theme setting is gone). Users should be
+The GPUI build has two fixed palettes, `Colors::light()` and
+`Colors::dark()` in `crates/torchsnap-ui/src/theme/colors.rs` (`Palette` is
+an alias of `Colors`), and follows
+the OS appearance; there is no theme setting (module documentation of
+`crates/torchsnap-ui/src/theme/mod.rs`, `Theme::sync`). Users should be
 able to install and switch between alternative visual themes beyond the
 built-in light and dark.
 
@@ -51,8 +53,11 @@ built-in light and dark.
 
 Every window takes its colours from one `Palette` value
 (`crates/torchsnap-ui/src/theme/mod.rs`, `palette(cx)`), chosen from the
-OS appearance. User themes would be additional palettes read from files at
-start and a way to choose one; that choice reintroduces the Theme setting
+OS appearance. The seam for other colours exists: a `ThemeSet` holds a
+`light` and a `dark` `Colors`, and `Theme::install` replaces the standard
+set (`ThemeSet::standard()`); no host calls it yet (2026-11-20). User
+themes would be additional sets read from files at start and a way to
+choose one; that choice reintroduces the Theme setting
 that the rewrite removed, so the settings design has to say how a theme
 and the OS light/dark switch combine (a theme per appearance, or a theme
 that replaces both).

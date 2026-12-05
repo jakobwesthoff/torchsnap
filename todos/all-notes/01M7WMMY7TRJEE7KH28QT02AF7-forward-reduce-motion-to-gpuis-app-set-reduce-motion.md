@@ -30,14 +30,20 @@ ignores the setting.
 
 - `crates/torchsnap-app/src/platform.rs`, `apply_reduce_motion`, copies
   the OS value into `Theme::set_reduce_motion`
-  (`crates/torchsnap-ui/src/theme/mod.rs:161`), which never calls
+  (`crates/torchsnap-ui/src/theme/mod.rs`, around line 161), which never calls
   `cx.set_reduce_motion`.
 - `ProgressBar` checks `Theme::of(cx).reduce_motion` before its
-  `with_animation` pulse (`crates/torchsnap-ui/src/controls/progress_bar.rs:99`).
-  Transitions go through `motion::duration` (`motion/mod.rs:89`).
+  `with_animation` pulse (`crates/torchsnap-ui/src/controls/progress_bar.rs`, around line 99).
+  Transitions go through `motion::duration` (`crates/torchsnap-ui/src/motion/mod.rs`, around line 89).
 
 Nothing behaves wrong today, as far as a read of the code shows: every
-animation found does its own check.
+animation found does its own check. `with_animation` has four callers,
+each behind a `Theme::of(cx).reduce_motion` branch (read 2026-11-20 on
+the base and in step R3's branch, which adds none):
+`crates/torchsnap-ui/src/controls/progress_bar.rs`,
+`crates/torchsnap-app/src/windows/welcome/mod.rs` (the page fade),
+`crates/torchsnap-app/src/shared/launcher_parts/mascot_info_overlay.rs`
+and `crates/torchsnap-app/src/windows/settings/page_view.rs`.
 
 ## Suggested change
 
