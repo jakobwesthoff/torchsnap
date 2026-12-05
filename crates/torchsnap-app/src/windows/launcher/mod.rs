@@ -128,6 +128,15 @@ impl Focusable for Launcher {
     }
 }
 
+/// The icon in the control channel's `<kind>:<value>` form.
+fn snapshot_icon(icon: &EntryIcon) -> String {
+    match icon {
+        EntryIcon::HeroIcon(name) => format!("heroicon:{name}"),
+        EntryIcon::AssetIcon(path) => format!("asset:{}", path.display()),
+        EntryIcon::Emoji(emoji) => format!("emoji:{emoji}"),
+    }
+}
+
 impl Launcher {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
@@ -275,6 +284,12 @@ impl Launcher {
                 id: entry.id.clone(),
                 title: entry.title.clone(),
                 subtitle: entry.subtitle.clone(),
+                icon: entry.icon.as_ref().map(snapshot_icon),
+                actions: entry
+                    .actions
+                    .iter()
+                    .map(|action| slots::slot_name(action.slot).to_owned())
+                    .collect(),
             })
             .collect();
         let selected = self.list.selected();
@@ -1563,6 +1578,37 @@ mod tests {
         assert_eq!(snapshot.selected_index, Some(1));
         assert!(snapshot.input_focused);
         assert!(snapshot.inline_view.is_none() && snapshot.gadget_view.is_none());
+    }
+
+    #[gpui::test]
+    fn the_snapshot_names_each_entrys_icon_and_filled_slots(cx: &mut TestAppContext) {
+        let mut with_icons = entries(&[
+            ("alpha app", &[ActionSlot::Primary, ActionSlot::Reveal]),
+            ("alpha cog", &[]),
+            ("alpha mood", &[]),
+            ("alpha plain", &[]),
+        ]);
+        with_icons[0].icon = Some(EntryIcon::AssetIcon("/cache/icons/alpha.webp".into()));
+        with_icons[1].icon = Some(EntryIcon::HeroIcon("cog-6-tooth".into()));
+        with_icons[2].icon = Some(EntryIcon::Emoji("x".into()));
+        let (_window, _fake) = open_launcher(backend(with_icons), cx);
+
+        cx.update(|cx| session::set_query("alpha".into(), cx));
+        cx.run_until_parked();
+
+        let results = cx.update(session::snapshot).results;
+        let icons: Vec<Option<&str>> = results.iter().map(|entry| entry.icon.as_deref()).collect();
+        assert_eq!(
+            icons,
+            [
+                Some("asset:/cache/icons/alpha.webp"),
+                Some("heroicon:cog-6-tooth"),
+                Some("emoji:x"),
+                None
+            ]
+        );
+        assert_eq!(results[0].actions, ["primary", "reveal"]);
+        assert!(results[3].actions.is_empty());
     }
 
     #[gpui::test]

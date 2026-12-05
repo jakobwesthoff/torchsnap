@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The control API's `snapshot` lists each result's `icon` and filled
+  `actions` in the GPUI build.
+
 ### Fixed
 
 - A gadget that panics while handling a setting change no longer stops

@@ -12,6 +12,7 @@ pub mod verify_mode;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Entity, Global};
@@ -62,6 +63,7 @@ pub fn init(cx: &mut App) {
         return;
     };
     let platform = cx.global::<AppState>().platform.clone();
+    let pending = follow_pending_changes(cx);
     let backend = feed_backend(&platform).unwrap_or_else(|error| {
         log::error!("the updater is unavailable: {error}");
         Arc::new(UnavailableBackend::new(error.to_string()))
@@ -72,14 +74,32 @@ pub fn init(cx: &mut App) {
             settings: settings_store,
             data_dir,
             context: check_context(&platform),
-            // TODO: S5 counts the install queue here once `InstallModel`
-            // exists.
-            pending_gadget_changes: Box::new(|| 0),
+            pending_gadget_changes: {
+                let pending = pending.clone();
+                Box::new(move || pending.load(Ordering::Relaxed))
+            },
         },
     ));
     let settings = app_state::models(cx).settings;
     init_with(port, settings, BlockingPool::Core, app_state::quit, cx);
     commands::register(cx);
+}
+
+/// The number of gadget changes the restart will apply, kept current from
+/// `InstallModel`. The state machine reads it on a pool thread, where the
+/// model itself is out of reach.
+fn follow_pending_changes(cx: &mut App) -> Arc<AtomicUsize> {
+    let count = Arc::new(AtomicUsize::new(0));
+    let Some(install) = crate::install::try_model(cx) else {
+        return count;
+    };
+    count.store(install.read(cx).pending().len(), Ordering::Relaxed);
+    let shared = count.clone();
+    cx.observe(&install, move |install, cx| {
+        shared.store(install.read(cx).pending().len(), Ordering::Relaxed);
+    })
+    .detach();
+    count
 }
 
 /// Builds the model over `port` and makes the app quit through
@@ -172,7 +192,7 @@ pub fn run_schedule(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::cell::Cell;
 
     use gpui::TestAppContext;
     use torchsnap_core::updates::state::{InstallOutcome, Phase};
@@ -181,41 +201,41 @@ mod tests {
     use crate::test_support::settings::{FakeSettings, settings_model};
     use crate::test_support::update::FakeUpdate;
 
-    static SHOWN: AtomicUsize = AtomicUsize::new(0);
-    static QUIT: AtomicUsize = AtomicUsize::new(0);
+    // One counter per test thread: tests run in parallel, and a shared
+    // counter would let one test reset another's.
+    thread_local! {
+        static SHOWN: Cell<usize> = const { Cell::new(0) };
+        static QUIT: Cell<usize> = const { Cell::new(0) };
+    }
 
     fn count_show(_: &mut App) {
-        SHOWN.fetch_add(1, Ordering::SeqCst);
+        SHOWN.with(|shown| shown.set(shown.get() + 1));
     }
 
     #[gpui::test]
     fn the_marker_shows_the_launcher_once_and_is_consumed(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().expect("temp dir");
         marker::write(dir.path()).expect("writes");
-        SHOWN.store(0, Ordering::SeqCst);
+        SHOWN.with(|shown| shown.set(0));
 
         cx.update(|cx| take_marker_with(dir.path(), count_show, cx));
-        assert_eq!(SHOWN.load(Ordering::SeqCst), 1, "the marker shows it");
+        assert_eq!(SHOWN.with(Cell::get), 1, "the marker shows it");
         assert!(!dir.path().join(".show-launcher-after-update").exists());
 
         cx.update(|cx| take_marker_with(dir.path(), count_show, cx));
-        assert_eq!(
-            SHOWN.load(Ordering::SeqCst),
-            1,
-            "a second start shows nothing"
-        );
+        assert_eq!(SHOWN.with(Cell::get), 1, "a second start shows nothing");
     }
 
     #[gpui::test]
     fn without_a_marker_the_launcher_stays_hidden(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().expect("temp dir");
-        SHOWN.store(0, Ordering::SeqCst);
+        SHOWN.with(|shown| shown.set(0));
         cx.update(|cx| take_marker_with(dir.path(), count_show, cx));
-        assert_eq!(SHOWN.load(Ordering::SeqCst), 0);
+        assert_eq!(SHOWN.with(Cell::get), 0);
     }
 
     fn quit_counter(_: &mut App) {
-        QUIT.fetch_add(1, Ordering::SeqCst);
+        QUIT.with(|quit| quit.set(quit.get() + 1));
     }
 
     fn model_over(
@@ -234,26 +254,26 @@ mod tests {
     fn a_finished_install_quits_the_app(cx: &mut TestAppContext) {
         let fake = FakeUpdate::new(Phase::Idle);
         let model = model_over(&fake, quit_counter, cx);
-        QUIT.store(0, Ordering::SeqCst);
+        QUIT.with(|quit| quit.set(0));
         fake.set_install_outcome(InstallOutcome::Installed);
 
         model.update(cx, |model, cx| model.install(cx));
         cx.run_until_parked();
 
-        assert_eq!(QUIT.load(Ordering::SeqCst), 1);
+        assert_eq!(QUIT.with(Cell::get), 1);
     }
 
     #[gpui::test]
     fn a_failed_install_keeps_the_app_running(cx: &mut TestAppContext) {
         let fake = FakeUpdate::new(Phase::Idle);
         let model = model_over(&fake, quit_counter, cx);
-        QUIT.store(0, Ordering::SeqCst);
+        QUIT.with(|quit| quit.set(0));
         fake.set_install_outcome(InstallOutcome::Failed);
 
         model.update(cx, |model, cx| model.install(cx));
         cx.run_until_parked();
 
-        assert_eq!(QUIT.load(Ordering::SeqCst), 0);
+        assert_eq!(QUIT.with(Cell::get), 0);
     }
 
     #[gpui::test]
@@ -314,5 +334,33 @@ mod tests {
         cx.executor().advance_clock(Duration::from_secs(3_600));
         cx.run_until_parked();
         assert!(fake.calls().is_empty(), "a dropped model is not asked");
+    }
+
+    #[gpui::test]
+    fn the_pending_gadget_count_follows_the_install_model(cx: &mut TestAppContext) {
+        use torchsnap_core::gadget_install::pending::PendingKind;
+
+        use crate::test_support::install::{FakeInstall, install_model, pending_gadget};
+
+        let fake = FakeInstall::new(vec![], [("a", pending_gadget(PendingKind::Installed))]);
+        let count = cx.update(|cx| {
+            let model = install_model(fake.clone(), cx);
+            crate::install::provide(model, cx);
+            follow_pending_changes(cx)
+        });
+        assert_eq!(count.load(Ordering::Relaxed), 1, "the first read");
+
+        fake.set_pending([
+            ("a", pending_gadget(PendingKind::Installed)),
+            ("b", pending_gadget(PendingKind::Uninstalled)),
+        ]);
+        cx.run_until_parked();
+        assert_eq!(count.load(Ordering::Relaxed), 2, "a change");
+    }
+
+    #[gpui::test]
+    fn without_an_install_model_nothing_is_pending(cx: &mut TestAppContext) {
+        let count = cx.update(follow_pending_changes);
+        assert_eq!(count.load(Ordering::Relaxed), 0);
     }
 }

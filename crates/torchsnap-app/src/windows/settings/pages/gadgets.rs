@@ -896,6 +896,8 @@ mod tests {
             cx.set_global(state);
             let installs = install_model(install_port, cx);
             crate::install::provide(installs, cx);
+            crate::shortcuts::init(crate::test_support::shortcuts::FakeShortcuts::new([]), cx);
+            cx.set_global(crate::models::login_item::PoolOverride::test_executor());
             crate::windows::settings::init(cx);
             settings
         });
