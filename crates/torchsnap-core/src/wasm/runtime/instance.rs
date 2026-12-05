@@ -1861,4 +1861,15 @@ mod tests {
         let render = update.render.expect("the changed query renders again");
         assert!(format!("{render:?}").contains("No notes"), "{render:?}");
     }
+
+    #[test]
+    fn clearing_the_caps_drains_the_sql_handle_reps_of_the_instance() {
+        let (_runtime, instance, _collector) = enabled(MINIMAL);
+        instance.with_state_mut(|state| state.sql_handle_reps.extend([4, 5]));
+
+        instance.clear_caps();
+
+        let left = instance.with_state_mut(|state| state.sql_handle_reps.clone());
+        assert!(left.is_empty(), "{left:?}");
+    }
 }
