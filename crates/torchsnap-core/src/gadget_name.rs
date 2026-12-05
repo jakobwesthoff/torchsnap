@@ -7,6 +7,7 @@
 //! name that reads as "Torchsnap", as a bundled gadget or as another
 //! installed gadget would let a gadget pass for one it is not.
 
+use unicode_normalization::char::is_combining_mark;
 use unicode_security::confusable_detection::skeleton;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -56,16 +57,23 @@ pub fn fixed_protected_names() -> Vec<ProtectedName> {
         .collect()
 }
 
-/// What two names look like to a reader: case folded, confusable
-/// characters mapped to one prototype (UTS #39 skeleton) and spaces
-/// removed, so `Tоrch snap` with a Cyrillic `о` equals `torchsnap`.
+/// What two names look like to a reader: confusable characters mapped to
+/// one prototype (UTS #39 skeleton), case folded, spaces and combining
+/// marks removed, so `Tоrch snap` with a Cyrillic `о` equals `torchsnap`.
+///
+/// The skeleton runs before the folding and again after it. Its table maps
+/// some capitals that folding would turn into another letter first: a
+/// capital `I` reads as a lowercase `l` in the system font and maps to
+/// it, where its lowercase `i` would not. The second pass maps what only
+/// the folded name holds. The skeleton's output is decomposed, so a mark
+/// such as a dot below is a character of its own and is dropped.
 fn look(name: &str) -> String {
-    let folded = name.to_lowercase();
+    let folded = skeleton(name).collect::<String>().to_lowercase();
     skeleton(&folded)
         .collect::<String>()
         .to_lowercase()
         .chars()
-        .filter(|c| !c.is_whitespace())
+        .filter(|c| !c.is_whitespace() && !is_combining_mark(*c))
         .collect()
 }
 
@@ -185,7 +193,7 @@ mod tests {
 
     #[test]
     fn a_name_that_reads_as_a_protected_gadget_is_refused_and_names_it() {
-        for (name, other) in [
+        let cases = [
             ("CALCULATOR", "Calculator"),
             ("Ca1culator", "Calculator"),
             ("\u{441}alculator", "Calculator"),
@@ -193,14 +201,39 @@ mod tests {
             ("clip board", "Clipboard"),
             ("System Settings", "System Settings"),
             ("App Launcher", "App Launcher"),
-        ] {
-            assert_eq!(
-                check(name),
-                Err(DisplayNameError::Collides {
-                    with: other.to_owned()
-                }),
-                "{name:?}"
-            );
+            // A capital I reads as a lowercase l in the system font; the
+            // skeleton maps it so only before the name is folded.
+            ("CaIculator", "Calculator"),
+            ("CIipboard", "Clipboard"),
+            // A combining dot below is a mark on a letter, not a letter.
+            ("To\u{323}rchsnap", "Torchsnap"),
+        ];
+        // Every case is checked, so one that passes does not hide the next.
+        let wrong: Vec<String> = cases
+            .into_iter()
+            .filter_map(|(name, other)| {
+                let expected = Err(DisplayNameError::Collides {
+                    with: other.to_owned(),
+                });
+                let result = check(name);
+                (result != expected).then(|| format!("{name:?} gave {result:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn the_names_of_torchsnap_and_its_own_gadgets_do_not_look_alike() {
+        let bundled = ["Calculator", "Emoji Picker", "Bangs", "Open URL", "Awake"];
+        let names: Vec<String> = fixed_protected_names()
+            .into_iter()
+            .map(|protected| protected.name)
+            .chain(bundled.map(str::to_owned))
+            .collect();
+        for (index, name) in names.iter().enumerate() {
+            for other in &names[index + 1..] {
+                assert_ne!(look(name), look(other), "{name:?} and {other:?}");
+            }
         }
     }
 
