@@ -128,6 +128,10 @@ pub struct WasmGadgetBridge {
     /// guest call, so a test can cut the start there.
     #[cfg(test)]
     after_start: Mutex<Option<BeforeInstance>>,
+    /// Runs right after the guest's `start` returned, so a test can cut the
+    /// start there.
+    #[cfg(test)]
+    after_guest_start: Mutex<Option<BeforeInstance>>,
 }
 
 /// What a test runs in `enable()` before the instance exists.
@@ -775,6 +779,8 @@ impl WasmGadgetBridge {
             before_instance: Mutex::new(None),
             #[cfg(test)]
             after_start: Mutex::new(None),
+            #[cfg(test)]
+            after_guest_start: Mutex::new(None),
         })
     }
 
@@ -1188,10 +1194,30 @@ impl WasmGadgetBridge {
             return Err(e);
         }
 
-        if let Err(error) = self.finish_start(&instance) {
-            let healthy = !is_guest_call_failure(&error);
-            self.slot.fail_start(instance, healthy);
-            return Err(error);
+        #[cfg(test)]
+        if let Some(hook) = &*self.after_guest_start.lock().expect("not poisoned") {
+            hook(self);
+        }
+
+        // A cut that stopped the instance makes every later guest call of
+        // the start a trap, so the start ends at the next look here. The
+        // lane opens only after the last look, so no queued job reaches a
+        // stopped instance through it.
+        self.undo_if_cut(&instance)?;
+        let wake = match self.finish_start(&instance) {
+            Ok(wake) => wake,
+            Err(error) => {
+                let healthy = !is_guest_call_failure(&error);
+                self.slot.fail_start(instance, healthy);
+                return Err(error);
+            }
+        };
+        self.undo_if_cut(&instance)?;
+        if let Some(lane) = self.slot.lane() {
+            if wake {
+                lane.request_wake();
+            }
+            lane.open();
         }
 
         self.spawn_scheduler(instance);
@@ -1204,14 +1230,26 @@ impl WasmGadgetBridge {
         Ok(())
     }
 
+    /// Ends the start when a cut asked for it: the start is undone, with
+    /// the guest's `disable` only when the cut did not stop the instance.
+    fn undo_if_cut(&self, instance: &Arc<WasmGadgetInstance>) -> anyhow::Result<()> {
+        if !self.slot.abort_requested.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let aborted = instance.is_aborted();
+        self.slot.fail_start(Arc::clone(instance), !aborted);
+        anyhow::bail!(TURNED_OFF_WHILE_STARTING)
+    }
+
     /// What follows the guest's `start`: the gadget describes itself, the
-    /// host checks the prefixes it describes, the gadget answers its first
-    /// update (which carries what `start` and its first tasks asked for),
-    /// and the lane opens for what queued meanwhile.
+    /// host checks the prefixes it describes, and the gadget answers its
+    /// first update (which carries what `start` and its first tasks asked
+    /// for). Returns whether the gadget wants to be called again; the
+    /// caller opens the lane for what queued meanwhile.
     ///
     /// A component without `gadget-events` cannot describe itself, so it
     /// claims no prefix.
-    fn finish_start(&self, instance: &Arc<WasmGadgetInstance>) -> anyhow::Result<()> {
+    fn finish_start(&self, instance: &Arc<WasmGadgetInstance>) -> anyhow::Result<bool> {
         let described = if instance.exports.gadget_events.is_some() {
             instance
                 .describe()
@@ -1258,13 +1296,7 @@ impl WasmGadgetBridge {
                 lane.target().settle(&[], &Ok(update));
             }
         }
-        if let Some(lane) = lane {
-            if wake {
-                lane.request_wake();
-            }
-            lane.open();
-        }
-        Ok(())
+        Ok(wake)
     }
 
     /// Tear the gadget down when `result` is the failure of a guest call.
@@ -1346,10 +1378,13 @@ impl Gadget for WasmGadgetBridge {
         // `disable`. For a switch-off the queued off then finds the gadget
         // not running; a coalesced off-then-on costs one more start.
         //
-        // Not covered: a call that reaches the stopped instance between the
-        // cut and `take_instance` below traps and counts as a crash, and a
-        // cut that fetched the instance before it was taken can still cut
-        // the guest's `disable` (a failure record, no crash).
+        // `start_up` looked for a cut after the guest's `start` and before
+        // the lane opened, so this catches only a cut in its last steps. Not
+        // covered: a direct call (a search) that reaches the stopped
+        // instance between that cut and `take_instance` below traps and
+        // counts as a crash, and a cut that fetched the instance before it
+        // was taken can still cut the guest's `disable` (a failure record,
+        // no crash).
         if self.slot.abort_requested.load(Ordering::SeqCst) {
             self.slot.start_failed.store(true, Ordering::SeqCst);
             // An empty slot means a crash or a disable took the instance
@@ -5118,6 +5153,31 @@ migrations = ["migrations/001_init.sql"]
             0,
             "the cut stopped the store, so the guest's disable cannot run"
         );
+    }
+
+    /// A cut that stopped the instance while the guest's `start` ran ends
+    /// the start before the gadget describes itself.
+    #[test]
+    fn a_cut_during_the_guests_start_ends_the_start_before_the_describe() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp.path());
+        *bridge.after_guest_start.lock().expect("not poisoned") =
+            Some(Box::new(Gadget::abort_start));
+
+        let error = Gadget::enable(&bridge).expect_err("the start was cut");
+
+        assert!(
+            format!("{error:#}").contains("turned off while it started"),
+            "{error:#}"
+        );
+        let describes = collector
+            .records()
+            .iter()
+            .filter(|record| record.target == "gadget.describe")
+            .count();
+        assert_eq!(describes, 0, "the gadget described itself after the cut");
+        assert_start_undone(&bridge);
+        assert_eq!(guest_disables(&collector), 0);
     }
 
     #[test]
