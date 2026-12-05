@@ -160,22 +160,30 @@ pub fn watch_reduce_motion(
 /// Reads Reduce Motion from the system and hands it to the theme. The
 /// start step of the theme runs before [`init`] builds the services, so
 /// this reads the system itself instead of going through `AppState`.
-///
-/// A launcher shown by the hotkey reads it again. Later changes arrive
-/// through [`watch_reduce_motion`].
-///
-/// Unit tests set the theme's value themselves and leave it alone here:
-/// reading the machine's setting would make their fades depend on it.
-pub fn sync_reduce_motion(cx: &mut App) {
-    #[cfg(test)]
-    let _ = cx;
-    #[cfg(all(not(test), target_os = "macos"))]
+/// Later changes arrive through [`watch_reduce_motion`].
+pub fn read_system_reduce_motion(cx: &mut App) {
+    #[cfg(target_os = "macos")]
     apply_reduce_motion(
         &torchsnap_platform::macos::appearance::MacAppearance::new(),
         cx,
     );
-    #[cfg(all(not(test), not(target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     apply_reduce_motion(&*Platform::unsupported().appearance, cx);
+}
+
+/// Reads Reduce Motion again from the platform services in `AppState` and
+/// hands it to the theme. A window that fades reads it every time it
+/// opens, so the fade follows the setting even when the platform's change
+/// signal came late. Without `AppState` there is no platform to ask and
+/// the theme keeps its value.
+pub fn sync_reduce_motion(cx: &mut App) {
+    let Some(appearance) = cx
+        .try_global::<AppState>()
+        .map(|state| state.platform.appearance.clone())
+    else {
+        return;
+    };
+    apply_reduce_motion(&*appearance, cx);
 }
 
 #[cfg(test)]

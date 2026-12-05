@@ -108,7 +108,7 @@ impl StartSteps for AppStart {
 
     fn theme(&mut self, cx: &mut App) {
         torchsnap_ui::theme::init(cx);
-        platform::sync_reduce_motion(cx);
+        platform::read_system_reduce_motion(cx);
     }
 
     fn log(&mut self, _cx: &mut App) {

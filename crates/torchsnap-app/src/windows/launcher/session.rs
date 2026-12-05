@@ -611,6 +611,36 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_launcher_opened_from_the_tray_follows_the_systems_reduce_motion(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        fake.state().reduce_motion = true;
+        cx.update(|cx| {
+            cx.set_global(crate::app_state::AppState::new(fake.platform()));
+            install_with_mascots(cx);
+            crate::tray::handle(
+                torchsnap_platform::TrayEvent::MenuItem {
+                    id: "open-launcher".to_owned(),
+                },
+                cx,
+            );
+        });
+        cx.run_until_parked();
+
+        cx.update(dismiss);
+
+        cx.update(|cx| {
+            assert!(
+                !registry::is_closing(WindowId::Launcher, cx),
+                "the window fades out although the system asks for no motion"
+            );
+            assert!(launcher_window(cx).is_none());
+        });
+    }
+
+    #[gpui::test]
     fn nothing_but_the_window_holds_the_launcher_view(cx: &mut TestAppContext) {
         torchsnap_platform::fake::Fake::new()
             .main_thread()
