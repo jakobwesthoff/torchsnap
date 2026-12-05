@@ -133,8 +133,6 @@ fn disabled(window: &mut Window, cx: &mut App) -> AnyElement {
     )
 }
 
-/// The cursor blinks while a field has focus, so this story's reference
-/// shows the cursor only if the blink timer has not fired yet.
 fn keyboard_focused(window: &mut Window, cx: &mut App) -> AnyElement {
     field(
         Setup::plain("story-text-field-keyboard", "calculator"),
@@ -143,6 +141,8 @@ fn keyboard_focused(window: &mut Window, cx: &mut App) -> AnyElement {
     )
 }
 
+/// The cursor blinks while a field has focus, so this story's reference
+/// shows the cursor only if the blink timer has not fired yet.
 fn focused(window: &mut Window, cx: &mut App) -> AnyElement {
     field(
         Setup {

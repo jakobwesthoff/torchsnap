@@ -97,9 +97,9 @@ const MAX_SEGMENTS: usize = 4;
 /// How much of a page shows while its source is not enabled.
 const GREYED_OPACITY: f32 = 0.5;
 
-/// The width of the controls that have none of their own.
 /// The corner radius of a text field's frame, which its focus ring follows.
 const FRAME_RADIUS: f32 = 6.0;
+/// The width of the controls that have none of their own.
 const CONTROL_WIDTH: f32 = 220.0;
 const SLIDER_WIDTH: f32 = 260.0;
 

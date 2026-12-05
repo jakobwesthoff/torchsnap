@@ -189,9 +189,9 @@ impl Slider {
     }
 }
 
-/// The fixed size of the track's rail, as `h-1.5` of the web build.
 /// The corner radius of the slider's track, which its focus ring follows.
 const TRACK_RADIUS: f32 = 4.0;
+/// The fixed size of the track's rail, as `h-1.5` of the web build.
 const RAIL_HEIGHT: f32 = 6.0;
 
 /// The least width of the value text, so the track does not jump while
