@@ -114,7 +114,15 @@ pub struct WasmGadgetBridge {
     /// The list the last successful `entries()` call returned, for the
     /// time the lane is too busy to ask again.
     last_entries: Mutex<Vec<CatalogEntry>>,
+    /// Runs in `enable()` before the instance exists, so a test can make
+    /// something happen in the window a cold compile opens.
+    #[cfg(test)]
+    before_instance: Mutex<Option<BeforeInstance>>,
 }
+
+/// What a test runs in `enable()` before the instance exists.
+#[cfg(test)]
+type BeforeInstance = Box<dyn Fn(&WasmGadgetBridge) + Send + Sync>;
 
 /// How long a lane call has run when the host stops waiting behind it.
 #[derive(Clone, Copy)]
@@ -213,6 +221,10 @@ struct InstanceSlot {
     /// Set while `enable()` runs, so a switch that goes off meanwhile can
     /// cut the start.
     starting: AtomicBool,
+    /// Set by a cut of the running start. The start may be building its
+    /// instance, which no cut can reach yet, so it looks here once the
+    /// instance is in the slot.
+    abort_requested: AtomicBool,
 }
 
 impl InstanceSlot {
@@ -680,6 +692,7 @@ impl WasmGadgetBridge {
             lane: Mutex::new(None),
             prefixes: std::sync::RwLock::new(Arc::from([])),
             starting: AtomicBool::new(false),
+            abort_requested: AtomicBool::new(false),
         });
 
         Ok(Self {
@@ -695,6 +708,8 @@ impl WasmGadgetBridge {
             teardown_times: TeardownTimes::default(),
             busy_times: BusyTimes::default(),
             last_entries: Mutex::new(Vec::new()),
+            #[cfg(test)]
+            before_instance: Mutex::new(None),
         })
     }
 
@@ -1008,6 +1023,11 @@ impl WasmGadgetBridge {
             prefix_rules::check_against_bundled(&self.manifest.gadget.prefixes, &bundled)?;
         }
 
+        #[cfg(test)]
+        if let Some(hook) = &*self.before_instance.lock().expect("not poisoned") {
+            hook(self);
+        }
+
         // `gadget.compile` writes the error when preparing fails.
         let instance = self.ensure_instance().map_err(|error| {
             // A component without `api` that was built for another WIT
@@ -1023,6 +1043,11 @@ impl WasmGadgetBridge {
                 None => error,
             }
         })?;
+
+        if self.slot.abort_requested.load(Ordering::SeqCst) {
+            self.slot.fail_start(instance, false);
+            anyhow::bail!("the gadget was turned off while it started");
+        }
 
         if let Err(error) = instance.exports.check_manifest(&self.manifest) {
             self.slot.fail_start(instance, false);
@@ -1163,6 +1188,7 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
+        self.slot.abort_requested.store(false, Ordering::SeqCst);
         self.slot.starting.store(true, Ordering::SeqCst);
         let started = self.start_up();
         self.slot.starting.store(false, Ordering::SeqCst);
@@ -1173,12 +1199,18 @@ impl Gadget for WasmGadgetBridge {
         if !self.slot.starting.load(Ordering::SeqCst) {
             return;
         }
+        // The flag first: a start that has not put its instance into the
+        // slot yet finds it there, and one that has is cut below.
+        self.slot.abort_requested.store(true, Ordering::SeqCst);
         if let Some(instance) = self.current_instance() {
             instance.abort();
         }
     }
 
     fn begin_shutdown(&self) {
+        // A start that still runs would hold the lifecycle lock that the
+        // disable waits for until its time limit.
+        self.abort_start();
         self.stop_scheduler();
         if let Some(lane) = self.slot.lane() {
             lane.close();
@@ -3677,19 +3709,99 @@ migrations = ["migrations/001_init.sql"]
         assert!(!bridge.instance_is_some());
     }
 
+    /// The start-looping fixture, its `enable()` running on its own thread
+    /// once the guest computes. Returns the bridge and what `enable()`
+    /// answers when it ends.
+    fn bridge_whose_start_loops(
+        tmp: &std::path::Path,
+    ) -> (
+        Arc<WasmGadgetBridge>,
+        std::sync::mpsc::Receiver<anyhow::Result<()>>,
+    ) {
+        let bridge = Arc::new(test_bridge("loop-at-enable", tmp).expect("bridge"));
+        let (sender, answer) = std::sync::mpsc::channel();
+        let starting = Arc::clone(&bridge);
+        std::thread::spawn(move || {
+            crate::best_effort::discard(
+                sender.send(Gadget::enable(&*starting)),
+                "the test gave up waiting and dropped the receiver",
+            );
+        });
+        let waiting_since = std::time::Instant::now();
+        loop {
+            let guest_runs = bridge
+                .current_instance()
+                .is_some_and(|instance| !instance.wait_no_calls(std::time::Duration::ZERO));
+            if guest_runs {
+                break;
+            }
+            assert!(
+                waiting_since.elapsed() < std::time::Duration::from_secs(10),
+                "the guest never began its start"
+            );
+            std::thread::yield_now();
+        }
+        (bridge, answer)
+    }
+
+    /// Expects the start to end in an error within three seconds, far
+    /// short of the time limit, with the instance and the lane gone.
+    fn assert_start_was_cut(
+        bridge: &WasmGadgetBridge,
+        answer: &std::sync::mpsc::Receiver<anyhow::Result<()>>,
+    ) {
+        let started = answer
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .expect("the start ran on to its time limit");
+        assert!(started.is_err(), "a cut start does not enable the gadget");
+        assert_start_undone(bridge);
+    }
+
     #[test]
-    fn a_switch_that_goes_off_while_the_gadget_starts_aborts_its_instance() {
+    fn a_switch_that_goes_off_while_the_gadget_starts_cuts_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, answer) = bridge_whose_start_loops(tmp.path());
+
+        Gadget::abort_start(&*bridge);
+
+        assert_start_was_cut(&bridge, &answer);
+    }
+
+    #[test]
+    fn a_quit_cuts_a_start_that_still_runs() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, answer) = bridge_whose_start_loops(tmp.path());
+
+        Gadget::begin_shutdown(&*bridge);
+
+        assert_start_was_cut(&bridge, &answer);
+    }
+
+    #[test]
+    fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+        *bridge.before_instance.lock().expect("not poisoned") = Some(Box::new(Gadget::abort_start));
+
+        let error = Gadget::enable(&bridge).expect_err("the start was cut before it began");
+
+        assert!(
+            format!("{error:#}").contains("turned off while it started"),
+            "{error:#}"
+        );
+        assert_start_undone(&bridge);
+    }
+
+    #[test]
+    fn a_gadget_that_is_not_starting_ignores_an_abort() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let bridge = enabled_bridge("minimal-gadget", tmp.path());
-        let instance = bridge.current_instance().expect("an enabled gadget lives");
-        let aborted = || instance.with_state_mut(|state| state.budget.aborted());
 
         Gadget::abort_start(&bridge);
-        assert!(!aborted(), "a gadget that is not starting is left alone");
+        Gadget::disable(&bridge);
+        Gadget::enable(&bridge).expect("an abort of no start leaves the next one alone");
 
-        bridge.slot.starting.store(true, Ordering::SeqCst);
-        Gadget::abort_start(&bridge);
-        assert!(aborted());
+        assert!(bridge.instance_is_some());
     }
 
     #[test]
