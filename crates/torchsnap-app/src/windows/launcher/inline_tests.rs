@@ -756,15 +756,40 @@ fn the_wheel_scrolls_a_row_per_line(cx: &mut TestAppContext) {
     assert_eq!(window_start(&launcher, 12, cx), 3);
 }
 
+/// Moves the pointer into the strip along the right edge of the rows,
+/// where their scrollbar shows.
+fn hover_the_scrollbar_strip(cx: &mut VisualTestContext) {
+    let rows = cx.debug_bounds("results-rows").expect("the rows are drawn");
+    // The first row's height: the selection is on it, so the pointer
+    // arriving there moves nothing.
+    let strip = point(
+        rows.right() - gpui::px(torchsnap_ui::scroll::scrollbar::TRACK_WIDTH / 2.),
+        rows.top() + gpui::px(results::ROW_HEIGHT / 2.),
+    );
+    cx.simulate_mouse_move(strip, None, Modifiers::none());
+}
+
+fn scrollbar_thumb(cx: &mut VisualTestContext) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+}
+
 #[gpui::test]
-fn rows_past_the_page_show_a_scrollbar(cx: &mut TestAppContext) {
-    let port = Arc::new(InlinePort::default());
-    let (_, cx) = answered(&port, rows(12), None, cx);
-    let thumb = cx
-        .debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
-        .expect("12 rows in a page of 8 need a thumb");
-    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
-    assert!(thumb.right() <= card.right(), "{thumb:?} in {card:?}");
+fn rows_past_the_page_show_a_scrollbar_while_the_pointer_is_in_the_edge_strip(
+    cx: &mut TestAppContext,
+) {
+    for hides in [false, true] {
+        let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(hides);
+        let port = Arc::new(InlinePort::default());
+        let (_, cx) = answered(&port, rows(12), None, cx);
+        assert!(
+            scrollbar_thumb(cx).is_none(),
+            "no bar at rest, system hiding {hides}"
+        );
+        hover_the_scrollbar_strip(cx);
+        let thumb = scrollbar_thumb(cx).expect("12 rows in a page of 8 need a thumb");
+        let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+        assert!(thumb.right() <= card.right(), "{thumb:?} in {card:?}");
+    }
 }
 
 /// The width of the area of the rows of a launcher whose search answered
@@ -778,28 +803,55 @@ fn rows_width(count: usize, hides: bool, cx: &mut TestAppContext) -> f32 {
 }
 
 #[gpui::test]
-fn rows_past_the_page_end_before_the_strip_of_an_always_shown_bar(cx: &mut TestAppContext) {
-    let strip = torchsnap_ui::scroll::scrollbar::TRACK_WIDTH;
-    let whole = rows_width(3, false, cx);
-    assert_eq!(rows_width(12, false, cx), whole - strip);
+fn rows_past_the_page_keep_their_width_whatever_the_system_shows(cx: &mut TestAppContext) {
+    for hides in [false, true] {
+        let whole = rows_width(3, hides, cx);
+        assert_eq!(rows_width(12, hides, cx), whole, "system hiding {hides}");
+    }
+}
+
+/// An inline view of a `div` 100 points high that scrolls twenty rows of
+/// 20 points upright.
+fn scrolling_inline() -> InlineView {
+    use torchsnap_ui_kit::tokens::{Overflow, OverflowMode};
+
+    let rows = (0..20)
+        .map(|_| {
+            let mut row = DivProps::default();
+            row.sizing.size.height = torchsnap_ui_kit::Size::Points(20.0);
+            row.sizing.shrink = 0.0;
+            Tree::from(row)
+        })
+        .collect();
+    let mut pane = DivProps {
+        key: Some("log".into()),
+        children: rows,
+        overflow: Overflow {
+            x: OverflowMode::Hidden,
+            y: OverflowMode::Auto,
+        },
+        ..DivProps::default()
+    };
+    pane.layout.axis = Axis::Vertical;
+    pane.sizing.size.height = torchsnap_ui_kit::Size::Points(100.0);
+    let mut view = calculator(1);
+    view.content = Tree::from(pane);
+    view
 }
 
 #[gpui::test]
-fn rows_past_the_page_keep_their_width_beside_a_bar_that_hides(cx: &mut TestAppContext) {
-    let whole = rows_width(3, true, cx);
-    assert_eq!(rows_width(12, true, cx), whole);
-}
-
-#[gpui::test]
-fn the_bar_stands_in_the_strip_beside_the_rows(cx: &mut TestAppContext) {
+fn a_scrolling_div_of_an_inline_view_shows_no_bar_at_rest_on_a_system_that_shows_scrollbars(
+    cx: &mut TestAppContext,
+) {
     let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
     let port = Arc::new(InlinePort::default());
-    let (_, cx) = answered(&port, rows(12), None, cx);
-    let thumb = cx
-        .debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
-        .expect("12 rows in a page of 8 need a thumb");
-    let rows = cx.debug_bounds("results-rows").expect("the rows are drawn");
-    assert!(thumb.left() >= rows.right(), "{thumb:?} beside {rows:?}");
+    let (_, cx) = answered(&port, rows(3), Some(scrolling_inline()), cx);
+    for _ in 0..4 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.simulate_next_frame(cx));
+    }
+    assert!(cx.debug_bounds("log").is_some(), "the inline view is drawn");
+    assert!(scrollbar_thumb(cx).is_none());
 }
 
 #[gpui::test]
@@ -817,9 +869,8 @@ fn dragging_the_scrollbar_scrolls_the_rows_and_the_selection_with_them(cx: &mut 
     let port = Arc::new(InlinePort::default());
     let (launcher, cx) = answered(&port, rows(24), None, cx);
     let page = page_of(&launcher, cx);
-    let thumb = cx
-        .debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
-        .expect("24 rows need a thumb");
+    hover_the_scrollbar_strip(cx);
+    let thumb = scrollbar_thumb(cx).expect("24 rows need a thumb");
     let grab = thumb.center();
     // Down to the end of the track: the last page.
     let to = point(grab.x, grab.y + gpui::px(10_000.));

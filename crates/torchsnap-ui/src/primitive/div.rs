@@ -112,6 +112,7 @@ fn scroll_container<A: Clone + 'static>(
     }
     let mut view = ScrollView::new(context.part("scroll-view"))
         .overflow(props.overflow.x, props.overflow.y)
+        .scrollbars(context.scrollbars)
         .track(&handle);
     if let Some(focus) = &focus {
         let mut context = KeyContext::default();

@@ -20,6 +20,7 @@ use gpui::{App, Pixels, Point, SharedString, Window};
 use torchsnap_markdown::Document;
 use torchsnap_ui::primitive::report::FrameReport;
 use torchsnap_ui::primitive::{ActionableState, ModalArea, Picture, TreeOwner};
+use torchsnap_ui::scroll::ScrollbarVisibility;
 use torchsnap_ui::text::time_format::{Now, TimeSource};
 use torchsnap_ui_kit::primitives::ImageSource;
 use torchsnap_ui_kit::text::Block;
@@ -265,6 +266,10 @@ pub(crate) struct ViewOwner {
     /// whole, as the launcher's own confirmation does. `None` until a frame
     /// has drawn the card.
     pub(crate) card: Option<ModalArea>,
+    /// When the bars of the view's lists, grids and scrolling `div`s show.
+    /// The launcher shows them on hover only, the settings pages follow the
+    /// system.
+    pub(crate) scrollbars: ScrollbarVisibility,
 }
 
 impl ViewOwner {
@@ -305,6 +310,10 @@ impl TreeOwner<String> for ViewOwner {
 
     fn overlay_shows(&self) -> bool {
         self.selection.overlay
+    }
+
+    fn scrollbars(&self) -> ScrollbarVisibility {
+        self.scrollbars
     }
 
     fn image(&self, path: &str, source: &ImageSource) -> Picture {

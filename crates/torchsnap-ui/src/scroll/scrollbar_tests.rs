@@ -18,17 +18,21 @@ fn thumb_table() {
     let cases = [
         (m(100., 100., 0.), 100., None),
         (m(50., 100., 0.), 100., None),
-        (m(200., 100., 0.), 100., Some((0., 50.))),
-        (m(200., 100., 50.), 100., Some((25., 50.))),
-        (m(200., 100., 100.), 100., Some((50., 50.))),
+        // The thumb is half the track's inside, which the inset narrows
+        // to 96, and keeps the inset from both ends.
+        (m(200., 100., 0.), 100., Some((2., 48.))),
+        (m(200., 100., 50.), 100., Some((26., 48.))),
+        (m(200., 100., 100.), 100., Some((50., 48.))),
         // An offset past the end (a list that shrank) stays inside the track.
-        (m(200., 100., 400.), 100., Some((50., 50.))),
+        (m(200., 100., 400.), 100., Some((50., 48.))),
         // A negative offset (rubber band) clamps to the start.
-        (m(200., 100., -30.), 100., Some((0., 50.))),
+        (m(200., 100., -30.), 100., Some((2., 48.))),
         // A very long list keeps a grabbable thumb.
-        (m(100_000., 100., 0.), 100., Some((0., MIN_THUMB_LEN))),
-        // A track shorter than the minimum thumb fills the track.
-        (m(1000., 10., 0.), 10., Some((0., 10.))),
+        (m(100_000., 100., 0.), 100., Some((2., MIN_THUMB_LEN))),
+        // A track shorter than the minimum thumb fills what the inset leaves.
+        (m(1000., 10., 0.), 10., Some((2., 6.))),
+        // A track the insets use up is too short for a thumb.
+        (m(1000., 4., 0.), 4., None),
     ];
     for (metrics, track, expected) in cases {
         let got = thumb(metrics, track).map(|t| (t.top, t.len));
@@ -75,19 +79,52 @@ fn no_travel_means_offset_zero() {
 #[test]
 fn a_track_click_centres_the_thumb() {
     let metrics = m(200., 100., 0.);
-    // Thumb is 50 long, travel 50, max offset 100: click at 50 puts the
-    // thumb top at 25, which is half way.
+    // The thumb is 48 long and travels 48 from the inset, max offset 100:
+    // a click at 50 puts the thumb top at 26, which is half way.
     assert_eq!(offset_for_track_click(metrics, 100., 50.), 50.);
-    assert_eq!(offset_for_track_click(metrics, 100., 0.), 0.);
-    assert_eq!(offset_for_track_click(metrics, 100., 100.), 100.);
+}
+
+#[test]
+fn a_click_in_an_inset_end_goes_to_the_end_of_the_range() {
+    let metrics = m(200., 100., 0.);
+    for click in [0., 1., 2.] {
+        assert_eq!(offset_for_track_click(metrics, 100., click), 0., "{click}");
+    }
+    for click in [98., 99., 100.] {
+        assert_eq!(
+            offset_for_track_click(metrics, 100., click),
+            100.,
+            "{click}"
+        );
+    }
+}
+
+#[test]
+fn the_thumb_keeps_its_inset_at_both_ends_of_the_range() {
+    let first = thumb(m(500., 100., 0.), 100.).expect("content overflows");
+    assert_eq!(first.top, TRACK_INSET);
+    let last = thumb(m(500., 100., 400.), 100.).expect("content overflows");
+    assert_eq!(last.top + last.len, 100. - TRACK_INSET);
+}
+
+#[test]
+fn the_inset_applies_to_a_track_of_any_length() {
+    for track in [40., 100., 333.] {
+        let first = thumb(m(2000., track, 0.), track).expect("content overflows");
+        let last = thumb(m(2000., track, 2000. - track), track).expect("content overflows");
+        assert_eq!(first.top, TRACK_INSET, "track {track}");
+        assert_eq!(last.top + last.len, track - TRACK_INSET, "track {track}");
+    }
 }
 
 #[test]
 fn a_drag_keeps_the_grab_point_under_the_pointer() {
     let metrics = m(200., 100., 0.);
-    // Grabbed 10 below the top: pointer at 35 means a thumb top of 25.
-    assert_eq!(offset_for_drag(metrics, 100., 35., 10.), 50.);
+    // Grabbed 10 below the top: pointer at 36 means a thumb top of 26,
+    // which is half way along the travel from the inset.
+    assert_eq!(offset_for_drag(metrics, 100., 36., 10.), 50.);
     assert_eq!(offset_for_drag(metrics, 100., 5., 10.), 0.);
+    assert_eq!(offset_for_drag(metrics, 100., 99., 10.), 100.);
 }
 
 #[test]
@@ -201,26 +238,54 @@ fn a_system_that_shows_scrollbars_keeps_the_bar_shown() {
 
 #[test]
 fn a_bar_takes_a_strip_only_on_an_axis_that_scrolls_and_is_shown() {
+    use ScrollbarVisibility::*;
     // The metrics are those of the bar's own axis, so the rule is one for
     // a vertical and a horizontal bar.
-    // (system hides, bar always visible, metrics, takes a strip)
+    // (visibility, system hides, metrics, takes a strip)
     let scrolls = m(200., 100., 0.);
     let fits = m(100., 100., 0.);
     let cases = [
-        (false, false, scrolls, true),
-        (false, false, fits, false),
-        (true, false, scrolls, false),
-        (true, false, fits, false),
-        (true, true, scrolls, true),
-        (true, true, fits, false),
-        (false, true, scrolls, true),
-        (false, true, fits, false),
+        (FollowSystem, false, scrolls, true),
+        (FollowSystem, false, fits, false),
+        (FollowSystem, true, scrolls, false),
+        (FollowSystem, true, fits, false),
+        (Always, true, scrolls, true),
+        (Always, true, fits, false),
+        (Always, false, scrolls, true),
+        (Always, false, fits, false),
+        (OnHover, false, scrolls, false),
+        (OnHover, true, scrolls, false),
+        (Never, false, scrolls, false),
+        (Never, true, scrolls, false),
     ];
-    for (hides, always, metrics, expected) in cases {
+    for (visibility, hides, metrics, expected) in cases {
         assert_eq!(
-            takes_strip(hides, always, metrics),
+            takes_strip(visibility, hides, metrics),
             expected,
-            "hiding {hides}, always {always}, {metrics:?}"
+            "{visibility:?}, system hiding {hides}, {metrics:?}"
+        );
+    }
+}
+
+#[test]
+fn what_applies_to_a_bar_follows_the_system_only_when_asked() {
+    use Presence::*;
+    use ScrollbarVisibility::*;
+    let cases = [
+        (FollowSystem, false, Constant),
+        (FollowSystem, true, Fading),
+        (OnHover, false, Fading),
+        (OnHover, true, Fading),
+        (Always, false, Constant),
+        (Always, true, Constant),
+        (Never, false, Absent),
+        (Never, true, Absent),
+    ];
+    for (visibility, hides, expected) in cases {
+        assert_eq!(
+            visibility.presence(hides),
+            expected,
+            "{visibility:?}, system hiding {hides}"
         );
     }
 }

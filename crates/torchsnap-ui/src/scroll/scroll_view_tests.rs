@@ -7,6 +7,7 @@ use gpui::{
     TestAppContext, VisualTestContext, point, px,
 };
 
+use super::super::scrollbar::TRACK_INSET;
 use super::*;
 use crate::test_support::scrollbars::SystemScrollbars;
 
@@ -27,6 +28,7 @@ const WIDTH: f32 = 200.0;
 struct Host {
     handle: ScrollHandle,
     rows: usize,
+    scrollbars: ScrollbarVisibility,
 }
 
 impl Render for Host {
@@ -34,6 +36,7 @@ impl Render for Host {
         div().w(px(WIDTH)).h(px(VIEWPORT)).child(
             ScrollView::new("scroller")
                 .track(&self.handle)
+                .scrollbars(self.scrollbars)
                 .size_full()
                 .children((0..self.rows).map(|row| {
                     div()
@@ -67,11 +70,20 @@ impl Render for Untracked {
 }
 
 fn host(cx: &mut TestAppContext, rows: usize) -> (ScrollHandle, &mut VisualTestContext) {
+    host_with(cx, rows, ScrollbarVisibility::FollowSystem)
+}
+
+fn host_with(
+    cx: &mut TestAppContext,
+    rows: usize,
+    scrollbars: ScrollbarVisibility,
+) -> (ScrollHandle, &mut VisualTestContext) {
     let handle = ScrollHandle::new();
     let shared = handle.clone();
     let (_, cx) = cx.add_window_view(move |_, _| Host {
         handle: shared,
         rows,
+        scrollbars,
     });
     settle(cx);
     (handle, cx)
@@ -114,8 +126,10 @@ fn content_taller_than_the_viewport_scrolls(cx: &mut TestAppContext) {
 fn an_overflowing_view_shows_a_thumb_sized_to_the_viewport_share(cx: &mut TestAppContext) {
     let (_, cx) = host(cx, 20);
     let thumb = thumb(cx).expect("400 px in a 100 px viewport needs a thumb");
-    assert_eq!(f32::from(thumb.size.height), 25.0);
-    assert_eq!(f32::from(thumb.origin.y), 0.0);
+    // The track is 100 points, 96 of them inside the insets, so the
+    // thumb is a quarter of 96.
+    assert_eq!(f32::from(thumb.size.height), 24.0);
+    assert_eq!(f32::from(thumb.origin.y), TRACK_INSET);
 }
 
 #[gpui::test]
@@ -128,16 +142,18 @@ fn content_that_fits_shows_no_thumb(cx: &mut TestAppContext) {
 fn the_thumb_follows_the_scroll_position(cx: &mut TestAppContext) {
     let (_, cx) = host(cx, 20);
     wheel(cx, -40.0);
-    // Travel 75 px for a 300 px scroll range: 40 px scrolled is 10 px.
+    // Travel 72 px for a 300 px scroll range: 40 px scrolled is 9.6 px
+    // below the inset. The layout puts the thumb on half points.
     let top = f32::from(thumb(cx).expect("overflowing").origin.y);
-    assert!((top - 10.0).abs() < 0.01, "thumb top {top}");
+    assert!((top - 11.6).abs() < 0.25, "thumb top {top}");
 }
 
 #[gpui::test]
 fn a_click_on_the_track_jumps_there(cx: &mut TestAppContext) {
     let (handle, cx) = host(cx, 20);
     cx.simulate_click(on_track(50.), Modifiers::none());
-    // The thumb centres on y 50, so its top sits at 37.5 of 75 travel.
+    // The thumb centres on y 50, so its top sits at 38, half way along
+    // the 72 points of travel that start at the inset.
     assert_eq!(f32::from(handle.offset().y), -150.0);
 }
 
@@ -146,11 +162,13 @@ fn dragging_the_thumb_scrolls_until_the_button_comes_up(cx: &mut TestAppContext)
     let (handle, cx) = host(cx, 20);
     cx.simulate_mouse_down(on_track(10.), MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(on_track(60.), MouseButton::Left, Modifiers::none());
-    // Grabbed 10 px below the thumb's top, moved 50 px: top at 50 px.
-    assert_eq!(f32::from(handle.offset().y), -200.0);
+    // Grabbed 8 px below the thumb's top, moved 50 px: top at 52 px, which
+    // is 50 px into the 72 of travel.
+    let offset = f32::from(handle.offset().y);
+    assert!((offset + 50. / 72. * 300.).abs() < 0.01, "offset {offset}");
     cx.simulate_mouse_up(on_track(60.), MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(on_track(20.), MouseButton::Left, Modifiers::none());
-    assert_eq!(f32::from(handle.offset().y), -200.0);
+    assert_eq!(f32::from(handle.offset().y), offset, "the drag is over");
 }
 
 #[gpui::test]
@@ -169,10 +187,10 @@ fn a_view_without_a_handle_keeps_its_own_position(cx: &mut TestAppContext) {
     settle(cx);
     wheel(cx, -40.0);
     let top = f32::from(thumb(cx).expect("overflowing").origin.y);
-    assert!((top - 10.0).abs() < 0.01, "thumb top {top}");
+    assert!((top - 11.6).abs() < 0.25, "thumb top {top}");
     wheel(cx, -40.0);
     let top = f32::from(thumb(cx).expect("overflowing").origin.y);
-    assert!((top - 20.0).abs() < 0.01, "thumb top {top}");
+    assert!((top - 21.2).abs() < 0.25, "thumb top {top}");
 }
 
 #[gpui::test]
@@ -356,6 +374,7 @@ struct Block {
     x: OverflowMode,
     y: OverflowMode,
     content: (f32, f32),
+    scrollbars: ScrollbarVisibility,
 }
 
 impl Render for Block {
@@ -366,6 +385,7 @@ impl Render for Block {
                 .track(&self.handle)
                 .size_full()
                 .overflow(self.x, self.y)
+                .scrollbars(self.scrollbars)
                 .child(
                     div()
                         .w(px(width))
@@ -382,8 +402,19 @@ impl Render for Block {
 fn block_viewport(
     cx: &mut TestAppContext,
     hides: bool,
+    modes: (OverflowMode, OverflowMode),
+    content: (f32, f32),
+) -> (f32, f32) {
+    block_viewport_with(cx, hides, modes, content, ScrollbarVisibility::FollowSystem)
+}
+
+/// [`block_viewport`] with the bars' visibility the view was asked for.
+fn block_viewport_with(
+    cx: &mut TestAppContext,
+    hides: bool,
     (x, y): (OverflowMode, OverflowMode),
     content: (f32, f32),
+    scrollbars: ScrollbarVisibility,
 ) -> (f32, f32) {
     let _system = SystemScrollbars::hiding(hides);
     let handle = ScrollHandle::new();
@@ -393,6 +424,7 @@ fn block_viewport(
         x,
         y,
         content,
+        scrollbars,
     });
     settle(cx);
     let size = handle.bounds().size;
@@ -479,6 +511,7 @@ fn with_both_axes_reserved_the_last_content_is_clear_of_both_bars(cx: &mut TestA
         x: OverflowMode::Auto,
         y: OverflowMode::Auto,
         content: (600., 400.),
+        scrollbars: ScrollbarVisibility::FollowSystem,
     });
     settle(cx);
     handle.set_offset(point(-handle.max_offset().x, -handle.max_offset().y));
@@ -499,6 +532,7 @@ fn the_corner_where_two_bars_meet_belongs_to_neither(cx: &mut TestAppContext) {
         x: OverflowMode::Auto,
         y: OverflowMode::Auto,
         content: (600., 400.),
+        scrollbars: ScrollbarVisibility::FollowSystem,
     });
     settle(cx);
     let corner = point(px(WIDTH - STRIP / 2.), px(VIEWPORT - STRIP / 2.));
@@ -574,4 +608,117 @@ fn a_view_with_a_maximum_width_keeps_the_strip_of_its_bar_inside_the_maximum(
     assert_eq!(f32::from(handle.bounds().size.width), 100. - STRIP);
     let wrapper = cx.debug_bounds("wrapper").expect("the wrapper");
     assert_eq!(f32::from(wrapper.size.width), 100.);
+}
+
+// ---- when the bar shows ----
+
+#[gpui::test]
+fn a_bar_on_hover_stays_hidden_at_rest_on_a_system_that_shows_scrollbars(cx: &mut TestAppContext) {
+    let _system = SystemScrollbars::hiding(false);
+    let (_, cx) = host_with(cx, 20, ScrollbarVisibility::OnHover);
+    assert!(thumb(cx).is_none());
+}
+
+#[gpui::test]
+fn a_bar_on_hover_takes_no_strip_on_a_system_that_shows_scrollbars(cx: &mut TestAppContext) {
+    let both = (OverflowMode::Auto, OverflowMode::Auto);
+    let size = block_viewport_with(cx, false, both, (600., 400.), ScrollbarVisibility::OnHover);
+    assert_eq!(size, (WIDTH, VIEWPORT));
+}
+
+#[gpui::test]
+fn the_pointer_in_the_edge_strip_shows_a_bar_on_hover_on_a_system_that_shows_scrollbars(
+    cx: &mut TestAppContext,
+) {
+    let _system = SystemScrollbars::hiding(false);
+    let (_, cx) = host_with(cx, 20, ScrollbarVisibility::OnHover);
+    wheel(cx, -40.0);
+    assert!(thumb(cx).is_none(), "scrolling alone shows no bar");
+    cx.simulate_mouse_move(on_track(50.), None, Modifiers::none());
+    assert!(thumb(cx).is_some(), "the pointer in the strip");
+    // Leaving starts the fade, which keeps the bar for a moment.
+    cx.simulate_mouse_move(point(px(50.), px(50.)), None, Modifiers::none());
+    assert!(thumb(cx).is_some(), "the bar fades after the pointer left");
+}
+
+#[gpui::test]
+fn an_always_shown_bar_takes_its_strip_on_a_system_that_hides_scrollbars(cx: &mut TestAppContext) {
+    let _system = SystemScrollbars::hiding(true);
+    let (_, cx) = host_with(cx, 20, ScrollbarVisibility::Always);
+    assert!(thumb(cx).is_some());
+    let both = (OverflowMode::Auto, OverflowMode::Auto);
+    let size = block_viewport_with(cx, true, both, (WIDTH, 400.), ScrollbarVisibility::Always);
+    assert_eq!(size, (WIDTH - STRIP, VIEWPORT));
+}
+
+#[gpui::test]
+fn a_bar_that_is_never_shown_draws_nothing_and_takes_no_strip(cx: &mut TestAppContext) {
+    for hides in [false, true] {
+        let _system = SystemScrollbars::hiding(hides);
+        let (_, cx) = host_with(cx, 20, ScrollbarVisibility::Never);
+        assert!(thumb(cx).is_none(), "system hiding {hides}");
+        let both = (OverflowMode::Auto, OverflowMode::Auto);
+        let size = block_viewport_with(cx, hides, both, (600., 400.), ScrollbarVisibility::Never);
+        assert_eq!(size, (WIDTH, VIEWPORT), "system hiding {hides}");
+        // Overflow `scroll` asks for a bar, which the view's own choice of
+        // none outranks.
+        let scroll = (OverflowMode::Scroll, OverflowMode::Scroll);
+        let size = block_viewport_with(cx, hides, scroll, (600., 400.), ScrollbarVisibility::Never);
+        assert_eq!(
+            size,
+            (WIDTH, VIEWPORT),
+            "system hiding {hides}, overflow scroll"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_bar_that_is_never_shown_has_no_hover_reaction_and_no_hit_area(cx: &mut TestAppContext) {
+    let _system = SystemScrollbars::hiding(true);
+    let (handle, cx) = host_with(cx, 20, ScrollbarVisibility::Never);
+    cx.simulate_mouse_move(on_track(50.), None, Modifiers::none());
+    assert!(thumb(cx).is_none(), "the pointer in the edge strip");
+    cx.simulate_click(on_track(50.), Modifiers::none());
+    assert_eq!(f32::from(handle.offset().y), 0.0, "a click scrolls nothing");
+}
+
+#[gpui::test]
+fn a_view_without_a_bar_still_scrolls_by_the_wheel(cx: &mut TestAppContext) {
+    let (handle, cx) = host_with(cx, 20, ScrollbarVisibility::Never);
+    wheel(cx, -40.0);
+    assert_eq!(f32::from(handle.offset().y), -40.0);
+}
+
+#[test]
+fn an_axis_of_overflow_scroll_shows_its_bar_always_unless_the_view_asked_for_none() {
+    use ScrollbarVisibility::*;
+    let cases = [
+        (FollowSystem, OverflowMode::Scroll, Always),
+        (OnHover, OverflowMode::Scroll, Always),
+        (Always, OverflowMode::Scroll, Always),
+        (Never, OverflowMode::Scroll, Never),
+        (FollowSystem, OverflowMode::Auto, FollowSystem),
+        (OnHover, OverflowMode::Auto, OnHover),
+        (Never, OverflowMode::Auto, Never),
+    ];
+    for (requested, mode, expected) in cases {
+        assert_eq!(
+            visibility_on(requested, mode),
+            expected,
+            "{requested:?}, overflow {mode:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn a_view_of_overflow_scroll_on_hover_keeps_its_bar_and_strip(cx: &mut TestAppContext) {
+    let modes = (OverflowMode::Scroll, OverflowMode::Hidden);
+    let size = block_viewport_with(
+        cx,
+        false,
+        modes,
+        (600., VIEWPORT),
+        ScrollbarVisibility::OnHover,
+    );
+    assert_eq!(size, (WIDTH, VIEWPORT - STRIP));
 }

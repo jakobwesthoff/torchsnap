@@ -92,7 +92,9 @@ Done in `7f4decdce`.
   div's sizing and holds a `Scrollbar` per scrolling axis, vertical at
   the right and horizontal at the bottom, around a content area that
   carries the layout and the look and scrolls. `scroll` shows its bar
-  always, `auto` when the content is larger.
+  always, `auto` when the content is larger. How an `auto` bar shows
+  comes from the tree's owner (`TreeOwner::scrollbars`): the launcher's
+  owners ask for hover only, the settings pages follow the system.
 - Tests: a scrolling `div` keeps its offset across a new tree with the
   same key and starts at 0 under a new key; both bars show on a `div`
   that scrolls both ways.

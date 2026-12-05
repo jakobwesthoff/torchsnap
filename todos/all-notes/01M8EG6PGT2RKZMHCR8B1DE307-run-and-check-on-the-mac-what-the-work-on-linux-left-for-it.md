@@ -64,9 +64,13 @@ What remains:
   `components-group-*`, new `components-group-selected-at-its-ends` and
   `primitives-picture-in-a-rounded-box`) and the horizontal scrollbar strip
   (2026-12-01, `components-code-*`, `components-long-text-*`; on the Mac
-  also check with System Settings set to always show scrollbars), and the
-  vertical strip (2026-12-01: settings pages, lists with a vertical bar,
-  `select-long-list-open`, `sidebar-short-window`, launcher view lists),
+  also check with System Settings set to always show scrollbars, or with a
+  mouse attached: outside the launcher the bar stands in its strip, in the
+  launcher it shows on hover only, ADR 64), and the vertical strip
+  (2026-12-01: settings pages, lists with a vertical bar,
+  `select-long-list-open`, `sidebar-short-window`; since 2026-12-03 the
+  launcher view lists take no strip), and the 2 pt inset at both ends of
+  every track (2026-12-03: every picture that shows a bar),
   and the framed fields (2026-12-01: `console-*`, `settings-weather-*`,
   `settings-developer-*`, every `text-field-*` plus the new `text-field-invalid`,
   every `select-*`, `shared-states-*`, `column-header-*`). The docs site's

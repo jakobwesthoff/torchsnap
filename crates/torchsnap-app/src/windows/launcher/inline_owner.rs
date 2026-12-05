@@ -12,6 +12,7 @@ use std::sync::Arc;
 use gpui::SharedString;
 use torchsnap_markdown::Document;
 use torchsnap_ui::primitive::{ActionableState, Picture, TreeOwner};
+use torchsnap_ui::scroll::ScrollbarVisibility;
 use torchsnap_ui::text::time_format::{Now, TimeSource};
 use torchsnap_ui_kit::Icon;
 use torchsnap_ui_kit::primitives::ImageSource;
@@ -65,5 +66,9 @@ impl TreeOwner<String> for InlineOwner {
 
     fn now(&self) -> Now {
         self.time_source.now()
+    }
+
+    fn scrollbars(&self) -> ScrollbarVisibility {
+        ScrollbarVisibility::OnHover
     }
 }

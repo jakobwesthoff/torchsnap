@@ -173,12 +173,12 @@ rules of the host's own.
   no element of their own.
 - `overflow` is set per axis with CSS's values: `visible` (the content
   shows outside the `div`, the default), `hidden` (cut at the edge),
-  `scroll` (scrolls, the scrollbar and its track always show) and `auto`
-  (scrolls, with a scrollbar when the content is larger, which shows as
-  a list's does, see "Virtual collections"). Where a bar always
-  shows, which includes every `scroll` axis, the content ends before its
-  12 point strip, beside the bar of a vertical axis and above the bar of a
-  horizontal one. A `div` that scrolls is a scroll container and a tab
+  `scroll` (scrolls, the scrollbar and its track always show, in every
+  window) and `auto` (scrolls, with a scrollbar when the content is
+  larger, which shows as a list's does, see "Virtual collections").
+  Where a bar always shows, which includes every `scroll` axis, the
+  content ends before its 12 point strip, beside the bar of a vertical
+  axis and above the bar of a horizontal one. A `div` that scrolls is a scroll container and a tab
   stop, and the host draws its scrollbar. The clip is a rectangle: it
   does not follow the `div`'s rounded corners, see "Divs".
 - A view is as high as its content, at most as high as the area it is
@@ -399,15 +399,24 @@ pub struct Style {
   and on the next step down with its bottom at the bottom. A dragged
   scrollbar, a list of another height and a new tree let the list go to
   the nearest row top, never past the end.
-- The scrollbar of a list or grid lies over its right edge and shows
-  only while the pointer is in the 12 point strip along that edge, not
-  while the list scrolls; it fades once the pointer has left. A system
-  set to show scrollbars always shows it always, and then each bar of a
-  list that scrolls has a 12 point strip of its own beside the rows, or
-  under them for the bar along the bottom edge. Every other scrollbar of
-  the host shows the same way: a scrolling `div`'s, the launcher's
-  result list's and those of the host's own windows, such as the
-  settings pages, their sidebar, select menus and the update notes.
+- The scrollbar of a list or grid lies over its right edge. In the
+  launcher it shows only while the pointer is in the 12 point strip along
+  that edge or drags the thumb, not while the list scrolls, and it fades
+  once the pointer has left. It does so whatever the system's setting
+  says, so a mouse that is attached or not changes nothing, and it takes
+  no strip. The launcher's result list and a scrolling `div` of a view in
+  the launcher show their bars the same way, except the `div` with
+  overflow `scroll`, whose bar always shows. A gadget cannot choose how
+  the bar of its lists, grids and scrolling `div`s shows (todo
+  `01M8XSVA1EHQ2PDZ4HD0T6N9CE-let-a-gadget-choose-how-the-scrollbar-of-its-scroll-views-shows.md`).
+  In the host's other windows, such as the settings pages (a view on a
+  gadget's page included), their sidebar, select menus and the update
+  notes, a bar follows the system. On a system that hides idle bars it
+  shows as in the launcher. A system set to show scrollbars always shows
+  it always, and then each bar of a list that scrolls has a 12 point
+  strip of its own beside the rows, or under them for the bar along the
+  bottom edge. At both ends of its track a bar leaves a gap of 2 points,
+  so the thumb's rounded end does not touch the edge of the area.
 - Both draw only the rows in view, and compute where a row lies from its
   index, the row height and the section headers above it: what a frame
   costs grows with the rows in view and the sections, not with `total`. A view's `view`

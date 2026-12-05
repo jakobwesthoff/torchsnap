@@ -741,6 +741,14 @@ out. CI selects it with `NEXTEST_PROFILE` while it is open whether the
 references hold on GitHub's macOS runner (todos
 `01M7MPMVC996MQC4XAK63K65WZ` and `01M7MPP9AJ3SEHZ2WE4M3T4RNR`).
 
+GPUI's test platform answers that the system never hides idle scrollbars,
+so a window that follows the system draws its bars always, with a strip. A
+test that needs the other answer holds a
+`torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(true)`
+for its length. A bar set to `ScrollbarVisibility::OnHover`, as the
+launcher's are, shows nothing at rest in either case, so the launcher's
+references draw none.
+
 After you change a component, run `just test-visual-update`, look at the
 changed PNGs and commit them with the change. The recipe also deletes
 story references of this platform that no story produces any more. The

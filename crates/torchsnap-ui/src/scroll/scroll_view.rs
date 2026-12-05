@@ -8,7 +8,7 @@
 //! that scrolls through it.
 
 use super::child_id;
-use super::scrollbar::{Scrollbar, TRACK_WIDTH, reserves_strip};
+use super::scrollbar::{Scrollbar, ScrollbarVisibility, TRACK_WIDTH, reserves_strip};
 use super::source::{Horizontal, ScrollSource};
 use crate::a11y::{Accessible, Role};
 use gpui::{
@@ -42,6 +42,7 @@ pub struct ScrollView {
     label: Option<SharedString>,
     x: OverflowMode,
     y: OverflowMode,
+    scrollbars: ScrollbarVisibility,
     /// Lays out the content area, whose children are the view's.
     content_style: Option<ContentStyle>,
     style: StyleRefinement,
@@ -66,6 +67,7 @@ impl ScrollView {
             label: None,
             x: OverflowMode::Visible,
             y: OverflowMode::Auto,
+            scrollbars: ScrollbarVisibility::default(),
             content_style: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
@@ -114,6 +116,14 @@ impl ScrollView {
         self
     }
 
+    /// When the bars show. An axis with overflow `scroll` shows its bar
+    /// always, as CSS does, unless this is [`ScrollbarVisibility::Never`].
+    #[must_use]
+    pub fn scrollbars(mut self, visibility: ScrollbarVisibility) -> Self {
+        self.scrollbars = visibility;
+        self
+    }
+
     /// Styles the content area the children stand in, such as making it a
     /// flex column. The area is as large as the view, so a percentage size
     /// of a child resolves against the view, and the children's own
@@ -137,6 +147,16 @@ impl Styled for ScrollView {
 impl ParentElement for ScrollView {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.children.extend(elements);
+    }
+}
+
+/// When the bar of an axis with overflow `mode` shows, given what the view
+/// asked for.
+fn visibility_on(requested: ScrollbarVisibility, mode: OverflowMode) -> ScrollbarVisibility {
+    match (mode, requested) {
+        (OverflowMode::Scroll, ScrollbarVisibility::Never) => ScrollbarVisibility::Never,
+        (OverflowMode::Scroll, _) => ScrollbarVisibility::Always,
+        (_, requested) => requested,
     }
 }
 
@@ -181,14 +201,11 @@ impl RenderOnce for ScrollView {
         // outer box, so the content ends before it. The decision reads the
         // last layout, which is empty on the first frame; the bar asks for
         // the next frame once it saw the layout.
+        let visibility_x = visibility_on(self.scrollbars, self.x);
+        let visibility_y = visibility_on(self.scrollbars, self.y);
         let strip_x = self.x.scrolls()
-            && reserves_strip(
-                cx,
-                self.x == OverflowMode::Scroll,
-                Horizontal(handle.clone()).metrics(),
-            );
-        let strip_y = self.y.scrolls()
-            && reserves_strip(cx, self.y == OverflowMode::Scroll, handle.metrics());
+            && reserves_strip(cx, visibility_x, Horizontal(handle.clone()).metrics());
+        let strip_y = self.y.scrolls() && reserves_strip(cx, visibility_y, handle.metrics());
 
         let content = div().id(child_id(&self.id, "content"));
         let content = match self.content_style {
@@ -253,9 +270,11 @@ impl RenderOnce for ScrollView {
             outer = outer.pb(px(TRACK_WIDTH));
         }
 
-        let mut vertical = Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone());
-        let mut horizontal =
-            Scrollbar::new(child_id(&self.id, "scrollbar-x"), Horizontal(handle)).horizontal();
+        let mut vertical = Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone())
+            .visibility(visibility_y);
+        let mut horizontal = Scrollbar::new(child_id(&self.id, "scrollbar-x"), Horizontal(handle))
+            .horizontal()
+            .visibility(visibility_x);
         if strip_x {
             vertical = vertical.short_of_corner();
         }
@@ -264,20 +283,8 @@ impl RenderOnce for ScrollView {
         }
         outer
             .child(content)
-            .when(self.y.scrolls(), |outer| {
-                outer.child(if self.y == OverflowMode::Scroll {
-                    vertical.always_visible()
-                } else {
-                    vertical
-                })
-            })
-            .when(self.x.scrolls(), |outer| {
-                outer.child(if self.x == OverflowMode::Scroll {
-                    horizontal.always_visible()
-                } else {
-                    horizontal
-                })
-            })
+            .when(self.y.scrolls(), |outer| outer.child(vertical))
+            .when(self.x.scrolls(), |outer| outer.child(horizontal))
     }
 }
 

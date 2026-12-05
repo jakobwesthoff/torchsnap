@@ -13,7 +13,7 @@ use gpui::{
 };
 
 use super::child_id;
-use super::scrollbar::{Metrics, Scrollbar, TRACK_WIDTH, reserves_strip};
+use super::scrollbar::{Metrics, Scrollbar, ScrollbarVisibility, TRACK_WIDTH, reserves_strip};
 use super::source::ScrollSource;
 use crate::a11y::{Accessible, Role};
 
@@ -351,7 +351,7 @@ impl Render for VirtualList {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The bar's strip stands beside the rows, which the padding keeps
         // out of it. The last layout decides, so the first frame has none.
-        let strip = reserves_strip(cx, false, self.metrics());
+        let strip = reserves_strip(cx, ScrollbarVisibility::FollowSystem, self.metrics());
         let render_row = self.render_row.clone();
         // A row's id sits under the list's own, so equal indexes of two
         // lists in one window stay apart.

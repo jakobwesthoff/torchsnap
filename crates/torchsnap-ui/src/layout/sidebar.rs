@@ -27,7 +27,9 @@ use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollSource;
 use crate::scroll::ScrollView;
-use crate::scroll::scrollbar::{THUMB_WIDTH_ENGAGED, TRACK_WIDTH, reserves_strip};
+use crate::scroll::scrollbar::{
+    ScrollbarVisibility, THUMB_WIDTH_ENGAGED, TRACK_WIDTH, reserves_strip,
+};
 use crate::theme::{self, Colors, IconStep, Metrics};
 use crate::traits::Selectable;
 
@@ -272,7 +274,11 @@ impl RenderOnce for Sidebar {
 
         // The scroll area below reserves a strip for its bar by the same
         // rule, from the same layout.
-        let end_margin = Self::end_margin(reserves_strip(cx, false, scroll.metrics()));
+        let end_margin = Self::end_margin(reserves_strip(
+            cx,
+            ScrollbarVisibility::FollowSystem,
+            scroll.metrics(),
+        ));
         let ring_group = RingGroup::new();
         let mut children: Vec<AnyElement> = Vec::with_capacity(children_so_far + 2);
         let mut index = 0;

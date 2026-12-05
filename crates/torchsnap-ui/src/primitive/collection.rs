@@ -829,6 +829,7 @@ impl<A: Clone + 'static> Collection<'_, A> {
         };
         let view = ScrollView::new(context.id())
             .overflow(x, OverflowMode::Auto)
+            .scrollbars(context.scrollbars)
             .track(&handle);
         let view = match &focus {
             Some(focus) => view.track_focus(focus),

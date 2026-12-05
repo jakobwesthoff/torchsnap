@@ -20,7 +20,7 @@ pub mod virtual_list;
 pub use columns::{ColumnHeader, ColumnInsets, ColumnLayout, ColumnSpec, Resize};
 pub use row_steps::RowSteps;
 pub use scroll_view::ScrollView;
-pub use scrollbar::Scrollbar;
+pub use scrollbar::{Scrollbar, ScrollbarVisibility};
 pub use source::ScrollSource;
 pub use virtual_list::{TailTracker, VirtualList, VirtualListEvent};
 

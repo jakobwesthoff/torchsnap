@@ -1470,6 +1470,13 @@ is shown, and another note's detail starts at its top.
   scroll area, and with focus on it the arrows scroll it
   by a line and PageUp and PageDown by its height. `key` keeps its offset
   from tree to tree; a new key starts at the top.
+- The scrollbar of a scroll area, a list or a grid shows on hover only in
+  the launcher, whatever the system's setting says: while the pointer is in
+  the strip along the right edge, and it fades after it left. Wheel,
+  trackpad and keys scroll without it. A `div` with overflow `scroll`
+  keeps its bar always shown, in every window. A gadget cannot choose how
+  a bar shows (todo
+  `01M8XSVA1EHQ2PDZ4HD0T6N9CE-let-a-gadget-choose-how-the-scrollbar-of-its-scroll-views-shows.md`).
 - What does not fit the view's area and is not in a scroll area, a list or
   a grid is clipped.
 - `ui::code(ui::Code::new(key, text))` draws text in a monospaced face;

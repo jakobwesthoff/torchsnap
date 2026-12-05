@@ -36,6 +36,11 @@ pub const FADE_DELAY: Duration = Duration::from_millis(900);
 /// the thumb vanishes once [`FADE_DELAY`] has passed.
 pub const FADE_DURATION: Duration = Duration::from_millis(250);
 
+/// The gap between the thumb and each end of the track at the start and end
+/// of the range, so the thumb's rounded end does not touch the scroll
+/// view's edge.
+pub const TRACK_INSET: f32 = 2.0;
+
 /// What a scroll source reports, in pixels along the scrolling axis.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
@@ -63,40 +68,50 @@ pub struct Thumb {
     pub len: f32,
 }
 
+/// The length of the track the thumb moves in: the track less
+/// [`TRACK_INSET`] at each end.
+fn inset_track_len(track_len: f32) -> f32 {
+    (track_len - 2.0 * TRACK_INSET).max(0.0)
+}
+
 /// The thumb for `metrics` in a track of `track_len`, or `None` when the
-/// content fits and no scrollbar is needed.
+/// content fits and no scrollbar is needed, or the track is too short to
+/// leave any length for a thumb inside its insets.
 pub fn thumb(metrics: Metrics, track_len: f32) -> Option<Thumb> {
-    if !metrics.is_scrollable() || track_len <= 0.0 {
+    let inner_len = inset_track_len(track_len);
+    if !metrics.is_scrollable() || inner_len <= 0.0 {
         return None;
     }
-    let len = thumb_len(metrics, track_len);
+    let len = thumb_len(metrics, inner_len);
     let progress = (metrics.offset / metrics.max_offset()).clamp(0.0, 1.0);
     Some(Thumb {
-        top: (track_len - len) * progress,
+        top: TRACK_INSET + (inner_len - len) * progress,
         len,
     })
 }
 
 /// The thumb is as long as the share of the content the viewport shows,
-/// within the minimum and the track.
-fn thumb_len(metrics: Metrics, track_len: f32) -> f32 {
-    let proportional = track_len * metrics.viewport / metrics.content;
-    proportional.max(MIN_THUMB_LEN).min(track_len)
+/// within the minimum and the track inside the insets, `inner_len`.
+fn thumb_len(metrics: Metrics, inner_len: f32) -> f32 {
+    let proportional = inner_len * metrics.viewport / metrics.content;
+    proportional.max(MIN_THUMB_LEN).min(inner_len)
 }
 
-/// The offset that puts the thumb's top edge at `thumb_top`.
+/// The offset that puts the thumb's top edge at `thumb_top`. A top inside
+/// an inset counts as the end of the travel.
 pub fn offset_for_thumb_top(metrics: Metrics, track_len: f32, thumb_top: f32) -> f32 {
-    let travel = track_len - thumb_len(metrics, track_len);
+    let inner_len = inset_track_len(track_len);
+    let travel = inner_len - thumb_len(metrics, inner_len);
     if !metrics.is_scrollable() || travel <= 0.0 {
         return 0.0;
     }
-    thumb_top.clamp(0.0, travel) / travel * metrics.max_offset()
+    (thumb_top - TRACK_INSET).clamp(0.0, travel) / travel * metrics.max_offset()
 }
 
 /// The offset after a click at `click_y` in the track. The thumb centres
 /// on the click.
 pub fn offset_for_track_click(metrics: Metrics, track_len: f32, click_y: f32) -> f32 {
-    let half = thumb_len(metrics, track_len) / 2.0;
+    let half = thumb_len(metrics, inset_track_len(track_len)) / 2.0;
     offset_for_thumb_top(metrics, track_len, click_y - half)
 }
 
@@ -207,6 +222,49 @@ fn system_hides_scrollbars(cx: &App) -> bool {
     cx.should_auto_hide_scrollbars()
 }
 
+/// When a bar shows. The system's setting decides only for
+/// [`FollowSystem`](Self::FollowSystem): macOS reports it by whether a
+/// mouse is attached and by the user's choice, so a window that must look
+/// the same with every mouse picks one of the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ScrollbarVisibility {
+    /// What the system reports: a bar that is always shown, with a strip,
+    /// or one that shows while the pointer is in the edge strip.
+    #[default]
+    FollowSystem,
+    /// Only while the pointer is in the edge strip or drags the thumb,
+    /// then it fades, whatever the system says. The bar takes no strip.
+    OnHover,
+    /// Always shown, with a strip of its own beside the content, whatever
+    /// the system says.
+    Always,
+    /// Draws nothing and takes no strip, and has no hit area. The wheel,
+    /// the trackpad and the keyboard still scroll.
+    Never,
+}
+
+/// What a [`ScrollbarVisibility`] comes to once the system has answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Presence {
+    /// Shown all the time, with a strip.
+    Constant,
+    /// Shown while the pointer is on it, then faded.
+    Fading,
+    Absent,
+}
+
+impl ScrollbarVisibility {
+    fn presence(self, system_hides: bool) -> Presence {
+        match self {
+            Self::Always => Presence::Constant,
+            Self::OnHover => Presence::Fading,
+            Self::Never => Presence::Absent,
+            Self::FollowSystem if system_hides => Presence::Fading,
+            Self::FollowSystem => Presence::Constant,
+        }
+    }
+}
+
 /// Whether a bar gets a strip of its own beside or under the content. A
 /// bar that is always shown lies over the content, so the last line or
 /// column would sit under it. The strip keeps it clear, as the Mac does
@@ -218,16 +276,15 @@ fn system_hides_scrollbars(cx: &App) -> bool {
 /// an axis whose content just fit may scroll because of it, and then it
 /// keeps the strip until the content shrinks. That hysteresis is
 /// accepted.
-fn takes_strip(hides: bool, always: bool, metrics: Metrics) -> bool {
-    (always || !hides) && metrics.is_scrollable()
+fn takes_strip(visibility: ScrollbarVisibility, hides: bool, metrics: Metrics) -> bool {
+    visibility.presence(hides) == Presence::Constant && metrics.is_scrollable()
 }
 
-/// [`takes_strip`] with the system's answer. `always` is a bar made
-/// [`Scrollbar::always_visible`]. The scroll components and the panels
-/// that draw a [`Scrollbar`] of their own call this to reserve
-/// [`TRACK_WIDTH`] on an axis.
-pub fn reserves_strip(cx: &App, always: bool, metrics: Metrics) -> bool {
-    takes_strip(system_hides_scrollbars(cx), always, metrics)
+/// [`takes_strip`] with the system's answer. The scroll components and the
+/// panels that draw a [`Scrollbar`] of their own call this with the
+/// bar's visibility to reserve [`TRACK_WIDTH`] on an axis.
+pub fn reserves_strip(cx: &App, visibility: ScrollbarVisibility, metrics: Metrics) -> bool {
+    takes_strip(visibility, system_hides_scrollbars(cx), metrics)
 }
 
 /// An overlay scrollbar for any [`ScrollSource`]. A vertical bar draws
@@ -237,14 +294,14 @@ pub fn reserves_strip(cx: &App, always: bool, metrics: Metrics) -> bool {
 /// scrollbars, the bar shows only while the pointer is in the strip
 /// along that edge or drags the thumb, not while the content scrolls, and
 /// fades after a pause once the pointer has left; a system set to show
-/// scrollbars always, and [`Scrollbar::always_visible`], keep it shown.
-/// The bar drags, and jumps on a track click.
+/// scrollbars always keeps it shown. [`ScrollbarVisibility`] overrides the
+/// system. The bar drags, and jumps on a track click.
 #[derive(IntoElement)]
 pub struct Scrollbar {
     id: ElementId,
     source: Rc<dyn ScrollSource>,
     axis: Axis,
-    always: bool,
+    visibility: ScrollbarVisibility,
     corner: bool,
 }
 
@@ -255,7 +312,7 @@ impl Scrollbar {
             id: id.into(),
             source: Rc::new(source),
             axis: Axis::Vertical,
-            always: false,
+            visibility: ScrollbarVisibility::default(),
             corner: false,
         }
     }
@@ -268,11 +325,12 @@ impl Scrollbar {
         self
     }
 
-    /// Shows the track even when nothing scrolls, and never fades the
-    /// thumb: CSS's `overflow: scroll`.
+    /// When the bar shows. [`ScrollbarVisibility::Always`] shows the track
+    /// even when nothing scrolls and never fades the thumb: CSS's
+    /// `overflow: scroll`.
     #[must_use]
-    pub fn always_visible(mut self) -> Self {
-        self.always = true;
+    pub fn visibility(mut self, visibility: ScrollbarVisibility) -> Self {
+        self.visibility = visibility;
         self
     }
 
@@ -298,7 +356,11 @@ impl RenderOnce for Scrollbar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| ScrollbarState::default());
         let metrics = self.source.metrics();
-        let auto_hide = system_hides_scrollbars(cx) && !self.always;
+        let presence = self.visibility.presence(system_hides_scrollbars(cx));
+        if presence == Presence::Absent {
+            return div().absolute().size_0().into_any_element();
+        }
+        let auto_hide = presence == Presence::Fading;
         let now = Instant::now();
 
         let (engaged, since_activity) = state.update(cx, |s, _| {
@@ -347,7 +409,7 @@ impl RenderOnce for Scrollbar {
         let thumb = thumb_at(metrics);
 
         let palette = palette(cx);
-        let track = track.when(self.always, |track| {
+        let track = track.when(self.visibility == ScrollbarVisibility::Always, |track| {
             track.bg(style::tint(palette.text_secondary, TRACK_OPACITY))
         });
         let width = if engaged {
@@ -482,6 +544,7 @@ impl RenderOnce for Scrollbar {
                 };
                 track.child(strip.child(bar.rounded_full().bg(colour)))
             })
+            .into_any_element()
     }
 }
 

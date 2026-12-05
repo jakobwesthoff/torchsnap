@@ -28,6 +28,7 @@ use gpui::{
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
 use torchsnap_ui::primitive::{TreeElement, TreeOwner};
+use torchsnap_ui::scroll::ScrollbarVisibility;
 use torchsnap_ui::text::time_format::SystemClock;
 use torchsnap_ui::theme;
 
@@ -396,6 +397,7 @@ impl PageView {
                 icons: IconPictures::default(),
                 time_source: Arc::new(SystemClock),
                 card: None,
+                scrollbars: ScrollbarVisibility::FollowSystem,
             };
             let tree_element = TreeElement::new(
                 block.keyboard.root().clone(),

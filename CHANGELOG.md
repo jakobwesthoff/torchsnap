@@ -757,12 +757,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scrollbar or a list of another height takes it to the nearest row top. A
   view that is taller than the launcher shows a scrollbar beside it, which can
   be dragged or clicked, and one step of the mouse wheel scrolls it by one row
-  of its list or grid. A scrollbar shows only while the pointer is at the
-  edge of its area, not while it scrolls, in a view's scroll areas and detail
-  pane, the settings pages and their sidebar, select menus and the update
-  notes; a system set to show scrollbars always still shows them always, and
-  gives each scrolling area a strip of its own for each bar, so the bars lie
-  beside the content, on an axis whose content is larger than the area. A
+  of its list or grid. In the launcher a scrollbar shows only while the pointer is at
+  the edge of its area, not while it scrolls, in the results, a view's scroll
+  areas and its detail pane. In the settings pages and their sidebar, select
+  menus and the update notes it does so too, unless the system is set to show
+  scrollbars always: then they always show and get a strip of their own for
+  each bar, so the bars lie beside the content, on an axis whose content is
+  larger than the area. A
   gadget view shows pulsing placeholder rows until its first tree arrives,
   and a row its list has not been sent yet shows the selection while the
   selection rests on it. In a view's list, scrolling with the arrow keys does
@@ -804,6 +805,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- In the launcher, scrollbars show on hover only: in the results, in the
+  lists, grids and scrolling areas of a view, and in an inline view. This no
+  longer depends on the system's "Show scroll bars" setting, so a mouse
+  attached to a Mac set to "Automatically based on mouse or trackpad" does
+  not make them stay and narrow the rows. A scrolling area whose author set
+  `overflow: scroll` keeps its bar always. Every scrollbar leaves a gap of 2
+  points at each end of its track, so the thumb does not touch the edge of
+  the area at the start and the end.
 - Torchsnap is a GPUI app and `just start` runs it. It needs macOS 11.0 or
   newer: the bundle's `LSMinimumSystemVersion` says so, where the Tauri build
   said 10.13. The update feed carries the minimum of the newest release as

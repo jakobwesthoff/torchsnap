@@ -58,6 +58,7 @@ use torchsnap_ui_kit::tokens::Tracks;
 use torchsnap_ui_kit::{Action, Icon, Primitive, Slot, path};
 
 use self::report::FrameReport;
+use crate::scroll::ScrollbarVisibility;
 use crate::text::time_format::Now;
 
 // =========================================================
@@ -199,6 +200,13 @@ pub trait TreeOwner<A> {
     /// keeps both keys inside its own stops.
     fn moves_tab_itself(&self) -> bool {
         false
+    }
+
+    /// When the bars of the tree's lists, grids and scrolling `div`s
+    /// show, which every one of them takes. A `div` with overflow `scroll`
+    /// keeps its bar always shown. Follows the system by default.
+    fn scrollbars(&self) -> ScrollbarVisibility {
+        ScrollbarVisibility::FollowSystem
     }
 }
 
@@ -382,8 +390,14 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
                 Rc::new(inert::Inert { documents })
             }
         };
-        let mut context = Context::root(self.root, self.report, self.stops, owner.overlay_shows())
-            .child(path::key_of(&self.tree), 0);
+        let mut context = Context::root(
+            self.root,
+            self.report,
+            self.stops,
+            owner.overlay_shows(),
+            owner.scrollbars(),
+        )
+        .child(path::key_of(&self.tree), 0);
         // `child` starts a node square, so the host's corners go on after it.
         context.corners = self.corners;
         let tree = draw(&self.tree, &context, &owner, window, cx);
@@ -478,6 +492,8 @@ pub struct Context {
     scroller: Option<ScrollHandle>,
     /// Set inside a tabgroup: when its selection is to scroll into view.
     reveal: Option<Reveal>,
+    /// When the bars of the tree's scroll views show, from the owner.
+    scrollbars: ScrollbarVisibility,
     report: Option<FrameReport>,
 }
 
@@ -496,6 +512,7 @@ impl Context {
         report: Option<FrameReport>,
         stops: bool,
         behind_overlay: bool,
+        scrollbars: ScrollbarVisibility,
     ) -> Self {
         Self {
             path: root.clone(),
@@ -516,6 +533,7 @@ impl Context {
             behind_overlay,
             scroller: None,
             reveal: None,
+            scrollbars,
             report,
         }
     }

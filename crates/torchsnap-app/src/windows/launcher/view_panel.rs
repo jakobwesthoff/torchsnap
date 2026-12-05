@@ -17,6 +17,7 @@ use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::layout::{Card, HintAction};
 use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
+use torchsnap_ui::scroll::ScrollbarVisibility;
 use torchsnap_ui::theme;
 use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
@@ -185,6 +186,7 @@ impl Launcher {
                 bounds,
                 corner_radius: Card::corner_radius(cx),
             }),
+            scrollbars: ScrollbarVisibility::OnHover,
         }
     }
 

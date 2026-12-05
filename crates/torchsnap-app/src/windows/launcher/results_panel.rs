@@ -18,7 +18,7 @@ use gpui::{
 };
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::FALLBACK_ICON_NAME;
-use torchsnap_ui::scroll::scrollbar::{Metrics, TRACK_WIDTH, reserves_strip};
+use torchsnap_ui::scroll::scrollbar::{Metrics, ScrollbarVisibility};
 use torchsnap_ui::scroll::{ScrollSource, Scrollbar};
 use torchsnap_ui::theme;
 
@@ -32,14 +32,13 @@ use crate::views::owner;
 
 /// What the card shows while a query has results: under a hairline the
 /// inline view and the rows of the page with their scrollbar along the
-/// right edge, then the footer. A wheel over the results scrolls them.
+/// right edge, which shows on hover only and so takes no strip, then the
+/// footer. A wheel over the results scrolls them.
 #[derive(IntoElement)]
 pub(super) struct ResultsPanel {
     inline: Option<InlineFrame>,
     rows: Vec<ResultRow>,
     scrollbar: Scrollbar,
-    /// Whether the scrollbar has a strip of its own beside the rows.
-    strip: bool,
     footer: Option<LauncherFooter>,
     on_scroll: ScrollHandler,
 }
@@ -82,7 +81,6 @@ impl RenderOnce for ResultsPanel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let on_scroll = self.on_scroll;
-        let strip = if self.strip { TRACK_WIDTH } else { 0. };
         v_flex()
             .child(div().h(px(1.)).bg(palette.border))
             .child(
@@ -98,7 +96,6 @@ impl RenderOnce for ResultsPanel {
                             .child(
                                 v_flex()
                                     .debug_selector(|| "results-rows".into())
-                                    .mr(px(strip))
                                     .children(self.rows),
                             )
                             .child(self.scrollbar),
@@ -213,13 +210,13 @@ impl Launcher {
                 launcher: cx.weak_entity(),
                 metrics,
             },
-        );
+        )
+        .visibility(ScrollbarVisibility::OnHover);
 
         ResultsPanel {
             inline,
             rows,
             scrollbar,
-            strip: reserves_strip(cx, false, metrics),
             footer,
             on_scroll: Rc::new(cx.listener(Self::on_scroll)),
         }

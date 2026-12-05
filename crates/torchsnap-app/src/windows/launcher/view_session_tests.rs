@@ -5884,6 +5884,112 @@ fn a_views_scroll_area_is_a_stop_of_tab(cx: &mut TestAppContext) {
 }
 
 // =========================================================
+// The bars of a view in the launcher
+// =========================================================
+
+fn view_thumb(cx: &mut VisualTestContext) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.debug_bounds(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR)
+}
+
+/// Delivers frames until the bars have seen the layout.
+fn settle_bars(cx: &mut VisualTestContext) {
+    for _ in 0..4 {
+        settle(cx);
+    }
+}
+
+#[gpui::test]
+fn a_list_in_the_launcher_shows_no_bar_at_rest_on_a_system_that_shows_scrollbars(
+    cx: &mut TestAppContext,
+) {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let fruit: Vec<String> = (0..60).map(|n| format!("f{n}")).collect();
+    let fruit: Vec<&str> = fruit.iter().map(String::as_str).collect();
+    port.deliver(1, tree_update(1, 1, calc_tree(&fruit, false), 0));
+    settle_bars(cx);
+    assert!(view_thumb(cx).is_none());
+}
+
+#[gpui::test]
+fn a_grid_in_the_launcher_shows_no_bar_at_rest_on_a_system_that_shows_scrollbars(
+    cx: &mut TestAppContext,
+) {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let port = calc();
+    let (_, cx, _) = on_grid(&port, 400, cx);
+    settle_bars(cx);
+    assert!(view_thumb(cx).is_none());
+}
+
+/// Whether a launcher on `=` showing a `div` keyed `log` of 80 lines that
+/// scrolls upright with `mode` has a bar at rest.
+fn log_shows_a_bar(mode: torchsnap_ui_kit::tokens::OverflowMode, cx: &mut TestAppContext) -> bool {
+    use torchsnap_ui_kit::tokens::{Overflow, OverflowMode};
+
+    let lines = (0..80).map(|line| text(&format!("line {line}"))).collect();
+    let mut scroll = DivProps {
+        key: Some("log".into()),
+        overflow: Overflow {
+            x: OverflowMode::Hidden,
+            y: mode,
+        },
+        children: lines,
+        ..DivProps::default()
+    };
+    scroll.sizing.size.height = torchsnap_ui_kit::Size::Points(100.0);
+    scroll.layout.axis = torchsnap_ui_kit::tokens::Axis::Vertical;
+    scroll.sizing.shrink = 0.0;
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(checked(column(vec![Tree::from(scroll)]))),
+            None,
+            None,
+            0,
+        ),
+    );
+    settle_bars(cx);
+    let scrolls = launcher.read_with(cx, |launcher, _| {
+        launcher.view.as_ref().is_some_and(|open| {
+            open.keyboard
+                .report
+                .scroll_handle("view:1/#0/log")
+                .is_some()
+        })
+    });
+    assert!(scrolls, "the log scrolls");
+    view_thumb(cx).is_some()
+}
+
+#[gpui::test]
+fn a_scrolling_div_in_the_launcher_shows_no_bar_at_rest_on_a_system_that_shows_scrollbars(
+    cx: &mut TestAppContext,
+) {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
+    assert!(!log_shows_a_bar(
+        torchsnap_ui_kit::tokens::OverflowMode::Auto,
+        cx
+    ));
+}
+
+#[gpui::test]
+fn a_div_of_overflow_scroll_in_the_launcher_keeps_its_bar(cx: &mut TestAppContext) {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
+    assert!(log_shows_a_bar(
+        torchsnap_ui_kit::tokens::OverflowMode::Scroll,
+        cx
+    ));
+}
+
+// =========================================================
 // Stops, the focus and the pointer
 // =========================================================
 
@@ -7110,28 +7216,34 @@ fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_its_height(cx: &mut TestAppCont
     );
 }
 
-/// Code wider than the pane gets the strip of a horizontal bar on a
-/// system that always shows scrollbars. The viewport is the pane less that
-/// strip, and the step is half of it.
+/// A view in the launcher shows its bars on hover only, so code wider than
+/// the pane gets no strip for a horizontal bar, whatever the system shows,
+/// and the step is half the pane.
 #[gpui::test]
-fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_the_viewport_beside_a_strip(
+fn ctrl_d_and_ctrl_u_move_unwrapped_code_by_half_the_pane_whatever_the_system_shows(
     cx: &mut TestAppContext,
 ) {
-    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
-    let (_port, launcher, cx) = on_tree(column(vec![wide_code_in_pane(80, 110.0)]), cx);
-    let strip = torchsnap_ui::scroll::scrollbar::TRACK_WIDTH;
-    assert_eq!(settled_detail_viewport(&launcher, cx), 110.0 - strip);
+    for hides in [false, true] {
+        let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(hides);
+        let (_port, launcher, cx) = on_tree(column(vec![wide_code_in_pane(80, 110.0)]), cx);
+        assert_eq!(
+            settled_detail_viewport(&launcher, cx),
+            110.0,
+            "system hiding {hides}"
+        );
 
-    let moves = scrolled_after(&["ctrl-d", "ctrl-d", "ctrl-u", "ctrl-u"], &launcher, cx);
-    assert_eq!(
-        moves,
-        [
-            ("ctrl-d", 49.0),
-            ("ctrl-d", 98.0),
-            ("ctrl-u", 49.0),
-            ("ctrl-u", 0.0),
-        ],
-    );
+        let moves = scrolled_after(&["ctrl-d", "ctrl-d", "ctrl-u", "ctrl-u"], &launcher, cx);
+        assert_eq!(
+            moves,
+            [
+                ("ctrl-d", 55.0),
+                ("ctrl-d", 110.0),
+                ("ctrl-u", 55.0),
+                ("ctrl-u", 0.0),
+            ],
+            "system hiding {hides}"
+        );
+    }
 }
 
 /// A pane lower than a line still moves, by half its height.

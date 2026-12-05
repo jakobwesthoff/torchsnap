@@ -249,6 +249,51 @@ fn update_with(
     }
 }
 
+/// A `div` 100 points high that scrolls twenty 20 point rows upright.
+fn scrolling_rows() -> Arc<ViewTree> {
+    use torchsnap_ui_kit::Size;
+    use torchsnap_ui_kit::tokens::{Overflow, OverflowMode};
+
+    let row = || {
+        let mut row = DivProps::default();
+        row.sizing.size.height = Size::Points(20.0);
+        row.sizing.shrink = 0.0;
+        Primitive::from(row)
+    };
+    let mut pane = DivProps {
+        key: Some("rows".into()),
+        children: (0..20).map(|_| row()).collect(),
+        overflow: Overflow {
+            x: OverflowMode::Hidden,
+            y: OverflowMode::Auto,
+        },
+        ..DivProps::default()
+    };
+    pane.sizing.size.height = Size::Points(100.0);
+    pane.layout.axis = torchsnap_ui_kit::tokens::Axis::Vertical;
+    Arc::new(ViewTree::from_checked(
+        Primitive::from(pane),
+        |_| Default::default(),
+        |_| HashMap::new(),
+    ))
+}
+
+#[gpui::test]
+fn a_scrolling_div_in_a_page_follows_the_system_and_shows_its_bar_where_the_system_does(
+    cx: &mut TestAppContext,
+) {
+    let _system = torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let mut rig = rig(vec![view_item(None, "recent")], cx);
+    let session = rig.host.settings_view_session("recent").expect("open").id;
+    rig.send("recent", update(session, 1, Some(scrolling_rows())));
+    for _ in 0..4 {
+        rig.cx.update(|window, cx| window.simulate_next_frame(cx));
+        rig.cx.run_until_parked();
+    }
+    assert!(rig.has("rows"), "the div is drawn");
+    assert!(rig.has(torchsnap_ui::scroll::scrollbar::THUMB_SELECTOR));
+}
+
 // =========================================================
 // The session of an item
 // =========================================================

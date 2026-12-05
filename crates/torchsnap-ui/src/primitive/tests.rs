@@ -59,6 +59,8 @@ struct TestHost {
     /// The tree it owns shows an overlay, as an owner with a keyboard
     /// knows from its walk.
     overlay: bool,
+    /// When the bars of the tree's scroll views show.
+    scrollbars: ScrollbarVisibility,
 }
 
 impl TestHost {
@@ -154,6 +156,10 @@ impl TreeOwner<String> for TestHost {
 
     fn modal_area(&self) -> Option<ModalArea> {
         self.modal_area
+    }
+
+    fn scrollbars(&self) -> ScrollbarVisibility {
+        self.scrollbars
     }
 }
 
@@ -465,8 +471,8 @@ fn a_div_that_scrolls_both_ways_shows_a_bar_per_axis(cx: &mut TestAppContext) {
     let horizontal = cx
         .debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR_HORIZONTAL)
         .expect("400 px in a 100 px pane needs a horizontal thumb");
-    assert_eq!(f32::from(vertical.size.height), 25.0);
-    assert_eq!(f32::from(horizontal.size.width), 25.0);
+    assert_eq!(f32::from(vertical.size.height), 24.0);
+    assert_eq!(f32::from(horizontal.size.width), 24.0);
     assert!(
         horizontal.origin.y > vertical.origin.y,
         "the horizontal bar runs along the bottom"
@@ -648,6 +654,7 @@ fn disabled_wins_over_focused_and_selected() {
         corners: gpui::Corners::default(),
         stops: true,
         scroller: None,
+        scrollbars: ScrollbarVisibility::FollowSystem,
         reveal: None,
         report: None,
     };
@@ -3546,6 +3553,122 @@ fn unwrapped_code_wider_than_its_pane_scrolls_sideways(cx: &mut TestAppContext) 
         .expect("the code scrolls");
     wheel_right(cx, 120.0);
     assert!(handle.offset().x < px(0.0), "{:?}", handle.offset());
+}
+
+// =========================================================
+// When the bars of a tree show
+// =========================================================
+
+fn host_with_scrollbars(scrollbars: ScrollbarVisibility) -> Rc<TestHost> {
+    Rc::new(TestHost {
+        scrollbars,
+        ..TestHost::default()
+    })
+}
+
+fn shows_a_thumb(cx: &mut VisualTestContext) -> bool {
+    cx.debug_bounds(crate::scroll::scrollbar::THUMB_SELECTOR)
+        .is_some()
+}
+
+/// The width of the viewport of the scrolling `div` `pane` that
+/// `scroller` builds, drawn for `host`, and whether its bar shows a thumb.
+fn pane_viewport_width(
+    cx: &mut TestAppContext,
+    host: Rc<TestHost>,
+    overflow: Overflow,
+) -> (f32, bool) {
+    let (report, cx) = draw_reporting(cx, host, scroller("pane", overflow, 100.0, 400.0));
+    settle(cx);
+    let handle = report.scroll_handle("test/pane").expect("the pane scrolls");
+    (f32::from(handle.bounds().size.width), shows_a_thumb(cx))
+}
+
+#[gpui::test]
+fn the_owner_of_a_tree_makes_the_bars_of_its_scrolling_divs_show_on_hover_only(
+    cx: &mut TestAppContext,
+) {
+    let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let strip = crate::scroll::scrollbar::TRACK_WIDTH;
+    let follows = host_with_scrollbars(ScrollbarVisibility::FollowSystem);
+    let (width, thumb) = pane_viewport_width(cx, follows, scrolls_y(OverflowMode::Auto));
+    assert_eq!(width, 100.0 - strip, "a showing system takes the strip");
+    assert!(thumb);
+
+    let on_hover = host_with_scrollbars(ScrollbarVisibility::OnHover);
+    let (width, thumb) = pane_viewport_width(cx, on_hover, scrolls_y(OverflowMode::Auto));
+    assert_eq!(width, 100.0, "on hover takes no strip");
+    assert!(!thumb, "and shows no bar at rest");
+}
+
+#[gpui::test]
+fn a_div_of_overflow_scroll_keeps_its_bar_under_an_owner_that_shows_bars_on_hover_only(
+    cx: &mut TestAppContext,
+) {
+    let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let on_hover = host_with_scrollbars(ScrollbarVisibility::OnHover);
+    let (width, thumb) = pane_viewport_width(cx, on_hover, scrolls_y(OverflowMode::Scroll));
+    assert_eq!(width, 100.0 - crate::scroll::scrollbar::TRACK_WIDTH);
+    assert!(thumb);
+}
+
+#[gpui::test]
+fn an_owner_that_asks_for_no_bars_gets_none_and_the_div_still_scrolls(cx: &mut TestAppContext) {
+    for hides in [false, true] {
+        let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(hides);
+        let never = host_with_scrollbars(ScrollbarVisibility::Never);
+        let tree = scroller("pane", scrolls_y(OverflowMode::Scroll), 100.0, 400.0);
+        let (_, cx) = draw_reporting(cx, never, tree);
+        assert!(!shows_a_thumb(cx), "system hiding {hides}");
+        let start = top_of(cx, "tall");
+        wheel_down(cx, 40.0);
+        assert_eq!(top_of(cx, "tall"), start - 40.0, "system hiding {hides}");
+    }
+}
+
+#[gpui::test]
+fn a_list_under_an_owner_that_shows_bars_on_hover_only_shows_none_at_rest(cx: &mut TestAppContext) {
+    let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let follows = host_with_scrollbars(ScrollbarVisibility::FollowSystem);
+    let cx = draw(cx, follows, rows_in_pane(30, 20.0, 100.0, Vec::new()));
+    settle(cx);
+    assert!(shows_a_thumb(cx), "a showing system shows the bar");
+
+    let on_hover = host_with_scrollbars(ScrollbarVisibility::OnHover);
+    let cx = draw(cx, on_hover, rows_in_pane(30, 20.0, 100.0, Vec::new()));
+    settle(cx);
+    assert!(!shows_a_thumb(cx), "on hover shows none at rest");
+}
+
+#[gpui::test]
+fn a_grid_under_an_owner_that_shows_bars_on_hover_only_keeps_the_whole_width(
+    cx: &mut TestAppContext,
+) {
+    // Four columns of 50 point cells fill the 200 point pane; a strip makes
+    // the cells narrower.
+    let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(false);
+    let cell_width = |cx: &mut VisualTestContext| {
+        f32::from(
+            cx.debug_bounds("face-0")
+                .expect("the first cell")
+                .size
+                .width,
+        )
+    };
+    let follows = host_with_scrollbars(ScrollbarVisibility::FollowSystem);
+    let cx = draw(cx, follows, grid_of_cells(40));
+    for _ in 0..4 {
+        settle(cx);
+    }
+    assert!(cell_width(cx) < 50.0, "a showing system takes a strip");
+
+    let on_hover = host_with_scrollbars(ScrollbarVisibility::OnHover);
+    let cx = draw(cx, on_hover, grid_of_cells(40));
+    for _ in 0..4 {
+        settle(cx);
+    }
+    assert_eq!(cell_width(cx), 50.0);
+    assert!(!shows_a_thumb(cx));
 }
 
 // =========================================================
