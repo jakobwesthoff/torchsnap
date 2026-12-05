@@ -132,6 +132,15 @@ pub(crate) fn chosen_text(
     any.then(|| trigger_text(options, selected, &SharedString::default()))
 }
 
+/// The open list carries the select's own name, so a reader announces
+/// which control it belongs to.
+fn list_accessible(label: Option<&SharedString>) -> Accessible {
+    match label {
+        Some(label) => Accessible::labelled(Role::ListBox, label.clone()),
+        None => Accessible::new(Role::ListBox),
+    }
+}
+
 /// A row of the open list, named by its text.
 fn option_accessible(label: &SharedString) -> Accessible {
     Accessible::labelled(Role::ListBoxOption, label.clone())
@@ -569,8 +578,8 @@ impl RenderOnce for Select {
                 .child(div().flex_1().truncate().child(label))
         });
 
-        let list = div()
-            .id((id.clone(), "list"))
+        let list = list_accessible(accessible.label.as_ref())
+            .apply(div().id((id.clone(), "list")))
             .size_full()
             .p(px(Self::LIST_PADDING))
             .rounded(px(8.))
@@ -578,7 +587,6 @@ impl RenderOnce for Select {
             .border_color(palette.border)
             .bg(palette.surface)
             .shadow_md()
-            .role(Role::ListBox)
             .child(
                 ScrollView::new(child_id(&id, "scroll"))
                     .track(&scroll)
@@ -1089,6 +1097,15 @@ mod tests {
             select.accessible(),
             &Accessible::labelled(Role::ComboBox, "Level")
         );
+    }
+
+    #[test]
+    fn the_open_list_is_a_list_box_named_like_the_select() {
+        assert_eq!(
+            list_accessible(Some(&"Level".into())),
+            Accessible::labelled(Role::ListBox, "Level")
+        );
+        assert_eq!(list_accessible(None), Accessible::new(Role::ListBox));
     }
 
     #[test]
