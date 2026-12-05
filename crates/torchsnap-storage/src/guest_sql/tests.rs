@@ -811,10 +811,12 @@ fn a_loop_free_migration_is_given_up_and_counted_until_it_ends() {
     assert_eq!(given_up.running(), 0);
 }
 
-/// 200 000 short statements: none has a loop for the progress handler, and
-/// an interrupt that comes between two of them is forgotten. The migrations
-/// stop before the next statement once the open passed its deadline, and
-/// what comes after the statements never runs.
+/// Two million short statements: none has a loop for the progress handler,
+/// and an interrupt that comes between two of them is forgotten. The
+/// migrations stop before the next statement once the open passed its
+/// deadline, and what comes after the statements never runs. A fast Mac
+/// runs 200 000 of them inside the 100 ms deadline, so the count leaves a
+/// wide margin.
 #[test]
 fn migrations_of_many_short_statements_stop_at_the_deadline() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -825,7 +827,7 @@ fn migrations_of_many_short_statements_stop_at_the_deadline() {
         &dir.path().join("storage.sqlite3"),
         vec![format!(
             "{}CREATE TABLE after_the_statements (x);",
-            "SELECT(1);".repeat(200_000)
+            "SELECT(1);".repeat(2_000_000)
         )],
         bounds_in(Duration::from_millis(100)),
         Arc::clone(&given_up),
