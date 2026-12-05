@@ -23,9 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the view `reply` once the gadget's `update` ran, so the tree of that
   call already shows the change. `notify` reaches every open session
   of a view, and `testing::open` drives a view in a test, failing it when
-  Torchsnap would refuse the tree or drop an effect, when the view is not
-  in the gadget's list, or when the gadget or a view asks to open a view
-  that is not.
+  Torchsnap would refuse or repair the tree or drop an effect, when the
+  view is not in the gadget's list, or when the gadget or a view asks to
+  open a view that is not.
   A view's own call that reads a file still in iCloud and not downloaded
   gets an error at once instead of holding the launcher; the gadget reads
   such a file in a task of its own, which the view starts through

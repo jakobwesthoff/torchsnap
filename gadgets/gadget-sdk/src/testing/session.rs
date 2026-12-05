@@ -6,9 +6,10 @@
 //!
 //! [`open`] opens a session of a view on a started gadget and returns
 //! the handle that sends it events. Every call checks what the host would
-//! check: the tree passes the validator with the host's caps, and every
-//! effect is one the host honours for the event that caused it. A test
-//! fails when either does not hold, with the reason.
+//! check: the tree passes the validator with the host's caps without a
+//! repair (unless the test allows repairs), and every effect is one the
+//! host honours for the event that caused it. A test fails when either
+//! does not hold, with the reason.
 
 use std::marker::PhantomData;
 
@@ -19,7 +20,9 @@ use torchsnap_gadget_ui::ui::{
 use torchsnap_gadget_ui::window::DEFAULT_COUNT;
 use torchsnap_gadget_ui::{Cmd, Effect, Icon, OpenRequest, Slot, Sub, View};
 
-use super::driver::{TestGadget, drive_until_idle, fail_on_drops, fail_on_unknown_views};
+use super::driver::{
+    TestGadget, check_repairs, drive_until_idle, fail_on_drops, fail_on_unknown_views,
+};
 use super::state;
 use crate::Gadget;
 use crate::runtime::{self, Entry};
@@ -366,15 +369,11 @@ where
         if let Some(wire) = &answer.tree {
             match ui::validate_view(wire, &Caps::HOST) {
                 Ok(checked) => {
-                    for diagnostic in &checked.diagnostics {
-                        eprintln!(
-                            "the host repairs the tree of the view {}: {:?} at {}: {}",
-                            V::NAME,
-                            diagnostic.kind,
-                            diagnostic.path,
-                            diagnostic.detail
-                        );
-                    }
+                    check_repairs(
+                        &format!("the tree of the view {}", V::NAME),
+                        &checked.diagnostics,
+                        checked.omitted,
+                    );
                     self.tree = checked.value;
                 }
                 Err(refusal) => panic!(

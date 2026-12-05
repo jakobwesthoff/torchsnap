@@ -1307,11 +1307,13 @@ accepts and shows:
 - content taller than its frame, which the frame clips.
 
 The user sees the repaired tree, not the one the gadget sent, so
-`search`, `search_with_prefix` and `catalog` fail the test on a repair.
-The failure names the tree (the rows or the inline view of the answer to
-the query, or the catalog) and each repair. A test about a repair sets
-`Fakes::current().allow_repairs(true)` after `testing::start`, which
-begins a fresh state without it; `testing::restart` keeps it.
+`search`, `search_with_prefix`, `catalog` and every call of a view
+session (`testing::open`) fail the test on a repair. The failure names
+the tree (the rows or the inline view of the answer to the query, the
+catalog, or the tree of the view) and each repair. A test about a repair
+sets `Fakes::current().allow_repairs(true)` after `testing::start`, which
+begins a fresh state without it; `testing::restart` and `testing::open`
+keep it.
 `testing::repairs()` lists the repairs the drivers saw, oldest first,
 also in a test that allows them. The validator keeps the first 16
 repairs of each tree, and `Validated::omitted` counts the rest of a

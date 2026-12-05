@@ -7,6 +7,7 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_ui::ui::DiagnosticKind;
 use torchsnap_gadget_ui::{Cmd, Effect, Event, OpenRequest, Slot, Sub, View, ui};
 
 use crate::testing;
@@ -235,10 +236,24 @@ fn the_empty_state_and_the_outline_follow_the_tree() {
 }
 
 #[test]
-fn an_item_the_host_cannot_use_is_an_inert_slot_of_the_list() {
+#[should_panic(expected = "the host repairs the tree of the view checklist: DuplicateKey")]
+fn a_view_tree_the_host_repairs_fails_the_test() {
     let mut checklist = session("water plants");
     let _ = checklist.run_slot("current", Slot::Primary);
     let _ = checklist.run_slot("current", Slot::Primary);
+}
+
+#[test]
+fn an_item_the_host_cannot_use_is_an_inert_slot_of_the_list() {
+    let mut checklist = session("water plants");
+    testing::Fakes::current().allow_repairs(true);
+    let _ = checklist.run_slot("current", Slot::Primary);
+    let _ = checklist.run_slot("current", Slot::Primary);
+
+    let repairs = testing::repairs();
+    assert_eq!(repairs.len(), 1, "{repairs:?}");
+    assert_eq!(repairs[0].tree, "the tree of the view checklist");
+    assert_eq!(repairs[0].diagnostic.kind, DiagnosticKind::DuplicateKey);
 
     assert_eq!(checklist.slots().len(), 2, "the second task repeats a key");
     assert!(checklist.slots()[1].item().is_none());
