@@ -18,7 +18,6 @@
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use anyhow::Context;
 use chrono::Utc;
@@ -30,9 +29,9 @@ use crate::gadgets::{ErasedSearch, Gadget, GadgetShortcut};
 use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
-use super::logging::channel::{LogContext, LogSender};
-use super::logging::{LogItem, LogItemKind, LogLevel, LogSource};
+use super::logging::channel::LogContext;
 use super::manifest::Manifest;
+use crate::console::{Level, Log};
 
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use super::source::GadgetSource;
@@ -99,7 +98,8 @@ pub struct WasmGadgetBridge {
     /// `WasmGadgetInstance`'s inner store mutex is what
     /// serializes guest calls.
     instance: Mutex<Option<Arc<WasmGadgetInstance>>>,
-    log_sender: LogSender,
+    /// Console handle whose records are about this gadget.
+    console: Log,
     /// Pre-parsed `[[tasks]]` entries from the manifest. The
     /// raw schedule strings are validated at manifest load
     /// time; this list holds the parsed `cron::Schedule`s
@@ -236,8 +236,8 @@ impl WasmGadgetBridge {
     ) -> anyhow::Result<Self> {
         use anyhow::Context;
 
-        let log_sender = log_ctx.sender.clone();
         let gadget_id = manifest.gadget.id.as_str().to_string();
+        let console = log_ctx.console.for_gadget(&gadget_id);
 
         let gadget_data = app_data_dir.join("gadget-home").join(gadget_id.as_str());
 
@@ -287,7 +287,7 @@ impl WasmGadgetBridge {
             caps,
             app_icon_resolver,
             instance: Mutex::new(None),
-            log_sender,
+            console,
             parsed_tasks,
             scheduler_handle: Mutex::new(None),
             scheduler_shutdown: Arc::new(AtomicBool::new(false)),
@@ -356,8 +356,6 @@ impl WasmGadgetBridge {
         // tagging. The `instance` clone is already held by
         // the caller and handed to us by value.
         let shutdown = Arc::clone(&self.scheduler_shutdown);
-        let log_sender = self.log_sender.clone();
-        let gadget_id = self.gadget_id.clone();
         let schedules: Vec<(String, Schedule)> = self
             .parsed_tasks
             .iter()
@@ -365,7 +363,7 @@ impl WasmGadgetBridge {
             .collect();
 
         let handle = crate::runtime::spawn(async move {
-            scheduler_loop(instance, schedules, shutdown, log_sender, gadget_id).await;
+            scheduler_loop(instance, schedules, shutdown).await;
         });
 
         let mut slot = self.scheduler_handle.lock().expect("not poisoned");
@@ -419,8 +417,6 @@ async fn scheduler_loop(
     instance: Arc<WasmGadgetInstance>,
     schedules: Vec<(String, Schedule)>,
     shutdown: Arc<AtomicBool>,
-    log_sender: LogSender,
-    gadget_id: String,
 ) {
     loop {
         // Top-of-iteration shutdown check. Exits cleanly
@@ -492,47 +488,19 @@ async fn scheduler_loop(
             // The fix when this happens is to wrap `instance.run_task`
             // in `tokio::task::spawn_blocking(...).await?`; nothing
             // about the guest interface needs to change.
-            match instance.run_task(id) {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => log_task_error(&log_sender, &gadget_id, id, &e),
-                Err(e) => log_task_error(&log_sender, &gadget_id, id, &format!("{e:#}")),
-            }
+            // The instance writes the record: Info for a task that ran,
+            // Error for one that failed. A failed task does not
+            // disable the gadget.
+            let _ = instance.run_task(id);
         }
     }
 }
 
-fn log_task_error(log_sender: &LogSender, gadget_id: &str, task_id: &str, error: &str) {
-    log_sender.send(LogItem {
-        seq: 0,
-        timestamp: SystemTime::now(),
-        source: LogSource::Gadget(gadget_id.to_string()),
-        kind: LogItemKind::Message {
-            level: LogLevel::Error,
-            message: format!("scheduled task `{task_id}` failed: {error}"),
-            metadata: vec![
-                ("task_id".to_string(), task_id.to_string()),
-                ("error".to_string(), error.to_string()),
-            ],
-            span_id: None,
-        },
-    });
-}
-
 impl WasmGadgetBridge {
-    /// Emit a log entry for bridge-level events (errors from
-    /// guest calls that are caught and handled here).
-    fn log(&self, level: LogLevel, message: String) {
-        self.log_sender.send(LogItem {
-            seq: 0,
-            timestamp: SystemTime::now(),
-            source: LogSource::Gadget(self.gadget_id.clone()),
-            kind: LogItemKind::Message {
-                level,
-                message,
-                metadata: vec![],
-                span_id: None,
-            },
-        });
+    /// Write a record about this gadget for a bridge-level event
+    /// that the instance's own call records do not cover.
+    fn log(&self, level: Level, target: &'static str, message: String) {
+        self.console.write(level, target, message, Vec::new(), None);
     }
 
     /// Clone the live instance out of the slot for a guest
@@ -559,7 +527,8 @@ impl WasmGadgetBridge {
     /// `debug_assert!` / `unreachable!()`.
     fn log_dispatched_while_disabled(&self, method: &str) {
         self.log(
-            LogLevel::Error,
+            Level::Error,
+            "gadget.bridge",
             format!("bug: {method} dispatched on disabled gadget"),
         );
     }
@@ -606,18 +575,14 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
-        let instance = self.ensure_instance().map_err(|e| {
-            self.log(
-                LogLevel::Error,
-                format!("failed to instantiate gadget: {e:#}"),
-            );
-            e
-        })?;
+        // `gadget.compile` writes the error when preparing fails.
+        let instance = self.ensure_instance()?;
 
         instance.set_gadget_source(Arc::clone(&self.gadget_source));
 
+        // The instance wrote the `gadget.enable` record, an Error
+        // when the guest failed.
         if let Err(e) = instance.enable() {
-            self.log(LogLevel::Error, format!("guest enable() failed: {e:#}"));
             instance.clear_caps();
             drop(instance);
             let _ = self.take_instance();
@@ -635,9 +600,7 @@ impl Gadget for WasmGadgetBridge {
             return;
         };
 
-        if let Err(e) = instance.disable() {
-            self.log(LogLevel::Error, format!("disable() failed: {e:#}"));
-        }
+        let _ = instance.disable();
 
         instance.clear_caps();
 
@@ -657,7 +620,8 @@ impl Gadget for WasmGadgetBridge {
             Ok(s) => s,
             Err(e) => {
                 self.log(
-                    LogLevel::Error,
+                    Level::Error,
+                    "gadget.setting",
                     format!("serialize setting value for `{key}`: {e}"),
                 );
                 return;
@@ -667,12 +631,7 @@ impl Gadget for WasmGadgetBridge {
             self.log_dispatched_while_disabled(&format!("setting_changed({key})"));
             return;
         };
-        if let Err(e) = instance.on_setting_changed(key, &json) {
-            self.log(
-                LogLevel::Error,
-                format!("on_setting_changed({key}) failed: {e:#}"),
-            );
-        }
+        let _ = instance.on_setting_changed(key, &json);
     }
 
     /// Delivers the press as the host-reserved message
@@ -760,14 +719,12 @@ impl ErasedSearch for WasmGadgetBridge {
                         .map(|r| r as &dyn super::bindings::ResolveAppIcon),
                 );
                 for w in warnings {
-                    self.log(LogLevel::Warn, w);
+                    self.log(Level::Warn, "gadget.entries", w);
                 }
                 entries
             }
-            Err(e) => {
-                self.log(LogLevel::Error, format!("entries() failed: {e:#}"));
-                vec![]
-            }
+            // The instance wrote the Error.
+            Err(_) => vec![],
         }
     }
 
@@ -798,14 +755,12 @@ impl ErasedSearch for WasmGadgetBridge {
                         .map(|r| r as &dyn super::bindings::ResolveAppIcon),
                 );
                 for w in warnings {
-                    self.log(LogLevel::Warn, w);
+                    self.log(Level::Warn, "gadget.search", w);
                 }
                 Some(response)
             }
-            Err(e) => {
-                self.log(LogLevel::Error, format!("search() failed: {e:#}"));
-                None
-            }
+            // The instance wrote the Error.
+            Err(_) => None,
         }
     }
 }

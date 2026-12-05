@@ -36,27 +36,16 @@ thread_local! {
 
 impl LifecycleGuest for HelloWorld {
     fn enable() -> Result<(), String> {
-        let span = logging::span_start("enable", None, &[]);
+        let op = logging::op("Generated petnames");
         let names = petnames::generate_petnames(50_000);
-        logging::log(
-            logging::LogLevel::Info,
-            &format!("Hello World gadget enabled with {} petnames", names.len()),
-            &[],
-            Some(span),
-        );
+        op.field("count", names.len()).finish();
         PETNAMES.with(|cell| *cell.borrow_mut() = names);
-        logging::span_end(span, &[("petname_count".into(), "50000".into())]);
         Ok(())
     }
 
     fn disable() {
         PETNAMES.with(|cell| cell.borrow_mut().clear());
-        logging::log(
-            logging::LogLevel::Info,
-            "Hello World gadget disabled",
-            &[],
-            None,
-        );
+        info!("Hello World gadget disabled");
     }
 
     /// Hello-world has no settings, so the host never invokes
@@ -114,15 +103,12 @@ impl Search for HelloWorld {
         }
 
         // Without a prefix, fuzzy-search the petname corpus.
-        let span = logging::span_start("fuzzy-search", None, &[("query".into(), query.clone())]);
-
         let results = PETNAMES.with(|cell| {
             let names = cell.borrow();
             petnames::fuzzy_search(&query, &names)
         });
 
-        let result_count = results.len();
-        logging::span_end(span, &[("result_count".into(), result_count.to_string())]);
+        trace!(query = query, count = results.len(); "fuzzy search over the petnames");
 
         if results.is_empty() {
             SearchResponse::Nothing
@@ -134,12 +120,7 @@ impl Search for HelloWorld {
     fn execute(command: Command) -> Result<PostAction, String> {
         match command {
             Command::Greet => {
-                logging::log(
-                    logging::LogLevel::Info,
-                    "Hello from the WASM gadget",
-                    &[],
-                    None,
-                );
+                info!("Hello from the WASM gadget");
             }
             Command::CopyName(name) => {
                 clipboard::write_text(&name).map_err(|e| format!("copy to clipboard: {e}"))?;

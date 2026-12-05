@@ -6,11 +6,12 @@
 ///
 /// Minimal initial definition covering lifecycle, catalog search,
 /// query search, and execution. Expanded as real gadgets are converted.
-package torchsnap:gadget@0.2.0;
+package torchsnap:gadget@0.3.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
-  enum log-level {
+  /// Severity of a record.
+  enum level {
     trace,
     debug,
     info,
@@ -18,21 +19,33 @@ interface logging {
     error,
   }
 
-  /// Structured key-value metadata pair.
-  type metadata-entry = tuple<string, string>;
+  /// The value of a field. There is no unsigned variant: the SDK
+  /// writes an unsigned integer above the largest `s64` as text.
+  variant value {
+    text(string),
+    int(s64),
+    float(f64),
+    flag(bool),
+    /// A duration in microseconds.
+    duration(u64),
+  }
 
-  /// Log a message with optional structured metadata.
-  /// The optional span associates this entry with an active span.
-  log: func(level: log-level, message: string, metadata: list<metadata-entry>, span: option<u64>);
+  /// One typed key-value pair of a record.
+  record field {
+    key: string,
+    value: value,
+  }
 
-  /// Start a named timing span. Returns an opaque handle.
-  /// Parent allows explicit nesting — pass the parent span's handle.
-  /// Metadata attached at start is merged with end-metadata on completion.
-  span-start: func(name: string, parent: option<u64>, metadata: list<metadata-entry>) -> u64;
+  /// True while the host collects records. A gadget skips formatting
+  /// its message and fields while this is false. The host collects
+  /// every level or none, so the call takes no level.
+  enabled: func() -> bool;
 
-  /// End a timing span. The host computes duration and emits a timing entry.
-  /// End-metadata is merged with start-metadata (end wins on key collision).
-  span-end: func(span-id: u64, metadata: list<metadata-entry>);
+  /// Write one record. `duration` is the time, in microseconds, of
+  /// the whole thing the record reports. Parts of it are `duration`
+  /// fields. The host adds the gadget id and the operation that is
+  /// calling the gadget, so a gadget passes no ids.
+  log: func(level: level, message: string, fields: list<field>, duration: option<u64>);
 }
 
 /// System clipboard write access.

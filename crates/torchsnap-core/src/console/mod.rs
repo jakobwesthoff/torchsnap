@@ -4,5 +4,20 @@
 
 //! Collection of log records for the dev console, held only while the
 //! console setting is on (ADR 0084).
-//!
-//! TODO: the console package (LG2) fills this module.
+
+mod collector;
+mod log;
+mod log_crate;
+mod record;
+mod start;
+mod view;
+
+pub use collector::{Batch, Closed, Collector, Limits, RingLimits, STUCK_AFTER, Subscription};
+pub use log::{Log, Operation};
+pub use log_crate::GADGET_KEY;
+pub use record::{
+    Level, MAX_FIELDS, MAX_KEY_BYTES, MAX_MESSAGE_BYTES, MAX_TEXT_VALUE_BYTES, OpId, Origin,
+    Record, ToValue, Value, cut_middle, format_duration,
+};
+pub use start::{SETTING_KEY, start};
+pub use view::{MAX_ROWS, Row, Source, View};

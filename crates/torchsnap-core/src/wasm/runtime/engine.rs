@@ -28,7 +28,6 @@ use wasmtime::{Config, Engine, Store, Strategy};
 use wasmtime_wasi::WasiCtxBuilder;
 
 use crate::wasm::bindings;
-use crate::wasm::logging::LogSource;
 use crate::wasm::logging::channel::LogContext;
 
 use super::instance::WasmGadgetInstance;
@@ -156,7 +155,7 @@ impl WasmRuntime {
         .map_err(|e| anyhow::anyhow!("link gadget imports: {e}"))?;
 
         // Minimal sandbox: no filesystem, no network, no env vars.
-        // Stdout/stderr inherited so gadget println! reaches the host terminal.
+        // Stdout/stderr inherited so a gadget's own prints reach the host terminal.
         // TODO(redirect-gadget-stdout): see 01KQMDF6RGAVHAR6M4MM8VHXEB-route-gadget-stdout-and-stderr-to-the-host-logging-pipeline.md
         let wasi = WasiCtxBuilder::new()
             .inherit_stdout()
@@ -166,8 +165,7 @@ impl WasmRuntime {
         let state = GadgetState::new(
             gadget_id.to_string(),
             wasi,
-            log_ctx.sender.clone(),
-            Arc::clone(&log_ctx.span_registry),
+            log_ctx.console.for_gadget(gadget_id),
             caps,
         );
 
@@ -176,7 +174,7 @@ impl WasmRuntime {
         let gadget = bindings::Gadget::instantiate(&mut store, component, &linker)
             .map_err(|e| anyhow::anyhow!("instantiate WASM gadget: {e}"))?;
 
-        let logger = log_ctx.logger(LogSource::Gadget(gadget_id.to_string()));
-        Ok(WasmGadgetInstance::from_parts(store, gadget, logger))
+        let console = log_ctx.console.for_gadget(gadget_id);
+        Ok(WasmGadgetInstance::from_parts(store, gadget, console))
     }
 }

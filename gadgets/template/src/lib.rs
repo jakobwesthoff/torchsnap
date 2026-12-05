@@ -67,34 +67,17 @@ impl LifecycleGuest for TemplatePlugin {
         {
             let db = sql_storage::connection();
             if let Err(e) = db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
-                logging::log(
-                    logging::LogLevel::Warn,
-                    &format!("recording enable timestamp failed: {e}"),
-                    &[],
-                    None,
-                );
+                warn!("recording enable timestamp failed: {e}");
             }
         }
 
-        logging::log(
-            logging::LogLevel::Info,
-            "Template gadget enabled",
-            &[
-                ("greeting".into(), greeting),
-                ("verbose".into(), verbose.to_string()),
-            ],
-            None,
-        );
+        // Typed fields sit next to the message in the console.
+        info!(greeting = greeting, verbose = verbose; "Template gadget enabled");
         Ok(())
     }
 
     fn disable() {
-        logging::log(
-            logging::LogLevel::Info,
-            "Template gadget disabled",
-            &[],
-            None,
-        );
+        info!("Template gadget disabled");
     }
 
     fn on_setting_changed(key: String, value: String) {
@@ -105,12 +88,7 @@ impl LifecycleGuest for TemplatePlugin {
         // parsed value into your in-memory cache here so
         // subsequent reads see the latest state. This example
         // just logs the change.
-        logging::log(
-            logging::LogLevel::Info,
-            &format!("Setting `{key}` changed"),
-            &[("key".into(), key), ("value".into(), value)],
-            None,
-        );
+        info!(key = key, value = value; "Setting `{key}` changed");
     }
 }
 
@@ -140,7 +118,7 @@ impl TasksGuest for TemplatePlugin {
                 let db = sql_storage::connection();
                 db.execute("INSERT INTO enable_log DEFAULT VALUES", &[])
                     .map_err(|e| format!("insert: {e}"))?;
-                logging::log(logging::LogLevel::Info, "Heartbeat fired", &[], None);
+                info!("Heartbeat fired");
                 Ok(())
             }
             other => Err(format!("unknown task: {other}")),
@@ -264,12 +242,7 @@ impl Search for TemplatePlugin {
     fn execute(command: Command) -> Result<PostAction, String> {
         match command {
             Command::Demo => {
-                logging::log(
-                    logging::LogLevel::Info,
-                    "Executed the demo entry",
-                    &[],
-                    None,
-                );
+                info!("Executed the demo entry");
             }
             Command::OpenUrl(url) => {
                 opener::open_url(&url).map_err(|e| format!("open URL: {e}"))?;
