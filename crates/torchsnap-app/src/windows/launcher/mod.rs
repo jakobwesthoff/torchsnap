@@ -1662,6 +1662,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         self.paint_view(cx);
+        self.follow_view_scrollbar(cx);
         let room = self.view_room();
         let filtered = self.view.as_mut().and_then(view::OpenedView::filtered);
         let now = cx.background_executor().now();
@@ -1757,10 +1758,20 @@ impl Launcher {
                     .h(px(room))
                     .overflow_hidden()
                     .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
-                        let delta = -f32::from(event.delta.pixel_delta(px(ListRow::HEIGHT)).y);
+                        // A wheel line is one row of the shown list, or one
+                        // cell row of its grid.
+                        let line = this
+                            .view
+                            .as_mut()
+                            .map_or(ListRow::HEIGHT, view::OpenedView::line_height);
+                        let delta = -f32::from(event.delta.pixel_delta(px(line)).y);
                         this.scroll_view(delta, cx);
                     }))
                     .children(surface)
+                    .child(torchsnap_ui::scroll::Scrollbar::new(
+                        "gadget-view-scrollbar",
+                        open.scrollbar.clone(),
+                    ))
                     .children(confirmation)
                     .children(busy.map(|bar| {
                         div()

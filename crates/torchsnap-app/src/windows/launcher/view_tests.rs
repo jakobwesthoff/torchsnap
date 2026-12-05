@@ -3795,3 +3795,149 @@ fn a_cell_is_spoken_with_its_row_and_column(cx: &mut TestAppContext) {
         Some("e13, row 2, column 4 (14/30)")
     );
 }
+
+// =========================================================
+// The wheel and the scrollbar (A6)
+// =========================================================
+
+fn view_scroll(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> f32 {
+    launcher.read_with(cx, |launcher, _| {
+        launcher.view.as_ref().map_or(0.0, |open| open.scroll)
+    })
+}
+
+/// Turns the wheel over the view's room by `delta`.
+fn wheel(delta: gpui::ScrollDelta, cx: &mut VisualTestContext) {
+    let room = cx
+        .debug_bounds("gadget-view-room")
+        .expect("the room is drawn");
+    cx.simulate_event(gpui::ScrollEvent {
+        position: room.center(),
+        delta,
+        modifiers: gpui::Modifiers::default(),
+        touch_phase: gpui::TouchPhase::Moved,
+        ..Default::default()
+    });
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_wheel_line_is_one_row_of_the_shown_list(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+
+    wheel(gpui::ScrollDelta::Lines(gpui::point(0.0, -2.0)), cx);
+
+    assert_eq!(view_scroll(&launcher, cx), 2.0 * ROW_HEIGHT);
+}
+
+#[gpui::test]
+fn a_wheel_line_is_one_cell_row_of_the_shown_grid(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_grid(&port, 200, false, cx);
+    let cell = launcher.update(cx, |launcher, _| {
+        launcher
+            .view
+            .as_mut()
+            .map(OpenedView::line_height)
+            .expect("a view shows")
+    });
+    assert!(
+        cell > ROW_HEIGHT,
+        "a small square cell is taller than a row"
+    );
+
+    wheel(gpui::ScrollDelta::Lines(gpui::point(0.0, -1.0)), cx);
+
+    assert_eq!(view_scroll(&launcher, cx), cell);
+}
+
+#[gpui::test]
+fn a_wheel_in_pixels_scrolls_by_them_and_asks_for_the_window_once(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(44.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+    windows_asked(&port);
+
+    wheel(
+        gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-30.0))),
+        cx,
+    );
+    wheel(
+        gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.0), gpui::px(-30.0))),
+        cx,
+    );
+
+    assert_eq!(view_scroll(&launcher, cx), 44.0 * ROW_HEIGHT + 60.0);
+    assert!(
+        windows_asked(&port).len() <= 1,
+        "the wheel near the held edge asked more than once"
+    );
+}
+
+#[gpui::test]
+fn a_tree_with_fewer_places_keeps_the_scroll_within_its_height(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(40.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+
+    port.deliver(
+        1,
+        tree_update(1, 2, calc_tree(&["apple", "banana"], true), 0),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(view_scroll(&launcher, cx), 0.0, "two rows fit the room");
+}
+
+#[gpui::test]
+fn a_new_query_scrolls_the_view_to_its_top(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    launcher.update(cx, |launcher, cx| {
+        launcher.scroll_view(10.0 * ROW_HEIGHT, cx)
+    });
+    cx.run_until_parked();
+
+    type_query(&launcher, "=l1", cx);
+
+    assert_eq!(view_scroll(&launcher, cx), 0.0);
+}
+
+#[gpui::test]
+fn a_scrollbar_drag_scrolls_the_view_and_asks_for_the_window_there(cx: &mut TestAppContext) {
+    use torchsnap_ui::scroll::source::ScrollSource as _;
+    let port = calc();
+    let (launcher, cx) = on_letters(&port, None, cx);
+    windows_asked(&port);
+    let scrollbar = launcher.read_with(cx, |launcher, _| {
+        launcher
+            .view
+            .as_ref()
+            .map(|open| open.scrollbar.clone())
+            .expect("a view shows")
+    });
+
+    scrollbar.set_offset(5_000.0 * ROW_HEIGHT);
+    launcher.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+
+    let scroll = view_scroll(&launcher, cx);
+    assert!(
+        (scroll - 5_000.0 * ROW_HEIGHT).abs() < ROW_HEIGHT,
+        "scrolled to {scroll}"
+    );
+    let asked = windows_asked(&port);
+    assert!(
+        asked
+            .iter()
+            .any(|window| window.start <= 5_000 && 5_000 < window.start + window.count),
+        "no window around place 5 000: {asked:?}"
+    );
+}

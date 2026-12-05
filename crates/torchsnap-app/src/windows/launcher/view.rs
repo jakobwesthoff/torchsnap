@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Task, Window};
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_gadget_ui::filter::Filtered;
+use torchsnap_ui::scroll::scrollbar::Metrics;
+use torchsnap_ui::scroll::source::ScrollSource;
 use torchsnap_ui::text::text_field::ActiveOption;
 
 use super::actions::Step;
@@ -54,6 +56,52 @@ pub(super) const SELECTION_REST: Duration = Duration::from_millis(50);
 /// stand-in. A window that arrives within it draws its items with no
 /// stand-in drawn first.
 pub(super) const STAND_IN_AFTER: Duration = Duration::from_millis(120);
+
+/// The view's scroll as the scrollbar's source. The scrollbar has no access
+/// to the launcher, so it reads the metrics the launcher's last render left
+/// here and leaves the offset a drag or a track click asks for, which the
+/// launcher's next render applies; the scrollbar's own notify brings that
+/// render about.
+#[derive(Clone, Default)]
+pub(super) struct ViewScrollbar(std::rc::Rc<std::cell::RefCell<ViewScrollbarState>>);
+
+#[derive(Default)]
+struct ViewScrollbarState {
+    metrics: Option<Metrics>,
+    asked: Option<f32>,
+}
+
+impl ViewScrollbar {
+    /// The offset the scrollbar asked for since the last call.
+    pub(super) fn take_asked(&self) -> Option<f32> {
+        self.0.borrow_mut().asked.take()
+    }
+
+    pub(super) fn set_metrics(&self, metrics: Metrics) {
+        self.0.borrow_mut().metrics = Some(metrics);
+    }
+}
+
+impl ScrollSource for ViewScrollbar {
+    fn metrics(&self) -> Metrics {
+        let state = self.0.borrow();
+        let metrics = state.metrics.unwrap_or(Metrics {
+            content: 0.0,
+            viewport: 0.0,
+            offset: 0.0,
+        });
+        Metrics {
+            offset: state.asked.unwrap_or(metrics.offset),
+            ..metrics
+        }
+    }
+
+    fn set_offset(&self, offset: f32) {
+        let mut state = self.0.borrow_mut();
+        let most = state.metrics.map_or(0.0, |metrics| metrics.max_offset());
+        state.asked = Some(offset.clamp(0.0, most));
+    }
+}
 
 /// What [`OpenedView::windowed_places`] finds, as places of the whole list.
 struct WindowedPlaces {
@@ -183,6 +231,8 @@ pub(super) struct OpenedView {
     asked_window: Option<(u32, u32)>,
     /// Since when the room shows a place the tree does not hold.
     missing_since: Option<Instant>,
+    /// The scrollbar beside the view's room.
+    pub(super) scrollbar: ViewScrollbar,
     /// Draws the stand-ins once a place has waited [`STAND_IN_AFTER`].
     stand_in_timer: Option<Task<()>>,
     /// How far the view is scrolled, in points.
@@ -341,6 +391,28 @@ impl OpenedView {
                 .columns
             }
         }
+    }
+
+    /// The view's whole height and the furthest it scrolls in `room`, as
+    /// the stops' geometry knows them.
+    fn scroll_extent(&mut self, room: f32) -> (f32, f32) {
+        let (stops, layout) = self.stops();
+        let geometry = StopGeometry {
+            stops: &stops,
+            layout: layout.as_ref(),
+            measure: self.measure,
+        };
+        let most = geometry.max_scroll(room);
+        (most + room, most)
+    }
+
+    /// The height of one wheel line: the shown list's row or cell height,
+    /// a single row's without a list.
+    pub(super) fn line_height(&mut self) -> f32 {
+        self.layout()
+            .map_or(torchsnap_ui::list::ListRow::HEIGHT, |layout| {
+                layout.geometry.row_height()
+            })
     }
 
     /// Scrolls just enough to show the selected stop in `room`.
@@ -850,6 +922,7 @@ impl Launcher {
             selected_index: None,
             asked_window: None,
             missing_since: None,
+            scrollbar: ViewScrollbar::default(),
             stand_in_timer: None,
             scroll: 0.0,
             measure: SurfaceMeasure {
@@ -1054,17 +1127,47 @@ impl Launcher {
 
     /// The wheel scrolls the view as one, within its height.
     pub(super) fn scroll_view(&mut self, delta: f32, cx: &mut Context<Self>) {
+        let Some(open) = &self.view else {
+            return;
+        };
+        let to = open.scroll + delta;
+        self.scroll_view_to(to, cx);
+    }
+
+    /// Scrolls the view to `offset`, within its height.
+    pub(super) fn scroll_view_to(&mut self, offset: f32, cx: &mut Context<Self>) {
         let room = self.view_room();
         let Some(open) = &mut self.view else {
             return;
         };
-        let max = (open.measure.height - room).max(0.0);
-        let scroll = (open.scroll + delta).clamp(0.0, max);
+        let (_, most) = open.scroll_extent(room);
+        let scroll = offset.clamp(0.0, most);
         if scroll != open.scroll {
             open.scroll = scroll;
             self.ask_view_window(cx);
             cx.notify();
         }
+    }
+
+    /// Applies the offset the scrollbar asked for and leaves it the
+    /// metrics of this render.
+    pub(super) fn follow_view_scrollbar(&mut self, cx: &mut Context<Self>) {
+        let room = self.view_room();
+        let Some(asked) = self.view.as_ref().map(|open| open.scrollbar.take_asked()) else {
+            return;
+        };
+        if let Some(offset) = asked {
+            self.scroll_view_to(offset, cx);
+        }
+        let Some(open) = &mut self.view else {
+            return;
+        };
+        let (content, _) = open.scroll_extent(room);
+        open.scrollbar.set_metrics(Metrics {
+            content,
+            viewport: room,
+            offset: open.scroll,
+        });
     }
 
     /// Asks the host for the window of the view's long list that the shown
@@ -1101,6 +1204,13 @@ impl Launcher {
         };
         if open.measure != measure {
             open.measure = measure;
+            // The frame of a tree with fewer places is the first to
+            // measure its height; the scroll stays within it.
+            let room = self.view_room();
+            if let Some(open) = &mut self.view {
+                let (_, most) = open.scroll_extent(room);
+                open.scroll = open.scroll.min(most);
+            }
             self.ask_view_window(cx);
             cx.notify();
         }
@@ -1230,8 +1340,11 @@ impl Launcher {
                 open.subscribes_selection = subscribes_selection;
                 if tree_arrived {
                     // A tree answers the window asked for; an initial place
-                    // it does not hold comes into sight and loads.
+                    // it does not hold comes into sight and loads. A tree
+                    // with fewer places keeps the scroll within its height.
                     open.asked_window = None;
+                    let (_, most) = open.scroll_extent(room);
+                    open.scroll = open.scroll.min(most);
                     if matches!(open.selected, Some(StopKey::Pending(_))) {
                         open.scroll_selected_into_view(room);
                     }

@@ -450,6 +450,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and Right move from cell to cell while the grid has more than one
   column; with one column they move the cursor in the search field. A
   screen reader says a cell's title with its row and column.
+- A gadget view that is taller than the launcher shows a scrollbar beside
+  it, which can be dragged or clicked. One step of the mouse wheel scrolls
+  the view by one row of its list, or one row of cells of its grid.
 - Escape behind a search prefix such as `:` first clears what was typed
   after the prefix, then removes the prefix, and only then closes the
   launcher.
