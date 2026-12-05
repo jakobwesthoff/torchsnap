@@ -669,6 +669,7 @@ fn disabled_wins_over_focused_and_selected() {
         leaf: false,
         fills_cell: false,
         stop_focus: None,
+        corners: gpui::Corners::default(),
         stops: true,
         scroller: None,
         reveal: None,
@@ -3467,3 +3468,6 @@ mod sizing;
 
 #[path = "colour_tests.rs"]
 mod colour;
+
+#[path = "corner_tests.rs"]
+mod corners;

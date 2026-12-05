@@ -15,7 +15,7 @@ use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::DivProps;
 use torchsnap_ui_kit::tokens::OverflowMode;
 
-use super::{Context, TreeOwner, children, look, style};
+use super::{Context, TreeOwner, children, corners, look, style};
 use crate::scroll::ScrollView;
 use crate::theme::Theme;
 
@@ -33,6 +33,8 @@ pub(super) fn render<A: Clone + 'static>(
     let element = style::apply_layout(div(), &props.layout);
     let element = sized(element, props, context);
     let mut element = look::apply_look(element, &props.look, context, &theme);
+    let current = look::look_in(&props.look, context.state);
+    element = corners::round(element, current.radius, &context.corners, &theme.metrics);
     if let Some(key) = &props.key {
         let key = key.clone();
         element = element.debug_selector(move || key);
@@ -49,9 +51,11 @@ pub(super) fn render<A: Clone + 'static>(
         (false, true) => element.overflow_y_hidden(),
         (false, false) => element,
     };
+    let handed = corners::Handed::of_div(&props.layout, &current, &context.corners, &theme.metrics);
     let mut children = children(
         &props.children,
         &context.in_div(&props.layout),
+        &handed,
         owner,
         window,
         cx,
@@ -132,6 +136,16 @@ fn scroll_container<A: Clone + 'static>(
         scroller: Some(handle),
         ..context.in_div(&props.layout)
     };
-    view.children(children(&props.children, &inner, owner, window, cx))
-        .into_any_element()
+    // The content ignores the corners it stands in, so nothing is handed
+    // on.
+    let handed = corners::Handed::default();
+    view.children(children(
+        &props.children,
+        &inner,
+        &handed,
+        owner,
+        window,
+        cx,
+    ))
+    .into_any_element()
 }

@@ -8,7 +8,7 @@ tags: [rendering, gpui-rewrite]
 ---
 # Round a selected last result row at the launcher card's bottom corners
 
-The rule that rounds a rounded box's first and last child (todo below, ADR 0114 once built) lives in the `div` renderer and so covers only gadget trees. The launcher `Card` (`crates/torchsnap-ui/src/layout/card.rs`, radius 2xl = 16 pt, clips with `overflow_hidden`) is a plain GPUI element outside the renderer, and its children get no rounded corners. A selected result row that stands last in the card could therefore show its selection fill and its 2 pt accent bar square past the card's bottom corners, as the group did before the rule.
+The rule that rounds a rounded box's first and last child (ADR 0115, 2026-12-01) lives in the `div` renderer and so covers only gadget trees. The launcher `Card` (`crates/torchsnap-ui/src/layout/card.rs`, radius 2xl = 16 pt, clips with `overflow_hidden`) is a plain GPUI element outside the renderer, and its children get no rounded corners. A selected result row that stands last in the card could therefore show its selection fill and its 2 pt accent bar square past the card's bottom corners, as the group did before the rule.
 
 ## When it can show (inferred from the code on 2026-12-01, not seen in the app)
 
@@ -24,6 +24,3 @@ First check in the app or a launcher scene whether such an entry exists and the 
 
 - 2026-12-01, Jakob, asqr round 130: file it with low impact, so the gap is not forgotten.
 
-## Relations
-
-- Relates to: [Clip the selection bar of a row at the rounded corners of its group](01M8RP3EGGN3NF6SK44ARQNSAA-clip-the-selection-bar-of-a-row-at-the-rounded-corners-of-its-group.md)

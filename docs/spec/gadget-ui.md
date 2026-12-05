@@ -49,7 +49,8 @@ primitive_list! {
 host's own. It walks the tree from the root down and passes a `Context`
 along: the node's path, which names its element and its state, and the
 state of the nearest actionable above it, which a look in a state depends
-on. Each primitive has a module with one `render` function, and the
+on, and the corners of a rounded `div` that the node stands in (see
+"Divs"). Each primitive has a module with one `render` function, and the
 dispatch to them comes from the kit's list, so a primitive the renderer
 does not draw fails to compile:
 
@@ -171,7 +172,9 @@ rules of the host's own.
   `scroll` (scrolls, the scrollbar and its track always show) and `auto`
   (scrolls, with a scrollbar when the content is larger, which shows as
   a list's does, see "Virtual collections"). A `div` that scrolls is a
-  scroll container and a tab stop, and the host draws its scrollbar.
+  scroll container and a tab stop, and the host draws its scrollbar. The
+  clip is a rectangle: it does not follow the `div`'s rounded corners, see
+  "Divs".
 - A view is as high as its content, at most as high as the area it is
   shown in, and the launcher's height follows. A view can ask for the full
   height at its root.
@@ -232,6 +235,32 @@ moves nothing.
 GPUI draws one border colour per element, so sides with different border
 tokens all take the colour of the first side that has one, in the order
 top, right, bottom, left.
+
+GPUI clips the content of a `div` with a rectangle, so a child that fills
+a rounded `div` at a corner would paint square over the curve. The host
+rounds that child's own corners instead. A `div` with a radius hands the
+children at its corners a curve per corner: its radius, or the curve it
+received itself if that is larger, less the border on the two sides at the
+corner. The first and the last child of the axis take the corners at their
+end, a lone child all four, a middle child none. A child takes a corner
+only if:
+
+- the `div` is a flex line with `align` `stretch` that does not wrap, and
+  has no padding on the two sides at that corner;
+- the child fills the `div` across the axis: a `div` whose size and maximum
+  there are `auto` or a share of 1 or more, an `actionable`, a `tabgroup`
+  or a pulsing `animate` whose child does, or an `image`.
+
+A grid `div` hands none on, and a scroll container neither takes nor hands
+on any. A text, time, icon, markdown, virtual list or grid, sliding
+`animate` and `overlay` takes none.
+
+The host does not know the free room along the axis before layout. With a
+`justify` other than `start`, or a `div` taller than its children, the
+last child still gets the end corners of the `div`. A hover or pressed look
+with a radius of its own replaces all four corners of the `div` it is on.
+Plain containers of the host, such as the launcher's card, hand down
+nothing.
 
 ### States
 

@@ -23,6 +23,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Components", "badges", badges).sized(360.0, 40.0),
     Story::new("Components", "card", card_story).sized(400.0, 80.0),
     Story::new("Components", "group", group_story).sized(360.0, 160.0),
+    Story::new("Components", "group selected at its ends", group_ends).sized(360.0, 200.0),
     Story::new("Components", "facts", facts_story).sized(360.0, 190.0),
     Story::new("Components", "buttons", buttons).sized(400.0, 80.0),
     Story::new("Components", "empty state", empty).sized(360.0, 160.0),
@@ -142,6 +143,25 @@ fn group_story(_: &mut Window, _: &mut App) -> AnyElement {
         vec![
             entry("row-1", "cargo test", EntrySize::Single),
             entry("row-2", "cargo build", EntrySize::Single),
+        ],
+    ))
+}
+
+/// The story host selects "row-2": it is the first row of one group and
+/// the only row of another, so the selection fill and the accent bar
+/// follow the corners at the top and at all four.
+fn group_ends(_: &mut Window, _: &mut App) -> AnyElement {
+    drawn(column(
+        16.0,
+        vec![
+            group(
+                None,
+                vec![
+                    entry("row-2", "cargo build", EntrySize::Single),
+                    entry("row-3", "cargo test", EntrySize::Single),
+                ],
+            ),
+            group(None, vec![entry("row-2", "cargo run", EntrySize::Single)]),
         ],
     ))
 }

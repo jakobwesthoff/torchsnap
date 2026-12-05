@@ -19,7 +19,7 @@ use torchsnap_ui_kit::primitives::ImageProps;
 use torchsnap_ui_kit::tokens::{Color, ImageFit, Radius, Style};
 
 use super::report::ImageFrame;
-use super::{Context, Picture, TreeOwner, animate, style};
+use super::{Context, Picture, TreeOwner, animate, corners, style};
 use crate::assets::{HeroIconAssets, hero_icon_path};
 use crate::theme::Theme;
 
@@ -41,13 +41,16 @@ pub(super) fn render<A: Clone + 'static>(
         // box would lay out 80 by 80. Placed absolutely over the frame,
         // the picture takes the frame's box once it is laid out and adds
         // nothing to it, as the placeholder does.
-        Picture::Ready(image) => img(image)
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .object_fit(fit)
-            .into_any_element(),
+        Picture::Ready(image) => {
+            let picture = img(image)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .object_fit(fit);
+            let metrics = Theme::of(cx).metrics;
+            corners::round(picture, None, &context.corners, &metrics).into_any_element()
+        }
         waiting => placeholder(&waiting, context, window, cx),
     };
     let mut frame = div().relative().size_full();
@@ -101,6 +104,7 @@ pub(super) fn placeholder(
         ..Style::default()
     };
     let block = style::apply_style(div().size_full(), &tint, &theme);
+    let block = corners::round(block, tint.radius, &context.corners, &theme.metrics);
     if !matches!(picture, Picture::Loading) {
         let muted = style::colour(Color::TextMuted, &theme);
         return block.child(failed_glyph(muted)).into_any_element();

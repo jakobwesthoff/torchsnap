@@ -1481,6 +1481,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The warning badge is readable in the light theme: "Stale" and "Broad
   access" are dark amber text on a stronger amber tint, where they were
   pale yellow on pale yellow. The dark theme is unchanged.
+- The selected row at the top or bottom of a rounded group stays inside the
+  group's corner. Its fill and accent bar used to stand out of the curve.
+  For gadget authors: the host rounds the first and last child of any
+  `div` with a radius at the corners they fill, with the radius less the
+  border. A child takes a corner when the `div` is a flex line that does not
+  wrap, stretches its children and has no padding at that corner, and the
+  child fills the `div` across the axis. A `div` that scrolls, a grid and
+  a hover or pressed look with a radius of its own are left out.
 - The statistics and a view item on a settings page stand in the same
   inset as the rows. The status line of a view item lines up with its
   buttons.

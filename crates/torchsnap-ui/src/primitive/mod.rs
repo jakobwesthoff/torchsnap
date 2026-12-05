@@ -8,11 +8,13 @@
 //! The renderer walks the tree from its root down. A [`Context`] goes
 //! along: the node's path, which names its element, its key path, which
 //! names the state of a scrolling `div`, a list, a grid or a tabgroup,
-//! the parent's grid tracks, which a child's grid placement goes by, and
-//! the state of the nearest actionable above it, which a look in a state
-//! depends on. Each primitive has a module with one `render` function;
-//! [`draw`] picks it, generated from the kit's list of primitives, so a
-//! primitive the renderer does not draw fails to compile.
+//! the parent's grid tracks, which a child's grid placement goes by, the
+//! state of the nearest actionable above it, which a look in a state
+//! depends on, and the corners of a rounded `div` the node stands in, which
+//! the node rounds its own to (see `corners`). Each primitive has a module
+//! with one `render` function; [`draw`] picks it, generated from the kit's
+//! list of primitives, so a primitive the renderer does not draw fails to
+//! compile.
 //!
 //! What only the owner of the tree knows comes from a [`TreeOwner`]:
 //! running a command, which actionables and rows are selected, the pixels
@@ -24,6 +26,7 @@
 mod actionable;
 mod animate;
 mod collection;
+mod corners;
 mod div;
 mod icon;
 mod image;
@@ -348,6 +351,11 @@ pub struct Context {
     /// node's element tracks it, so the group is a tab stop without an
     /// element of its own that would change the layout.
     stop_focus: Option<FocusHandle>,
+    /// The corners of the nearest rounded `div` above that this node
+    /// stands in, as the curve its own corners take. GPUI clips with a
+    /// rectangle, so only the node knows how to follow the curve. Square
+    /// unless the `div` set them in [`children`].
+    corners: gpui::Corners<Pixels>,
     /// Whether a stop of the tree takes a focus handle, false in a tree
     /// drawn with [`TreeElement::no_stops`].
     stops: bool,
@@ -393,6 +401,7 @@ impl Context {
             leaf: false,
             fills_cell: false,
             stop_focus: None,
+            corners: gpui::Corners::default(),
             stops,
             behind_overlay,
             scroller: None,
@@ -411,6 +420,7 @@ impl Context {
             key_path: path::key_path_child(&self.key_path, key).into(),
             stop_focus: None,
             fills_cell: false,
+            corners: gpui::Corners::default(),
             ..self.clone()
         }
     }
@@ -505,28 +515,32 @@ macro_rules! dispatch {
 
 torchsnap_ui_kit::primitive_list!(dispatch);
 
-/// Draws `children`, each in its own context below `context`.
+/// Draws `children`, each in its own context below `context`, with the
+/// corners `handed` gives it.
 fn children<A: Clone + 'static>(
     children: &[Primitive<A>],
     context: &Context,
+    handed: &corners::Handed,
     owner: &Rc<dyn TreeOwner<A>>,
     window: &mut Window,
     cx: &mut App,
 ) -> Vec<AnyElement> {
+    let count = children.len();
     children
         .iter()
         .enumerate()
         .map(|(position, child)| {
-            let context = context.child(path::key_of(child), position);
+            let mut context = context.child(path::key_of(child), position);
+            context.corners = handed.for_child(child, position, count);
             draw(child, &context, owner, window, cx)
         })
         .collect()
 }
 
 /// Draws the one primitive a primitive holds, as its first child. A
-/// tabgroup's focus handle passes on to it, so a primitive that draws as
-/// its child, such as an `animate`, leaves the tab stop to the element
-/// below.
+/// tabgroup's focus handle and the corners the primitive stands in pass on
+/// to it, so a primitive that draws as its child, such as an `animate`,
+/// leaves the tab stop and the rounding to the element below.
 fn only_child<A: Clone + 'static>(
     child: &Primitive<A>,
     context: &Context,
@@ -536,6 +550,7 @@ fn only_child<A: Clone + 'static>(
 ) -> AnyElement {
     let mut inner = context.child(path::key_of(child), 0);
     inner.stop_focus = context.stop_focus.clone();
+    inner.corners = context.corners;
     draw(child, &inner, owner, window, cx)
 }
 

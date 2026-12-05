@@ -16,6 +16,12 @@ A `div` with a background fill, a light border and a corner radius shows a thin 
 - Whether the kit can avoid it without patching GPUI, for example by insetting the fill by the border width with an inner radius of `radius - border`, and what that costs in elements per box.
 - Whether it shows in the real windows (settings sections, cards, selected rows with a border), not only in the story.
 
+## Found since (2026-12-01)
+
+- Cause, from reading GPUI (rev `faf8f0b`, `gpui/src/style.rs` around lines 722-757, inferred, not run): a div's fill and its border are two separate quads with the children between them; both antialias the same outer curve, so the fill's partial coverage shows past the border's. A fix in GPUI is one quad for fill and border (`Style::paint`, about 15-30 lines, a fork); on our side it means insetting the fill by the border width with an inner radius of `radius - border`, or painting boxes ourselves (about 100-200 lines). Logbook `design/clip-corners/findings.md`.
+- A further place it shows: since ADR 0115 the renderer rounds the first and last child of a rounded box, so a selected row at a group's corner (fill plus its 2 pt accent bar as a border) now has rounded corners with a fill and a border, and the probe pictures show a faint lighter seam between the group's border and the bar there.
+- Jakob, asqr round 125 (2026-12-01): keep this todo separate and for later.
+
 ## Evidence
 
 - [The enlarged corners, Mac above, Linux below](_assets/01M8RM6Y6VDWATEB92MB87QGAR-keep-the-fill-of-a-rounded-div-with-a-border-inside-the-border-at-the/corners-mac-linux.png), cut from the accent box of both references at six times their size.

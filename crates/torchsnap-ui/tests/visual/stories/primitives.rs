@@ -35,6 +35,12 @@ pub const STORIES: &[Story] = &[
     Story::new("Primitives", "text alignment and wrapping", text_layout).sized(360.0, 200.0),
     Story::new("Primitives", "text in a row", text_in_a_row).sized(360.0, 240.0),
     Story::new("Primitives", "pictures that do not come", failed_pictures).sized(360.0, 100.0),
+    Story::new(
+        "Primitives",
+        "picture in a rounded box",
+        picture_in_a_rounded_box,
+    )
+    .sized(360.0, 120.0),
 ];
 
 /// Fixed answers for the stories of primitives and of the components
@@ -703,6 +709,41 @@ fn failed_pictures(_: &mut Window, _: &mut App) -> AnyElement {
             icon(IconSize::Md),
             icon(IconSize::Lg),
         ],
+        ..DivProps::default()
+    }))
+}
+
+/// A picture that does not come, as the only child of a box with a 16
+/// point radius and a border. The placeholder follows the curve inside the
+/// border instead of standing square over it.
+fn picture_in_a_rounded_box(_: &mut Window, _: &mut App) -> AnyElement {
+    let picture = Primitive::from(ImageProps {
+        source: ImageSource::Key("photo".into()),
+        alt: Alt::Text(line("A photo")),
+        fit: Default::default(),
+    });
+    drawn(Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            ..Layout::default()
+        },
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Points(160.0),
+                height: Size::Points(96.0),
+            },
+            ..Sizing::default()
+        },
+        look: Look {
+            base: Style {
+                fill: Some(Color::Surface),
+                border: Edges::all(Some(Color::Border)),
+                radius: Some(Radius::TwoXl),
+                ..Style::default()
+            },
+            ..Look::default()
+        },
+        children: vec![picture],
         ..DivProps::default()
     }))
 }

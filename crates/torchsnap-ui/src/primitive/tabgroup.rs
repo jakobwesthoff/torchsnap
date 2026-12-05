@@ -34,6 +34,7 @@ pub(super) fn render<A: Clone + 'static>(
 ) -> AnyElement {
     let mut inner = context.child(path::key_of(&props.child), 0);
     inner.in_tabgroup = true;
+    inner.corners = context.corners;
     inner.stop_focus = torchsnap_ui_kit::stops::tabgroup_is_stop(props)
         .then(|| context.stop_handle(context.state("focus"), window, cx))
         .flatten();
