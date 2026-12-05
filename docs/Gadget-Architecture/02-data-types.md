@@ -359,7 +359,9 @@ close: func(session: session-id);
 
 `describe` runs once after `enable` and `gadget-events.describe`, before
 the gadget takes part in any query. Each `view-info` holds the view's
-`name`, its `prefix`, and `record-frecency`. The host mints a
+`name`, its `title` (what people call it; the host cleans it, cuts it at
+40 characters and shows `name` without one), its `prefix`, and
+`record-frecency`. The host mints a
 `session-id` (a `u64`, never reused while the process runs) for each open
 view, calls `open` once, `update` with every event that waited, oldest
 first, and `close` when the session ends. An `err` from `open` opens

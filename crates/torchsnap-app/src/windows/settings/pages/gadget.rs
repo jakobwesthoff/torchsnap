@@ -200,6 +200,7 @@ pub(crate) fn shown_view_name(claim: &PrefixClaim) -> &str {
     claim
         .view_title
         .as_deref()
+        .filter(|title| !torchsnap_gadget_ui::ui::is_blank(title))
         .or(claim.view.as_deref())
         .unwrap_or_default()
 }

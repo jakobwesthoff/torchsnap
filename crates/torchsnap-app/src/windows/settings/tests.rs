@@ -430,6 +430,8 @@ fn a_view_prefix_row_names_its_view_by_its_title_and_without_one_by_its_name() {
     };
     assert_eq!(shown_view_name(&claim(Some("Calculator"))), "Calculator");
     assert_eq!(shown_view_name(&claim(None)), "calc");
+    // A title that shows nothing never makes "Opens the  view".
+    assert_eq!(shown_view_name(&claim(Some("  "))), "calc");
 }
 
 #[test]

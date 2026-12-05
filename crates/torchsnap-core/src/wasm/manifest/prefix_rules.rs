@@ -158,6 +158,27 @@ pub enum ViewProblem {
     Prefix(#[from] PrefixProblem),
 }
 
+/// The longest view title a Settings row shows, in characters.
+pub const MAX_VIEW_TITLE_CHARS: usize = 40;
+
+/// The title a view describes, as the host shows it: cleaned, cut with
+/// an ellipsis past [`MAX_VIEW_TITLE_CHARS`], and none when it shows
+/// nothing, so the view's name stands in.
+pub fn shown_view_title(title: Option<String>) -> Option<String> {
+    let cleaned = clean_text(&title?);
+    if is_blank(&cleaned) {
+        return None;
+    }
+    let mut graphemes = cleaned.graphemes(true);
+    let kept: Vec<&str> = graphemes.by_ref().take(MAX_VIEW_TITLE_CHARS).collect();
+    if graphemes.next().is_none() {
+        return Some(cleaned);
+    }
+    let mut cut: String = kept[..MAX_VIEW_TITLE_CHARS - 1].concat();
+    cut.push('…');
+    Some(cut)
+}
+
 /// Check the views a gadget describes beside its search prefixes `search`:
 /// every name shows something and is used once, and the view prefixes
 /// follow the prefix rules together with the search prefixes, so a view
@@ -479,5 +500,22 @@ mod tests {
         }
         .to_string();
         assert!(text.contains("`calc`"), "{text}");
+    }
+
+    #[test]
+    fn a_view_title_is_cleaned_cut_and_dropped_when_it_shows_nothing() {
+        assert_eq!(
+            shown_view_title(Some("Calc\u{0007}ulator".into())).as_deref(),
+            Some("Calculator")
+        );
+        assert_eq!(shown_view_title(Some(" \u{200d} ".into())), None);
+        assert_eq!(shown_view_title(Some(String::new())), None);
+        assert_eq!(shown_view_title(None), None);
+        let long = "x".repeat(MAX_VIEW_TITLE_CHARS + 5);
+        let cut = shown_view_title(Some(long)).expect("a long title is kept, cut");
+        assert_eq!(cut.chars().count(), MAX_VIEW_TITLE_CHARS);
+        assert!(cut.ends_with('…'));
+        let exact = "y".repeat(MAX_VIEW_TITLE_CHARS);
+        assert_eq!(shown_view_title(Some(exact.clone())), Some(exact));
     }
 }

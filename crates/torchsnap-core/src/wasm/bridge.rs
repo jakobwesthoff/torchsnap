@@ -1514,7 +1514,7 @@ impl WasmGadgetBridge {
                 .into_iter()
                 .map(|info| {
                     ViewInfo::new(info.name, info.prefix, info.record_frecency)
-                        .with_title(info.title)
+                        .with_title(prefix_rules::shown_view_title(info.title))
                 })
                 .collect()
         } else {
