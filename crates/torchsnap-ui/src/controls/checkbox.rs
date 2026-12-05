@@ -7,12 +7,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
+    App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
     StatefulInteractiveElement, Styled, Toggled, Window, div, px, svg,
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::theme;
+use crate::theme::{self, Colors};
 
 use super::interaction::{Handler, interactive};
 
@@ -68,6 +68,33 @@ impl Checkbox {
     }
 }
 
+/// The box of a checkbox, checked or not, without the label or any
+/// interaction. A control that draws its own rows (the multi `Select`)
+/// shows it as an indicator.
+pub(crate) fn check_box(checked: bool, palette: &Colors) -> Div {
+    let check_box = div()
+        .size(px(Checkbox::BOX))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(4.))
+        .border_1();
+    if checked {
+        check_box
+            .border_color(palette.accent)
+            .bg(palette.accent)
+            .child(
+                svg()
+                    .path(CHECK_ICON_PATH)
+                    .size(px(12.))
+                    .text_color(palette.on_accent),
+            )
+    } else {
+        check_box.border_color(palette.border).bg(palette.surface)
+    }
+}
+
 impl RenderOnce for Checkbox {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -76,27 +103,7 @@ impl RenderOnce for Checkbox {
             Rc::new(move |window, cx| on_change(&!checked, window, cx))
         });
 
-        let mut check_box = div()
-            .size(px(Self::BOX))
-            .flex_none()
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(4.))
-            .border_1();
-        check_box = if checked {
-            check_box
-                .border_color(palette.accent)
-                .bg(palette.accent)
-                .child(
-                    svg()
-                        .path(CHECK_ICON_PATH)
-                        .size(px(12.))
-                        .text_color(palette.on_accent),
-                )
-        } else {
-            check_box.border_color(palette.border).bg(palette.surface)
-        };
+        let check_box = check_box(checked, &palette);
 
         let row = div()
             .id(self.id)
