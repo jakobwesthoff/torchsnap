@@ -50,7 +50,6 @@ No builds outside the repository are affected (none exist before U7), and no WIT
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Give gadgets the new interface with optional exports and effects](01M7V7QEP11PYST6WWFNDR3V9Y-give-gadgets-the-new-interface-with-optional-exports-and-effects.md)
 - Depends on: [Spike the open technical questions of the gadget API rebuild](01M7V7PC1ZG5TZC4MGAA1H4KR6-spike-the-open-technical-questions-of-the-gadget-api-rebuild.md)
 - Relates to: [Check gadget display names, link hosts and parent segments in asset paths](01M7TY9C88NCKG34QE7NA8QSA5-check-gadget-display-names-link-hosts-and-parent-segments-in-asset-paths.md)
 - Relates to: [No CPU or memory limits on WASM guest execution](01KWFZ4KKAQ7SPWNM2NCKET1GD-no-cpu-or-memory-limits-on-wasm-guest-execution.md)

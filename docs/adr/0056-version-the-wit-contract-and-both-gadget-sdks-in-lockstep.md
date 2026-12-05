@@ -10,6 +10,8 @@ Amended by [78. Custom gadget views are out of scope until their UI is designed]
 
 Amended by [93. Declare the gadget API in the manifest and check it before a gadget starts](0093-declare-the-gadget-api-in-the-manifest-and-check-it-before-a-gadget-starts.md)
 
+Amended by [117. Split the gadget WIT into a host and a gadget package with optional exports](0117-split-the-gadget-wit-into-a-host-and-a-gadget-package-with-optional-exports.md)
+
 Amends [55. Dispatch entry actions through gadget commands in fixed slots](0055-dispatch-entry-actions-through-gadget-commands-in-fixed-slots.md) (the SDKs get the WIT's new version too)
 
 ## Context

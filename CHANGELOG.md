@@ -232,6 +232,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Gadgets are built against gadget API 0.4, which splits the WIT into
+  the packages `torchsnap:host` (the services a gadget calls) and
+  `torchsnap:gadget` (what it exports). A gadget needs only the
+  `lifecycle` export; `setting-events`, `shortcuts`, `search`,
+  `messaging` and `tasks` are optional. Gadgets built for API 0.3 must
+  be rebuilt, and Torchsnap tells the user so. `execute` and shortcut
+  presses answer with effects instead of a post action. The manifest's
+  `[gadget]` table takes an optional `level`.
+- A gadget prefix must be 1 to 8 characters long with a first or last
+  character that is neither a letter nor a digit (`=`, `:`, `gh `). A
+  gadget that is not bundled may not take a prefix that starts with a
+  bundled gadget's prefix. A gadget that breaks a rule fails to enable and
+  Settings show the reason.
+- A gadget import that Torchsnap does not know is refused when the gadget
+  loads, whatever package it names.
 - Installing a gadget refuses an archive that holds a file declaring more
   than 32 MiB uncompressed (64 MiB for the gadget's component), naming the
   file. Before, the file was refused only when the gadget read it.
@@ -411,6 +426,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The WIT types `post-action`, `custom-ui` and `inline-ui` are gone from
+  the gadget API.
 - The developer console has no tree view and no span rows any more. It
   lists one flat row per record.
 - The Tauri build and its React windows are gone; `just start` runs the

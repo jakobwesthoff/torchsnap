@@ -2,7 +2,6 @@
 title: "Move gadget state into one value with a single Gadget trait"
 kind: refactor
 component: gadget-sdk
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, api-design, migration]
 ---
@@ -82,5 +81,4 @@ No. No WIT change and the SDK forwards to the same exports, so no built gadget s
 ## Relations
 
 - Part of: [Rebuild the gadget API and gadget UI on one declarative model](01M7V7NPYBDJYBJDA0HGQHS6R5-rebuild-the-gadget-api-and-gadget-ui-on-one-declarative-model.md)
-- Depends on: [Give gadgets the new interface with optional exports and effects](01M7V7QEP11PYST6WWFNDR3V9Y-give-gadgets-the-new-interface-with-optional-exports-and-effects.md)
 - Relates to: [Replace `thread_local!` gadget state with WIT resource exports](01KR22RJKE30JCAHQYJ20Y7DQJ-replace-thread-local-gadget-state-with-wit-resource-exports.md), the same ergonomics problem solved by a value the SDK holds instead of a WIT resource
