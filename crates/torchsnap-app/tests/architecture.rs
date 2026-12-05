@@ -19,8 +19,9 @@ use proc_macro2::{Delimiter, Ident, Span, TokenStream, TokenTree};
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    Attribute, Block, Expr, ExprCall, ExprLit, ExprMethodCall, ItemMod, ItemUse, Lit, Macro, Meta,
-    Path as SynPath, Stmt, Token, UseTree, Visibility,
+    Attribute, Block, Expr, ExprCall, ExprLit, ExprMethodCall, ItemEnum, ItemMod, ItemStruct,
+    ItemTrait, ItemType, ItemUnion, ItemUse, Lit, LitStr, Macro, Meta, Path as SynPath, Stmt,
+    Token, UseTree, Visibility,
 };
 
 // =========================================================
@@ -125,9 +126,9 @@ fn snippet(text: &str) -> syn::File {
 /// rule can look for a short run of tokens without a tree.
 #[derive(Debug)]
 enum Tok {
-    Ident(String),
+    Ident(String, usize),
     Punct(char),
-    Literal(String),
+    Literal(String, usize),
     Open(Delimiter),
     Close(Delimiter),
 }
@@ -135,9 +136,13 @@ enum Tok {
 fn flatten(tokens: TokenStream, out: &mut Vec<Tok>) {
     for tree in tokens {
         match tree {
-            TokenTree::Ident(ident) => out.push(Tok::Ident(ident.to_string())),
+            TokenTree::Ident(ident) => {
+                out.push(Tok::Ident(ident.to_string(), line_of(ident.span())));
+            }
             TokenTree::Punct(punct) => out.push(Tok::Punct(punct.as_char())),
-            TokenTree::Literal(literal) => out.push(Tok::Literal(literal.to_string())),
+            TokenTree::Literal(literal) => {
+                out.push(Tok::Literal(literal.to_string(), line_of(literal.span())));
+            }
             TokenTree::Group(group) => {
                 out.push(Tok::Open(group.delimiter()));
                 flatten(group.stream(), out);
@@ -710,13 +715,13 @@ impl Paths {
     fn scan_tokens(&mut self, tokens: &[Tok]) {
         let mut at = 0;
         while at < tokens.len() {
-            let Tok::Ident(first) = &tokens[at] else {
+            let Tok::Ident(first, _) = &tokens[at] else {
                 at += 1;
                 continue;
             };
             let mut path = vec![first.clone()];
             at += 1;
-            while let [Tok::Punct(':'), Tok::Punct(':'), Tok::Ident(next), ..] = &tokens[at..] {
+            while let [Tok::Punct(':'), Tok::Punct(':'), Tok::Ident(next, _), ..] = &tokens[at..] {
                 path.push(next.clone());
                 at += 3;
             }
@@ -874,7 +879,7 @@ struct WindowRootCalls(usize);
 impl WindowRootCalls {
     fn scan_tokens(&mut self, tokens: &[Tok]) {
         for window in tokens.windows(2) {
-            if let [Tok::Ident(name), Tok::Open(Delimiter::Parenthesis)] = window
+            if let [Tok::Ident(name, _), Tok::Open(Delimiter::Parenthesis)] = window
                 && name == "window_root"
             {
                 self.0 += 1;
@@ -934,19 +939,103 @@ fn every_window_starts_from_the_window_root() {
 // Rules 3 to 6: source-wide bans
 // =========================================================
 
-fn names_order_out(text: &str) -> bool {
-    text.contains("orderOut")
+/// Finds the definitions of a type named `SelectableText`, as the 1-based
+/// line of the name: a struct, enum, union, type alias or trait, at any
+/// depth.
+#[derive(Default)]
+struct SelectableTextDefinitions(Vec<usize>);
+
+impl SelectableTextDefinitions {
+    fn check(&mut self, name: &Ident) {
+        if name == "SelectableText" {
+            self.0.push(line_of(name.span()));
+        }
+    }
 }
 
-fn defines_selectable_text(text: &str) -> bool {
-    [
-        "struct SelectableText",
-        "enum SelectableText",
-        "type SelectableText",
-        "trait SelectableText",
-    ]
-    .iter()
-    .any(|pattern| text.contains(pattern))
+impl<'ast> Visit<'ast> for SelectableTextDefinitions {
+    fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
+        self.check(&item.ident);
+        visit::visit_item_struct(self, item);
+    }
+
+    fn visit_item_enum(&mut self, item: &'ast ItemEnum) {
+        self.check(&item.ident);
+        visit::visit_item_enum(self, item);
+    }
+
+    fn visit_item_union(&mut self, item: &'ast ItemUnion) {
+        self.check(&item.ident);
+        visit::visit_item_union(self, item);
+    }
+
+    fn visit_item_type(&mut self, item: &'ast ItemType) {
+        self.check(&item.ident);
+        visit::visit_item_type(self, item);
+    }
+
+    fn visit_item_trait(&mut self, item: &'ast ItemTrait) {
+        self.check(&item.ident);
+        visit::visit_item_trait(self, item);
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, |_, _| {});
+    }
+}
+
+fn selectable_text_definitions(file: &syn::File) -> Vec<usize> {
+    let mut definitions = SelectableTextDefinitions::default();
+    definitions.visit_file(file);
+    definitions.0
+}
+
+/// Finds the names of an Objective-C window method that hides a window
+/// from the screen without telling GPUI: the identifier `orderOut`, the
+/// string that holds it (a selector looked up by name) and the same
+/// identifier inside a macro such as `msg_send!`, which clippy cannot see
+/// into.
+#[derive(Default)]
+struct OrderOutNames(Vec<usize>);
+
+impl OrderOutNames {
+    const NAME: &'static str = "orderOut";
+
+    fn scan_tokens(&mut self, tokens: &[Tok]) {
+        for token in tokens {
+            match token {
+                Tok::Ident(name, line) if name == Self::NAME => self.0.push(*line),
+                Tok::Literal(text, line) if text.contains(Self::NAME) => self.0.push(*line),
+                _ => {}
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for OrderOutNames {
+    fn visit_ident(&mut self, ident: &'ast Ident) {
+        if ident == Self::NAME {
+            self.0.push(line_of(ident.span()));
+        }
+    }
+
+    fn visit_lit_str(&mut self, lit: &'ast LitStr) {
+        if lit.value().contains(Self::NAME) {
+            self.0.push(line_of(lit.span()));
+        }
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, Self::scan_tokens);
+    }
+}
+
+fn order_out_names(file: &syn::File) -> Vec<usize> {
+    let mut names = OrderOutNames::default();
+    names.visit_file(file);
+    names.0
 }
 
 fn has_mpl_header(text: &str) -> bool {
@@ -962,22 +1051,51 @@ fn has_mpl_header(text: &str) -> bool {
     )
 }
 
-/// Whether the code (comments aside) writes to a terminal by macro.
-/// Output goes through the `log` crate (ADR 0073, D19) so the console
-/// and the logger's level rules see it.
-fn prints_to_a_terminal(text: &str) -> bool {
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with("//"))
-        .any(|line| {
-            ["eprintln!", "println!", "eprint!", "print!", "dbg!"]
-                .iter()
-                .any(|mac| {
-                    line.match_indices(mac).any(|(at, _)| {
-                        // `println!` also ends `eprintln!`; compare the whole word.
-                        !line[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
-                    })
-                })
-        })
+/// Finds the macros that write to a terminal. Output goes through the
+/// `log` crate (ADR 0073, D19) so the console and the logger's level
+/// rules see it. The macro is named by the last segment of its path, so
+/// `std::println!` counts and `my_println!` does not.
+///
+/// The app's clippy.toml bans the same macros in its own crate, with the
+/// exception named by an `#[expect]`. This rule covers `src/` of the
+/// other crates as well, where a build script or an example may print and
+/// clippy cannot tell the two apart.
+#[derive(Default)]
+struct TerminalPrints(usize);
+
+impl TerminalPrints {
+    const MACROS: [&'static str; 5] = ["eprintln", "println", "eprint", "print", "dbg"];
+
+    fn scan_tokens(&mut self, tokens: &[Tok]) {
+        for window in tokens.windows(2) {
+            if let [Tok::Ident(name, _), Tok::Punct('!')] = window
+                && Self::MACROS.contains(&name.as_str())
+            {
+                self.0 += 1;
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for TerminalPrints {
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        let prints = mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|last| Self::MACROS.contains(&last.ident.to_string().as_str()));
+        if prints {
+            self.0 += 1;
+        }
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, Self::scan_tokens);
+    }
+}
+
+fn prints_to_a_terminal(file: &syn::File) -> bool {
+    let mut prints = TerminalPrints::default();
+    prints.visit_file(file);
+    prints.0 > 0
 }
 
 /// The single-instance guard runs before the logger is installed, so
@@ -998,35 +1116,65 @@ fn no_gpui_crate_orders_a_window_out() {
     let offenders: Vec<PathBuf> = ["torchsnap-platform", "torchsnap-ui", "torchsnap-app"]
         .iter()
         .flat_map(|name| rust_files(&crate_dir(name).join("src")))
-        .filter(|file| names_order_out(&read(file)))
+        .filter(|file| !order_out_names(&parse_rust_file(file)).is_empty())
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
 #[test]
 fn no_selectable_text_type_exists() {
-    // This file names the type in its planted tests.
-    let this_file = crate_dir("torchsnap-app").join("tests/architecture.rs");
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
-        .filter(|file| *file != this_file && defines_selectable_text(&read(file)))
+        .filter(|file| !selectable_text_definitions(&parse_rust_file(file)).is_empty())
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
 
-/// A system font looked up by name makes a reference image depend on the
-/// macOS that drew it. The text of the UI is set in embedded fonts.
-fn names_a_system_font(text: &str) -> bool {
-    text.contains("\"Menlo\"")
+/// Finds the string literal `"Menlo"`. A system font looked up by name
+/// makes a reference image depend on the macOS that drew it. The text of
+/// the UI is set in embedded fonts.
+#[derive(Default)]
+struct SystemFontNames(Vec<usize>);
+
+impl SystemFontNames {
+    // Put together, or this file would name the font itself.
+    const NAME: &'static str = concat!("Men", "lo");
+
+    fn scan_tokens(&mut self, tokens: &[Tok]) {
+        for token in tokens {
+            if let Tok::Literal(text, line) = token
+                && text == &format!("\"{}\"", Self::NAME)
+            {
+                self.0.push(*line);
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for SystemFontNames {
+    fn visit_lit_str(&mut self, lit: &'ast LitStr) {
+        if lit.value() == Self::NAME {
+            self.0.push(line_of(lit.span()));
+        }
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, Self::scan_tokens);
+    }
+}
+
+fn system_font_names(file: &syn::File) -> Vec<usize> {
+    let mut names = SystemFontNames::default();
+    names.visit_file(file);
+    names.0
 }
 
 #[test]
 fn no_source_names_a_system_font() {
-    // This file names the font in its planted tests.
-    let this_file = crate_dir("torchsnap-app").join("tests/architecture.rs");
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
-        .filter(|file| *file != this_file && names_a_system_font(&read(file)))
+        .filter(|file| !system_font_names(&parse_rust_file(file)).is_empty())
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
@@ -1099,7 +1247,7 @@ fn no_source_prints_to_a_terminal() {
             let pre_logger = PRE_LOGGER_PATHS.iter().any(|path| *file == app.join(path));
             in_src && !pre_logger
         })
-        .filter(|file| prints_to_a_terminal(&read(file)))
+        .filter(|file| prints_to_a_terminal(&parse_rust_file(file)))
         .collect();
     assert!(offenders.is_empty(), "{offenders:#?}");
 }
@@ -1133,24 +1281,206 @@ const UI_WORD_EXEMPT: &[&str] = &[
     "src/released.rs",
 ];
 
+/// Whether `text` holds a product word as a whole word, case aside. The
+/// name of a crate in `UI_MAY_USE`, as code spells it
+/// (`torchsnap_markdown`), does not count.
+fn has_product_word(text: &str) -> bool {
+    let mut text = text.to_owned();
+    for name in UI_MAY_USE {
+        text = text.replace(&name.replace('-', "_"), "");
+    }
+    text.split(|c: char| !c.is_ascii_alphabetic())
+        .any(|word| PRODUCT_WORDS.contains(&word.to_ascii_lowercase().as_str()))
+}
+
+/// The comments of Rust source `text`, one entry per line a comment
+/// covers: its 1-based line and its text. syn drops the comments that are
+/// no doc comments, and a product word in a comment ties a component to
+/// the product as much as one in code does, so this rule reads them from
+/// the text.
+///
+/// A scan, not a lexer: it knows what hides a `//` from being a comment
+/// (string, raw string, byte string and char literals; a lifetime is no
+/// char literal) and nested block comments, and nothing else.
+fn comment_lines(text: &str) -> Vec<(usize, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut comments = Vec::new();
+    let mut line = 1;
+    let mut at = 0;
+    while at < chars.len() {
+        match chars[at] {
+            '\n' => {
+                line += 1;
+                at += 1;
+            }
+            '/' if chars.get(at + 1) == Some(&'/') => {
+                let end = chars[at..]
+                    .iter()
+                    .position(|c| *c == '\n')
+                    .map_or(chars.len(), |offset| at + offset);
+                comments.push((line, chars[at..end].iter().collect()));
+                at = end;
+            }
+            '/' if chars.get(at + 1) == Some(&'*') => {
+                let mut depth = 0;
+                let mut current = String::new();
+                while at < chars.len() {
+                    if chars[at] == '/' && chars.get(at + 1) == Some(&'*') {
+                        depth += 1;
+                        current.push_str("/*");
+                        at += 2;
+                    } else if chars[at] == '*' && chars.get(at + 1) == Some(&'/') {
+                        depth -= 1;
+                        current.push_str("*/");
+                        at += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else if chars[at] == '\n' {
+                        comments.push((line, std::mem::take(&mut current)));
+                        line += 1;
+                        at += 1;
+                    } else {
+                        current.push(chars[at]);
+                        at += 1;
+                    }
+                }
+                comments.push((line, current));
+            }
+            '"' => at = skip_string(&chars, at + 1, None, &mut line),
+            '\'' => at = skip_char_literal(&chars, at),
+            c if (c == 'r' || c == 'b' || c == 'c') && starts_a_token(&chars, at) => {
+                match raw_string_opening(&chars, at) {
+                    Some((hashes, body)) => at = skip_string(&chars, body, Some(hashes), &mut line),
+                    None => at += 1,
+                }
+            }
+            _ => at += 1,
+        }
+    }
+    comments
+}
+
+/// Whether the character at `at` starts a token: no identifier character
+/// before it.
+fn starts_a_token(chars: &[char], at: usize) -> bool {
+    at == 0 || !(chars[at - 1].is_alphanumeric() || chars[at - 1] == '_')
+}
+
+/// When a raw string literal (`r"`, `br#"`, `cr##"`) starts at `at`, its
+/// number of hashes and the index after its opening quote.
+fn raw_string_opening(chars: &[char], at: usize) -> Option<(usize, usize)> {
+    let mut index = at;
+    if matches!(chars[index], 'b' | 'c') {
+        index += 1;
+    }
+    if chars.get(index) != Some(&'r') {
+        return None;
+    }
+    index += 1;
+    let hashes = chars[index..].iter().take_while(|c| **c == '#').count();
+    index += hashes;
+    (chars.get(index) == Some(&'"')).then_some((hashes, index + 1))
+}
+
+/// The index after the string that starts at `body`. A raw string
+/// (`raw_hashes` is its number of hashes) ends at a quote followed by as
+/// many hashes and has no escapes. A plain string (`None`) ends at the
+/// first quote that no backslash escapes.
+fn skip_string(chars: &[char], body: usize, raw_hashes: Option<usize>, line: &mut usize) -> usize {
+    let mut at = body;
+    while at < chars.len() {
+        match chars[at] {
+            '\n' => *line += 1,
+            '\\' if raw_hashes.is_none() => {
+                if chars.get(at + 1) == Some(&'\n') {
+                    *line += 1;
+                }
+                at += 1;
+            }
+            '"' => {
+                let hashes = raw_hashes.unwrap_or(0);
+                if chars[at + 1..].iter().take_while(|c| **c == '#').count() >= hashes {
+                    return at + 1 + hashes;
+                }
+            }
+            _ => {}
+        }
+        at += 1;
+    }
+    at
+}
+
+/// The index after the char literal at `at`, or after the lone `'` of a
+/// lifetime or a label.
+fn skip_char_literal(chars: &[char], at: usize) -> usize {
+    match (chars.get(at + 1), chars.get(at + 2)) {
+        // The character after the backslash is skipped, as `'\''` has a
+        // quote there.
+        (Some('\\'), _) => chars
+            .get(at + 3..)
+            .and_then(|rest| rest.iter().position(|c| *c == '\''))
+            .map_or(at + 1, |offset| at + 4 + offset),
+        (Some(_), Some('\'')) => at + 3,
+        _ => at + 1,
+    }
+}
+
+/// Finds the lines of Rust code, not comments, that hold a product word:
+/// in an identifier (split at every non-letter, so `gadget_id` holds
+/// `gadget`), in a string literal (a doc comment is one) and in the
+/// tokens of a macro body that does not read as expressions.
+#[derive(Default)]
+struct ProductWordLines(BTreeSet<usize>);
+
+impl ProductWordLines {
+    fn scan_tokens(&mut self, tokens: &[Tok]) {
+        for token in tokens {
+            match token {
+                Tok::Ident(text, line) | Tok::Literal(text, line) if has_product_word(text) => {
+                    self.0.insert(*line);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for ProductWordLines {
+    fn visit_ident(&mut self, ident: &'ast Ident) {
+        if has_product_word(&ident.to_string()) {
+            self.0.insert(line_of(ident.span()));
+        }
+    }
+
+    fn visit_lit_str(&mut self, lit: &'ast LitStr) {
+        if has_product_word(&lit.value()) {
+            self.0.insert(line_of(lit.span()));
+        }
+    }
+
+    fn visit_macro(&mut self, mac: &'ast Macro) {
+        visit::visit_macro(self, mac);
+        visit_macro_body(self, mac, Self::scan_tokens);
+    }
+}
+
 /// The lines of `text` (a file that is not a test file) that hold a
-/// product word as a whole word. The name of a crate in `UI_MAY_USE`, as
-/// code spells it (`torchsnap_markdown`), does not count.
+/// product word as a whole word, in code or in a comment, as `line:
+/// text`.
 fn product_word_lines(text: &str) -> Vec<String> {
-    let allowed: Vec<String> = UI_MAY_USE
-        .iter()
-        .map(|name| name.replace('-', "_"))
-        .collect();
-    text.lines()
-        .enumerate()
-        .filter(|(_, line)| {
-            let line = allowed
-                .iter()
-                .fold((*line).to_owned(), |line, name| line.replace(name, ""));
-            line.split(|c: char| !c.is_ascii_alphabetic())
-                .any(|word| PRODUCT_WORDS.contains(&word.to_ascii_lowercase().as_str()))
-        })
-        .map(|(index, line)| format!("{}: {}", index + 1, line.trim()))
+    let mut lines = ProductWordLines::default();
+    lines.visit_file(&parse_source(text, "the file"));
+    for (line, comment) in comment_lines(text) {
+        if has_product_word(&comment) {
+            lines.0.insert(line);
+        }
+    }
+    let source: Vec<&str> = text.lines().collect();
+    lines
+        .0
+        .into_iter()
+        .map(|line| format!("{line}: {}", source[line - 1].trim()))
         .collect()
 }
 
@@ -1310,11 +1640,11 @@ impl RawSizes {
     fn scan_tokens(&mut self, tokens: &[Tok]) {
         for window in tokens.windows(5) {
             if let [
-                Tok::Ident(method),
+                Tok::Ident(method, _),
                 Tok::Open(Delimiter::Parenthesis),
-                Tok::Ident(px),
+                Tok::Ident(px, _),
                 Tok::Open(Delimiter::Parenthesis),
-                Tok::Literal(literal),
+                Tok::Literal(literal, _),
             ] = window
                 && (method == "text_size" || method == "rounded")
                 && px == "px"
@@ -1409,7 +1739,7 @@ struct BackgroundSpawns(usize);
 impl BackgroundSpawns {
     fn scan_tokens(&mut self, tokens: &[Tok]) {
         for (at, token) in tokens.iter().enumerate() {
-            let Tok::Ident(name) = token else {
+            let Tok::Ident(name, _) = token else {
                 continue;
             };
             let rest = &tokens[at + 1..];
@@ -1422,7 +1752,7 @@ impl BackgroundSpawns {
                         Tok::Open(Delimiter::Parenthesis),
                         Tok::Close(Delimiter::Parenthesis),
                         Tok::Punct('.'),
-                        Tok::Ident(spawn),
+                        Tok::Ident(spawn, _),
                         Tok::Open(Delimiter::Parenthesis),
                         ..
                     ] if spawn == "spawn"
@@ -1611,12 +1941,6 @@ mod planted {
             graph.entry((*to).to_owned()).or_default();
         }
         graph
-    }
-
-    #[test]
-    fn a_quoted_system_font_name_is_caught_and_the_word_in_prose_is_not() {
-        assert!(names_a_system_font("gpui::font(\"Menlo\")"));
-        assert!(!names_a_system_font("// not the system font Menlo"));
     }
 
     #[test]
@@ -2090,9 +2414,64 @@ mod planted {
     }
 
     #[test]
-    fn the_source_bans_fire() {
-        assert!(names_order_out("window.orderOut(None);"));
-        assert!(defines_selectable_text("pub struct SelectableText {"));
+    fn a_selectable_text_type_is_caught_in_every_form_and_a_longer_name_is_not() {
+        for definition in [
+            "pub struct SelectableText {}",
+            "enum SelectableText {}",
+            "union SelectableText { a: u8 }",
+            "type SelectableText = String;",
+            "trait SelectableText {}",
+        ] {
+            let text = format!("fn work() {{}}\n{definition}\n");
+            assert_eq!(
+                selectable_text_definitions(&snippet(&text)),
+                [2],
+                "{definition}"
+            );
+        }
+        let nested = "fn work() {\n    struct SelectableText;\n}\n";
+        assert_eq!(selectable_text_definitions(&snippet(nested)), [2]);
+        let in_macro = "gen! {\n    struct SelectableText;\n}\n";
+        assert_eq!(selectable_text_definitions(&snippet(in_macro)), [2]);
+    }
+
+    #[test]
+    fn selectable_text_in_a_comment_a_string_or_a_longer_name_is_not_a_definition() {
+        let text = "// struct SelectableText;\n\
+                    struct SelectableTextRun;\n\
+                    fn text() -> &'static str {\n    \"struct SelectableText\"\n}\n";
+        assert!(selectable_text_definitions(&snippet(text)).is_empty());
+    }
+
+    #[test]
+    fn a_quoted_system_font_name_is_caught_and_the_word_in_prose_is_not() {
+        let font = |text: &str| system_font_names(&snippet(text));
+        assert_eq!(font("fn f() {\n    gpui::font(\"Menlo\");\n}"), [2]);
+        assert_eq!(
+            font("fn f() {\n    let name = format!(\"{}\", \"Menlo\");\n}"),
+            [2]
+        );
+        assert_eq!(font("odd! { => font(\"Menlo\") }"), [1]);
+        assert!(font("// not the system font \"Menlo\"\nfn f() {}").is_empty());
+        assert!(font("fn f() {\n    let words = \"Menlo Bold\";\n}").is_empty());
+    }
+
+    #[test]
+    fn an_order_out_is_caught_as_a_call_a_selector_and_inside_a_macro() {
+        let names = |text: &str| order_out_names(&snippet(text));
+        assert_eq!(names("fn f() {\n    window.orderOut(None);\n}"), [2]);
+        assert_eq!(names("fn f() {\n    let s = \"orderOut:\";\n}"), [2]);
+        assert_eq!(
+            names("fn f() {\n    msg_send![window, orderOut: nil];\n}"),
+            [2]
+        );
+        assert_eq!(names("fn f() {\n    let s = sel!(orderOut:);\n}"), [2]);
+        assert!(names("// window.orderOut(None)\nfn f() {}").is_empty());
+        assert!(names("fn f() {\n    window.order_front();\n}").is_empty());
+    }
+
+    #[test]
+    fn a_source_with_a_header_passes_and_one_without_is_caught() {
         assert!(!has_mpl_header("//! A module without its header.\n"));
         assert!(has_mpl_header(
             "#!/usr/bin/env run-cargo-script\n\
@@ -2104,12 +2483,21 @@ mod planted {
 
     #[test]
     fn terminal_prints_are_found_but_comments_and_names_are_not() {
-        assert!(prints_to_a_terminal("    eprintln!(\"x\");"));
-        assert!(prints_to_a_terminal("println!(\"x\")"));
-        assert!(prints_to_a_terminal("let v = dbg!(x);"));
-        assert!(!prints_to_a_terminal("// eprintln!(\"x\")"));
-        assert!(!prints_to_a_terminal("log::error!(\"x\")"));
-        assert!(!prints_to_a_terminal("my_println!(\"x\")"));
+        let prints = |text: &str| prints_to_a_terminal(&snippet(text));
+        assert!(prints("fn f() {\n    eprintln!(\"x\");\n}"));
+        assert!(prints("fn f() {\n    println!(\"x\")\n}"));
+        assert!(prints("fn f() {\n    print!(\"x\");\n}"));
+        assert!(prints("fn f() {\n    eprint!(\"x\");\n}"));
+        assert!(prints("fn f() {\n    let v = dbg!(x);\n}"));
+        assert!(prints("fn f() {\n    std::println!(\"x\");\n}"));
+        assert!(prints("fn f() {\n    log::info!(\"{:?}\", dbg!(x));\n}"));
+        assert!(prints(
+            "macro_rules! shout {\n    () => {\n        println!(\"x\")\n    };\n}"
+        ));
+        assert!(!prints("// eprintln!(\"x\")\nfn f() {}"));
+        assert!(!prints("fn f() {\n    let s = \"println!(x)\";\n}"));
+        assert!(!prints("fn f() {\n    log::error!(\"x\");\n}"));
+        assert!(!prints("fn f() {\n    my_println!(\"x\");\n}"));
     }
 
     #[test]
@@ -2119,6 +2507,27 @@ mod planted {
         assert_eq!(product_word_lines("// ported from React").len(), 1);
         assert_eq!(product_word_lines("// the Gadgets page").len(), 1);
         assert!(product_word_lines("// the strip reacts to the pointer").is_empty());
+    }
+
+    #[test]
+    fn a_product_word_in_code_is_caught_in_a_name_a_string_and_a_macro_body() {
+        let lines = |text: &str| product_word_lines(text);
+        assert_eq!(
+            lines("fn open(gadget_id: u8) {}"),
+            ["1: fn open(gadget_id: u8) {}"]
+        );
+        assert_eq!(
+            lines("fn f() {\n    let label = \"Open the launcher\";\n}"),
+            ["2: let label = \"Open the launcher\";"]
+        );
+        assert_eq!(lines("odd! { => gadget() }"), ["1: odd! { => gadget() }"]);
+        assert!(lines("fn open(id: u8) {\n    let label = \"Open\";\n}").is_empty());
+    }
+
+    #[test]
+    fn a_product_word_in_a_block_comment_is_caught_on_its_own_line() {
+        let text = "/* first\n   the launcher\n   last */\nfn f() {}";
+        assert_eq!(product_word_lines(text), ["2: the launcher"]);
     }
 
     /// The ui crate names the crates of `UI_MAY_USE` in its imports, and
@@ -2132,6 +2541,45 @@ mod planted {
             product_word_lines("use torchsnap_markdown::parse; // the launcher").len(),
             1
         );
+    }
+
+    #[test]
+    fn a_comment_marker_in_a_literal_starts_no_comment() {
+        let comments = |text: &str| -> Vec<String> {
+            comment_lines(text)
+                .into_iter()
+                .map(|(_, text)| text)
+                .collect()
+        };
+        assert_eq!(comments("let a = \"// no\"; // yes"), ["// yes"]);
+        assert_eq!(
+            comments("let a = \"say \\\"// no\\\"\"; // yes"),
+            ["// yes"]
+        );
+        assert_eq!(
+            comments("let a = r#\"// no \" // still no\"#; // yes"),
+            ["// yes"]
+        );
+        assert_eq!(comments("let a = br\"// no\"; // yes"), ["// yes"]);
+        assert_eq!(comments("let a = r\"\\\"; // yes"), ["// yes"]);
+        assert_eq!(comments("let a = '\"'; // yes"), ["// yes"]);
+        assert_eq!(comments("let a = '\\''; // yes"), ["// yes"]);
+        assert_eq!(comments("fn f<'a>(x: &'a str) {} // yes"), ["// yes"]);
+        assert_eq!(
+            comments("/* a /* nested */ still */ code // yes"),
+            ["/* a /* nested */ still */", "// yes"]
+        );
+        assert_eq!(comments("/// doc\n//! inner"), ["/// doc", "//! inner"]);
+    }
+
+    #[test]
+    fn comment_lines_know_their_line_numbers() {
+        let text = "let a = \"two\nlines\"; // third\n/* fourth\nfifth */\n// sixth\n";
+        let lines: Vec<usize> = comment_lines(text)
+            .into_iter()
+            .map(|(line, _)| line)
+            .collect();
+        assert_eq!(lines, [2, 3, 4, 5]);
     }
 
     #[test]
