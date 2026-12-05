@@ -75,6 +75,22 @@ pub struct View {
     needle: Option<Needle>,
     op: Option<OpId>,
     missed: u64,
+    /// How the list a window keeps relates to the filters, see
+    /// [`refilter`](View::refilter).
+    list: List,
+}
+
+/// What a window's list of passing rows holds, compared with the filters
+/// as they are now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum List {
+    /// The rows that pass the filters.
+    Exact,
+    /// The rows that passed before the text was extended: a superset of
+    /// what passes now, in which every row that passes now is held.
+    Wider,
+    /// Anything else, or not known.
+    Unknown,
 }
 
 impl Default for View {
@@ -97,6 +113,7 @@ impl View {
             needle: None,
             op: None,
             missed: 0,
+            list: List::Exact,
         }
     }
 
@@ -107,6 +124,11 @@ impl View {
     /// The answer says what changed in [`visible_rows`](Self::visible_rows),
     /// so a list that mirrors it need not filter every row again.
     pub fn apply(&mut self, batch: Batch) -> Applied {
+        // What the batch adds and evicts is judged by the filters as they
+        // are, which a list that has not caught up with them cannot take.
+        if self.list != List::Exact {
+            self.list = List::Unknown;
+        }
         let mut applied = Applied::default();
         let mut scratch = String::new();
         if batch.missed > 0 {
@@ -140,6 +162,25 @@ impl View {
         applied
     }
 
+    /// Brings `shown`, the list a window keeps of the rows that pass, up
+    /// to the filters after they changed.
+    ///
+    /// `shown` has to be what [`apply`](Self::apply) and the last call of
+    /// this method left it as, with what `apply` reported added and
+    /// removed. When the only change since is a text that extends the one
+    /// before, every row that passes now is in the list already, so the
+    /// list is checked against the new text and nothing else is read. Any
+    /// other change, or two changes before this call, takes every row.
+    pub fn refilter(&mut self, shown: &mut VecDeque<Row>) {
+        if self.list == List::Wider {
+            let mut scratch = String::new();
+            shown.retain(|row| self.row_passes(row, &mut scratch));
+        } else {
+            *shown = self.visible_rows().into_iter().cloned().collect();
+        }
+        self.list = List::Exact;
+    }
+
     fn row_passes(&self, row: &Row, scratch: &mut String) -> bool {
         match row {
             Row::Record(record) => self.passes(record, scratch),
@@ -164,6 +205,7 @@ impl View {
         self.level_counts = [0; 5];
         self.source_counts.clear();
         self.missed = 0;
+        self.list = List::Unknown;
     }
 
     // ---- levels -------------------------------------------------
@@ -178,6 +220,7 @@ impl View {
 
     pub fn set_level_shown(&mut self, level: Level, shown: bool) {
         self.levels_shown[level.index()] = shown;
+        self.list = List::Unknown;
     }
 
     // ---- sources ------------------------------------------------
@@ -197,11 +240,13 @@ impl View {
         } else {
             self.hidden_sources.insert(source.clone());
         }
+        self.list = List::Unknown;
     }
 
     /// "All sources".
     pub fn show_all_sources(&mut self) {
         self.hidden_sources.clear();
+        self.list = List::Unknown;
     }
 
     /// The quick way to one gadget: hide every other source that has a
@@ -213,6 +258,7 @@ impl View {
             .filter(|known| *known != source)
             .cloned()
             .collect();
+        self.list = List::Unknown;
     }
 
     // ---- text and operation ---------------------------------------
@@ -225,7 +271,23 @@ impl View {
     /// Case-insensitive substring over message, target, gadget id and
     /// the fields as `key=value`, as [`Record::matches`] defines it.
     pub fn set_text(&mut self, text: &str) {
-        self.needle = Needle::new(text);
+        let needle = Needle::new(text);
+        if needle == self.needle {
+            return;
+        }
+        // From a list that is exact or already wider than the filters, a
+        // text that holds the old one (or the first text) only removes rows.
+        let extends = match (&needle, &self.needle) {
+            (Some(new), Some(old)) => new.narrows(old),
+            (Some(_), None) => true,
+            (None, _) => false,
+        };
+        self.list = if extends && self.list != List::Unknown {
+            List::Wider
+        } else {
+            List::Unknown
+        };
+        self.needle = needle;
     }
 
     pub fn operation(&self) -> Option<OpId> {
@@ -236,6 +298,7 @@ impl View {
     /// operation's own record is not held.
     pub fn set_operation(&mut self, op: Option<OpId>) {
         self.op = op;
+        self.list = List::Unknown;
     }
 
     /// Whether the operation or a source that has records narrows the
@@ -254,6 +317,7 @@ impl View {
     pub fn clear_narrowing(&mut self) {
         self.op = None;
         self.hidden_sources.clear();
+        self.list = List::Unknown;
     }
 
     // ---- reading ------------------------------------------------

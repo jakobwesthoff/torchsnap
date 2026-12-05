@@ -390,6 +390,303 @@ fn clear_drops_the_rows_and_the_miss_count_but_keeps_the_filters() {
     assert!(view.level_shown(Level::Trace));
 }
 
+// ---- narrowing while typing ------------------------------------
+
+/// What the console window's model does with a view: it keeps the rows
+/// that pass in a list, appends and trims it by what `apply` reports and
+/// asks the view to bring it up to date after a filter changed.
+struct Mirror {
+    view: View,
+    shown: VecDeque<Row>,
+}
+
+impl Mirror {
+    fn new() -> Self {
+        Self {
+            view: View::new(),
+            shown: VecDeque::new(),
+        }
+    }
+
+    fn apply(&mut self, records: Vec<Arc<Record>>) {
+        let applied = self.view.apply(batch(records, 0));
+        for _ in 0..applied.removed_front.min(self.shown.len()) {
+            self.shown.pop_front();
+        }
+        self.shown.extend(applied.added);
+    }
+
+    fn type_text(&mut self, text: &str) {
+        self.view.set_text(text);
+        self.view.refilter(&mut self.shown);
+    }
+
+    fn shown_messages(&self) -> Vec<String> {
+        self.shown
+            .iter()
+            .map(|row| match row {
+                Row::Record(record) => record.message.clone(),
+                Row::Gap { missed } => format!("gap {missed}"),
+            })
+            .collect()
+    }
+
+    /// The list holds what a pass over every row gives, and the count of
+    /// records agrees with it.
+    fn assert_exact(&self, context: &str) {
+        assert_eq!(self.shown_messages(), messages(&self.view), "{context}");
+        let records = self
+            .shown
+            .iter()
+            .filter(|row| matches!(row, Row::Record(_)))
+            .count();
+        assert_eq!(self.view.shown_count(), records, "{context}");
+    }
+}
+
+fn typing_records() -> Vec<Arc<Record>> {
+    vec![
+        record(Level::Error, Some("a"), "error one"),
+        record(Level::Warn, Some("b"), "warning two"),
+        record(Level::Info, None, "ERRATIC three"),
+        record(Level::Trace, None, "trace error"),
+        record(Level::Info, Some("a"), "other"),
+        record(Level::Debug, Some("b"), "Ärger and error"),
+        record(Level::Info, None, "errx"),
+    ]
+}
+
+#[test]
+fn typing_letter_by_letter_gives_the_rows_of_a_fresh_filter_each_time() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    mirror.view.set_level_shown(Level::Trace, true);
+    mirror.view.refilter(&mut mirror.shown);
+    for typed in ["e", "er", "err", "erro", "error", "errorx"] {
+        mirror.type_text(typed);
+        mirror.assert_exact(typed);
+        let mut fresh = View::new();
+        fresh.set_level_shown(Level::Trace, true);
+        fresh.apply(batch(typing_records(), 0));
+        fresh.set_text(typed);
+        assert_eq!(mirror.shown_messages(), messages(&fresh), "{typed}");
+    }
+    assert!(mirror.shown.is_empty());
+}
+
+#[test]
+fn a_longer_text_rechecks_only_the_rows_the_list_still_holds() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    mirror.type_text("err");
+    assert_eq!(
+        mirror.shown_messages(),
+        ["error one", "ERRATIC three", "Ärger and error", "errx"]
+    );
+    // A row the list lost is not looked for again by a longer text.
+    mirror.shown.remove(2);
+    mirror.type_text("erro");
+    assert_eq!(mirror.shown_messages(), ["error one"]);
+}
+
+#[test]
+fn deleting_a_letter_widens_the_rows_again() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    for typed in ["err", "erro", "err", "er", "e", ""] {
+        mirror.type_text(typed);
+        mirror.assert_exact(typed);
+    }
+    assert_eq!(mirror.shown.len(), 6);
+}
+
+#[test]
+fn a_text_that_is_edited_not_extended_gives_the_rows_of_a_fresh_filter() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    for typed in ["err", "erx", "x", "warn", "WARNING", "other", "rr"] {
+        mirror.type_text(typed);
+        mirror.assert_exact(typed);
+    }
+    assert_eq!(
+        mirror.shown_messages(),
+        ["error one", "ERRATIC three", "Ärger and error", "errx"]
+    );
+}
+
+#[test]
+fn a_record_that_arrives_while_the_rows_are_narrowed_shows_when_it_matches() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    mirror.type_text("e");
+    mirror.type_text("er");
+    mirror.apply(vec![
+        record(Level::Info, None, "a late error"),
+        record(Level::Info, None, "a late note"),
+    ]);
+    mirror.assert_exact("arrival");
+    assert!(mirror.shown_messages().contains(&"a late error".to_owned()));
+    assert!(!mirror.shown_messages().contains(&"a late note".to_owned()));
+    mirror.type_text("err");
+    mirror.assert_exact("after typing on");
+    mirror.type_text("e");
+    mirror.assert_exact("after deleting");
+}
+
+#[test]
+fn a_filter_that_changes_after_narrowing_gives_exact_rows() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    mirror.type_text("e");
+    mirror.type_text("er");
+    mirror.view.set_level_shown(Level::Trace, true);
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("trace shown");
+    assert!(mirror.shown_messages().contains(&"trace error".to_owned()));
+    mirror.type_text("err");
+    mirror.view.set_level_shown(Level::Error, false);
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("error hidden");
+    mirror.type_text("erro");
+    mirror.view.only_source(&Source::Gadget("a".into()));
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("one source");
+    mirror.type_text("error");
+    mirror.view.show_all_sources();
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("all sources");
+}
+
+#[test]
+fn the_operation_filter_after_narrowing_gives_exact_rows() {
+    let mut in_op = Record::new(Level::Info, Origin::Host, "test", "error in op");
+    in_op.op = Some(7);
+    let mut mirror = Mirror::new();
+    mirror.apply(vec![Arc::new(in_op), record(Level::Info, None, "error")]);
+    mirror.type_text("er");
+    mirror.view.set_operation(Some(7));
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("operation set");
+    assert_eq!(mirror.shown_messages(), ["error in op"]);
+    mirror.type_text("err");
+    mirror.view.clear_narrowing();
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("operation cleared");
+    assert_eq!(mirror.shown.len(), 2);
+}
+
+#[test]
+fn clearing_after_narrowing_leaves_no_rows_and_new_ones_are_filtered() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    mirror.type_text("e");
+    mirror.type_text("er");
+    mirror.view.clear();
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("cleared");
+    assert!(mirror.shown.is_empty());
+    mirror.type_text("err");
+    mirror.apply(typing_records());
+    mirror.assert_exact("after refill");
+    assert_eq!(mirror.shown.len(), 4);
+}
+
+#[test]
+fn evictions_after_narrowing_keep_the_rows_exact() {
+    let mut mirror = Mirror::new();
+    let records: Vec<_> = (0..MAX_ROWS)
+        .map(|i| {
+            record(
+                Level::Info,
+                None,
+                &format!("row {i} {}", if i % 3 == 0 { "error" } else { "fine" }),
+            )
+        })
+        .collect();
+    mirror.apply(records);
+    mirror.type_text("e");
+    mirror.type_text("er");
+    mirror.type_text("err");
+    mirror.apply(
+        (0..100)
+            .map(|i| record(Level::Info, None, &format!("late {i} error")))
+            .collect(),
+    );
+    mirror.assert_exact("evicted");
+    assert_eq!(mirror.view.total_count(), MAX_ROWS);
+    assert!(mirror.shown_messages()[0].starts_with("row "));
+    assert!(!mirror.shown_messages().contains(&"row 0 error".to_owned()));
+}
+
+#[test]
+fn a_gap_marker_stays_through_narrowing() {
+    let mut mirror = Mirror::new();
+    let applied = mirror
+        .view
+        .apply(batch(vec![record(Level::Info, None, "error")], 4));
+    mirror.shown.extend(applied.added);
+    mirror.type_text("e");
+    mirror.type_text("er");
+    mirror.assert_exact("gap");
+    assert_eq!(mirror.shown_messages(), ["gap 4", "error"]);
+}
+
+#[test]
+fn an_ascii_text_extended_by_a_non_ascii_one_is_not_narrowed() {
+    // The Kelvin sign lower-cases to `k`. A non-ASCII text finds it that
+    // way, an ASCII text does not, so `äk` matches a row that `k` misses.
+    let mut mirror = Mirror::new();
+    mirror.apply(vec![record(Level::Info, None, "ä\u{212A}")]);
+    mirror.type_text("k");
+    assert!(mirror.shown.is_empty());
+    mirror.type_text("äk");
+    mirror.assert_exact("non-ASCII extension");
+    assert_eq!(mirror.shown.len(), 1);
+}
+
+#[test]
+fn a_non_ascii_text_narrows_like_an_ascii_one() {
+    let mut mirror = Mirror::new();
+    mirror.apply(vec![
+        record(Level::Info, None, "größe Änderung"),
+        record(Level::Info, None, "größe"),
+        record(Level::Info, None, "grosse"),
+    ]);
+    for typed in ["ö", "ößε", "ö", "öße", "Änd", "ä"] {
+        mirror.type_text(typed);
+        mirror.assert_exact(typed);
+    }
+}
+
+#[test]
+fn two_changes_before_the_list_is_updated_give_exact_rows() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    mirror.type_text("err");
+    // Narrowed, then widened, then narrowed again without an update in
+    // between: the list was built for `err`, so it must not be trusted
+    // for `e` + `x`.
+    mirror.view.set_text("er");
+    mirror.view.set_text("errx");
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("two changes");
+    mirror.view.set_text("e");
+    mirror.view.set_text("ex");
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("widened in between");
+}
+
+#[test]
+fn a_batch_between_a_change_and_the_update_gives_exact_rows() {
+    let mut mirror = Mirror::new();
+    mirror.apply(typing_records());
+    mirror.type_text("e");
+    mirror.view.set_text("er");
+    mirror.apply(vec![record(Level::Info, None, "error late")]);
+    mirror.view.refilter(&mut mirror.shown);
+    mirror.assert_exact("batch before update");
+}
+
 // ---- copying -------------------------------------------------
 
 fn full_record() -> Record {

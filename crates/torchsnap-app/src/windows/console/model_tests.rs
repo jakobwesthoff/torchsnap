@@ -327,6 +327,59 @@ fn the_text_filter_narrows_the_rows(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn typing_a_text_letter_by_letter_and_deleting_it_shows_the_rows_of_a_fresh_filter(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(
+        vec![
+            FakeConsole::record(Level::Info, None, "error one"),
+            FakeConsole::record(Level::Info, None, "level"),
+            FakeConsole::record(Level::Warn, None, "ERRATIC two"),
+        ],
+        0,
+    );
+    cx.run_until_parked();
+    let seen = events(&model, cx);
+    for (typed, expected) in [
+        ("e", vec!["error one", "level", "ERRATIC two"]),
+        ("er", vec!["error one", "ERRATIC two"]),
+        ("err", vec!["error one", "ERRATIC two"]),
+        ("erro", vec!["error one"]),
+        ("err", vec!["error one", "ERRATIC two"]),
+        ("", vec!["error one", "level", "ERRATIC two"]),
+    ] {
+        model.update(cx, |model, cx| model.set_text(typed, cx));
+        assert_eq!(messages(&model, cx), expected, "{typed}");
+    }
+    // A record that arrives while the text is narrowing shows up.
+    model.update(cx, |model, cx| model.set_text("er", cx));
+    fake.send(
+        vec![FakeConsole::record(Level::Info, None, "late error")],
+        0,
+    );
+    cx.run_until_parked();
+    model.update(cx, |model, cx| model.set_text("err", cx));
+    assert_eq!(
+        messages(&model, cx),
+        ["error one", "ERRATIC two", "late error"]
+    );
+    assert_eq!(
+        model.read_with(cx, |model, _| model.view().shown_count()),
+        3
+    );
+    // Each change of the text resets the list for the window.
+    let resets = seen
+        .lock()
+        .expect("single thread")
+        .iter()
+        .filter(|event| **event == ConsoleEvent::Reset)
+        .count();
+    assert_eq!(resets, 8);
+}
+
+#[gpui::test]
 fn the_end_of_the_stream_closes_the_model_and_says_so(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     let model = model(&fake, cx);

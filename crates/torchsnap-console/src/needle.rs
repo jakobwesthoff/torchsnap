@@ -6,12 +6,25 @@
 //! once so that searching a record allocates nothing (see
 //! [`Record::matches`](super::Record::matches)).
 
+/// Size of the stack buffer a non-ASCII search lower-cases the haystack
+/// into.
+const WINDOW: usize = 512;
+
+/// A character lower-cases to at most three characters of up to three
+/// bytes each; the buffer is searched when less than this plus one is left.
+const ROOM_FOR_ONE_STEP: usize = 16;
+
+/// The longest folded needle, in bytes, the buffer search takes: it keeps
+/// that much of a searched buffer in front of the next piece. A longer
+/// needle lower-cases the haystack whole.
+const MAX_WINDOWED_NEEDLE: usize = 128;
+
 /// What the user typed into the filter, folded to lower case once.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Needle {
     folded: String,
     /// An ASCII needle takes the byte search; anything else (`ä`, `ß`)
-    /// takes the one that lower-cases the searched text.
+    /// takes the one that lower-cases the searched text as it goes.
     ascii: bool,
     /// Whether the needle can occur in what each [`Printed`] kind prints,
     /// indexed by [`Printed::index`].
@@ -94,6 +107,18 @@ impl Needle {
         &self.folded
     }
 
+    /// Whether every text this needle is found in is also found by
+    /// `earlier`, which lets a list built for `earlier` be narrowed to this
+    /// needle instead of built again.
+    ///
+    /// That holds when `earlier`'s text is a piece of this one's. It fails
+    /// for an ASCII `earlier` and a needle with other characters, as the
+    /// two searches fold case differently: `k` misses the Kelvin sign
+    /// (U+212A), which `äk` finds by lower-casing it.
+    pub(super) fn narrows(&self, earlier: &Needle) -> bool {
+        (self.ascii || !earlier.ascii) && self.folded.contains(&earlier.folded)
+    }
+
     /// Whether the filter has to format a value of this kind to test the
     /// needle against it. When not, searching the empty text in its place
     /// gives the same answer: the needle is in no value of the kind, and
@@ -119,8 +144,72 @@ impl Needle {
             // non-ASCII character this needle has.
             false
         } else {
-            haystack.to_lowercase().contains(&self.folded)
+            self.found_in_lowered(haystack)
         }
+    }
+
+    /// `haystack.to_lowercase().contains(&self.folded)` without a heap
+    /// copy of the haystack.
+    ///
+    /// The haystack is lower-cased piece by piece into a buffer on the
+    /// stack, and each full buffer is searched. The last bytes of a
+    /// searched buffer stay in front of the next piece, so a match that
+    /// crosses two pieces is found. Searching UTF-8 bytes finds exactly
+    /// the character matches, as no character's bytes occur inside
+    /// another's.
+    fn found_in_lowered(&self, haystack: &str) -> bool {
+        let needle = self.folded.as_bytes();
+        if needle.len() > MAX_WINDOWED_NEEDLE {
+            return haystack.to_lowercase().contains(&self.folded);
+        }
+        // Bytes kept from one piece to the next: a match that ends in the
+        // next piece starts in them at the latest.
+        let keep = needle.len() - 1;
+        let bytes = haystack.as_bytes();
+        let mut window = [0_u8; WINDOW];
+        let mut filled = 0;
+        let mut at = 0;
+        while at < bytes.len() {
+            if WINDOW - filled <= ROOM_FOR_ONE_STEP {
+                if memchr::memmem::find(&window[..filled], needle).is_some() {
+                    return true;
+                }
+                window.copy_within(filled - keep..filled, 0);
+                filled = keep;
+            }
+            // ASCII lower-cases to ASCII one byte at a time, so a run of it
+            // is copied and folded in one go.
+            let room = WINDOW - ROOM_FOR_ONE_STEP - filled;
+            let run = bytes[at..]
+                .iter()
+                .take(room)
+                .take_while(|byte| byte.is_ascii())
+                .count();
+            if run > 0 {
+                let folded = &mut window[filled..filled + run];
+                folded.copy_from_slice(&bytes[at..at + run]);
+                folded.make_ascii_lowercase();
+                filled += run;
+                at += run;
+                continue;
+            }
+            let letter = haystack[at..]
+                .chars()
+                .next()
+                .expect("at is inside the haystack, on a character boundary");
+            // The only character `to_lowercase` reads in context is the
+            // capital sigma, which ends a word as `ς` and stands elsewhere
+            // as `σ`. A text with one is lower-cased whole, so that both
+            // give the same answer.
+            if letter == 'Σ' {
+                return haystack.to_lowercase().contains(&self.folded);
+            }
+            for lower in letter.to_lowercase() {
+                filled += lower.encode_utf8(&mut window[filled..]).len();
+            }
+            at += letter.len_utf8();
+        }
+        memchr::memmem::find(&window[..filled], needle).is_some()
     }
 
     /// Whether the needle runs across the `=` that the row shows between a

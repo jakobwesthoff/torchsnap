@@ -408,7 +408,7 @@ impl ConsoleModel {
     // ---- filters ------------------------------------------------
 
     fn refilter(&mut self, cx: &mut Context<Self>) {
-        self.visible = self.view.visible_rows().into_iter().cloned().collect();
+        self.view.refilter(&mut self.visible);
         self.drop_selection_if_gone();
         cx.emit(ConsoleEvent::Reset);
         cx.notify();
