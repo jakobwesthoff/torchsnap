@@ -19,7 +19,7 @@ Read from the module docs and signatures of `crates/torchsnap-install/src/` (202
 - `lib.rs`: `GadgetInstaller::undo` (line 298), `UndoResult`, `pending_overview`, `subscribe_pending`, `PendingGadget`, `restart_to_apply` (line 321).
 - `archive_ops.rs`: `publish_replace` keeps the current archive as `.<id>.torchsnap.prev` "for undo", `restore_backup`, `remove_stale_backups`, and the uninstall keeps "the archive that was on disk at startup ... as the backup for undo".
 - The app: `InstallPort` and its model carry the pending overview and the undo (`ports/install.rs`, `models/install.rs`, `adapters/install.rs`), the Gadgets page shows per-gadget pending states with undo (`windows/settings/pages/gadgets.rs`, 10 mentions of undo), the restart bar counts changes (`windows/settings/install/bars.rs:26-48`).
-- Two open todos exist only because of this state: `01KPDZ9QVQAWTYCX1748YV9RB7-mark-gadgets-with-pending-changes-in-the-settings-sidebar.md` and `01M806152289W66FFNATG3KSHH-keep-a-gadget-archive-when-the-app-stops-between-its-backup-rename-and.md` (a crash window in the backup step).
+- One open todo exists only because of this state: `01KPDZ9QVQAWTYCX1748YV9RB7-mark-gadgets-with-pending-changes-in-the-settings-sidebar.md`. The crash window in the backup step is closed: a start puts back a backup that is all a gadget has left (`remove_stale_backups`).
 
 The relaunch itself already exists: `restart_to_apply` writes a reopen marker and relaunches, and the next start opens Settings on the Gadgets section.
 

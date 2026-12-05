@@ -1295,6 +1295,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A gadget archive survives an app stop between the two steps of a replace
+  or an uninstall. The next start puts the archive back instead of deleting
+  it as a stale backup, so the gadget no longer disappears without a
+  trace. A replace whose copy fails puts the old archive back at once.
+
 - Blobs of the clipboard history, the icon cache and the favicon store are
   written to a temporary file and moved into place, so a crash or power
   loss while saving no longer leaves a truncated file that later loads as
