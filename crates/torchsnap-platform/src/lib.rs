@@ -106,6 +106,15 @@ impl PlatformError {
             source: source.into(),
         }
     }
+
+    /// The cause the OS reported, without the operation around it. An
+    /// error with no cause of its own is its own cause.
+    pub fn into_cause(self) -> Cause {
+        match self {
+            Self::Failed { source, .. } | Self::NotReplaced { source, .. } => source,
+            other => Box::new(other),
+        }
+    }
 }
 
 pub type PlatformResult<T> = Result<T, PlatformError>;
@@ -521,6 +530,23 @@ mod tests {
             .downcast_ref::<io::Error>()
             .expect("the source is the io error itself");
         assert_eq!(io.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn the_cause_of_a_failure_comes_out_without_its_operation() {
+        let error = PlatformError::failed("Tray::show", "no menu bar");
+        assert_eq!(error.into_cause().to_string(), "no menu bar");
+    }
+
+    #[test]
+    fn an_error_without_a_cause_is_its_own_cause() {
+        let error = PlatformError::Cancelled {
+            operation: "Bundle::install",
+        };
+        assert_eq!(
+            error.into_cause().to_string(),
+            "Bundle::install was cancelled"
+        );
     }
 
     #[test]

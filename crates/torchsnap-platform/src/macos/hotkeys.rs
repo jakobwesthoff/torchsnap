@@ -86,20 +86,7 @@ impl Hotkeys for MacHotkeys {
             }
             refused
         });
-        // One failure to start the manager is the reason for every key, and
-        // an error holds its cause once, so the keys share it.
-        result.unwrap_or_else(|error| {
-            let shared = std::sync::Arc::new(error);
-            bindings
-                .into_iter()
-                .map(|binding| {
-                    (
-                        binding.key,
-                        PlatformError::failed("Hotkeys::replace", shared.clone()),
-                    )
-                })
-                .collect()
-        })
+        result.unwrap_or_else(|error| refuse_all(bindings, error))
     }
 
     fn pause(&self) -> PlatformResult<()> {
@@ -123,6 +110,44 @@ impl Hotkeys for MacHotkeys {
     }
 }
 
+/// The refusal of every key when the manager did not start. One failure
+/// is the reason for all of them, and an error holds its cause once, so
+/// the keys share the cause of `error`: the OS's reason, without a second
+/// `Hotkeys::replace failed` around it.
+fn refuse_all(
+    bindings: Vec<HotkeyBinding>,
+    error: PlatformError,
+) -> BTreeMap<String, PlatformError> {
+    let shared = Arc::new(SharedCause(error.into_cause()));
+    bindings
+        .into_iter()
+        .map(|binding| {
+            (
+                binding.key,
+                PlatformError::failed("Hotkeys::replace", Arc::clone(&shared)),
+            )
+        })
+        .collect()
+}
+
+/// A cause that several errors hold. A `Box<dyn Error>` is not `Clone`, so
+/// the keys share it behind an `Arc`. `Display` and `source` forward to
+/// it, which keeps this wrapper out of the chain.
+#[derive(Debug)]
+struct SharedCause(crate::Cause);
+
+impl std::fmt::Display for SharedCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for SharedCause {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
 /// Parses an accelerator in the host's syntax (`CmdOrCtrl+Shift+Space`).
 pub fn parse_accelerator(text: &str) -> Option<HotKey> {
     text.parse().ok()
@@ -131,6 +156,7 @@ pub fn parse_accelerator(text: &str) -> Option<HotKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error_summary::chain;
     use global_hotkey::hotkey::{Code, Modifiers};
 
     #[test]
@@ -143,5 +169,31 @@ mod tests {
         let setting = parse_accelerator("CommandOrControl+Space").expect("setting parses");
         assert_eq!(setting, HotKey::new(Some(Modifiers::SUPER), Code::Space));
         assert!(parse_accelerator("Nonsense+++").is_none());
+    }
+
+    fn binding(key: &str) -> HotkeyBinding {
+        HotkeyBinding {
+            key: key.to_string(),
+            accelerator: HotKey::new(Some(Modifiers::SUPER), Code::Space),
+        }
+    }
+
+    #[test]
+    fn a_manager_that_did_not_start_refuses_every_key_with_the_reason_once() {
+        let error = PlatformError::failed(
+            "Hotkeys::replace",
+            std::io::Error::other("no event handler installed"),
+        );
+
+        let refused = refuse_all(vec![binding("launcher"), binding("gadget")], error);
+
+        assert_eq!(refused.len(), 2);
+        for (key, error) in &refused {
+            assert_eq!(
+                chain(error),
+                "Hotkeys::replace failed: no event handler installed",
+                "{key}"
+            );
+        }
     }
 }
