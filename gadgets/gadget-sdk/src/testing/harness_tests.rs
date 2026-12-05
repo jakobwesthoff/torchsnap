@@ -29,10 +29,40 @@ enum Msg {
     Lookup(String),
     Nap(u64),
     Report(String),
+    /// What a gadget says without a user event behind it.
+    Problem(String),
+    /// A task that sleeps a second and then shows a message.
+    NapThenSay,
     Ticking,
     Tock,
     /// A task that is dropped by a replacement.
     Slow,
+    /// A task that sleeps one second three times in a row.
+    NapChain,
+    /// A task that needs this many polls, each of which wakes it again.
+    Spin(u32),
+}
+
+/// A future that is ready to run again after each of its first `polls`
+/// polls, so it outlasts the round bound of one drive.
+struct Spin {
+    polls: u32,
+}
+
+impl std::future::Future for Spin {
+    type Output = ();
+
+    fn poll(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<()> {
+        if self.polls == 0 {
+            return std::task::Poll::Ready(());
+        }
+        self.polls -= 1;
+        cx.waker().wake_by_ref();
+        std::task::Poll::Pending
+    }
 }
 
 struct Net {
@@ -111,14 +141,29 @@ impl Gadget for Net {
             }),
             Msg::Nap(ms) => Cmd::task(format!("nap{ms}"), async move {
                 let outcome = time::sleep(Duration::from_millis(ms)).await;
-                Msg::Report(format!("slept {ms}: {}", outcome.is_ok()))
+                Msg::Problem(format!("slept {ms}: {}", outcome.is_ok()))
+            }),
+            Msg::NapThenSay => Cmd::task("say", async {
+                let _ = time::sleep(Duration::from_secs(1)).await;
+                Msg::Report("woke".to_owned())
             }),
             Msg::Report(text) => Cmd::show_message(text),
+            Msg::Problem(text) => Cmd::report_problem(text),
             Msg::Ticking => {
                 self.ticking = true;
                 Cmd::none()
             }
             Msg::Tock => Cmd::refresh_search(),
+            Msg::NapChain => Cmd::task("chain", async {
+                for _ in 0..3 {
+                    let _ = time::sleep(Duration::from_secs(1)).await;
+                }
+                Msg::Problem("chain done".to_owned())
+            }),
+            Msg::Spin(polls) => Cmd::task("spin", async move {
+                Spin { polls }.await;
+                Msg::Report("spun".to_owned())
+            }),
             Msg::Slow => Cmd::task("get", async {
                 let _ = http::fetch_async(get("https://a.test/slow")).await;
                 Msg::Report("slow done".to_owned())
@@ -139,7 +184,7 @@ fn shown(cmd: &Cmd<Msg>) -> Vec<String> {
     cmd.effects()
         .iter()
         .filter_map(|effect| match effect {
-            Effect::ShowMessage(text) => Some(text.clone()),
+            Effect::ShowMessage(text) | Effect::ReportProblem(text) => Some(text.clone()),
             _ => None,
         })
         .collect()
@@ -350,6 +395,58 @@ fn elapse_finishes_the_sleeps_that_ran_out_earliest_first() {
     let rest = elapse(&mut gadget, Duration::from_secs(60));
     assert_eq!(shown(&rest), ["slept 3000: true"]);
     assert!(pending().is_empty());
+}
+
+#[test]
+fn one_elapse_finishes_a_chain_of_sleeps_the_way_the_host_would() {
+    let mut gadget = started();
+    send(&mut gadget, Msg::NapChain);
+
+    let rest = elapse(&mut gadget, Duration::from_secs(3));
+
+    assert_eq!(shown(&rest), ["chain done"]);
+    assert!(pending().is_empty());
+}
+
+#[test]
+fn an_elapse_that_ends_in_the_middle_of_a_chain_leaves_the_next_sleep_pending() {
+    let mut gadget = started();
+    send(&mut gadget, Msg::NapChain);
+
+    let early = elapse(&mut gadget, Duration::from_millis(2500));
+
+    assert!(shown(&early).is_empty());
+    assert_eq!(pending().len(), 1, "the third sleep waits");
+    let late = elapse(&mut gadget, Duration::from_millis(500));
+    assert_eq!(shown(&late), ["chain done"]);
+}
+
+#[test]
+fn a_chain_longer_than_the_round_bound_finishes_under_the_harness() {
+    let mut gadget = started();
+
+    let cmd = update(&mut gadget, GadgetEvent::Msg(Msg::Spin(70)));
+
+    assert_eq!(shown(&cmd), ["spun"]);
+}
+
+#[test]
+#[should_panic(expected = "the gadget keeps waking itself")]
+fn a_gadget_that_never_stops_waking_itself_fails_the_test() {
+    let mut gadget = started();
+
+    let _ = update(&mut gadget, GadgetEvent::Msg(Msg::Spin(u32::MAX)));
+}
+
+#[test]
+#[should_panic(
+    expected = "the gadget asked for the `show-message` effect at the task message without a stamp entry point"
+)]
+fn a_message_a_sleep_ends_cannot_show_a_message_because_the_host_drops_it() {
+    let mut gadget = started();
+    send(&mut gadget, Msg::NapThenSay);
+
+    let _ = elapse(&mut gadget, Duration::from_secs(1));
 }
 
 #[test]

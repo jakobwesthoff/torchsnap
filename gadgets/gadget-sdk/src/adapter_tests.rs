@@ -147,7 +147,7 @@ impl Gadget for Probe {
             }),
             GadgetEvent::Msg(Msg::Woke) => {
                 note("woke");
-                Cmd::dismiss()
+                Cmd::refresh_search()
             }
             GadgetEvent::Msg(Msg::Replace) => Cmd::task("again", async {
                 // The task replaces itself while it runs.
@@ -401,7 +401,7 @@ fn a_sleep_is_a_request_the_host_finishes() {
     let result = update(vec![Wit::Completed(*id)]);
 
     assert_eq!(log(), ["woke"]);
-    assert_eq!(effect_names(&result), ["dismiss"]);
+    assert_eq!(effect_names(&result), ["refresh-search"]);
 }
 
 #[test]

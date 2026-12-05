@@ -50,6 +50,10 @@ pub enum Entry {
     /// `update`. The host may have tied it to a user event, so it honours
     /// more than a tick does.
     Task,
+    /// A task message the host cannot have tied to a user event: a sleep
+    /// ended, or a timer started the task. Its effects count as those of
+    /// a tick.
+    Unstamped,
 }
 
 impl Entry {
@@ -64,6 +68,7 @@ impl Entry {
             Entry::Scheduled => "scheduled task",
             Entry::Tick => "timer tick",
             Entry::Task => "task message",
+            Entry::Unstamped => "task message without a stamp",
         }
     }
 }
@@ -98,7 +103,9 @@ pub fn honoured(entry: Entry, effect: &Effect) -> bool {
             gadget_wide || matches!(effect, Effect::OpenSettings | Effect::ShowMessage(_))
         }
         Entry::Task => gadget_wide || matches!(effect, Effect::Dismiss | Effect::ShowMessage(_)),
-        Entry::Start | Entry::Setting | Entry::Scheduled | Entry::Tick => gadget_wide,
+        Entry::Start | Entry::Setting | Entry::Scheduled | Entry::Tick | Entry::Unstamped => {
+            gadget_wide
+        }
         Entry::Search => false,
     }
 }
@@ -372,6 +379,11 @@ pub struct Driven {
 /// message to `Gadget::update`, until none is ready or the round bound is
 /// reached. A message can spawn tasks, which run in the next round.
 pub fn drive<G: Gadget>() -> Driven {
+    drive_as::<G>(Entry::Task)
+}
+
+/// [`drive`], judging the messages of the finished tasks as `entry`.
+pub fn drive_as<G: Gadget>(entry: Entry) -> Driven {
     let mut driven = Driven::default();
     driven.more = executor::run(Owner::Gadget, |output| {
         // A `Cmd::run` task ends without a message.
@@ -380,7 +392,7 @@ pub fn drive<G: Gadget>() -> Driven {
             .downcast::<G::Msg>()
             .expect("the tasks of this gadget produce its message type");
         // A call that cannot reach the gadget has written its own warn.
-        if let Ok(done) = dispatch::<G>(Entry::Task, GadgetEvent::Msg(message)) {
+        if let Ok(done) = dispatch::<G>(entry, GadgetEvent::Msg(message)) {
             driven.dropped.extend(done.dropped);
             driven.effects.extend(done.value.into_effects());
         }

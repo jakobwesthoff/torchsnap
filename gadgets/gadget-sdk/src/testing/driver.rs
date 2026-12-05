@@ -89,7 +89,7 @@ pub fn start_from_with<G: Gadget>(
 fn start_and_drive<G: Gadget>() -> Result<Vec<Effect>, String> {
     let dropped = runtime::start::<G>()?;
     fail_on_drops(&dropped);
-    let driven = runtime::drive::<G>();
+    let driven = drive_until_idle::<G>(Entry::Unstamped);
     fail_on_drops(&driven.dropped);
     runtime::hold(driven.effects);
     Ok(runtime::take_held_effects())
@@ -166,7 +166,7 @@ fn search_for<G: Gadget>(
     // The tasks the search started run to their first wait. Their effects
     // have no reply to ride on, so the host reads them with the next
     // `update`; the test sees them here.
-    let driven = runtime::drive::<G>();
+    let driven = drive_until_idle::<G>(Entry::Unstamped);
     fail_on_drops(&driven.dropped);
     (done.value, Cmd::from_effects(driven.effects))
 }
@@ -197,16 +197,43 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
             entry.name()
         );
     }
-    let driven = drive::<G>();
+    // A task that a user event started inherits its stamp, so its message
+    // may dismiss the launcher or show a line. A task a setting change, a
+    // schedule or a settings action started has none to inherit.
+    let tasks_entry = match entry {
+        Entry::Result | Entry::Shortcut => Entry::Task,
+        _ => Entry::Unstamped,
+    };
+    let driven = drive::<G>(tasks_entry);
     Cmd::batch([done.value, driven])
 }
 
 /// Run the tasks that are ready and return the effects their messages
-/// asked for.
-fn drive<G: Gadget>() -> Cmd<G::Msg> {
-    let driven = runtime::drive::<G>();
+/// asked for, judged as `entry`.
+fn drive<G: Gadget>(entry: Entry) -> Cmd<G::Msg> {
+    let driven = drive_until_idle::<G>(entry);
     fail_on_drops(&driven.dropped);
     Cmd::from_effects(driven.effects)
+}
+
+/// How many calls the host would make for one wake before a test calls the
+/// gadget a runaway.
+const MOST_WAKES: usize = 100;
+
+/// Run what is ready, and again while the gadget asks to be called again
+/// (its tasks are still ready after one call's round bound), as the host
+/// does with a call that carries no event.
+fn drive_until_idle<G: Gadget>(entry: Entry) -> runtime::Driven {
+    let mut all = runtime::Driven::default();
+    for _ in 0..MOST_WAKES {
+        let driven = runtime::drive_as::<G>(entry);
+        all.effects.extend(driven.effects);
+        all.dropped.extend(driven.dropped);
+        if !driven.more {
+            return all;
+        }
+    }
+    panic!("the gadget keeps waking itself: its tasks were still ready after {MOST_WAKES} calls")
 }
 
 // =========================================================
@@ -330,10 +357,18 @@ pub fn http_ok(body: impl Into<Vec<u8>>) -> Result<HttpResponse, HttpError> {
 }
 
 /// Tell the gadget that the host finished request `id`, and run what that
-/// wakes.
+/// wakes. The message of the task is judged as one the host tied to a user
+/// event: the answers the test gives assume that the request inherited a
+/// stamp that is still live, which only an action, not a sleep or a timer,
+/// can give it.
 fn deliver<G: Gadget>(id: u64) -> Cmd<G::Msg> {
+    deliver_as::<G>(id, Entry::Task)
+}
+
+/// [`deliver`], judging the messages as `entry`.
+fn deliver_as<G: Gadget>(id: u64, entry: Entry) -> Cmd<G::Msg> {
     executor::deliver(id);
-    drive::<G>()
+    drive::<G>(entry)
 }
 
 /// The host answers the HTTP request `pick` names with `outcome`.
@@ -372,27 +407,32 @@ pub fn answer_metadata<G: Gadget>(
 /// Let `duration` pass on the test's clock: every sleep that runs out
 /// within it finishes, earliest first, and its task runs.
 pub fn elapse<G: Gadget>(_gadget: &mut TestGadget<G>, duration: Duration) -> Cmd<G::Msg> {
-    let now = state::with(|s| {
-        let advanced = duration.as_millis().min(u128::from(u64::MAX)) as u64;
-        s.requests.clock_ms = s.requests.clock_ms.saturating_add(advanced);
-        s.requests.clock_ms
-    });
-    let mut due: Vec<(u64, u64)> = pending()
+    let advanced = duration.as_millis().min(u128::from(u64::MAX)) as u64;
+    let target = state::with(|s| s.requests.clock_ms.saturating_add(advanced));
+    let mut effects = Vec::new();
+    // Time moves from sleep to sleep, so a sleep that a woken task starts
+    // runs out within the duration when it fits, as it does in the host.
+    while let Some((due, id)) = earliest_sleep_due_by(target) {
+        state::with(|s| s.requests.clock_ms = s.requests.clock_ms.max(due));
+        Fakes::current().finish_sleep(id);
+        effects.push(deliver_as::<G>(id, Entry::Unstamped));
+    }
+    state::with(|s| s.requests.clock_ms = target);
+    Cmd::batch(effects)
+}
+
+/// The pending sleep that runs out first, when that is at or before
+/// `target` on the test's clock.
+fn earliest_sleep_due_by(target: u64) -> Option<(u64, u64)> {
+    pending()
         .into_iter()
         .filter(|request| request.kind == RequestKind::Sleep)
         .filter_map(|request| {
             state::with(|s| s.requests.due.get(&request.id).copied())
-                .filter(|due| *due <= now)
+                .filter(|due| *due <= target)
                 .map(|due| (due, request.id))
         })
-        .collect();
-    due.sort_unstable();
-    let mut effects = Vec::new();
-    for (_, id) in due {
-        Fakes::current().finish_sleep(id);
-        effects.push(deliver::<G>(id));
-    }
-    Cmd::batch(effects)
+        .min()
 }
 
 /// The subscriptions of the gadget now.
@@ -424,7 +464,7 @@ pub fn tick<G: Gadget>(_gadget: &mut TestGadget<G>, key: &str) -> Cmd<G::Msg> {
     let done = runtime::dispatch::<G>(Entry::Tick, GadgetEvent::Msg(message))
         .unwrap_or_else(|why| panic!("the tick did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
-    Cmd::batch([done.value, drive::<G>()])
+    Cmd::batch([done.value, drive::<G>(Entry::Unstamped)])
 }
 
 pub fn stats<G: Gadget>(_gadget: &TestGadget<G>, item: &str) -> Result<StatsReply, String> {

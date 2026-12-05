@@ -1319,7 +1319,13 @@ fn each_entry_point_honours_exactly_the_effects_of_the_host_table() {
             "report-problem"
         ]
     );
-    for entry in [Entry::Start, Entry::Setting, Entry::Scheduled, Entry::Tick] {
+    for entry in [
+        Entry::Start,
+        Entry::Setting,
+        Entry::Scheduled,
+        Entry::Tick,
+        Entry::Unstamped,
+    ] {
         assert_eq!(honoured_by(entry), wide, "{}", entry.name());
     }
     assert!(honoured_by(Entry::Search).is_empty());
