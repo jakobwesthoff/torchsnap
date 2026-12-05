@@ -40,6 +40,7 @@ use gpui::{
     Styled, Window, deferred, div, px,
 };
 
+use super::focus_return;
 use super::focus_trap::FocusTrap;
 use crate::a11y::{Accessible, Role};
 use crate::actions::Cancel;
@@ -55,30 +56,6 @@ pub const MODAL_CONTEXT: &str = "Modal";
 /// with `cx.bind_keys`.
 pub fn bindings() -> Vec<KeyBinding> {
     vec![KeyBinding::new("escape", Cancel, Some(MODAL_CONTEXT))]
-}
-
-/// Where focus goes back to once no modal under the same return key is
-/// drawn. Released with the last modal that used the key.
-struct FocusReturn {
-    opener: Option<FocusHandle>,
-}
-
-impl FocusReturn {
-    /// Refocuses the opener, but only if focus sits on it or on an
-    /// ancestor of it. That is where `keep_focus` leaves focus when the
-    /// modal's button disappears. Focus anywhere else was put there by
-    /// whoever closed the modal and stays.
-    fn restore(&mut self, window: &mut Window, cx: &mut App) {
-        let Some(opener) = self.opener.take() else {
-            return;
-        };
-        let on_the_way = window
-            .focused(cx)
-            .is_some_and(|focused| focused.contains(&opener, window));
-        if on_the_way {
-            opener.focus(window, cx);
-        }
-    }
 }
 
 /// What a modal keeps between frames.
@@ -176,6 +153,37 @@ impl ParentElement for Modal {
     }
 }
 
+/// The card a modal dialog sits in, the modal's own and a tree's
+/// overlay alike: as wide as its scrim allows up to [`Modal::MAX_WIDTH`],
+/// raised on the group surface with the largest radius and shadow.
+pub(crate) fn frame<E: Styled>(element: E, cx: &App) -> E {
+    let palette = theme::palette(cx);
+    let metrics = Theme::of(cx).metrics;
+    element
+        .w_full()
+        .max_w(px(Modal::MAX_WIDTH))
+        .min_h_0()
+        .p(Metrics::space(4.))
+        .rounded(metrics.radius_xl)
+        .bg(palette.surface_group)
+        .shadow_xl()
+}
+
+/// The dimmed layer a modal dialog sits on: it covers the element it is
+/// drawn in, takes the pointer so nothing behind it is clicked, and
+/// centres the dialog with a margin.
+pub(crate) fn scrim<E: Styled + InteractiveElement>(element: E, cx: &App) -> E {
+    element
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .items_center()
+        .justify_center()
+        .p(Metrics::space(6.))
+        .bg(theme::palette(cx).modal_scrim)
+}
+
 /// The dialog is named by its title and marked modal.
 fn accessible(title: &SharedString) -> Accessible {
     Accessible::labelled(Role::Dialog, title.clone()).modal()
@@ -259,15 +267,7 @@ impl RenderOnce for Modal {
         // The slot is read on the first frame, before the deferred call
         // below moves focus into the modal, so it holds the opener.
         let return_key = self.focus_return.clone().unwrap_or_else(|| self.id.clone());
-        window.use_keyed_state((return_key, "focus-return"), cx, |window, cx| {
-            cx.on_release_in(window, |slot: &mut FocusReturn, window, cx| {
-                slot.restore(window, cx);
-            })
-            .detach();
-            FocusReturn {
-                opener: window.focused(cx),
-            }
-        });
+        focus_return::remember_opener(return_key, window, cx);
 
         // The first frame moves focus in: onto the primary button, or onto
         // the first control if there is none or it is disabled. The
@@ -304,20 +304,13 @@ impl RenderOnce for Modal {
 
         let on_cancel = self.on_cancel;
         let card = accessible(&self.title).apply(
-            div()
+            frame(div(), cx)
                 .id((self.id.clone(), "card"))
                 .debug_selector(|| "modal-card".into())
                 .key_context(MODAL_CONTEXT)
                 .flex()
                 .flex_col()
                 .gap(Metrics::space(3.))
-                .w_full()
-                .max_w(px(Self::MAX_WIDTH))
-                .min_h_0()
-                .p(Metrics::space(4.))
-                .rounded(metrics.radius_xl)
-                .bg(palette.surface_group)
-                .shadow_xl()
                 .on_action(move |_: &Cancel, window, cx| {
                     if let Some(on_cancel) = &on_cancel {
                         on_cancel(window, cx);
@@ -328,18 +321,9 @@ impl RenderOnce for Modal {
                 .child(footer),
         );
 
-        let scrim = div()
-            .id((self.id, "scrim"))
+        let scrim = scrim(div().id((self.id, "scrim")), cx)
             .debug_selector(|| "modal-scrim".into())
-            .absolute()
-            .inset_0()
             .rounded(self.scrim_radius)
-            .occlude()
-            .flex()
-            .items_center()
-            .justify_center()
-            .p(Metrics::space(6.))
-            .bg(palette.modal_scrim)
             .child(trap.attach(card));
         deferred(scrim)
     }

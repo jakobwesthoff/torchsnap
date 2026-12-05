@@ -1008,3 +1008,62 @@ fn the_row_selected_by_index_draws_selected(cx: &mut TestAppContext) {
     assert_eq!(painted.len(), 1, "one row is selected");
     assert_eq!(painted[0].origin.y, second.origin.y.scale(scale));
 }
+
+// =========================================================
+// Overlay
+// =========================================================
+
+/// A view of 200 points with an overlay over it, dismissed by `dismiss`.
+fn view_with_overlay(dismiss: Option<&str>) -> Primitive<String> {
+    let overlay = Primitive::from(OverlayProps {
+        label: line("Confirm"),
+        dismiss: dismiss.map(str::to_owned),
+        child: keyed("content", width(40.0), Overflow::default(), Vec::new()),
+    });
+    let pane = Sizing {
+        size: Dimensions {
+            width: Size::Points(200.0),
+            height: Size::Points(200.0),
+        },
+        ..Sizing::default()
+    };
+    keyed("view", pane, Overflow::default(), vec![overlay])
+}
+
+/// Draws `tree` with the modal keys bound, as a window that shows
+/// overlays binds them.
+fn draw_with_modal_keys(
+    cx: &mut TestAppContext,
+    host: Rc<TestHost>,
+    tree: Primitive<String>,
+) -> &mut VisualTestContext {
+    cx.update(|cx| cx.bind_keys(crate::overlay::modal::bindings()));
+    let cx = draw(cx, host, tree);
+    settle(cx);
+    cx
+}
+
+#[gpui::test]
+fn an_overlay_takes_the_focus_when_it_opens(cx: &mut TestAppContext) {
+    let cx = draw_with_modal_keys(cx, Rc::default(), view_with_overlay(Some("close")));
+    // The overlay's dialog is the one element in the window that can take
+    // focus.
+    let focused = cx.update(|window, cx| window.focused(cx));
+    assert!(focused.is_some(), "the overlay holds the focus");
+}
+
+#[gpui::test]
+fn escape_runs_the_dismiss_command_of_the_overlay(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    let cx = draw_with_modal_keys(cx, host.clone(), view_with_overlay(Some("close")));
+    cx.simulate_keystrokes("escape");
+    assert_eq!(*host.ran.borrow(), ["close"]);
+}
+
+#[gpui::test]
+fn escape_on_an_overlay_without_dismiss_runs_nothing(cx: &mut TestAppContext) {
+    let host = Rc::new(TestHost::default());
+    let cx = draw_with_modal_keys(cx, host.clone(), view_with_overlay(None));
+    cx.simulate_keystrokes("escape");
+    assert!(host.ran.borrow().is_empty());
+}
