@@ -585,7 +585,14 @@ impl Gadget for WasmGadgetBridge {
             .map_err(|mismatch| self.api_mismatch_error(&mismatch))?;
 
         // `gadget.compile` writes the error when preparing fails.
-        let instance = self.ensure_instance()?;
+        let instance = self.ensure_instance().map_err(|error| {
+            // A component without `api` that was built for another WIT
+            // version fails to link. The error names the version.
+            match api::from_linker_error(&format!("{error:#}")) {
+                Some(mismatch) => self.api_mismatch_error(&mismatch),
+                None => error,
+            }
+        })?;
 
         instance.set_gadget_source(Arc::clone(&self.gadget_source));
 
@@ -1077,6 +1084,50 @@ mod tests {
 
         assert!(bridge.current_instance().is_some());
         assert_eq!(warnings(&collector), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_component_for_an_older_api_without_an_api_field_gets_the_same_message() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("old-api-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let (context, collector) = LogContext::test_context_collecting();
+        let bridge = WasmGadgetBridge::new(
+            source.manifest().clone(),
+            test_runtime(),
+            context,
+            source,
+            tmp.path(),
+            test_caps(),
+        )
+        .expect("bridge construction");
+
+        let error = Gadget::enable(&bridge).expect_err("the linker lacks the 0.1.0 import");
+
+        assert_eq!(
+            format!("{error:#}"),
+            "Old API Test Gadget was made for an older version of Torchsnap. Install an updated version of the gadget."
+        );
+        assert_eq!(
+            warnings(&collector),
+            [
+                "built for gadget API 0.1, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failure_to_instantiate_that_names_no_gadget_api_keeps_its_own_message() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("failing-enable-gadget", tmp.path()).expect("bridge");
+
+        let error = Gadget::enable(&bridge).expect_err("the guest enable fails");
+
+        assert!(
+            !format!("{error:#}").contains("version of Torchsnap"),
+            "{error:#}"
+        );
     }
 
     const TWO_SHORTCUTS: &str = "[shortcuts]\n\

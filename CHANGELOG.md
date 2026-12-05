@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fails to start in Settings with "<Gadget> was made for an older version
   of Torchsnap. Install an updated version of the gadget." (or "needs a
   newer version of Torchsnap. Update Torchsnap."), and the install review
-  refuses it with the same sentence. The versions go to the log. `just
+  refuses it with the same sentence. The versions go to the log. A
+  component without the field that fails to link because it imports an
+  older `torchsnap:gadget` version gets the same message. `just
   build-gadget` writes the field, and the bundled gadgets carry it.
 - `action` items of a gadget's settings page take an optional `button`,
   the caption of the button (default "Run"). The calculator's and the

@@ -43,8 +43,10 @@ gadget API X, this Torchsnap needs 0.3, rebuild the gadget against the
 current SDK", or "built for gadget API X, this Torchsnap supports up to
 0.3, update Torchsnap".
 
-A manifest without `api` loads as before, and a component built for
-another API still fails with the linker message.
+A manifest without `api` loads as before. When its component fails to
+link with an error that names a versioned `torchsnap:gadget/...@X`
+import other than the host's own, the host reads `major.minor` from the
+import name and shows the same message as for a declared `api`.
 
 `just build-gadget` runs `tools/stamp-gadget-api`, which writes the
 `major.minor` of the WIT file's package into the gadget's

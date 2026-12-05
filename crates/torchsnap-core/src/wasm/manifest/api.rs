@@ -75,6 +75,26 @@ impl ApiMismatch {
 
 impl std::error::Error for ApiMismatch {}
 
+/// Reads an API mismatch out of the error wasmtime gives for a
+/// component whose gadget imports the host does not provide, such as
+/// ``component imports instance `torchsnap:gadget/clipboard@0.1.0`, but
+/// a matching implementation was not found in the linker``. That is the
+/// failure of a gadget built for another WIT version that declares no
+/// `api`. Anything that names no versioned `torchsnap:gadget` import, or
+/// the host's own version, is some other failure.
+pub fn from_linker_error(message: &str) -> Option<ApiMismatch> {
+    const PREFIX: &str = "torchsnap:gadget/";
+    let after_prefix = &message[message.find(PREFIX)? + PREFIX.len()..];
+    let name_end = after_prefix.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))?;
+    let version = after_prefix[name_end..].strip_prefix('@')?;
+    let version_len = version
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(version.len());
+    let mut parts = version[..version_len].split('.');
+    let declared = format!("{}.{}", parts.next()?, parts.next()?);
+    check(Some(&declared)).err()
+}
+
 /// Whether a gadget that declares `declared` can run on this host. A
 /// gadget that declares nothing passes: the host cannot tell.
 /// A value that does not parse counts as an older API, since the
@@ -178,6 +198,45 @@ mod tests {
             mismatch.user_message("ZeroTier"),
             "ZeroTier needs a newer version of Torchsnap. Update Torchsnap."
         );
+    }
+
+    #[test]
+    fn a_linker_error_for_an_older_import_is_an_older_api() {
+        let error = "instantiate WASM gadget: component imports instance \
+            `torchsnap:gadget/clipboard@0.1.0`, but a matching implementation \
+            was not found in the linker";
+        let mismatch = from_linker_error(error).expect("names a versioned gadget import");
+        assert_eq!(
+            mismatch.to_string(),
+            "built for gadget API 0.1, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
+        );
+    }
+
+    #[test]
+    fn a_linker_error_for_a_newer_import_is_a_newer_api() {
+        let error = "component imports instance `torchsnap:gadget/logging@0.4.2`, but a matching \
+            implementation was not found in the linker";
+        let mismatch = from_linker_error(error).expect("names a versioned gadget import");
+        assert!(mismatch.to_string().ends_with("update Torchsnap"));
+    }
+
+    #[test]
+    fn a_linker_error_about_something_else_is_not_an_api_mismatch() {
+        for error in [
+            "component imports instance `wasi:cli/environment@0.2.0`, but a matching implementation was not found in the linker",
+            "component imports instance `torchsnap:gadget/clipboard`, but a matching implementation was not found in the linker",
+            "out of memory",
+            "",
+        ] {
+            assert_eq!(from_linker_error(error), None, "{error}");
+        }
+    }
+
+    #[test]
+    fn a_linker_error_for_an_import_of_the_hosts_own_version_is_not_an_api_mismatch() {
+        let error = "component imports instance `torchsnap:gadget/clipboard@0.3.0`, but a matching \
+            implementation was not found in the linker";
+        assert_eq!(from_linker_error(error), None);
     }
 
     #[test]

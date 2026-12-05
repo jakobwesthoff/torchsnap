@@ -825,7 +825,10 @@ refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
 the versions: "built for gadget API 0.2, this Torchsnap needs 0.3,
-rebuild the gadget against the current SDK". `just build-gadget` writes the value of the WIT package into
+rebuild the gadget against the current SDK". Without `api` the host
+reads the version from the linker error of a component that imports
+`torchsnap:gadget/...@0.1.0`, for example, and shows the same message.
+`just build-gadget` writes the value of the WIT package into
 `manifest.toml` before it packs the archive. A value that is not
 `major.minor` fails the manifest load.
 
