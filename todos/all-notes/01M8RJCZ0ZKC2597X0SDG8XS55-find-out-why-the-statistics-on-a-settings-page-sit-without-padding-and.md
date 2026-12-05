@@ -19,6 +19,13 @@ Jakob, 2026-12-01, using the rewrite on the Mac: the statistics on the Website M
 
 What they show: the facts start at the section's left border, where every other row's text starts at the row inset (about 14 pt in); they touch the bottom border; there is no row padding above them under the divider; labels and values are set in a larger size than the rows' secondary lines and closer to the titles' size, with the label in the secondary colour. A second thing on the Bangs page, outside this todo's question but in the same picture: the link `duckduckgo.com/bangs` in the note below sits indented against the note's text.
 
+## First findings (lead, 2026-12-01, from the code)
+
+- The kit's `facts` with `FactsLayout::Rows` (`gadgets/ui-kit/src/components/facts.rs`) has no padding of its own: a column of 20 pt rows, label then value with 8 pt between. It leaves the inset to its container, as the launcher's views give it one. `status_line` in the same file pads itself by 16 pt, so the kit is not consistent either.
+- The settings page's stats item puts that tree into the section bare (`page_view.rs` ~1078), while its header is a host `Row` with the row inset. That explains the flush left edge and the missing bottom space on every stats item: Website Metadata, Bangs, Calculator, Clipboard alike. So it is a placement gap in the settings page, with a kit inconsistency behind it.
+- The fonts: `facts` sets label and value in `TextSize::Base`, the label in the secondary colour; a settings row sets its secondary line in the small size. Next to the rows the facts read as a second set of titles. To compare in pictures.
+- Two candidate fixes for the discussion: (a) the settings page wraps a stats tree in the row inset (as a row would), and `facts` stays container-placed; (b) `facts` takes an inset like `status_line`, which changes every view that uses it. And for the fonts: the label in `Sm` like a row's secondary line, or the settings page's own fact rows instead of the kit's.
+
 ## What the code shows (read 2026-12-01, not yet checked against a picture)
 
 - The page's stats item is drawn by `stats_elements` in `crates/torchsnap-app/src/windows/settings/page_view.rs` (around line 1043). Its header ("Statistics" and the Refresh button) is a host `Row`, which brings the row's own insets. The statistics themselves are a primitive tree pushed into the section as they are (`TreeElement::new(...)`, around line 1078), with no row or inset around it.
