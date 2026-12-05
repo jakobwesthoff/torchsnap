@@ -432,14 +432,26 @@ pub enum ImageState {
     Failed,
 }
 
+/// The most entries a cache keeps that hold no picture: failed decodes
+/// and decodes the pool refused. Past it the oldest of them go, so a
+/// stream of undecodable pictures cannot grow the cache.
+pub const UNREADY_LIMIT: usize = 256;
+
 /// Decoded images by [`ImageKey`], least recently used first in `recency`.
 /// The cache holds at most `capacity` entries and, with a budget, at most
-/// `budget` bytes of decoded pixels.
+/// `budget` bytes: the decoded pixels and what each key itself holds, such
+/// as the source bytes of a picture it names.
 pub struct ImageCache<K> {
     capacity: usize,
     budget: Option<u64>,
+    /// What a key holds besides its decoded pixels.
+    key_cost: fn(&K) -> u64,
     recency: Vec<ImageKey<K>>,
     images: HashMap<ImageKey<K>, ImageState>,
+    /// The bytes of every entry, kept as entries come and go.
+    held: u64,
+    /// Entries that hold no picture: loading or failed.
+    unready: usize,
 }
 
 /// The bytes the decoded frames of `image` take.
@@ -455,8 +467,11 @@ impl<K: Hash + Eq + Clone> ImageCache<K> {
         Self {
             capacity,
             budget: None,
+            key_cost: |_| 0,
             recency: Vec::new(),
             images: HashMap::new(),
+            held: 0,
+            unready: 0,
         }
     }
 
@@ -471,15 +486,62 @@ impl<K: Hash + Eq + Clone> ImageCache<K> {
         }
     }
 
-    /// The bytes the cache's decoded pictures take.
-    fn held_bytes(&self) -> u64 {
-        self.images
-            .values()
-            .map(|state| match state {
-                ImageState::Ready(image) => decoded_bytes(image),
-                ImageState::Loading | ImageState::Failed => 0,
-            })
-            .sum()
+    /// [`with_budget`](Self::with_budget) counting `key_cost` of every
+    /// key too, for keys that hold their source bytes.
+    pub fn with_budget_and_key_cost(bytes: u64, key_cost: fn(&K) -> u64) -> Self {
+        Self {
+            key_cost,
+            ..Self::with_budget(bytes)
+        }
+    }
+
+    /// The bytes the cache's entries take.
+    pub fn held_bytes(&self) -> u64 {
+        self.held
+    }
+
+    /// How many entries the cache holds.
+    pub fn len(&self) -> usize {
+        self.images.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.images.is_empty()
+    }
+
+    fn cost(&self, key: &ImageKey<K>, state: &ImageState) -> u64 {
+        let pixels = match state {
+            ImageState::Ready(image) => decoded_bytes(image),
+            ImageState::Loading | ImageState::Failed => 0,
+        };
+        (self.key_cost)(&key.source) + pixels
+    }
+
+    fn insert(&mut self, key: ImageKey<K>, state: ImageState) {
+        let cost = self.cost(&key, &state);
+        let unready = !matches!(state, ImageState::Ready(_));
+        if let Some(old) = self.images.insert(key.clone(), state) {
+            self.held -= self.cost(&key, &old);
+            if !matches!(old, ImageState::Ready(_)) {
+                self.unready -= 1;
+            }
+        }
+        self.held += cost;
+        if unready {
+            self.unready += 1;
+        }
+    }
+
+    fn remove(&mut self, key: &ImageKey<K>, window: &mut Window, cx: &mut App) {
+        self.recency.retain(|known| known != key);
+        let Some(old) = self.images.remove(key) else {
+            return;
+        };
+        self.held -= self.cost(key, &old);
+        match old {
+            ImageState::Ready(image) => cx.drop_image(image, Some(window)),
+            ImageState::Loading | ImageState::Failed => self.unready -= 1,
+        }
     }
 
     /// The image's state, marking it as used. `None` means nobody asked
@@ -498,13 +560,29 @@ impl<K: Hash + Eq + Clone> ImageCache<K> {
     }
 
     pub fn mark_loading(&mut self, key: ImageKey<K>) {
+        self.recency.retain(|known| *known != key);
         self.recency.push(key.clone());
-        self.images.insert(key, ImageState::Loading);
+        self.insert(key, ImageState::Loading);
+    }
+
+    /// Drops the entries whose source `keep` refuses, such as pictures
+    /// whose bytes their owner no longer holds.
+    pub fn retain(&mut self, keep: impl Fn(&K) -> bool, window: &mut Window, cx: &mut App) {
+        let gone: Vec<ImageKey<K>> = self
+            .images
+            .keys()
+            .filter(|key| !keep(&key.source))
+            .cloned()
+            .collect();
+        for key in gone {
+            self.remove(&key, window, cx);
+        }
     }
 
     /// Stores a finished decode and evicts the least recently used images
-    /// beyond the capacity, removing their textures from the atlas. A
-    /// result this cache did not ask for is dropped.
+    /// beyond the capacity, the budget and the limit of entries without a
+    /// picture, removing their textures from the atlas. A result this cache
+    /// did not ask for is dropped.
     pub fn finish(
         &mut self,
         key: ImageKey<K>,
@@ -516,30 +594,48 @@ impl<K: Hash + Eq + Clone> ImageCache<K> {
             return;
         }
         let state = image.map_or(ImageState::Failed, ImageState::Ready);
-        self.images.insert(key.clone(), state);
+        self.insert(key.clone(), state);
         while self.recency.len() > self.capacity {
-            let evicted = self.recency.remove(0);
-            if let Some(ImageState::Ready(image)) = self.images.remove(&evicted) {
-                cx.drop_image(image, Some(window));
-            }
+            let evicted = self.recency[0].clone();
+            self.remove(&evicted, window, cx);
+        }
+        // Entries without a picture past their limit go, oldest first,
+        // a decode on its way included: its result is then dropped.
+        while self.unready > UNREADY_LIMIT {
+            let Some(evicted) = self
+                .recency
+                .iter()
+                .find(|candidate| {
+                    **candidate != key
+                        && !matches!(self.images.get(candidate), Some(ImageState::Ready(_)))
+                })
+                .cloned()
+            else {
+                break;
+            };
+            self.remove(&evicted, window, cx);
         }
         let Some(budget) = self.budget else {
             return;
         };
-        // Only decoded pictures cost bytes, so the budget evicts those,
-        // oldest first, and never a decode still on its way or the picture
-        // that just arrived.
-        while self.held_bytes() > budget {
-            let Some(position) = self.recency.iter().position(|candidate| {
-                *candidate != key
-                    && matches!(self.images.get(candidate), Some(ImageState::Ready(_)))
-            }) else {
+        // The budget evicts decoded and failed entries, oldest first, and
+        // never a decode still on its way or the entry that just arrived.
+        while self.held > budget {
+            let Some(evicted) = self
+                .recency
+                .iter()
+                .find(|candidate| {
+                    **candidate != key
+                        && matches!(
+                            self.images.get(candidate),
+                            Some(ImageState::Ready(_) | ImageState::Failed)
+                        )
+                })
+                .cloned()
+            else {
                 break;
             };
-            let evicted = self.recency.remove(position);
-            if let Some(ImageState::Ready(image)) = self.images.remove(&evicted) {
-                cx.drop_image(image, Some(window));
-            }
+            self.remove(&evicted, window, cx);
         }
     }
 }
@@ -1009,6 +1105,59 @@ mod tests {
                 Some(ImageState::Loading)
             ));
             assert!(cache.peek(&key("a", 4)).is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn what_a_key_holds_counts_toward_the_budget_also_for_failed_decodes(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        const MIB: u64 = 1024 * 1024;
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            // Each key holds a 1 MiB source; none of them decodes.
+            let mut cache = ImageCache::with_budget_and_key_cost(64 * MIB, |_: &String| MIB);
+            for n in 0..530 {
+                let name = format!("source {n}");
+                cache.mark_loading(key(&name, 4));
+                cache.finish(key(&name, 4), None, window, cx);
+                assert!(
+                    cache.held_bytes() <= 64 * MIB,
+                    "after {n}: {}",
+                    cache.held_bytes()
+                );
+            }
+            assert!(cache.len() <= 64);
+        });
+    }
+
+    #[gpui::test]
+    fn a_stream_of_undecodable_pictures_stays_bounded(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let mut cache = ImageCache::with_budget(64);
+            for n in 0..10_000 {
+                let name = format!("broken {n}");
+                cache.mark_loading(key(&name, 4));
+                cache.finish(key(&name, 4), None, window, cx);
+            }
+            assert!(cache.len() <= UNREADY_LIMIT, "{}", cache.len());
+        });
+    }
+
+    #[gpui::test]
+    fn retain_drops_what_its_test_refuses_and_frees_its_bytes(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            let mut cache = ImageCache::with_budget(1024);
+            for name in ["kept", "gone"] {
+                cache.mark_loading(key(name, 4));
+                cache.finish(key(name, 4), decoded_of(4), window, cx);
+            }
+            cache.retain(|source: &String| source == "kept", window, cx);
+            assert!(cache.peek(&key("gone", 4)).is_none());
+            assert!(cache.peek(&key("kept", 4)).is_some());
+            assert_eq!(cache.held_bytes(), 64);
         });
     }
 

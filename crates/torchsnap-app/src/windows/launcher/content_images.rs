@@ -10,8 +10,9 @@
 //! the share of the gadget that sent it, and draws once it is ready.
 //!
 //! Three bounds keep one gadget from taking what the others need: the
-//! decoded pictures of one gadget take at most [`GADGET_CACHE_BYTES`], the
-//! least recently drawn going first; a gadget's decodes yield at most
+//! decoded pictures of one gadget, with the source bytes their keys hold,
+//! take at most [`GADGET_CACHE_BYTES`], the least recently drawn going
+//! first, and pictures whose bytes the session no longer holds leave; a gadget's decodes yield at most
 //! [`GADGET_PIXELS_PER_SECOND`] decoded pixels in a second, and a decode
 //! past that waits for the next second; and the image pool runs at most
 //! two of a gadget's decodes at once and refuses more than it queues.
@@ -109,6 +110,8 @@ pub(super) struct ContentImages {
     next_second: Option<Task<()>>,
     /// The pictures the last frame drew, with the gadget that drew them.
     drawn: (String, Vec<ImageRequest>),
+    /// The pictures the session held when the caches were last pruned.
+    pruned_for: Option<ViewImages>,
     /// How many decodes started, for tests.
     #[cfg(test)]
     started: usize,
@@ -133,6 +136,7 @@ impl ContentImages {
             second: HashMap::new(),
             next_second: None,
             drawn: (String::new(), Vec::new()),
+            pruned_for: None,
             #[cfg(test)]
             started: 0,
         }
@@ -176,14 +180,17 @@ impl ContentImages {
         cx: &mut Context<Self>,
     ) {
         let now = cx.background_executor().now();
+        self.prune(owner, images, window, cx);
         for request in &requests {
             let Some(key) = ContentKey::of(request, images) else {
                 continue;
             };
-            let cache = self
-                .caches
-                .entry(owner.to_owned())
-                .or_insert_with(|| ImageCache::with_budget(self.cache_bytes));
+            let cache = self.caches.entry(owner.to_owned()).or_insert_with(|| {
+                // A key holds its source bytes, so they count too.
+                ImageCache::with_budget_and_key_cost(self.cache_bytes, |key: &ContentKey| {
+                    key.bytes.0.len() as u64
+                })
+            });
             let waiting = (owner.to_owned(), key.clone());
             // Marks the picture as drawn, which keeps it in the cache.
             match cache.get(&key.cached()) {
@@ -203,6 +210,35 @@ impl ContentImages {
             self.decode(owner, key, window, cx);
         }
         self.drawn = (owner.to_owned(), requests);
+    }
+
+    /// Drops `owner`'s pictures whose bytes `images`, what the session
+    /// holds now, no longer names, once per new set of images: their keys
+    /// would keep the bytes alive.
+    fn prune(
+        &mut self,
+        owner: &str,
+        images: &ViewImages,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .pruned_for
+            .as_ref()
+            .is_some_and(|pruned| Arc::ptr_eq(pruned, images))
+        {
+            return;
+        }
+        self.pruned_for = Some(Arc::clone(images));
+        let held: HashSet<*const u8> = images
+            .values()
+            .map(|bytes| Arc::as_ptr(bytes) as *const u8)
+            .collect();
+        let holds = |key: &ContentKey| held.contains(&(Arc::as_ptr(&key.bytes.0) as *const u8));
+        if let Some(cache) = self.caches.get_mut(owner) {
+            cache.retain(holds, window, cx);
+        }
+        self.refused.retain(|(_, key)| holds(key));
     }
 
     /// The view sent a new tree: the pictures the pool refused are asked
@@ -574,6 +610,44 @@ mod tests {
         assert_eq!(
             shown(&entity, "notes", &held, &request("photo"), cx),
             Some("ready")
+        );
+    }
+
+    #[gpui::test]
+    fn pictures_whose_bytes_the_view_no_longer_holds_leave_the_cache(cx: &mut TestAppContext) {
+        let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+        let (old, new) = (png(4), png(5));
+        let before = images(&[("old", &old)]);
+        frame(&entity, "g", &before, &[request("old")], cx);
+        settle_decodes(&entity, cx);
+        let held = |cx: &mut VisualTestContext| {
+            cx.read_entity(&entity, |images, _| {
+                images.caches.get("g").map_or(0, |cache| cache.len())
+            })
+        };
+        assert_eq!(held(cx), 1);
+
+        let after = images(&[("new", &new)]);
+        frame(&entity, "g", &after, &[request("new")], cx);
+        settle_decodes(&entity, cx);
+
+        assert_eq!(held(cx), 1, "the old picture stayed");
+    }
+
+    #[gpui::test]
+    fn the_source_bytes_count_toward_a_gadgets_budget(cx: &mut TestAppContext) {
+        let (entity, cx) = mount(cx, ContentImages::new(jobs()));
+        let picture = png(4);
+        let held = images(&[("p", &picture)]);
+        frame(&entity, "g", &held, &[request("p")], cx);
+        settle_decodes(&entity, cx);
+        let bytes = cx.read_entity(&entity, |images, _| {
+            images.caches.get("g").map_or(0, |cache| cache.held_bytes())
+        });
+        assert!(
+            bytes >= picture.len() as u64,
+            "the cache counts {bytes} bytes for a {}-byte source",
+            picture.len()
         );
     }
 }
