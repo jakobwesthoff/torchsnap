@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What `Primitive::check` finds: values the props types cannot rule out,
-//! such as a fraction above 1 or a row height of 2 points. The host turns
-//! each problem into a diagnostic at the node's path.
+//! What `Primitive::check` finds and repairs: values the props types
+//! cannot rule out, such as a fraction above 1 or a row height of 2
+//! points. Each problem names the value it put in place; the host turns it
+//! into a diagnostic at the node's path.
 
 use std::ops::RangeInclusive;
 
@@ -22,6 +23,10 @@ pub const CELL_WIDTH: RangeInclusive<f32> = 16.0..=400.0;
 
 /// A virtual grid cell's width over its height.
 pub const CELL_ASPECT: RangeInclusive<f32> = 0.25..=4.0;
+
+/// The height of a section header of a virtual collection that has
+/// sections but names no height for them.
+pub const DEFAULT_SECTION_HEIGHT: f32 = 24.0;
 
 /// The tracks of a grid `div`, and how many of them a child spans.
 pub const GRID_TRACKS: RangeInclusive<u16> = 1..=24;
@@ -64,7 +69,7 @@ impl Report {
         self.problems.is_empty()
     }
 
-    pub(crate) fn size(&mut self, field: &str, size: Size) {
+    pub(crate) fn size(&mut self, field: &str, size: &mut Size) {
         match size {
             Size::Auto => {}
             Size::Points(points) => self.points(field, points),
@@ -72,39 +77,66 @@ impl Report {
         }
     }
 
-    pub(crate) fn space(&mut self, field: &str, space: Space) {
+    pub(crate) fn space(&mut self, field: &str, space: &mut Space) {
         match space {
             Space::Points(points) => self.points(field, points),
             Space::Fraction(fraction) => self.fraction(field, fraction),
         }
     }
 
-    pub(crate) fn points(&mut self, field: &str, points: f32) {
+    pub(crate) fn points(&mut self, field: &str, points: &mut f32) {
         self.within(field, points, &(0.0..=MAX_POINTS));
     }
 
-    pub(crate) fn fraction(&mut self, field: &str, fraction: f32) {
+    pub(crate) fn fraction(&mut self, field: &str, fraction: &mut f32) {
         self.within(field, fraction, &(0.0..=1.0));
     }
 
-    /// `value` lies in `range`; NaN lies in no range.
-    pub(crate) fn within(&mut self, field: &str, value: f32, range: &RangeInclusive<f32>) {
-        if !range.contains(&value) {
-            self.problem(field, format!("{value} is outside {range:?}"));
+    /// Puts `value` back into `range`: the nearest end, or the start for
+    /// NaN, which lies in no range.
+    pub(crate) fn within(&mut self, field: &str, value: &mut f32, range: &RangeInclusive<f32>) {
+        if range.contains(value) {
+            return;
         }
+        let repaired = if value.is_nan() {
+            *range.start()
+        } else {
+            value.clamp(*range.start(), *range.end())
+        };
+        self.problem(
+            field,
+            format!("{value} is outside {range:?}, {repaired} is used"),
+        );
+        *value = repaired;
     }
 
-    pub(crate) fn within_count(&mut self, field: &str, value: u16, range: &RangeInclusive<u16>) {
-        if !range.contains(&value) {
-            self.problem(field, format!("{value} is outside {range:?}"));
+    pub(crate) fn within_count(
+        &mut self,
+        field: &str,
+        value: &mut u16,
+        range: &RangeInclusive<u16>,
+    ) {
+        if range.contains(value) {
+            return;
         }
+        let repaired = (*value).clamp(*range.start(), *range.end());
+        self.problem(
+            field,
+            format!("{value} is outside {range:?}, {repaired} is used"),
+        );
+        *value = repaired;
     }
 
-    /// A grow or shrink factor: finite and not negative.
-    pub(crate) fn factor(&mut self, field: &str, factor: f32) {
-        if !(factor.is_finite() && factor >= 0.0) {
-            self.problem(field, format!("{factor} is not a factor of 0 or more"));
+    /// A grow or shrink factor: finite and not negative, or `default`.
+    pub(crate) fn factor(&mut self, field: &str, factor: &mut f32, default: f32) {
+        if factor.is_finite() && *factor >= 0.0 {
+            return;
         }
+        self.problem(
+            field,
+            format!("{factor} is not a factor of 0 or more, {default} is used"),
+        );
+        *factor = default;
     }
 
     pub(crate) fn not_blank(&mut self, field: &str, text: &str) {

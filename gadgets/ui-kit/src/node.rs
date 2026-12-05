@@ -71,8 +71,9 @@ macro_rules! primitives {
                 }
             }
 
-            /// Checks this node's props, not the nodes inside them.
-            pub fn check(&self, report: &mut Report) {
+            /// Checks and repairs this node's props, not the nodes inside
+            /// them.
+            pub fn check(&mut self, report: &mut Report) {
                 match self {
                     $( Node::$variant(props) => props.check(report), )*
                 }
