@@ -293,13 +293,21 @@ fn launcher<'a>(
     port: &Arc<ViewPort>,
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
+    launcher_over(port.clone(), cx)
+}
+
+/// The launcher over any port, not only a [`ViewPort`].
+fn launcher_over(
+    port: Arc<dyn LauncherPort>,
+    cx: &mut TestAppContext,
+) -> (Entity<Launcher>, &mut VisualTestContext) {
     cx.update(|cx| {
         cx.bind_keys(crate::keymap::all_bindings());
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = super::super::tests::test_settings(cx);
         cx.set_global(
             LauncherWindow::new(
-                port.clone(),
+                port,
                 Arc::new(HeroIconAssets::new()),
                 launcher_session,
                 settings,
@@ -5411,7 +5419,14 @@ fn on_link_view(
 ) -> (Arc<ViewPort>, Entity<Launcher>, &mut VisualTestContext) {
     let port = calc();
     let (launcher, cx) = launcher(&port, cx);
-    type_query(&launcher, "=", cx);
+    paint_link_view(&port, &launcher, cx);
+    (port, launcher, cx)
+}
+
+/// Opens the link view on `launcher` over `port` and paints its first
+/// tree.
+fn paint_link_view(port: &ViewPort, launcher: &Entity<Launcher>, cx: &mut VisualTestContext) {
+    type_query(launcher, "=", cx);
     port.deliver(
         1,
         with_content(
@@ -5423,7 +5438,104 @@ fn on_link_view(
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-    (port, launcher, cx)
+}
+
+/// A [`ViewPort`] that leaves the link and window hooks of
+/// [`LauncherPort`] at their defaults.
+struct DefaultViewHooks(Arc<ViewPort>);
+
+impl LauncherPort for DefaultViewHooks {
+    fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
+        self.0.search(query, sink)
+    }
+
+    fn execute(
+        &self,
+        source: &str,
+        entry_id: &str,
+        slot: ActionSlot,
+        stamp: UserStamp,
+    ) -> Result<PostAction, SharedError> {
+        self.0.execute(source, entry_id, slot, stamp)
+    }
+
+    fn execute_inline(
+        &self,
+        owner: &str,
+        key: &str,
+        serial: u64,
+        slot: ActionSlot,
+        stamp: UserStamp,
+    ) -> Result<PostAction, SharedError> {
+        self.0.execute_inline(owner, key, serial, slot, stamp)
+    }
+
+    fn icon_bytes(&self, icon: &EntryIcon) -> Option<IconBytes> {
+        self.0.icon_bytes(icon)
+    }
+
+    fn route(&self, query: &str) -> Route {
+        self.0.route(query)
+    }
+
+    fn view_prefix(&self, gadget: &str, view: &str) -> Option<String> {
+        self.0.view_prefix(gadget, view)
+    }
+
+    fn open_view(
+        &self,
+        request: OpenViewRequest,
+        sink: ViewSink,
+    ) -> Result<ViewSession, ViewRefused> {
+        self.0.open_view(request, sink)
+    }
+
+    fn send(
+        &self,
+        session: &ViewSession,
+        input: ViewInput,
+        stamp: Option<UserStamp>,
+    ) -> Option<u64> {
+        self.0.send(session, input, stamp)
+    }
+
+    fn activate(
+        &self,
+        session: &ViewSession,
+        version: u64,
+        path: &str,
+        slot: ActionSlot,
+        activation: crate::views::activation::UserActivation,
+    ) -> bool {
+        self.0.activate(session, version, path, slot, activation)
+    }
+
+    fn report_painted(&self, session: &ViewSession, version: u64) {
+        self.0.report_painted(session, version);
+    }
+
+    fn close(&self, session: &ViewSession) {
+        self.0.close(session);
+    }
+}
+
+#[gpui::test]
+fn a_link_click_on_a_port_without_link_handling_is_dropped_and_logged(cx: &mut TestAppContext) {
+    let inner = calc();
+    let (launcher, cx) = launcher_over(Arc::new(DefaultViewHooks(inner.clone())), cx);
+    paint_link_view(&inner, &launcher, cx);
+    inner.calls();
+
+    let records = crate::test_support::log_capture::logged_during(|| click_second_link(cx));
+
+    assert!(opened_links(&inner.calls()).is_empty());
+    let dropped: Vec<&str> = records
+        .iter()
+        .map(|record| record.message.as_str())
+        .filter(|message| message.contains("the host did not open the link"))
+        .collect();
+    assert_eq!(dropped.len(), 1, "{dropped:?}");
+    assert!(dropped[0].contains("/notes#link1"), "{dropped:?}");
 }
 
 #[gpui::test]

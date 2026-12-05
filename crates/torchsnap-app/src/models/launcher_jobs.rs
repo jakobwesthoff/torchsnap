@@ -358,6 +358,23 @@ mod tests {
         fn close(&self, _: &crate::ports::launcher::ViewSession) {}
     }
 
+    #[test]
+    fn a_port_without_windowed_lists_ignores_the_window_a_view_asks_for() {
+        let session = crate::ports::launcher::ViewSession {
+            gadget: "notes".to_owned(),
+            id: 1,
+        };
+        let window = crate::ports::launcher::ViewWindow {
+            start: 0,
+            count: 20,
+            selected: None,
+            visible: 0..10,
+        };
+
+        // The default has no result, so the call returning is the check.
+        Unreachable.collection_window(&session, window);
+    }
+
     fn lost_jobs() -> LauncherJobs {
         LauncherJobs::with_pool(Arc::new(Unreachable), BlockingPool::Failing)
     }
@@ -976,5 +993,120 @@ mod tests {
         queued.await.expect("the queued job ends");
         assert!(matches!(hung.await, IconLoad::Failed));
         private.wait_idle();
+    }
+
+    // ---------------------------------------------------------
+    // Pictures of a gadget's view
+    // ---------------------------------------------------------
+
+    /// `edge` square pixels of one colour, encoded as `format`.
+    fn picture(format: image::ImageFormat, edge: u32) -> Vec<u8> {
+        let rgba = image::RgbaImage::from_pixel(edge, edge, image::Rgba([10, 20, 30, 255]));
+        // JPEG has no alpha channel.
+        let image = match format {
+            image::ImageFormat::Jpeg => {
+                image::DynamicImage::ImageRgb8(image::DynamicImage::ImageRgba8(rgba).into_rgb8())
+            }
+            _ => image::DynamicImage::ImageRgba8(rgba),
+        };
+        let mut bytes = Vec::new();
+        image
+            .write_to(&mut std::io::Cursor::new(&mut bytes), format)
+            .expect("encoding to memory cannot fail");
+        bytes
+    }
+
+    fn size_of_decoded(image: &RenderImage) -> (i32, i32) {
+        let size = image.size(0);
+        (size.width.0, size.height.0)
+    }
+
+    #[test]
+    fn every_raster_format_a_gadget_may_send_is_decoded_by_its_first_bytes() {
+        for format in [
+            image::ImageFormat::Png,
+            image::ImageFormat::WebP,
+            image::ImageFormat::Ico,
+            image::ImageFormat::Jpeg,
+            image::ImageFormat::Gif,
+        ] {
+            let bytes = picture(format, 4);
+
+            let decoded = decode_content(&bytes, (8, 8), Fit::Contain)
+                .unwrap_or_else(|why| panic!("{format:?} did not decode: {why}"));
+
+            assert_eq!(size_of_decoded(&decoded), (4, 4), "{format:?}");
+        }
+    }
+
+    #[test]
+    fn an_svg_picture_is_decoded_into_its_box() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>"#;
+
+        let decoded = decode_content(svg, (8, 8), Fit::Contain).expect("the drawing decodes");
+
+        assert_eq!(size_of_decoded(&decoded), (8, 8));
+    }
+
+    #[test]
+    fn bytes_that_are_no_picture_are_named_in_the_refusal() {
+        assert_eq!(
+            decode_content(b"no picture", (8, 8), Fit::Contain).err(),
+            Some("the bytes are no PNG, WebP, ICO, JPEG, GIF or SVG picture".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_picture_wider_than_the_launcher_decodes_is_refused_as_too_large() {
+        let width = torchsnap_ui::image::MAX_DECODE_SIDE + 1;
+        let wide = image::RgbaImage::from_pixel(width, 1, image::Rgba([1, 2, 3, 255]));
+        let mut bytes = Vec::new();
+        image::DynamicImage::ImageRgba8(wide)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .expect("encoding to memory cannot fail");
+
+        assert_eq!(
+            decode_content(&bytes, (8, 8), Fit::Contain).err(),
+            Some("the picture is larger than the launcher decodes".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_picture_cut_off_after_its_header_is_refused_as_undecodable() {
+        let whole = picture(image::ImageFormat::Png, 4);
+        let cut = &whole[..whole.len() / 2];
+
+        assert_eq!(
+            decode_content(cut, (8, 8), Fit::Contain).err(),
+            Some("the picture does not decode".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    async fn a_lost_picture_job_fails_with_a_warning_naming_the_gadget(cx: &mut TestAppContext) {
+        let bytes: Arc<[u8]> = Arc::from(picture(image::ImageFormat::Png, 4));
+        let jobs = lost_jobs();
+        let task = cx.update(|cx| jobs.content_image("notes", bytes, (8, 8), Fit::Contain, cx));
+
+        let records = crate::test_support::log_capture::logged_during(|| cx.run_until_parked());
+
+        assert!(matches!(task.await, ContentLoad::Failed));
+        let warnings: Vec<&str> = records
+            .iter()
+            .filter(|record| record.level == log::Level::Warn)
+            .map(|record| record.message.as_str())
+            .collect();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("decoding a picture of the gadget notes failed"),
+            "{warnings:?}"
+        );
+        assert!(
+            warnings[0].contains("a background task failed"),
+            "{warnings:?}"
+        );
     }
 }
