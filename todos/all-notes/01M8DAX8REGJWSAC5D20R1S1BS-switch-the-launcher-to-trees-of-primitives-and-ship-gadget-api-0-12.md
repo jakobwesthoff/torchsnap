@@ -20,10 +20,22 @@ the new structure needs. Both WIT packages, the SDK and `api = "0.12"` in
 the manifests move to 0.12. From then on a gadget that sends a tree of API
 0.11 shows nothing until it is moved.
 
+The keyboard moves onto the stops of step 1.6
+(`crates/torchsnap-ui/src/primitive/stops.rs`: the walk, the active
+stop, the neighbour search, the keys the field gives up), which nothing
+uses before this step: Tab over the stops, the selection per group and
+the active group in `OpenedView`, each actionable reporting its bounds
+after layout, the search field giving up the active group's keys in
+place of the `GRID_COLUMNS` rule (`launcher/actions.rs`), and Ctrl+D and
+Ctrl+U scrolling the `div` marked `scroll_from_field`.
+
 ## Done when
 
 - One tree per primitive is drawn through the launcher, and a 0.11 gadget
   is refused at load.
+- Tab, the arrows and the search field's keys move over the stops of a
+  view with lone actionables, a tabgroup, a list, a grid, a scrolling
+  `div` and a markdown link.
 
 ## Relations
 

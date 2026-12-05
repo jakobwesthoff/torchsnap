@@ -85,17 +85,20 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
 
 ### 1.6 Tab stops and keys
 
-- The walk that collects the `TabStop` list with its one rule; Tab over
-  the stops; the selection per group and the active group in the
-  launcher's `OpenedView`.
-- Arrows inside a tabgroup by the members' bounds after layout, and in a
-  virtual list or grid by index.
+- The walk that collects the `TabStop` list with its one rule, by the
+  renderer's paths; an open overlay keeps the stops to itself. The
+  active group is the tabgroup marked `active`, or else the first
+  tabgroup, list or grid; a lone actionable never is.
+- Arrows inside a tabgroup by the members' bounds, and in a virtual list
+  or grid by index.
 - The keys the active group takes from the search field, derived from
-  its geometry. This replaces the grid rule of `GRID_COLUMNS`
-  (`launcher/actions.rs`).
+  its geometry.
 - Tests: the walk on trees with lone actionables, tabgroups, virtual
-  lists, scrolling `div`s and markdown links; the neighbour search on
-  rows, columns and grids; which keys the field gives up.
+  lists, scrolling `div`s, markdown links and an overlay; the neighbour
+  search on rows, columns and grids; which keys the field gives up.
+
+The launcher uses all of this from phase 2 on, when it draws trees of
+primitives.
 
 ### 1.7 The shared components
 
@@ -112,6 +115,13 @@ released-API check covers only the WIT (R1 to R6) and the manifest schema
   the tree's owner (commands to the gadget's session, the state of the
   actionables, images, the clock). `gadget_view` loses its own drawing
   code.
+- The keyboard on the stops of step 1.6: Tab over the stops, the
+  selection per group and the active group in the launcher's
+  `OpenedView`, each actionable reporting its bounds after layout for the
+  neighbour search, the search field giving up the active group's keys
+  (this replaces the grid rule of `GRID_COLUMNS` in
+  `launcher/actions.rs`), and Ctrl+D and Ctrl+U scrolling the `div`
+  marked `scroll_from_field`.
 - Gadget API 0.12: both WIT packages, the SDK, `api = "0.12"` in the
   manifests. From here on a gadget that sends a tree of API 0.11 shows
   nothing until it is moved.

@@ -25,6 +25,7 @@ mod image;
 mod look;
 mod markdown;
 mod overlay;
+pub mod stops;
 pub mod style;
 mod tabgroup;
 mod text;
@@ -146,12 +147,8 @@ impl Context {
 
     /// The context of the child at `position`, keyed `key` or not.
     fn child(&self, key: Option<&str>, position: usize) -> Self {
-        let segment = match key {
-            Some(key) => escape(key),
-            None => format!("#{position}"),
-        };
         Self {
-            path: format!("{}/{segment}", self.path).into(),
+            path: child_path(&self.path, key, position),
             ..self.clone()
         }
     }
@@ -165,6 +162,16 @@ impl Context {
     fn part(&self, part: &'static str) -> ElementId {
         ElementId::Name(format!("{}:{part}", self.path).into())
     }
+}
+
+/// The path of the child at `position` below `parent`: its key, or its
+/// position for a child without one.
+fn child_path(parent: &str, key: Option<&str>, position: usize) -> SharedString {
+    let segment = match key {
+        Some(key) => escape(key),
+        None => format!("#{position}"),
+    };
+    format!("{parent}/{segment}").into()
 }
 
 /// A key as a path segment: `%`, `/` and `#` are escaped, so no key can

@@ -2,7 +2,6 @@
 title: "Write the shared components of the gadget UI"
 kind: feature
 component: gadget-sdk
-status: blocked
 origin: discussion
 tags: [gpui-rewrite]
 ---
@@ -18,4 +17,3 @@ Step 1.7 of `docs/spec/gadget-ui-plan.md`. List entry, `card`, facts, badge, gro
 ## Relations
 
 - Part of: [Build the gadget UI from layout primitives shared by host and SDK](01M8DAX86ZNK4KTT792XYBC2R7-build-the-gadget-ui-from-layout-primitives-shared-by-host-and-sdk.md)
-- Depends on: [Collect tab stops and route the keys of the search field](01M8DAX8G3YT43A75VY66JX1YF-collect-tab-stops-and-route-the-keys-of-the-search-field.md)
