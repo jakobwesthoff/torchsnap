@@ -52,9 +52,11 @@ fn control_error(error: BridgeError) -> ControlError {
         BridgeError::Timeout => ControlError::Unanswered {
             message: "the launcher did not answer in time".into(),
         },
-        BridgeError::ShutDown | BridgeError::OnMainThread => ControlError::Internal {
-            message: error.to_string(),
-        },
+        BridgeError::ShuttingDown | BridgeError::OnMainThread | BridgeError::TaskFailed => {
+            ControlError::Internal {
+                message: error.to_string(),
+            }
+        }
     }
 }
 

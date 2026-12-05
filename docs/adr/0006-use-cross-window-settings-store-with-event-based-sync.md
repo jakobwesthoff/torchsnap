@@ -8,6 +8,8 @@ Accepted
 
 Amended by [73. Build the UI in GPUI and split the host into four crates without Tauri](0073-build-the-ui-in-gpui-and-split-the-host-into-four-crates-without-tauri.md)
 
+Amended by [90. Cross threads through a main-thread queue and reach core through one port per model](0090-cross-threads-through-a-main-thread-queue-and-reach-core-through-one-port-per-model.md)
+
 ## Context
 
 Settings changed in the settings window (e.g. global shortcut) must

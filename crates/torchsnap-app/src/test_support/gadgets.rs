@@ -1,0 +1,147 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! `FakeGadgets`: a scripted `GadgetsPort` that records its calls.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use futures::channel::mpsc;
+use futures::future::BoxFuture;
+use futures::stream::BoxStream;
+use futures::{FutureExt as _, StreamExt as _};
+use torchsnap_core::wasm::source::GadgetSourceKind;
+
+use crate::ports::PortError;
+use crate::ports::gadgets::{GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort};
+
+#[derive(Default)]
+struct State {
+    gadgets: Vec<GadgetDescription>,
+    failures: BTreeMap<String, String>,
+    /// What `retry_enable` answers per gadget; `Ok` when not scripted.
+    retry_results: BTreeMap<String, Result<(), PortError>>,
+    /// Failures that `retry_enable` of a gadget clears or sets.
+    failures_after_retry: BTreeMap<String, Option<String>>,
+    calls: Vec<String>,
+    subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
+}
+
+#[derive(Default)]
+pub struct FakeGadgets {
+    state: Mutex<State>,
+}
+
+/// A native gadget's description as `FakeGadgets` lists it.
+pub fn native(id: &str, name: &str) -> GadgetDescription {
+    GadgetDescription {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        description: format!("{name} for tests"),
+        icon: GadgetIconRef::Iconify("heroicons:cube"),
+        version: None,
+        source: GadgetSourceKind::Builtin,
+        permissions: None,
+        settings_page: None,
+    }
+}
+
+impl FakeGadgets {
+    pub fn new(gadgets: Vec<GadgetDescription>) -> Arc<Self> {
+        let fake = Self::default();
+        fake.lock().gadgets = gadgets;
+        Arc::new(fake)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        // A test that panicked while holding the lock has failed already.
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub fn calls(&self) -> Vec<String> {
+        self.lock().calls.clone()
+    }
+
+    /// Sets the failures and announces the change, as the host's
+    /// `GadgetEnableFailuresChanged` event does.
+    pub fn set_failures(&self, failures: impl IntoIterator<Item = (&'static str, &'static str)>) {
+        self.lock().failures = failures
+            .into_iter()
+            .map(|(id, reason)| (id.to_owned(), reason.to_owned()))
+            .collect();
+        self.announce(GadgetsChange::EnableFailuresChanged);
+    }
+
+    /// What the next `retry_enable` of `id` answers, and the failure it
+    /// leaves (`None` clears it).
+    pub fn script_retry(&self, id: &str, result: Result<(), PortError>, failure: Option<&str>) {
+        let mut state = self.lock();
+        state.retry_results.insert(id.to_owned(), result);
+        state
+            .failures_after_retry
+            .insert(id.to_owned(), failure.map(str::to_owned));
+    }
+
+    pub fn announce(&self, change: GadgetsChange) {
+        let subscribers = self.lock().subscribers.clone();
+        for subscriber in subscribers {
+            subscriber.unbounded_send(change).ok();
+        }
+    }
+
+    /// How many subscribers still listen.
+    pub fn listening(&self) -> usize {
+        self.lock()
+            .subscribers
+            .iter()
+            .filter(|subscriber| !subscriber.is_closed())
+            .count()
+    }
+}
+
+impl GadgetsPort for FakeGadgets {
+    fn list(&self) -> Vec<GadgetDescription> {
+        let mut state = self.lock();
+        state.calls.push("list".to_owned());
+        state.gadgets.clone()
+    }
+
+    fn changes(&self) -> BoxStream<'static, GadgetsChange> {
+        let (sender, receiver) = mpsc::unbounded();
+        self.lock().subscribers.push(sender);
+        receiver.boxed()
+    }
+
+    fn enable_failures(&self) -> BTreeMap<String, String> {
+        let mut state = self.lock();
+        state.calls.push("enable_failures".to_owned());
+        state.failures.clone()
+    }
+
+    fn retry_enable(&self, id: &str) -> Result<(), PortError> {
+        let mut state = self.lock();
+        state.calls.push(format!("retry_enable {id}"));
+        if let Some(failure) = state.failures_after_retry.remove(id) {
+            match failure {
+                Some(reason) => state.failures.insert(id.to_owned(), reason),
+                None => state.failures.remove(id),
+            };
+        }
+        state.retry_results.remove(id).unwrap_or(Ok(()))
+    }
+
+    fn message(
+        &self,
+        id: &str,
+        method: &str,
+        payload: String,
+    ) -> BoxFuture<'static, Result<String, PortError>> {
+        self.lock()
+            .calls
+            .push(format!("message {id} {method} {payload}"));
+        async { Ok("null".to_owned()) }.boxed()
+    }
+}

@@ -14,5 +14,7 @@ pub mod bundle_swap;
 pub mod control_host;
 pub mod core;
 pub mod discovery;
+pub mod gadgets;
 pub mod host_services;
 pub mod launcher;
+pub mod settings;

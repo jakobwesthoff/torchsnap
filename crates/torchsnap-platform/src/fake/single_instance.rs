@@ -14,4 +14,7 @@ impl SingleInstance for Fake {
     fn forward(&self, launch: &ForwardedLaunch) -> PlatformResult<()> {
         self.record("SingleInstance::forward", format!("{:?}", launch.args))
     }
+    fn release(&self) -> PlatformResult<()> {
+        self.record("SingleInstance::release", "")
+    }
 }

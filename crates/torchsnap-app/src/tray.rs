@@ -409,10 +409,9 @@ mod tests {
         let ran = Rc::new(Cell::new(0));
         let counter = ran.clone();
         cx.update(|cx| {
-            cx.set_global(AppState {
-                platform: torchsnap_platform::Platform::unsupported(),
-                on_quit: Some(Box::new(move || counter.set(counter.get() + 1))),
-            });
+            let mut state = AppState::new(torchsnap_platform::Platform::unsupported());
+            state.on_quit = Some(Box::new(move || counter.set(counter.get() + 1)));
+            cx.set_global(state);
         });
         choose(cx, QUIT);
         assert_eq!(ran.get(), 1);

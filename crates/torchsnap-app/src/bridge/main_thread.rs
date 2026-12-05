@@ -12,6 +12,8 @@
 //! with a timeout.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
 use std::time::Duration;
 
@@ -25,33 +27,46 @@ pub const ASK_TIMEOUT: Duration = Duration::from_secs(2);
 
 type Job = Box<dyn FnOnce(&mut App) + Send>;
 
-/// Why `ask` has no answer.
+/// Why a crossing between the threads has no answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeError {
     /// `ask` was called on the main thread, which would wait for itself.
     OnMainThread,
-    /// The foreground task is gone: the app is quitting.
-    ShutDown,
+    /// The app is quitting, or the foreground task is gone.
+    ShuttingDown,
     /// The main thread did not answer within the timeout.
     Timeout,
+    /// A `call` or `call_blocking` job panicked or was cancelled by core's
+    /// runtime shutting down.
+    TaskFailed,
 }
 
 impl fmt::Display for BridgeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::OnMainThread => "the main thread cannot wait for itself",
-            Self::ShutDown => "the app has shut down",
+            Self::ShuttingDown => "the app is shutting down",
             Self::Timeout => "the app did not answer in time",
+            Self::TaskFailed => "a background task failed",
         })
     }
 }
 
 impl std::error::Error for BridgeError {}
 
-/// A handle to the foreground queue. Cheap to clone and `Send`.
+/// A handle to the foreground queue. Cheap to clone and `Send`. Clones
+/// share the queue and the closing state.
 #[derive(Clone)]
 pub struct MainThread {
     sender: mpsc::UnboundedSender<Job>,
+    /// Set once when quit starts (section 5.6 of the architecture); from
+    /// then on nothing new reaches the foreground.
+    closing: Arc<AtomicBool>,
+    timeout: Duration,
+    /// Whether the caller runs on the foreground thread. The platform's
+    /// check in the app; tests replace it, since a test thread is never
+    /// the process's main thread.
+    on_main_thread: fn() -> bool,
 }
 
 impl Global for MainThread {}
@@ -66,53 +81,165 @@ impl MainThread {
     /// Creates the queue and the foreground task that drains it. Call once
     /// inside GPUI's `run` closure.
     pub fn start(cx: &mut App) -> Self {
-        let (sender, mut receiver) = mpsc::unbounded::<Job>();
+        let (main_thread, mut receiver) = Self::channel();
         cx.spawn(async move |cx| {
             while let Some(job) = receiver.next().await {
                 cx.update(job);
             }
         })
         .detach();
-        Self { sender }
+        main_thread
+    }
+
+    /// A queue nobody drains by itself: the returned [`Recorder`] runs the
+    /// closures when a test asks it to, and counts them. Under GPUI's test
+    /// scheduler this is how an `ask` from another thread gets answered,
+    /// since the scheduler fails a test that wakes its foreground from a
+    /// foreign thread.
+    pub fn recording() -> (Self, Recorder) {
+        let (main_thread, receiver) = Self::channel();
+        (
+            main_thread,
+            Recorder {
+                receiver,
+                received: 0,
+            },
+        )
+    }
+
+    fn channel() -> (Self, mpsc::UnboundedReceiver<Job>) {
+        let (sender, receiver) = mpsc::unbounded::<Job>();
+        let main_thread = Self {
+            sender,
+            closing: Arc::new(AtomicBool::new(false)),
+            timeout: ASK_TIMEOUT,
+            on_main_thread: torchsnap_platform::is_main_thread,
+        };
+        (main_thread, receiver)
+    }
+
+    /// The same queue with another `ask` timeout, for tests.
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
+    }
+
+    /// The same queue, but every caller counts as the main thread. For
+    /// tests of the main-thread paths, since a test thread never is.
+    #[cfg(test)]
+    pub(crate) fn claiming_the_main_thread(mut self) -> Self {
+        self.on_main_thread = || true;
+        self
+    }
+
+    /// Whether the caller runs on the GPUI foreground thread.
+    pub fn is_current(&self) -> bool {
+        (self.on_main_thread)()
+    }
+
+    /// Enters the closing state: `ask` fails with
+    /// [`BridgeError::ShuttingDown`] at once and `post` drops its closure.
+    /// Closures already queued still run if the foreground gets to them.
+    pub fn begin_closing(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::SeqCst)
     }
 
     /// Runs `f` on the GPUI foreground without waiting. Dropped silently
-    /// once the app has shut down.
+    /// once the app is closing.
     pub fn post(&self, f: impl FnOnce(&mut App) + Send + 'static) {
+        if self.is_closing() {
+            return;
+        }
         self.sender.unbounded_send(Box::new(f)).ok();
     }
 
     /// Runs `f` on the GPUI foreground and waits up to [`ASK_TIMEOUT`] for
     /// its result.
+    ///
+    /// On a timeout the queued closure is cancelled: the foreground skips
+    /// it when it gets to it. A closure that had already started when the
+    /// timeout fired still runs to its end, and its result is dropped.
     pub fn ask<T: Send + 'static>(
         &self,
         f: impl FnOnce(&mut App) -> T + Send + 'static,
     ) -> Result<T, BridgeError> {
-        if torchsnap_platform::is_main_thread() {
+        if (self.on_main_thread)() {
             return Err(BridgeError::OnMainThread);
         }
+        if self.is_closing() {
+            return Err(BridgeError::ShuttingDown);
+        }
         let (reply, answer) = std_mpsc::channel();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let skip = cancelled.clone();
         self.sender
             .unbounded_send(Box::new(move |cx| {
+                if skip.load(Ordering::SeqCst) {
+                    return;
+                }
                 reply.send(f(cx)).ok();
             }))
-            .map_err(|_| BridgeError::ShutDown)?;
-        // TODO: drop a closure whose asker timed out before it runs (F6).
+            .map_err(|_| BridgeError::ShuttingDown)?;
         #[expect(
             clippy::disallowed_methods,
             reason = "`ask` is the one call that waits for the main thread; it runs off it"
         )]
-        let answer = answer.recv_timeout(ASK_TIMEOUT);
+        let answer = answer.recv_timeout(self.timeout);
         answer.map_err(|error| match error {
-            std_mpsc::RecvTimeoutError::Timeout => BridgeError::Timeout,
-            std_mpsc::RecvTimeoutError::Disconnected => BridgeError::ShutDown,
+            std_mpsc::RecvTimeoutError::Timeout => {
+                cancelled.store(true, Ordering::SeqCst);
+                BridgeError::Timeout
+            }
+            std_mpsc::RecvTimeoutError::Disconnected => BridgeError::ShuttingDown,
         })
+    }
+}
+
+/// The receiving end of [`MainThread::recording`].
+pub struct Recorder {
+    receiver: mpsc::UnboundedReceiver<Job>,
+    received: usize,
+}
+
+impl Recorder {
+    /// How many closures reached the queue and were taken from it so far.
+    pub fn received(&self) -> usize {
+        self.received
+    }
+
+    /// Runs every closure queued right now, in order. Returns how many.
+    pub fn run_pending(&mut self, cx: &mut App) -> usize {
+        let mut ran = 0;
+        while let Ok(job) = self.receiver.try_recv() {
+            self.received += 1;
+            ran += 1;
+            job(cx);
+        }
+        ran
+    }
+
+    /// Waits for the next closure and runs it. False when every
+    /// `MainThread` clone is gone. For tests whose closure comes from
+    /// another thread, such as an `ask`.
+    pub fn run_next(&mut self, cx: &mut App) -> bool {
+        match futures::executor::block_on(self.receiver.next()) {
+            Some(job) => {
+                self.received += 1;
+                job(cx);
+                true
+            }
+            None => false,
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::atomic::AtomicUsize;
 
     use gpui::TestAppContext;
 
@@ -132,19 +259,76 @@ mod tests {
         assert_eq!(*order.lock().expect("no panics while held"), [0, 1, 2]);
     }
 
-    // An `ask` answered across threads cannot run under GPUI's test
-    // scheduler, which fails a test on work from a foreign thread.
-    // TODO: test it with `MainThread::recording()` (F6).
+    #[gpui::test]
+    fn ask_off_the_main_thread_returns_the_closures_answer(cx: &mut TestAppContext) {
+        let (main_thread, mut recorder) = MainThread::recording();
+        let asker = std::thread::spawn(move || main_thread.ask(|_| 42));
+        assert!(cx.update(|cx| recorder.run_next(cx)));
+        assert_eq!(asker.join().expect("the asker did not panic"), Ok(42));
+    }
 
     #[gpui::test]
-    fn ask_after_shutdown_reports_it(cx: &mut TestAppContext) {
-        let (sender, receiver) = mpsc::unbounded::<Job>();
-        drop(receiver);
-        let main_thread = MainThread { sender };
+    fn ask_on_the_main_thread_is_refused_without_queueing(cx: &mut TestAppContext) {
+        let (main_thread, mut recorder) = MainThread::recording();
+        let main_thread = main_thread.claiming_the_main_thread();
+        assert_eq!(main_thread.ask(|_| ()), Err(BridgeError::OnMainThread));
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+    }
+
+    #[gpui::test]
+    fn a_timed_out_ask_cancels_its_closure(cx: &mut TestAppContext) {
+        let (main_thread, mut recorder) = MainThread::recording();
+        let main_thread = main_thread.with_timeout(Duration::from_millis(20));
+        let ran = Arc::new(AtomicUsize::new(0));
+        let counted = ran.clone();
+        let answer = std::thread::spawn(move || {
+            main_thread.ask(move |_| {
+                counted.fetch_add(1, Ordering::SeqCst);
+            })
+        })
+        .join()
+        .expect("the asker did not panic");
+        assert_eq!(answer, Err(BridgeError::Timeout));
+
+        // The foreground reaches the closure only after the timeout.
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
+        assert_eq!(ran.load(Ordering::SeqCst), 0, "the closure was skipped");
+    }
+
+    #[gpui::test]
+    fn while_closing_ask_fails_at_once_and_post_drops_its_closure(cx: &mut TestAppContext) {
+        let (main_thread, mut recorder) = MainThread::recording();
+        main_thread.clone().begin_closing();
+        assert!(main_thread.is_closing());
+
+        main_thread.post(|_| {});
+        let asker = main_thread.clone();
+        let answer = std::thread::spawn(move || asker.ask(|_| ()))
+            .join()
+            .expect("the asker did not panic");
+
+        assert_eq!(answer, Err(BridgeError::ShuttingDown));
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
+        assert_eq!(recorder.received(), 0);
+    }
+
+    #[gpui::test]
+    fn ask_after_the_foreground_is_gone_reports_shutting_down(cx: &mut TestAppContext) {
+        let (main_thread, recorder) = MainThread::recording();
+        drop(recorder);
         let answer = std::thread::spawn(move || main_thread.ask(|_| ()))
             .join()
             .expect("the asker did not panic");
-        assert_eq!(answer, Err(BridgeError::ShutDown));
+        assert_eq!(answer, Err(BridgeError::ShuttingDown));
         cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    fn the_recorder_counts_what_reached_it(cx: &mut TestAppContext) {
+        let (main_thread, mut recorder) = MainThread::recording();
+        main_thread.post(|_| {});
+        main_thread.post(|_| {});
+        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 2);
+        assert_eq!(recorder.received(), 2);
     }
 }
