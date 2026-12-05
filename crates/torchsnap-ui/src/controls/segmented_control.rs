@@ -90,6 +90,11 @@ impl SegmentedControl {
     }
 }
 
+/// A segment is one radio button of the group, named by its text.
+fn segment_accessible(label: &SharedString) -> Accessible {
+    Accessible::labelled(Role::RadioButton, label.clone())
+}
+
 impl RenderOnce for SegmentedControl {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -131,8 +136,9 @@ impl RenderOnce for SegmentedControl {
                     .text_size(px(13.))
                     .line_height(px(16.))
                     .whitespace_nowrap()
-                    .role(Role::RadioButton)
-                    .aria_selected(is_selected)
+                    .aria_selected(is_selected);
+                let segment = segment_accessible(&option.label)
+                    .apply(segment)
                     .child(option.label);
                 let segment = if is_selected {
                     segment
@@ -274,6 +280,14 @@ mod tests {
         assert!(
             after > before,
             "{before} ring pixels before Tab, {after} after"
+        );
+    }
+
+    #[test]
+    fn a_segment_is_a_radio_button_named_by_its_label() {
+        assert_eq!(
+            segment_accessible(&"List".into()),
+            Accessible::labelled(Role::RadioButton, "List")
         );
     }
 

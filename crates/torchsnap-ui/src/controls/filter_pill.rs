@@ -36,12 +36,13 @@ impl FilterPill {
     /// A pill named by its visible `label`, with the filter `active` or
     /// not.
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool) -> Self {
+        let label = label.into();
         Self {
             id: id.into(),
-            label: label.into(),
+            accessible: Accessible::labelled(Role::Button, label.clone()),
+            label,
             active,
             count: None,
-            accessible: Accessible::new(Role::Button),
             disabled: false,
             on_change: None,
         }
@@ -50,6 +51,7 @@ impl FilterPill {
     /// Shows how many items the filter matches.
     pub fn count(mut self, count: usize) -> Self {
         self.count = Some(count);
+        self.accessible = self.accessible.valued(count.to_string());
         self
     }
 
@@ -215,7 +217,13 @@ mod tests {
     fn the_pill_is_a_toggle_button_named_by_its_text() {
         assert_eq!(
             FilterPill::new("f", "Errors", true).accessible(),
-            &Accessible::new(Role::Button)
+            &Accessible::labelled(Role::Button, "Errors")
         );
+    }
+
+    #[test]
+    fn the_count_is_the_value_of_the_pill() {
+        let pill = FilterPill::new("f", "Errors", true).count(3);
+        assert_eq!(pill.accessible().value.as_deref(), Some("3"));
     }
 }

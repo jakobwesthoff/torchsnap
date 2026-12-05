@@ -134,13 +134,13 @@ impl SidebarItem {
     }
 }
 
-/// The sidebar is a list of tabs whose label is the item's text.
+/// The sidebar is a list of tabs, each named by the item's text.
 fn list_accessible() -> Accessible {
     Accessible::new(Role::TabList)
 }
 
-fn item_accessible() -> Accessible {
-    Accessible::new(Role::Tab)
+fn item_accessible(label: &SharedString) -> Accessible {
+    Accessible::labelled(Role::Tab, label.clone())
 }
 
 impl RenderOnce for Sidebar {
@@ -218,7 +218,7 @@ impl RenderOnce for SidebarItem {
         // so a sidebar built before its pages exist keeps its tab order.
         let handler = self.on_click.unwrap_or_else(|| Rc::new(|_, _| {}));
 
-        item_accessible().apply(
+        item_accessible(&self.label).apply(
             tab_stop_button(self.id, handler, cx)
                 .debug_selector(move || selector)
                 .aria_selected(self.selected)
@@ -315,7 +315,10 @@ mod tests {
     #[test]
     fn items_are_tabs_in_a_tab_list() {
         assert_eq!(list_accessible().role, Role::TabList);
-        assert_eq!(item_accessible().role, Role::Tab);
+        assert_eq!(
+            item_accessible(&"General".into()),
+            Accessible::labelled(Role::Tab, "General")
+        );
     }
 
     /// A sidebar of two items that records which one was activated.
