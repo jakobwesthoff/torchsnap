@@ -7742,6 +7742,7 @@ dependencies = [
  "nucleo-matcher",
  "serde",
  "serde_json",
+ "torchsnap-link",
  "torchsnap-ui-kit",
  "unicode-normalization",
  "unicode-segmentation",
@@ -7826,10 +7827,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "torchsnap-link"
+version = "0.12.0"
+
+[[package]]
 name = "torchsnap-markdown"
 version = "0.0.0"
 dependencies = [
  "comrak",
+ "torchsnap-link",
 ]
 
 [[package]]

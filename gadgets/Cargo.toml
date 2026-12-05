@@ -17,6 +17,7 @@
 [workspace]
 members = [
     "ui-kit",
+    "link",
     "gadget-ui",
     "gadget-ui-host",
     "gadget-sdk",

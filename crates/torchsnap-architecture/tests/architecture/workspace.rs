@@ -75,10 +75,13 @@ pub(crate) const CRATES: &[&str] = &[
 
 /// The crates the app is built from that live in the gadgets workspace and
 /// keep the source rules all the same, by their directory below the
-/// workspace root: the SQL rules of a gadget's connection and the rules
-/// of a gadget's manifest, which core links.
-pub(crate) const GADGET_WORKSPACE_CRATES: &[&str] =
-    &["gadgets/gadget-sql", "gadgets/gadget-manifest"];
+/// workspace root: the SQL rules of a gadget's connection, the rules of a
+/// gadget's manifest and the link rule, which core links.
+pub(crate) const GADGET_WORKSPACE_CRATES: &[&str] = &[
+    "gadgets/gadget-sql",
+    "gadgets/gadget-manifest",
+    "gadgets/link",
+];
 
 /// The directories of the [`CRATES`] and the [`GADGET_WORKSPACE_CRATES`].
 pub(crate) fn source_crate_dirs() -> Vec<PathBuf> {

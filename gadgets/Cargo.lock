@@ -1092,6 +1092,7 @@ dependencies = [
  "nucleo-matcher",
  "serde",
  "serde_json",
+ "torchsnap-link",
  "torchsnap-ui-kit",
  "unicode-normalization",
  "unicode-segmentation",
@@ -1107,6 +1108,10 @@ dependencies = [
  "torchsnap-gadget-ui",
  "torchsnap-ui-kit",
 ]
+
+[[package]]
+name = "torchsnap-link"
+version = "0.12.0"
 
 [[package]]
 name = "torchsnap-ui-kit"

@@ -14,6 +14,9 @@
 
 pub mod limits;
 
+/// The rule a link target passes, from `torchsnap-link`.
+pub use torchsnap_link as link;
+
 mod cmd;
 mod encode;
 #[cfg(test)]
@@ -24,9 +27,6 @@ pub mod filter;
 mod filter_tests;
 pub mod highlight;
 mod item;
-pub mod link;
-#[cfg(test)]
-mod link_tests;
 mod prop;
 mod sub;
 #[cfg(test)]

@@ -8,14 +8,27 @@
 //! link goes to: userinfo is refused, the host is ASCII, and a name that
 //! is not ASCII has to arrive as punycode.
 //!
+//! The Markdown parser (`torchsnap-markdown`, which core and the ui crate
+//! use) and the gadget model (`torchsnap-gadget-ui`) both apply this
+//! rule, so it lives in a crate of its own that depends on no other
+//! crate: the model crate is compiled into every gadget for
+//! `wasm32-wasip2`, and the Markdown crate may depend on no other
+//! `torchsnap-*` crate.
+//!
 //! Written by hand: the crate is compiled into every gadget and a URL
-//! or IDNA crate would come with it. The first caller is the markdown
-//! and image sources of a later step.
+//! or IDNA crate would come with it.
+
+#[cfg(test)]
+mod tests;
 
 /// The longest link accepted, in bytes.
-const MAX_LINK_BYTES: usize = 2048;
-const MAX_HOST_BYTES: usize = 253;
-const MAX_LABEL_BYTES: usize = 63;
+pub const MAX_LINK_BYTES: usize = 2048;
+
+/// The longest host accepted, in bytes. A trailing dot counts.
+pub const MAX_HOST_BYTES: usize = 253;
+
+/// The longest label of a host name, in bytes.
+pub const MAX_LABEL_BYTES: usize = 63;
 
 /// The rule a link broke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

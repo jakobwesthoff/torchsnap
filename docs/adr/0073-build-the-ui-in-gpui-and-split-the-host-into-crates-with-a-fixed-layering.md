@@ -76,8 +76,12 @@ The GPUI build of Torchsnap is a Cargo workspace at the repository root.
   `torchsnap`.
 - `torchsnap-gadget-ui` (in `gadgets/gadget-ui`): the model of gadget UI
   that core, the app and the gadget SDK share, which every gadget builds
-  for `wasm32-wasip2`. It may depend on `torchsnap-ui-kit` and on no
-  other `torchsnap-*` crate.
+  for `wasm32-wasip2`. It may depend on `torchsnap-ui-kit` and
+  `torchsnap-link` and on no other `torchsnap-*` crate.
+- `torchsnap-link` (in `gadgets/link`): the rule a link target must pass
+  before the host shows or opens it, which `torchsnap-markdown` and
+  `torchsnap-gadget-ui` both apply. It depends on no other
+  `torchsnap-*` crate.
 - `torchsnap-gadget-ui-host` (in `gadgets/gadget-ui-host`): the host's
   side of gadget UI. It reads what `torchsnap-gadget-ui` writes and
   depends on no other `torchsnap-*` crate except `torchsnap-gadget-ui`
@@ -93,7 +97,8 @@ The GPUI build of Torchsnap is a Cargo workspace at the repository root.
   checks a gadget's manifest with the host's own rules, so it may depend
   on `torchsnap-gadget-manifest` and on no other `torchsnap-*` crate.
 - `torchsnap-markdown`: the Markdown parser that core and the ui crate
-  both use, host-only and without GPUI.
+  both use, host-only and without GPUI. It may depend on
+  `torchsnap-link` and on no other `torchsnap-*` crate.
 - `torchsnap-core`: the facade and the composition root of the host
   logic, without a UI toolkit. It keeps `gadget_loader` and `mascot` and
   re-exports the modules of the crates below under their former paths.
@@ -141,26 +146,28 @@ Allowed dependencies of the other crates:
 |---|---|---|
 | every crate of the core family, `torchsnap-core` included | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
-| `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate except `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
+| `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate except `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
-| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-ui-kit` | |
+| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-link` and `torchsnap-ui-kit` | |
 | `torchsnap-ui-kit` | `gpui*`, `tauri*`, `torchsnap-*` | |
-| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui` and `torchsnap-ui-kit` | |
+| `torchsnap-link` | `gpui*`, `tauri*`, `torchsnap-*` | |
+| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
 | `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, `torchsnap-*` | |
 | `torchsnap-gadget-tool` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-manifest` | |
-| `torchsnap-markdown` | `gpui*`, `tauri*`, `torchsnap-*` | |
+| `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-link` | |
 | `torchsnap-test-support`, `torchsnap-architecture` | `gpui*`, `tauri*`, `torchsnap-*` | |
 
 `gpui` itself depends on `objc2`, so `objc2` is banned only as a direct
 dependency. `torchsnap-ui` depends on `torchsnap-markdown` and
-`torchsnap-ui-kit` and on no other `torchsnap-*` crate. The test names
-every other `torchsnap-*` crate of the workspace as one of its bans for
-`torchsnap-ui`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`,
-`torchsnap-gadget-sql` and `torchsnap-gadget-tool`, and a crate in
-neither the bans nor the allowed list (`UI_MAY_USE`, `MODEL_MAY_USE`,
-`UI_HOST_MAY_USE`, `SQL_RULES_MAY_USE`, `GADGET_TOOL_MAY_USE`) fails the
-test.
+`torchsnap-ui-kit`, and through the Markdown crate on `torchsnap-link`,
+and on no other `torchsnap-*` crate. The test names every other
+`torchsnap-*` crate of the workspace as one of its bans for
+`torchsnap-ui`, `torchsnap-markdown`, `torchsnap-gadget-ui`,
+`torchsnap-gadget-ui-host`, `torchsnap-gadget-sql` and
+`torchsnap-gadget-tool`, and a crate in neither the bans nor the allowed
+list (`UI_MAY_USE`, `MARKDOWN_MAY_USE`, `MODEL_MAY_USE`, `UI_HOST_MAY_USE`,
+`SQL_RULES_MAY_USE`, `GADGET_TOOL_MAY_USE`) fails the test.
 
 Platform services reach core through traits. `torchsnap-platform` stays
 free of the crates of the family. The traits that gadgets and the icon

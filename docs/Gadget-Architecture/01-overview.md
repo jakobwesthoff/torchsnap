@@ -511,6 +511,10 @@ rules of a gadget's manifest (its schema, `Manifest::parse` and every
 check it runs) live in `gadgets/gadget-manifest/`, which core
 re-exports and the SDK's `testing` harness calls, so a gadget's tests
 refuse the manifest the host refuses, with the host's text (ADR 0103).
+The rule a link target must pass (`torchsnap_link::parse`) lives in
+`gadgets/link/`, which depends on no other crate: `gadgets/gadget-ui/`
+re-exports it as `ui::link` and `torchsnap-markdown` applies it to the
+links of a Markdown text.
 
 - Each host service has a module of the SDK with the types it shows
   (`assets`, `clipboard`, `command`, `filesystem`, `frecency`, `http`,

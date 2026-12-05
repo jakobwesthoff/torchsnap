@@ -63,6 +63,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-gadget-host`](../crates/torchsnap-gadget-host/README.md)
 - [`torchsnap-install`](../crates/torchsnap-install/README.md)
 - [`torchsnap-ui-kit`](../gadgets/ui-kit/README.md)
+- [`torchsnap-link`](../gadgets/link/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
 - [`torchsnap-gadget-ui-host`](../gadgets/gadget-ui-host/README.md)
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
@@ -85,13 +86,14 @@ dependencies count, not dev-dependencies and build-dependencies.
 |-------|---------------------------------------|-----------------------------|
 | `torchsnap-core` and every crate split out of it | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
 | `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
-| `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
+| `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-link` | |
+| `torchsnap-link` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
 | `torchsnap-ui` | `tauri*`, `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
 | `torchsnap-ui-kit` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
-| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-ui-kit` | |
-| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-link` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
+| `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
 | `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, every `torchsnap-*` crate | |
 | `torchsnap-gadget-tool` | `gpui*`, `tauri*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
 
@@ -106,11 +108,12 @@ layering of ADR 0073: `base` at the bottom, `torchsnap-core` on top, and
 `updates`, `control` and `install` as leaves. A new dependency between them
 fails the test until its row names it.
 
-The ui crate may use `torchsnap-markdown` and `torchsnap-ui-kit`
-(`UI_MAY_USE` in `tests/architecture/dependencies.rs`) and bans every other
-`torchsnap-*` crate by name. The model crate, the host's side of gadget UI,
-the SQL rules and the author tool name their bans the same way, each with
-its own list of crates it may use. A new `torchsnap-*` crate in the
+The ui crate may use `torchsnap-link`, `torchsnap-markdown` and
+`torchsnap-ui-kit` (`UI_MAY_USE` in `tests/architecture/dependencies.rs`)
+and bans every other `torchsnap-*` crate by name. The Markdown crate, the
+model crate, the host's side of gadget UI, the SQL rules and the author
+tool name their bans the same way, each with its own list of crates it
+may use. A new `torchsnap-*` crate in the
 workspace fails the test until it is added to one of the two lists of each.
 
 Other rules the test checks:
