@@ -8,6 +8,8 @@ Accepted
 
 Amended by [114. Describe gadget UI as a declarative tree of generic host components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md)
 
+Amended by [120. Show one gadget-drawn inline view above the results](0120-show-one-gadget-drawn-inline-view-above-the-results.md)
+
 Supersedes [13. Allow plugins to provide custom UI components for the result area](0013-allow-plugins-to-provide-custom-ui-components-for-the-result-area.md)
 
 Supersedes [16. Allow plugins to stream live updates to their frontend component](0016-allow-plugins-to-stream-live-updates-to-their-frontend-component.md) (the frontend half)

@@ -6,6 +6,11 @@ Date: 2026-11-21
 
 Accepted
 
+Amends [78. Custom gadget views are out of scope until their UI is
+designed](0078-custom-gadget-views-are-out-of-scope-until-their-ui-is-designed.md)
+(the launcher draws one view of a gadget, the inline view above the
+results)
+
 Builds on [114. Describe gadget UI as a declarative tree of generic host
 components](0114-describe-gadget-ui-as-a-declarative-tree-of-generic-host-components.md).
 

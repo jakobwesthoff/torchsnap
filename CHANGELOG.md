@@ -38,10 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   breaks a rule such as a blank title, the launcher's footer says so under
   the gadget's name for four seconds or until the next key, at most once
   every two seconds per gadget. The rows the gadget sent still show.
+- A gadget's WebAssembly memories and tables are limited to 256 MiB
+  together, and the host copies at most 48 MiB out of a gadget at once
+  (the arguments of one call to the host, or the result of one call to
+  the gadget). A gadget that goes past either limit is turned off like one
+  that crashed.
 - A gadget call that computes for longer than its limit is stopped, and
-  the gadget is turned off like one that crashed. A search, a command, a
-  shortcut or a settings change gets about 2 seconds, starting the gadget
-  and its scheduled tasks and messages about 10 seconds. Time a gadget
+  the gadget is turned off like one that crashed. A search and turning a
+  gadget off get about 2 seconds. Starting the gadget and everything that
+  reaches it as an event (an action, a shortcut, a settings change or
+  action, a scheduled task, a finished request) get about 10 seconds, and
+  so does a settings page statistics block. Time a gadget
   spends waiting for Torchsnap (a web request, a command, opening a link or
   file) does not count
   against that limit, but a call that has waited 30 seconds more than its
@@ -87,10 +94,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shrink. Migrations may grow it 16 MiB past the bound, or past its size
   if that is larger, so a full database still takes an update that adds a
   table.
-- A gadget's memory and tables are limited to 256 MiB together, and the
-  host copies at most 48 MiB out of a gadget at once (the arguments of one
-  call to the host, or the result of one call to the gadget). A gadget
-  that goes past either limit is turned off like one that crashed.
 - Settings > General has a "Show in Dock" switch, off by default. On,
   Torchsnap is a regular app with a Dock icon, a Cmd+Tab entry and a menu
   bar (Torchsnap, Launcher, Edit and Window menus, with About, Settings,
@@ -665,11 +668,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists one flat row per record.
 - The Tauri build and its React windows are gone; `just start` runs the
   GPUI app, and building Torchsnap or a gadget needs no bun.
-- Gadgets have no views of their own (ADR 78). A gadget that asks for
-  one shows its result rows instead: the calculator lists its history
-  behind `=` without a result, and the emoji picker lists emoji as rows.
-  An entry that opens a view, such as Clipboard History, shows
-  "<entry title>: view not available yet" in the footer. Gadget
+- Gadgets have no views of their own besides the inline view above the
+  results (ADR 78, ADR 120). A gadget that asks for another view shows its
+  result rows instead: the calculator lists its history behind `=`, and
+  the emoji picker lists emoji as rows. An entry that opens a view, such
+  as Clipboard History, shows "<entry title>: view not available yet" in
+  the footer. Gadget
   settings are the pages the host draws; ZeroTier has none.
 - For gadget authors: the TypeScript SDK `@torchsnap/gadget-sdk` and the
   `frontend/` folders are removed. `[frontend]` tables in a manifest
