@@ -692,7 +692,7 @@ points.
   message (`sm`, secondary text) stand to its right and wrap. Beside a
   title and a message the icon stands at the top, beside a title alone
   the title stands at the icon's middle. Below them, right-aligned,
-  Cancel is a quiet button and the confirm button is filled with step 9
+  Cancel is an outline button and the confirm button is filled with step 9
   of the tone, its label in the tone's contrast colour. The buttons are
   one active tabgroup whose `initial` is the confirm button, so Return
   runs it. Escape sends the cancel message, or without a cancel, when the

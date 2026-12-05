@@ -595,6 +595,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The cancel button of a dialog (the install review, a gadget's dialog in the
+  launcher, the second step of a destructive button) has a border and a fill
+  like other buttons. It showed nothing until the pointer was on it.
 - In the dark theme the selected row of a list and the open section of the
   settings sidebar are a warm grey (`#433931`) that stands out more from
   the window than the grey they had.

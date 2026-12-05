@@ -365,7 +365,7 @@ pub fn dialog<A: Clone>(dialog: Dialog<A>) -> Primitive<A> {
     };
     const CONFIRM: &str = "confirm";
     let mut buttons = Vec::new();
-    buttons.extend(cancel.map(|cancel| action("cancel", ButtonKind::Quiet, cancel)));
+    buttons.extend(cancel.map(|cancel| action("cancel", ButtonKind::Outline, cancel)));
     buttons.push(action(CONFIRM, ButtonKind::Filled(tone), confirm));
     let mut row = flex(Axis::Horizontal, 8.0, buttons);
     row.layout.justify = Justify::End;

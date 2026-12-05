@@ -968,7 +968,7 @@ fn a_dialogs_head_centres_a_lone_title_beside_the_icon_and_tops_one_with_a_messa
 }
 
 #[test]
-fn a_dialogs_confirm_button_is_filled_in_its_tone_and_its_cancel_is_quiet() {
+fn a_dialogs_confirm_button_is_filled_in_its_tone_and_its_cancel_is_outlined() {
     let expected = |kind, key: &str, label: &str, message: &str| -> Tree {
         button(Button {
             kind,
@@ -987,7 +987,7 @@ fn a_dialogs_confirm_button_is_filled_in_its_tone_and_its_cancel_is_quiet() {
         };
         assert_eq!(
             *cancel,
-            expected(ButtonKind::Quiet, "cancel", "Cancel", "keep")
+            expected(ButtonKind::Outline, "cancel", "Cancel", "keep")
         );
         assert_eq!(
             *confirm,

@@ -154,7 +154,7 @@ impl RenderOnce for ConfirmButton {
                 }
             });
         let cancel = Button::new((self.id.clone(), "cancel"), self.cancel_label)
-            .kind(ButtonKind::Quiet)
+            .kind(ButtonKind::Outline)
             .with_size(self.size)
             .on_click({
                 let set_armed = set_armed.clone();

@@ -107,7 +107,7 @@ pub fn review_modal(cx: &App) -> Option<Modal> {
     modal = modal.child(body(&view, &request.id, &Nodes::new(&request.id), cx));
     modal = modal.secondary(
         Button::new("install-cancel", view.cancel)
-            .kind(ButtonKind::Quiet)
+            .kind(ButtonKind::Outline)
             .on_click(cancel),
     );
     if let Some(label) = view.primary {
