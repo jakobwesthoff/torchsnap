@@ -8,7 +8,7 @@ What is tracked here and why: ADR 61.
 
 | Path | What |
 |---|---|
-| `dmg-background.tiff` | The background as the DMG uses it (`bundle.macOS.dmg.background`): a 1x (640 × 468) and a 2x (1280 × 936) image of the window's content. Made by `tools/build-dmg-background tiff`. |
+| `dmg-background.tiff` | The background as the DMG uses it (the default `--background` of `tools/build-dmg`): a 1x (640 × 468) and a 2x (1280 × 936) image of the window's content. Made by `tools/build-dmg-background tiff`. |
 | `model-output.png` | The image model's picture (1536 × 1024), as the model returned it. The source of the TIFF. |
 | `inputs/scene.svg` | The night sky, aurora and snowfield the model was given to draw into. Made by `tools/build-dmg-background scene`. |
 | `inputs/campfire-draft.png` | The campfire the model was given as a draft (1024 × 1024, transparent). |
@@ -17,7 +17,7 @@ What is tracked here and why: ADR 61.
 
 ## The window
 
-The window is 640 × 500 points (`bundle.macOS.dmg.windowSize`). Finder's
+The window is 640 × 500 points (`window_rect` in `packaging/macos/dmg-settings.py`). Finder's
 title bar takes the top 32 points; the content below it, 640 × 468, is
 where the background is drawn, from its top left corner at one image
 pixel per point. On a Retina display Finder draws the TIFF's 2x image.
@@ -28,10 +28,9 @@ icon centres, so the picture is light there: the labels sit on the
 snow. A user who has switched on Finder's path bar sees its 28 points
 over the bottom of the content.
 
-`tauri build` lays the window out by scripting Finder. Where Finder's
-scripting is blocked, the icon positions and the window size still come
-out, but the icon size, the label size and the background picture are
-missing: seen when the build ran inside Claude Code's sandbox.
+dmgbuild writes the window and icon positions straight into the
+image's `.DS_Store`, so building the DMG needs no Finder and no screen
+(`packaging/macos/dmg-settings.py`).
 
 ## How the picture was made (2026-10-02)
 

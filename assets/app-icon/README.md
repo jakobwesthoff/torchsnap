@@ -69,9 +69,9 @@ just app-icon-compile
 ```
 
 It needs `xcrun actool` (Xcode), Icon Composer's `ictool`, ImageMagick
-and `oxipng`, and rewrites `compiled/`; commit it. `just
-asset-app-icons` then builds `src-tauri/icons/` from `compiled/` without
-Xcode, as on CI.
+and `oxipng`, and rewrites `compiled/`; commit it. The app bundle
+(`just bundle`) and the document icon (`just asset-document-icon`) read
+`compiled/` as it is and need no Xcode.
 
 Tests: `just test-tools` covers `tools/build-app-icons` with the
 standard library alone and skips the flattening tests;
@@ -129,31 +129,24 @@ From the maintainer, 2026-10-01:
 - The DMG's volume icon is the app icon.
 - The app icon ships through `actool` (next section).
 
-## Shipping a `.icon` with Tauri
+## Shipping a `.icon` in the bundle
 
-Tauri 2 has no support for `.icon` documents yet (feature request
-[tauri#14207](https://github.com/tauri-apps/tauri/issues/14207)); with
-one in `bundle.icon`, bundling fails in `actool`
-([tauri#15315](https://github.com/tauri-apps/tauri/issues/15315)).
-Torchsnap compiles the document itself (ADR 60):
+The bundle carries the compiled document, not the `.icon` itself:
 
 1. `just app-icon-compile` runs `actool` on the `app_icon` candidate
    (as `AppIcon.icon`, with `--app-icon AppIcon`, target `mac`, the
-   bundle's minimum system version 10.13) and writes `Assets.car` and
-   `AppIcon.icns` to `compiled/`, plus the Default render.
-2. `just asset-app-icons` feeds the render to `tauri icon` for every
-   platform, then puts `AppIcon.icns` in place of Tauri's
-   `src-tauri/icons/icon.icns` and copies `Assets.car` next to it.
-3. `bundle.resources` in `tauri.conf.json` copies `Assets.car` into
-   `Contents/Resources/`; `src-tauri/Info.plist` adds
-   `CFBundleIconName` = `AppIcon`. The bundler sets `CFBundleIconFile`
-   to `icon.icns` itself.
+   deployment target 10.13) and writes `Assets.car` and `AppIcon.icns`
+   to `compiled/`, plus the Default render.
+2. `tools/bundle-app` copies `compiled/AppIcon.icns` to
+   `Contents/Resources/icon.icns` and `compiled/Assets.car` to
+   `Contents/Resources/Assets.car` (`packaging/macos/resources.manifest`).
+3. `packaging/macos/Info.plist.in` sets `CFBundleIconFile` to `icon.icns`
+   and `CFBundleIconName` to `AppIcon`.
 
-Checked on a debug bundle built this way (2026-10-01):
-`just verify-bundle` finds both keys, `Assets.car` and `icon.icns`;
-macOS draws the bundle's icon as the `aurora-rise` render; and the DMG's
-`.VolumeIcon.icns` is the same file as `icon.icns`. Earlier, on a stub
-bundle whose `Assets.car` held `ink` and whose `.icns` held `aurora`,
-macOS showed `ink`: with `CFBundleIconName` set, it takes `Assets.car`.
+Checked on a debug bundle made with the earlier Tauri bundler
+(2026-10-01): macOS draws the bundle's icon as the `aurora-rise` render.
+Earlier, on a stub bundle whose `Assets.car` held `ink` and whose `.icns`
+held `aurora`, macOS showed `ink`: with `CFBundleIconName` set, it takes
+`Assets.car`.
 Not checked: the dark, clear and tinted icon styles on a real system,
 which follow a system-wide setting.
