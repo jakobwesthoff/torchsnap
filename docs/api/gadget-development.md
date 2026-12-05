@@ -654,11 +654,61 @@ enabled-when = { key = "historyEnabled", is = true }
 
 A slider or number whose default is a TOML integer stores integers.
 
+#### Rules the host checks
+
+A manifest that breaks one of these fails to parse. The message names the
+section and the item, for example `section 2 "History", item 1 (slider
+"retentionDays")`, and reports the first problem found.
+
+- A page has at least one section, and a section at least one item. A
+  `title` that is given is not empty.
+- Every table is strict. A field the item type does not have is an error,
+  and so is an unknown item `type`, which rejects the whole manifest
+  instead of dropping the item.
+- `label`, `description`, `placeholder`, `confirm` and the other texts of
+  an item are not empty (blank counts as empty) when given.
+- Each key belongs to one item. Two items on the same key fail.
+- `toggle`: the key's default is a boolean. `text`: the default is a
+  string.
+- `slider`: `min` and `max` are finite and `min` is less than `max`.
+  `step` is finite and greater than 0. The default lies between `min` and
+  `max`. With an integer default, `min`, `max` and `step` are whole
+  numbers. In `format`, `unit` and `plural` are not empty. Each key of
+  `labels` is a number between `min` and `max`, and its text is not
+  empty.
+- `number`: `min` and `max` are optional and finite, `min` is not greater
+  than `max`, and the default lies within them. With an integer default,
+  they are whole numbers.
+- `choice`: at least two options, each with a non-empty `value` and
+  `label`, no value twice, and the key's default is one of the values.
+- `shortcut`: the `shortcut` id is declared in `[shortcuts]`. Without a
+  `label` the item takes the shortcut's label.
+- `enabled-when`: the `key` is declared in `[settings]`, the table has
+  exactly one of `is` and `is-not`, the value is a boolean, number or
+  string, and its type is the type of the key's default. An array holds at
+  least one table.
+- `note`: `text` is not empty. A `link` has a label that is not empty and
+  an `http` or `https` URL with a host.
+- `stats` and `action`: `message` starts with `settings_` and has at
+  least one more character. The check is case-sensitive, so `stats`,
+  `settings_` and `Settings_stats` fail.
+
 `stats` and `action` items name a message of the gadget. The name
 starts with `settings_` and the gadget answers it through
 [Messaging](#messaging). A `stats` message answers
 `{"rows": [{"label": "...", "value": "..."}]}`, an `action` message
 `{}` or `{"message": "..."}`. `Err(string)` shows as the item's error.
+A gadget has 10 seconds to answer a settings page message. After that the
+call fails with "The gadget did not answer in time".
+
+#### When a change is written
+
+An edit in the page shows at once. The host writes it to the settings
+file after 150 ms in which no setting changed. Changes in that time share
+one write, and a setting that changed several times, such as a slider
+being dragged, is written once with its last value. The write also starts
+when a window closes, and a quit writes what is still waiting before the
+app exits. The gadget's `on_setting_changed` runs after the write.
 
 The settings page is the only gadget UI the host draws. The
 `[frontend]`, `[frontend.views]`, `[frontend.inline-views]` and
@@ -739,6 +789,16 @@ wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or a gadget-relative path to a WebP image
 prefixes    = ["="]                  # optional — exclusive query routing
 ```
+
+An `icon` that is a path shows that image in the settings sidebar and on
+the Gadgets page. The path is relative to the gadget root and names a file
+inside the gadget archive. The app decodes PNG, WebP and ICO, and WebP is
+the format the manifest names. It scales the picture to a square, so a
+picture that is not square is stretched. A file larger than 1 MiB, a
+picture with a side longer than 1024 pixels, a missing file and a file
+that is none of the three formats keep the default icon. The image is
+read and decoded off the main thread, and the default icon shows until it
+is ready.
 
 `id` validation is enforced by `validate_gadget_id` in
 `crates/torchsnap-core/src/wasm/manifest/mod.rs`; the same string becomes the
@@ -852,6 +912,31 @@ the gadget's `messaging::handle-message` with the method
 `shortcut_pressed` and the payload `{"id": "<shortcut id>"}`. The reply
 ends in `PostAction::Nothing`: a press cannot dismiss the launcher or
 open a view.
+
+`default` is an accelerator, such as `CmdOrCtrl+Shift+V`. The host parses
+it with the `global-hotkey` crate's `HotKey` parser:
+
+- Parts are separated by `+`. The modifiers come first, in any order, and
+  one key comes last. A key alone, such as `F5`, is valid. A modifier
+  after the key, a second key and an empty part (`Ctrl++V`) are errors.
+- Names are not case-sensitive. The modifiers are `Alt` or `Option`,
+  `Ctrl` or `Control`, `Cmd`, `Command` or `Super`, `Shift`, and
+  `CmdOrCtrl`, `CommandOrCtrl`, `CmdOrControl` or `CommandOrControl`,
+  which is Command on macOS.
+- The key is a letter `A` to `Z`, a digit `0` to `9`, `F1` to `F24`, or a
+  name such as `Space`, `Enter`, `Tab`, `Escape`, `Backspace`, `Delete`,
+  `Home`, `End`, `PageUp`, `PageDown`, `Up`, `Down`, `Left`, `Right`,
+  `Minus`, `Equal`, `Comma`, `Period`, `Slash`, `Semicolon`, `Quote`,
+  `Backquote`, `BracketLeft`, `BracketRight` or `Backslash`. Several
+  punctuation keys also take their character (`-`, `,`, `.`).
+  `Numpad0` to `Numpad9` and the media and volume keys have names too;
+  the parser's key list is the full set.
+
+A combo that does not parse is not registered, and the Settings row of
+the shortcut shows the problem. Two shortcuts with the same combo cannot
+both be registered. The launcher's shortcut is registered first and the
+gadgets follow in their registration order, so the first one keeps the
+combo and the Settings row of the other names the holder.
 
 ### Path-safety rules
 
