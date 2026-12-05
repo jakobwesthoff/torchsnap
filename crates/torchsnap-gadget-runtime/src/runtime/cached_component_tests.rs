@@ -190,20 +190,25 @@ fn corrupt_cache_file_triggers_recompile() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("gadget-home/test");
 
-    // First acquire to get the correct filename.
-    let mut cached = CachedComponent::new(
-        Arc::clone(&runtime),
-        quiet_console(),
-        Arc::clone(&source),
-        gadget_data.join("compile-cache"),
-    );
-    cached.acquire().expect("first acquire");
-    let cache_path = cached
-        .resolved
-        .as_ref()
-        .expect("resolved")
-        .cache_path
-        .clone();
+    // First acquire to get the correct filename. The component maps the
+    // cache file, and overwriting a mapped file in place truncates it
+    // under the mapping, which raises SIGBUS on Linux at the next touch,
+    // so it is gone before the file is corrupted.
+    let cache_path = {
+        let mut cached = CachedComponent::new(
+            Arc::clone(&runtime),
+            quiet_console(),
+            Arc::clone(&source),
+            gadget_data.join("compile-cache"),
+        );
+        cached.acquire().expect("first acquire");
+        cached
+            .resolved
+            .as_ref()
+            .expect("resolved")
+            .cache_path
+            .clone()
+    };
 
     // Corrupt the cache file.
     std::fs::write(&cache_path, b"garbage").expect("corrupt file");

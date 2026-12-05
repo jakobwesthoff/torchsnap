@@ -111,6 +111,10 @@ fn the_ring_stands_off_the_header_with_grown_corners(cx: &mut TestAppContext) {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
+)]
 fn a_focused_header_shows_the_focus_ring() {
     let (before, after) = crate::controls::testing::ring_pixels(
         || Disclosure::new("d", "Permissions").into_any_element(),

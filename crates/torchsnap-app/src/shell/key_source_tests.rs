@@ -35,6 +35,10 @@ fn nothing_is_read_before_a_recording_starts() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "names macOS key codes, see 01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md"
+)]
 fn a_recording_reads_the_code_and_the_accelerator_name() {
     let fake = Fake::new();
     let source = source(&fake);

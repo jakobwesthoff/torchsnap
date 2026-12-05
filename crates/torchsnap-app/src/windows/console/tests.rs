@@ -1055,8 +1055,9 @@ fn table_keystrokes() -> Vec<String> {
 fn the_bindings_are_the_focus_keys_plus_every_key_of_the_table() {
     let mut bound: Vec<String> = bindings()
         .iter()
-        .flat_map(|binding| binding.keystrokes().iter().map(ToString::to_string))
-        .filter(|keystroke| !keystroke.contains('\u{21e5}'))
+        .flat_map(|binding| binding.keystrokes().iter())
+        .filter(|keystroke| keystroke.inner().key != "tab")
+        .map(ToString::to_string)
         .collect();
     let mut tabled: Vec<String> = table_keystrokes()
         .iter()

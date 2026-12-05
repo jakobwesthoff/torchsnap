@@ -212,11 +212,12 @@ fn storing_overwrites_a_malformed_revision() {
 fn quitting_before_finishing_stores_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let settings = store_in(&dir);
-    let state = WelcomeState::default();
-    state.ready_to_finish(true);
-    // The user quits here: nothing ran `Finish::store`, and the
-    // state alone never writes.
-    drop(state);
+    {
+        let state = WelcomeState::default();
+        state.ready_to_finish(true);
+        // The user quits here: nothing ran `Finish::store`, and the
+        // state alone never writes.
+    }
 
     assert_eq!(settings.get(SEEN_REVISION_KEY), None);
     assert_eq!(settings.get(AUTOMATIC_CHECKS_KEY), None);

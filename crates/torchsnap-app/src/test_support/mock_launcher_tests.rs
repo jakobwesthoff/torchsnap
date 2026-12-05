@@ -2,7 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use torchsnap_platform::PlatformSinks;
 use torchsnap_platform::fake::Fake;
 
 use super::*;
@@ -110,9 +109,13 @@ fn a_failed_action_keeps_the_platform_error_as_its_cause() {
     );
 }
 
+/// Asks the real macOS workspace for the icon of a system app.
+// TODO: a Linux twin against the icon theme, see 01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md.
+#[cfg(target_os = "macos")]
 #[test]
 fn app_icons_come_from_the_workspace() {
-    let platform = torchsnap_platform::macos::platform(&PlatformSinks::discard());
+    let platform =
+        torchsnap_platform::macos::platform(&torchsnap_platform::PlatformSinks::discard());
     let backend = MockLauncher::new(platform);
     let icon = EntryIcon::AssetIcon("/System/Applications/Calculator.app".into());
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");

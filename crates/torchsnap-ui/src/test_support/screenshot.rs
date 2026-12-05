@@ -97,6 +97,25 @@ fn load_embedded_fonts(cx: &App) {
     crate::assets::load_fonts(cx).expect("the crate ships its fonts");
 }
 
+/// A new text system with real glyphs, for a scene's layout and for the
+/// font tests. Each call returns one of its own, so fonts registered in
+/// one test cannot answer for another. It is built on its own rather than
+/// taken from `MacPlatform`, since `MacPlatform::new` insists on the main
+/// thread, which `cargo test` never runs tests on.
+#[cfg(target_os = "macos")]
+pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    std::sync::Arc::new(gpui_apple::AppleTextSystem::new())
+}
+
+/// The harness renders on macOS only, so off macOS every test that needs
+/// a real text system is ignored, and nothing reaches this panic.
+// TODO: use GPUI's Linux text system and wgpu renderer, see
+// 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md.
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
+    unimplemented!("the screenshot harness renders on macOS only")
+}
+
 /// Held while a scene is rendered. CoreGraphics rasterises the first glyph
 /// a process draws with different antialiasing when two threads draw at
 /// once: in about one run of fifty with the harness's parallel threads the
@@ -120,11 +139,8 @@ where
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-    // `MacPlatform::new` insists on the main thread, which `cargo test`
-    // never runs tests on. The text system does not.
-    let text_system = std::sync::Arc::new(gpui_apple::AppleTextSystem::new());
     let mut cx = HeadlessAppContext::with_platform(
-        text_system,
+        text_system(),
         std::sync::Arc::new(crate::assets::HeroIconAssets::new()),
         gpui_platform::current_headless_renderer,
     );

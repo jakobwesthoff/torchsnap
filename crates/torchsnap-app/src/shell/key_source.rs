@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use torchsnap_core::error::Chain;
 
+#[cfg(target_os = "macos")]
 use torchsnap_platform::macos::key_capture::accelerator_name;
 use torchsnap_platform::{Hotkeys, KeyCapture};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
@@ -95,6 +96,15 @@ impl KeySource for PlatformKeySource {
             }
         }
     }
+}
+
+/// Off macOS the key capture reports no key at all (`Unsupported` in
+/// torchsnap-platform), so no physical code ever needs a name here.
+// TODO: name the physical keys of a Linux key capture, see
+// 01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md.
+#[cfg(not(target_os = "macos"))]
+fn accelerator_name(_code: torchsnap_platform::KeyCode) -> Option<&'static str> {
+    None
 }
 
 #[cfg(test)]

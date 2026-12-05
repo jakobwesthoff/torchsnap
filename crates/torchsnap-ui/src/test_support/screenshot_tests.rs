@@ -92,6 +92,10 @@ impl gpui::Render for Blank {
 /// one scene at a time through, and this test is what notices when it
 /// stops doing so.
 #[test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
+)]
 fn scenes_are_never_captured_at_the_same_time() {
     let active = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let overlapped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));

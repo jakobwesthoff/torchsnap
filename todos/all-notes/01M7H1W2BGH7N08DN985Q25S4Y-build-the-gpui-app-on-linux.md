@@ -7,16 +7,23 @@ tags: [linux, gpui-rewrite]
 ---
 # Build the GPUI app on Linux
 
-Torchsnap builds on macOS only. Linux comes later (decided 2026-11-15, when the app moved from Tauri to GPUI): `crates/torchsnap-platform/src/unsupported/` answers every window, tray, hotkey and login item call with `PlatformError::Unsupported`, and CI (`.github/workflows/ci.yml`) runs `just fullcycle` on macOS only. Off macOS, CI's `portable` job only runs `cargo check --locked --tests -p torchsnap-core -p torchsnap-platform` on `ubuntu-latest` and `windows-latest` (skipped while the repository is private), and `just check-portable` does the same locally; `torchsnap-ui` and `torchsnap-app` are not checked off macOS at all (read 2026-11-20). This todo is the work of getting the app to build, start and show a window on Linux. The launcher display, the tray, the hotkeys and the packaging are separate todos that build on it.
+Torchsnap builds on macOS only. Linux comes later (decided 2026-11-15, when the app moved from Tauri to GPUI): `crates/torchsnap-platform/src/unsupported/` answers every window, tray, hotkey and login item call with `PlatformError::Unsupported`, and CI (`.github/workflows/ci.yml`) runs `just fullcycle` on macOS only. Off macOS, CI's `portable` job only runs `cargo check --locked --tests -p torchsnap-core -p torchsnap-platform` on `ubuntu-latest` and `windows-latest` (skipped while the repository is private), and `just check-portable` does the same locally. Since 2026-11-25 the whole root workspace, `torchsnap-ui` and `torchsnap-app` included, passes `cargo check --workspace --tests` on Linux, with the macOS-only parts switched off as listed under "Switched off on Linux" below. This todo is the work of getting the app to build, start and show a window on Linux. The launcher display, the tray, the hotkeys and the packaging are separate todos that build on it.
 
 ## Scope
 
 - Build `torchsnap-core`, `torchsnap-ui` and `torchsnap-app` on Linux, on X11 and Wayland, with the system packages GPUI's Linux backends need.
 - A development recipe that starts the app on Linux, next to the macOS one.
 - A written build guide for Linux. The Fedora howto of the Tauri build is deleted (`d360355d`), so no Linux guide exists today.
-- The `torchsnap-core` lib tests crashed with SIGBUS on Linux in the Tauri-era container build, and the test is unchanged. `corrupt_cache_file_triggers_recompile` in `crates/torchsnap-core/src/wasm/runtime/cached_component.rs` overwrites the cache file with `std::fs::write` while `cached` still holds its memory-mapped component. The write truncates the same inode, and touching a mapped page past the new end raises SIGBUS on Linux. macOS does not crash. Fix by dropping `cached` first or by replacing the file through rename, as the app does. Read in the code, not proven by a run (2026-10-24), so run the lib tests on Linux without a skip once the build works.
 - The tray crates (`tray-icon`, `muda`) sit in the macOS-only dependency table of `crates/torchsnap-platform/Cargo.toml`, whose comment says they need GTK on Linux; a Linux tray moves them into a Linux table with the GTK packages.
 - The tray needs its own icon asset on Linux. `assets/tray-icon/tray-icon-template.png` is a macOS template mask, and GTK AppIndicator draws raw pixels, so the mask shows as a flat shape. Candidates are `assets/snappy-tray-template-3.svg` (scales to any top-bar height) or a coloured version of it. Jakob wants the macOS look (2026-10-23), to be judged on light and dark top bars. GNOME shows no tray icon without the AppIndicator extension and `libayatana-appindicator3` at run time, and the GNOME HIG discourages persistent status icons, so whether the tray is part of the product on GNOME stays open for the tray todo.
+
+## Switched off on Linux
+
+The first Linux build of the tests (2026-11-25) switched these macOS-only parts off with `cfg`, so the workspace checks and tests on Linux. Each needs a Linux counterpart before the app is done on Linux:
+
+- `crates/torchsnap-app/src/shell/key_source.rs`: off macOS, `accelerator_name` is a stub that returns `None`. `torchsnap_platform::macos::key_capture` exists on macOS only, and the Linux key capture (`Unsupported`) reports no key at all. A Linux key capture needs a name table for its own key codes. The table belongs next to the capture in torchsnap-platform, and the stub goes with it.
+- `crates/torchsnap-app/src/test_support/mock_launcher_tests.rs`, `app_icons_come_from_the_workspace`: built on macOS only. It asks the real workspace for the icon of `/System/Applications/Calculator.app`. It needs a Linux twin once app icons come from the icon theme.
+- The screenshot harness and the ring, font and visual tests that render with it: [Run the screenshot harness and its tests on Linux](01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md).
 
 ## Linux testbed follow-ups
 

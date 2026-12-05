@@ -243,6 +243,10 @@ fn enter_and_space_ask_for_the_opposite_value(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
+)]
 fn a_disabled_switch_asks_for_nothing_and_takes_no_focus(cx: &mut TestAppContext) {
     let count = Count::default();
     let (_, cx) = probe(cx, {
@@ -273,6 +277,10 @@ fn a_disabled_switch_asks_for_nothing_and_takes_no_focus(cx: &mut TestAppContext
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "macos"),
+    ignore = "needs the macOS screenshot harness, see 01M8AC4Q09H5QT3HCNJJA67E5C-run-the-screenshot-harness-and-its-tests-on-linux.md"
+)]
 fn the_switch_is_a_tab_stop_and_shows_the_focus_ring() {
     let (before, after) = ring_pixels(|| Switch::new("s", false, "Enabled").into_any_element(), 1);
     assert!(

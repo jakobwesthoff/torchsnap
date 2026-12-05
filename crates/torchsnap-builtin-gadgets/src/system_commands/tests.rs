@@ -5,9 +5,12 @@
 use super::*;
 use torchsnap_host_api::commands::types::{Action, EntryIcon};
 
-/// A script runner for tests that never reach a script.
+/// A script runner for tests that never reach a script. Only the macOS
+/// command list takes one.
+#[cfg(target_os = "macos")]
 struct NoScripts;
 
+#[cfg(target_os = "macos")]
 impl ScriptRunner for NoScripts {
     fn run_script(&self, script: &str) -> anyhow::Result<()> {
         anyhow::bail!("no script expected, got {script}")
