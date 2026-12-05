@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -36,7 +37,7 @@ APPLICATIONS_POSITION = (490, 250)
 
 # Versions are pinned in `tools/build-dmg` (ADR 0087); the reader needs
 # the same ds-store and mac-alias to decode what dmgbuild wrote.
-READER_DEPENDENCIES = ["ds-store==1.3.3", "mac-alias==2.2.3"]
+READER_DEPENDENCIES = ["ds-store==1.3.4", "mac-alias==2.2.4"]
 
 # Reads the mounted image: the window and icon view records of its
 # `.DS_Store`, the decoded background alias and the files at the top.
@@ -129,6 +130,15 @@ class SettingsTest(unittest.TestCase):
     def test_image_is_compressed_hfs_plus(self):
         self.assertEqual(self.settings["format"], "UDZO")
         self.assertEqual(self.settings["filesystem"], "HFS+")
+
+    def test_no_setting_that_dmgbuild_2_ignores_or_deprecates_is_used(self):
+        self.assertNotIn("compression_level", self.settings)
+        self.assertNotIn("license", self.settings)
+
+    def test_the_tool_pins_the_versions_the_reader_uses(self):
+        match = re.search(r"^# dependencies = \[(.*)\]$", TOOL.read_text(), re.MULTILINE)
+        pins = re.findall(r'"([^"]+)"', match.group(1))
+        self.assertEqual(sorted(pins), sorted(["dmgbuild==2.0.0", *READER_DEPENDENCIES]))
 
     def test_missing_define_names_itself(self):
         with self.assertRaises(KeyError) as raised:
