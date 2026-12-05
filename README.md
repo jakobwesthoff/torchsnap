@@ -127,8 +127,14 @@ workspace, the bundles and the staged gadgets (`target/bundled-gadgets/`),
 and is gitignored. `just bundle` builds its release binary outside the
 home directory, in `/private/tmp/torchsnap-release-<uid>-<hash>/`
 (`TORCHSNAP_RELEASE_TARGET_DIR` changes the place), so that no path of
-the maintainer's machine reaches the binary. `just clean` removes all of
-it. The gadget workspace builds into `gadgets/target/`.
+the maintainer's machine reaches the binary. `tools/private-dir` creates
+that directory with mode 0700, and `just bundle` stops before building
+when the directory, or a parent of it, is a symlink, belongs to another
+account or is writable by group or others. A directory squatted by
+another account stays in the shared `/private/tmp`; point
+`TORCHSNAP_RELEASE_TARGET_DIR` at a directory of your own to build
+anyway. `just clean` removes all of it. The gadget workspace builds
+into `gadgets/target/`.
 
 `.cargo/config.toml` sets `MACOSX_DEPLOYMENT_TARGET` to the value in
 `packaging/macos/min-macos`, the one `just bundle` uses. Plain `cargo`,

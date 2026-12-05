@@ -60,6 +60,15 @@ bundle:
         "$HOME"/*) echo "TORCHSNAP_RELEASE_TARGET_DIR must be outside \$HOME: $target_dir" >&2; exit 1 ;;
     esac
 
+    # Any local account can predict the default name in the shared
+    # /private/tmp. Cargo must not build in a directory another account
+    # created or can write: it could swap the binary or a library before
+    # they are packed into the bundle.
+    tools/private-dir "$target_dir" || {
+        echo "set TORCHSNAP_RELEASE_TARGET_DIR to a directory of your own outside \$HOME, or remove $target_dir as its owner" >&2
+        exit 1
+    }
+
     # The checkout lies below $HOME, so its remap comes last: rustc
     # applies the last matching prefix.
     export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=$checkout=/torchsnap"

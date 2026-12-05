@@ -37,6 +37,22 @@ class BundleRecipeTest(unittest.TestCase):
     def test_a_target_dir_below_home_is_refused(self):
         self.assertRegex(RECIPE, r'"\$HOME"/\*\) .*exit 1')
 
+    def test_the_build_directory_is_checked_before_anything_is_built(self):
+        home_check = RECIPE.index('"$HOME"/*)')
+        private = RECIPE.index('tools/private-dir "$target_dir"')
+        self.assertLess(home_check, private)
+        self.assertLess(private, RECIPE.index("just stage-bundled-gadgets"))
+        self.assertLess(private, RECIPE.index("cargo build --release"))
+        self.assertLess(private, RECIPE.index("\n    tools/bundle-app"))
+
+    def test_a_refused_build_directory_stops_the_recipe_and_names_the_way_out(self):
+        start = RECIPE.index('tools/private-dir "$target_dir"')
+        handler = RECIPE[start : RECIPE.index("\n    }", start)]
+        self.assertIn("|| {", handler)
+        self.assertNotIn("|| true", handler)
+        self.assertIn("exit 1", handler)
+        self.assertIn("TORCHSNAP_RELEASE_TARGET_DIR", handler)
+
     def test_home_and_checkout_are_remapped_checkout_last(self):
         home = RECIPE.index("--remap-path-prefix=$HOME=")
         checkout = RECIPE.index("--remap-path-prefix=$checkout=")

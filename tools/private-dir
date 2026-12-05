@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Make sure a directory exists that only this user can write, or refuse.
+#
+# `just bundle` builds its release binary in a directory with a name that
+# any local account can predict, below the world-writable /private/tmp.
+# Whoever creates that directory first controls what cargo builds in it
+# and can swap the binary or a library before it is packed.
+#
+# The directory is created with mode 0700 when it is missing. An existing
+# one is accepted when it is a real directory (not a symlink) owned by the
+# current user without write bits for group or others, and then set to
+# 0700, because a lax umask may have left the tree inside it readable and
+# writable for others. A refused directory is never changed.
+#
+# Every ancestor is checked as well, walking from "/" so that each link is
+# trusted only inside a directory already proven safe: a directory must be
+# owned by root or the current user and either not writable by group or
+# others or sticky, and a symlink must be owned by root or the current
+# user (/tmp is a root-owned link). The same walk runs over the resolved
+# parent, so what a link points to is checked too. The parent must exist;
+# nothing above the final component is created.
+#
+# The path must be absolute and already normal (no trailing slash, "//",
+# "." or ".."): `lstat("link/")` follows the link, and the build gets the
+# same string that was checked.
+#
+# Not covered: ACL entries that grant write access.
+#
+# Exit status: 0 when the directory is usable, 1 with one line on stderr
+# when it is refused, 2 for a wrong call.
+#
+# Usage:
+#   tools/private-dir PATH
+#
+
+import errno
+import os
+import stat
+import sys
+
+
+def check_stat(st, uid, path="the directory"):
+    """Why the final component is not acceptable, or None."""
+    if stat.S_ISLNK(st.st_mode):
+        return f"{path} is a symbolic link"
+    if not stat.S_ISDIR(st.st_mode):
+        return f"{path} is not a directory"
+    if st.st_uid != uid:
+        return f"{path} is owned by uid {st.st_uid}, not by you; remove it as its owner"
+    if st.st_mode & 0o022:
+        return (
+            f"{path} is writable by group or others (mode {stat.S_IMODE(st.st_mode):04o}); "
+            "chmod go-w it or remove it"
+        )
+    return None
+
+
+def check_ancestor_stat(st, uid, path):
+    """Why an ancestor cannot be trusted, or None."""
+    if st.st_uid not in (0, uid):
+        return f"{path} is owned by uid {st.st_uid}, not by root or you"
+    if stat.S_ISLNK(st.st_mode):
+        return None
+    if not stat.S_ISDIR(st.st_mode):
+        return f"{path} is not a directory"
+    if st.st_mode & 0o022 and not st.st_mode & stat.S_ISVTX:
+        return f"{path} is writable by group or others and not sticky"
+    return None
+
+
+def walk(directory, uid):
+    current = "/"
+    for part in directory.split("/"):
+        if not part:
+            continue
+        current = os.path.join(current, part)
+        try:
+            st = os.lstat(current)
+        except OSError as error:
+            return (
+                f"the parent directory {current} is not usable ({error.strerror}); "
+                "a custom directory needs an existing parent"
+            )
+        problem = check_ancestor_stat(st, uid, current)
+        if problem:
+            return problem
+    return None
+
+
+def check_ancestors(path, uid):
+    """Why a directory below `path`'s parent could be taken over, or None."""
+    parent = os.path.dirname(path)
+    return walk(parent, uid) or walk(os.path.realpath(parent), uid)
+
+
+def open_final(path):
+    """Create `path` when missing and open it without following a link."""
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    except OSError as error:
+        return None, f"{path} cannot be created ({error.strerror})"
+    try:
+        return os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW), None
+    except OSError as error:
+        # Which errno a link gives depends on the system; the lstat names the cause.
+        try:
+            if stat.S_ISLNK(os.lstat(path).st_mode):
+                return None, f"{path} is a symbolic link"
+        except OSError:
+            pass
+        if error.errno == errno.ENOTDIR:
+            return None, f"{path} is not a directory"
+        return None, f"{path} cannot be opened ({error.strerror})"
+
+
+def prepare(path, uid):
+    """Make `path` a private directory; the reason it cannot be, or None."""
+    if not os.path.isabs(path):
+        return f"{path} must be an absolute path"
+    normal = os.path.normpath(path)
+    if path != normal or path.startswith("//") or path == "/":
+        return f"{path} is not normalised; use {normal}"
+    problem = check_ancestors(path, uid)
+    if problem:
+        return problem
+    fd, problem = open_final(path)
+    if problem:
+        return problem
+    try:
+        st = os.fstat(fd)
+        problem = check_stat(st, uid, path)
+        if problem:
+            return problem
+        if st.st_mode & 0o077:
+            os.fchmod(fd, 0o700)
+        return None
+    finally:
+        os.close(fd)
+
+
+def main(argv):
+    if len(argv) != 1:
+        print("usage: private-dir PATH", file=sys.stderr)
+        return 2
+    problem = prepare(argv[0], os.geteuid())
+    if problem:
+        print(f"private-dir: {problem}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
