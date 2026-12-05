@@ -99,6 +99,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The launcher chooses its mascot when it opens, not after the previous
+  dismiss, so a seasonal or full-moon costume matches the time of opening.
+  Opening takes a few milliseconds more for decoding the image.
 - The GPUI app bundle ships the mascots as one file, `mascots.pack`,
   instead of 1878 WebP files and three data files. The pack is a zip with
   uncompressed entries, built from `assets/mascot/` by
