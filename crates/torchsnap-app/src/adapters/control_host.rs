@@ -3,47 +3,146 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! `ControlHost` for core's control server: each call asks the main thread
-//! and reaches the launcher through the controls it registered.
+//! and reaches the launcher and the other windows through the registry.
 
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
-use gpui::App;
+use gpui::{App, Global};
+use serde_json::Value;
 use torchsnap_core::control::handler::ControlError;
 use torchsnap_core::control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_core::control::snapshot::LauncherSnapshot;
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
+use crate::shell::spec::{OpenRequest, ShellError, WindowId};
 use crate::tray::TrayId;
+
+// =========================================================
+// Commands registered by other models
+// =========================================================
+
+/// A control method that lives with the model that answers it, such as
+/// the update commands. It runs on the main thread.
+pub type Command = Arc<dyn Fn(Value, &mut App) -> Result<Value, ControlError> + Send + Sync>;
+
+/// The methods models added to the control channel, by name. The server
+/// is built in the core step of the start, before the models exist, so
+/// they register afterwards and the host looks the method up per call.
+#[derive(Clone, Default)]
+pub struct ControlCommands(Arc<Mutex<BTreeMap<String, Command>>>);
+
+impl Global for ControlCommands {}
+
+impl ControlCommands {
+    fn get(&self, method: &str) -> Option<Command> {
+        self.0.lock().expect("not poisoned").get(method).cloned()
+    }
+}
+
+/// The registry of added control methods; created by the first call.
+pub fn commands(cx: &mut App) -> ControlCommands {
+    cx.default_global::<ControlCommands>().clone()
+}
+
+/// Adds the control method `method`. A built-in method of the same name
+/// wins, so an added method cannot replace `show` or `window.open`.
+pub fn register_command(
+    method: &str,
+    command: impl Fn(Value, &mut App) -> Result<Value, ControlError> + Send + Sync + 'static,
+    cx: &mut App,
+) {
+    commands(cx)
+        .0
+        .lock()
+        .expect("not poisoned")
+        .insert(method.to_owned(), Arc::new(command));
+}
+
+// =========================================================
+// Where the socket lives
+// =========================================================
+
+/// The control socket of the profile whose app data directory is
+/// `data_dir`, with its directory made ready for the server to bind in.
+///
+/// With `TORCHSNAP_PROFILE_DIR` set the socket sits in a short `/tmp`
+/// directory next to the single-instance endpoint, since a test profile's
+/// own path is too long for a socket address. A directory that cannot be
+/// made is logged and the path returned anyway: the server then fails to
+/// bind and says so.
+pub fn socket_path(data_dir: &Path) -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        match torchsnap_platform::macos::single_instance::process_control_socket(data_dir) {
+            Ok(socket) => socket,
+            Err(error) => {
+                log::error!("control: {error}");
+                data_dir.join("control.sock")
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        data_dir.join("control.sock")
+    }
+}
+
+// =========================================================
+// The host
+// =========================================================
 
 pub struct GpuiControl {
     main_thread: MainThread,
     socket: PathBuf,
     data_dir: PathBuf,
     tray_id: TrayId,
+    commands: ControlCommands,
 }
 
 impl GpuiControl {
-    pub fn new(main_thread: MainThread, data_dir: PathBuf, tray_id: TrayId) -> Self {
+    pub fn new(
+        main_thread: MainThread,
+        socket: PathBuf,
+        data_dir: PathBuf,
+        tray_id: TrayId,
+        commands: ControlCommands,
+    ) -> Self {
         Self {
             main_thread,
-            socket: data_dir.join("control.sock"),
+            socket,
             data_dir,
             tray_id,
+            commands,
         }
     }
 
-    /// Runs `f` with the launcher's controls on the main thread.
+    fn ask<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut App) -> T + Send + 'static,
+    ) -> Result<T, ControlError> {
+        self.main_thread.ask(f).map_err(control_error)
+    }
+
+    /// Runs `f` with the launcher's controls on the main thread. They
+    /// exist once the launcher window is registered, a few steps after the
+    /// server starts.
     fn with_launcher<T: Send + 'static>(
         &self,
         f: impl FnOnce(LauncherControl, &mut App) -> T + Send + 'static,
     ) -> Result<T, ControlError> {
-        self.main_thread
-            .ask(move |cx| registry::launcher_control(cx).map(|launcher| f(launcher, cx)))
-            .map_err(control_error)?
-            .ok_or_else(|| ControlError::Internal {
-                message: "the launcher is not registered".into(),
+        self.ask(move |cx| registry::launcher_control(cx).map(|launcher| f(launcher, cx)))?
+            .ok_or_else(|| ControlError::InvalidState {
+                message: "the launcher is not ready yet".into(),
             })
+    }
+
+    fn window(&self, name: &str) -> Result<WindowId, ControlError> {
+        WindowId::from_name(name).ok_or_else(|| ControlError::InvalidState {
+            message: format!("no window is called '{name}'"),
+        })
     }
 }
 
@@ -60,13 +159,67 @@ fn control_error(error: BridgeError) -> ControlError {
     }
 }
 
+fn shell_error(error: ShellError) -> ControlError {
+    match error {
+        ShellError::OpenFailed { .. } => ControlError::Internal {
+            message: error.to_string(),
+        },
+        ShellError::NotRegistered(_)
+        | ShellError::WrongRequest(_)
+        | ShellError::NotOpen(_)
+        | ShellError::NoRenderer => ControlError::InvalidState {
+            message: error.to_string(),
+        },
+    }
+}
+
+/// The request that opens `id` with the `params` of `window.open`. Only
+/// the settings window takes any: `{"section": "<id>"}`.
+fn open_request(id: WindowId, params: Option<&Value>) -> Result<OpenRequest, ControlError> {
+    Ok(match id {
+        WindowId::Launcher => OpenRequest::Launcher,
+        WindowId::Console => OpenRequest::Console,
+        WindowId::Update => OpenRequest::Update,
+        WindowId::Welcome => OpenRequest::Welcome,
+        WindowId::Settings => {
+            let section = match params.and_then(|params| params.get("section")) {
+                None | Some(Value::Null) => None,
+                Some(Value::String(section)) => Some(section.clone()),
+                Some(other) => {
+                    return Err(ControlError::InvalidState {
+                        message: format!("'section' must be a string, got {other}"),
+                    });
+                }
+            };
+            OpenRequest::Settings { section }
+        }
+    })
+}
+
 impl ControlHost for GpuiControl {
     fn socket_path(&self) -> PathBuf {
         self.socket.clone()
     }
 
+    /// Before the launcher is registered the app is running but not
+    /// ready, which is an answer a harness polls for, not an error.
     fn status(&self) -> Result<StatusReport, ControlError> {
-        self.with_launcher(|launcher, cx| (launcher.status)(cx))
+        self.ask(|cx| {
+            registry::launcher_control(cx).map_or(
+                StatusReport {
+                    visible: false,
+                    focused: false,
+                    ready: false,
+                    target_monitor: None,
+                },
+                |launcher| (launcher.status)(cx),
+            )
+        })
+    }
+
+    fn shown_count(&self) -> Option<u64> {
+        self.ask(|cx| registry::created_count(WindowId::Launcher, cx))
+            .ok()
     }
 
     fn show(&self) -> Result<(), ControlError> {
@@ -94,17 +247,48 @@ impl ControlHost for GpuiControl {
         self.with_launcher(|launcher, cx| (launcher.snapshot)(cx))
     }
 
-    // TODO: list the registry's windows (`registry::list`) and add
-    // `window.open`, `window.close`, `window.snapshot` (F9a).
     fn windows(&self) -> Vec<WindowInfo> {
-        Vec::new()
+        self.ask(registry::list).unwrap_or_default()
+    }
+
+    fn window_open(&self, id: &str, params: Option<&Value>) -> Result<(), ControlError> {
+        let request = open_request(self.window(id)?, params)?;
+        self.ask(move |cx| registry::open(request, cx))?
+            .map_err(shell_error)
+    }
+
+    fn window_close(&self, id: &str) -> Result<bool, ControlError> {
+        let id = self.window(id)?;
+        self.ask(move |cx| registry::close(id, cx))
+    }
+
+    fn window_snapshot(&self, id: &str) -> Result<Value, ControlError> {
+        let id = self.window(id)?;
+        self.ask(move |cx| registry::snapshot(id, cx))?
+            .map_err(shell_error)
+    }
+
+    fn window_screenshot(&self, id: &str, path: &Path) -> Result<(), ControlError> {
+        let id = self.window(id)?;
+        let path = path.to_owned();
+        self.ask(move |cx| registry::screenshot(id, &path, cx))?
+            .map_err(shell_error)
+    }
+
+    fn command(&self, method: &str, params: &Value) -> Option<Result<Value, ControlError>> {
+        let command = self.commands.get(method)?;
+        let params = params.clone();
+        Some(
+            self.ask(move |cx| command(params, cx))
+                .and_then(|answer| answer),
+        )
     }
 
     fn info(&self) -> Result<HostInfo, ControlError> {
         Ok(HostInfo {
             build: BuildInfo {
                 version: env!("CARGO_PKG_VERSION"),
-                git_hash: "gpui",
+                git_hash: env!("TORCHSNAP_GIT_HASH"),
             },
             data_dir: self.data_dir.clone(),
             tray_id: self.tray_id.get(),
@@ -115,36 +299,425 @@ impl ControlHost for GpuiControl {
 
 #[cfg(test)]
 mod tests {
-    use gpui::TestAppContext;
+    use gpui::{Context, IntoElement, Render, TestAppContext, Window, WindowOptions, div};
+    use serde_json::json;
+    use torchsnap_platform::fake::Fake;
 
     use super::*;
+    use crate::bridge::main_thread::Recorder;
+    use crate::shell::spec::{Presentation, WindowSpec};
     use crate::tray::tray_id;
 
-    fn control(cx: &mut TestAppContext) -> (GpuiControl, crate::tray::TrayId) {
-        cx.update(|cx| {
+    /// A settings window stand-in that reports the section it was given.
+    struct Win {
+        section: Option<String>,
+    }
+
+    impl Render for Win {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    impl WindowSpec for Win {
+        const ID: WindowId = WindowId::Settings;
+        const PRESENTATION: Presentation = Presentation::Activate;
+        type Params = Option<String>;
+
+        fn params(request: OpenRequest) -> Option<Self::Params> {
+            match request {
+                OpenRequest::Settings { section } => Some(section),
+                _ => None,
+            }
+        }
+        fn options(_: &Self::Params, _: &App) -> WindowOptions {
+            WindowOptions::default()
+        }
+        fn build(section: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+            Self { section }
+        }
+        fn reopen(&mut self, section: Self::Params, _: &mut Window, _: &mut Context<Self>) {
+            self.section = section;
+        }
+        fn snapshot(&self, _: &App) -> Value {
+            json!({ "section": self.section })
+        }
+    }
+
+    struct Rig {
+        control: Arc<GpuiControl>,
+        recorder: Recorder,
+        tray_id: TrayId,
+        _fake: Fake,
+    }
+
+    fn rig(cx: &mut TestAppContext) -> Rig {
+        let fake = Fake::new();
+        fake.main_thread().install();
+        let (main_thread, recorder) = MainThread::recording();
+        let (control, tray_id) = cx.update(|cx| {
             let tray_id = tray_id(cx);
             let control = GpuiControl::new(
-                MainThread::start(cx),
+                main_thread,
+                PathBuf::from("/tmp/control.sock"),
                 PathBuf::from("/data"),
                 tray_id.clone(),
+                commands(cx),
             );
             (control, tray_id)
-        })
+        });
+        Rig {
+            control: Arc::new(control),
+            recorder,
+            tray_id,
+            _fake: fake,
+        }
+    }
+
+    /// Calls `call` on another thread, as the control server does, and
+    /// answers its asks on this one until it returns.
+    fn serve<T: Send + 'static>(
+        rig: &mut Rig,
+        cx: &mut TestAppContext,
+        call: impl FnOnce(&GpuiControl) -> T + Send + 'static,
+    ) -> T {
+        let control = rig.control.clone();
+        let caller = std::thread::spawn(move || call(&control));
+        while !caller.is_finished() {
+            cx.update(|cx| rig.recorder.run_pending(cx));
+            cx.run_until_parked();
+            std::thread::yield_now();
+        }
+        caller.join().expect("the caller did not panic")
     }
 
     #[gpui::test]
     fn info_has_no_tray_id_before_the_tray_is_shown(cx: &mut TestAppContext) {
-        let (control, _) = control(cx);
-        assert_eq!(control.info().expect("info answers").tray_id, None);
+        let rig = rig(cx);
+        assert_eq!(rig.control.info().expect("info answers").tray_id, None);
     }
 
     #[gpui::test]
     fn info_reports_the_id_of_the_shown_tray(cx: &mut TestAppContext) {
-        let (control, tray_id) = control(cx);
-        tray_id.set(Some("tray-7".into()));
+        let rig = rig(cx);
+        rig.tray_id.set(Some("tray-7".into()));
         assert_eq!(
-            control.info().expect("info answers").tray_id.as_deref(),
+            rig.control.info().expect("info answers").tray_id.as_deref(),
             Some("tray-7")
+        );
+    }
+
+    #[gpui::test]
+    fn info_carries_the_git_hash_of_the_build(cx: &mut TestAppContext) {
+        let info = rig(cx).control.info().expect("info answers");
+        assert!(!info.build.git_hash.is_empty());
+        assert_ne!(info.build.git_hash, "gpui", "the placeholder is gone");
+        assert_eq!(info.build.version, env!("CARGO_PKG_VERSION"));
+    }
+
+    // ---- readiness ----
+
+    #[gpui::test]
+    fn status_before_the_launcher_is_registered_says_not_ready(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+
+        let status = serve(&mut rig, cx, |control| control.status().expect("answers"));
+
+        assert!(!status.ready);
+        assert!(!status.visible);
+    }
+
+    #[gpui::test]
+    fn the_launcher_methods_before_registration_fail_with_a_state_error(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+
+        let error = serve(&mut rig, cx, |control| {
+            control.show().expect_err("not ready")
+        });
+
+        assert_eq!(error.code(), -1);
+        assert!(error.message().contains("not ready"), "{}", error.message());
+    }
+
+    #[gpui::test]
+    fn status_after_registration_is_the_launchers(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(|cx| {
+            registry::register_launcher_control(
+                LauncherControl {
+                    show: |_| {},
+                    hide: |_| {},
+                    toggle: |_| {},
+                    dismiss: |_| {},
+                    set_query: |_, _| {},
+                    status: |_| StatusReport {
+                        visible: true,
+                        focused: false,
+                        ready: true,
+                        target_monitor: None,
+                    },
+                    snapshot: |_| unreachable!("status takes no snapshot"),
+                },
+                cx,
+            );
+        });
+
+        let status = serve(&mut rig, cx, |control| control.status().expect("answers"));
+
+        assert!(status.ready && status.visible);
+    }
+
+    // ---- shown count ----
+
+    #[gpui::test]
+    fn the_shown_count_follows_the_launcher_windows_created(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        assert_eq!(
+            serve(&mut rig, cx, |control| control.shown_count()),
+            Some(0)
+        );
+        // The launcher's own window type is not under test; any window
+        // registered under its id counts the same way.
+        struct Shown;
+        impl Render for Shown {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+        impl WindowSpec for Shown {
+            const ID: WindowId = WindowId::Launcher;
+            const PRESENTATION: Presentation = Presentation::Activate;
+            type Params = ();
+            fn params(request: OpenRequest) -> Option<()> {
+                matches!(request, OpenRequest::Launcher).then_some(())
+            }
+            fn options(_: &(), _: &App) -> WindowOptions {
+                WindowOptions::default()
+            }
+            fn build(_: (), _: &mut Window, _: &mut Context<Self>) -> Self {
+                Self
+            }
+            fn reopen(&mut self, _: (), _: &mut Window, _: &mut Context<Self>) {}
+            fn snapshot(&self, _: &App) -> Value {
+                Value::Null
+            }
+        }
+        cx.update(|cx| {
+            registry::register::<Shown>(cx);
+            registry::open(OpenRequest::Launcher, cx).expect("opens");
+            registry::close(WindowId::Launcher, cx);
+            registry::open(OpenRequest::Launcher, cx).expect("opens again");
+        });
+
+        assert_eq!(
+            serve(&mut rig, cx, |control| control.shown_count()),
+            Some(2)
+        );
+    }
+
+    // ---- window commands ----
+
+    #[gpui::test]
+    fn window_open_with_a_section_reaches_the_window_and_its_snapshot(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(registry::register::<Win>);
+
+        let snapshot = serve(&mut rig, cx, |control| {
+            control
+                .window_open("settings", Some(&json!({"section": "gadgets"})))
+                .expect("opens");
+            control.window_snapshot("settings").expect("snapshot")
+        });
+
+        assert_eq!(snapshot, json!({"section": "gadgets"}));
+    }
+
+    #[gpui::test]
+    fn windows_lists_the_open_windows_by_label(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(registry::register::<Win>);
+
+        let windows = serve(&mut rig, cx, |control| {
+            control.window_open("settings", None).expect("opens");
+            control.windows()
+        });
+
+        assert_eq!(
+            windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(),
+            ["settings"]
+        );
+    }
+
+    #[gpui::test]
+    fn window_close_reports_and_removes_the_window(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(registry::register::<Win>);
+
+        let (closed, error) = serve(&mut rig, cx, |control| {
+            control.window_open("settings", None).expect("opens");
+            let closed = control.window_close("settings").expect("answers");
+            (
+                closed,
+                control.window_snapshot("settings").expect_err("gone"),
+            )
+        });
+
+        assert!(closed);
+        assert!(error.message().contains("not open"), "{}", error.message());
+    }
+
+    #[gpui::test]
+    fn an_unknown_window_name_is_a_state_error(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+
+        let errors = serve(&mut rig, cx, |control| {
+            [
+                control.window_open("nope", None).expect_err("unknown"),
+                control.window_close("nope").expect_err("unknown"),
+                control.window_snapshot("nope").expect_err("unknown"),
+                control
+                    .window_screenshot("nope", Path::new("/tmp/x.png"))
+                    .expect_err("unknown"),
+            ]
+        });
+
+        for error in errors {
+            assert_eq!(error.code(), -1);
+            assert!(error.message().contains("'nope'"), "{}", error.message());
+        }
+    }
+
+    #[gpui::test]
+    fn opening_an_unregistered_window_is_a_state_error(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+
+        let error = serve(&mut rig, cx, |control| {
+            control
+                .window_open("console", None)
+                .expect_err("not registered")
+        });
+
+        assert_eq!(error.code(), -1);
+    }
+
+    #[cfg(not(feature = "window-screenshot"))]
+    #[gpui::test]
+    fn a_screenshot_without_the_renderer_names_the_feature(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(registry::register::<Win>);
+
+        let error = serve(&mut rig, cx, |control| {
+            control.window_open("settings", None).expect("opens");
+            control
+                .window_screenshot("settings", Path::new("/tmp/x.png"))
+                .expect_err("no renderer")
+        });
+
+        assert!(
+            error.message().contains("window-screenshot"),
+            "{}",
+            error.message()
+        );
+    }
+
+    // ---- open requests ----
+
+    #[test]
+    fn only_settings_takes_a_section() {
+        assert_eq!(
+            open_request(WindowId::Settings, Some(&json!({"section": "gadgets"}))).expect("ok"),
+            OpenRequest::Settings {
+                section: Some("gadgets".into())
+            }
+        );
+        for params in [None, Some(&json!({})), Some(&json!({"section": null}))] {
+            assert_eq!(
+                open_request(WindowId::Settings, params).expect("ok"),
+                OpenRequest::Settings { section: None }
+            );
+        }
+        assert_eq!(
+            open_request(WindowId::Launcher, Some(&json!({"section": "x"}))).expect("ok"),
+            OpenRequest::Launcher
+        );
+    }
+
+    #[test]
+    fn a_section_that_is_not_a_string_is_refused() {
+        let error = open_request(WindowId::Settings, Some(&json!({"section": 4})))
+            .expect_err("a number names no section");
+
+        assert!(error.message().contains("'section'"), "{}", error.message());
+    }
+
+    #[test]
+    fn every_window_has_an_open_request() {
+        for (id, request) in [
+            (WindowId::Launcher, OpenRequest::Launcher),
+            (WindowId::Console, OpenRequest::Console),
+            (WindowId::Update, OpenRequest::Update),
+            (WindowId::Welcome, OpenRequest::Welcome),
+        ] {
+            assert_eq!(open_request(id, None).expect("ok"), request);
+        }
+    }
+
+    // ---- commands added by models ----
+
+    #[gpui::test]
+    fn a_registered_command_runs_on_the_main_thread_with_its_params(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(|cx| {
+            register_command(
+                "update.status",
+                |params, _cx| Ok(json!({"echo": params})),
+                cx,
+            );
+        });
+
+        let answer = serve(&mut rig, cx, |control| {
+            control.command("update.status", &json!({"a": 1}))
+        });
+
+        assert_eq!(
+            answer.expect("known").expect("ok"),
+            json!({"echo": {"a": 1}})
+        );
+    }
+
+    #[gpui::test]
+    fn a_failing_command_reaches_the_client_as_its_error(cx: &mut TestAppContext) {
+        let mut rig = rig(cx);
+        cx.update(|cx| {
+            register_command(
+                "update.check",
+                |_, _| {
+                    Err(ControlError::InvalidState {
+                        message: "no feed".into(),
+                    })
+                },
+                cx,
+            );
+        });
+
+        let answer = serve(&mut rig, cx, |control| {
+            control.command("update.check", &Value::Null)
+        });
+
+        assert_eq!(
+            answer.expect("known").expect_err("fails").message(),
+            "no feed"
+        );
+    }
+
+    #[gpui::test]
+    fn an_unregistered_command_is_unknown(cx: &mut TestAppContext) {
+        let rig = rig(cx);
+
+        assert!(
+            rig.control
+                .command("update.nothing", &Value::Null)
+                .is_none()
         );
     }
 }

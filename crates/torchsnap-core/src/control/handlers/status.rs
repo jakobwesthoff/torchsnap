@@ -21,7 +21,13 @@ pub struct StatusHandler;
 impl Handler for StatusHandler {
     fn handle(&self, _params: Value, host: &dyn ControlHost) -> Result<Value, ControlError> {
         let report = host.status()?;
-        Ok(serde_json::to_value(report).expect("a status report serializes"))
+        let mut answer = serde_json::to_value(report).expect("a status report serializes");
+        // The count is not a field of `StatusReport`, which the Tauri host
+        // builds as a struct literal.
+        if let (Some(count), Some(fields)) = (host.shown_count(), answer.as_object_mut()) {
+            fields.insert("shownCount".to_string(), Value::from(count));
+        }
+        Ok(answer)
     }
 }
 
@@ -50,6 +56,25 @@ mod tests {
                 "targetMonitor": null,
             })
         );
+    }
+
+    #[test]
+    fn status_adds_the_shown_count_when_the_host_counts() {
+        let host = MockControlHost::default();
+        *host.shown.lock().expect("not poisoned") = Some(3);
+
+        let answer = StatusHandler.handle(Value::Null, &host).expect("answers");
+
+        assert_eq!(answer["shownCount"], 3);
+    }
+
+    #[test]
+    fn status_has_no_shown_count_when_the_host_does_not_count() {
+        let answer = StatusHandler
+            .handle(Value::Null, &MockControlHost::default())
+            .expect("answers");
+
+        assert!(answer.get("shownCount").is_none(), "{answer}");
     }
 
     #[test]

@@ -72,9 +72,15 @@ impl BundleSwap for PlatformBundleSwap {
             .map_err(|error| SwapError::InvalidCodeSignature(error.to_string()))
     }
 
-    fn install(&self, staged: &Path, bundle: &Path, policy: CorePolicy) -> Result<(), SwapError> {
+    fn install(
+        &self,
+        staged: &Path,
+        bundle: &Path,
+        version: &str,
+        policy: CorePolicy,
+    ) -> Result<(), SwapError> {
         self.installer
-            .install(staged, bundle, platform_policy(policy))
+            .install(staged, bundle, version, platform_policy(policy))
             .map_err(|error| match error {
                 PlatformError::Cancelled { .. } => SwapError::AuthorizationCancelled,
                 PlatformError::NotReplaced {
@@ -107,6 +113,7 @@ mod tests {
 
     const BUNDLE: &str = "/Applications/Torchsnap.app";
     const STRICT: CorePolicy = CorePolicy::MatchRunningApp;
+    const VERSION: &str = "0.17.0";
     const EXECUTABLE: &str = "/work/target/debug/torchsnap";
 
     fn swap_over(fake: &Fake) -> PlatformBundleSwap {
@@ -210,7 +217,12 @@ mod tests {
             },
         );
         assert_eq!(
-            swap.install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE), STRICT),
+            swap.install(
+                Path::new("/tmp/s/Torchsnap.app"),
+                Path::new(BUNDLE),
+                VERSION,
+                STRICT
+            ),
             Err(SwapError::AuthorizationCancelled)
         );
     }
@@ -221,7 +233,12 @@ mod tests {
         let swap = swap_over(&fake);
         fail(&fake, "BundleInstaller::install", not_replaced(None));
         assert_eq!(
-            swap.install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE), STRICT),
+            swap.install(
+                Path::new("/tmp/s/Torchsnap.app"),
+                Path::new(BUNDLE),
+                VERSION,
+                STRICT
+            ),
             Err(SwapError::Replace {
                 detail: "Operation not permitted".into(),
                 kept_backup: None,
@@ -240,7 +257,12 @@ mod tests {
             not_replaced(Some(backup)),
         );
         assert_eq!(
-            swap.install(Path::new("/tmp/s/Torchsnap.app"), Path::new(BUNDLE), STRICT),
+            swap.install(
+                Path::new("/tmp/s/Torchsnap.app"),
+                Path::new(BUNDLE),
+                VERSION,
+                STRICT
+            ),
             Err(SwapError::Replace {
                 detail: "Operation not permitted".into(),
                 kept_backup: Some(PathBuf::from(backup)),
@@ -269,7 +291,7 @@ mod tests {
         );
 
         let error = swap
-            .install(&staged, Path::new(BUNDLE), STRICT)
+            .install(&staged, Path::new(BUNDLE), VERSION, STRICT)
             .expect_err("the swap failed");
 
         let SwapError::Replace { kept_backup, .. } = error else {
@@ -308,7 +330,7 @@ mod tests {
         let staged = Path::new("/Applications/stage/Torchsnap.app");
         swap.locate().expect("locates");
         swap.verify_staged(staged, STRICT).expect("verifies");
-        swap.install(staged, Path::new(BUNDLE), STRICT)
+        swap.install(staged, Path::new(BUNDLE), VERSION, STRICT)
             .expect("installs");
         swap.relaunch(Path::new(BUNDLE)).expect("relaunches");
         assert_eq!(
@@ -316,7 +338,7 @@ mod tests {
             [
                 "BundleInstaller::locate",
                 "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app MatchRunningApp",
-                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app MatchRunningApp",
+                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 MatchRunningApp",
                 "BundleInstaller::relaunch /Applications/Torchsnap.app",
             ]
         );
@@ -329,13 +351,13 @@ mod tests {
         let staged = Path::new("/Applications/stage/Torchsnap.app");
         swap.verify_staged(staged, CorePolicy::AnyValid)
             .expect("verifies");
-        swap.install(staged, Path::new(BUNDLE), CorePolicy::AnyValid)
+        swap.install(staged, Path::new(BUNDLE), VERSION, CorePolicy::AnyValid)
             .expect("installs");
         assert_eq!(
             fake.calls(),
             [
                 "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app AnyValid",
-                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app AnyValid",
+                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 AnyValid",
             ]
         );
     }

@@ -79,6 +79,7 @@ pub fn init(cx: &mut App) {
     ));
     let settings = app_state::models(cx).settings;
     init_with(port, settings, BlockingPool::Core, app_state::quit, cx);
+    commands::register(cx);
 }
 
 /// Builds the model over `port` and makes the app quit through

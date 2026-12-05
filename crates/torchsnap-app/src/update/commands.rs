@@ -9,11 +9,6 @@
 //! `Phase` as JSON. The commands only start work: a check that has just
 //! begun may still read as its previous phase, so the rehearsal polls
 //! `update.status` until the phase it waits for shows up.
-//!
-//! TODO: F9a owns the control registry. Once it is merged, register
-//! [`COMMANDS`] through it, each handler asked through `MainThread::ask`
-//! so it runs here. Until then nothing calls these functions outside
-//! their tests.
 
 use gpui::App;
 use serde_json::{Value, json};
@@ -21,11 +16,20 @@ use torchsnap_core::updates::location::LocationProblem;
 use torchsnap_core::updates::state::Phase;
 
 use super::model;
+use crate::adapters::control_host::register_command;
+
+/// Adds the three commands to the control channel. They run on the main
+/// thread and ignore their params.
+pub fn register(cx: &mut App) {
+    for (name, handler) in COMMANDS {
+        register_command(name, move |_params, cx| Ok(handler(cx)), cx);
+    }
+}
 
 /// A control command: runs on the main thread, answers with JSON.
 pub type Handler = fn(&mut App) -> Value;
 
-/// The command names with their handlers, as F9a registers them.
+/// The command names with their handlers.
 pub const COMMANDS: [(&str, Handler); 3] = [
     ("update.check", check),
     ("update.install", install),
@@ -188,6 +192,16 @@ mod tests {
         for (phase, expected) in cases {
             assert_eq!(phase_json(&phase), expected, "{phase:?}");
         }
+    }
+
+    #[gpui::test]
+    fn registering_twice_keeps_the_app_alive(cx: &mut TestAppContext) {
+        // The registry's lookup is private to the control host, whose own
+        // tests cover dispatch; here the commands only have to register.
+        cx.update(|cx| {
+            register(cx);
+            register(cx);
+        });
     }
 
     #[test]

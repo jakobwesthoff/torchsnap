@@ -15,17 +15,17 @@ use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::theme;
 
-use super::{Destination, Settings};
+use super::{Destination, Settings, pages};
 
 /// The page `destination` shows.
 pub fn page(
     destination: &Destination,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> AnyElement {
     match destination {
-        Destination::General => placeholder("General", cx),
-        Destination::Gadgets => placeholder("Gadgets", cx),
+        Destination::General => pages::general::render(window, cx),
+        Destination::Gadgets => pages::gadgets::render(window, cx),
         Destination::Appearance => placeholder("Appearance", cx),
         Destination::Frecency => placeholder("Frecency", cx),
         Destination::WebsiteMetadata => placeholder("Website Metadata", cx),

@@ -53,10 +53,20 @@ impl BundleInstaller for Fake {
         )
     }
 
-    fn install(&self, staged: &Path, bundle: &Path, policy: SignaturePolicy) -> PlatformResult<()> {
+    fn install(
+        &self,
+        staged: &Path,
+        bundle: &Path,
+        version: &str,
+        policy: SignaturePolicy,
+    ) -> PlatformResult<()> {
         self.bundle_call(
             "BundleInstaller::install",
-            format!("{} -> {} {policy:?}", staged.display(), bundle.display()),
+            format!(
+                "{} -> {} {version} {policy:?}",
+                staged.display(),
+                bundle.display()
+            ),
         )
     }
 
@@ -82,7 +92,7 @@ mod tests {
             .verify_staged(&staged, SignaturePolicy::MatchRunningApp)
             .expect("the fake verifies");
         bundle
-            .install(&staged, &located, SignaturePolicy::AnyValid)
+            .install(&staged, &located, "0.17.0", SignaturePolicy::AnyValid)
             .expect("the fake installs");
         bundle.relaunch(&located).expect("the fake relaunches");
 
@@ -93,7 +103,7 @@ mod tests {
                 "BundleInstaller::locate",
                 "BundleInstaller::staging_root /Applications/Torchsnap.app",
                 "BundleInstaller::verify_staged /Applications/stage/Torchsnap.app MatchRunningApp",
-                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app AnyValid",
+                "BundleInstaller::install /Applications/stage/Torchsnap.app -> /Applications/Torchsnap.app 0.17.0 AnyValid",
                 "BundleInstaller::relaunch /Applications/Torchsnap.app",
             ]
         );
@@ -136,6 +146,7 @@ mod tests {
         let installed = bundle.install(
             Path::new("/s/T.app"),
             Path::new("/a/T.app"),
+            "0.17.0",
             SignaturePolicy::MatchRunningApp,
         );
         let verified =

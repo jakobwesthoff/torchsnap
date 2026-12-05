@@ -192,15 +192,13 @@ pub fn set_query(text: String, cx: &mut App) {
     }
 }
 
+/// What the control channel's `snapshot` answers: the open window's own
+/// snapshot, the one `window.snapshot` returns, or the state the next
+/// show will start from when there is no window.
 pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
-    let visible = is_visible(cx);
-    let snapshot = launcher_window(cx).and_then(|handle| {
-        handle
-            .update(cx, |launcher, window, cx| {
-                launcher.snapshot(visible, window, cx)
-            })
-            .ok()
-    });
+    let snapshot = registry::snapshot(WindowId::Launcher, cx)
+        .ok()
+        .and_then(|value| serde_json::from_value(value).ok());
     let pending = session(cx)
         .session
         .read(cx)
@@ -218,4 +216,79 @@ pub fn snapshot(cx: &mut App) -> LauncherSnapshot {
         content_visible: false,
         input_focused: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::ports::launcher::{
+        ActionSlot, EntryIcon, IconBytes, PostAction, SearchHandle, SearchSink,
+    };
+    use crate::test_support::settings::{FakeSettings, settings_model};
+
+    /// A port that finds nothing.
+    struct EmptyPort;
+
+    impl LauncherPort for EmptyPort {
+        fn search(&self, _query: String, _sink: SearchSink) -> SearchHandle {
+            SearchHandle::new(|| {})
+        }
+        fn execute(&self, _: &str, _: &str, _: ActionSlot) -> Result<PostAction, String> {
+            Ok(PostAction::KeepOpen)
+        }
+        fn icon_bytes(&self, _: &EntryIcon) -> Option<IconBytes> {
+            None
+        }
+        fn setting(&self, _: &str) -> Option<serde_json::Value> {
+            None
+        }
+    }
+
+    fn install(cx: &mut App) -> Entity<LauncherSession> {
+        let settings = settings_model(FakeSettings::new([]), cx);
+        let session = cx.new(|_| LauncherSession::default());
+        cx.set_global(LauncherWindow::new(
+            Arc::new(EmptyPort),
+            Arc::new(HeroIconAssets::new()),
+            session.clone(),
+            settings,
+        ));
+        session
+    }
+
+    #[gpui::test]
+    fn the_control_snapshot_is_the_open_windows_snapshot(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        let (window_snapshot, control_snapshot) = cx.update(|cx| {
+            install(cx);
+            registry::register::<Launcher>(cx);
+            show(cx);
+            set_query("fire".to_owned(), cx);
+            (
+                registry::snapshot(WindowId::Launcher, cx).expect("the launcher is open"),
+                snapshot(cx),
+            )
+        });
+
+        assert_eq!(window_snapshot["query"], "fire");
+        assert_eq!(
+            window_snapshot,
+            serde_json::to_value(&control_snapshot).expect("serializes")
+        );
+    }
+
+    #[gpui::test]
+    fn without_a_window_the_control_snapshot_is_the_kept_query(cx: &mut TestAppContext) {
+        let control_snapshot = cx.update(|cx| {
+            let session = install(cx);
+            session.update(cx, |session, cx| session.keep_query("kept".to_owned(), cx));
+            snapshot(cx)
+        });
+
+        assert_eq!(control_snapshot.query, "kept");
+        assert!(!control_snapshot.content_visible);
+    }
 }

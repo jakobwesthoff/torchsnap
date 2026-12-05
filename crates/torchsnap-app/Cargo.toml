@@ -16,6 +16,11 @@ test-support = ["torchsnap-ui/test-support"]
 # 127.0.0.1 (core's feature of the same name). Never part of a release
 # build.
 test-update-trust = ["torchsnap-core/test-update-trust"]
+# Lets `window.screenshot` render a live window: GPUI offers that only in
+# its `test-support` build. For the integration test's binary
+# (`just test-control`) and the documentation's screenshots; never in a
+# release.
+window-screenshot = ["gpui/test-support", "gpui_platform/test-support"]
 
 # Existing users' LaunchAgent points at `Contents/MacOS/torchsnap`.
 [[bin]]
@@ -52,6 +57,7 @@ minisign = "0.10.0"
 flate2 = "1.1.11"
 tar = { version = "0.4.46", default-features = false }
 base64 = "0.23"
+torchsnap-core = { version = "0.16.0", path = "../torchsnap-core", features = ["test-support"] }
 
 [lints.clippy]
 unwrap_used = "deny"

@@ -6,7 +6,9 @@
 //! that lives with one window belongs to that window's module.
 
 pub mod gadgets;
+pub mod install;
 pub mod launcher_session;
+pub mod login_item;
 pub mod settings;
 pub mod shortcuts;
 pub mod update;

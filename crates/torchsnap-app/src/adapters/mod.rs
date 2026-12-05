@@ -17,6 +17,7 @@ pub mod core;
 pub mod discovery;
 pub mod gadgets;
 pub mod host_services;
+pub mod install;
 pub mod launcher;
 pub mod settings;
 pub mod shortcuts;

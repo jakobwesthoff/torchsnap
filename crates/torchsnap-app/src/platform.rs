@@ -4,9 +4,11 @@
 
 //! Builds the platform services with the app's sinks.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{App, Global};
+use torchsnap_core::app_dirs::test_instance_from_env;
 use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
 use torchsnap_ui::theme::Theme;
 
@@ -47,10 +49,22 @@ pub fn init(cx: &mut App) {
             None => log::warn!("a tray event arrived before the main thread queue"),
         }),
     };
-    let (platform, main_thread) = build(&sinks);
+    let (platform, mut main_thread) = build(&sinks);
+    // A refused flag stops the start in the next step, before anything
+    // registers a hotkey.
+    if test_instance_from_env().unwrap_or(false) {
+        isolate_from_the_desktop(&mut main_thread);
+    }
     main_thread.install();
     cx.set_global(Hotkeys(handlers));
     cx.set_global(AppState::new(platform));
+}
+
+/// A test instance runs next to the user's own Torchsnap, so it takes no
+/// global shortcut from it: every registration is refused and reported as
+/// a failed key.
+fn isolate_from_the_desktop(main_thread: &mut MainThreadPlatform) {
+    main_thread.hotkeys = Rc::new(torchsnap_platform::unsupported::Unsupported);
 }
 
 #[cfg(target_os = "macos")]
@@ -94,6 +108,7 @@ pub fn sync_reduce_motion(cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;
+    use torchsnap_platform::HotkeyBinding;
     use torchsnap_platform::fake::Fake;
     use torchsnap_ui::theme::Theme;
 
@@ -112,5 +127,34 @@ mod tests {
             apply_reduce_motion(&fake, cx);
             assert!(!Theme::of(cx).reduce_motion);
         });
+    }
+
+    fn binding() -> HotkeyBinding {
+        HotkeyBinding {
+            key: "globalShortcut".to_owned(),
+            accelerator: "shift+alt+KeyL".parse().expect("a valid accelerator"),
+        }
+    }
+
+    #[test]
+    fn a_test_instance_registers_no_global_shortcut() {
+        let fake = Fake::new();
+        let mut main_thread = fake.main_thread();
+
+        isolate_from_the_desktop(&mut main_thread);
+        let refused = main_thread.hotkeys.replace(vec![binding()]);
+
+        assert_eq!(refused.keys().collect::<Vec<_>>(), ["globalShortcut"]);
+        assert!(fake.state().hotkeys.is_empty());
+    }
+
+    #[test]
+    fn a_normal_instance_registers_its_shortcut() {
+        let fake = Fake::new();
+
+        let refused = fake.main_thread().hotkeys.replace(vec![binding()]);
+
+        assert!(refused.is_empty());
+        assert_eq!(fake.state().hotkeys.len(), 1);
     }
 }

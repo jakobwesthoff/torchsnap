@@ -68,12 +68,16 @@ impl WindowSpec for Launcher {
     /// An open launcher that is asked for again stays as it is.
     fn reopen(&mut self, (): Self::Params, _: &mut Window, _: &mut Context<Self>) {}
 
+    /// The control channel's launcher snapshot as JSON. Without the
+    /// window it cannot tell whether the input has focus, so it reports
+    /// none.
     fn snapshot(&self, cx: &App) -> serde_json::Value {
-        serde_json::json!({
-            "query": self.input.read(cx).text().to_string(),
-            "searching": self.searching,
-            "results": self.results.entries().iter().map(|entry| &entry.title).collect::<Vec<_>>(),
-            "selectedIndex": self.list.selected(),
-        })
+        serde_json::to_value(self.snapshot_with(session::is_visible(cx), false, cx))
+            .expect("a launcher snapshot serializes")
+    }
+
+    fn snapshot_in_window(&self, window: &Window, cx: &App) -> serde_json::Value {
+        serde_json::to_value(self.snapshot(session::is_visible(cx), window, cx))
+            .expect("a launcher snapshot serializes")
     }
 }

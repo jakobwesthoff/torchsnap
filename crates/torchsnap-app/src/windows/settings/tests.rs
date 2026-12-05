@@ -19,9 +19,14 @@ use crate::shell::spec::{OpenRequest, WindowId, WindowSpec};
 use crate::shell::{registry, testing};
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
 use crate::test_support::settings::{FakeSettings, settings_model};
+use crate::test_support::shortcuts::FakeShortcuts;
 
 /// The sidebar items the shell has before any gadget.
 const FIXED_ITEMS: usize = 5;
+
+/// The tab stops of the General page, which the window starts on: its
+/// four switches, the shortcut recorder, two buttons and the website link.
+const GENERAL_STOPS: usize = 8;
 
 /// The app state with models over fakes, and the gadget fake to script.
 fn app(cx: &mut TestAppContext, gadgets: &[(&str, &str)]) -> Arc<FakeGadgets> {
@@ -37,6 +42,8 @@ fn app(cx: &mut TestAppContext, gadgets: &[(&str, &str)]) -> Arc<FakeGadgets> {
             launcher_session,
         });
         cx.set_global(state);
+        crate::shortcuts::init(FakeShortcuts::new([]), cx);
+        cx.set_global(crate::models::login_item::PoolOverride::test_executor());
         init(cx);
     });
     fake
@@ -279,7 +286,7 @@ fn tab_walks_the_sidebar_in_order_and_shift_tab_walks_back(cx: &mut TestAppConte
     app(cx, &[("calculator", "Calculator"), ("bangs", "Bangs")]);
     let (_, mut cx) = open_at(cx, None);
     let forward = testing::tab_order(&mut cx, true);
-    assert_eq!(forward.len(), FIXED_ITEMS + 2);
+    assert_eq!(forward.len(), FIXED_ITEMS + 2 + GENERAL_STOPS);
     let mut backward = testing::tab_order(&mut cx, false);
     backward.reverse();
     assert_eq!(forward, backward);
