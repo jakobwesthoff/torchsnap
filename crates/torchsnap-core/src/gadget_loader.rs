@@ -256,8 +256,12 @@ fn prefix_context_for(
     prefixes: &[String],
 ) -> crate::wasm::manifest::prefix_rules::PrefixContext {
     use crate::wasm::manifest::prefix_rules::PrefixContext;
-    let is_bundled = source_kind == crate::wasm::source::GadgetSourceKind::System
-        || ctx.bundled_ids.iter().any(|id| id == gadget_id);
+    use crate::wasm::source::GadgetSourceKind;
+    // The id list names gadgets of the repository. A gadget of the same
+    // id in the user's directory is somebody else's.
+    let is_bundled = source_kind == GadgetSourceKind::System
+        || (source_kind == GadgetSourceKind::Dev
+            && ctx.bundled_ids.iter().any(|id| id == gadget_id));
     if !is_bundled {
         return PrefixContext::Other(Arc::clone(&ctx.bundled_prefixes));
     }
@@ -595,6 +599,22 @@ mod tests {
         assert!(matches!(listed, PrefixContext::Bundled));
         assert!(matches!(unlisted, PrefixContext::Other(_)));
         assert_eq!(*ctx.bundled_prefixes.read().expect("not poisoned"), ["="]);
+    }
+
+    #[test]
+    fn a_user_gadget_that_takes_a_bundled_id_is_not_bundled() {
+        let mut fixture = fixture();
+        let ctx = load_context(&mut fixture, &["calculator"]);
+
+        let context = prefix_context_for(&ctx, GadgetSourceKind::User, "calculator", &["=".into()]);
+
+        assert!(matches!(context, PrefixContext::Other(_)));
+        assert!(
+            ctx.bundled_prefixes
+                .read()
+                .expect("not poisoned")
+                .is_empty()
+        );
     }
 
     #[cfg(debug_assertions)]
