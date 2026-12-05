@@ -234,4 +234,42 @@ mod tests {
             "fetch failed: invalid url: relative URL without a base"
         );
     }
+
+    /// A request waits in the host, which is not guest compute: the wait
+    /// comes off the guest time the call has used.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_request_is_credited_as_waiting() {
+        use httpmock::prelude::*;
+
+        let server = MockServer::start();
+        let _slow = server.mock(|when, then| {
+            when.method(GET).path("/slow");
+            then.status(200)
+                .delay(std::time::Duration::from_millis(300));
+        });
+        let collector = Collector::new(true);
+        let mut state = state_with_console(&collector);
+        edit_caps(&mut state, |caps| {
+            caps.http = Some(std::sync::Arc::new(HttpCap::with_client(
+                vec!["*".to_owned()],
+                std::sync::Arc::new(crate::network::Http::new()),
+            )));
+        });
+        state.budget.start(
+            std::time::Instant::now(),
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(5),
+        );
+
+        state.fetch(get(&server.url("/slow"))).expect("the answer");
+
+        let left = state
+            .budget
+            .guest_time_left(std::time::Instant::now())
+            .expect("a call runs");
+        assert!(
+            left > std::time::Duration::from_millis(900),
+            "{left:?} of 1 s are left: the 300 ms wait was charged as guest time"
+        );
+    }
 }

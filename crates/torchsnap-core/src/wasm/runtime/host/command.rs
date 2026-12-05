@@ -288,6 +288,27 @@ mod tests {
         state
     }
 
+    /// A state that may run `/bin/sleep 0.3` and nothing else.
+    fn state_allowing_a_short_sleep(collector: &Collector, root: &Path) -> GadgetState {
+        use crate::wasm::argv_matcher::CompiledArgvConstraint;
+
+        let spawn_base = root.join("spawn");
+        std::fs::create_dir_all(&spawn_base).expect("spawn base");
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: "/bin/sleep".into(),
+                argv: vec![CompiledArgvConstraint::Literal("0.3".into())],
+                cwd: None,
+                env: vec![],
+            }],
+            root.join("data"),
+        )
+        .with_spawn_base(spawn_base);
+        let mut state = state_with_console(collector);
+        edit_caps(&mut state, |caps| caps.command = Some(Arc::new(cap)));
+        state
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_command_is_stopped_at_what_the_call_has_left_of_its_ceiling() {
         let root = tempfile::tempdir().expect("tempdir");
@@ -469,6 +490,37 @@ mod tests {
         assert!(
             !format!("{records:?}").contains("--secret-argument"),
             "{records:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_is_credited_as_waiting() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let collector = Collector::new(true);
+        let mut state = state_allowing_a_short_sleep(&collector, root.path());
+        state.budget.start(
+            std::time::Instant::now(),
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(5),
+        );
+
+        state
+            .run(
+                "/bin/sleep".into(),
+                WitOptions {
+                    args: vec!["0.3".into()],
+                    ..no_options()
+                },
+            )
+            .expect("sleep runs");
+
+        let left = state
+            .budget
+            .guest_time_left(std::time::Instant::now())
+            .expect("a call runs");
+        assert!(
+            left > std::time::Duration::from_millis(900),
+            "{left:?} of 1 s are left: the 300 ms wait was charged as guest time"
         );
     }
 }

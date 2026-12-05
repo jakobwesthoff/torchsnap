@@ -406,11 +406,11 @@ mod tests {
 
     const TICK: Duration = Duration::from_millis(5);
 
-    /// A ticker whose ticks arrive on a channel. The tick action ends when
-    /// the receiver is gone.
-    fn ticker_with_channel() -> (EpochTicker, mpsc::Receiver<()>) {
+    /// A ticker whose ticks arrive on a channel, each stamped with the
+    /// time it ran. The tick action ends when the receiver is gone.
+    fn ticker_with_channel() -> (EpochTicker, mpsc::Receiver<Instant>) {
         let (sender, receiver) = mpsc::channel();
-        let ticker = EpochTicker::start(TICK, move || sender.send(()).is_ok())
+        let ticker = EpochTicker::start(TICK, move || sender.send(Instant::now()).is_ok())
             .expect("the ticker thread starts");
         (ticker, receiver)
     }
@@ -629,11 +629,14 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .expect("a tick arrives while a call runs");
         drop(call);
+        let dropped_at = Instant::now();
 
-        // The tick that was already under way may still arrive, and no
-        // second one may follow it.
+        // Ticks that ran before the drop may still sit in the channel. Of
+        // the ones that ran after it, the tick under way at the drop may be
+        // one, and none may follow it.
         let late_ticks = std::iter::from_fn(|| ticks.recv_timeout(TICK * 20).ok())
-            .take(5)
+            .take(10)
+            .filter(|ran_at| *ran_at > dropped_at)
             .count();
 
         assert!(

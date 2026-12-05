@@ -407,4 +407,33 @@ mod tests {
             "lookup failed: invalid domain: https://example.com"
         );
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_blocking_lookup_is_credited_as_waiting() {
+        let mut env = make_env(true);
+        let _slow = env.server.mock(|when, then| {
+            when.method(GET).path("/x.test/");
+            then.status(200)
+                .header("content-type", "text/html")
+                .body(html_with_icon("X", "A page", "/icon.png"))
+                .delay(std::time::Duration::from_millis(300));
+        });
+        env.state.budget.start(
+            std::time::Instant::now(),
+            std::time::Duration::from_secs(1),
+            std::time::Duration::from_secs(5),
+        );
+
+        lookup_sync(&mut env.state, "x.test", wit::LookupMode::Blocking).expect("an answer");
+
+        let left = env
+            .state
+            .budget
+            .guest_time_left(std::time::Instant::now())
+            .expect("a call runs");
+        assert!(
+            left > std::time::Duration::from_millis(900),
+            "{left:?} of 1 s are left: the 300 ms wait was charged as guest time"
+        );
+    }
 }
