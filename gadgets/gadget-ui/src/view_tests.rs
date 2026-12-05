@@ -31,7 +31,7 @@ impl View for CalcView {
     }
 
     fn view(&self) -> ui::Primitive<String> {
-        ui::status_line(&ui::Line::sanitized("calc"))
+        ui::status_line(ui::Line::sanitized("calc"))
     }
 }
 
@@ -52,7 +52,7 @@ impl View for EntryView {
     }
 
     fn view(&self) -> ui::Primitive<String> {
-        ui::status_line(&ui::Line::sanitized("entry"))
+        ui::status_line(ui::Line::sanitized("entry"))
     }
 }
 

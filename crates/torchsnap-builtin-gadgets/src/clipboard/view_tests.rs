@@ -350,7 +350,7 @@ fn detail_parts(view: &Tree) -> Option<DetailParts<'_>> {
 }
 
 /// The key of the detail and one line per thing it shows, in tree order:
-/// its content, then `divider` and its facts. `None` for the placeholder.
+/// its content, then the divider and its facts. `None` for the placeholder.
 fn detail(view: &Tree) -> Option<(String, Vec<String>)> {
     let DetailParts {
         area,

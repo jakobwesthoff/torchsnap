@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use gpui::{Bounds, point, px, size};
 use torchsnap_ui::primitive::report::CollectionFrame;
-use torchsnap_ui_kit::components::{EntrySize, ListEntry, list, list_entry};
+use torchsnap_ui_kit::components::{List, ListEntry, list, list_entry};
 use torchsnap_ui_kit::primitives::{DivProps, TabgroupProps};
 use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::{Actions, Primitive};
@@ -32,13 +32,11 @@ fn view_tree() -> ViewTree {
             ..DivProps::default()
         }),
     });
-    let rows = list(
+    let rows = list(List::new(
         "rows",
         Line::sanitized("Rows"),
-        EntrySize::Single,
         vec![entry("r0"), entry("r1"), entry("r2")],
-        Vec::new(),
-    );
+    ));
     let tree = Primitive::from(DivProps {
         children: vec![tools, rows],
         ..DivProps::default()

@@ -20,9 +20,9 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui_kit::components::{
-    Accessory, DETAIL_PADDING, EmptyState, EntrySize, Fact, FactValue, FactsLayout, ListEntry,
-    ListWithDetail, Share, Subtitle, code, column as kit_column, divider, empty_state, facts, grid,
-    list, list_entry, list_with_detail, scroll_area,
+    Accessory, Code, Column, DETAIL_PADDING, EmptyState, EntrySize, Fact, FactValue, FactsLayout,
+    Grid, List, ListEntry, ListWithDetail, Share, Subtitle, code, column as kit_column,
+    empty_state, facts, grid, horizontal_divider, list, list_entry, list_with_detail, scroll_area,
 };
 use torchsnap_ui_kit::primitives::{
     ActionableProps, Alt, DivProps, IconProps, ImageProps, ImageSource, Layout, Section, Sizing,
@@ -596,13 +596,7 @@ fn history_rows(history: &[(&str, &str)]) -> Vec<Tree> {
 }
 
 fn history(rows: Vec<Tree>) -> Tree {
-    list(
-        "history",
-        line("History"),
-        EntrySize::Single,
-        rows,
-        Vec::new(),
-    )
+    list(List::new("history", line("History"), rows))
 }
 
 /// The calculator's view behind a bare `=`: its hint above the history.
@@ -815,16 +809,8 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
         }
         ViewScene::Sections | ViewScene::Confirm => {
             let deletes = matches!(scene, ViewScene::Confirm);
-            list(
-                "notes",
-                line("Notes"),
-                EntrySize::Single,
-                vec![
-                    note_row("Standup notes", "Team", deletes),
-                    note_row("Grocery list", "Home", deletes),
-                    note_row("Trip ideas", "Travel", deletes),
-                ],
-                vec![
+            list(List {
+                sections: vec![
                     Section {
                         title: line("Today"),
                         first: 0,
@@ -834,7 +820,16 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                         first: 2,
                     },
                 ],
-            )
+                ..List::new(
+                    "notes",
+                    line("Notes"),
+                    vec![
+                        note_row("Standup notes", "Team", deletes),
+                        note_row("Grocery list", "Home", deletes),
+                        note_row("Trip ideas", "Travel", deletes),
+                    ],
+                )
+            })
         }
         ViewScene::Placeholders | ViewScene::PlaceholderSelected => {
             let rows: Vec<_> = (0..10_000)
@@ -849,7 +844,7 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                     ))
                 })
                 .collect();
-            let mut notes = list("notes", line("Notes"), EntrySize::Single, rows, Vec::new());
+            let mut notes = list(List::new("notes", line("Notes"), rows));
             // As the SDK sends a list the host has not asked about yet: its
             // first excerpt.
             torchsnap_gadget_ui::excerpt::cut(
@@ -867,12 +862,8 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
             let rows: Vec<_> = (0..16)
                 .map(|n| note_row(&format!("Note {n}"), tags[n % tags.len()], false))
                 .collect();
-            list(
-                "notes",
-                line("Notes"),
-                EntrySize::Single,
-                rows,
-                vec![
+            list(List {
+                sections: vec![
                     Section {
                         title: line("Today"),
                         first: 0,
@@ -882,7 +873,8 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                         first: 6,
                     },
                 ],
-            )
+                ..List::new("notes", line("Notes"), rows)
+            })
         }
         ViewScene::Grid => {
             let emoji = [
@@ -901,7 +893,7 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                 ("🐟", "fish"),
                 ("🦈", "shark"),
             ];
-            let grid = grid(
+            let grid = grid(Grid::new(
                 "emoji",
                 line("Emoji"),
                 64.0,
@@ -910,8 +902,7 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                     .iter()
                     .map(|(glyph, name)| emoji_cell(glyph, name))
                     .collect::<Vec<_>>(),
-                Vec::new(),
-            );
+            ));
             // The picker stands its grid in a pane that grows into the
             // room the caption leaves.
             let pane = Tree::from(DivProps {
@@ -967,7 +958,10 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
                     })
                 })
                 .collect();
-            list("notes", line("Notes"), EntrySize::Double, rows, Vec::new())
+            list(List {
+                size: EntrySize::Double,
+                ..List::new("notes", line("Notes"), rows)
+            })
         }
         // A gadget shows the empty state in the list's place.
         ViewScene::Empty => empty_state(EmptyState {
@@ -1023,11 +1017,12 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
             vec![fact("Size", "64 x 48")],
         ),
         ViewScene::ListWithDetailWrapped => (
-            vec![code(
-                "text",
-                line("Meeting notes"),
-                &Block::sanitized(
-                    "The agenda for the planning meeting has three parts. First we go \
+            vec![code(Code {
+                wrap: true,
+                ..Code::new(
+                    "text",
+                    Block::sanitized(
+                        "The agenda for the planning meeting has three parts. First we go \
                      through what shipped last week and what is still open, then we \
                      decide what the team takes on next, and last we agree on who \
                      answers the questions that came up in the review. Bring the \
@@ -1046,27 +1041,23 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
                      decision with the name of the person who owns it and the date it is \
                      due, and links the tickets that come out of it, so the next meeting \
                      starts from the list of what was promised instead of from memory.",
-                ),
-                true,
-            )],
+                    ),
+                )
+            })],
             vec![fact("Type", "Text"), fact("Copied", "2 minutes ago")],
         ),
         _ => (
             vec![
                 text("Meeting notes", TextSize::Lg, Weight::Regular, Color::Text),
-                code(
+                code(Code::new(
                     "text",
-                    line("Meeting notes"),
-                    &Block::sanitized(
-                        "- ship the detail pane\n- review the grid\n- write the docs",
-                    ),
-                    false,
-                ),
+                    Block::sanitized("- ship the detail pane\n- review the grid\n- write the docs"),
+                )),
             ],
             Vec::new(),
         ),
     };
-    let rows = entries
+    let rows: Vec<Tree> = entries
         .iter()
         .map(|(key, title, subtitle)| {
             list_entry(entry(
@@ -1082,40 +1073,38 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
     // scroll area, and under it the facts, or without facts the room they
     // would take below the content.
     let padding = |left, right, top, bottom| Edges {
-        top: Space::Points(top),
-        right: Space::Points(right),
-        bottom: Space::Points(bottom),
-        left: Space::Points(left),
+        top,
+        right,
+        bottom,
+        left,
     };
     let bottom = if detail_facts.is_empty() {
         DETAIL_PADDING
     } else {
         0.0
     };
-    let content = kit_column(
-        12.0,
-        padding(DETAIL_PADDING, DETAIL_PADDING, DETAIL_PADDING, bottom),
-        content,
-    );
+    let content = kit_column(Column {
+        gap: 12.0,
+        padding: padding(DETAIL_PADDING, DETAIL_PADDING, DETAIL_PADDING, bottom),
+        ..Column::new(content)
+    });
     let mut parts = vec![scroll_area("detail-meeting-notes", vec![content])];
     if !detail_facts.is_empty() {
-        parts.push(kit_column(
-            12.0,
-            padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
-            vec![
-                divider(Axis::Vertical),
+        parts.push(kit_column(Column {
+            gap: 12.0,
+            padding: padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
+            ..Column::new(vec![
+                horizontal_divider(),
                 facts(detail_facts, FactsLayout::Cells),
-            ],
-        ));
+            ])
+        }));
     }
     list_with_detail(ListWithDetail {
-        key: "history".into(),
-        label: line("History"),
-        size: EntrySize::Single,
-        rows,
-        sections: Vec::new(),
         share: Share::TwoFifths,
-        detail: Some(kit_column(0.0, Edges::default(), parts)),
+        ..ListWithDetail::new(
+            List::new("history", line("History"), rows),
+            Some(kit_column(Column::new(parts))),
+        )
     })
 }
 

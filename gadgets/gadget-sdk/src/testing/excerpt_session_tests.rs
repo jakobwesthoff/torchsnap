@@ -118,13 +118,11 @@ impl View for Letters {
                 ))
             })
             .collect();
-        let list = ui::list(
+        let list = ui::list(ui::List::new(
             "letters",
             ui::Line::sanitized("Letters"),
-            ui::EntrySize::Single,
             rows,
-            Vec::new(),
-        );
+        ));
         let detail = self.selected.as_deref().map(|key| {
             let scanned = Self::index_of(key).is_some_and(|index| index < self.scans);
             if scanned {
@@ -134,7 +132,7 @@ impl View for Letters {
                     fit: ui::tokens::ImageFit::default(),
                 })
             } else {
-                ui::status_line(&ui::Line::sanitized(key))
+                ui::status_line(ui::Line::sanitized(key))
             }
         });
         ui::Primitive::from(primitives::DivProps {
@@ -202,22 +200,20 @@ impl View for Pick {
                 label: ui::Line::sanitized(key),
                 actions: ui::Actions::new().primary("Run", ()),
                 disabled: true,
-                child: ui::status_line(&ui::Line::sanitized(key)),
+                child: ui::status_line(ui::Line::sanitized(key)),
             })
         };
-        let rows = ui::list(
+        let rows = ui::list(ui::List::new(
             "rows",
             ui::Line::sanitized("Rows"),
-            ui::EntrySize::Single,
             vec![entry("a"), disabled("c")],
-            Vec::new(),
-        );
+        ));
         ui::Primitive::from(primitives::DivProps {
             children: vec![
                 tools,
                 disabled("off"),
                 rows,
-                ui::status_line(&ui::Line::sanitized(&self.told)),
+                ui::status_line(ui::Line::sanitized(&self.told)),
             ],
             ..primitives::DivProps::default()
         })

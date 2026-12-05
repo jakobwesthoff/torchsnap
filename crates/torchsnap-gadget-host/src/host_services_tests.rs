@@ -1625,13 +1625,11 @@ impl torchsnap_gadget_ui::View for PlainListView {
             actions: ui::Actions::new().primary("Run", ()),
             ..ui::ListEntry::new("one", ui::Line::sanitized("one"))
         });
-        ui::list(
+        ui::list(ui::List::new(
             "items",
             ui::Line::sanitized("Items"),
-            ui::EntrySize::Single,
             vec![row],
-            Vec::new(),
-        )
+        ))
     }
 }
 
@@ -2378,7 +2376,7 @@ fn inline_offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         title: format!("{owner} says"),
         score,
         actions: EntryActions::new().primary("Run", format!("{owner}-run")),
-        content: torchsnap_ui_kit::components::divider(torchsnap_ui_kit::tokens::Axis::Vertical),
+        content: torchsnap_ui_kit::components::horizontal_divider(),
         icons: Default::default(),
         markdown: Default::default(),
         images: Default::default(),

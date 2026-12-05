@@ -40,15 +40,16 @@ other crate of the workspace. The gadget runtime, the host API and the app
 depend on it, the gadget host and the built-in gadgets in their tests,
 and the SDK's `testing` feature.
 
-The validating methods that were inherent methods of `Node` and
-`ScoredInline` are the traits `ValidateContent` (`validate`),
-`ValidateView` (`validate_view_with`) and `ValidateInline`
-(`validate_with`) of the host crate, because an inherent impl cannot live
-in another crate. `torchsnap_gadget_sdk::testing` re-exports the three
-traits and the host types that gadget tests read (`Caps`, `Filter`,
-`ValidInline`, `ValidKind`, `validate_results`). `torchsnap_gadget_sdk::model`
-is the model crate's module with or without the `testing` feature, so a
-gadget's production code cannot name a host type.
+Reading a tree is the trait `FromWire` of the host crate, because an
+inherent impl cannot live in another crate: `from_wire` decodes and
+checks a tree as its `Root`, a `Primitive` for a view or a stats tree and
+an `InlineTree` for an inline view. `index` indexes a checked tree for
+the host's tables, and `validate_results` checks the rows of a search
+response. `torchsnap_gadget_sdk::testing` re-exports the host names that
+gadget tests read: `Caps`, `validate_results`, `FromWire`, `Root` and
+`index`. `torchsnap_gadget_sdk::model` is the model crate's module with
+or without the `testing` feature, so a gadget's production code cannot
+name a host type.
 
 Two numbers the author side needs moved to `limits`: `SECTIONS` and
 `LINE_GRAPHEMES`, which `Caps::HOST` reads. `clean_line` and

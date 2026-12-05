@@ -187,13 +187,7 @@ impl View for ListView {
                 })
             })
             .collect();
-        ui::list(
-            "notes",
-            ui::Line::sanitized("Notes"),
-            ui::EntrySize::Single,
-            rows,
-            Vec::new(),
-        )
+        ui::list(ui::List::new("notes", ui::Line::sanitized("Notes"), rows))
     }
 
     fn subscriptions(&self) -> Sub<ListMsg> {
@@ -226,7 +220,7 @@ impl View for OtherView {
     }
 
     fn view(&self) -> ui::Primitive<ListMsg> {
-        ui::status_line(&ui::Line::sanitized("other"))
+        ui::status_line(ui::Line::sanitized("other"))
     }
 
     fn close(self, _: &Notes) {

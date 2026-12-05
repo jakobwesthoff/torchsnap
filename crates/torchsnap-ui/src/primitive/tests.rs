@@ -3148,7 +3148,7 @@ fn a_wide_row_that_scrolls_in_from_below_widens_the_list(cx: &mut TestAppContext
 
 #[gpui::test]
 fn unwrapped_code_wider_than_its_pane_scrolls_sideways(cx: &mut TestAppContext) {
-    use torchsnap_ui_kit::components::code;
+    use torchsnap_ui_kit::components::{Code, code};
     let text = torchsnap_ui_kit::text::Block::new(format!("short\n{}", "x".repeat(300)))
         .expect("the code fits a block");
     let pane = Sizing {
@@ -3162,7 +3162,7 @@ fn unwrapped_code_wider_than_its_pane_scrolls_sideways(cx: &mut TestAppContext) 
         "pane",
         pane,
         Overflow::default(),
-        vec![code("code", line("Code"), &text, false)],
+        vec![code(Code::new("code", text.clone()))],
     );
     let (report, cx) = draw_reporting(cx, Rc::default(), tree);
     settle(cx);

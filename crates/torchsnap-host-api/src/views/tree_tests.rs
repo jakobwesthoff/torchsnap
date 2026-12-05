@@ -48,7 +48,7 @@ fn the_dismiss_command_answers_only_at_the_overlay_s_path() {
 
 #[test]
 fn from_checked_derives_the_tables_and_asks_for_markdown_and_icons() {
-    use torchsnap_ui_kit::components::{EntrySize, ListEntry, list, list_entry};
+    use torchsnap_ui_kit::components::{List, ListEntry, list, list_entry};
     use torchsnap_ui_kit::primitives::{DivProps, MarkdownProps};
     use torchsnap_ui_kit::text::{Block, Line};
 
@@ -66,13 +66,7 @@ fn from_checked_derives_the_tables_and_asks_for_markdown_and_icons() {
     });
     let tree = Primitive::from(DivProps {
         children: vec![
-            list(
-                "rows",
-                Line::sanitized("Rows"),
-                EntrySize::Single,
-                vec![row],
-                Vec::new(),
-            ),
+            list(List::new("rows", Line::sanitized("Rows"), vec![row])),
             notes,
         ],
         ..DivProps::default()

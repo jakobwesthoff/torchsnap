@@ -17,32 +17,43 @@ pub const CODE_LINE_HEIGHT: f32 = 20.0;
 /// The space between a line of code and the sides of its area.
 const CODE_INSET: f32 = 12.0;
 
-/// `text` as code under `key`, which keeps its scroll offset from tree to
-/// tree; `label` names it for a screen reader.
+/// A block of code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Code {
+    /// Keeps the code's scroll offset from tree to tree.
+    pub key: Key,
+    pub text: Block,
+    /// The lines wrap at the area's width instead of scrolling sideways.
+    pub wrap: bool,
+}
+
+impl Code {
+    /// `text` as code whose lines do not wrap.
+    pub fn new(key: impl Into<Key>, text: impl Into<Block>) -> Self {
+        Self {
+            key: key.into(),
+            text: text.into(),
+            wrap: false,
+        }
+    }
+}
+
+/// The tree of `code`, which has no label.
 ///
 /// Unwrapped, each line is a row of a `virtual_list` whose rows scroll
 /// sideways together, so only the lines in view are drawn. The list holds
 /// every line; the SDK cuts a long one to the excerpt the host asks for, as
 /// for any list. Its lines are read, not chosen (`reading`), so the search
 /// field's arrows and Return pass it by, and its Ctrl+D and Ctrl+U scroll
-/// it unless the view marks a `div` for them. Wrapped, the lines take the room they need, which a list
-/// of equal rows cannot, so the whole text is one `text` in a `div` as tall
-/// as its lines. It scrolls with what holds it, such as a `scroll_area`,
-/// whose scrolling the field's Ctrl+D and Ctrl+U reach.
-pub fn code<A>(
-    key: impl Into<Key>,
-    label: impl Into<Line>,
-    text: &Block,
-    wrap: bool,
-) -> Primitive<A> {
-    let key = key.into();
-    let label = label.into();
+/// it unless the view marks a `div` for them. Wrapped, the lines take the
+/// room they need, which a list of equal rows cannot, so the whole text is
+/// one `text` in a `div` as tall as its lines. It scrolls with what holds
+/// it, such as a `scroll_area`, whose scrolling the field's Ctrl+D and
+/// Ctrl+U reach.
+pub fn code<A>(code: Code) -> Primitive<A> {
+    let Code { key, text, wrap } = code;
     if wrap {
-        let mut area = flex(
-            Axis::Vertical,
-            0.0,
-            vec![Primitive::from(mono(text.clone()))],
-        );
+        let mut area = flex(Axis::Vertical, 0.0, vec![Primitive::from(mono(text))]);
         area.key = Some(key);
         area.layout.align = Align::Stretch;
         area.layout.padding = padding(CODE_INSET, CODE_INSET, 0.0, 0.0);
@@ -53,7 +64,7 @@ pub fn code<A>(
     let rows = text.split('\n').map(code_line).collect();
     Primitive::from(VirtualListProps {
         key,
-        label,
+        label: Line::default(),
         row_height: CODE_LINE_HEIGHT,
         section_height: None,
         total: None,

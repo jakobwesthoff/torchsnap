@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::commands::types::EntryActions;
-use torchsnap_ui_kit::components::divider;
+use torchsnap_ui_kit::components::horizontal_divider;
 
 fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
     InlineOffer {
@@ -13,7 +13,7 @@ fn offer(owner: &str, key: &str, score: u32) -> InlineOffer {
         title: key.to_owned(),
         score,
         actions: EntryActions::new(),
-        content: divider(torchsnap_ui_kit::tokens::Axis::Vertical),
+        content: horizontal_divider(),
         icons: Default::default(),
         markdown: Default::default(),
         images: Default::default(),

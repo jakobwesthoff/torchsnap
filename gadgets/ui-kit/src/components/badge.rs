@@ -16,14 +16,14 @@ pub const BADGE_HEIGHT: f32 = 20.0;
 /// rest. The label takes the colour text and icons of that scale take
 /// elsewhere: the secondary text on a neutral badge, the plain text on a
 /// warning one, as the amber is too light to read on its own fill.
-pub fn badge<A>(label: &Line, scale: Scale) -> Primitive<A> {
+pub fn badge<A>(label: impl Into<Line>, scale: Scale) -> Primitive<A> {
     let text_color = match scale {
         Scale::Neutral => Color::TextSecondary,
         Scale::Warning => Color::Text,
         Scale::Accent | Scale::Danger => scale.step(Step::of(9)),
         Scale::Success | Scale::Info => scale.step(Step::of(11)),
     };
-    let text = line_text(label, TextSize::Xs, Weight::Medium, text_color);
+    let text = line_text(&label.into(), TextSize::Xs, Weight::Medium, text_color);
     let mut props = flex(Axis::Horizontal, 0.0, vec![text]);
     props.layout.padding = padding(6.0, 6.0, 0.0, 0.0);
     props.sizing = fixed(Size::Auto, Size::Points(BADGE_HEIGHT));

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! What holds and separates other content: the card of an inline view, a
-//! titled group, a column, a scroll area, a divider and a spacer.
+//! titled group, a column, a scroll area, the dividers and a spacer.
 
 use super::{flex, line_text, padding};
 use crate::primitives::{DivProps, Sizing};
@@ -97,11 +97,11 @@ pub(super) fn selection_edge() -> Look {
 
 /// A group: `children` in a rounded, bordered body with a hairline between
 /// each two, under `title` when it has one.
-pub fn group<A>(title: Option<&Line>, children: Vec<Primitive<A>>) -> Primitive<A> {
+pub fn group<A>(title: Option<Line>, children: Vec<Primitive<A>>) -> Primitive<A> {
     let mut rows = Vec::with_capacity(children.len() * 2);
     for (index, child) in children.into_iter().enumerate() {
         if index > 0 {
-            rows.push(divider(Axis::Vertical));
+            rows.push(horizontal_divider());
         }
         rows.push(child);
     }
@@ -127,7 +127,7 @@ pub fn group<A>(title: Option<&Line>, children: Vec<Primitive<A>>) -> Primitive<
         Axis::Horizontal,
         0.0,
         vec![line_text(
-            title,
+            &title,
             TextSize::Sm,
             Weight::Regular,
             Color::TextSecondary,
@@ -144,20 +144,25 @@ pub fn group<A>(title: Option<&Line>, children: Vec<Primitive<A>>) -> Primitive<
     Primitive::from(column)
 }
 
-/// A 1 px line between the children of a `div` laid out along `parent`: a
-/// horizontal line in a column, a vertical one, as high as a line of body
-/// text, in a row.
-pub fn divider<A>(parent: Axis) -> Primitive<A> {
-    let size = match parent {
-        Axis::Vertical => Dimensions {
-            width: Size::Fraction(1.0),
-            height: Size::Points(1.0),
-        },
-        Axis::Horizontal => Dimensions {
-            width: Size::Points(1.0),
-            height: Size::Points(20.0),
-        },
-    };
+/// A horizontal 1 px line across the width of a column, between two of its
+/// children.
+pub fn horizontal_divider<A>() -> Primitive<A> {
+    hairline(Dimensions {
+        width: Size::Fraction(1.0),
+        height: Size::Points(1.0),
+    })
+}
+
+/// A vertical 1 px line between two children of a row, as high as a line
+/// of body text.
+pub fn vertical_divider<A>() -> Primitive<A> {
+    hairline(Dimensions {
+        width: Size::Points(1.0),
+        height: Size::Points(20.0),
+    })
+}
+
+fn hairline<A>(size: Dimensions<Size>) -> Primitive<A> {
     Primitive::from(DivProps {
         sizing: Sizing {
             size,
@@ -186,12 +191,37 @@ pub fn spacer<A>() -> Primitive<A> {
     })
 }
 
-/// `children` one above the other, `gap` points apart, each as wide as the
-/// column, inside `padding`.
-pub fn column<A>(gap: f32, padding: Edges<Space>, children: Vec<Primitive<A>>) -> Primitive<A> {
+/// Children one above the other, each as wide as the column.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Column<A> {
+    /// The points between two children.
+    pub gap: f32,
+    /// The points between the children and the column's edges.
+    pub padding: Edges<f32>,
+    pub children: Vec<Primitive<A>>,
+}
+
+impl<A> Column<A> {
+    /// `children` without a gap or padding.
+    pub fn new(children: Vec<Primitive<A>>) -> Self {
+        Self {
+            gap: 0.0,
+            padding: Edges::default(),
+            children,
+        }
+    }
+}
+
+/// The tree of `column`.
+pub fn column<A>(column: Column<A>) -> Primitive<A> {
+    let Column {
+        gap,
+        padding,
+        children,
+    } = column;
     let mut column = flex(Axis::Vertical, gap, children);
     column.layout.align = Align::Stretch;
-    column.layout.padding = padding;
+    column.layout.padding = padding.map(Space::Points);
     Primitive::from(column)
 }
 

@@ -507,7 +507,10 @@ let caption = ui::Primitive::from(ui::primitives::TextProps {
     color: ui::tokens::Color::TextSecondary,
     ..Default::default()
 });
-let content = ui::column(2.0, ui::Edges::default(), vec![value, caption]);
+let content = ui::column(ui::Column {
+    gap: 2.0,
+    ..ui::Column::new(vec![value, caption])
+});
 let view = ui::InlineTree::new("result", "4", content)
     .with_actions(
         Actions::new()
@@ -1023,9 +1026,17 @@ the host draws for its own screens ([the gadget UI
 specification](../spec/gadget-ui.md) describes each primitive). A view
 builds most of it with the shared components in `ui`, functions that
 return a `ui::Primitive`: `list_entry`, `list`, `grid`,
-`list_with_detail`, `column`, `scroll_area`, `group`, `divider`,
-`spacer`, `facts`, `status_line`, `badge`, `code`, `button`,
-`empty_state`, `dialog`, `progress`, `spinner` and the placeholders. A
+`list_with_detail`, `column`, `scroll_area`, `group`,
+`horizontal_divider`, `vertical_divider`, `spacer`, `facts`,
+`status_line`, `badge`, `code`, `button`, `empty_state`, `dialog`,
+`progress`, `spinner` and the placeholders. A component with more than
+two inputs takes a struct of the same name: `new` takes what it needs,
+such as `ui::List::new(key, label, rows)`, the other fields start at
+their defaults, and a struct update (`..ui::List::new(..)`) sets them.
+`list_entry`, `list`, `grid`, `list_with_detail`, `column`, `code`,
+`button`, `empty_state` and `dialog` work this way. A text input takes
+anything that converts into a `ui::Line` or `ui::Block`, an optional one
+an `Option<ui::Line>`, and a length is a number of points (`f32`). A
 primitive the components do not wrap, such as a `text`, a `markdown` or
 an `image`, is its props type from `ui::primitives` turned into a node
 with `ui::Primitive::from(..)`. The tokens (sizes, colours, axes) are in
@@ -1049,22 +1060,24 @@ at most one scrolling `div` that Ctrl+D and Ctrl+U scroll.
 
 ### Lists
 
-`ui::list(key, label, size, rows, sections)` is a virtual list: it draws
-only the rows in view. `key` names the list's excerpt and keeps its
-scroll offset from tree to tree, `label` names it for a screen reader,
-and every row is `size` high. `rows` is a `Vec` of rows or a
-`ui::RowSource` that builds them (see [Long lists](#long-lists)). A row
-is any tree, usually a `ui::list_entry`:
+`ui::list(ui::List { .. })` is a virtual list: it draws only the rows
+in view. `ui::List::new(key, label, rows)` is a list of `Single` rows
+without sections. `key` names the list's excerpt and keeps its scroll
+offset from tree to tree, `label` names it for a screen reader, and
+`rows` is a `Vec` of rows or a `ui::RowSource` that builds them (see
+[Long lists](#long-lists)). Every row is `size` high, `sections` puts
+headers above rows, and `active` makes the list the stop that takes the
+search field's keys (see [Keys and tab stops](#keys-and-tab-stops)). A
+row is any tree, usually a `ui::list_entry`:
 
 ```rust
 fn view(&self) -> ui::Primitive<Msg> {
     if self.notes.is_empty() {
         return ui::empty_state(ui::EmptyState {
-            key: "empty".into(),
             icon: Some(Icon::HeroIcon("document-text".into())),
-            title: "No notes".into(),
             description: Some("Notes you write show up here".into()),
             actions: Actions::new().primary("New Note", Msg::New),
+            ..ui::EmptyState::new("empty", "No notes")
         });
     }
     // Pinned notes first, under a section of their own.
@@ -1082,7 +1095,11 @@ fn view(&self) -> ui::Primitive<Msg> {
         });
     }
     let rows: Vec<_> = pinned.into_iter().chain(rest).map(row).collect();
-    ui::list("notes", "Notes", ui::EntrySize::Double, rows, sections)
+    ui::list(ui::List {
+        size: ui::EntrySize::Double,
+        sections,
+        ..ui::List::new("notes", "Notes", rows)
+    })
 }
 
 fn row(note: &Note) -> ui::Primitive<Msg> {
@@ -1131,8 +1148,10 @@ fn row(note: &Note) -> ui::Primitive<Msg> {
   row of its own, and each takes a header `ui::SECTION_HEIGHT` (28)
   points high above its first row.
 - While there is nothing to list, a view shows `ui::empty_state` in the
-  list's place, as the clipboard history does. With actions, the empty
-  state is an actionable, and a click runs its primary action.
+  list's place, as the clipboard history does.
+  `ui::EmptyState::new(key, title)` has no icon, hint or actions. With
+  actions, the empty state is an actionable keyed `key`, and a click runs
+  its primary action.
 - `Cmd::select(key)` selects the actionable keyed `key` in the first stop
   in tree order that holds it. `Cmd::select_in(stop_key_path, key)`
   selects it in the tabgroup, list or grid at that key path, for a key
@@ -1232,7 +1251,7 @@ fn view(&self) -> ui::Primitive<Msg> {
     let rows = ui::RowSource::new(entries.len(), move |range| {
         entries[range].iter().map(history_row).collect()
     });
-    ui::list("history", "History", ui::EntrySize::Single, rows, Vec::new())
+    ui::list(ui::List::new("history", "History", rows))
 }
 ```
 
@@ -1259,22 +1278,22 @@ and `Sync`. The SDK calls it as follows:
 A view that filters filters to indices and builds rows for the range:
 the calculator matches its whole history in `view` and its source builds
 the rows of the matches asked for, the emoji picker keeps its matches in
-an `Arc<[_]>` and builds the cells of the range. `ui::grid` and
-`ListWithDetail` take a source too.
+an `Arc<[_]>` and builds the cells of the range. `ui::Grid` and the
+list of a `ui::ListWithDetail` take a source too.
 
 ### Grids
 
-`ui::grid(key, label, min_cell_width, aspect, cells, sections)` is a
-virtual grid. The host takes as many columns as cells of
+`ui::grid(ui::Grid::new(key, label, min_cell_width, aspect, cells))` is
+a virtual grid. The host takes as many columns as cells of
 `min_cell_width` points fit, shares the width evenly between them and
-makes each cell `aspect` times as wide as high. A grid has no sections:
-the host refuses one with `sections`, so pass `Vec::new()`. A cell is
-any tree; an actionable makes it an entry to pick:
+makes each cell `aspect` times as wide as high. A grid has no sections.
+`active` marks the grid as `ui::List`'s does. A cell is any tree; an
+actionable makes it an entry to pick:
 
 ```rust
 fn emoji_grid(matches: &[Emoji]) -> ui::Primitive<Msg> {
     let cells: Vec<_> = matches.iter().map(cell).collect();
-    ui::grid("emoji", "Emoji", 64.0, 1.0, cells, Vec::new())
+    ui::grid(ui::Grid::new("emoji", "Emoji", 64.0, 1.0, cells))
 }
 
 fn cell(emoji: &Emoji) -> ui::Primitive<Msg> {
@@ -1332,12 +1351,10 @@ result list only. A view that ranks its own list adds the score of
 
 ### A detail beside the list
 
-`ui::list_with_detail(ui::ListWithDetail { .. })` puts a list at its
-share of the width (`ui::Share::Third`, `TwoFifths`, the default, or
-`Half`) and gives the rest of the width and the whole height to the
-detail of the selected row. The list takes `key`, `label`, `size`,
-`rows` and `sections` as `ui::list` does; `rows` is a `ui::RowSource`,
-which a `collect()` of rows or `vec.into()` makes. The detail pane has the divider
+`ui::list_with_detail(ui::ListWithDetail::new(list, detail))` puts a
+`ui::List` at its share of the width (`share`: `ui::Share::Third`,
+`TwoFifths`, the default, or `Half`) and gives the rest of the width and
+the whole height to the detail of the selected row. The detail pane has the divider
 to the list as its left border and no padding of its own. It clips, and
 it stretches the one tree the view sends as `detail` over its whole
 area, so the view lays the detail out itself. While `detail` is `None`
@@ -1358,34 +1375,28 @@ fn update(&mut self, _: &Notes, event: Event<Msg>) -> Cmd<Msg> {
 }
 
 fn view(&self) -> ui::Primitive<Msg> {
-    ui::list_with_detail(ui::ListWithDetail {
-        key: "notes".into(),
-        label: "Notes".into(),
+    let rows: Vec<_> = self.notes.iter().map(row).collect();
+    let list = ui::List {
         size: ui::EntrySize::Double,
-        rows: self.notes.iter().map(row).collect(),
-        sections: Vec::new(),
-        share: ui::Share::TwoFifths,
-        detail: self.shown.as_ref().map(detail),
-    })
+        ..ui::List::new("notes", "Notes", rows)
+    };
+    ui::list_with_detail(ui::ListWithDetail::new(
+        list,
+        self.shown.as_ref().map(detail),
+    ))
 }
 
 /// The note's text in a scroll area that Ctrl+D and Ctrl+U scroll from
 /// the search field, and under it, out of the scrolling, its facts.
 fn detail(note: &Note) -> ui::Primitive<Msg> {
-    let pad = ui::Space::Points(ui::DETAIL_PADDING);
     let body = ui::Primitive::from(ui::primitives::MarkdownProps {
         source: ui::Block::sanitized(&note.body),
     });
-    let content = ui::column(
-        12.0,
-        ui::Edges {
-            top: pad,
-            right: pad,
-            bottom: pad,
-            left: pad,
-        },
-        vec![body],
-    );
+    let content = ui::column(ui::Column {
+        gap: 12.0,
+        padding: ui::Edges::all(ui::DETAIL_PADDING),
+        ..ui::Column::new(vec![body])
+    });
     let facts = ui::facts(
         vec![ui::Fact {
             label: "Changed".into(),
@@ -1395,15 +1406,11 @@ fn detail(note: &Note) -> ui::Primitive<Msg> {
         }],
         ui::FactsLayout::Cells,
     );
-    ui::column(
-        0.0,
-        ui::Edges::default(),
-        vec![
-            ui::scroll_area(note.id.as_str(), vec![content]),
-            ui::divider(ui::tokens::Axis::Vertical),
-            facts,
-        ],
-    )
+    ui::column(ui::Column::new(vec![
+        ui::scroll_area(note.id.as_str(), vec![content]),
+        ui::horizontal_divider(),
+        facts,
+    ]))
 }
 ```
 
@@ -1417,8 +1424,9 @@ is shown, and another note's detail starts at its top.
 
 ### Scroll areas, code, markdown and other components
 
-- `ui::column(gap, padding, children)` stacks its children, each as wide
-  as the column, `gap` points apart, inside `padding`.
+- `ui::column(ui::Column::new(children))` stacks its children, each as
+  wide as the column, `gap` points apart, inside `padding`, an
+  `ui::Edges` of points; both start at 0.
 - `ui::scroll_area(key, children)` is a column that takes the free height
   of its parent and scrolls vertically. It is the area Ctrl+D and Ctrl+U
   scroll by half its height while the search field has focus, so a view
@@ -1429,8 +1437,9 @@ is shown, and another note's detail starts at its top.
   from tree to tree; a new key starts at the top.
 - What does not fit the view's area and is not in a scroll area, a list or
   a grid is clipped.
-- `ui::code(key, label, &text, wrap)` draws text in a monospaced face.
-  Unwrapped, each line is a row of a list that scrolls sideways, so only
+- `ui::code(ui::Code::new(key, text))` draws text in a monospaced face;
+  `key` keeps its scroll offset, and the code has no label. Unwrapped,
+  each line is a row of a list that scrolls sideways, so only
   the lines in view are drawn and a long text is cut into excerpts like
   any list. Its lines are read, not chosen: the search field's arrows and
   Return pass it by, and Ctrl+D and Ctrl+U scroll it from the field when
@@ -1451,16 +1460,17 @@ is shown, and another note's detail starts at its top.
 - `ui::group(title, children)` draws its children in a rounded,
   bordered body with a hairline between each two, under the title when
   it has one.
-- `ui::divider(axis)` is a 1 point line between the children of a `div`
-  laid out along `axis`; `ui::spacer()` pushes what follows it to the end
-  of its parent.
+- `ui::horizontal_divider()` is a 1 point line across a column between
+  two of its children, `ui::vertical_divider()` one as high as a line of
+  body text between two children of a row; `ui::spacer()` pushes what
+  follows it to the end of its parent.
 - `ui::facts(facts, layout)` lists `ui::Fact`s, each a label and a text or
   a relative time: `ui::FactsLayout::Rows`, a label beside its value per
   line, or `Cells`, cells of a label over its value, as many to a line as
   fit.
-- `ui::status_line(&line)` is a line of quiet status text, such as "3
+- `ui::status_line(text)` is a line of quiet status text, such as "3
   items, updated just now".
-- `ui::badge(&label, scale)` is a short label on a faint fill of a colour
+- `ui::badge(label, scale)` is a short label on a faint fill of a colour
   scale (`ui::tokens::Scale`).
 - `ui::progress(label, fraction)` is a track filled to `fraction`, or
   without one a bar that slides along it; `ui::spinner()` is the turning
@@ -1493,7 +1503,8 @@ tabgroup (`ui::primitives::TabgroupProps`) makes the actionables inside
 it one stop, inside which the arrows move the selection: members in one
 column take Up and Down, members in one row Left and Right, others all
 four. `initial` names the member it selects first and after a query
-change; `active` marks the group that takes the search field's arrows.
+change; `active` marks the group that takes the search field's arrows,
+as the `active` field of `ui::List` and `ui::Grid` marks a list or grid.
 Without `active`, the first tabgroup, list or grid in tree order takes
 them; a lone actionable and code never do. Once Tab has put the focus on
 another tabgroup, list or grid, the keys, the footer and
@@ -1514,7 +1525,10 @@ fn toolbar() -> ui::Primitive<Msg> {
         key: "toolbar".into(),
         active: false,
         initial: None,
-        child: ui::column(8.0, ui::Edges::default(), vec![new, retry]),
+        child: ui::column(ui::Column {
+            gap: 8.0,
+            ..ui::Column::new(vec![new, retry])
+        }),
     })
 }
 ```
@@ -1526,7 +1540,9 @@ tree stays valid while its buttons turn disabled.
 `ui::dialog(ui::Dialog { .. })` is a modal dialog over the view, an
 `overlay` whose frame the host draws: a `tone` (a colour scale), an
 optional icon, a title, an optional message, a `confirm` action and an
-optional `cancel` action, each a label and a message. Return runs
+optional `cancel` action, each a label and a message.
+`ui::Dialog::new(key, tone, title, confirm)` has no icon, message or
+cancel. Return runs
 confirm; Escape sends the cancel message, or the confirm message for a
 dialog without cancel, which only informs, wherever the focus is. The
 selections behind the dialog stay, so after Cancel the list is where it
@@ -1540,22 +1556,20 @@ fn ask(view: &NotesView, list: ui::Primitive<Msg>) -> ui::Primitive<Msg> {
     if !view.asking {
         return list;
     }
+    let keep = ui::DialogAction {
+        label: "Keep".into(),
+        message: Msg::Keep,
+    };
     let dialog = ui::dialog(ui::Dialog {
-        key: "unsaved".into(),
-        tone: ui::tokens::Scale::Warning,
         icon: Some(Icon::HeroIcon("exclamation-triangle".into())),
-        title: "Keep the draft?".into(),
         message: Some(ui::Block::sanitized("The note has changes that are not saved.")),
-        confirm: ui::DialogAction {
-            label: "Keep".into(),
-            message: Msg::Keep,
-        },
         cancel: Some(ui::DialogAction {
             label: "Discard".into(),
             message: Msg::Discard,
         }),
+        ..ui::Dialog::new("unsaved", ui::tokens::Scale::Warning, "Keep the draft?", keep)
     });
-    ui::column(0.0, ui::Edges::default(), vec![list, dialog])
+    ui::column(ui::Column::new(vec![list, dialog]))
 }
 ```
 

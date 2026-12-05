@@ -34,7 +34,7 @@ fn holds(tree: &Tree, wanted: &Tree) -> bool {
 
 /// The status line of the fetch, as the kit draws it.
 fn status(line: &str) -> Tree {
-    ui::status_line(&ui::Line::sanitized(line))
+    ui::status_line(ui::Line::sanitized(line))
 }
 
 #[test]
@@ -116,16 +116,15 @@ fn the_echo_view_greets_above_the_echo() {
     let ui::Primitive::Div(root) = echo.tree() else {
         panic!("the view's root is a column");
     };
-    let greeting = ui::column(
-        0.0,
-        ui::Edges {
-            top: ui::Space::Points(12.0),
-            right: ui::Space::Points(16.0),
-            bottom: ui::Space::Points(12.0),
-            left: ui::Space::Points(16.0),
+    let greeting = ui::column(ui::Column {
+        padding: ui::Edges {
+            top: 12.0,
+            right: 16.0,
+            bottom: 12.0,
+            left: 16.0,
         },
-        vec![text("Hello from WASM gadget!", TextSize::Lg)],
-    );
+        ..ui::Column::new(vec![text("Hello from WASM gadget!", TextSize::Lg)])
+    });
     assert_eq!(root.children[0], greeting);
 }
 

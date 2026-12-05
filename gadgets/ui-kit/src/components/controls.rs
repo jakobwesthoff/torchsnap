@@ -183,6 +183,19 @@ pub struct EmptyState<A> {
     pub actions: Actions<A>,
 }
 
+impl<A> EmptyState<A> {
+    /// An empty state reading `title`, without an icon, a hint or actions.
+    pub fn new(key: impl Into<Key>, title: impl Into<Line>) -> Self {
+        Self {
+            key: key.into(),
+            icon: None,
+            title: title.into(),
+            description: None,
+            actions: Actions::new(),
+        }
+    }
+}
+
 /// The tree of `empty`. With actions it is an actionable that marks its
 /// selection as a list entry does.
 pub fn empty_state<A>(empty: EmptyState<A>) -> Primitive<A> {
@@ -250,6 +263,26 @@ pub struct Dialog<A> {
     /// The button Escape runs. Without it the dialog only informs, and
     /// Escape sends `confirm.message`.
     pub cancel: Option<DialogAction<A>>,
+}
+
+impl<A> Dialog<A> {
+    /// A dialog in `tone` asking `title`, with only the confirm button.
+    pub fn new(
+        key: impl Into<Key>,
+        tone: Scale,
+        title: impl Into<Line>,
+        confirm: DialogAction<A>,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            tone,
+            icon: None,
+            title: title.into(),
+            message: None,
+            confirm,
+            cancel: None,
+        }
+    }
 }
 
 /// A button of a dialog: what it reads and the message it sends.

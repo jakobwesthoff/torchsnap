@@ -170,14 +170,13 @@ impl View for Shelf {
                 .map(|&index| Shelf::cell(&books, &covers, index))
                 .collect()
         });
-        let grid = ui::grid(
+        let grid = ui::grid(ui::Grid::new(
             "books",
             ui::Line::sanitized("Books"),
             64.0,
             1.0,
             cells,
-            Vec::new(),
-        );
+        ));
         if self.detail_nodes == 0 {
             return grid;
         }

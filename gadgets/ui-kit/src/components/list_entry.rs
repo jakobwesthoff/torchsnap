@@ -263,7 +263,7 @@ fn accessory<A>(accessory: Accessory) -> Primitive<A> {
             line_text(&text, TextSize::Sm, Weight::Regular, Color::TextSecondary)
         }
         Accessory::Time { unix_seconds } => relative_time(unix_seconds, TextSize::Sm),
-        Accessory::Badge { label, scale } => badge(&label, scale),
+        Accessory::Badge { label, scale } => badge(label, scale),
         Accessory::Icon(icon) => Primitive::from(IconProps {
             icon,
             size: IconSize::Sm,

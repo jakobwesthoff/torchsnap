@@ -583,16 +583,14 @@ fn letter_row(letter: &str) -> ui::Primitive<NotesMsg> {
 
 /// A list keyed `letters` of one row per letter.
 fn letter_list(letters: &[String]) -> ui::Primitive<NotesMsg> {
-    ui::list(
+    ui::list(ui::List::new(
         "letters",
         ui::Line::sanitized("Letters"),
-        ui::EntrySize::Single,
         letters
             .iter()
             .map(|letter| letter_row(letter))
             .collect::<Vec<_>>(),
-        Vec::new(),
-    )
+    ))
 }
 
 /// A native view of 10 000 letters, for the excerpt the host asks for.

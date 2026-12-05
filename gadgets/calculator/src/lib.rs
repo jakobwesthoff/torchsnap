@@ -277,10 +277,9 @@ fn result_content<M>(expression: &str, result: &EvalResult) -> ui::Primitive<M> 
     } else {
         Color::Text
     };
-    ui::column(
-        4.0,
-        ui::Edges::default(),
-        vec![
+    ui::column(ui::Column {
+        gap: 4.0,
+        ..ui::Column::new(vec![
             text(
                 &result.value,
                 TextSize::ThreeXl,
@@ -293,8 +292,8 @@ fn result_content<M>(expression: &str, result: &EvalResult) -> ui::Primitive<M> 
                 Weight::Regular,
                 Color::TextSecondary,
             ),
-        ],
-    )
+        ])
+    })
 }
 
 /// A text the kit has no component for: the answer's lines, the hint and
@@ -310,12 +309,12 @@ fn text<M>(content: &str, size: TextSize, weight: Weight, color: Color) -> ui::P
 }
 
 /// Padding of `x` points at the sides and `y` above and below.
-fn inset(x: f32, y: f32) -> ui::Edges<ui::Space> {
+fn inset(x: f32, y: f32) -> ui::Edges<f32> {
     ui::Edges {
-        top: ui::Space::Points(y),
-        right: ui::Space::Points(x),
-        bottom: ui::Space::Points(y),
-        left: ui::Space::Points(x),
+        top: y,
+        right: x,
+        bottom: y,
+        left: x,
     }
 }
 
@@ -498,13 +497,7 @@ impl View for CalcView {
                     })
                     .collect()
             });
-            ui::list(
-                "history",
-                "History",
-                ui::EntrySize::Single,
-                rows,
-                Vec::new(),
-            )
+            ui::list(ui::List::new("history", "History", rows))
         } else if no_matches {
             ui::empty_state(empty_state("No matches found", None))
         } else {
@@ -523,7 +516,7 @@ impl View for CalcView {
 /// `column` is only as tall as its content, and a list takes its height
 /// from its parent.
 fn filling_column(parts: Vec<ui::Primitive<CalcMsg>>) -> ui::Primitive<CalcMsg> {
-    let mut column = ui::column(0.0, ui::Edges::default(), parts);
+    let mut column = ui::column(ui::Column::new(parts));
     if let ui::Primitive::Div(div) = &mut column {
         div.sizing.grow = 1.0;
         div.sizing.min.height = ui::Size::Points(0.0);
@@ -533,16 +526,15 @@ fn filling_column(parts: Vec<ui::Primitive<CalcMsg>>) -> ui::Primitive<CalcMsg> 
 
 /// What the view shows behind a bare `=`.
 fn hint() -> ui::Primitive<CalcMsg> {
-    ui::column(
-        0.0,
-        inset(16.0, 12.0),
-        vec![text(
+    ui::column(ui::Column {
+        padding: inset(16.0, 12.0),
+        ..ui::Column::new(vec![text(
             "Type a math expression, such as 2 + 3 * 4 or sqrt(144)",
             TextSize::Sm,
             Weight::Regular,
             Color::TextSecondary,
-        )],
-    )
+        )])
+    })
 }
 
 /// Why `expression` has no value: the evaluator's message over the
@@ -555,10 +547,9 @@ fn error_notice(message: &str, expression: &str) -> ui::Primitive<CalcMsg> {
         color_in: Default::default(),
         label: None,
     });
-    let texts = ui::column(
-        2.0,
-        ui::Edges::default(),
-        vec![
+    let texts = ui::column(ui::Column {
+        gap: 2.0,
+        ..ui::Column::new(vec![
             text(message, TextSize::Base, Weight::Regular, Color::Text),
             text(
                 expression,
@@ -566,14 +557,14 @@ fn error_notice(message: &str, expression: &str) -> ui::Primitive<CalcMsg> {
                 Weight::Regular,
                 Color::TextSecondary,
             ),
-        ],
-    );
+        ])
+    });
     ui::Primitive::from(DivProps {
         layout: Layout {
             axis: Axis::Horizontal,
             align: Align::Start,
             gap: ui::Space::Points(10.0),
-            padding: inset(16.0, 12.0),
+            padding: inset(16.0, 12.0).map(ui::Space::Points),
             ..Layout::default()
         },
         children: vec![icon, texts],
@@ -762,11 +753,16 @@ impl View for EntryView {
             ],
             ui::FactsLayout::Rows,
         );
-        ui::column(
-            12.0,
-            ui::Edges::default(),
-            vec![stop, ui::column(0.0, inset(16.0, 0.0), vec![facts])],
-        )
+        ui::column(ui::Column {
+            gap: 12.0,
+            ..ui::Column::new(vec![
+                stop,
+                ui::column(ui::Column {
+                    padding: inset(16.0, 0.0),
+                    ..ui::Column::new(vec![facts])
+                }),
+            ])
+        })
     }
 }
 

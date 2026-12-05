@@ -409,7 +409,7 @@ without_views!(Answers);
 fn texts_read_texts_and_markdown_in_tree_order() {
     let tree: ui::Primitive<String> = ui::Primitive::from(ui::primitives::DivProps {
         children: vec![
-            ui::status_line(&ui::Line::sanitized("one")),
+            ui::status_line(ui::Line::sanitized("one")),
             ui::Primitive::from(ui::primitives::MarkdownProps {
                 source: ui::Block::sanitized("**two**"),
             }),

@@ -135,7 +135,7 @@ impl View for ListView {
                 actions: Actions::new(),
             });
         }
-        ui::list("notes", "Notes", ui::EntrySize::Single, rows, Vec::new())
+        ui::list(ui::List::new("notes", "Notes", rows))
     }
 }
 

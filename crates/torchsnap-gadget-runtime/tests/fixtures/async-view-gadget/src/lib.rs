@@ -244,14 +244,10 @@ impl View for Page {
                 ui::list_entry(ui::ListEntry::new(key, title.as_str()))
             })
             .collect();
-        ui::column(
-            0.0,
-            ui::Edges::default(),
-            vec![
-                ui::status_line(&ui::Line::sanitized(&self.status)),
-                ui::list("items", "Items", ui::EntrySize::Single, rows, Vec::new()),
-            ],
-        )
+        ui::column(ui::Column::new(vec![
+                ui::status_line(ui::Line::sanitized(&self.status)),
+                ui::list(ui::List::new("items", "Items", rows)),
+            ]))
     }
 }
 

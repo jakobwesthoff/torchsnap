@@ -122,13 +122,15 @@ to decode. `corpus_tests.rs` decodes them and checks the decoder's pre-scan
 bounds against them. The released-copy check of ADR 100 does not cover the
 tree.
 
-**Icons and highlight units are resolved where the tree is checked.** The
-host passes a `Resolve` to `validate_view_with`, `validate_inline_with`,
-`validate_content_with` or `validate_results_with`. It runs once, after the
-last refusal, over the icons and highlights the checked tree keeps, so a
-refused tree and an icon the walk drops, such as a fourth accessory, cost it
-nothing. `KeepIcons` leaves icons as written and `Icons::new` resolves them
-with a closure. `map_icons` and `map_highlights` are not public.
+**The icons of rows are resolved where the rows are checked.** A tree of
+layout primitives is checked by `FromWire::from_wire`, which takes the
+tree, its `Root` and the `Caps` and no resolver. The rows of a search
+response are checked by `validate_results` or, with a `Resolve`, by
+`validate_results_with`. The resolver runs once, after the last refusal,
+over the icons of the rows the check keeps, so refused or dropped rows
+cost it nothing; their highlights stay the UTF-16 positions the host
+scores with. `KeepIcons` leaves icons as written and `Icons::new`
+resolves them with a closure.
 
 **A fraction that is not finite is `null`.** `serde_json` writes `NaN` and
 infinity as `null`, and the host reads a `null` fraction as an indeterminate

@@ -15,11 +15,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a minute ago shows up in the search without waiting for the next
   background refresh or a restart.
 
+- For gadget authors: the kit's components follow one convention. A
+  component with more than two inputs takes a struct with a `new` of
+  what it needs and fields for the rest: `ui::List`, `ui::Grid`,
+  `ui::Code::new(key, text)` (with `wrap`), `ui::Column::new(children)`
+  (with `gap` and `padding` in points, `ui::Edges<f32>`) and
+  `ui::ListWithDetail::new(list, detail)`, which holds a `ui::List`;
+  `ui::EmptyState::new(key, title)` and
+  `ui::Dialog::new(key, tone, title, confirm)` start the other two
+  structs. A text input takes anything that converts into a `ui::Line`
+  or `ui::Block` (`ui::status_line(text)`, `ui::badge(label, scale)`), an
+  optional one an `Option<ui::Line>` (`ui::group`, `ui::progress`).
+  `ui::horizontal_divider()` and `ui::vertical_divider()` name the line
+  they draw. Code has no label.
+
 - For gadget authors: a `virtual_list` or `virtual_grid` marked `active`
   takes the search field's keys, as a tabgroup marked `active` does, so a
-  view with two lists can give the field to the second. `ui::active`
-  marks a list, a grid or a tabgroup. A list marked `reading` cannot be
-  marked `active`.
+  view with two lists can give the field to the second. The `active`
+  field of `ui::List`, `ui::Grid` and `TabgroupProps` marks one. A list
+  marked `reading` cannot be marked `active`.
 
 - For maintainers: every change of the gadget API (the WIT and the
   manifest schema) is checked against a copy of the last
@@ -122,9 +136,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such a file in a task of its own, which the view starts through
   `to_gadget`.
 - For gadget authors: a view's list is
-  `ui::list(key, label, size, rows, sections)` and its grid
-  `ui::grid(key, label, min_cell_width, aspect, cells, sections)`; the key
-  keeps the scroll offset. A list of at most 300 items under 1 000 nodes
+  `ui::list(ui::List::new(key, label, rows))`, with `size`, `sections`
+  and `active` as fields, and its grid
+  `ui::grid(ui::Grid::new(key, label, min_cell_width, aspect, cells))`;
+  the key keeps the scroll offset. A list of at most 300 items under 1 000 nodes
   goes to the launcher whole; a longer one goes in the excerpt of at most
   512 items the launcher asks for. `ui::filter_list(items, query)` and,
   for a list with sections, `ui::filter_items(sections, items, query)`
@@ -159,10 +174,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source, `ui::RowSource::new(total, |range| rows)`, which builds the rows
   of the range it is asked for. The SDK asks it only for the rows of the
   excerpt it sends and, to find the key a `select` effect or an opening
-  view centres on, for the rows before that key. `ui::list`, `ui::grid`
-  and `ListWithDetail` take a source or a
-  `Vec` of rows; a `collect()` straight into `ui::list` or `ui::grid` now
-  names its type, `collect::<Vec<_>>()`. The clipboard history, the
+  view centres on, for the rows before that key. `ui::List`, `ui::Grid`
+  and the list of `ListWithDetail` take a source or a
+  `Vec` of rows; a `collect()` straight into `ui::List::new` or
+  `ui::Grid::new` names its type, `collect::<Vec<_>>()`. The clipboard history, the
   calculator's history and the emoji picker build their rows this way.
 - Settings, General, "Confirm destructive actions" makes the launcher ask
   before it runs an action that cannot be undone: Restart, Shut Down, Log

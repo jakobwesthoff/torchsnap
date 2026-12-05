@@ -332,7 +332,7 @@ fn entry_sizes_grow_by_a_line_of_twenty_points() {
 
 #[test]
 fn a_badge_is_its_label_on_step_3_of_its_scale() {
-    let tree: Tree = badge(&line("Beta"), Scale::Warning);
+    let tree: Tree = badge(line("Beta"), Scale::Warning);
     let Primitive::Div(frame) = &tree else {
         panic!("a badge is a div");
     };
@@ -344,7 +344,7 @@ fn a_badge_is_its_label_on_step_3_of_its_scale() {
 
 #[test]
 fn a_neutral_badge_writes_its_label_in_the_secondary_text() {
-    let tree: Tree = badge(&line("Draft"), Scale::Neutral);
+    let tree: Tree = badge(line("Draft"), Scale::Neutral);
     let color = nodes(&tree).into_iter().find_map(|node| match node {
         Primitive::Text(text) => Some(text.color),
         _ => None,
@@ -445,7 +445,7 @@ fn the_cards_child_is_the_first_child_of_its_parent_path() {
 #[test]
 fn a_group_puts_a_hairline_between_its_children_under_its_title() {
     let rows = vec![text_node("one"), text_node("two"), text_node("three")];
-    let tree: Tree = group(Some(&line("Recent")), rows);
+    let tree: Tree = group(Some(line("Recent")), rows);
     assert_eq!(texts(&tree), ["Recent", "one", "two", "three"]);
     let hairlines = nodes(&tree)
         .into_iter()
@@ -467,9 +467,9 @@ fn a_group_without_a_title_is_its_body() {
 }
 
 #[test]
-fn a_divider_runs_across_its_parents_axis() {
-    let in_column: Tree = divider(crate::tokens::Axis::Vertical);
-    let in_row: Tree = divider(crate::tokens::Axis::Horizontal);
+fn a_divider_draws_the_line_its_name_says() {
+    let in_column: Tree = horizontal_divider();
+    let in_row: Tree = vertical_divider();
     let size = |tree: &Tree| match tree {
         Primitive::Div(div) => div.sizing.size,
         _ => panic!("a divider is a div"),
@@ -489,20 +489,32 @@ fn a_spacer_takes_the_free_room() {
 
 #[test]
 fn a_column_stacks_its_children_across_its_width_inside_its_padding() {
-    let padding = Edges {
-        top: Space::Points(16.0),
-        right: Space::Points(16.0),
-        bottom: Space::Points(12.0),
-        left: Space::Points(16.0),
-    };
-    let tree: Tree = column(12.0, padding, vec![text_node("one"), text_node("two")]);
+    let tree: Tree = column(Column {
+        gap: 12.0,
+        padding: Edges {
+            top: 16.0,
+            right: 14.0,
+            bottom: 12.0,
+            left: 10.0,
+        },
+        ..Column::new(vec![text_node("one"), text_node("two")])
+    });
     let Primitive::Div(column) = &tree else {
         panic!("a column is a div");
     };
     assert_eq!(column.layout.axis, crate::tokens::Axis::Vertical);
     assert_eq!(column.layout.align, crate::tokens::Align::Stretch);
     assert_eq!(column.layout.gap, Space::Points(12.0));
-    assert_eq!(column.layout.padding, padding);
+    assert_eq!(
+        column.layout.padding,
+        Edges {
+            top: Space::Points(16.0),
+            right: Space::Points(14.0),
+            bottom: Space::Points(12.0),
+            left: Space::Points(10.0),
+        },
+        "each side in points where it was given"
+    );
     assert_eq!(column.sizing, crate::primitives::Sizing::default());
     assert_eq!(texts(&tree), ["one", "two"]);
     assert!(checks_clean(&tree));
@@ -587,7 +599,7 @@ fn facts_as_cells_wrap_at_their_width() {
 
 #[test]
 fn a_status_line_is_one_muted_line() {
-    let tree: Tree = status_line(&line("3 items"));
+    let tree: Tree = status_line(line("3 items"));
     assert_eq!(texts(&tree), ["3 items"]);
     let color = nodes(&tree).into_iter().find_map(|node| match node {
         Primitive::Text(text) => Some((text.color, text.max_lines)),
@@ -949,21 +961,28 @@ fn a_dialogs_buttons_start_on_confirm_so_return_runs_it() {
 /// `detail`, at a third of the width.
 fn list_with_detail_of(detail: Option<Tree>) -> Tree {
     list_with_detail(ListWithDetail {
-        key: "history".into(),
-        label: line("History"),
+        share: Share::Third,
+        ..ListWithDetail::new(history_list(), detail)
+    })
+}
+
+/// The list of [`list_with_detail_of`].
+fn history_list() -> List<String> {
+    List {
         size: EntrySize::Compact,
-        rows: vec![
-            list_entry(ListEntry::new("one", line("One"))),
-            list_entry(ListEntry::new("two", line("Two"))),
-        ]
-        .into(),
         sections: vec![crate::primitives::Section {
             title: line("Today"),
             first: 0,
         }],
-        share: Share::Third,
-        detail,
-    })
+        ..List::new(
+            "history",
+            line("History"),
+            vec![
+                list_entry(ListEntry::new("one", line("One"))),
+                list_entry(ListEntry::new("two", line("Two"))),
+            ],
+        )
+    }
 }
 
 /// The list pane and the detail pane of a list with detail.
@@ -988,26 +1007,14 @@ fn a_list_with_detail_puts_its_list_at_its_share_of_the_width() {
     let (list_pane, _) = panes(&tree);
     assert_eq!(list_pane.sizing.size.width, Size::Fraction(1.0 / 3.0));
     assert_eq!(list_pane.sizing.shrink, 0.0, "the share holds");
-    let expected: Tree = list(
-        "history",
-        line("History"),
-        EntrySize::Compact,
-        vec![
-            list_entry(ListEntry::new("one", line("One"))),
-            list_entry(ListEntry::new("two", line("Two"))),
-        ],
-        vec![crate::primitives::Section {
-            title: line("Today"),
-            first: 0,
-        }],
-    );
+    let expected: Tree = list(history_list());
     assert_eq!(list_pane.children, [expected]);
     assert!(checks_clean(&tree));
 }
 
 #[test]
 fn the_detail_pane_takes_the_rest_behind_the_divider_without_padding_and_clips() {
-    let detail = column(0.0, Edges::default(), vec![text_node("The whole clip")]);
+    let detail = column(Column::new(vec![text_node("The whole clip")]));
     let tree = list_with_detail_of(Some(detail));
     let (_, pane) = panes(&tree);
     assert_eq!(pane.sizing.grow, 1.0);
@@ -1026,7 +1033,10 @@ fn the_detail_pane_takes_the_rest_behind_the_divider_without_padding_and_clips()
 
 #[test]
 fn the_detail_pane_stretches_its_detail_over_its_whole_area() {
-    let detail = column(12.0, Edges::default(), vec![text_node("The whole clip")]);
+    let detail = column(Column {
+        gap: 12.0,
+        ..Column::new(vec![text_node("The whole clip")])
+    });
     let tree = list_with_detail_of(Some(detail));
     let (_, pane) = panes(&tree);
     assert_eq!(pane.layout.axis, crate::tokens::Axis::Vertical);
@@ -1084,12 +1094,7 @@ fn block(text: &str) -> crate::text::Block {
 
 #[test]
 fn unwrapped_code_is_a_list_of_one_row_a_line() {
-    let tree: Tree = code(
-        "source",
-        line("Source"),
-        &block("fn main() {\n\tprintln!();\n}"),
-        false,
-    );
+    let tree: Tree = code(Code::new("source", block("fn main() {\n\tprintln!();\n}")));
     let Primitive::VirtualList(list) = &tree else {
         panic!("unwrapped code is a virtual list");
     };
@@ -1106,12 +1111,15 @@ fn unwrapped_code_is_a_list_of_one_row_a_line() {
 
 #[test]
 fn unwrapped_code_is_read_and_wrapped_code_holds_no_list() {
-    let unwrapped: Tree = code("source", line("Source"), &block("a\nb"), false);
+    let unwrapped: Tree = code(Code::new("source", block("a\nb")));
     let Primitive::VirtualList(list) = &unwrapped else {
         panic!("unwrapped code is a virtual list");
     };
     assert!(list.reading, "its lines are read, not chosen");
-    let wrapped: Tree = code("source", line("Source"), &block("a\nb"), true);
+    let wrapped: Tree = code(Code {
+        wrap: true,
+        ..Code::new("source", block("a\nb"))
+    });
     assert!(
         !nodes(&wrapped)
             .into_iter()
@@ -1121,13 +1129,7 @@ fn unwrapped_code_is_read_and_wrapped_code_holds_no_list() {
 
 #[test]
 fn a_list_of_entries_is_chosen_from_not_read() {
-    let tree: Tree = list(
-        "notes",
-        line("Notes"),
-        EntrySize::Single,
-        Vec::new(),
-        Vec::new(),
-    );
+    let tree: Tree = list(List::new("notes", line("Notes"), Vec::new()));
     let Primitive::VirtualList(props) = &tree else {
         panic!("a list is a virtual list");
     };
@@ -1136,7 +1138,7 @@ fn a_list_of_entries_is_chosen_from_not_read() {
 
 #[test]
 fn unwrapped_code_scrolls_sideways_to_whole_lines() {
-    let tree: Tree = code("source", line("Source"), &block("a long line"), false);
+    let tree: Tree = code(Code::new("source", block("a long line")));
     let Primitive::VirtualList(list) = &tree else {
         panic!("unwrapped code is a virtual list");
     };
@@ -1155,7 +1157,7 @@ fn long_code_holds_every_line_for_the_sdk_to_cut() {
         .map(|n| n.to_string())
         .collect::<Vec<_>>()
         .join("\n");
-    let tree: Tree = code("source", line("Source"), &block(&long), false);
+    let tree: Tree = code(Code::new("source", block(&long)));
     let Primitive::VirtualList(list) = &tree else {
         panic!("unwrapped code is a virtual list");
     };
@@ -1165,7 +1167,10 @@ fn long_code_holds_every_line_for_the_sdk_to_cut() {
 
 #[test]
 fn wrapped_code_is_one_text_as_tall_as_its_lines() {
-    let tree: Tree = code("source", line("Source"), &block("a\nb"), true);
+    let tree: Tree = code(Code {
+        wrap: true,
+        ..Code::new("source", block("a\nb"))
+    });
     let Primitive::Div(area) = &tree else {
         panic!("wrapped code is a div");
     };
@@ -1185,7 +1190,7 @@ fn wrapped_code_is_one_text_as_tall_as_its_lines() {
 
 #[test]
 fn progress_fills_its_track_to_the_fraction_or_slides_without_one() {
-    let known: Tree = progress(Some(&line("Copying")), Some(0.25));
+    let known: Tree = progress(Some(line("Copying")), Some(0.25));
     assert_eq!(texts(&known), ["Copying"]);
     assert!(nodes(&known).into_iter().any(|node| matches!(
         node,
@@ -1296,7 +1301,10 @@ fn a_list_holds_its_rows_with_their_height_and_the_entry_placeholder() {
         list_entry::<String>(ListEntry::new("a", line("A"))),
         list_entry(ListEntry::new("b", line("B"))),
     ];
-    let tree: Tree = list("notes", line("Notes"), EntrySize::Double, rows, Vec::new());
+    let tree: Tree = list(List {
+        size: EntrySize::Double,
+        ..List::new("notes", line("Notes"), rows)
+    });
     let Primitive::VirtualList(props) = &tree else {
         panic!("a list is a virtual list");
     };
@@ -1315,7 +1323,10 @@ fn a_list_with_sections_gives_their_headers_room() {
         title: line("Today"),
         first: 0,
     }];
-    let tree: Tree = list("notes", line("Notes"), EntrySize::Single, rows, sections);
+    let tree: Tree = list(List {
+        sections,
+        ..List::new("notes", line("Notes"), rows)
+    });
     let Primitive::VirtualList(props) = &tree else {
         panic!("a list is a virtual list");
     };
@@ -1326,7 +1337,7 @@ fn a_list_with_sections_gives_their_headers_room() {
 #[test]
 fn a_grid_holds_its_cells_and_the_cell_placeholder() {
     let cells = vec![placeholder_cell::<String>(), placeholder_cell()];
-    let tree: Tree = grid("emoji", line("Emoji"), 64.0, 1.0, cells, Vec::new());
+    let tree: Tree = grid(Grid::new("emoji", line("Emoji"), 64.0, 1.0, cells));
     let Primitive::VirtualGrid(props) = &tree else {
         panic!("a grid is a virtual grid");
     };
@@ -1341,36 +1352,27 @@ fn a_grid_holds_its_cells_and_the_cell_placeholder() {
 // =========================================================
 
 #[test]
-fn active_marks_a_list_a_grid_or_a_tabgroup_and_leaves_the_rest() {
-    let marked = |tree: Tree| match active(tree) {
+fn a_list_or_a_grid_marked_active_carries_the_mark() {
+    let rows: Vec<Tree> = Vec::new();
+    let mark = |tree: Tree| match tree {
         Primitive::VirtualList(props) => props.active,
         Primitive::VirtualGrid(props) => props.active,
-        Primitive::Tabgroup(props) => props.active,
-        other => panic!("not a stop: {other:?}"),
+        other => panic!("not a collection: {other:?}"),
     };
-    let rows: Vec<Tree> = Vec::new();
-    assert!(marked(list(
-        "rows",
-        line("Rows"),
-        EntrySize::Single,
-        rows.clone(),
-        Vec::new()
-    )));
-    assert!(marked(grid(
-        "cells",
-        line("Cells"),
-        40.0,
-        1.0,
-        rows,
-        Vec::new()
-    )));
-    let group = Primitive::from(crate::primitives::TabgroupProps {
-        key: "buttons".into(),
-        active: false,
-        initial: None,
-        child: spacer(),
-    });
-    assert!(marked(group));
-    let text = Tree::from(TextProps::default());
-    assert_eq!(active(text.clone()), text);
+    let list_of = |active| {
+        list(List {
+            active,
+            ..List::new("rows", line("Rows"), rows.clone())
+        })
+    };
+    let grid_of = |active| {
+        grid(Grid {
+            active,
+            ..Grid::new("cells", line("Cells"), 40.0, 1.0, rows.clone())
+        })
+    };
+    assert!(mark(list_of(true)));
+    assert!(!mark(list_of(false)));
+    assert!(mark(grid_of(true)));
+    assert!(!mark(grid_of(false)));
 }

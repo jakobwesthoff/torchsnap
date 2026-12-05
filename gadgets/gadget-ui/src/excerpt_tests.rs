@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use torchsnap_ui_kit::components::{EntrySize, code, list};
+use torchsnap_ui_kit::components::{Code, List, code, list};
 use torchsnap_ui_kit::primitives::{ActionableProps, DivProps, ImageProps, TextProps};
 use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::{Actions, Primitive};
@@ -37,7 +37,7 @@ fn row(key: &str) -> Tree {
 /// A list keyed `key` of `count` rows keyed `r0`, `r1`, ….
 fn rows(key: &str, count: u32) -> Tree {
     let rows: Vec<Tree> = (0..count).map(|index| row(&format!("r{index}"))).collect();
-    list(key, line(key), EntrySize::Single, rows, Vec::new())
+    list(List::new(key, line(key), rows))
 }
 
 fn div(key: Option<&str>, children: Vec<Tree>) -> Tree {
@@ -234,13 +234,7 @@ fn two_lists_are_cut_by_their_own_asks() {
 #[test]
 fn a_list_inside_a_kept_row_is_cut_by_its_own_key_path() {
     let inner = div(Some("r0"), vec![rows("inner", 400)]);
-    let mut tree = list(
-        "outer",
-        line("Outer"),
-        EntrySize::Single,
-        vec![inner],
-        Vec::new(),
-    );
+    let mut tree = list(List::new("outer", line("Outer"), vec![inner]));
     let cut = cut(
         &mut tree,
         &asking(vec![ask("outer/r0/inner", 40, 10)]),
@@ -267,7 +261,7 @@ fn the_node_budget_ends_an_excerpt_early() {
             )
         })
         .collect();
-    let mut tree = list("rows", line("Rows"), EntrySize::Single, heavy, Vec::new());
+    let mut tree = list(List::new("rows", line("Rows"), heavy));
     let cut = cut(&mut tree, &asking(vec![ask("rows", 0, 200)]), 1_000);
     assert_eq!(cut.collections[0].sent, 100);
     assert_eq!(cut.collections[0].row_nodes, 1_000);
@@ -284,7 +278,7 @@ fn heavy_rows() -> Tree {
             )
         })
         .collect();
-    list("rows", line("Rows"), EntrySize::Single, heavy, Vec::new())
+    list(List::new("rows", line("Rows"), heavy))
 }
 
 #[test]
@@ -385,7 +379,7 @@ fn a_collection_taller_than_the_host_scrolls_is_reported() {
     let source = RowSource::new(500_000, |range: Range<usize>| {
         range.map(|index| row(&format!("r{index}"))).collect()
     });
-    let mut tree = list("rows", line("Rows"), EntrySize::Single, source, Vec::new());
+    let mut tree = list(List::new("rows", line("Rows"), source));
     let Primitive::VirtualList(props) = &tree else {
         unreachable!("built as a list");
     };
@@ -429,13 +423,7 @@ fn images_report_the_collection_and_item_they_stand_in() {
         None,
         vec![
             image("header"),
-            list(
-                "rows",
-                line("Rows"),
-                EntrySize::Single,
-                pictured,
-                Vec::new(),
-            ),
+            list(List::new("rows", line("Rows"), pictured)),
         ],
     );
     let cut = cut(&mut tree, &asking(vec![ask("rows", 100, 2)]), EXCERPT_NODES);
@@ -461,7 +449,7 @@ fn images_report_the_collection_and_item_they_stand_in() {
 #[test]
 fn long_code_is_cut_like_any_list() {
     let source: String = (0..5_000).map(|n| format!("{n}\n")).collect();
-    let mut tree: Tree = code("src", line("Source"), &Block::sanitized(&source), false);
+    let mut tree: Tree = code(Code::new("src", Block::sanitized(&source)));
     let cut = cut(&mut tree, &Asks::default(), EXCERPT_NODES);
     let collection = &cut.collections[0];
     assert!(collection.excerpted);
@@ -505,14 +493,14 @@ fn source_list(total: usize, nodes: usize) -> (Tree, Asked) {
             .push(range.clone());
         range.map(|index| numbered_row(index, nodes)).collect()
     });
-    let tree = list("rows", line("Rows"), EntrySize::Single, source, Vec::new());
+    let tree = list(List::new("rows", line("Rows"), source));
     (tree, log)
 }
 
 /// The same list with every row built.
 fn built_list(total: usize, nodes: usize) -> Tree {
     let rows: Vec<Tree> = (0..total).map(|index| numbered_row(index, nodes)).collect();
-    list("rows", line("Rows"), EntrySize::Single, rows, Vec::new())
+    list(List::new("rows", line("Rows"), rows))
 }
 
 #[test]
@@ -677,13 +665,7 @@ fn render_builds_a_source_s_excerpt_once() {
             range.map(|index| row(&format!("r{index}"))).collect()
         });
         let mut children: Vec<Tree> = (0..1_500).map(|_| text("x")).collect();
-        children.push(list(
-            "rows",
-            line("Rows"),
-            EntrySize::Single,
-            source,
-            Vec::new(),
-        ));
+        children.push(list(List::new("rows", line("Rows"), source)));
         div(None, children)
     };
     let rendered = render(view(), &asking(vec![ask("rows", 0, 500)]), |m: &String| {

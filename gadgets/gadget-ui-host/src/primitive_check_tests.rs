@@ -286,8 +286,8 @@ mod components {
     use torchsnap_ui_kit::components::*;
     use torchsnap_ui_kit::primitives::{Alt, DivProps, ImageProps, ImageSource, Sizing};
     use torchsnap_ui_kit::text::{Block, Line};
-    use torchsnap_ui_kit::tokens::{Axis, Scale};
-    use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Primitive, Size, Space};
+    use torchsnap_ui_kit::tokens::Scale;
+    use torchsnap_ui_kit::{Actions, Dimensions, Edges, Icon, Primitive, Size};
 
     use super::*;
 
@@ -336,17 +336,18 @@ mod components {
             })
         };
         passes("list entry", entry("one"));
-        passes("badge", badge(&line("Beta"), Scale::Warning));
+        passes("badge", badge(line("Beta"), Scale::Warning));
         passes("card", card(text("2 + 2 = 4")));
         passes(
             "group",
-            group(Some(&line("Recent")), vec![entry("a"), entry("b")]),
+            group(Some(line("Recent")), vec![entry("a"), entry("b")]),
         );
-        passes("divider", divider(Axis::Vertical));
+        passes("horizontal divider", horizontal_divider());
+        passes("vertical divider", vertical_divider());
         passes("spacer", spacer());
         passes("facts as rows", facts(sample_facts(), FactsLayout::Rows));
         passes("facts as cells", facts(sample_facts(), FactsLayout::Cells));
-        passes("status line", status_line(&line("3 items")));
+        passes("status line", status_line(line("3 items")));
         passes(
             "button",
             button(Button::new(
@@ -402,51 +403,43 @@ mod components {
             children: vec![Primitive::from(image)],
             ..DivProps::default()
         });
-        let content = column(
-            12.0,
-            Edges::all(Space::Points(16.0)),
-            vec![text("The whole clip"), image_box],
-        );
-        let detail = column(
-            0.0,
-            Edges::default(),
-            vec![
-                scroll_area("detail-one", vec![content]),
-                divider(Axis::Vertical),
-                facts(sample_facts(), FactsLayout::Cells),
-            ],
-        );
+        let content = column(Column {
+            gap: 12.0,
+            padding: Edges::all(16.0),
+            ..Column::new(vec![text("The whole clip"), image_box])
+        });
+        let detail = column(Column::new(vec![
+            scroll_area("detail-one", vec![content]),
+            horizontal_divider(),
+            facts(sample_facts(), FactsLayout::Cells),
+        ]));
         passes(
             "list with detail",
-            list_with_detail(ListWithDetail {
-                key: "history".into(),
-                label: line("History"),
-                size: EntrySize::Single,
-                rows: vec![entry("one"), entry("two")].into(),
-                sections: Vec::new(),
-                share: Share::default(),
-                detail: Some(detail),
-            }),
+            list_with_detail(ListWithDetail::new(
+                List::new("history", line("History"), vec![entry("one"), entry("two")]),
+                Some(detail),
+            )),
         );
         passes(
             "list with detail placeholder",
             list_with_detail(ListWithDetail {
-                key: "history".into(),
-                label: line("History"),
-                size: EntrySize::Single,
-                rows: vec![entry("one")].into(),
-                sections: Vec::new(),
                 share: Share::Half,
-                detail: None,
+                ..ListWithDetail::new(
+                    List::new("history", line("History"), vec![entry("one")]),
+                    None,
+                )
             }),
         );
         let source = Block::new("fn main() {}\n").expect("a test's block fits");
-        passes("code", code("source", line("Source"), &source, false));
+        passes("code", code(Code::new("source", source.clone())));
         passes(
             "wrapped code",
-            code("source", line("Source"), &source, true),
+            code(Code {
+                wrap: true,
+                ..Code::new("source", source)
+            }),
         );
-        passes("progress", progress(Some(&line("Copying")), Some(0.5)));
+        passes("progress", progress(Some(line("Copying")), Some(0.5)));
         passes("indeterminate progress", progress(None, None));
         passes("spinner", spinner());
         passes("placeholder entry", placeholder_entry(EntrySize::Single));

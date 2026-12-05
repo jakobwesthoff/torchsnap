@@ -119,7 +119,7 @@ fn badges(_: &mut Window, _: &mut App) -> AnyElement {
     ];
     let badges = scales
         .into_iter()
-        .map(|(label, scale)| badge(&line(label), scale))
+        .map(|(label, scale)| badge(line(label), scale))
         .collect();
     drawn(Primitive::from(DivProps {
         layout: Layout {
@@ -137,7 +137,7 @@ fn card_story(_: &mut Window, _: &mut App) -> AnyElement {
 
 fn group_story(_: &mut Window, _: &mut App) -> AnyElement {
     drawn(group(
-        Some(&line("Recent")),
+        Some(line("Recent")),
         vec![
             entry("row-1", "cargo test", EntrySize::Single),
             entry("row-2", "cargo build", EntrySize::Single),
@@ -220,44 +220,38 @@ fn empty(_: &mut Window, _: &mut App) -> AnyElement {
 /// scroll area, and its facts under it.
 fn list_with_detail_story(_: &mut Window, _: &mut App) -> AnyElement {
     let padding = |left, right, top, bottom| Edges {
-        top: Space::Points(top),
-        right: Space::Points(right),
-        bottom: Space::Points(bottom),
-        left: Space::Points(left),
+        top,
+        right,
+        bottom,
+        left,
     };
-    let content = kit_column(
-        12.0,
-        padding(DETAIL_PADDING, DETAIL_PADDING, DETAIL_PADDING, 0.0),
-        vec![text(
+    let content = kit_column(Column {
+        gap: 12.0,
+        padding: padding(DETAIL_PADDING, DETAIL_PADDING, DETAIL_PADDING, 0.0),
+        ..Column::new(vec![text(
             "cargo build --release --target x86_64-unknown-linux-gnu, copied from the terminal",
-        )],
-    );
-    let footer = kit_column(
-        12.0,
-        padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
-        vec![
-            divider(Axis::Vertical),
+        )])
+    });
+    let footer = kit_column(Column {
+        gap: 12.0,
+        padding: padding(DETAIL_PADDING, DETAIL_PADDING, 12.0, DETAIL_PADDING),
+        ..Column::new(vec![
+            horizontal_divider(),
             facts(sample_facts(), FactsLayout::Cells),
-        ],
-    );
-    let detail = kit_column(
-        0.0,
-        Edges::default(),
-        vec![scroll_area("detail-row-2", vec![content]), footer],
-    );
-    drawn(list_with_detail(ListWithDetail {
-        key: "history".into(),
-        label: line("History"),
-        size: EntrySize::Single,
-        rows: vec![
-            entry("row-1", "cargo test", EntrySize::Single),
-            entry("row-2", "cargo build", EntrySize::Single),
-        ]
-        .into(),
-        sections: Vec::new(),
-        share: Share::default(),
-        detail: Some(detail),
-    }))
+        ])
+    });
+    let detail = kit_column(Column::new(vec![
+        scroll_area("detail-row-2", vec![content]),
+        footer,
+    ]));
+    let rows = vec![
+        entry("row-1", "cargo test", EntrySize::Single),
+        entry("row-2", "cargo build", EntrySize::Single),
+    ];
+    drawn(list_with_detail(ListWithDetail::new(
+        List::new("history", line("History"), rows),
+        Some(detail),
+    )))
 }
 
 fn code_story(_: &mut Window, _: &mut App) -> AnyElement {
@@ -265,9 +259,9 @@ fn code_story(_: &mut Window, _: &mut App) -> AnyElement {
     let source = block(
         "fn main() {\n    let config = std::env::var(\"TORCHSNAP_CONFIG\").unwrap_or_else(|_| default_path());\n}",
     );
-    drawn(code("source", line("Source"), &source, false))
+    drawn(code(Code::new("source", source.clone())))
 }
 
 fn progress_story(_: &mut Window, _: &mut App) -> AnyElement {
-    drawn(progress(Some(&line("Copying 3 of 4")), Some(0.75)))
+    drawn(progress(Some(line("Copying 3 of 4")), Some(0.75)))
 }

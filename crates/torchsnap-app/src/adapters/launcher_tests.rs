@@ -1170,20 +1170,18 @@ fn the_launchers_inputs_become_the_hosts_events() {
 /// A view with one row titled "😀 é" with a star, built as the host
 /// builds it.
 fn core_tree() -> Arc<core_views::ViewTree> {
-    use torchsnap_ui_kit::components::{EntrySize, ListEntry, list, list_entry};
+    use torchsnap_ui_kit::components::{List, ListEntry, list, list_entry};
     let row = list_entry(ListEntry {
         icon: Some(GadgetIcon::HeroIcon("star".into())),
         actions: torchsnap_ui_kit::Actions::new().primary("Copy", "copy".to_owned()),
         title_highlights: vec![3],
         ..ListEntry::new("c", torchsnap_ui_kit::text::Line::sanitized("😀 é"))
     });
-    let tree = list(
+    let tree = list(List::new(
         "notes",
         torchsnap_ui_kit::text::Line::sanitized("Notes"),
-        EntrySize::Single,
         vec![row],
-        Vec::new(),
-    );
+    ));
     Arc::new(core_views::ViewTree::from_checked(
         tree,
         |_| Default::default(),
@@ -1464,7 +1462,7 @@ impl torchsnap_gadget_ui::View for ItemsView {
     /// state.
     fn view(&self) -> Primitive<String> {
         use torchsnap_ui_kit::components::{
-            EmptyState, EntrySize, ListEntry, empty_state, list, list_entry,
+            EmptyState, List, ListEntry, empty_state, list, list_entry,
         };
         use torchsnap_ui_kit::text::Line;
         let rows: Vec<Primitive<String>> = ["milk", "bread"]
@@ -1486,13 +1484,7 @@ impl torchsnap_gadget_ui::View for ItemsView {
                 actions: torchsnap_ui_kit::Actions::new(),
             });
         }
-        list(
-            "items",
-            Line::sanitized("Items"),
-            EntrySize::Single,
-            rows,
-            Vec::new(),
-        )
+        list(List::new("items", Line::sanitized("Items"), rows))
     }
 
     fn close(self, heard: &Heard) {

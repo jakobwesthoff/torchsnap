@@ -142,12 +142,12 @@ fn fact_cell<A>(fact: Fact) -> Primitive<A> {
 
 /// A line of quiet status text, such as "3 items, updated just now", at
 /// the bottom of a view.
-pub fn status_line<A>(text: &Line) -> Primitive<A> {
+pub fn status_line<A>(text: impl Into<Line>) -> Primitive<A> {
     let mut row = flex(
         Axis::Horizontal,
         0.0,
         vec![line_text(
-            text,
+            &text.into(),
             TextSize::Sm,
             Weight::Regular,
             Color::TextSecondary,

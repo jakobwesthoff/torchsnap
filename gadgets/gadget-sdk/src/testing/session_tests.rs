@@ -143,16 +143,16 @@ impl View for Checklist {
                 label: line(&self.query),
                 actions: ui::Actions::new().primary("Finish", ChecklistMsg::Finish),
                 disabled: false,
-                child: ui::status_line(&line(&self.query)),
+                child: ui::status_line(line(&self.query)),
             }));
         }
-        children.push(ui::status_line(&line(&format!("{} done", self.done.len()))));
+        children.push(ui::status_line(line(&format!("{} done", self.done.len()))));
         if self.mistake == Some(Mistake::TwoOverlays) {
             for _ in 0..2 {
                 children.push(ui::Primitive::from(ui::primitives::OverlayProps {
                     label: line("Sure?"),
                     dismiss: None,
-                    child: ui::status_line(&line("Sure?")),
+                    child: ui::status_line(line("Sure?")),
                 }));
             }
         }
@@ -176,13 +176,7 @@ impl View for Checklist {
                     })
                 })
                 .collect();
-            children.push(ui::list(
-                "done",
-                line("Done"),
-                ui::EntrySize::Single,
-                rows,
-                Vec::new(),
-            ));
+            children.push(ui::list(ui::List::new("done", line("Done"), rows)));
         }
         ui::Primitive::from(ui::primitives::DivProps {
             children,
@@ -482,13 +476,7 @@ impl View for Books {
                 })
             })
             .collect();
-        ui::list(
-            "books",
-            ui::Line::sanitized("Books"),
-            ui::EntrySize::Single,
-            rows,
-            Vec::new(),
-        )
+        ui::list(ui::List::new("books", ui::Line::sanitized("Books"), rows))
     }
 }
 

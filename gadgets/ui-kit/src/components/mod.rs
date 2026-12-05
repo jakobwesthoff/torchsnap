@@ -18,8 +18,8 @@ mod list_entry;
 mod list_with_detail;
 
 pub use badge::{BADGE_HEIGHT, badge};
-pub use code::{CODE_LINE_HEIGHT, code};
-pub use collections::{SECTION_HEIGHT, active, grid, list};
+pub use code::{CODE_LINE_HEIGHT, Code, code};
+pub use collections::{Grid, List, SECTION_HEIGHT, grid, list};
 pub use controls::{
     BUTTON_HEIGHT, Button, ButtonKind, ButtonSize, Dialog, DialogAction, EmptyState,
     SMALL_BUTTON_HEIGHT, button, dialog, empty_state,
@@ -33,8 +33,8 @@ pub use feedback::{
     placeholder_detail, placeholder_entry, placeholder_rows, progress, spinner,
 };
 pub use frames::{
-    CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, GROUP_TITLE_HEIGHT, card, card_child_parent, column, divider,
-    group, scroll_area, spacer,
+    CARD_MAX_HEIGHT, CARD_MIN_HEIGHT, Column, GROUP_TITLE_HEIGHT, card, card_child_parent, column,
+    group, horizontal_divider, scroll_area, spacer, vertical_divider,
 };
 pub use list_entry::{
     Accessory, ENTRY_ICON_BOX, ENTRY_ICON_SIZE, ENTRY_INSET, EntrySize, EntryText, ListEntry,

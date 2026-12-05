@@ -249,7 +249,7 @@ pub mod prelude {
 ///         Cmd::none()
 ///     }
 ///     fn view(&self) -> ui::Primitive<String> {
-///         ui::status_line(&ui::Line::sanitized("calc"))
+///         ui::status_line(ui::Line::sanitized("calc"))
 ///     }
 /// }
 ///

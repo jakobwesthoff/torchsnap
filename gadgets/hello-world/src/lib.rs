@@ -170,16 +170,15 @@ impl View for EchoView {
     }
 
     fn view(&self) -> ui::Primitive<EchoMsg> {
-        let greeting = ui::column(
-            0.0,
-            ui::Edges {
-                top: ui::Space::Points(12.0),
-                right: ui::Space::Points(16.0),
-                bottom: ui::Space::Points(12.0),
-                left: ui::Space::Points(16.0),
+        let greeting = ui::column(ui::Column {
+            padding: ui::Edges {
+                top: 12.0,
+                right: 16.0,
+                bottom: 12.0,
+                left: 16.0,
             },
-            vec![text("Hello from WASM gadget!", TextSize::Lg)],
-        );
+            ..ui::Column::new(vec![text("Hello from WASM gadget!", TextSize::Lg)])
+        });
         let typed = self.query.trim();
         // Until something is typed the echo says what to do and has
         // nothing to copy, so it is no stop.
@@ -206,9 +205,9 @@ impl View for EchoView {
         };
         let mut parts = vec![greeting, echo];
         if let Some(status) = &self.fetch {
-            parts.push(ui::status_line(&ui::Line::sanitized(status)));
+            parts.push(ui::status_line(ui::Line::sanitized(status)));
         }
-        ui::column(0.0, ui::Edges::default(), parts)
+        ui::column(ui::Column::new(parts))
     }
 }
 

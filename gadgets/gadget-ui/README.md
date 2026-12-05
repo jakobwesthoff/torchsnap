@@ -9,8 +9,8 @@ The host (`torchsnap-core`) and the gadget SDK both need to agree on these
 values without a WIT boundary in between. The SDK encodes them into the
 generated bindings, and core decodes the bindings back into them.
 
-The crate holds what a gadget links: `View` and its events, the window
-cut of a view's lists and grids (`window`), the matcher that ranks rows
+The crate holds what a gadget links: `View` and its events, the excerpt
+cut of a view's lists and grids (`excerpt`), the matcher that ranks rows
 and filters lists (`filter`), and the encoders that write a tree, an
 inline view or rows as the JSON text the host receives. A view's tree is
 a `torchsnap_ui_kit::Primitive`; `ui` re-exports the kit's primitives and
@@ -67,6 +67,7 @@ needs through `torchsnap_gadget_sdk::prelude`.
 - `src/cmd.rs`: `Cmd` and `Effect`.
 - `src/item.rs` and `src/filter.rs`: rows and the matcher behind `rank`
   and `filter_list`.
-- `src/window.rs`: how a view's long lists and grids are cut.
+- `src/excerpt.rs`: how a view's long lists and grids are cut to their
+  excerpts.
 - `src/limits.rs`: the sizes the host allows a gadget's calls.
 - `docs/api/gadget-development.md`: the gadget author's guide.

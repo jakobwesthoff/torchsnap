@@ -5,11 +5,10 @@
 //! A list beside the detail of its selected row.
 
 use super::feedback::placeholder_detail;
-use super::{EntrySize, flex, list};
-use crate::primitives::{DivProps, Section, Sizing};
-use crate::text::Line;
+use super::{List, flex, list};
+use crate::primitives::{DivProps, Sizing};
 use crate::tokens::{Align, Axis, Color, Look, Overflow, OverflowMode, Style};
-use crate::{Dimensions, Edges, Key, Primitive, RowSource, Size};
+use crate::{Dimensions, Edges, Primitive, Size};
 
 /// The room a detail leaves between its content and the pane's edges, as
 /// the clipboard history lays its detail out.
@@ -34,22 +33,26 @@ impl Share {
     }
 }
 
-/// A `list` of `rows` beside the detail of the selected row. `key`,
-/// `label`, `size`, `rows` and `sections` are the list's, as `list` takes
-/// them: `key` names the list's excerpt and keeps its scroll offset, and
-/// `rows` is built rows (`vec.into()`) or a [`RowSource`].
+/// A list beside the detail of its selected row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ListWithDetail<A> {
-    pub key: Key,
-    pub label: Line,
-    pub size: EntrySize,
-    pub rows: RowSource<Primitive<A>>,
-    pub sections: Vec<Section>,
+    pub list: List<A>,
     /// The list's share of the width; the detail takes the rest.
     pub share: Share,
     /// `None` while it is on its way or nothing is selected: the pane
     /// shows the placeholder.
     pub detail: Option<Primitive<A>>,
+}
+
+impl<A> ListWithDetail<A> {
+    /// `list` at the default share of the width beside `detail`.
+    pub fn new(list: List<A>, detail: Option<Primitive<A>>) -> Self {
+        Self {
+            list,
+            share: Share::default(),
+            detail,
+        }
+    }
 }
 
 /// The list at its share of the width, and the detail over the rest of
@@ -71,13 +74,7 @@ pub fn list_with_detail<A>(view: ListWithDetail<A>) -> Primitive<A> {
             axis: Axis::Vertical,
             ..Default::default()
         },
-        children: vec![list(
-            view.key,
-            view.label,
-            view.size,
-            view.rows,
-            view.sections,
-        )],
+        children: vec![list(view.list)],
         ..DivProps::default()
     });
     let mut row = flex(

@@ -559,7 +559,7 @@ impl View for PickerView {
                 .map(|found| cell(&catalogue.entries, found))
                 .collect()
         });
-        let grid = ui::grid("emoji", "Emoji", CELL_WIDTH, 1.0, cells, Vec::new());
+        let grid = ui::grid(ui::Grid::new("emoji", "Emoji", CELL_WIDTH, 1.0, cells));
         filling_column(vec![grid_pane(grid), caption(entries, named)])
     }
 
@@ -596,7 +596,7 @@ impl PickerView {
 /// kit's `column` is only as tall as its content, and a grid takes its
 /// height from its parent.
 fn filling_column(parts: Vec<ui::Primitive<PickerMsg>>) -> ui::Primitive<PickerMsg> {
-    let mut column = ui::column(0.0, ui::Edges::default(), parts);
+    let mut column = ui::column(ui::Column::new(parts));
     if let ui::Primitive::Div(div) = &mut column {
         div.sizing.grow = 1.0;
         div.sizing.min.height = ui::Size::Points(0.0);

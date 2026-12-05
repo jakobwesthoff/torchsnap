@@ -107,13 +107,7 @@ impl View for Letters {
                 })
             })
             .collect();
-        ui::list(
-            "letters",
-            "Letters",
-            ui::EntrySize::Single,
-            rows,
-            Vec::new(),
-        )
+        ui::list(ui::List::new("letters", "Letters", rows))
     }
 }
 

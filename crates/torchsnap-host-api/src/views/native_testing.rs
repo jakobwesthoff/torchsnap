@@ -284,13 +284,7 @@ impl View for NotesView {
                 actions: ui::Actions::new(),
             });
         }
-        ui::list(
-            "notes",
-            ui::Line::sanitized("Notes"),
-            ui::EntrySize::Single,
-            rows,
-            Vec::new(),
-        )
+        ui::list(ui::List::new("notes", ui::Line::sanitized("Notes"), rows))
     }
 
     fn subscriptions(&self) -> Sub<NotesMsg> {

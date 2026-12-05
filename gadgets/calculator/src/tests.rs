@@ -25,12 +25,12 @@ fn hero(name: &str) -> Icon {
     Icon::HeroIcon(name.into())
 }
 
-fn points(x: f32, y: f32) -> ui::Edges<ui::Space> {
+fn points(x: f32, y: f32) -> ui::Edges<f32> {
     ui::Edges {
-        top: ui::Space::Points(y),
-        right: ui::Space::Points(x),
-        bottom: ui::Space::Points(y),
-        left: ui::Space::Points(x),
+        top: y,
+        right: x,
+        bottom: y,
+        left: x,
     }
 }
 
@@ -52,10 +52,9 @@ fn answer(value: &str, expression: &str, boolean: bool) -> Tree {
     } else {
         Color::Text
     };
-    ui::column(
-        4.0,
-        ui::Edges::default(),
-        vec![
+    ui::column(ui::Column {
+        gap: 4.0,
+        ..ui::Column::new(vec![
             text(value, TextSize::ThreeXl, Weight::Semibold, colour),
             text(
                 expression,
@@ -63,8 +62,8 @@ fn answer(value: &str, expression: &str, boolean: bool) -> Tree {
                 Weight::Regular,
                 Color::TextSecondary,
             ),
-        ],
-    )
+        ])
+    })
 }
 
 fn copy_message(expression: &str, result: &str, result_type: &str) -> CalcMsg {
@@ -119,16 +118,15 @@ fn history_entry(
 const HINT: &str = "Type a math expression, such as 2 + 3 * 4 or sqrt(144)";
 
 fn hint() -> Tree {
-    ui::column(
-        0.0,
-        points(16.0, 12.0),
-        vec![text(
+    ui::column(ui::Column {
+        padding: points(16.0, 12.0),
+        ..ui::Column::new(vec![text(
             HINT,
             TextSize::Sm,
             Weight::Regular,
             Color::TextSecondary,
-        )],
-    )
+        )])
+    })
 }
 
 /// Why `expression` has no value: the danger icon beside the message over
@@ -141,10 +139,9 @@ fn error_notice(message: &str, expression: &str) -> Tree {
         color_in: Default::default(),
         label: None,
     });
-    let texts = ui::column(
-        2.0,
-        ui::Edges::default(),
-        vec![
+    let texts = ui::column(ui::Column {
+        gap: 2.0,
+        ..ui::Column::new(vec![
             text(message, TextSize::Base, Weight::Regular, Color::Text),
             text(
                 expression,
@@ -152,14 +149,14 @@ fn error_notice(message: &str, expression: &str) -> Tree {
                 Weight::Regular,
                 Color::TextSecondary,
             ),
-        ],
-    );
+        ])
+    });
     ui::Primitive::from(DivProps {
         layout: Layout {
             axis: Axis::Horizontal,
             align: Align::Start,
             gap: ui::Space::Points(10.0),
-            padding: points(16.0, 12.0),
+            padding: points(16.0, 12.0).map(ui::Space::Points),
             ..Layout::default()
         },
         children: vec![icon, texts],

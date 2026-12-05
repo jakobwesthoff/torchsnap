@@ -168,7 +168,7 @@ fn an_inline_travels_as_its_own_tree_and_keeps_its_commands() {
     let inline = ui::InlineTree::new(
         "result",
         ui::Line::sanitized("4"),
-        ui::status_line(&ui::Line::sanitized("2+2")),
+        ui::status_line(ui::Line::sanitized("2+2")),
     )
     .with_actions(ui::Actions::new().primary("Copy to Clipboard", Command::Copy("4".into())))
     .scored(1000);
@@ -226,7 +226,7 @@ fn an_inline_with_an_unencodable_command_is_dropped_and_the_rows_stay() {
     let inline = ui::InlineTree::new(
         "k",
         ui::Line::sanitized("t"),
-        ui::status_line(&ui::Line::sanitized("x")),
+        ui::status_line(ui::Line::sanitized("x")),
     )
     .with_actions(ui::Actions::new().primary("Go", Unencodable))
     .scored(1);

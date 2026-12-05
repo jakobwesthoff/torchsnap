@@ -353,7 +353,7 @@ impl View for Page {
     }
 
     fn view(&self) -> ui::Primitive<PageMsg> {
-        ui::status_line(&ui::Line::sanitized(&self.status))
+        ui::status_line(ui::Line::sanitized(&self.status))
     }
 
     fn subscriptions(&self) -> torchsnap_gadget_ui::Sub<PageMsg> {
@@ -432,13 +432,7 @@ impl View for Words {
                 })
             })
             .collect();
-        ui::list(
-            "words",
-            ui::Line::sanitized("Words"),
-            ui::EntrySize::Single,
-            rows,
-            Vec::new(),
-        )
+        ui::list(ui::List::new("words", ui::Line::sanitized("Words"), rows))
     }
 }
 

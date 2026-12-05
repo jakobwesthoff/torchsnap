@@ -84,6 +84,16 @@ impl<T: Copy> Edges<T> {
         }
     }
 
+    /// Each side turned by `side`, such as points into `Space::Points`.
+    pub fn map<U>(self, mut side: impl FnMut(T) -> U) -> Edges<U> {
+        Edges {
+            top: side(self.top),
+            right: side(self.right),
+            bottom: side(self.bottom),
+            left: side(self.left),
+        }
+    }
+
     /// The sides with their names, top, right, bottom, left.
     pub fn sides(&self) -> [(&'static str, T); 4] {
         [

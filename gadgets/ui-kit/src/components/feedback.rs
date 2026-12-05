@@ -43,7 +43,7 @@ fn shape<A>(width: Size, height: Size, fill: Color, radius: Radius) -> DivProps<
 /// Progress under an optional `label`: a track filled to `fraction`, or,
 /// without one, a bar that slides along the track while the end is not
 /// known.
-pub fn progress<A>(label: Option<&Line>, fraction: Option<f32>) -> Primitive<A> {
+pub fn progress<A>(label: Option<Line>, fraction: Option<f32>) -> Primitive<A> {
     let fill = match fraction {
         // A fraction that is no number, such as 0/0 for a copy of no
         // bytes, shows nothing done: the host refuses a size of NaN.
@@ -86,7 +86,7 @@ pub fn progress<A>(label: Option<&Line>, fraction: Option<f32>) -> Primitive<A> 
         Axis::Vertical,
         PROGRESS_GAP,
         vec![
-            line_text(label, TextSize::Sm, Weight::Regular, Color::TextSecondary),
+            line_text(&label, TextSize::Sm, Weight::Regular, Color::TextSecondary),
             track,
         ],
     );

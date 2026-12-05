@@ -488,21 +488,22 @@ impl View for HistoryView {
         // The whole history, however long, as a source: the cut asks it for
         // the rows of the excerpt the host shows.
         let entries = Arc::clone(&self.entries);
-        ui::list_with_detail(ui::ListWithDetail {
-            key: "history".into(),
-            label: ui::Line::sanitized("Clipboard history"),
+        let list = ui::List {
             size: ui::EntrySize::Compact,
-            rows: ui::RowSource::new(entries.len(), move |range| {
-                entries[range].iter().map(history_row).collect()
-            }),
-            sections: Vec::new(),
-            share: ui::Share::default(),
-            detail: self
-                .detail
-                .as_ref()
-                .filter(|detail| !detail.awaits_image())
-                .map(detail_tree),
-        })
+            ..ui::List::new(
+                "history",
+                ui::Line::sanitized("Clipboard history"),
+                ui::RowSource::new(entries.len(), move |range| {
+                    entries[range].iter().map(history_row).collect()
+                }),
+            )
+        };
+        let detail = self
+            .detail
+            .as_ref()
+            .filter(|detail| !detail.awaits_image())
+            .map(detail_tree);
+        ui::list_with_detail(ui::ListWithDetail::new(list, detail))
     }
 
     /// The preview of the detail's entry, under the key its image names.
@@ -581,54 +582,51 @@ fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
         let size = format!("{} × {}", preview.width, preview.height);
         facts.push(fact("Size", FactValue::Text(ui::Line::sanitized(&size))));
     }
-    let padded = ui::column(
-        12.0,
-        points(
+    let padded = ui::column(ui::Column {
+        gap: 12.0,
+        padding: points(
             ui::DETAIL_PADDING,
             ui::DETAIL_PADDING,
             ui::DETAIL_PADDING,
             0.0,
         ),
-        content,
-    );
-    let footer = ui::column(
-        12.0,
-        points(
+        ..ui::Column::new(content)
+    });
+    let footer = ui::column(ui::Column {
+        gap: 12.0,
+        padding: points(
             ui::DETAIL_PADDING,
             ui::DETAIL_PADDING,
             12.0,
             ui::DETAIL_PADDING,
         ),
-        vec![
-            ui::divider(ui::tokens::Axis::Vertical),
+        ..ui::Column::new(vec![
+            ui::horizontal_divider(),
             ui::facts(facts, ui::FactsLayout::Cells),
-        ],
-    );
-    ui::column(
-        0.0,
-        ui::Edges::default(),
-        vec![ui::scroll_area(entry.id.as_str(), vec![padded]), footer],
-    )
+        ])
+    });
+    ui::column(ui::Column::new(vec![
+        ui::scroll_area(entry.id.as_str(), vec![padded]),
+        footer,
+    ]))
 }
 
 /// Padding of `left`, `right`, `top` and `bottom` points.
-fn points(left: f32, right: f32, top: f32, bottom: f32) -> ui::Edges<ui::Space> {
+fn points(left: f32, right: f32, top: f32, bottom: f32) -> ui::Edges<f32> {
     ui::Edges {
-        top: ui::Space::Points(top),
-        right: ui::Space::Points(right),
-        bottom: ui::Space::Points(bottom),
-        left: ui::Space::Points(left),
+        top,
+        right,
+        bottom,
+        left,
     }
 }
 
 /// The entry's text as wrapped code.
 fn text_body(text: &str) -> ui::Primitive<HistoryMsg> {
-    ui::code(
-        "text",
-        ui::Line::sanitized("Copied text"),
-        &ui::Block::sanitized(text),
-        true,
-    )
+    ui::code(ui::Code {
+        wrap: true,
+        ..ui::Code::new("text", ui::Block::sanitized(text))
+    })
 }
 
 /// A secondary line of text, such as what stands in for a missing preview.

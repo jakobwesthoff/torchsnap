@@ -2,9 +2,8 @@
 
 This specification describes the gadget UI of gadget API 0.12: a small set
 of layout primitives that the host renders, and components built from
-them that host and gadgets share. ADR 0078 records the decision. Until
-the steps of [the plan](gadget-ui-plan.md) are done, the code implements
-the high-level node kinds of API 0.11.
+them that host and gadgets share. ADR 0078 records the decision. The
+host, the SDK and the bundled gadgets implement API 0.12.
 
 ## Structure
 
@@ -513,8 +512,8 @@ Rules for `tabgroup`:
   group's element too. A `div` around it makes the group's element, and
   the scrolling `div` inside is the next stop.
 - `active` marks the stop that gets the search field's keys: a tabgroup,
-  a list or a grid, such as the second of two lists (the kit's `active`
-  marks one). Without a marked stop, the first tabgroup, list or grid in
+  a list or a grid, such as the second of two lists (the `active` field
+  of the kit's `List` and `Grid`). Without a marked stop, the first tabgroup, list or grid in
   tree order is active; a list marked `reading` is never active.
 - `initial` names the key of the member a group selects when it first
   appears and when the host starts its selection over, as after a query
@@ -601,13 +600,18 @@ not fit 140 pt keeps its start, and the card cuts its end.
 
 Built from primitives in `torchsnap_ui_kit::components`, used by the SDK
 and by the host: list entry, `card`, facts, badge, group, empty state,
-status line, list with detail, button, divider, spacer, column, scroll
-area, code, progress, spinner, placeholders, dialog. Each is a
-function that returns a `Primitive<A>`. The heights a gadget lays out
-by are constants of `torchsnap_ui_kit::components`, in points.
+status line, list with detail, button, horizontal and vertical
+divider, spacer, column, scroll area, code, progress, spinner,
+placeholders, dialog. Each is a function that returns a `Primitive<A>`.
+A component with more than two inputs takes a struct with a `new` of
+what it needs (`List`, `Grid`, `Code`, `Column`, `ListWithDetail`,
+`ListEntry`, `Button`, `EmptyState`, `Dialog`); a text input converts
+into a `Line` or `Block`, and lengths are `f32` points. The heights a
+gadget lays out by are constants of `torchsnap_ui_kit::components`, in
+points.
 
-- **Code** is a `virtual_list` with one `mono` text line per row, so only
-  the lines in view are drawn; a line keeps whole and the rows scroll
+- **Code** has no label. Unwrapped, it is a `virtual_list` with one
+  `mono` text line per row, so only the lines in view are drawn; a line keeps whole and the rows scroll
   sideways (`scroll_x`). The list is marked `reading`, so the field's
   arrows and Return pass it by, and Ctrl+D and Ctrl+U scroll it unless
   the view marks a `div` for them. It holds every line, and the excerpt cut sends a
@@ -623,7 +627,7 @@ by are constants of `torchsnap_ui_kit::components`, in points.
   box. The subtitle is a text or a relative time (`Subtitle::Time`). An
   entry is 56 points high with one line of subtitle, 20 more for each
   further line, and 44 as `EntrySize::Compact`.
-- **List with detail** puts a `list`, with its excerpt, sections and
+- **List with detail** puts a `List`, with its excerpt, sections and
   entry size, at its share of the width (a third, two fifths or a half)
   and gives the rest of the width and the whole height to the detail of
   the selected row. The detail pane has the divider to the list as its

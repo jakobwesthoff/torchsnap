@@ -24,7 +24,7 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_core::views::ParsedMarkdown;
 use torchsnap_ui::assets::HeroIconAssets;
-use torchsnap_ui_kit::components::{EntrySize, ListEntry, Subtitle, list, list_entry};
+use torchsnap_ui_kit::components::{List, ListEntry, Subtitle, list, list_entry};
 use torchsnap_ui_kit::primitives::{DivProps, ImageSource, TextProps};
 use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::{Actions, Primitive};
@@ -430,13 +430,7 @@ fn row(key: &str, title: &str, actions: Actions<String>) -> Tree {
 
 /// A list keyed `key` of `rows`.
 fn rows_list(key: &str, rows: Vec<Tree>) -> Tree {
-    list(
-        key,
-        Line::sanitized(key),
-        EntrySize::Single,
-        rows,
-        Vec::new(),
-    )
+    list(List::new(key, Line::sanitized(key), rows))
 }
 
 /// `children` one above the other in an unkeyed `div` that fills the
@@ -4509,14 +4503,13 @@ fn grid_tree(count: usize) -> (Arc<ViewTree>, bool) {
             )
         })
         .collect();
-    let grid = torchsnap_ui_kit::components::grid(
+    let grid = torchsnap_ui_kit::components::grid(torchsnap_ui_kit::components::Grid::new(
         "emoji",
         Line::sanitized("Emoji"),
         60.0,
         1.0,
         cells,
-        Vec::new(),
-    );
+    ));
     (checked(grid), true)
 }
 
@@ -5421,20 +5414,18 @@ fn notes_with_detail(detail: Tree) -> Arc<ViewTree> {
 
 /// The tree of [`notes_with_detail`] before the host takes it.
 fn notes_beside(detail: Tree) -> Tree {
-    let notes = (0..30)
+    let notes: Vec<Tree> = (0..30)
         .map(|note| {
             let key = format!("note {note}");
             row(&key, &key, Actions::new())
         })
         .collect();
     list_with_detail(ListWithDetail {
-        key: "notes".into(),
-        label: Line::sanitized("notes"),
-        size: EntrySize::Single,
-        rows: notes,
-        sections: Vec::new(),
         share: Share::TwoFifths,
-        detail: Some(detail),
+        ..ListWithDetail::new(
+            List::new("notes", Line::sanitized("notes"), notes),
+            Some(detail),
+        )
     })
 }
 
@@ -5515,10 +5506,13 @@ fn long_wrapped_code_in_the_detail_lets_the_detail_scroll_from_the_field(cx: &mu
     let tree = notes_with_detail(scroll_area(
         "detail",
         vec![torchsnap_ui_kit::components::code(
-            "text",
-            "Copied text",
-            &torchsnap_ui_kit::text::Block::sanitized(&source),
-            true,
+            torchsnap_ui_kit::components::Code {
+                wrap: true,
+                ..torchsnap_ui_kit::components::Code::new(
+                    "text",
+                    torchsnap_ui_kit::text::Block::sanitized(&source),
+                )
+            },
         )],
     ));
     port.deliver(1, update(1, 1, Some(tree), None, None, 0));
@@ -6480,7 +6474,7 @@ fn page_up_moves_the_selection_back_by_the_rows_in_view(cx: &mut TestAppContext)
 /// the stop; unwrapped code is a list of its lines and a stop itself.
 #[gpui::test]
 fn a_views_code_is_a_stop_of_tab(cx: &mut TestAppContext) {
-    use torchsnap_ui_kit::components::code;
+    use torchsnap_ui_kit::components::{Code, code};
 
     let lines = (0..200)
         .map(|line| format!("line {line}\n"))
@@ -6496,19 +6490,12 @@ fn a_views_code_is_a_stop_of_tab(cx: &mut TestAppContext) {
             Some(checked(column(vec![
                 scrolling_pane(
                     "log",
-                    code(
-                        "wrapped",
-                        Line::sanitized("Log"),
-                        &Block::sanitized(&lines),
-                        true,
-                    ),
+                    code(Code {
+                        wrap: true,
+                        ..Code::new("wrapped", Block::sanitized(&lines))
+                    }),
                 ),
-                pane(code(
-                    "lines",
-                    Line::sanitized("Log"),
-                    &Block::sanitized(&lines),
-                    false,
-                )),
+                pane(code(Code::new("lines", Block::sanitized(&lines)))),
             ]))),
             None,
             None,
@@ -6677,13 +6664,11 @@ fn a_link_inside_an_actionable_opens_through_the_host_and_a_click_beside_it_runs
 #[test]
 fn node_at_finds_a_node_by_its_host_path_and_a_row_by_its_place() {
     let row = |key: &str| list_entry::<String>(ListEntry::new(key, Line::sanitized(key)));
-    let mut rows = list(
+    let mut rows = list(List::new(
         "rows",
         Line::sanitized("Rows"),
-        EntrySize::Single,
         vec![row("a"), row("b")],
-        Vec::new(),
-    );
+    ));
     if let Primitive::VirtualList(props) = &mut rows {
         props.offset = 40;
         props.total = Some(100);
@@ -6794,12 +6779,10 @@ fn unwrapped_code(lines: usize) -> Tree {
         .map(|line| format!("let line_{line} = {line};"))
         .collect::<Vec<_>>()
         .join("\n");
-    torchsnap_ui_kit::components::code(
+    torchsnap_ui_kit::components::code(torchsnap_ui_kit::components::Code::new(
         "code",
-        "Source",
-        &torchsnap_ui_kit::text::Block::sanitized(&source),
-        false,
-    )
+        torchsnap_ui_kit::text::Block::sanitized(&source),
+    ))
 }
 
 /// The launcher on `=` with `tree` as its first tree, laid out.
@@ -7068,14 +7051,13 @@ fn list_above_grid() -> Arc<ViewTree> {
     let cells: Vec<_> = (0..30)
         .map(|n| opening_row(&format!("e{n}"), false))
         .collect();
-    let grid = torchsnap_ui_kit::components::grid(
+    let grid = torchsnap_ui_kit::components::grid(torchsnap_ui_kit::components::Grid::new(
         "emoji",
         Line::sanitized("Emoji"),
         60.0,
         1.0,
         cells,
-        Vec::new(),
-    );
+    ));
     checked(column(vec![pane(rows_list("rows", rows)), pane(grid)]))
 }
 
