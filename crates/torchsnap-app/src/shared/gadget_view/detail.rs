@@ -36,13 +36,16 @@ pub(super) const PANE_PADDING: f32 = 16.0;
 /// its bottom at their natural height while the rest of the detail takes
 /// the room that is left.
 struct Tail {
-    /// Where in the stack's children the tail starts: the facts, or the
-    /// divider before them.
-    start: usize,
-    /// The root stack's gap, which also separates the body from the tail.
+    /// Where in the stack's children the body ends: before the facts, or
+    /// before the divider that precedes them.
+    body_end: usize,
+    /// Where the facts stand in the stack's children.
+    facts: usize,
+    /// The root stack's gap, which also separates the body from the tail
+    /// and the hairline from the facts.
     gap: f32,
-    /// What the tail takes: its children, the gaps between them and the
-    /// space below it.
+    /// What the tail takes: the hairline, the facts, the gap between them
+    /// and the space below.
     height: f32,
 }
 
@@ -64,26 +67,26 @@ fn tail<I>(content: &ValidNode<I>, inner_width: f32) -> Option<Tail> {
     if !matches!(children[last].kind(), ValidKind::Facts { .. }) {
         return None;
     }
-    let start = match last.checked_sub(1) {
+    // The footer draws its own hairline above the facts, so a divider the
+    // gadget put there stays out of the body and is not drawn twice.
+    let body_end = match last.checked_sub(1) {
         Some(before) if matches!(children[before].kind(), ValidKind::Divider { .. }) => before,
         _ => last,
     };
-    if start == 0 {
+    if body_end == 0 {
         return None;
     }
-    let tail_children = &children[start..];
-    let heights: f32 = tail_children
-        .iter()
-        .map(|child| match child.kind() {
-            ValidKind::Facts { facts, .. } => facts_grid_height(facts.len(), inner_width),
-            _ => estimate_valid_height(child, &HOST),
-        })
-        .sum();
-    let gaps = tail_children.len().saturating_sub(1) as f32 * gap.points();
+    let ValidKind::Facts { facts, .. } = children[last].kind() else {
+        return None;
+    };
     Some(Tail {
-        start,
+        body_end,
+        facts: last,
         gap: gap.points(),
-        height: heights + gaps + PANE_PADDING,
+        height: HOST.divider
+            + gap.points()
+            + facts_grid_height(facts.len(), inner_width)
+            + PANE_PADDING,
     })
 }
 
@@ -259,13 +262,31 @@ impl<I: Eq + Hash + Clone + 'static> ViewSurface<I> {
                             .max(HOST.text_body);
                         let keyed = keyed.with_room(room);
                         let (body, facts) = keyed
-                            .stack_parts(&keyed.with_fact_cells(), node, tail.start, window, cx)
+                            .stack_parts(
+                                &keyed.with_fact_cells(),
+                                node,
+                                tail.body_end,
+                                tail.facts,
+                                window,
+                                cx,
+                            )
                             .expect("a tail exists only in a vertical stack");
                         pane.footer(
                             div()
                                 .w_full()
                                 .px(px(PANE_PADDING))
                                 .pb(px(PANE_PADDING))
+                                .flex()
+                                .flex_col()
+                                .gap(px(tail.gap))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "view-detail-hairline".into())
+                                        .w_full()
+                                        .h(px(HOST.divider))
+                                        .flex_none()
+                                        .bg(keyed.palette.border),
+                                )
                                 .child(facts),
                         )
                         .child(

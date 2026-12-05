@@ -1419,15 +1419,25 @@ const DETAIL_ROOM: f32 = 400.0;
 /// What the clipboard history sends for its details: a body, a divider and
 /// the facts, in a stack.
 fn detail_with_facts(body: ui::Node<String>, facts: &[(String, String)]) -> Arc<ValidView<String>> {
+    detail_with_facts_shape(body, facts, true)
+}
+
+/// [`detail_with_facts`], with the divider before the facts if `divider`.
+fn detail_with_facts_shape(
+    body: ui::Node<String>,
+    facts: &[(String, String)],
+    divider: bool,
+) -> Arc<ValidView<String>> {
     let notes = ["a"];
+    let stack = ui::vstack().key("body").gap(Gap::Medium).child(body);
+    let stack = if divider {
+        stack.child(ui::divider())
+    } else {
+        stack
+    };
     let detail = ui::detail(
         "a",
-        ui::vstack()
-            .key("body")
-            .gap(Gap::Medium)
-            .child(body)
-            .child(ui::divider())
-            .child(ui::facts(facts.iter().cloned()).key("facts")),
+        stack.child(ui::facts(facts.iter().cloned()).key("facts")),
     );
     let list = ui::list("Notes").items(&notes, |note| *note, |note| ui::item(*note, *note));
     Arc::new(view_of(ui::with_detail(list, Some(detail)).into(), 50))
@@ -1792,4 +1802,31 @@ fn a_pane_narrower_than_a_cell_stacks_the_facts_in_one_column(cx: &mut TestAppCo
         first.right() <= pane.right() - px(detail::PANE_PADDING),
         "{first:?} in {pane:?}"
     );
+}
+
+// ----- the hairline above the facts of a pane --------------------------------------
+
+#[gpui::test]
+fn the_footer_draws_one_hairline_above_the_facts_with_a_divider_or_without(
+    cx: &mut TestAppContext,
+) {
+    for divider in [true, false] {
+        let view = detail_with_facts_shape(code_of("hello"), &three_facts(), divider);
+        let shown = shared((view, Some(SurfaceStop::Item(0))));
+        let cx = split_surface(cx, shown, DETAIL_ROOM);
+        // The gadget's own divider is absorbed by the footer's hairline.
+        assert!(
+            cx.debug_bounds("view-divider:/#1/body/#1").is_none(),
+            "divider {divider}: the gadget's divider is drawn as well"
+        );
+        let facts = cx.debug_bounds("view-facts:/#1/body/facts").expect("facts");
+        let line = cx
+            .debug_bounds("view-detail-hairline")
+            .expect("the footer's hairline");
+        assert_eq!(
+            f32::from(facts.top() - line.bottom()),
+            Gap::Medium.points(),
+            "divider {divider}: the stack's gap lies between hairline and facts"
+        );
+    }
 }

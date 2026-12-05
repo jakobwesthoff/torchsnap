@@ -22,10 +22,12 @@ Facts at the bottom:
 
 - A detail whose root is a vertical stack that ends in facts, with a divider
   before them or without, and has at least one node before that, is drawn
-  in two parts. The facts, and the divider before them, form a footer of
-  the pane at its natural height. The nodes before them take the rest of
-  the height and scroll when they are taller. The stack's gap lies between
-  the two parts. A detail of another shape is drawn as one piece.
+  in two parts. The facts form a footer of the pane at its natural height,
+  under a hairline that the pane draws; a divider the gadget put before
+  the facts is not drawn. The nodes before them take the rest of the
+  height and scroll when they are taller. The stack's gap lies between the
+  two parts and between the hairline and the facts. A detail of another
+  shape is drawn as one piece.
 - The facts of the footer are cells of a small label over its value, 128
   points wide with 24 points between cells of a row and 12 between rows.
   Cells wrap into further rows when they do not fit the width of the

@@ -478,6 +478,10 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                 Axis::Vertical => div().w_full().h(px(HOST.divider)),
                 Axis::Horizontal => div().w(px(HOST.divider)).h(px(HOST.text_body)),
             }
+            .debug_selector({
+                let path = node.path().to_owned();
+                move || format!("view-divider:{path}")
+            })
             .flex_none()
             .bg(self.palette.border)
             .into_any_element(),
@@ -557,15 +561,17 @@ impl<I: Eq + Hash> Drawer<'_, I> {
     }
 
     /// The vertical stack `node` drawn as two stacks with its own gap and
-    /// alignment: its children before `split_at` drawn by `self`, and the
-    /// rest drawn by `tail_drawer`. `None` for
+    /// alignment: its children before `body_end` drawn by `self`, and those
+    /// from `tail_start` on drawn by `tail_drawer`; the ones between are left
+    /// out. `None` for
     /// any other node. The stack itself has no node of its own in the
     /// accessibility tree, so nothing is lost by drawing it in two parts.
     pub(super) fn stack_parts(
         &self,
         tail_drawer: &Drawer<'_, I>,
         node: &ValidNode<I>,
-        split_at: usize,
+        body_end: usize,
+        tail_start: usize,
         window: &mut Window,
         cx: &mut App,
     ) -> Option<(AnyElement, AnyElement)> {
@@ -579,7 +585,8 @@ impl<I: Eq + Hash> Drawer<'_, I> {
         else {
             return None;
         };
-        let (head, tail) = children.split_at(split_at.min(children.len()));
+        let head = &children[..body_end.min(children.len())];
+        let tail = &children[tail_start.min(children.len())..];
         Some((
             self.stack(Axis::Vertical, *gap, *align, head, window, cx),
             tail_drawer.stack(Axis::Vertical, *gap, *align, tail, window, cx),

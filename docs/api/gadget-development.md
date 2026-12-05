@@ -1157,7 +1157,9 @@ content or the collection's detail.
   keeps the facts at the bottom of the pane at their own height. The
   nodes before them take the rest of the height, and a text, code or
   picture among them takes the room it is given without scrolling the
-  pane. The stack's gap lies between the two parts. The facts of the
+  pane. The pane draws a hairline above the facts, so a divider put there
+  is not drawn. The stack's gap lies between the two parts and between
+  the hairline and the facts. The facts of the
   bottom part are cells of a small label over its value, side by side,
   and wrap into more rows when they do not fit the width. A detail of
   another shape is drawn as one piece that scrolls.
