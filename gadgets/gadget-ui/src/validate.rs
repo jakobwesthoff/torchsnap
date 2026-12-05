@@ -52,9 +52,15 @@ fn value_text_bytes(value: &Value) -> usize {
     }
 }
 
+/// The properties of a collection's section table. Sections over the cap
+/// join the last one kept instead of refusing the tree, so these lists are
+/// bounded only by the whole tree's list elements.
+const SECTION_TABLE: [&str; 2] = ["section-titles", "section-firsts"];
+
 /// Refuses a list property longer than the cap of one list, and returns
-/// its length for the cap of the whole tree.
-fn check_list_length(value: &Value, caps: &Caps, at: &str) -> Result<usize, Refusal> {
+/// its length for the cap of the whole tree. A section table's lists count
+/// only toward the whole tree.
+fn check_list_length(name: &str, value: &Value, caps: &Caps, at: &str) -> Result<usize, Refusal> {
     let length = match value {
         Value::Ints(list) => list.len(),
         Value::Floats(list) => list.len(),
@@ -62,7 +68,7 @@ fn check_list_length(value: &Value, caps: &Caps, at: &str) -> Result<usize, Refu
         Value::Nodes(list) => list.len(),
         _ => 0,
     };
-    if length > caps.list_elements {
+    if length > caps.list_elements && !SECTION_TABLE.contains(&name) {
         return Err(refuse(
             RefusalKind::ListTooLong,
             format!(
@@ -121,7 +127,7 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
                 format!("the tree property {:?} holds binary data", prop.name),
             ));
         }
-        list_elements += check_list_length(&prop.value, caps, "the tree")?;
+        list_elements += check_list_length(&prop.name, &prop.value, caps, "the tree")?;
         text_bytes += prop.name.len() + value_text_bytes(&prop.value);
     }
     check_list_total(list_elements, caps)?;
@@ -169,7 +175,7 @@ fn check_counts(wire: &WireTree, caps: &Caps) -> Result<(), Refusal> {
                     format!("{at}: the property {:?} holds binary data", prop.name),
                 ));
             }
-            list_elements += check_list_length(&prop.value, caps, &at)?;
+            list_elements += check_list_length(&prop.name, &prop.value, caps, &at)?;
             text_bytes += prop.name.len() + value_text_bytes(&prop.value);
         }
         check_list_total(list_elements, caps)?;
@@ -2472,6 +2478,17 @@ impl<'a> Walker<'a> {
                 continue;
             }
             table.push((title, first));
+        }
+        let merged = crate::collection::merge_sections(&mut table, self.caps.sections);
+        if merged > 0 {
+            self.diagnostics.push(
+                DiagnosticKind::SectionsMerged,
+                path,
+                format!(
+                    "{merged} sections over the limit of {} join the last section kept",
+                    self.caps.sections
+                ),
+            );
         }
         Ok(table)
     }

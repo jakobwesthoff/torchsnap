@@ -22,9 +22,19 @@ use crate::ui::Key;
 use crate::window::{self, WindowRequest};
 use crate::{Action, Icon};
 
-/// The most sections one collection sends. Sections after the last of
-/// them join it, so a list never loses an item to the cap.
-pub const MAX_SECTIONS: usize = 4_096;
+/// The most sections one collection sends, the host's cap. Sections after
+/// the last of them join it, so a list never loses an item to the cap.
+pub const MAX_SECTIONS: usize = crate::report::Caps::HOST.sections();
+
+/// Keeps the first `cap` of `starts`, the sections of a list by where
+/// they start. A section is its start up to the next one's, so the items of
+/// the dropped ones join the last section kept. Returns how many went. The
+/// SDK applies it before it sends a list and the host's validator again.
+pub(crate) fn merge_sections<T>(starts: &mut Vec<T>, cap: usize) -> usize {
+    let over = starts.len().saturating_sub(cap);
+    starts.truncate(cap);
+    over
+}
 
 /// A list of items, see [`list`] and [`grid`]. It borrows the slices its
 /// items come from and builds the items only when it turns into a node,
@@ -537,7 +547,7 @@ impl<'a, M, L> Collection<'a, M, L> {
         node.initial_index = initial_index;
         node.selected_index = selected_index;
         node.select_index = select_index;
-        node.sections.truncate(MAX_SECTIONS);
+        merge_sections(&mut node.sections, MAX_SECTIONS);
         node
     }
 }

@@ -728,3 +728,56 @@ fn a_long_list_converted_outside_a_scope_is_marked() {
         window::scope(ask(0, 50), || ui::vstack().child(list(&keys, 0)).into());
     assert!(!window::built_outside_scope(&scoped));
 }
+
+#[test]
+fn sections_past_the_4096th_join_the_last_one() {
+    let sections = 5_000_usize;
+    let titles: Vec<String> = (0..sections).map(|n| format!("S{n}")).collect();
+    let firsts: Vec<i64> = (0..sections as i64).collect();
+    let checked = valid(&by_hand(
+        vec![
+            i("total", 10_000),
+            Prop::new("section-titles", Value::Texts(titles)),
+            Prop::new("section-firsts", Value::Ints(firsts)),
+        ],
+        &["x", "y"],
+    ));
+
+    let runs = collection(&checked.value).sections();
+    assert_eq!(runs.len(), Caps::HOST.sections());
+    let last = runs.last().expect("sections");
+    assert_eq!(last.title(), Some("S4095"));
+    assert_eq!(
+        last.items(),
+        4_095..10_000,
+        "the later sections' items join it"
+    );
+    let kinds: Vec<_> = checked.diagnostics.iter().map(|d| d.kind).collect();
+    assert_eq!(kinds, [DiagnosticKind::SectionsMerged]);
+
+    // The whole tree's list elements still bound the table.
+    let sections = 9_000_usize;
+    let titles: Vec<String> = (0..sections).map(|n| format!("S{n}")).collect();
+    let firsts: Vec<i64> = (0..sections as i64).collect();
+    assert_eq!(
+        refusal(&by_hand(
+            vec![
+                i("total", 10_000),
+                Prop::new("section-titles", Value::Texts(titles)),
+                Prop::new("section-firsts", Value::Ints(firsts)),
+            ],
+            &["x", "y"],
+        )),
+        RefusalKind::TooManyListElements
+    );
+}
+
+#[test]
+fn the_sdk_sends_at_most_the_sections_the_host_keeps() {
+    assert_eq!(Caps::HOST.sections(), 4_096);
+    assert_eq!(crate::collection::MAX_SECTIONS, Caps::HOST.sections());
+    let mut starts: Vec<usize> = (0..5_000).collect();
+    assert_eq!(crate::collection::merge_sections(&mut starts, 4_096), 904);
+    assert_eq!(starts.len(), 4_096);
+    assert_eq!(starts.last(), Some(&4_095));
+}

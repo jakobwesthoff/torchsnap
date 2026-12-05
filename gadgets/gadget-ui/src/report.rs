@@ -30,6 +30,8 @@ pub struct Caps {
     pub(crate) block_chars: usize,
     pub(crate) items: usize,
     pub(crate) action_payload: usize,
+    /// Sections of one collection; later ones join the last.
+    pub(crate) sections: usize,
 }
 
 impl Caps {
@@ -50,7 +52,13 @@ impl Caps {
         block_chars: 128_000,
         items: crate::limits::LIST_ITEMS,
         action_payload: 4 * 1024,
+        sections: 4_096,
     };
+
+    /// How many sections one collection keeps; later ones join the last.
+    pub const fn sections(&self) -> usize {
+        self.sections
+    }
 }
 
 /// The rule a refused tree broke. Tests and logs name the rule, not a
@@ -145,6 +153,9 @@ pub enum DiagnosticKind {
     ViewOnly,
     /// A section of a view's list holds no item; it is dropped.
     EmptySection,
+    /// A view's list has more sections than the host keeps; the later ones
+    /// join the last section kept, with their items.
+    SectionsMerged,
     /// A group holds no child the validator kept; it is dropped.
     EmptyGroup,
     /// An author's check only: an accessory icon has no label, so a
