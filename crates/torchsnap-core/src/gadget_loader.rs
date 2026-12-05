@@ -535,6 +535,53 @@ mod tests {
         );
     }
 
+    /// The console shows the failure with the gadget's id, the step and
+    /// the host's own message, so a missing built-in gadget has a visible
+    /// reason there as well as in Settings.
+    #[test]
+    fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
+        let mut fixture = fixture();
+        let collector = crate::console::Collector::new(true);
+        fixture.host.set_console(collector.log());
+        let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
+        *services.directory_error.lock().expect("not poisoned") =
+            Some("the profile directory is unknown".into());
+        let context = ProvisioningContext {
+            services,
+            ..fixture.context
+        };
+
+        register_builtin_gadgets(&mut fixture.host, &context, NoApps, NoPanes);
+
+        let records: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.target == "gadget.load")
+            .collect();
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, crate::console::Level::Error);
+        assert_eq!(
+            records[0].fields,
+            [(
+                "source".to_owned(),
+                crate::console::Value::Text("Builtin".to_owned())
+            )]
+        );
+        let message = &records[0].message;
+        assert!(
+            message.starts_with("Could not register the built-in gadget clipboard-manager: "),
+            "{message}"
+        );
+        assert!(
+            message.contains("provision the capabilities of `clipboard-manager`: "),
+            "{message}"
+        );
+        assert!(
+            message.ends_with("the profile directory is unknown"),
+            "{message}"
+        );
+    }
+
     /// The error of a registration that failed names the gadget and the
     /// step, above the host's own message.
     #[test]
