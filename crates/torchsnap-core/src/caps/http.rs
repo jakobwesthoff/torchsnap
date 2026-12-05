@@ -1789,10 +1789,56 @@ mod tests {
         );
     }
 
+    /// Whether a connection to `127.0.0.1:<port>` is refused, so nothing
+    /// there can answer.
+    ///
+    /// A connection that succeeds or does not answer in time counts as
+    /// "something may answer": on macOS a bound socket that never
+    /// listens leaves the connecting side waiting instead of refusing it.
+    fn ipv4_loopback_refuses(port: u16) -> bool {
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        matches!(
+            std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(250)),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused
+        )
+    }
+
+    /// A listener on `[::1]` whose port number nothing answers on
+    /// `127.0.0.1`.
+    ///
+    /// The client tries `127.0.0.1` before `::1`, so a foreign process
+    /// that listens on the port number on IPv4 would answer first. A port
+    /// number that has such a listener is skipped. A process that starts
+    /// listening on it after the check, within the test's few
+    /// milliseconds, is not excluded: that takes a port bound on both
+    /// families, which no test can reserve on macOS without leaving the
+    /// connecting side waiting.
+    fn ipv6_only_listener() -> std::net::TcpListener {
+        for _ in 0..100 {
+            let listener = std::net::TcpListener::bind("[::1]:0").expect("bind ::1");
+            let port = listener.local_addr().expect("local address").port();
+            if ipv4_loopback_refuses(port) {
+                return listener;
+            }
+        }
+        panic!("no port number is unanswered on IPv4 loopback");
+    }
+
+    #[test]
+    fn a_port_with_a_listener_on_ipv4_loopback_is_not_taken_as_unanswered() {
+        let foreign = std::net::TcpListener::bind("127.0.0.1:0").expect("bind 127.0.0.1");
+        let taken = foreign.local_addr().expect("local address").port();
+        assert!(!ipv4_loopback_refuses(taken));
+
+        drop(foreign);
+
+        assert!(ipv4_loopback_refuses(taken));
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_listed_localhost_reaches_a_service_on_ipv6_loopback_only() {
         use std::io::{Read, Write};
-        let listener = std::net::TcpListener::bind("[::1]:0").expect("bind ::1");
+        let listener = ipv6_only_listener();
         let port = listener.local_addr().expect("local address").port();
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("a client connects");
