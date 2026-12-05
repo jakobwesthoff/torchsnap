@@ -160,9 +160,25 @@ fn effective_max_body(guest: Option<u64>) -> u64 {
     guest.map_or(RESPONSE_CAP, |limit| limit.min(RESPONSE_CAP))
 }
 
+/// The timeout of an awaited request when the guest names none.
+const AWAITED_DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The longest an awaited request may run, whatever the guest asks for.
+const AWAITED_MAX_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The timeout of an awaited request: the guest's own, clamped to the
+/// maximum, else the default.
+fn awaited_timeout(guest_ms: Option<u32>, default: Duration) -> Duration {
+    guest_ms.map_or(default, |ms| {
+        Duration::from_millis(u64::from(ms)).min(AWAITED_MAX_TIMEOUT)
+    })
+}
+
 pub struct HttpCap {
     origins: Vec<String>,
     client: Arc<Http>,
+    /// The timeout of an awaited request without a guest value.
+    awaited_default_timeout: Duration,
     insecure_client: Arc<OnceLock<Arc<Http>>>,
     /// Builds the client for `insecure_tls` requests on first use. A
     /// field so that a test can make the build fail.
@@ -179,6 +195,7 @@ impl HttpCap {
         Self {
             origins,
             client: Arc::new(Http::new()),
+            awaited_default_timeout: AWAITED_DEFAULT_TIMEOUT,
             insecure_client: Arc::new(OnceLock::new()),
             insecure_builder: build_insecure_client,
         }
@@ -207,12 +224,60 @@ impl HttpCap {
         Self {
             origins,
             client,
+            awaited_default_timeout: AWAITED_DEFAULT_TIMEOUT,
             insecure_client: Arc::new(OnceLock::new()),
             insecure_builder: build_insecure_client,
         }
     }
 
-    pub fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, HttpCapError> {
+    /// Replaces the timeout of an awaited request without a guest value,
+    /// so a test does not wait the real 10 s.
+    #[cfg(test)]
+    fn with_default_timeout(mut self, timeout: Duration) -> Self {
+        self.awaited_default_timeout = timeout;
+        self
+    }
+
+    /// Starts an awaited request. Every refusal that needs no network
+    /// (origin, URL, method, client) is a start error, so a gadget learns
+    /// of it before a request id exists. The returned future owns the
+    /// request: dropping it cancels the transfer and closes the connection.
+    pub fn start(
+        &self,
+        request: HttpRequest,
+    ) -> Result<
+        impl Future<Output = Result<HttpResponse, HttpCapError>> + Send + 'static,
+        HttpCapError,
+    > {
+        let default = self.awaited_default_timeout;
+        let builder = self.prepare(request, |guest_ms| Some(awaited_timeout(guest_ms, default)))?;
+        Ok(async move {
+            let mut response = builder
+                .send_async()
+                .await
+                .map_err(HttpCapError::from_request_error)?;
+            let status = response.status();
+            let headers = response.headers().to_vec();
+            let body = response
+                .bytes_async()
+                .await
+                .map_err(HttpCapError::from_request_error)?;
+            Ok(HttpResponse {
+                status,
+                headers,
+                body,
+            })
+        })
+    }
+
+    /// Checks the request against the grant and turns it into a
+    /// builder. `timeout_of` maps the guest's `timeout_ms` to the
+    /// timeout of this kind of request; `None` keeps the client's own.
+    fn prepare(
+        &self,
+        request: HttpRequest,
+        timeout_of: impl FnOnce(Option<u32>) -> Option<Duration>,
+    ) -> Result<crate::network::RequestBuilder, HttpCapError> {
         check_origin(&self.origins, &request.url)?;
 
         let method = to_reqwest_method(request.method)?;
@@ -230,10 +295,17 @@ impl HttpCap {
         if let Some(body) = request.body {
             builder = builder.body(body);
         }
-        if let Some(ms) = request.timeout_ms {
-            builder = builder.timeout(Duration::from_millis(ms as u64));
+        if let Some(timeout) = timeout_of(request.timeout_ms) {
+            builder = builder.timeout(timeout);
         }
         builder = builder.max_size(effective_max_body(request.max_body_size));
+        Ok(builder)
+    }
+
+    pub fn fetch(&self, request: HttpRequest) -> Result<HttpResponse, HttpCapError> {
+        let builder = self.prepare(request, |guest_ms| {
+            guest_ms.map(|ms| Duration::from_millis(u64::from(ms)))
+        })?;
 
         let (status, headers, body) =
             tokio::task::block_in_place(|| -> Result<_, HttpCapError> {
@@ -823,5 +895,192 @@ mod tests {
             }
             other => panic!("expected Other, got {other:?}"),
         }
+    }
+
+    // ─── The awaited twin ────────────────────────────────────
+
+    fn awaiting_cap(origins: &[&str]) -> HttpCap {
+        HttpCap::with_client(
+            origins.iter().map(|s| s.to_string()).collect(),
+            Arc::new(Http::new()),
+        )
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_awaited_request_returns_status_headers_and_body() {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        let _mock = server.mock(|when, then| {
+            when.method(GET).path("/hello");
+            then.status(201).header("x-answer", "42").body("hello");
+        });
+
+        let response = awaiting_cap(&["*"])
+            .start(get(server.url("/hello"), None))
+            .expect("the request starts")
+            .await
+            .expect("the request completes");
+
+        assert_eq!(response.status, 201);
+        assert_eq!(response.body, b"hello");
+        assert!(
+            response
+                .headers
+                .iter()
+                .any(|(name, value)| name == "x-answer" && value == "42"),
+            "{:?}",
+            response.headers
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_origin_off_the_list_is_refused_before_any_connection() {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(GET).path("/hello");
+            then.status(200);
+        });
+
+        let refused = awaiting_cap(&["https://example.com"]).start(get(server.url("/hello"), None));
+
+        assert!(
+            matches!(refused, Err(HttpCapError::PermissionDenied(_))),
+            "an origin off the list must fail the start"
+        );
+        assert_eq!(mock.calls(), 0, "no connection may be made");
+    }
+
+    #[test]
+    fn an_invalid_method_and_an_invalid_url_are_start_errors() {
+        let cap = awaiting_cap(&["*"]);
+        let mut request = get("http://127.0.0.1:1/".into(), None);
+        request.method = HttpMethod::Other("BAD METHOD".into());
+        assert!(matches!(
+            cap.start(request),
+            Err(HttpCapError::InvalidMethod { .. })
+        ));
+
+        let cap = awaiting_cap(&["https://example.com"]);
+        assert!(matches!(
+            cap.start(get("not-a-url".into(), None)),
+            Err(HttpCapError::InvalidUrl(_))
+        ));
+    }
+
+    async fn awaited_body_of(
+        len: usize,
+        max_body_size: Option<u64>,
+    ) -> Result<HttpResponse, HttpCapError> {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        let _mock = server.mock(|when, then| {
+            when.method(GET).path("/body");
+            then.status(200).body(vec![b'x'; len]);
+        });
+        let mut request = get(server.url("/body"), max_body_size);
+        request.timeout_ms = Some(20_000);
+        awaiting_cap(&["*"])
+            .start(request)
+            .expect("the request starts")
+            .await
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_awaited_body_over_the_cap_is_an_error() {
+        let error = awaited_body_of(RESPONSE_CAP as usize + 1, None)
+            .await
+            .expect_err("a body over the cap must be refused");
+        assert!(matches!(error, HttpCapError::Other(_)), "{error:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_guest_limit_lowers_the_awaited_cap_and_cannot_raise_it() {
+        awaited_body_of(1_000, Some(100))
+            .await
+            .expect_err("the guest lowered the limit");
+        awaited_body_of(RESPONSE_CAP as usize + 1, Some(u64::MAX))
+            .await
+            .expect_err("the guest cannot raise the cap");
+        let ok = awaited_body_of(RESPONSE_CAP as usize, None)
+            .await
+            .expect("a body at the cap is delivered");
+        assert_eq!(ok.body.len(), RESPONSE_CAP as usize);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dropping_the_future_in_the_body_closes_the_connection() {
+        use std::io::{Read, Write};
+        use std::sync::mpsc;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind a port");
+        let port = listener.local_addr().expect("local address").port();
+        let (sent_tx, sent_rx) = mpsc::channel();
+        let (closed_tx, closed_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("a client connects");
+            let mut request = [0u8; 2048];
+            let _read = stream.read(&mut request).expect("read the request");
+            // The chunk header promises 300 bytes, only 5 follow, and the
+            // connection stays open: the body is in progress.
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n12c\r\nhello")
+                .expect("write the partial response");
+            sent_tx.send(()).expect("the test is listening");
+            let mut sink = [0u8; 16];
+            while stream.read(&mut sink).is_ok_and(|read| read > 0) {}
+            closed_tx.send(()).expect("the test is listening");
+        });
+
+        let future = awaiting_cap(&["*"])
+            .start(get(format!("http://127.0.0.1:{port}/"), None))
+            .expect("the request starts");
+        let task = tokio::spawn(future);
+        sent_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the server sent the partial body");
+        task.abort();
+
+        closed_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the server saw the connection close");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_awaited_request_without_a_guest_timeout_uses_the_awaited_default() {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        let _mock = server.mock(|when, then| {
+            when.method(GET).path("/slow");
+            then.status(200).delay(Duration::from_secs(3));
+        });
+        let mut request = get(server.url("/slow"), None);
+        request.timeout_ms = None;
+
+        let result = awaiting_cap(&["*"])
+            .with_default_timeout(Duration::from_millis(100))
+            .start(request)
+            .expect("the request starts")
+            .await;
+
+        assert!(matches!(result, Err(HttpCapError::Timeout)), "{result:?}");
+    }
+
+    #[test]
+    fn a_guest_timeout_is_clamped_to_thirty_seconds() {
+        let default = AWAITED_DEFAULT_TIMEOUT;
+        assert_eq!(awaited_timeout(None, default), Duration::from_secs(10));
+        assert_eq!(
+            awaited_timeout(Some(250), default),
+            Duration::from_millis(250)
+        );
+        assert_eq!(
+            awaited_timeout(Some(30_000), default),
+            Duration::from_secs(30)
+        );
+        assert_eq!(
+            awaited_timeout(Some(u32::MAX), default),
+            Duration::from_secs(30)
+        );
     }
 }

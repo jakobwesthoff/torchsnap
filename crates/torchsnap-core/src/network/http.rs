@@ -263,13 +263,27 @@ impl RequestBuilder {
 
     /// Execute the request and return a streaming response.
     ///
+    /// Blocks the calling thread on the host runtime; see
+    /// `send_async` for the request itself. Callers may be on the
+    /// main thread, Tokio `spawn_blocking` threads or other
+    /// non-runtime contexts, which is why the explicit runtime
+    /// handle is used.
+    pub fn send(self) -> Result<HttpResponse> {
+        crate::runtime::handle().block_on(self.send_async())
+    }
+
+    /// Execute the request and return a streaming response.
+    ///
     /// This initiates the HTTP request, reads the status and
     /// headers, and checks Content-Length against the max size
     /// limit (rejecting early if the server advertises a body
     /// larger than allowed). The response body is not read yet —
     /// use `read_chunk()`, `bytes()`, `text()`, or `json()` on
     /// the returned `HttpResponse` to consume it.
-    pub fn send(self) -> Result<HttpResponse> {
+    ///
+    /// Dropping the future cancels the request and closes the
+    /// connection.
+    pub async fn send_async(self) -> Result<HttpResponse> {
         let timeout = self.timeout.unwrap_or(self.default_timeout);
         let max_size = self.max_size.unwrap_or(self.default_max_size);
 
@@ -285,14 +299,7 @@ impl RequestBuilder {
             request = request.body(body);
         }
 
-        // Bridge sync→async: execute the request on the host's Tokio
-        // runtime. Uses the explicit handle because callers may
-        // be on the main thread, Tokio
-        // spawn_blocking threads, or other non-runtime contexts.
-        let handle = crate::runtime::handle();
-        let response = handle
-            .block_on(request.send())
-            .context("send HTTP request")?;
+        let response = request.send().await.context("send HTTP request")?;
 
         let status = response.status().as_u16();
 
@@ -393,24 +400,25 @@ impl HttpResponse {
     /// Each chunk is also appended to the internal buffer,
     /// accessible via `accumulated()`.
     pub fn read_chunk(&mut self) -> Result<Option<Vec<u8>>> {
-        let Some(ref _response) = self.inner else {
-            // Stream already consumed or aborted.
+        crate::runtime::handle().block_on(self.read_chunk_async())
+    }
+
+    /// The awaiting form of `read_chunk`. Dropping the future while
+    /// it waits for a chunk drops the response and closes the
+    /// connection.
+    pub async fn read_chunk_async(&mut self) -> Result<Option<Vec<u8>>> {
+        // The response moves out while the chunk is awaited and
+        // goes back only on success, so every error and the end of
+        // the body leave the stream closed.
+        let Some(mut response) = self.inner.take() else {
             return Ok(None);
         };
 
-        // Bridge sync→async for the chunk read.
-        let handle = crate::runtime::handle();
-
-        // We need a mutable reference to the response for chunk(),
-        // but self.inner is an Option — take it out temporarily.
-        let mut response = self.inner.take().expect("checked above");
-        let chunk_result = handle.block_on(response.chunk());
-
-        match chunk_result {
+        match response.chunk().await {
             Ok(Some(data)) => {
                 let new_total = self.buffer.len() + data.len();
                 if new_total as u64 > self.max_size {
-                    // Drop the response to close the connection.
+                    // Dropping the response closes the connection.
                     bail!(
                         "response body ({new_total} bytes so far) exceeds \
                          max size limit ({} bytes)",
@@ -420,14 +428,10 @@ impl HttpResponse {
 
                 let chunk = data.to_vec();
                 self.buffer.extend_from_slice(&chunk);
-                // Put the response back for further reading.
                 self.inner = Some(response);
                 Ok(Some(chunk))
             }
-            Ok(None) => {
-                // Stream exhausted — don't put the response back.
-                Ok(None)
-            }
+            Ok(None) => Ok(None),
             Err(e) => Err(e).context("read response chunk"),
         }
     }
@@ -456,10 +460,15 @@ impl HttpResponse {
     /// If `read_chunk()` was called before this, the returned
     /// `Vec` includes those earlier chunks too.
     pub fn bytes(&mut self) -> Result<Vec<u8>> {
-        // No context here: `read_chunk` names the failed step, and a gadget
-        // sees only the outer message, so a second layer would hide the
-        // size-limit sentence from it.
-        while self.read_chunk()?.is_some() {}
+        crate::runtime::handle().block_on(self.bytes_async())
+    }
+
+    /// The awaiting form of `bytes`.
+    pub async fn bytes_async(&mut self) -> Result<Vec<u8>> {
+        // No context here: `read_chunk_async` names the failed step, and a
+        // gadget sees only the outer message, so a second layer would hide
+        // the size-limit sentence from it.
+        while self.read_chunk_async().await?.is_some() {}
         Ok(std::mem::take(&mut self.buffer))
     }
 
