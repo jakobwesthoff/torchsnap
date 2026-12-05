@@ -595,6 +595,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Control API: the keys of every answer are snake_case where they were
+  camelCase: `shown_count`, `target_monitor` (with `scale_factor`),
+  `git_hash`, `data_dir`, `socket_path`, `tray_id`, and in `snapshot`
+  `selected_index`, `inline_view`, `inline_view_selected`, `gadget_view`,
+  `content_visible`, `input_focused` and `gadget_id`. The `welcome`
+  window answers `forward_label`, `can_go_back`, `automatic_checks` and
+  `launch_at_login`. `update.status` and the `update` window answer
+  `pending_gadget_changes`, `can_install`, `location_problem` and
+  `needs_macos`. The state `upToDate` is `up_to_date`, and the location
+  problems are `not_in_bundle`, `disk_image`, `read_only_volume`,
+  `not_writable` and `no_atomic_swap`.
+
 - The copy button of the developer console's rows draws its icon at 16
   points, where it drew 14, the size of the theme's small icon step.
 

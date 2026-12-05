@@ -45,45 +45,45 @@ fn every_phase_has_a_state_and_its_fields() {
             Phase::UpToDate {
                 installed: "0.16.0".into(),
             },
-            json!({"state": "upToDate", "installed": "0.16.0"}),
+            json!({"state": "up_to_date", "installed": "0.16.0"}),
         ),
         (
             available(None),
             json!({
                 "state": "available", "installed": "0.16.0", "version": "0.17.0",
-                "pendingGadgetChanges": 2, "canInstall": true, "locationProblem": null,
+                "pending_gadget_changes": 2, "can_install": true, "location_problem": null,
             }),
         ),
         (
             available(Some(LocationProblem::Translocated)),
             json!({
                 "state": "available", "installed": "0.16.0", "version": "0.17.0",
-                "pendingGadgetChanges": 2, "canInstall": false,
-                "locationProblem": "translocated",
+                "pending_gadget_changes": 2, "can_install": false,
+                "location_problem": "translocated",
             }),
         ),
         (
             available(Some(LocationProblem::ReadOnlyVolume)),
             json!({
                 "state": "available", "installed": "0.16.0", "version": "0.17.0",
-                "pendingGadgetChanges": 2, "canInstall": false,
-                "locationProblem": "readOnlyVolume",
+                "pending_gadget_changes": 2, "can_install": false,
+                "location_problem": "read_only_volume",
             }),
         ),
         (
             available(Some(LocationProblem::NotWritable)),
             json!({
                 "state": "available", "installed": "0.16.0", "version": "0.17.0",
-                "pendingGadgetChanges": 2, "canInstall": false,
-                "locationProblem": "notWritable",
+                "pending_gadget_changes": 2, "can_install": false,
+                "location_problem": "not_writable",
             }),
         ),
         (
             available(Some(LocationProblem::NoAtomicSwap)),
             json!({
                 "state": "available", "installed": "0.16.0", "version": "0.17.0",
-                "pendingGadgetChanges": 2, "canInstall": false,
-                "locationProblem": "noAtomicSwap",
+                "pending_gadget_changes": 2, "can_install": false,
+                "location_problem": "no_atomic_swap",
             }),
         ),
         (
@@ -91,7 +91,7 @@ fn every_phase_has_a_state_and_its_fields() {
                 version: "0.17.0".into(),
                 needs_macos: "14.0".into(),
             },
-            json!({"state": "unsupported", "version": "0.17.0", "needsMacos": "14.0"}),
+            json!({"state": "unsupported", "version": "0.17.0", "needs_macos": "14.0"}),
         ),
         (
             Phase::Downloading {

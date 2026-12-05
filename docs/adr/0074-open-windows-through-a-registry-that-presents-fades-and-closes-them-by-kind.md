@@ -72,7 +72,7 @@ scheduled, and the control commands `show` and `toggle` never reported a
 failed open.
 
 What belongs to the shown panel follows in the task once both calls
-succeeded: the fade-in starts and the show is counted for `shownCount`. A
+succeeded: the fade-in starts and the show is counted for `shown_count`. A
 window opened, closed and opened again within one turn is ordered front
 and counted once, as the first window is no longer the open one when its
 task runs.

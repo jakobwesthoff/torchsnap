@@ -23,9 +23,9 @@ impl Handler for StatusHandler {
         let report = host.status()?;
         let mut answer = serde_json::to_value(report).expect("a status report serializes");
         // The count is not a field of `StatusReport`, so a host that does
-        // not count leaves `shownCount` out.
+        // not count leaves `shown_count` out.
         if let (Some(count), Some(fields)) = (host.shown_count(), answer.as_object_mut()) {
-            fields.insert("shownCount".to_string(), Value::from(count));
+            fields.insert("shown_count".to_string(), Value::from(count));
         }
         Ok(answer)
     }

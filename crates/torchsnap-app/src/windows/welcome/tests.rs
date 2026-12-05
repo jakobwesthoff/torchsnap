@@ -199,7 +199,7 @@ fn it_opens_on_the_welcome_with_the_launcher_preview_and_no_way_back(cx: &mut Te
     assert_eq!(state["page"], 1);
     assert_eq!(state["pages"], 4);
     assert_eq!(state["heading"], "Welcome to Torchsnap");
-    assert_eq!(state["canGoBack"], false);
+    assert_eq!(state["can_go_back"], false);
     assert!(exists(&mut cx, "welcome-preview"));
     assert!(!exists(&mut cx, "welcome-back"));
     assert!(exists(&mut cx, "welcome-dots"));
@@ -214,7 +214,7 @@ fn the_forward_button_names_the_next_page(cx: &mut TestAppContext) {
     for _ in 0..3 {
         let state = snapshot(handle, &mut cx);
         seen.push((
-            state["forwardLabel"].as_str().map(str::to_owned),
+            state["forward_label"].as_str().map(str::to_owned),
             state["heading"].as_str().map(str::to_owned),
         ));
         click(&mut cx, "welcome-forward");
@@ -553,14 +553,14 @@ fn launch_at_login_shows_the_login_item_and_changes_it(cx: &mut TestAppContext) 
     let rig = app(&[], &[], cx);
     let (handle, mut cx) = open(cx);
     go_to(3, handle, &mut cx);
-    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], false);
+    assert_eq!(snapshot(handle, &mut cx)["launch_at_login"], false);
 
     click(&mut cx, "welcome-login-switch");
-    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], true);
+    assert_eq!(snapshot(handle, &mut cx)["launch_at_login"], true);
     assert!(rig.platform.state().login_enabled);
 
     click(&mut cx, "welcome-login-switch");
-    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], false);
+    assert_eq!(snapshot(handle, &mut cx)["launch_at_login"], false);
     assert!(!rig.platform.state().login_enabled);
 }
 
@@ -590,7 +590,7 @@ fn a_refused_login_change_shows_the_reason_on_the_choices_page(cx: &mut TestAppC
         sentence.starts_with("Launch at login could not be changed: "),
         "{sentence}"
     );
-    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], false);
+    assert_eq!(snapshot(handle, &mut cx)["launch_at_login"], false);
 }
 
 #[gpui::test]
@@ -609,7 +609,7 @@ fn the_reason_goes_with_the_next_change(cx: &mut TestAppContext) {
     click(&mut cx, "welcome-login-switch");
 
     assert!(!exists(&mut cx, "welcome-login-error"));
-    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], true);
+    assert_eq!(snapshot(handle, &mut cx)["launch_at_login"], true);
 }
 
 #[gpui::test]
@@ -685,21 +685,21 @@ fn launch_at_login_starts_on_when_the_login_item_is_on(cx: &mut TestAppContext) 
     let rig = app(&[], &[], cx);
     rig.platform.state().login_enabled = true;
     let (handle, mut cx) = open(cx);
-    assert_eq!(snapshot(handle, &mut cx)["launchAtLogin"], true);
+    assert_eq!(snapshot(handle, &mut cx)["launch_at_login"], true);
 }
 
 #[gpui::test]
 fn automatic_checks_are_on_for_someone_never_asked(cx: &mut TestAppContext) {
     app(&[], &[], cx);
     let (handle, mut cx) = open(cx);
-    assert_eq!(snapshot(handle, &mut cx)["automaticChecks"], true);
+    assert_eq!(snapshot(handle, &mut cx)["automatic_checks"], true);
 }
 
 #[gpui::test]
 fn a_stored_answer_prefills_automatic_checks(cx: &mut TestAppContext) {
     app(&[(AUTOMATIC_CHECKS_KEY, json!(false))], &[], cx);
     let (handle, mut cx) = open(cx);
-    assert_eq!(snapshot(handle, &mut cx)["automaticChecks"], false);
+    assert_eq!(snapshot(handle, &mut cx)["automatic_checks"], false);
 }
 
 #[gpui::test]
@@ -709,7 +709,7 @@ fn the_checks_switch_changes_the_answer_without_storing_it(cx: &mut TestAppConte
     go_to(3, handle, &mut cx);
 
     click(&mut cx, "welcome-checks-switch");
-    assert_eq!(snapshot(handle, &mut cx)["automaticChecks"], false);
+    assert_eq!(snapshot(handle, &mut cx)["automatic_checks"], false);
     cx.run_until_parked();
     assert!(rig.settings.writes().is_empty());
 }

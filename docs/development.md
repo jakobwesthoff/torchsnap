@@ -370,7 +370,7 @@ writes records follows these points.
 | `TORCHSNAP_UPDATE_REFERENCES` | Any value. The visual tests store what they render as the new references instead of comparing. `just test-visual-update` sets it. |
 
 `TORCHSNAP_GIT_HASH` is not for you to set: `crates/torchsnap-app/build.rs`
-writes it at build time from `git rev-parse --short HEAD`, and `info.gitHash`
+writes it at build time from `git rev-parse --short HEAD`, and `info.git_hash`
 of the control API reports it.
 
 Some tests read variables too: `TORCHSNAP_REAL_UPDATE_ARCHIVE` (a real
@@ -733,7 +733,7 @@ the lock, so a process that outlives the run keeps it until it ends. The tests c
 
 To drive a running build by hand, start it with
 `TORCHSNAP_PROFILE_DIR` and `TORCHSNAP_TEST_INSTANCE` set and talk to the
-socket that `info.socketPath` reports.
+socket that `info.socket_path` reports.
 
 ## Accessibility
 

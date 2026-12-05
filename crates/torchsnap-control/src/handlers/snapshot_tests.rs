@@ -46,12 +46,12 @@ fn the_answer_is_the_hosts_snapshot_in_wire_shape() {
                 "icon": "asset:/cache/icons/firefox.webp",
                 "actions": ["primary", "reveal"],
             }],
-            "selectedIndex": 0,
-            "inlineView": null,
-            "inlineViewSelected": false,
-            "gadgetView": null,
-            "contentVisible": true,
-            "inputFocused": false,
+            "selected_index": 0,
+            "inline_view": null,
+            "inline_view_selected": false,
+            "gadget_view": null,
+            "content_visible": true,
+            "input_focused": false,
         })
     );
 }

@@ -32,7 +32,6 @@ impl Handler for InfoHandler {
 
 /// The `info` answer.
 #[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct AppInfo {
     pid: u32,
     #[serde(flatten)]

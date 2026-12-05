@@ -196,8 +196,8 @@ Report the current launcher state.
 | `visible` | boolean | Whether the launcher window is currently visible |
 | `focused` | boolean | Whether the launcher window is visible and the active window |
 | `ready` | boolean | Whether the launcher window is registered. Until then `show` is queued and `hide`, `toggle`, `dismiss`, `query` and `snapshot` answer with error `-1` |
-| `shownCount` | number | How often the launcher was shown since the app started. A script that waits for a show reads it before the command and waits for a higher value |
-| `targetMonitor` | null | Always `null` in this build |
+| `shown_count` | number | How often the launcher was shown since the app started. A script that waits for a show reads it before the command and waits for a higher value |
+| `target_monitor` | null | Always `null` in this build |
 
 `ready` is `false` from the moment the control socket
 opens until the launcher window is registered, a few start steps later.
@@ -215,7 +215,7 @@ that needs the launcher to have applied a command checks with
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"status"}' | socat - UNIX-CONNECT:"$SOCK"
 # → {"jsonrpc":"2.0","id":1,"result":{"visible":false,"focused":false,"ready":true,
-#    "shownCount":3,"targetMonitor":null}}
+#    "shown_count":3,"target_monitor":null}}
 ```
 
 ---
@@ -289,19 +289,19 @@ them apart.
 |-------|------|-------------|
 | `pid` | number | The process id |
 | `version` | string | The app version |
-| `gitHash` | string | The short git hash the app was built from |
-| `dataDir` | string | The app data folder |
-| `socketPath` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances"), or for a data folder path too long for a socket address, it is in a `ts-<hash>/` directory below the user's temporary directory |
-| `trayId` | string | The tray icon's id, `<pid>-<n>` with the process id and a per-process counter, or `null` until the tray is shown |
+| `git_hash` | string | The short git hash the app was built from |
+| `data_dir` | string | The app data folder |
+| `socket_path` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances"), or for a data folder path too long for a socket address, it is in a `ts-<hash>/` directory below the user's temporary directory |
+| `tray_id` | string | The tray icon's id, `<pid>-<n>` with the process id and a per-process counter, or `null` until the tray is shown |
 | `display` | null | Always `null` in this build |
 
 **Example:**
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"info"}' | socat - UNIX-CONNECT:"$SOCK"
-# → {"jsonrpc":"2.0","id":1,"result":{"pid":4242,"version":"0.15.0","gitHash":"1d9cc637",
-#    "dataDir":"/Users/pi/Library/Application Support/app.torchsnap",
-#    "socketPath":"/Users/pi/Library/Application Support/app.torchsnap/control.sock",
-#    "trayId":"4242-1","display":null}}
+# → {"jsonrpc":"2.0","id":1,"result":{"pid":4242,"version":"0.15.0","git_hash":"1d9cc637",
+#    "data_dir":"/Users/pi/Library/Application Support/app.torchsnap",
+#    "socket_path":"/Users/pi/Library/Application Support/app.torchsnap/control.sock",
+#    "tray_id":"4242-1","display":null}}
 ```
 
 ---
@@ -322,12 +322,12 @@ the app's main thread, so the answer can take up to two seconds.
 | `query` | string | Text in the search input |
 | `searching` | boolean | The last search started has not finished |
 | `results` | array | The result list on screen, in display order: `source`, `id`, `title`, `subtitle` (string or null) and `icon` (`asset:<path>`, `heroicon:<name>` or `emoji:<text>`, or null) and `actions` (the filled slots, such as `primary` or `reveal`) |
-| `selectedIndex` | number or null | Index into `results`; `null` when no list is shown, the inline view holds the selection, or nothing is selected |
-| `inlineView` | object or null | The view above the results: `gadgetId` (the gadget that drew it), `view` (its key) and `title`; `null` when no gadget shows one for this query |
-| `inlineViewSelected` | boolean | The inline view holds the selection |
-| `gadgetView` | object or null | The gadget's view shown in the result list's place: `gadgetId` (the gadget that draws it), `view` (its name) and `title` (always `null`); `null` when no view shows |
-| `contentVisible` | boolean | The launcher is visible and has drawn a frame since it was last shown |
-| `inputFocused` | boolean | The launcher is visible, its window is the active window and the search input has focus. `false` while a confirmation of a destructive action waits, as its buttons hold focus |
+| `selected_index` | number or null | Index into `results`; `null` when no list is shown, the inline view holds the selection, or nothing is selected |
+| `inline_view` | object or null | The view above the results: `gadget_id` (the gadget that drew it), `view` (its key) and `title`; `null` when no gadget shows one for this query |
+| `inline_view_selected` | boolean | The inline view holds the selection |
+| `gadget_view` | object or null | The gadget's view shown in the result list's place: `gadget_id` (the gadget that draws it), `view` (its name) and `title` (always `null`); `null` when no view shows |
+| `content_visible` | boolean | The launcher is visible and has drawn a frame since it was last shown |
+| `input_focused` | boolean | The launcher is visible, its window is the active window and the search input has focus. `false` while a confirmation of a destructive action waits, as its buttons hold focus |
 
 Right after `query`,
 `searching` can still be `true`, or the results can still belong to the
@@ -344,8 +344,8 @@ the app's main thread does not answer within two seconds.
 echo '{"jsonrpc":"2.0","id":1,"method":"snapshot"}' | socat - UNIX-CONNECT:"$SOCK"
 # → {"jsonrpc":"2.0","id":1,"result":{"query":"fire","searching":false,
 #    "results":[{"source":"app-launcher","id":"/Applications/Firefox.app","title":"Firefox","subtitle":"/Applications/Firefox.app"}],
-#    "selectedIndex":0,"inlineView":null,"inlineViewSelected":false,"gadgetView":null,
-#    "contentVisible":true,"inputFocused":true}}
+#    "selected_index":0,"inline_view":null,"inline_view_selected":false,"gadget_view":null,
+#    "content_visible":true,"input_focused":true}}
 ```
 
 ---
@@ -364,14 +364,14 @@ Open a window, or bring it forward when it is open.
 **Response:** `{"ok": true}`. An unknown `id`, a window this build does
 not have, or a `section` that is not a string answers `-1`; a window
 that GPUI could not open answers `-3`. Opening `main` shows the launcher
-and counts in `status.shownCount`.
+and counts in `status.shown_count`.
 
 For the launcher the answer comes once the open is scheduled, a turn of
 the app's event loop before the panel is on screen. A panel whose native
 show is refused is removed and logged, and does not count in
-`status.shownCount`; the answer does not report it. A client that needs
+`status.shown_count`; the answer does not report it. A client that needs
 a shown launcher on screen waits for
-`status.shownCount` to rise.
+`status.shown_count` to rise.
 
 ---
 
@@ -437,10 +437,10 @@ The other windows answer these fields:
 | `page` | number | The page on show, counted from 1 |
 | `pages` | number | The number of pages, 4 |
 | `heading` | string | The page's heading |
-| `forwardLabel` | string or null | The label of the forward button; `null` on the last page |
-| `canGoBack` | boolean | Whether a page precedes this one |
-| `automaticChecks` | boolean | The state of the automatic update checks choice |
-| `launchAtLogin` | boolean or null | The state of the launch at login choice; `null` until the login item has answered |
+| `forward_label` | string or null | The label of the forward button; `null` on the last page |
+| `can_go_back` | boolean | Whether a page precedes this one |
+| `automatic_checks` | boolean | The state of the automatic update checks choice |
+| `launch_at_login` | boolean or null | The state of the launch at login choice; `null` until the login item has answered |
 
 ---
 
@@ -491,7 +491,7 @@ for shows up.
 - `update.status` starts nothing.
 
 **Response:** `{"state": "<phase>", ...}`. The states are `idle`,
-`checking`, `upToDate`, `available`, `unsupported`, `downloading`,
+`checking`, `up_to_date`, `available`, `unsupported`, `downloading`,
 `installing` and `failed`. A `failed` answer has these fields:
 
 | Field | Type | Description |
@@ -518,7 +518,7 @@ profile, so it never touches the profile of the person running the test:
 | `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
 
 Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is
-then at the path `info.socketPath` reports. A test also needs a settings
+then at the path `info.socket_path` reports. A test also needs a settings
 file that keeps the instance quiet:
 `{"welcome.seenRevision": 999, "updates.automaticChecks": false}` in
 `<profile>/data/app.torchsnap/settings.json`.

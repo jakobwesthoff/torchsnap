@@ -14,14 +14,14 @@ fn a_view_reports_its_title_in_camel_case() {
     };
     assert_eq!(
         serde_json::to_value(&view).expect("a view serializes"),
-        serde_json::json!({"gadgetId": "calculator", "view": "result", "title": "4"})
+        serde_json::json!({"gadget_id": "calculator", "view": "result", "title": "4"})
     );
 }
 
 #[test]
 fn a_view_from_a_host_that_sends_no_title_reads_as_none() {
     let view: SnapshotView =
-        serde_json::from_value(serde_json::json!({"gadgetId": "g", "view": "v"}))
+        serde_json::from_value(serde_json::json!({"gadget_id": "g", "view": "v"}))
             .expect("a view without a title deserializes");
     assert_eq!(view.title, None);
 }
@@ -31,7 +31,7 @@ fn a_view_from_a_host_that_sends_no_title_reads_as_none() {
 #[test]
 fn a_view_with_a_gadget_id_that_breaks_the_id_rule_is_refused() {
     let refused = serde_json::from_value::<SnapshotView>(
-        serde_json::json!({"gadgetId": "Not An Id", "view": "v"}),
+        serde_json::json!({"gadget_id": "Not An Id", "view": "v"}),
     )
     .expect_err("an invalid gadget id");
     assert!(refused.to_string().contains("Not An Id"), "{refused}");

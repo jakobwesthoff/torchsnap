@@ -415,7 +415,7 @@ pub struct Launcher {
     /// fallback icon.
     icons_to_ask_again: HashSet<IconKey>,
     /// A frame was drawn since the last `prepare_show`. The control
-    /// channel's `contentVisible` waits for it.
+    /// channel's `content_visible` waits for it.
     rendered_since_show: bool,
     /// The mascot this window shows. The window owns the decoded image, so
     /// it is dropped with the window, however the window goes away.

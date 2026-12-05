@@ -194,7 +194,7 @@ impl Instance {
     /// it is open, and counts once its panel is ordered front, a turn of
     /// the app's event loop later.
     fn shown_count(&self) -> u64 {
-        self.call("status", Value::Null)["shownCount"]
+        self.call("status", Value::Null)["shown_count"]
             .as_u64()
             .expect("a count")
     }
@@ -264,36 +264,42 @@ fn status_and_info_answer_with_todays_shapes() {
     let status = app.call("status", Value::Null);
     assert_eq!(
         keys(&status),
-        ["focused", "ready", "shownCount", "targetMonitor", "visible"]
+        [
+            "focused",
+            "ready",
+            "shown_count",
+            "target_monitor",
+            "visible"
+        ]
     );
     assert_eq!(status["ready"], true);
     assert_eq!(status["visible"], false);
-    assert_eq!(status["shownCount"], 0);
+    assert_eq!(status["shown_count"], 0);
 
     let info = app.call("info", Value::Null);
     assert_eq!(
         keys(&info),
         [
-            "dataDir",
+            "data_dir",
             "display",
-            "gitHash",
+            "git_hash",
             "pid",
-            "socketPath",
-            "trayId",
+            "socket_path",
+            "tray_id",
             "version"
         ]
     );
     assert_eq!(info["pid"], app.child.id());
     assert!(
-        !info["gitHash"].as_str().expect("a string").is_empty() && info["gitHash"] != "gpui",
+        !info["git_hash"].as_str().expect("a string").is_empty() && info["git_hash"] != "gpui",
         "{info}"
     );
     assert_eq!(
-        Path::new(info["dataDir"].as_str().expect("a string")),
+        Path::new(info["data_dir"].as_str().expect("a string")),
         app.profile.path().join("data/app.torchsnap")
     );
     assert_eq!(
-        Path::new(info["socketPath"].as_str().expect("a string")),
+        Path::new(info["socket_path"].as_str().expect("a string")),
         app.socket
     );
     assert_eq!(info["display"], Value::Null);
@@ -312,15 +318,15 @@ fn the_launcher_methods_drive_the_launcher() {
     assert_eq!(
         keys(&snapshot),
         [
-            "contentVisible",
-            "gadgetView",
-            "inlineView",
-            "inlineViewSelected",
-            "inputFocused",
+            "content_visible",
+            "gadget_view",
+            "inline_view",
+            "inline_view_selected",
+            "input_focused",
             "query",
             "results",
             "searching",
-            "selectedIndex"
+            "selected_index"
         ]
     );
 
@@ -677,13 +683,13 @@ fn two_instances_on_two_profiles_do_not_interfere() {
         a["pid"], b["pid"],
         "the second start was forwarded to the first"
     );
-    assert_ne!(a["socketPath"], b["socketPath"]);
-    assert_ne!(a["dataDir"], b["dataDir"]);
+    assert_ne!(a["socket_path"], b["socket_path"]);
+    assert_ne!(a["data_dir"], b["data_dir"]);
 
     first.call("show", Value::Null);
     first.eventually("the first launcher showing", Instance::visible);
     assert!(!second.visible(), "a show on one profile reached the other");
-    assert_eq!(second.call("status", Value::Null)["shownCount"], 0);
+    assert_eq!(second.call("status", Value::Null)["shown_count"], 0);
 }
 
 #[test]
@@ -732,8 +738,8 @@ fn a_fresh_profile_opens_the_welcome_on_its_first_page() {
     assert_eq!(welcome["page"], 1);
     assert_eq!(welcome["pages"], 4);
     assert_eq!(welcome["heading"], "Welcome to Torchsnap");
-    assert_eq!(welcome["canGoBack"], false);
-    assert_eq!(welcome["automaticChecks"], false);
+    assert_eq!(welcome["can_go_back"], false);
+    assert_eq!(welcome["automatic_checks"], false);
 
     // It cannot be closed before it finished.
     assert_eq!(

@@ -15,7 +15,7 @@ pub(crate) struct MockControlHost {
     /// Called methods answer with this error when set.
     pub fail_with: Mutex<Option<fn() -> ControlError>>,
     pub status: Mutex<Option<StatusReport>>,
-    /// `status` reports this as `shownCount` when set.
+    /// `status` reports this as `shown_count` when set.
     pub shown: Mutex<Option<u64>>,
     /// What `window_close` answers, oldest first; `true` when empty.
     pub close_answers: Mutex<Vec<bool>>,

@@ -56,8 +56,8 @@ class FakeLauncher:
                 "query": self.query,
                 "searching": False,
                 "results": [{"id": "a"}] if self.query else [],
-                "contentVisible": self.visible,
-                "inputFocused": self.visible,
+                "content_visible": self.visible,
+                "input_focused": self.visible,
             }
         return {}
 
@@ -95,7 +95,7 @@ class BenchSpeedScenarioTest(unittest.TestCase):
         bench.POLL_TIMEOUT_S, saved = 0.2, bench.POLL_TIMEOUT_S
         self.addCleanup(setattr, bench, "POLL_TIMEOUT_S", saved)
         self.launcher.handle = lambda method, params: (
-            {"query": "x", "searching": False, "results": [], "contentVisible": True, "inputFocused": True}
+            {"query": "x", "searching": False, "results": [], "content_visible": True, "input_focused": True}
             if method == "snapshot" else {"ok": True}
         )
         control = bench.Control(self.path)
@@ -191,8 +191,8 @@ FAKE_APP = textwrap.dedent("""\
                     "query": state["query"],
                     "searching": False,
                     "results": [{"id": "a"}] if state["query"] else [],
-                    "contentVisible": state["visible"],
-                    "inputFocused": state["visible"],
+                    "content_visible": state["visible"],
+                    "input_focused": state["visible"],
                 }
             reply = {"jsonrpc": "2.0", "id": request["id"], "result": result}
             self.wfile.write(json.dumps(reply).encode() + b"\\n")

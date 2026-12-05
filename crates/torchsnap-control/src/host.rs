@@ -35,7 +35,7 @@ pub trait ControlHost: Send + Sync + 'static {
     fn status(&self) -> Result<StatusReport, ControlError>;
 
     /// How often the launcher was shown since the host started, which
-    /// `status` reports as `shownCount`. A harness that waits for a show
+    /// `status` reports as `shown_count`. A harness that waits for a show
     /// compares it with the value it read before. `None` for a host that
     /// does not count.
     fn shown_count(&self) -> Option<u64> {
@@ -117,7 +117,6 @@ fn no_windows() -> ControlError {
 
 /// The `status` answer.
 #[derive(Debug, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
 pub struct StatusReport {
     pub visible: bool,
     pub focused: bool,
@@ -134,7 +133,6 @@ pub struct StatusReport {
 /// windowing toolkit's; on Linux the name is GTK's model string, which
 /// may be missing or repeat for identical panels.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TargetMonitor {
     pub name: Option<String>,
     pub x: f64,
@@ -157,7 +155,6 @@ pub struct WindowInfo {
 /// The version and git hash of a build, as the control API's `info`
 /// reports them.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct BuildInfo {
     pub version: &'static str,
     pub git_hash: &'static str,

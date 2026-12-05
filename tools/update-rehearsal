@@ -86,7 +86,7 @@ class RehearsalError(Exception):
 def control_socket(profile):
     """The control socket of an app started with `TORCHSNAP_PROFILE_DIR=profile`.
 
-    `info.socketPath` confirms it once the app runs. The path is
+    `info.socket_path` confirms it once the app runs. The path is
     computed first because the rehearsal has to know where to wait. The
     rule lives in `tools/test-instance-socket`, which this runs.
     """
@@ -371,8 +371,8 @@ def rehearse(scratch, args):
         say(f"starting {OLD_VERSION} on the profile {profile}")
         run(open_command(installed, env))
         first = wait_for(lambda: control_call(sock, "info"), lambda i: "pid" in i, 90, "the app's control socket")
-        check(first["socketPath"] == sock, f"the app uses the control socket {sock}")
-        check(first["dataDir"].startswith(str(profile)), "the app uses the rehearsal's profile")
+        check(first["socket_path"] == sock, f"the app uses the control socket {sock}")
+        check(first["data_dir"].startswith(str(profile)), "the app uses the rehearsal's profile")
         wait_for(lambda: control_call(sock, "status"), lambda s: s["ready"], 60, "a ready launcher")
 
         def phase():
@@ -381,7 +381,7 @@ def rehearse(scratch, args):
         say("checking for an update")
         control_call(sock, "update.check")
         outcome = wait_for(
-            phase, lambda p: p["state"] in ("available", "unsupported", "upToDate", "failed"), 60,
+            phase, lambda p: p["state"] in ("available", "unsupported", "up_to_date", "failed"), 60,
             "the result of the check",
         )
         if variant == "old-os":
@@ -392,7 +392,7 @@ def rehearse(scratch, args):
             return
         check(outcome["state"] == "available" and outcome["version"] == NEW_VERSION,
               f"the check offers {NEW_VERSION} ({outcome})")
-        check(outcome["canInstall"], "the offer can be installed in place")
+        check(outcome["can_install"], "the offer can be installed in place")
 
         say("installing")
         control_call(sock, "update.install")
@@ -413,15 +413,15 @@ def rehearse(scratch, args):
             lambda: control_call(sock, "info"), lambda i: i["pid"] != first["pid"], 120,
             "the restarted app",
         )
-        check(second["dataDir"] == first["dataDir"], "the restarted app uses the same profile")
+        check(second["data_dir"] == first["data_dir"], "the restarted app uses the same profile")
         wait_for(lambda: control_call(sock, "status"), lambda s: s["ready"], 60, "the restarted launcher")
         check(installed_version(installed) == NEW_VERSION, f"the installed version is {NEW_VERSION}")
         check(first["pid"] not in pids_running(installed), "the old process is gone")
-        check(not (pathlib.Path(second["dataDir"]) / MARKER).exists(),
-              f"{MARKER} was consumed in {second['dataDir']}")
-        shown = wait_for(lambda: control_call(sock, "status"), lambda s: s["shownCount"] >= 1, 30,
+        check(not (pathlib.Path(second["data_dir"]) / MARKER).exists(),
+              f"{MARKER} was consumed in {second['data_dir']}")
+        shown = wait_for(lambda: control_call(sock, "status"), lambda s: s["shown_count"] >= 1, 30,
                          "the launcher shown after the update")
-        check(shown["shownCount"] == 1, "the launcher opened once after the update")
+        check(shown["shown_count"] == 1, "the launcher opened once after the update")
         verified = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(installed)],
                                   capture_output=True, text=True)
         check(verified.returncode == 0, f"codesign verifies the new bundle {verified.stderr.strip()}")

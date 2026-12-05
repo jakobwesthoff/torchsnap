@@ -12,7 +12,7 @@ fn info_identifies_the_process_and_build() {
 
     assert_eq!(info["pid"], serde_json::json!(std::process::id()));
     assert_eq!(info["version"], "1.2.3");
-    assert_eq!(info["gitHash"], "abc1234");
+    assert_eq!(info["git_hash"], "abc1234");
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn info_reports_the_tray_id_and_no_display() {
     let info = serde_json::to_value(app_info(&MockControlHost::default()).expect("info"))
         .expect("serializes");
 
-    assert_eq!(info["trayId"], "77-1");
+    assert_eq!(info["tray_id"], "77-1");
     assert_eq!(info["display"], serde_json::Value::Null);
 }
 

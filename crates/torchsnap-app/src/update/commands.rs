@@ -67,19 +67,19 @@ pub fn phase_json(phase: &Phase) -> Value {
     match phase {
         Phase::Idle => json!({ "state": "idle" }),
         Phase::Checking => json!({ "state": "checking" }),
-        Phase::UpToDate { installed } => json!({ "state": "upToDate", "installed": installed }),
+        Phase::UpToDate { installed } => json!({ "state": "up_to_date", "installed": installed }),
         Phase::Available(available) => json!({
             "state": "available",
             "installed": available.installed,
             "version": available.version,
-            "pendingGadgetChanges": available.pending_gadget_changes,
-            "canInstall": available.location_problem.is_none(),
-            "locationProblem": available.location_problem.map(location_problem_name),
+            "pending_gadget_changes": available.pending_gadget_changes,
+            "can_install": available.location_problem.is_none(),
+            "location_problem": available.location_problem.map(location_problem_name),
         }),
         Phase::Unsupported {
             version,
             needs_macos,
-        } => json!({ "state": "unsupported", "version": version, "needsMacos": needs_macos }),
+        } => json!({ "state": "unsupported", "version": version, "needs_macos": needs_macos }),
         Phase::Downloading {
             version,
             downloaded,
@@ -102,12 +102,12 @@ pub fn phase_json(phase: &Phase) -> Value {
 
 fn location_problem_name(problem: LocationProblem) -> &'static str {
     match problem {
-        LocationProblem::NotInBundle => "notInBundle",
-        LocationProblem::DiskImage => "diskImage",
-        LocationProblem::ReadOnlyVolume => "readOnlyVolume",
+        LocationProblem::NotInBundle => "not_in_bundle",
+        LocationProblem::DiskImage => "disk_image",
+        LocationProblem::ReadOnlyVolume => "read_only_volume",
         LocationProblem::Translocated => "translocated",
-        LocationProblem::NotWritable => "notWritable",
-        LocationProblem::NoAtomicSwap => "noAtomicSwap",
+        LocationProblem::NotWritable => "not_writable",
+        LocationProblem::NoAtomicSwap => "no_atomic_swap",
     }
 }
 

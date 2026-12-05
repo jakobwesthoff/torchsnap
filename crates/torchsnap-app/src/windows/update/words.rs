@@ -91,7 +91,7 @@ pub fn state_name(phase: &Phase) -> &'static str {
     match phase {
         Phase::Idle => "idle",
         Phase::Checking => "checking",
-        Phase::UpToDate { .. } => "upToDate",
+        Phase::UpToDate { .. } => "up_to_date",
         Phase::Available(_) => "available",
         Phase::Unsupported { .. } => "unsupported",
         Phase::Downloading { .. } => "downloading",

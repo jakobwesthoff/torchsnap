@@ -12,7 +12,7 @@
 #
 #   show_ack    `show` sent until its response arrives.
 #   show_ready  `show` sent until `snapshot` reports
-#               contentVisible and inputFocused.
+#               content_visible and input_focused.
 #   query:<q>   `query {text}` sent until `snapshot` reports
 #               the text as the query, searching == false and a
 #               non-empty result list.
@@ -154,7 +154,7 @@ def poll_until(control, start_ns, accept):
 def wait_hidden(control, settle_s):
     """Dismiss and wait until the card is gone, then let the app settle."""
     control.call("dismiss")
-    poll_until(control, time.perf_counter_ns(), lambda s: not s.get("contentVisible"))
+    poll_until(control, time.perf_counter_ns(), lambda s: not s.get("content_visible"))
     time.sleep(settle_s)
 
 
@@ -165,7 +165,7 @@ def show_and_wait(control):
     ready = poll_until(
         control,
         start,
-        lambda s: bool(s.get("contentVisible")) and bool(s.get("inputFocused")),
+        lambda s: bool(s.get("content_visible")) and bool(s.get("input_focused")),
     )
     return ack, ready
 
