@@ -14,6 +14,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -367,9 +368,7 @@ impl Welcome {
 
     fn welcome_page(&self, cx: &App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .items_center()
             .child(preview::launcher_preview(self.mascot.clone(), cx))
             .child(
@@ -392,9 +391,7 @@ impl Welcome {
 
     fn shortcut_page(&self, cx: &App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .items_center()
             .w_full()
             .max_w(px(512.))
@@ -442,9 +439,7 @@ impl Welcome {
                 checks_model.update(cx, |model, cx| model.set_automatic_checks(*enabled, cx));
             });
 
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .items_center()
             .w_full()
             .max_w(px(512.))
@@ -540,9 +535,7 @@ impl Welcome {
     /// `"Press <keys> now to open the launcher."`, for a shortcut that works.
     fn press_instruction(&self, cx: &App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .items_center()
             .child(
                 div()
@@ -570,9 +563,7 @@ impl Welcome {
     /// shortcut page, in place of the instruction to press it.
     fn shortcut_problem(&self, problem: String, cx: &App) -> impl IntoElement {
         let model = self.model.clone();
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .items_center()
             .child(
                 a11y_text::alert("welcome-done-problem", problem)
@@ -635,8 +626,7 @@ fn choice(
     cx: &App,
 ) -> impl IntoElement {
     let palette = theme::palette(cx);
-    div()
-        .flex()
+    h_flex()
         .items_start()
         .justify_between()
         .gap(px(24.))

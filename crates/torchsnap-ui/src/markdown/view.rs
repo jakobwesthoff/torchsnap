@@ -10,6 +10,7 @@
 //! passes in, so that the view stays free of the platform crate: the app
 //! wires the callback to the platform `Opener`.
 
+use crate::flex::v_flex;
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
@@ -284,9 +285,7 @@ impl Build {
                                 .child(list_marker(*start, index)),
                         )
                         .child(
-                            div()
-                                .flex()
-                                .flex_col()
+                            v_flex()
                                 .flex_1()
                                 .min_w_0()
                                 .gap(Metrics::space(1.))

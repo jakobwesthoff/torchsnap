@@ -8,6 +8,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui::flex::v_flex;
 
 use gpui::{
     App, Context, InteractiveElement, IntoElement, MouseMoveEvent, ParentElement, RenderOnce,
@@ -50,9 +51,7 @@ impl RenderOnce for ResultsPanel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let on_scroll = self.on_scroll;
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .child(div().h(px(1.)).bg(palette.border))
             .child(
                 results_accessible()

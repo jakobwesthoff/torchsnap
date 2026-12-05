@@ -18,6 +18,7 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -501,8 +502,7 @@ impl Render for General {
                 }),
             ))
             .on_label_click(move |_, cx| write_automatic(!automatic, cx));
-        let buttons = div()
-            .flex()
+        let buttons = h_flex()
             .justify_end()
             .gap(px(8.))
             .px(px(16.))
@@ -560,9 +560,7 @@ impl Render for General {
         // Footer
         // =====================================================
 
-        let footer = div()
-            .flex()
-            .flex_col()
+        let footer = v_flex()
             .items_end()
             .gap(px(4.))
             .pt(px(8.))
@@ -576,9 +574,7 @@ impl Render for General {
                     .child(build_line_text(line))
             }));
 
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .gap(px(16.))
             .child(heading("page-title-General", "General", cx))
             .child(startup)

@@ -12,6 +12,7 @@ use gpui::{
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton, ErrorDetails, ProgressBar};
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::markdown::view::MarkdownView;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
@@ -91,7 +92,7 @@ pub(super) fn progress_accessible(downloaded: u64, total: Option<u64>) -> Access
 }
 
 pub fn content(window: &UpdateWindow, phase: &Phase, cx: &mut Context<UpdateWindow>) -> AnyElement {
-    let area = div().flex().flex_col().flex_1().min_h_0().gap(px(12.));
+    let area = v_flex().flex_1().min_h_0().gap(px(12.));
     match phase {
         Phase::Available(available) => area.child(available_view(window, available, cx)),
         Phase::Checking => {
@@ -167,9 +168,7 @@ fn available_view(
 
     let sections = window.notes.iter().enumerate().map(|(index, section)| {
         let opener = window.opener.clone();
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .gap(px(6.))
             .child(
                 release_heading(index, &section.heading, &torchsnap_ui::theme::metrics(cx))
@@ -186,9 +185,7 @@ fn available_view(
             )
     });
 
-    div()
-        .flex()
-        .flex_col()
+    v_flex()
         .flex_1()
         .min_h_0()
         .gap(px(8.))
@@ -215,17 +212,10 @@ fn available_view(
                     ScrollView::new("update-notes-scroll")
                         .aria_label("Release notes")
                         .track(&window.notes_scroll)
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(16.))
-                                .p(px(12.))
-                                .children(sections),
-                        ),
+                        .child(v_flex().gap(px(16.)).p(px(12.)).children(sections)),
                 ),
         )
-        .child(div().flex().child(CopyButton::new(
+        .child(h_flex().child(CopyButton::new(
             "update-copy-notes",
             window.notes_text.clone(),
             "Copy release notes",

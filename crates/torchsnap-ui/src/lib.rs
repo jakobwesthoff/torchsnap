@@ -12,6 +12,7 @@ pub mod a11y_text;
 pub mod actions;
 pub mod assets;
 pub mod controls;
+pub mod flex;
 pub mod focus_ring;
 pub mod icon;
 pub mod image;

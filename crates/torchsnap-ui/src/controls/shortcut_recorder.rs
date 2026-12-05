@@ -52,6 +52,7 @@ pub trait KeySource {
 // The recorder
 // =========================================================
 
+use crate::flex::h_flex;
 use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
@@ -430,8 +431,7 @@ impl Render for ShortcutRecorder {
             .on_click(move |_, cx| {
                 crate::released::ignore_released(this.update(cx, |this, cx| this.cancel(cx)));
             });
-            div()
-                .flex()
+            h_flex()
                 .items_center()
                 .gap(px(10.))
                 .child(preview)
@@ -450,8 +450,7 @@ impl Render for ShortcutRecorder {
                     this.update(cx, |this, cx| this.start(window, cx)),
                 );
             });
-            div()
-                .flex()
+            h_flex()
                 .items_center()
                 .gap(px(10.))
                 .child(

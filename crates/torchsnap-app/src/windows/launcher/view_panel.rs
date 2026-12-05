@@ -7,6 +7,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_ui::flex::v_flex;
 
 use gpui::{
     AnyElement, App, Context, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -42,9 +43,7 @@ impl RenderOnce for ViewPanel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let on_wheel = self.on_wheel;
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .flex_1()
             .min_h_0()
             .child(div().h(px(1.)).bg(palette.border))

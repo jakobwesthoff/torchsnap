@@ -4,9 +4,10 @@
 
 //! `ShortcutKeys`: a key combination as key caps side by side.
 
+use crate::flex::h_flex;
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, div, px,
+    Styled, Window, px,
 };
 
 use super::key_cap::KeyCap;
@@ -58,8 +59,7 @@ impl ShortcutKeys {
 impl RenderOnce for ShortcutKeys {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let accessible = self.accessible();
-        let row = div()
-            .flex()
+        let row = h_flex()
             .flex_none()
             .items_center()
             .gap(px(2.))

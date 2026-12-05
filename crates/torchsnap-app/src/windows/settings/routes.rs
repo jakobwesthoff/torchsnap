@@ -9,8 +9,9 @@
 
 use gpui::{
     AnyElement, App, Context, Div, ElementId, FontWeight, IntoElement, ParentElement, SharedString,
-    Stateful, Styled, Window, div, px,
+    Stateful, Styled, Window, px,
 };
+use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 use torchsnap_ui::{a11y_text, theme};
 
@@ -57,9 +58,7 @@ fn host_page(
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
+    v_flex()
         .gap(px(16.))
         .child(heading(
             SharedString::from(format!("page-title-{title}")),

@@ -8,6 +8,7 @@
 //! reports its step at once. The window therefore never sees a stream of
 //! values from one drag.
 
+use crate::flex::h_flex;
 use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
@@ -402,8 +403,7 @@ impl RenderOnce for Slider {
                 })
         });
 
-        div()
-            .flex()
+        h_flex()
             .items_center()
             .gap(px(12.))
             .w_full()

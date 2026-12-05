@@ -15,6 +15,7 @@
 //! in the whole collection. A table role is not used: macOS exposes a
 //! grid as a table without columns, so the position would not be spoken.
 
+use crate::flex::h_flex;
 use crate::text::label::{StepStyled, TextStep};
 use std::rc::Rc;
 
@@ -143,8 +144,7 @@ impl RenderOnce for ItemGrid {
         let (width, height) = (px(self.cell_width), px(self.cell_height));
         let rows = self.rows.into_iter().map(|row| match row {
             GridRow::Header(header) => header,
-            GridRow::Cells(cells) => div()
-                .flex()
+            GridRow::Cells(cells) => h_flex()
                 .flex_row()
                 .children(cells.into_iter().map(|cell| {
                     let accessible = cell.accessible(self.total);

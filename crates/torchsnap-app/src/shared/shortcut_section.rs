@@ -12,6 +12,7 @@
 //! row's own key.
 
 use std::rc::Rc;
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -247,13 +248,10 @@ impl Render for ShortcutSection {
             .as_ref()
             .map(|error| note("save-error", error.to_string()));
 
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .gap(px(6.))
             .child(
-                div()
-                    .flex()
+                h_flex()
                     .items_start()
                     .justify_between()
                     .gap(px(16.))

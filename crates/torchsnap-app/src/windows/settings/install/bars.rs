@@ -6,6 +6,7 @@
 //! the drop zone with its file picker, and the restart bar.
 
 use std::path::PathBuf;
+use torchsnap_ui::flex::h_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -83,8 +84,7 @@ pub fn drop_area(installs: &Entity<InstallModel>, cx: &App) -> impl IntoElement 
     let zone = DropZone::new("install-drop", "Install a gadget from a file")
         .on_drop(on_drop)
         .child(
-            div()
-                .flex()
+            h_flex()
                 .items_center()
                 .justify_between()
                 .gap(px(12.))

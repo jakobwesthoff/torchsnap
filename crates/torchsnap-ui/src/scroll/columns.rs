@@ -19,6 +19,7 @@
 //! starts a GPUI drag with an empty drag view, a drag-move listener that
 //! reads the pointer, and a double click that fits the column.
 
+use crate::flex::h_flex;
 use gpui::{
     App, AppContext as _, Div, ElementId, Empty, Entity, EntityId, Font, InteractiveElement,
     IntoElement, MouseButton, ParentElement, Pixels, Render, RenderOnce, SharedString,
@@ -394,7 +395,7 @@ impl RenderOnce for ColumnHeader {
             .text_color(palette.text_tertiary);
 
         for (id, title, resize, width) in cells {
-            let mut cell = div().flex().items_center().relative();
+            let mut cell = h_flex().items_center().relative();
             cell = match width {
                 Some(width) => cell.flex_none().w(width),
                 None => cell.flex_1().min_w_0(),

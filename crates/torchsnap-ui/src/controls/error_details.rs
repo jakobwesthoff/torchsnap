@@ -5,6 +5,7 @@
 //! The `ErrorDetails`: the reason of a failure in a box and a button that
 //! copies the full detail, so a person can send it along.
 
+use crate::flex::{h_flex, v_flex};
 use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
@@ -65,12 +66,10 @@ impl RenderOnce for ErrorDetails {
             .text_step_size(TextStep::Control, &crate::theme::metrics(cx))
             .text_color(palette.text_secondary)
             .child(self.message);
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .gap(px(8.))
             .child(message_box)
-            .child(div().flex().child(CopyButton::new(
+            .child(h_flex().child(CopyButton::new(
                 SharedString::from(format!("{}-copy", self.id)),
                 self.details,
                 self.copy_label,

@@ -9,6 +9,7 @@
 //! shows a skeleton of the icon box, the title and the subtitle; a cell a
 //! skeleton of its picture.
 
+use crate::flex::v_flex;
 use gpui::{
     App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, Styled, Window,
     div, prelude::FluentBuilder as _, px,
@@ -94,9 +95,7 @@ impl RenderOnce for PlaceholderRow {
                         .bg(shape),
                 )
                 .child(
-                    div()
-                        .flex()
-                        .flex_col()
+                    v_flex()
                         .flex_1()
                         .gap(px(8.))
                         .child(bar(0.4, 10.))

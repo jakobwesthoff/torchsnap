@@ -5,6 +5,7 @@
 //! The `SearchRow`: a magnifier, the search input and an optional element
 //! on the right, such as the key hint that closes the search.
 
+use crate::flex::h_flex;
 use crate::text::label::{StepStyled, TextStep};
 use gpui::{AnyElement, App, IntoElement, ParentElement, RenderOnce, Styled, Window, div, px, svg};
 
@@ -52,8 +53,7 @@ impl SearchRow {
 impl RenderOnce for SearchRow {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
-        div()
-            .flex()
+        h_flex()
             .items_center()
             .gap(px(12.))
             .px(px(Self::PADDING_RIGHT))

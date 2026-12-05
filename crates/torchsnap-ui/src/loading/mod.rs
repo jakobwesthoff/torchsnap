@@ -12,6 +12,7 @@
 
 mod shimmer;
 
+use crate::flex::h_flex;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
@@ -236,7 +237,7 @@ impl Render for Wait {
                                 lines.map(|share| shape(relative(share).into(), 12., 0.)),
                             ),
                         )
-                        .child(div().flex().gap(px(CELL_GAP)).children((0..3).map(|cell| {
+                        .child(h_flex().gap(px(CELL_GAP)).children((0..3).map(|cell| {
                             let offset = cell as f32 * (CELL_WIDTH + CELL_GAP);
                             div()
                                 .flex_none()

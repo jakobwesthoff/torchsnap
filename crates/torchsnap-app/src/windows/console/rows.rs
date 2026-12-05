@@ -16,6 +16,7 @@ use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, f
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, ButtonVariant, CopyButton};
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::focus_ring::RingGroup;
 use torchsnap_ui::icon::{Icon, IconTone};
 use torchsnap_ui::prelude::*;
@@ -498,7 +499,7 @@ fn record_row(
 
     // The message wraps inside its column, so the duration, the operation
     // and the copy slot beside it always keep their room.
-    let mut head = div().flex().flex_row().items_start().gap(INSETS.gap).child(
+    let mut head = h_flex().flex_row().items_start().gap(INSETS.gap).child(
         div()
             .debug_selector(cell_selector("console-message", seq))
             .flex_1()
@@ -653,7 +654,7 @@ fn record_row(
             }),
     );
 
-    let mut body = div().flex().flex_col().flex_1().min_w_0().child(head);
+    let mut body = v_flex().flex_1().min_w_0().child(head);
     if has_detail {
         body = body.child(detail);
     }

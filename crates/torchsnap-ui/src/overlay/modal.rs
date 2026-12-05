@@ -31,6 +31,7 @@
 //!
 //! [`keep_focus`]: crate::actions::keep_focus
 
+use crate::flex::h_flex;
 use std::rc::Rc;
 
 use gpui::{
@@ -294,8 +295,7 @@ impl RenderOnce for Modal {
         let primary = self
             .primary
             .map(|button| button.track_focus(&primary_handle));
-        let footer = div()
-            .flex()
+        let footer = h_flex()
             .justify_end()
             .gap(Metrics::space(2.))
             .pt(Metrics::space(1.))

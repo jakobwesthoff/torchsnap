@@ -5,6 +5,7 @@
 //! The install review as a modal over the settings window.
 
 use std::cell::Cell;
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -171,7 +172,7 @@ fn failure(
     cx: &App,
 ) -> AnyElement {
     let palette = theme::palette(cx);
-    let mut block = div().flex().flex_col().gap(px(8.)).child(
+    let mut block = v_flex().gap(px(8.)).child(
         div()
             .text_step(TextStep::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(palette.error)
@@ -195,7 +196,7 @@ fn failure(
     }
     block
         .child(
-            div().flex().child(
+            h_flex().child(
                 CopyButton::new(
                     SharedString::from(format!("copy-install-error-{request_id}")),
                     copyable,
@@ -217,7 +218,7 @@ fn identity_block(identity: &Identity, nodes: &Nodes, cx: &App) -> AnyElement {
             .text_color(color)
             .child(nodes.text(text))
     };
-    let mut block = div().flex().flex_col().gap(px(2.)).child(
+    let mut block = v_flex().gap(px(2.)).child(
         line(identity.name_and_version.clone(), 14., palette.text_primary)
             .font_weight(FontWeight::MEDIUM),
     );
@@ -284,7 +285,7 @@ fn group_block(group: &PermissionGroup, show_changes: bool, nodes: &Nodes, cx: &
         .icon
         .strip_prefix("heroicons:")
         .map_or_else(|| None, |name| Some(format!("heroicons/{name}.svg")));
-    let mut heading = div().flex().items_center().gap(px(6.)).child(
+    let mut heading = h_flex().items_center().gap(px(6.)).child(
         div()
             .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
             .font_weight(FontWeight::MEDIUM)
@@ -294,7 +295,7 @@ fn group_block(group: &PermissionGroup, show_changes: bool, nodes: &Nodes, cx: &
     if group.broad {
         heading = heading.child(tag("Broad access", palette.warning, nodes));
     }
-    let mut lines = div().flex().flex_col().gap(px(2.)).min_w_0().child(heading);
+    let mut lines = v_flex().gap(px(2.)).min_w_0().child(heading);
     if let Some(note) = group.note {
         lines = lines.child(
             div()
@@ -344,8 +345,7 @@ fn entry_block(entry: &GroupEntry, show_changes: bool, nodes: &Nodes, cx: &App) 
     let palette = theme::palette(cx);
     let removed = entry.change == Change::Removed;
     let line = |text: String, tags: &[EntryTag], marker: Option<&'static str>| {
-        let mut row = div()
-            .flex()
+        let mut row = h_flex()
             .flex_wrap()
             .items_center()
             .gap(px(4.))
@@ -373,10 +373,7 @@ fn entry_block(entry: &GroupEntry, show_changes: bool, nodes: &Nodes, cx: &App) 
         Some(detail) => format!("{} {detail}", entry.text),
         None => entry.text.clone(),
     };
-    let mut block = div()
-        .flex()
-        .flex_col()
-        .child(line(first, &entry.tags, marker));
+    let mut block = v_flex().child(line(first, &entry.tags, marker));
     for extra in &entry.lines {
         block = block.child(
             div()

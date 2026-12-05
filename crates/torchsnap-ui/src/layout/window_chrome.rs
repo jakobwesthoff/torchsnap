@@ -7,6 +7,7 @@
 //! lights stay where the platform puts them; the chrome draws the title
 //! strip and the area the window is dragged by.
 
+use crate::flex::v_flex;
 use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -80,9 +81,7 @@ impl RenderOnce for WindowChrome {
                 )
         });
 
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .size_full()
             .bg(palette.surface)
             .children(strip)

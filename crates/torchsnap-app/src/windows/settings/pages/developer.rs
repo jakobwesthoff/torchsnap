@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
+use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -270,9 +271,7 @@ impl Render for Developer {
                 |settings, enabled, cx| settings.set::<DevConsoleEnabled>(enabled, cx),
             ));
 
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .gap(px(16.))
             .child(heading("page-title-Developer", "Developer", cx))
             .child(log)

@@ -5,6 +5,7 @@
 //! The `ConfirmButton`: a button for an action that cannot be undone. The
 //! first press asks, a second press on "confirm" runs the action.
 
+use crate::flex::h_flex;
 use std::rc::Rc;
 
 use gpui::{
@@ -120,7 +121,7 @@ impl RenderOnce for ConfirmButton {
             window.defer(cx, move |window, cx| target.focus(window, cx));
         }
 
-        let row = div().flex().items_center().gap(px(4.));
+        let row = h_flex().items_center().gap(px(4.));
         if !armed {
             let arm = Button::new((self.id.clone(), "arm"), self.label)
                 .variant(ButtonVariant::Outline)

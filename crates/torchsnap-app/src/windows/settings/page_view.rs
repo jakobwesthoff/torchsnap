@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
+use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -621,9 +622,7 @@ impl Render for PageView {
             sections.push(card.into_any_element());
         }
 
-        div()
-            .flex()
-            .flex_col()
+        v_flex()
             .gap(px(16.))
             .opacity(if page_enabled { 1.0 } else { GREYED_OPACITY })
             .children(sections)
@@ -825,9 +824,7 @@ impl PageView {
             }
 
             Item::Note { text, link } => {
-                let mut note = div()
-                    .flex()
-                    .flex_col()
+                let mut note = v_flex()
                     .items_start()
                     .gap(px(4.))
                     .px(px(16.))

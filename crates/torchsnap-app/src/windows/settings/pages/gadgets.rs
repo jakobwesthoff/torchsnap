@@ -14,6 +14,7 @@
 //! restart prompt above the list.
 
 use std::collections::HashMap;
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::{Label, LabelTone, StepStyled, TextStep};
 
 use gpui::{
@@ -351,14 +352,10 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
         .as_ref()
         .map(|installs| install_ui::drop_area(installs, cx));
 
-    div()
-        .flex()
-        .flex_col()
+    v_flex()
         .gap(px(16.))
         .child(
-            div()
-                .flex()
-                .flex_col()
+            v_flex()
                 .gap(px(4.))
                 .child(heading("page-title-Gadgets", "Gadgets", cx))
                 .child(
@@ -440,8 +437,7 @@ fn render_row(
             assets, gadgets, &row.id, &row.icon, TILE_ICON, scale, cx,
         ));
 
-    let name_line = div()
-        .flex()
+    let name_line = h_flex()
         .items_baseline()
         .gap(px(6.))
         .child(
@@ -465,9 +461,7 @@ fn render_row(
 
     // The text dims, but the column does not: it holds the permissions
     // disclosure, and a faded control draws a faded focus ring.
-    let mut text = div()
-        .flex()
-        .flex_col()
+    let mut text = v_flex()
         .flex_1()
         .min_w_0()
         .child(name_line.opacity(dim))
@@ -522,8 +516,7 @@ fn render_row(
             )
     };
 
-    let head = div()
-        .flex()
+    let head = h_flex()
         .items_start()
         .gap(px(12.))
         .child(text)
@@ -537,13 +530,7 @@ fn render_row(
                 .child(trailing_control(row, installs)),
         );
 
-    let mut column = div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_w_0()
-        .gap(px(8.))
-        .child(head);
+    let mut column = v_flex().flex_1().min_w_0().gap(px(8.)).child(head);
     if row.loaded && enabled {
         column = column.children(failure_card(row, gadgets, !switch_disabled, dim, cx));
         column = column.children(problem_card(row, gadgets, dim, cx));
@@ -662,9 +649,9 @@ fn permission_line(row: &GadgetRow, cx: &App) -> AnyElement {
 /// (folder, variables, limits) under it.
 fn permission_list(row_id: &str, groups: &[PermissionGroup], cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
-    let mut list = div().flex().flex_col().gap(px(8.)).pl(px(16.)).pb(px(4.));
+    let mut list = v_flex().gap(px(8.)).pl(px(16.)).pb(px(4.));
     for (group_index, group) in groups.iter().enumerate() {
-        let mut block = div().flex().flex_col().child(
+        let mut block = v_flex().child(
             div()
                 .text_step(TextStep::Xs, &torchsnap_ui::theme::metrics(cx))
                 .font_weight(FontWeight::MEDIUM)

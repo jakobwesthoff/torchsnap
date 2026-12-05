@@ -6,6 +6,7 @@
 //! probe, then click it, focus it by Tab and press keys the way a person
 //! does.
 
+use crate::flex::h_flex;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -36,8 +37,7 @@ impl Count {
 /// Wraps `control` so that it keeps its own width (the probe stretches
 /// its content across the card) and can be found by [`click`].
 pub(crate) fn target(control: impl IntoElement) -> AnyElement {
-    div()
-        .flex()
+    h_flex()
         .child(div().debug_selector(|| "target".into()).child(control))
         .into_any_element()
 }

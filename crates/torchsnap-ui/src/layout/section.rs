@@ -5,6 +5,7 @@
 //! The `Section` layout component: a titled group of rows in a rounded
 //! card, with a hairline between neighbouring rows.
 
+use crate::flex::v_flex;
 use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
@@ -65,9 +66,7 @@ impl RenderOnce for Section {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
 
-        let mut body = div()
-            .flex()
-            .flex_col()
+        let mut body = v_flex()
             .overflow_hidden()
             .rounded(px(10.))
             .border(px(Self::BORDER))

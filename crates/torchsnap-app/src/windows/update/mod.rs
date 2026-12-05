@@ -24,11 +24,12 @@ mod tests;
 mod screenshots;
 
 use std::sync::Arc;
+use torchsnap_ui::flex::h_flex;
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
     KeyBinding, ParentElement, Render, ScrollHandle, Styled, Subscription, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, actions, div, px, size,
+    WindowBounds, WindowOptions, actions, px, size,
 };
 use serde_json::json;
 use torchsnap_markdown::{Document, parse};
@@ -327,8 +328,7 @@ impl Render for UpdateWindow {
             .child(body::header(&phase, &torchsnap_ui::theme::metrics(cx)))
             .child(body::content(self, &phase, cx))
             .child(
-                div()
-                    .flex()
+                h_flex()
                     .flex_none()
                     .justify_end()
                     .gap(px(8.))

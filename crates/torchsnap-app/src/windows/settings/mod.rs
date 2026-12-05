@@ -21,6 +21,7 @@ use gpui::{
     prelude::*, px,
 };
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
+use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::overlay::modal::BehindModal;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
@@ -360,9 +361,7 @@ impl Render for Settings {
                                     .aria_label("Settings page")
                                     .track(&self.scroll)
                                     .child(
-                                        div()
-                                            .flex()
-                                            .flex_col()
+                                        v_flex()
                                             .gap(px(PAGE_GAP))
                                             .pt(px(page_top))
                                             .pr(px(right))

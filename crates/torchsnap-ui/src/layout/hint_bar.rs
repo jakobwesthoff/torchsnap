@@ -6,6 +6,7 @@
 //! and the action it runs, or one error line in their place. Both forms
 //! have the same height.
 
+use crate::flex::h_flex;
 use crate::text::label::{StepStyled, TextStep};
 use gpui::{
     App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
@@ -261,8 +262,7 @@ fn line_bar(
         LineLevel::Error => "error",
         LineLevel::Warning => "warning",
     };
-    div()
-        .flex()
+    h_flex()
         .items_center()
         .gap(px(6.))
         .border_t(px(1.))

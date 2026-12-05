@@ -14,6 +14,7 @@ mod rows;
 
 use std::sync::Arc;
 use std::time::Duration;
+use torchsnap_ui::flex::h_flex;
 use torchsnap_ui::text::label::{StepStyled, TextStep};
 
 use gpui::{
@@ -716,8 +717,7 @@ impl Render for ConsoleWindow {
                 })
         };
 
-        let first_row = div()
-            .flex()
+        let first_row = h_flex()
             .flex_none()
             .items_center()
             .gap(px(TOOLBAR_GAP))
@@ -752,8 +752,7 @@ impl Render for ConsoleWindow {
                 .child("Copied")
         });
 
-        let second_row = div()
-            .flex()
+        let second_row = h_flex()
             .flex_none()
             .items_center()
             .gap(px(8.))
