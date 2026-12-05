@@ -1,0 +1,75 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! A `text`: its size, weight, family and tone in the state of the
+//! actionable above, a line limit and highlights.
+
+use std::rc::Rc;
+
+use gpui::{
+    AnyElement, App, IntoElement, ParentElement, SharedString, Styled, StyledText, Window, div,
+};
+use torchsnap_ui_kit::primitives::TextProps;
+
+use super::{Context, TreeOwner, look, style};
+use crate::theme::Theme;
+
+pub(super) fn render<A: Clone + 'static>(
+    props: &TextProps,
+    context: &Context,
+    _: &Rc<dyn TreeOwner<A>>,
+    _: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let theme = Theme::of(cx);
+    let tone = look::tone_in(props.tone, &props.tone_in, context);
+    let colour = style::text_colour(tone, &theme.colors);
+    let element = style::text_style(
+        div(),
+        props.size,
+        props.weight,
+        props.family,
+        colour,
+        &theme,
+    );
+    let element = match props.max_lines {
+        Some(lines) => element.line_clamp(usize::from(lines)).text_ellipsis(),
+        None => element,
+    };
+    let text = SharedString::from(props.text.clone());
+    if props.highlights.is_empty() {
+        return element.child(text).into_any_element();
+    }
+    // The look of a match in a list row's title.
+    let highlight = gpui::HighlightStyle {
+        color: Some(theme.colors.accent),
+        font_weight: Some(gpui::FontWeight::SEMIBOLD),
+        ..Default::default()
+    };
+    let ranges = highlight_ranges(&text, &props.highlights);
+    element
+        .child(
+            StyledText::new(text)
+                .with_highlights(ranges.into_iter().map(|range| (range, highlight))),
+        )
+        .into_any_element()
+}
+
+/// The byte ranges of `text` that the UTF-16 code unit offsets
+/// `highlights` fall in, one range per highlighted character.
+pub(super) fn highlight_ranges(text: &str, highlights: &[u32]) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut unit = 0u32;
+    for (start, character) in text.char_indices() {
+        let width = character.len_utf16() as u32;
+        if highlights
+            .iter()
+            .any(|offset| (unit..unit + width).contains(offset))
+        {
+            ranges.push(start..start + character.len_utf8());
+        }
+        unit += width;
+    }
+    ranges
+}

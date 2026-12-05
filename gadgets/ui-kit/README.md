@@ -8,17 +8,17 @@ architecture test checks.
 It holds:
 
 - the props of every layout primitive (`src/primitives.rs`), which are the
-  wire types of a gadget's tree, each a `Primitive` with its wire name, its
+  wire types of a gadget's tree, each a `PrimitiveProps` with its wire name, its
   key and a `check` of the values its type cannot rule out;
 - the tokens and sizes the props are made of (`src/tokens.rs`,
   `src/size.rs`);
-- the list of primitives in `src/node.rs`, from which a macro makes the
-  wire node `Node`, `PrimitiveKind` and `Node::build`;
-- the `Ui` trait, one method per primitive, and its SDK backend `WireUi`,
-  whose nodes are wire nodes;
+- the list of primitives in `src/primitive.rs`, from which a macro makes
+  the tree type `Primitive`, `PrimitiveKind` and a `From` for each props
+  type; the renderer in `torchsnap-ui` takes the same list through
+  `primitive_list!` for its dispatch;
 - the actions of a row or an entry (`Action`, `Actions`, `Slot`), `Icon`
   and `Key`, which the model crate, the host and the SDK import from here.
 
 [The gadget UI specification](../../docs/spec/gadget-ui.md) describes
-the layout, the look and the wire format, and the GPUI backend in
-`torchsnap-ui` that implements `Ui` for the host.
+the layout, the look and the wire format, and the renderer in
+`torchsnap-ui` that draws a tree for the host.

@@ -10,14 +10,17 @@
 
 use std::ops::Range;
 
+use std::rc::Rc;
+
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, ScrollHandle,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px, relative,
+    AnyElement, App, InteractiveElement, IntoElement, ParentElement, ScrollHandle, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px, relative,
 };
+use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::primitives::Section;
 use torchsnap_ui_kit::tokens::Tone;
 
-use super::{Built, Scope, style};
+use super::{Context, TreeOwner, child_key, draw, style};
 use crate::text::label::TextStep;
 use crate::theme::Theme;
 
@@ -118,36 +121,38 @@ pub(crate) enum Shape {
 }
 
 /// A virtual list or grid as one scrolling element. The scroll offset
-/// lives under the collection's key while it is drawn.
-#[derive(IntoElement)]
-pub(crate) struct Collection {
-    pub(crate) key: String,
-    pub(crate) shape: Shape,
-    pub(crate) header_height: f32,
-    pub(crate) total: u32,
-    pub(crate) offset: u32,
-    pub(crate) items: Vec<Built>,
-    pub(crate) sections: Vec<Section>,
-    pub(crate) placeholder: Built,
-    pub(crate) scope: Scope,
+/// lives under the collection's path while it is drawn.
+pub(super) struct Collection<'a, A> {
+    pub(super) shape: Shape,
+    pub(super) header_height: f32,
+    pub(super) total: u32,
+    pub(super) offset: u32,
+    /// The items the owner sent, from `offset` on.
+    pub(super) items: &'a [Primitive<A>],
+    pub(super) sections: &'a [Section],
+    /// Drawn for every item the owner has not sent.
+    pub(super) placeholder: &'a Primitive<A>,
 }
 
-impl Collection {
+impl<A: Clone + 'static> Collection<'_, A> {
     /// The item at `index` of the whole collection: the one sent, or the
     /// placeholder.
-    fn item(&self, index: u32) -> &Built {
+    fn item(&self, index: u32) -> &Primitive<A> {
         index
             .checked_sub(self.offset)
             .and_then(|at| self.items.get(at as usize))
-            .unwrap_or(&self.placeholder)
+            .unwrap_or(self.placeholder)
     }
-}
 
-impl RenderOnce for Collection {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let id = ElementId::Name(SharedString::from(self.key.clone()));
+    pub(super) fn render(
+        &self,
+        context: &Context,
+        owner: &Rc<dyn TreeOwner<A>>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
         let handle = window
-            .use_keyed_state(id.clone(), cx, |_, _| ScrollHandle::new())
+            .use_keyed_state(context.part("scroll"), cx, |_, _| ScrollHandle::new())
             .read(cx)
             .clone();
         // The viewport of the last frame. The first frame has none yet, so
@@ -171,7 +176,7 @@ impl RenderOnce for Collection {
         let lines = lines(
             self.total,
             per_row,
-            &self.sections,
+            self.sections,
             row_height,
             self.header_height,
         );
@@ -200,13 +205,16 @@ impl RenderOnce for Collection {
                     .child(SharedString::from(self.sections[*index].title.clone())),
                 Line::Row(items) => {
                     let share = relative(1.0 / per_row as f32);
-                    let cells = items.clone().map(|index| {
-                        div()
-                            .w(share)
-                            .h_full()
-                            .overflow_hidden()
-                            .child(self.item(index).element(&self.scope, window, cx))
-                    });
+                    let mut cells = Vec::with_capacity(items.len());
+                    for index in items.clone() {
+                        let item = self.item(index);
+                        // An item's path is its key, or its index in the
+                        // whole collection, so it keeps its state as the
+                        // window moves.
+                        let item_context = context.child(child_key(item), index as usize);
+                        let cell = draw(item, &item_context, owner, window, cx);
+                        cells.push(div().w(share).h_full().overflow_hidden().child(cell));
+                    }
                     place.h(px(row_height)).flex().children(cells)
                 }
             };
@@ -214,7 +222,7 @@ impl RenderOnce for Collection {
         }
         let extent = px(lines.height);
         div()
-            .id(id)
+            .id(context.id())
             .size_full()
             .min_h_0()
             .overflow_y_scroll()

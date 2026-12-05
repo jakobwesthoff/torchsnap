@@ -10,10 +10,10 @@ use crate::primitives::*;
 use crate::tokens::*;
 use crate::*;
 
-type Wire = Node<String>;
+type Wire = Primitive<String>;
 
 fn text(text: &str) -> Wire {
-    WireUi::new().text(TextProps {
+    Wire::from(TextProps {
         text: text.into(),
         ..TextProps::default()
     })
@@ -22,17 +22,14 @@ fn text(text: &str) -> Wire {
 /// A tree with every primitive, built through the SDK backend the way a
 /// shared component builds one.
 fn every_primitive() -> Wire {
-    let mut ui = WireUi::<String>::new();
-    // A backend method borrows the backend mutably, so the nodes a
-    // primitive holds are built before it.
-    let icon = ui.icon(IconProps {
+    let icon = Wire::from(IconProps {
         icon: Icon::HeroIcon("clipboard".into()),
         size: IconSize::Small,
         tone: Tone::Muted,
         tone_in: States::default(),
         label: None,
     });
-    let title = ui.text(TextProps {
+    let title = Wire::from(TextProps {
         text: "Hello world".into(),
         max_lines: Some(1),
         highlights: vec![0, 1],
@@ -42,12 +39,12 @@ fn every_primitive() -> Wire {
         },
         ..TextProps::default()
     });
-    let copied = ui.time(TimeProps {
+    let copied = Wire::from(TimeProps {
         unix_seconds: 1_764_201_600,
         style: TimeStyle::Relative,
         ..TimeProps::default()
     });
-    let row = ui.div(DivProps {
+    let row = Wire::from(DivProps {
         layout: Layout {
             axis: Axis::Horizontal,
             align: Align::Center,
@@ -64,14 +61,14 @@ fn every_primitive() -> Wire {
         children: vec![icon, title, copied],
         ..DivProps::default()
     });
-    let entry = ui.actionable(ActionableProps {
+    let entry = Wire::from(ActionableProps {
         key: "clip-42".into(),
         label: "Hello world".into(),
         actions: Actions::new().primary("Paste", "paste:42".to_owned()),
         disabled: false,
         child: row,
     });
-    let bar = ui.div(DivProps {
+    let bar = Wire::from(DivProps {
         look: Look {
             base: Style {
                 fill: Some(Fill::Tint(Tone::Muted)),
@@ -82,11 +79,11 @@ fn every_primitive() -> Wire {
         },
         ..DivProps::default()
     });
-    let placeholder = ui.animate(AnimateProps {
+    let placeholder = Wire::from(AnimateProps {
         animation: Animation::Pulse,
         child: bar,
     });
-    let list = ui.virtual_list(VirtualListProps {
+    let list = Wire::from(VirtualListProps {
         key: "history".into(),
         label: "History".into(),
         row_height: 44.0,
@@ -100,7 +97,7 @@ fn every_primitive() -> Wire {
         }],
         placeholder: placeholder.clone(),
     });
-    let grid = ui.virtual_grid(VirtualGridProps {
+    let grid = Wire::from(VirtualGridProps {
         key: "emoji".into(),
         label: "Emoji".into(),
         min_cell_width: 40.0,
@@ -112,24 +109,24 @@ fn every_primitive() -> Wire {
         sections: Vec::new(),
         placeholder,
     });
-    let panes = ui.div(DivProps {
+    let panes = Wire::from(DivProps {
         children: vec![list, grid],
         ..DivProps::default()
     });
-    let group = ui.tabgroup(TabgroupProps {
+    let group = Wire::from(TabgroupProps {
         key: "tabs".into(),
         active: true,
         child: panes,
     });
-    let preview = ui.image(ImageProps {
+    let preview = Wire::from(ImageProps {
         source: ImageSource::Asset("img/preview.png".into()),
         alt: Alt::Text("Preview".into()),
         fit: ImageFit::Cover,
     });
-    let notes = ui.markdown(MarkdownProps {
+    let notes = Wire::from(MarkdownProps {
         source: "See [the docs](https://example.org).".into(),
     });
-    let detail = ui.div(DivProps {
+    let detail = Wire::from(DivProps {
         key: Some("detail".into()),
         layout: Layout {
             display: Display::Grid(Grid {
@@ -159,12 +156,12 @@ fn every_primitive() -> Wire {
         children: vec![preview, notes],
         ..DivProps::default()
     });
-    let dialog = ui.overlay(OverlayProps {
+    let dialog = Wire::from(OverlayProps {
         label: "Delete entry".into(),
         dismiss: Some("cancel".into()),
         child: text("Delete it?"),
     });
-    ui.div(DivProps {
+    Wire::from(DivProps {
         layout: Layout {
             axis: Axis::Vertical,
             ..Layout::default()
@@ -174,53 +171,35 @@ fn every_primitive() -> Wire {
     })
 }
 
-/// Every node of `tree`, depth first, through the generic walk the
-/// `Ui` backends use, so the test sees what `build` sees.
+/// The kinds of every primitive of `tree`.
 fn kinds(tree: &Wire) -> BTreeSet<&'static str> {
-    struct Kinds(BTreeSet<&'static str>);
-    impl Ui for Kinds {
-        type Node = ();
-        type Action = String;
-        fn div(&mut self, _: DivProps<()>) {
-            self.0.insert("div");
-        }
-        fn text(&mut self, _: TextProps) {
-            self.0.insert("text");
-        }
-        fn time(&mut self, _: TimeProps) {
-            self.0.insert("time");
-        }
-        fn icon(&mut self, _: IconProps) {
-            self.0.insert("icon");
-        }
-        fn image(&mut self, _: ImageProps) {
-            self.0.insert("image");
-        }
-        fn markdown(&mut self, _: MarkdownProps) {
-            self.0.insert("markdown");
-        }
-        fn virtual_list(&mut self, _: VirtualListProps<()>) {
-            self.0.insert("virtual_list");
-        }
-        fn virtual_grid(&mut self, _: VirtualGridProps<()>) {
-            self.0.insert("virtual_grid");
-        }
-        fn actionable(&mut self, _: ActionableProps<String, ()>) {
-            self.0.insert("actionable");
-        }
-        fn tabgroup(&mut self, _: TabgroupProps<()>) {
-            self.0.insert("tabgroup");
-        }
-        fn overlay(&mut self, _: OverlayProps<String, ()>) {
-            self.0.insert("overlay");
-        }
-        fn animate(&mut self, _: AnimateProps<()>) {
-            self.0.insert("animate");
+    fn walk(node: &Wire, seen: &mut BTreeSet<&'static str>) {
+        seen.insert(node.kind().name());
+        for child in children(node) {
+            walk(child, seen);
         }
     }
-    let mut seen = Kinds(BTreeSet::new());
-    tree.clone().build(&mut seen);
-    seen.0
+    let mut seen = BTreeSet::new();
+    walk(tree, &mut seen);
+    seen
+}
+
+/// The primitives `node` holds, the placeholder of a collection among them.
+fn children(node: &Wire) -> Vec<&Wire> {
+    match node {
+        Primitive::Div(div) => div.children.iter().collect(),
+        Primitive::VirtualList(list) => list.rows.iter().chain([&list.placeholder]).collect(),
+        Primitive::VirtualGrid(grid) => grid.cells.iter().chain([&grid.placeholder]).collect(),
+        Primitive::Actionable(actionable) => vec![&actionable.child],
+        Primitive::Tabgroup(group) => vec![&group.child],
+        Primitive::Overlay(overlay) => vec![&overlay.child],
+        Primitive::Animate(animate) => vec![&animate.child],
+        Primitive::Text(_)
+        | Primitive::Time(_)
+        | Primitive::Icon(_)
+        | Primitive::Image(_)
+        | Primitive::Markdown(_) => Vec::new(),
+    }
 }
 
 #[test]
@@ -238,14 +217,6 @@ fn every_primitive_round_trips_through_json() {
 }
 
 #[test]
-fn building_a_wire_tree_through_the_wire_backend_gives_it_back() {
-    let tree = every_primitive();
-    assert_eq!(tree.clone().build(&mut WireUi::new()), tree);
-}
-
-/// The wire name is in three places: serde's variant name, the macro's
-/// method name and the props type's `KIND`.
-#[test]
 fn a_nodes_wire_name_is_its_kind_and_its_props_kind() {
     fn walk(node: &Wire, out: &mut Vec<(String, &'static str, &'static str)>) {
         let json = serde_json::to_value(node).expect("a wire node serializes");
@@ -256,16 +227,18 @@ fn a_nodes_wire_name_is_its_kind_and_its_props_kind() {
             .clone();
         out.push((name, node.kind().name(), node.props_kind()));
         let children: Vec<&Wire> = match node {
-            Node::Div(div) => div.children.iter().collect(),
-            Node::VirtualList(list) => list.rows.iter().chain([&list.placeholder]).collect(),
-            Node::VirtualGrid(grid) => grid.cells.iter().chain([&grid.placeholder]).collect(),
-            Node::Actionable(actionable) => vec![&actionable.child],
-            Node::Tabgroup(group) => vec![&group.child],
-            Node::Overlay(overlay) => vec![&overlay.child],
-            Node::Animate(animate) => vec![&animate.child],
-            Node::Text(_) | Node::Time(_) | Node::Icon(_) | Node::Image(_) | Node::Markdown(_) => {
-                Vec::new()
-            }
+            Primitive::Div(div) => div.children.iter().collect(),
+            Primitive::VirtualList(list) => list.rows.iter().chain([&list.placeholder]).collect(),
+            Primitive::VirtualGrid(grid) => grid.cells.iter().chain([&grid.placeholder]).collect(),
+            Primitive::Actionable(actionable) => vec![&actionable.child],
+            Primitive::Tabgroup(group) => vec![&group.child],
+            Primitive::Overlay(overlay) => vec![&overlay.child],
+            Primitive::Animate(animate) => vec![&animate.child],
+            Primitive::Text(_)
+            | Primitive::Time(_)
+            | Primitive::Icon(_)
+            | Primitive::Image(_)
+            | Primitive::Markdown(_) => Vec::new(),
         };
         for child in children {
             walk(child, out);
@@ -290,7 +263,7 @@ fn a_node_is_an_object_with_the_primitives_name_as_its_only_key() {
         ]
     } });
     let node: Wire = serde_json::from_value(row.clone()).expect("the example reads");
-    let Node::Div(div) = &node else {
+    let Primitive::Div(div) = &node else {
         panic!("the example is a div: {node:?}");
     };
     assert_eq!(
@@ -388,14 +361,22 @@ fn the_sample_tree_has_no_problem() {
     fn walk(node: &Wire) {
         assert_eq!(problems(node), [], "{node:?}");
         match node {
-            Node::Div(div) => div.children.iter().for_each(walk),
-            Node::VirtualList(list) => list.rows.iter().chain([&list.placeholder]).for_each(walk),
-            Node::VirtualGrid(grid) => grid.cells.iter().chain([&grid.placeholder]).for_each(walk),
-            Node::Actionable(actionable) => walk(&actionable.child),
-            Node::Tabgroup(group) => walk(&group.child),
-            Node::Overlay(overlay) => walk(&overlay.child),
-            Node::Animate(animate) => walk(&animate.child),
-            Node::Text(_) | Node::Time(_) | Node::Icon(_) | Node::Image(_) | Node::Markdown(_) => {}
+            Primitive::Div(div) => div.children.iter().for_each(walk),
+            Primitive::VirtualList(list) => {
+                list.rows.iter().chain([&list.placeholder]).for_each(walk)
+            }
+            Primitive::VirtualGrid(grid) => {
+                grid.cells.iter().chain([&grid.placeholder]).for_each(walk)
+            }
+            Primitive::Actionable(actionable) => walk(&actionable.child),
+            Primitive::Tabgroup(group) => walk(&group.child),
+            Primitive::Overlay(overlay) => walk(&overlay.child),
+            Primitive::Animate(animate) => walk(&animate.child),
+            Primitive::Text(_)
+            | Primitive::Time(_)
+            | Primitive::Icon(_)
+            | Primitive::Image(_)
+            | Primitive::Markdown(_) => {}
         }
     }
     walk(&every_primitive());
@@ -403,7 +384,7 @@ fn the_sample_tree_has_no_problem() {
 
 #[test]
 fn check_reports_sizes_outside_their_bounds() {
-    let node: Wire = Node::Div(DivProps {
+    let node: Wire = Primitive::Div(DivProps {
         layout: Layout {
             display: Display::Grid(Grid {
                 tracks: Tracks::Rows,
@@ -448,7 +429,7 @@ fn check_reports_sizes_outside_their_bounds() {
 
 #[test]
 fn a_scrolling_div_needs_a_key_and_only_it_scrolls_from_the_field() {
-    let unkeyed: Wire = Node::Div(DivProps {
+    let unkeyed: Wire = Primitive::Div(DivProps {
         overflow: Overflow {
             x: OverflowMode::Visible,
             y: OverflowMode::Scroll,
@@ -456,7 +437,7 @@ fn a_scrolling_div_needs_a_key_and_only_it_scrolls_from_the_field() {
         ..DivProps::default()
     });
     assert_eq!(fields(&unkeyed), ["key"]);
-    let still: Wire = Node::Div(DivProps {
+    let still: Wire = Primitive::Div(DivProps {
         scroll_from_field: true,
         ..DivProps::default()
     });
@@ -466,7 +447,7 @@ fn a_scrolling_div_needs_a_key_and_only_it_scrolls_from_the_field() {
 #[test]
 fn check_reports_a_virtual_lists_heights_and_window() {
     let list = |row_height, section_height, total, offset, rows: usize, firsts: &[u32]| -> Wire {
-        Node::VirtualList(Box::new(VirtualListProps {
+        Primitive::VirtualList(Box::new(VirtualListProps {
             key: "list".into(),
             label: String::new(),
             row_height,
@@ -507,7 +488,7 @@ fn check_reports_a_virtual_lists_heights_and_window() {
 
 #[test]
 fn check_reports_a_virtual_grids_cell_bounds() {
-    let grid: Wire = Node::VirtualGrid(Box::new(VirtualGridProps {
+    let grid: Wire = Primitive::VirtualGrid(Box::new(VirtualGridProps {
         key: "grid".into(),
         label: String::new(),
         min_cell_width: 8.0,
@@ -524,14 +505,14 @@ fn check_reports_a_virtual_grids_cell_bounds() {
 
 #[test]
 fn check_reports_text_lines_highlights_and_blank_labels() {
-    let line: Wire = Node::Text(TextProps {
+    let line: Wire = Primitive::Text(TextProps {
         text: "héllo".into(),
         max_lines: Some(0),
         highlights: vec![4, 5],
         ..TextProps::default()
     });
     assert_eq!(fields(&line), ["max_lines", "highlights"]);
-    let entry: Wire = Node::Actionable(Box::new(ActionableProps {
+    let entry: Wire = Primitive::Actionable(Box::new(ActionableProps {
         key: " ".into(),
         label: String::new(),
         actions: Actions::new(),

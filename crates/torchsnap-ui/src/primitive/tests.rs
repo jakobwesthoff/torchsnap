@@ -8,12 +8,17 @@ use std::rc::Rc;
 use gpui::{AppContext, TestAppContext, VisualTestContext, px};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
 use torchsnap_ui_kit::tokens::{Axis, Fill, Overflow, OverflowMode, TextSize};
-use torchsnap_ui_kit::{Actions, Dimensions, Node, Size, WireUi};
+use torchsnap_ui_kit::{Actions, Dimensions, Primitive, Size};
 
+use super::animate::SLIDE_LEAD;
+use super::look::{in_state, look_in};
+use super::text::highlight_ranges;
+use super::time::LiveTime;
 use super::*;
 use crate::controls::testing::{click_selector, paints_background};
 use crate::test_support::probe;
-use crate::theme::{Colors, Metrics};
+use crate::theme::{Colors, Metrics, Theme};
+use torchsnap_ui_kit::tokens::{Look, States, Style, Tone};
 
 /// A host that records the commands it runs and reports `selected` for
 /// the keys it is given.
@@ -55,11 +60,15 @@ impl TreeOwner<String> for TestHost {
     }
 }
 
-/// Draws the wire tree `tree` through the GPUI backend in the probe.
-fn draw(cx: &mut TestAppContext, host: Rc<TestHost>, tree: Node<String>) -> &mut VisualTestContext {
+/// Draws the tree `tree` through the renderer in the probe.
+fn draw(
+    cx: &mut TestAppContext,
+    host: Rc<TestHost>,
+    tree: Primitive<String>,
+) -> &mut VisualTestContext {
     let (_, cx) = probe(cx, move || {
-        let mut ui = GpuiUi::new(host.clone() as Rc<dyn TreeOwner<String>>);
-        tree.clone().build(&mut ui).into_any_element()
+        let owner = host.clone() as Rc<dyn TreeOwner<String>>;
+        TreeElement::new("test", Rc::new(tree.clone()), owner).into_any_element()
     });
     cx
 }
@@ -69,9 +78,9 @@ fn keyed(
     key: &str,
     sizing: Sizing,
     overflow: Overflow,
-    children: Vec<Node<String>>,
-) -> Node<String> {
-    WireUi::new().div(DivProps {
+    children: Vec<Primitive<String>>,
+) -> Primitive<String> {
+    Primitive::from(DivProps {
         key: Some(key.into()),
         sizing,
         overflow,
@@ -97,7 +106,7 @@ fn laid_out_width(cx: &mut VisualTestContext, key: &'static str) -> f32 {
 
 /// An item 80 points wide inside a parent of 50: `item` keeps its
 /// content's width unless `overflow` makes it a scroll container.
-fn item_in_narrow_parent(overflow: Overflow) -> Node<String> {
+fn item_in_narrow_parent(overflow: Overflow) -> Primitive<String> {
     let content = keyed("content", width(80.0), Overflow::default(), Vec::new());
     let item = keyed("item", Sizing::default(), overflow, vec![content]);
     keyed("parent", width(50.0), Overflow::default(), vec![item])
@@ -144,7 +153,7 @@ fn a_growing_item_takes_the_free_room(cx: &mut TestAppContext) {
 fn a_vertical_div_stacks_its_children(cx: &mut TestAppContext) {
     let first = keyed("first", width(30.0), Overflow::default(), Vec::new());
     let second = keyed("second", width(30.0), Overflow::default(), Vec::new());
-    let column = WireUi::new().div(DivProps {
+    let column = Primitive::from(DivProps {
         key: Some("column".into()),
         layout: Layout {
             axis: Axis::Vertical,
@@ -162,9 +171,8 @@ fn a_vertical_div_stacks_its_children(cx: &mut TestAppContext) {
 
 /// A row keyed "entry" whose inner `div` takes the selection fill while the
 /// actionable is selected.
-fn selectable_entry() -> Node<String> {
-    let mut ui = WireUi::new();
-    let inner = ui.div(DivProps {
+fn selectable_entry() -> Primitive<String> {
+    let inner = Primitive::from(DivProps {
         sizing: width(40.0),
         look: Look {
             selected: Some(Style {
@@ -175,7 +183,7 @@ fn selectable_entry() -> Node<String> {
         },
         ..DivProps::default()
     });
-    ui.actionable(ActionableProps {
+    Primitive::from(ActionableProps {
         key: "entry".into(),
         label: "Entry".into(),
         actions: Actions::new().primary("Open", "open".to_owned()),
@@ -219,7 +227,8 @@ fn disabled_wins_over_focused_and_selected() {
         pressed: None,
         disabled: Some(Tone::Muted),
     };
-    let scope = |selected, focused, disabled| Scope {
+    let scope = |selected, focused, disabled| Context {
+        path: "test".into(),
         group: None,
         state: ActionableState {
             selected,
@@ -319,10 +328,9 @@ fn a_highlight_offset_marks_the_whole_character() {
 
 /// A 100 point wide `div` keyed "track" whose child, keyed "moving",
 /// is animated by `animation`.
-fn animated(animation: torchsnap_ui_kit::tokens::Animation) -> Node<String> {
-    let mut ui = WireUi::new();
+fn animated(animation: torchsnap_ui_kit::tokens::Animation) -> Primitive<String> {
     let moving = keyed("moving", width(20.0), Overflow::default(), Vec::new());
-    let animate = ui.animate(AnimateProps {
+    let animate = Primitive::from(AnimateProps {
         animation,
         child: moving,
     });
@@ -366,8 +374,7 @@ fn a_slide_stands_still_under_reduce_motion(cx: &mut TestAppContext) {
 /// A list of 1 000 rows of 20 points in a 100 point high pane, with the
 /// first three rows sent: each sent row is a `div` keyed "row-<n>", every
 /// other row the placeholder keyed "placeholder".
-fn long_list() -> Node<String> {
-    let mut ui = WireUi::new();
+fn long_list() -> Primitive<String> {
     let rows = (0..3)
         .map(|n| {
             keyed(
@@ -379,7 +386,7 @@ fn long_list() -> Node<String> {
         })
         .collect();
     let placeholder = keyed("placeholder", width(10.0), Overflow::default(), Vec::new());
-    let list = ui.virtual_list(VirtualListProps {
+    let list = Primitive::from(VirtualListProps {
         key: "list".into(),
         label: "Rows".into(),
         row_height: 20.0,

@@ -1,0 +1,85 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! An `animate`: a pulse, a slide, or a spin of the icon below. Under the
+//! system's Reduce Motion setting the child draws still.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use gpui::{AnimationExt, AnyElement, App, IntoElement, ParentElement, Styled, Window, div};
+use torchsnap_ui_kit::Primitive;
+use torchsnap_ui_kit::primitives::AnimateProps;
+use torchsnap_ui_kit::tokens::Animation;
+
+use super::{Context, TreeOwner, only_child};
+use crate::theme::Theme;
+
+/// One cycle of a `pulse` and of a `slide`, as long as a sweep of the
+/// loading shimmer.
+const PULSE_PERIOD: Duration = Duration::from_millis(1400);
+
+/// The part of its parent's width a sliding child starts left of the
+/// parent at, so it enters from outside.
+pub(super) const SLIDE_LEAD: f32 = 0.4;
+
+pub(super) fn render<A: Clone + 'static>(
+    props: &AnimateProps<Primitive<A>>,
+    context: &Context,
+    owner: &Rc<dyn TreeOwner<A>>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let still = Theme::of(cx).reduce_motion;
+    let id = context.part("animate");
+    match props.animation {
+        Animation::Spin => {
+            let inner = Context {
+                spin: (!still).then_some(id),
+                ..context.clone()
+            };
+            only_child(&props.child, &inner, owner, window, cx)
+        }
+        _ if still => only_child(&props.child, context, owner, window, cx),
+        Animation::Pulse => {
+            let child = only_child(&props.child, context, owner, window, cx);
+            div()
+                .child(child)
+                .with_animation(
+                    id,
+                    gpui::Animation::new(PULSE_PERIOD)
+                        .repeat()
+                        .with_easing(gpui::pulsating_between(0.4, 1.0)),
+                    |element, opacity| element.opacity(opacity),
+                )
+                .into_any_element()
+        }
+        Animation::Slide => {
+            let child = only_child(&props.child, context, owner, window, cx);
+            let mover = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .child(child)
+                .with_animation(
+                    id,
+                    gpui::Animation::new(PULSE_PERIOD).repeat(),
+                    |element, progress| element.left(gpui::relative(slide_offset(progress))),
+                );
+            div()
+                .relative()
+                .size_full()
+                .overflow_hidden()
+                .child(mover)
+                .into_any_element()
+        }
+    }
+}
+
+/// Where a sliding child's left edge stands at `progress` of a cycle, as a
+/// share of its parent's width: from [`SLIDE_LEAD`] left of the parent to
+/// its right edge.
+fn slide_offset(progress: f32) -> f32 {
+    -SLIDE_LEAD + (1.0 + SLIDE_LEAD) * progress
+}

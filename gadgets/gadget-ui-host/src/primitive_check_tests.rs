@@ -3,11 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::{Value, json};
-use torchsnap_ui_kit::Node;
+use torchsnap_ui_kit::Primitive;
 
 use super::*;
 
-fn check(tree: Value) -> Result<Node<String>, Refusal> {
+fn check(tree: Value) -> Result<Primitive<String>, Refusal> {
     check_primitives(&TreeJson::from_json(tree.to_string()), "view", &Caps::HOST)
 }
 

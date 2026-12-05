@@ -23,7 +23,7 @@ use torchsnap_gadget_ui::model::{clean_block_text, clean_text, cut_graphemes};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::primitives::Alt;
 use torchsnap_ui_kit::tokens::Animation;
-use torchsnap_ui_kit::{Node, Report};
+use torchsnap_ui_kit::{Primitive, Report};
 
 use crate::decode::decode;
 use crate::report::{Caps, Refusal, RefusalKind};
@@ -34,8 +34,12 @@ const MAX_IMAGES: usize = 256;
 
 /// Decodes and checks the tree of primitives `tree`, whose root is named
 /// `root` in a refusal, such as "view".
-pub fn check_primitives(tree: &TreeJson, root: &str, caps: &Caps) -> Result<Node<String>, Refusal> {
-    let node: Node<String> = decode(tree, root, caps)?;
+pub fn check_primitives(
+    tree: &TreeJson,
+    root: &str,
+    caps: &Caps,
+) -> Result<Primitive<String>, Refusal> {
+    let node: Primitive<String> = decode(tree, root, caps)?;
     let mut walk = Walk {
         caps,
         nodes: 0,
@@ -77,7 +81,7 @@ impl Walk<'_> {
     /// keys of the siblings before it.
     fn node(
         &mut self,
-        node: &Node<String>,
+        node: &Primitive<String>,
         parent: Option<&str>,
         position: usize,
         depth: usize,
@@ -113,7 +117,7 @@ impl Walk<'_> {
 
         let below = depth + 1;
         match node {
-            Node::Div(div) => {
+            Primitive::Div(div) => {
                 if div.scroll_from_field {
                     if self.scroll_from_field {
                         return Err(refuse(
@@ -132,7 +136,7 @@ impl Walk<'_> {
                 )?;
                 self.children(&div.children, &path, below, within)
             }
-            Node::VirtualList(virtual_list) => {
+            Primitive::VirtualList(virtual_list) => {
                 list(virtual_list.rows.len(), self.caps.items, &path, "rows")?;
                 list(
                     virtual_list.sections.len(),
@@ -143,13 +147,13 @@ impl Walk<'_> {
                 self.children(&virtual_list.rows, &path, below, within)?;
                 self.only_child(&virtual_list.placeholder, &path, below, within)
             }
-            Node::VirtualGrid(grid) => {
+            Primitive::VirtualGrid(grid) => {
                 list(grid.cells.len(), self.caps.items, &path, "cells")?;
                 list(grid.sections.len(), self.caps.sections, &path, "sections")?;
                 self.children(&grid.cells, &path, below, within)?;
                 self.only_child(&grid.placeholder, &path, below, within)
             }
-            Node::Actionable(actionable) => {
+            Primitive::Actionable(actionable) => {
                 if within.actionable {
                     return Err(refuse(
                         RefusalKind::MisplacedKind,
@@ -163,7 +167,7 @@ impl Walk<'_> {
                 };
                 self.only_child(&actionable.child, &path, below, within)
             }
-            Node::Tabgroup(group) => {
+            Primitive::Tabgroup(group) => {
                 if within.tabgroup {
                     return Err(refuse(
                         RefusalKind::MisplacedKind,
@@ -184,7 +188,7 @@ impl Walk<'_> {
                 };
                 self.only_child(&group.child, &path, below, within)
             }
-            Node::Overlay(overlay) => {
+            Primitive::Overlay(overlay) => {
                 if self.overlay {
                     return Err(refuse(
                         RefusalKind::MisplacedKind,
@@ -195,8 +199,10 @@ impl Walk<'_> {
                 self.overlay = true;
                 self.only_child(&overlay.child, &path, below, within)
             }
-            Node::Animate(animate) => {
-                if animate.animation == Animation::Spin && !matches!(animate.child, Node::Icon(_)) {
+            Primitive::Animate(animate) => {
+                if animate.animation == Animation::Spin
+                    && !matches!(animate.child, Primitive::Icon(_))
+                {
                     return Err(refuse(
                         RefusalKind::MisplacedKind,
                         &path,
@@ -205,7 +211,7 @@ impl Walk<'_> {
                 }
                 self.only_child(&animate.child, &path, below, within)
             }
-            Node::Image(_) => {
+            Primitive::Image(_) => {
                 self.images += 1;
                 if self.images > MAX_IMAGES {
                     return Err(refuse(
@@ -216,7 +222,10 @@ impl Walk<'_> {
                 }
                 Ok(())
             }
-            Node::Text(_) | Node::Time(_) | Node::Icon(_) | Node::Markdown(_) => Ok(()),
+            Primitive::Text(_)
+            | Primitive::Time(_)
+            | Primitive::Icon(_)
+            | Primitive::Markdown(_) => Ok(()),
         }
     }
 
@@ -258,7 +267,7 @@ impl Walk<'_> {
 
     fn children(
         &mut self,
-        children: &[Node<String>],
+        children: &[Primitive<String>],
         parent: &str,
         depth: usize,
         within: Within,
@@ -272,7 +281,7 @@ impl Walk<'_> {
 
     fn only_child(
         &mut self,
-        child: &Node<String>,
+        child: &Primitive<String>,
         parent: &str,
         depth: usize,
         within: Within,
@@ -283,35 +292,38 @@ impl Walk<'_> {
     /// The texts of `node` are fit to show: lines and blocks without
     /// control characters (a block keeps line breaks and tabs) and within
     /// their lengths.
-    fn texts(&self, node: &Node<String>, path: &str) -> Result<(), Refusal> {
+    fn texts(&self, node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
         let line = |text: &str, field: &str| self.line(text, path, field);
         match node {
-            Node::Text(text) => self.block(&text.text, path, "text"),
-            Node::Markdown(markdown) => self.block(&markdown.source, path, "source"),
-            Node::Icon(icon) => icon
+            Primitive::Text(text) => self.block(&text.text, path, "text"),
+            Primitive::Markdown(markdown) => self.block(&markdown.source, path, "source"),
+            Primitive::Icon(icon) => icon
                 .label
                 .as_deref()
                 .map_or(Ok(()), |label| line(label, "label")),
-            Node::Image(image) => match &image.alt {
+            Primitive::Image(image) => match &image.alt {
                 Alt::Text(text) => line(text, "alt.text"),
                 Alt::Decorative => Ok(()),
             },
-            Node::VirtualList(virtual_list) => {
+            Primitive::VirtualList(virtual_list) => {
                 line(&virtual_list.label, "label")?;
                 virtual_list
                     .sections
                     .iter()
                     .try_for_each(|section| line(&section.title, "sections.title"))
             }
-            Node::VirtualGrid(grid) => {
+            Primitive::VirtualGrid(grid) => {
                 line(&grid.label, "label")?;
                 grid.sections
                     .iter()
                     .try_for_each(|section| line(&section.title, "sections.title"))
             }
-            Node::Actionable(actionable) => line(&actionable.label, "label"),
-            Node::Overlay(overlay) => line(&overlay.label, "label"),
-            Node::Div(_) | Node::Time(_) | Node::Tabgroup(_) | Node::Animate(_) => Ok(()),
+            Primitive::Actionable(actionable) => line(&actionable.label, "label"),
+            Primitive::Overlay(overlay) => line(&overlay.label, "label"),
+            Primitive::Div(_)
+            | Primitive::Time(_)
+            | Primitive::Tabgroup(_)
+            | Primitive::Animate(_) => Ok(()),
         }
     }
 
@@ -371,16 +383,20 @@ fn list(length: usize, cap: usize, path: &str, what: &str) -> Result<(), Refusal
 }
 
 /// Whether an actionable stands anywhere below `node`.
-fn holds_actionable(node: &Node<String>) -> bool {
+fn holds_actionable(node: &Primitive<String>) -> bool {
     match node {
-        Node::Actionable(_) => true,
-        Node::Div(div) => div.children.iter().any(holds_actionable),
-        Node::VirtualList(virtual_list) => virtual_list.rows.iter().any(holds_actionable),
-        Node::VirtualGrid(grid) => grid.cells.iter().any(holds_actionable),
-        Node::Tabgroup(group) => holds_actionable(&group.child),
-        Node::Overlay(overlay) => holds_actionable(&overlay.child),
-        Node::Animate(animate) => holds_actionable(&animate.child),
-        Node::Text(_) | Node::Time(_) | Node::Icon(_) | Node::Image(_) | Node::Markdown(_) => false,
+        Primitive::Actionable(_) => true,
+        Primitive::Div(div) => div.children.iter().any(holds_actionable),
+        Primitive::VirtualList(virtual_list) => virtual_list.rows.iter().any(holds_actionable),
+        Primitive::VirtualGrid(grid) => grid.cells.iter().any(holds_actionable),
+        Primitive::Tabgroup(group) => holds_actionable(&group.child),
+        Primitive::Overlay(overlay) => holds_actionable(&overlay.child),
+        Primitive::Animate(animate) => holds_actionable(&animate.child),
+        Primitive::Text(_)
+        | Primitive::Time(_)
+        | Primitive::Icon(_)
+        | Primitive::Image(_)
+        | Primitive::Markdown(_) => false,
     }
 }
 
