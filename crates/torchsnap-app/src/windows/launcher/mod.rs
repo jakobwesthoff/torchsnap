@@ -48,6 +48,7 @@ use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
 use torchsnap_ui::theme::{self, Palette};
 
 mod actions;
+mod announce;
 mod mascot_data;
 mod mascot_lifecycle;
 pub mod placement;
@@ -663,6 +664,13 @@ impl Render for Launcher {
             .children(self.render_notice(cx))
             .children(content);
 
+        let announcement = announce::announcement(
+            self.results.entries(),
+            self.list.selected(),
+            &self.query,
+            self.searching,
+        );
+
         let mascot_element = mascot.zip(mascot_placement).map(|(prepared, placement)| {
             let overlay = self.mascot_info.clone();
             let alt = prepared.info.map(|info| info.alt).unwrap_or_default();
@@ -690,6 +698,7 @@ impl Render for Launcher {
                     .left(px(SHADOW_PADDING))
                     .w(px(CARD_WIDTH))
                     .child(card)
+                    .children(announcement.as_deref().map(announce::status_node))
                     .children(mascot_element),
             )
     }
