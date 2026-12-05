@@ -10,8 +10,8 @@
 use gpui::{AnyElement, App, Window};
 use torchsnap_ui_kit::components::column as kit_column;
 use torchsnap_ui_kit::components::*;
-use torchsnap_ui_kit::primitives::{DivProps, Layout, TextProps};
-use torchsnap_ui_kit::tokens::{Align, Axis, Scale, TextSize};
+use torchsnap_ui_kit::primitives::{ActionableProps, DivProps, Layout, TextProps};
+use torchsnap_ui_kit::tokens::{Align, Axis, Color, Look, Radius, Scale, Style, TextSize};
 use torchsnap_ui_kit::{Actions, Edges, Icon, Primitive, Size, Space};
 
 use super::Story;
@@ -21,7 +21,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Components", "list entries", entries).sized(400.0, 240.0),
     Story::new("Components", "compact list entries", compact_entries).sized(400.0, 132.0),
     Story::new("Components", "badges", badges).sized(360.0, 40.0),
-    Story::new("Components", "card", card_story).sized(400.0, 80.0),
+    Story::new("Components", "card", card_story).sized(400.0, 136.0),
     Story::new("Components", "group", group_story).sized(360.0, 160.0),
     Story::new("Components", "group selected at its ends", group_ends).sized(360.0, 200.0),
     Story::new("Components", "facts", facts_story).sized(360.0, 190.0),
@@ -139,8 +139,44 @@ fn badges(_: &mut Window, _: &mut App) -> AnyElement {
     }))
 }
 
+/// A card unselected above one selected, on the surface a launcher card or
+/// a settings section gives it: the card draws no surface of its own. The
+/// story host selects "row-2", so the second card shows the accent bar and
+/// the selection fill.
 fn card_story(_: &mut Window, _: &mut App) -> AnyElement {
-    drawn(card(text("2 + 2 = 4")))
+    let selectable = |key: &str, expression: &str| {
+        Primitive::from(ActionableProps {
+            key: key.into(),
+            label: line(expression),
+            actions: Actions::new(),
+            disabled: false,
+            query_preview: None,
+            child: card(text(expression)),
+        })
+    };
+    let surface = Primitive::from(DivProps {
+        layout: Layout {
+            axis: Axis::Vertical,
+            align: Align::Stretch,
+            gap: Space::Points(8.0),
+            padding: Edges::all(Space::Points(8.0)),
+            ..Layout::default()
+        },
+        look: Look {
+            base: Style {
+                fill: Some(Color::Surface),
+                radius: Some(Radius::Md),
+                ..Style::default()
+            },
+            ..Look::default()
+        },
+        children: vec![
+            selectable("row-1", "2 + 2 = 4"),
+            selectable("row-2", "3 * 7 = 21"),
+        ],
+        ..DivProps::default()
+    });
+    drawn(surface)
 }
 
 fn group_story(_: &mut Window, _: &mut App) -> AnyElement {
