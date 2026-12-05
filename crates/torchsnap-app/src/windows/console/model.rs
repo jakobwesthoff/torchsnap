@@ -442,6 +442,18 @@ impl ConsoleModel {
         self.refilter(cx);
     }
 
+    /// Shows every source and every operation again. The text and the
+    /// levels stay. A list that nothing narrows is left alone, so it keeps
+    /// its scroll position. Says whether the list was narrowed.
+    pub fn clear_narrowing(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.view.narrowed() {
+            return false;
+        }
+        self.view.clear_narrowing();
+        self.refilter(cx);
+        true
+    }
+
     /// Empties the buffer for every reader and this view, keeping the
     /// filters.
     pub fn clear(&mut self, cx: &mut Context<Self>) {

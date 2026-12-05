@@ -236,6 +236,24 @@ impl View {
         self.op = op;
     }
 
+    /// Whether the operation or a source that has records narrows the
+    /// list. A hidden source without a record left narrows nothing, so it
+    /// does not count.
+    pub fn narrowed(&self) -> bool {
+        self.op.is_some()
+            || self
+                .source_counts
+                .keys()
+                .any(|source| self.hidden_sources.contains(source))
+    }
+
+    /// Drops the operation and shows every source again. The text and the
+    /// levels stay.
+    pub fn clear_narrowing(&mut self) {
+        self.op = None;
+        self.hidden_sources.clear();
+    }
+
     // ---- reading ------------------------------------------------
 
     fn passes(&self, record: &Record) -> bool {
@@ -586,6 +604,86 @@ mod tests {
         assert_eq!(messages(&view), ["inside"]);
         view.set_operation(None);
         assert_eq!(view.shown_count(), 3);
+    }
+
+    #[test]
+    fn a_fresh_view_and_a_text_or_level_filter_do_not_narrow() {
+        let mut view = View::new();
+        view.apply(batch(vec![record(Level::Info, Some("a"), "a")], 0));
+        assert!(!view.narrowed());
+        view.set_text("a");
+        view.set_level_shown(Level::Debug, false);
+        assert!(!view.narrowed());
+    }
+
+    #[test]
+    fn an_operation_narrows() {
+        let mut view = View::new();
+        view.set_operation(Some(3));
+        assert!(view.narrowed());
+        view.set_operation(None);
+        assert!(!view.narrowed());
+    }
+
+    #[test]
+    fn a_hidden_source_with_records_narrows() {
+        let mut view = View::new();
+        view.apply(batch(
+            vec![
+                record(Level::Info, Some("a"), "a"),
+                record(Level::Info, Some("b"), "b"),
+            ],
+            0,
+        ));
+        view.set_source_shown(&Source::Gadget("a".into()), false);
+        assert!(view.narrowed());
+        view.show_all_sources();
+        assert!(!view.narrowed());
+    }
+
+    #[test]
+    fn a_hidden_source_with_no_record_left_does_not_narrow() {
+        let mut view = View::new();
+        view.apply(batch(
+            vec![
+                record(Level::Info, Some("a"), "a"),
+                record(Level::Info, Some("b"), "b"),
+            ],
+            0,
+        ));
+        view.only_source(&Source::Gadget("a".into()));
+        view.clear();
+        assert!(!view.narrowed());
+    }
+
+    #[test]
+    fn clearing_the_narrowing_restores_operation_and_sources_and_keeps_text_and_levels() {
+        let mut view = View::new();
+        let mut op_record = Record::new(Level::Info, Origin::Host, "test", "keep op");
+        op_record.gadget = Some("a".into());
+        op_record.op = Some(9);
+        view.apply(batch(
+            vec![
+                Arc::new(op_record),
+                record(Level::Info, Some("a"), "keep other"),
+                record(Level::Info, Some("b"), "keep b"),
+                record(Level::Info, Some("a"), "drop"),
+            ],
+            0,
+        ));
+        view.set_text("keep");
+        view.set_level_shown(Level::Warn, false);
+        view.only_source(&Source::Gadget("a".into()));
+        view.set_operation(Some(9));
+        assert_eq!(messages(&view), ["keep op"]);
+
+        view.clear_narrowing();
+
+        assert!(!view.narrowed());
+        assert_eq!(view.operation(), None);
+        assert_eq!(messages(&view), ["keep op", "keep other", "keep b"]);
+        assert_eq!(view.text(), "keep");
+        assert!(!view.level_shown(Level::Warn));
     }
 
     // ---- bound and clear -----------------------------------------

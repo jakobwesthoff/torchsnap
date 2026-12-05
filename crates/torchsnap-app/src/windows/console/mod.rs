@@ -76,6 +76,8 @@ actions!(
         FilterBySource,
         /// Shows only the operation of the selected record.
         FilterByOperation,
+        /// Shows every source and every operation again.
+        ClearNarrowing,
         /// Copies the selected record's line.
         CopyRecord,
         /// Returns the Source column to the width of its content.
@@ -102,11 +104,11 @@ const FILTER_FRAME_RADIUS: f32 = 6.0;
 /// The row of column titles above the list.
 const HEADER_HEIGHT: f32 = 28.0;
 
-/// The lines the hint strip reserves. All nine hints of a selected record
-/// fit on two lines at the window's minimum width, and a window wider than
+/// The lines the hint strip reserves. All ten hints of a selected record in
+/// a narrowed list fit on two lines at the window's minimum width, and a window wider than
 /// that leaves the second line empty, which keeps the list from moving
 /// when the record hints come and go.
-const HINT_LINES: f32 = 2.0;
+const HINT_LINES: f32 = 3.0;
 
 /// The space between two lines of hints.
 const HINT_LINE_GAP: f32 = 4.0;
@@ -347,6 +349,27 @@ impl ConsoleWindow {
         if let Some(row) = row {
             self.list.update(cx, |list, cx| list.scroll_to_row(row, cx));
         }
+    }
+
+    /// Escape in the list. The selected record stays selected, since
+    /// widening the list never hides it. The model announces the new rows
+    /// only after this handler returns, and the list then jumps to its
+    /// end, so the record is scrolled into view in a deferred step that
+    /// runs after that announcement. Without a narrowing the key goes on
+    /// to whatever else binds it.
+    fn clear_narrowing(&mut self, cx: &mut Context<Self>) {
+        if !self.model.update(cx, |model, cx| model.clear_narrowing(cx)) {
+            cx.propagate();
+            return;
+        }
+        let window = cx.entity();
+        cx.defer(move |cx| {
+            window.update(cx, |this, cx| {
+                if let Some(row) = this.model.read(cx).selected_index() {
+                    this.list.update(cx, |list, cx| list.scroll_to_row(row, cx));
+                }
+            });
+        });
     }
 
     fn copy_selected(&mut self, cx: &mut Context<Self>) {
@@ -850,6 +873,9 @@ impl Render for ConsoleWindow {
                                     cx,
                                 );
                             }))
+                            .on_action(cx.listener(|this, _: &ClearNarrowing, _, cx| {
+                                this.clear_narrowing(cx);
+                            }))
                             .on_action(cx.listener(|this, _: &CopyRecord, _, cx| {
                                 this.copy_selected(cx);
                             }))
@@ -866,7 +892,10 @@ impl Render for ConsoleWindow {
                     .children(new_pill),
             )
             .child(hint_strip(
-                keys::hints(self.model.read(cx).selected_record().as_deref()),
+                keys::hints(
+                    self.model.read(cx).selected_record().as_deref(),
+                    self.model.read(cx).view().narrowed(),
+                ),
                 &palette,
             ))
     }

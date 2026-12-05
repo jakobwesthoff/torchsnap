@@ -653,6 +653,297 @@ fn o_shows_only_the_operation_of_the_selected_record(cx: &mut TestAppContext) {
     assert_eq!(operation, Some(7));
 }
 
+// ---- Escape clears the narrowing --------------------------------
+
+fn shown(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) -> u64 {
+    handle
+        .read_with(visual, |window, cx| {
+            window.snapshot(cx)["shown"].as_u64().expect("a count")
+        })
+        .expect("alive")
+}
+
+fn operation(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext) -> Option<u64> {
+    handle
+        .read_with(visual, |window, cx| {
+            window.model.read(cx).view().operation()
+        })
+        .expect("alive")
+}
+
+/// Counts the list resets the model announces from now on.
+fn count_resets(
+    handle: WindowHandle<ConsoleWindow>,
+    visual: &mut VisualTestContext,
+) -> Arc<std::sync::atomic::AtomicUsize> {
+    let resets = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = resets.clone();
+    handle
+        .update(visual, |window, _, cx| {
+            cx.subscribe(&window.model, move |_, _, event: &ConsoleEvent, _| {
+                if *event == ConsoleEvent::Reset {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            })
+            .detach();
+        })
+        .expect("alive");
+    resets
+}
+
+/// Three records: operation 7 on the clipboard (1 and 3), operation 8 on
+/// calc (2).
+fn send_three_with_operations(fake: &Arc<FakeConsole>, visual: &mut VisualTestContext) {
+    fake.send(
+        vec![
+            sourced(1, Some("clipboard"), Some(7)),
+            sourced(2, Some("calc"), Some(8)),
+            sourced(3, Some("clipboard"), Some(7)),
+        ],
+        0,
+    );
+    visual.run_until_parked();
+}
+
+#[gpui::test]
+fn escape_after_o_shows_every_record_again(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down o");
+    assert_eq!(shown(handle, visual), 2);
+
+    visual.simulate_keystrokes("escape");
+
+    assert_eq!(shown(handle, visual), 3);
+    assert_eq!(operation(handle, visual), None);
+    assert_eq!(
+        selected(handle, visual),
+        Some(1),
+        "the record stays selected"
+    );
+}
+
+#[gpui::test]
+fn escape_after_s_shows_every_record_again(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down down s");
+    assert_eq!(shown(handle, visual), 1);
+
+    visual.simulate_keystrokes("escape");
+
+    assert_eq!(shown(handle, visual), 3);
+    assert_eq!(
+        selected(handle, visual),
+        Some(2),
+        "the record stays selected"
+    );
+}
+
+#[gpui::test]
+fn one_escape_clears_the_source_and_the_operation_together(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down s o");
+    assert_eq!(shown(handle, visual), 2, "clipboard and operation 7");
+
+    visual.simulate_keystrokes("escape");
+
+    assert_eq!(shown(handle, visual), 3);
+    assert_eq!(operation(handle, visual), None);
+    let all_sources = handle
+        .read_with(visual, |window, cx| {
+            let view = window.model.read(cx).view();
+            view.sources()
+                .iter()
+                .all(|source| view.source_shown(source))
+        })
+        .expect("alive");
+    assert!(all_sources);
+}
+
+#[gpui::test]
+fn escape_brings_back_sources_hidden_in_the_sources_menu(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    handle
+        .update(visual, |window, _, cx| {
+            window.model.update(cx, |model, cx| {
+                model.set_source_shown(&Source::Gadget("calc".into()), false, cx);
+            });
+        })
+        .expect("alive");
+    focus_list(handle, visual);
+    assert_eq!(shown(handle, visual), 2);
+
+    visual.simulate_keystrokes("escape");
+
+    assert_eq!(shown(handle, visual), 3);
+}
+
+#[gpui::test]
+fn escape_clears_a_filter_while_nothing_is_selected(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    handle
+        .update(visual, |window, _, cx| {
+            window
+                .model
+                .update(cx, |model, cx| model.set_operation(Some(7), cx));
+        })
+        .expect("alive");
+    focus_list(handle, visual);
+    assert_eq!(selected(handle, visual), None);
+    assert_eq!(shown(handle, visual), 2);
+
+    visual.simulate_keystrokes("escape");
+
+    assert_eq!(shown(handle, visual), 3);
+}
+
+#[gpui::test]
+fn escape_leaves_the_filter_text_and_the_levels_alone(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down o cmd-f");
+    visual.simulate_input("record");
+    focus_list(handle, visual);
+    handle
+        .update(visual, |window, _, cx| {
+            window.model.update(cx, |model, cx| {
+                model.set_level_shown(Level::Debug, false, cx)
+            });
+        })
+        .expect("alive");
+
+    visual.simulate_keystrokes("escape");
+
+    let (text, debug_shown) = handle
+        .read_with(visual, |window, cx| {
+            let view = window.model.read(cx).view();
+            (view.text().to_owned(), view.level_shown(Level::Debug))
+        })
+        .expect("alive");
+    assert_eq!(operation(handle, visual), None, "the filter is cleared");
+    assert_eq!(text, "record");
+    assert!(!debug_shown);
+}
+
+#[gpui::test]
+fn escape_in_the_record_list_without_a_filter_changes_nothing(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down down");
+    let resets = count_resets(handle, visual);
+    let list = handle
+        .read_with(visual, |window, _| window.list_focus.clone())
+        .expect("alive");
+
+    visual.simulate_keystrokes("escape");
+    visual.run_until_parked();
+
+    assert_eq!(shown(handle, visual), 3);
+    assert_eq!(selected(handle, visual), Some(2));
+    assert_eq!(resets.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(
+        visual.update(|cx_window, cx| {
+            let _ = cx_window;
+            registry::is_open(WindowId::Console, cx)
+        }),
+        "the console window stays open"
+    );
+    assert!(
+        visual.update(|window, _| list.is_focused(window)),
+        "the list keeps focus"
+    );
+}
+
+#[gpui::test]
+fn escape_in_the_filter_field_does_not_clear_a_filter(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down o cmd-f");
+    let filter = handle
+        .read_with(visual, |window, cx| window.filter.focus_handle(cx))
+        .expect("alive");
+    assert!(visual.update(|window, _| filter.is_focused(window)));
+
+    visual.simulate_keystrokes("escape");
+
+    assert_eq!(operation(handle, visual), Some(7));
+    assert_eq!(shown(handle, visual), 2);
+}
+
+#[gpui::test]
+fn the_show_all_hint_follows_the_narrowing(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+    assert!(!hint_shown(visual, "Show all"), "nothing narrows");
+
+    visual.simulate_keystrokes("o");
+    visual.run_until_parked();
+    assert!(hint_shown(visual, "Show all"), "after o");
+
+    visual.simulate_keystrokes("escape");
+    visual.run_until_parked();
+    assert!(!hint_shown(visual, "Show all"), "after Escape");
+}
+
+#[gpui::test]
+fn escape_scrolls_the_selected_row_back_into_view(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(
+        (1..=200)
+            .map(|seq| sourced(seq, None, (seq % 3 == 0).then_some(5)))
+            .collect(),
+        0,
+    );
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("home down down o");
+    assert_eq!(selected(handle, visual), Some(3));
+
+    visual.simulate_keystrokes("escape");
+    for _ in 0..2 {
+        visual.update(|window, _| window.refresh());
+        visual.run_until_parked();
+    }
+
+    assert_eq!(shown(handle, visual), 200);
+    assert_eq!(selected(handle, visual), Some(3));
+    assert!(row_in_view(visual, 3), "the list does not stay at the tail");
+}
+
 #[gpui::test]
 fn o_on_a_record_without_an_operation_changes_nothing(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
@@ -781,7 +1072,8 @@ fn the_table_has_the_keys_the_console_documents() {
     let mut keystrokes = table_keystrokes();
     keystrokes.sort();
     let mut expected = [
-        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "c", "w", "cmd-k", "cmd-f",
+        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "escape", "c", "w", "cmd-k",
+        "cmd-f",
     ];
     expected.sort();
     assert_eq!(keystrokes, expected);
@@ -789,7 +1081,7 @@ fn the_table_has_the_keys_the_console_documents() {
 
 #[test]
 fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
-    let hints = keys::hints(Some(&operation_record()));
+    let hints = keys::hints(Some(&operation_record()), true);
     let hinted: Vec<String> = hints
         .iter()
         .flat_map(|hint| {
@@ -814,7 +1106,10 @@ fn operation_record() -> Record {
 #[test]
 fn the_operation_hint_shows_only_for_a_record_with_an_operation() {
     let labels = |record: Option<&Record>| -> Vec<&'static str> {
-        keys::hints(record).iter().map(|hint| hint.label).collect()
+        keys::hints(record, false)
+            .iter()
+            .map(|hint| hint.label)
+            .collect()
     };
     let plain = Arc::unwrap_or_clone(sourced(1, None, None));
 
@@ -831,8 +1126,11 @@ fn the_operation_hint_shows_only_for_a_record_with_an_operation() {
 
 #[test]
 fn the_record_hints_show_only_while_a_record_is_selected() {
-    let without: Vec<&str> = keys::hints(None).iter().map(|hint| hint.label).collect();
-    let with: Vec<&str> = keys::hints(Some(&operation_record()))
+    let without: Vec<&str> = keys::hints(None, false)
+        .iter()
+        .map(|hint| hint.label)
+        .collect();
+    let with: Vec<&str> = keys::hints(Some(&operation_record()), false)
         .iter()
         .map(|hint| hint.label)
         .collect();
@@ -864,8 +1162,32 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
 }
 
 #[test]
+fn the_show_all_hint_shows_only_while_a_filter_narrows_the_list() {
+    let labels = |record: Option<&Record>, narrowed: bool| -> Vec<&'static str> {
+        keys::hints(record, narrowed)
+            .iter()
+            .map(|hint| hint.label)
+            .collect()
+    };
+    let record = operation_record();
+
+    assert!(!labels(None, false).contains(&"Show all"));
+    assert!(!labels(Some(&record), false).contains(&"Show all"));
+    assert!(
+        labels(None, true).contains(&"Show all"),
+        "the filter can be cleared without a selection"
+    );
+    let with = labels(Some(&record), true);
+    let operation_at = with
+        .iter()
+        .position(|label| *label == "Only this operation")
+        .expect("the operation hint");
+    assert_eq!(with[operation_at + 1], "Show all");
+}
+
+#[test]
 fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
-    let hints = keys::hints(Some(&operation_record()));
+    let hints = keys::hints(Some(&operation_record()), true);
     let select = hints
         .iter()
         .find(|hint| hint.label == "Select")
@@ -882,6 +1204,14 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         hint_accessible(fit),
         Accessible::labelled(Role::Group, "W, Fit source column")
     );
+    let show_all = hints
+        .iter()
+        .find(|hint| hint.label == "Show all")
+        .expect("hint");
+    assert_eq!(
+        hint_accessible(show_all),
+        Accessible::labelled(Role::Group, "Escape, Show all")
+    );
     let clear = hints
         .iter()
         .find(|hint| hint.label == "Clear")
@@ -895,7 +1225,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
 #[test]
 fn the_strip_is_a_status_that_lists_every_hint() {
     assert_eq!(
-        hints_accessible(&keys::hints(None)),
+        hints_accessible(&keys::hints(None, false)),
         Accessible::labelled(
             Role::Status,
             "Up Arrow and Down Arrow, Select. Page Up and Page Down, Page. \
@@ -998,11 +1328,12 @@ fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mu
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
-    // Only a record with an operation shows every hint of the table.
+    // Only a record with an operation in a narrowed list shows every hint
+    // of the table.
     fake.send((1..=3).map(|seq| sourced(seq, None, Some(5))).collect(), 0);
     visual.run_until_parked();
     focus_list(handle, visual);
-    visual.simulate_keystrokes("down");
+    visual.simulate_keystrokes("down o");
     visual.run_until_parked();
 
     for width in [700., 800., 900., 1400.] {
@@ -1400,7 +1731,9 @@ fn console_with_rich_rows(
     let fake = FakeConsole::new();
     open_in_utc(&fake, cx);
     let (handle, visual) = window(cx);
-    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
+    // The height leaves the list the room it had before the hint strip
+    // grew by a third line.
+    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(524.)));
     fake.send(vec![rich(1), rich(2)], 0);
     visual.run_until_parked();
     focus_list(handle, visual);

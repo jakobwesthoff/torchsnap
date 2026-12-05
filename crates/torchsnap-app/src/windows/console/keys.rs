@@ -12,9 +12,9 @@ use torchsnap_ui::actions::focus_bindings;
 use torchsnap_ui::keys::{Combo, Modifiers};
 
 use super::{
-    CONTEXT, Clear, CopyRecord, FilterByOperation, FilterBySource, FitSourceColumn, FocusFilter,
-    LIST_CONTEXT, SelectFirst, SelectLast, SelectNext, SelectPageNext, SelectPagePrevious,
-    SelectPrevious,
+    CONTEXT, Clear, ClearNarrowing, CopyRecord, FilterByOperation, FilterBySource, FitSourceColumn,
+    FocusFilter, LIST_CONTEXT, SelectFirst, SelectLast, SelectNext, SelectPageNext,
+    SelectPagePrevious, SelectPrevious,
 };
 
 /// Keys that share one hint, such as the two arrow keys of "Select".
@@ -34,14 +34,18 @@ pub enum Needs {
     /// A selected record that belongs to an operation. Without one the
     /// operation filter has nothing to filter by and its key does nothing.
     Operation,
+    /// A source or operation filter narrows the list. The key clears it,
+    /// with or without a selected record.
+    Narrowed,
 }
 
 impl Needs {
-    fn met_by(self, selected: Option<&Record>) -> bool {
+    fn met_by(self, selected: Option<&Record>, narrowed: bool) -> bool {
         match self {
             Needs::Nothing => true,
             Needs::Record => selected.is_some(),
             Needs::Operation => selected.is_some_and(|record| record.op.is_some()),
+            Needs::Narrowed => narrowed,
         }
     }
 }
@@ -66,6 +70,7 @@ enum Command {
     SelectLast,
     FilterBySource,
     FilterByOperation,
+    ClearNarrowing,
     CopyRecord,
     FitSourceColumn,
 }
@@ -85,6 +90,7 @@ impl Command {
             Command::SelectLast => KeyBinding::new(keystroke, SelectLast, list),
             Command::FilterBySource => KeyBinding::new(keystroke, FilterBySource, list),
             Command::FilterByOperation => KeyBinding::new(keystroke, FilterByOperation, list),
+            Command::ClearNarrowing => KeyBinding::new(keystroke, ClearNarrowing, list),
             Command::CopyRecord => KeyBinding::new(keystroke, CopyRecord, list),
             Command::FitSourceColumn => KeyBinding::new(keystroke, FitSourceColumn, list),
         }
@@ -143,6 +149,11 @@ pub fn table() -> Vec<KeyGroup> {
             keys: vec![plain("O", Command::FilterByOperation)],
         },
         KeyGroup {
+            label: "Show all",
+            needs: Needs::Narrowed,
+            keys: vec![plain("Escape", Command::ClearNarrowing)],
+        },
+        KeyGroup {
             label: "Copy record",
             needs: Needs::Record,
             keys: vec![plain("C", Command::CopyRecord)],
@@ -186,12 +197,13 @@ pub struct Hint {
     pub label: &'static str,
 }
 
-/// The hints for the selected record, if any, in table order.
-pub fn hints(selected: Option<&Record>) -> Vec<Hint> {
+/// The hints for the selected record, if any, and for a list that a
+/// source or operation filter narrows, in table order.
+pub fn hints(selected: Option<&Record>, narrowed: bool) -> Vec<Hint> {
     table()
         .into_iter()
         .enumerate()
-        .filter(|(_, group)| group.needs.met_by(selected))
+        .filter(|(_, group)| group.needs.met_by(selected, narrowed))
         .map(|(index, group)| Hint {
             index,
             combos: group.keys.into_iter().map(|key| key.combo).collect(),
