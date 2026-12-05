@@ -15,7 +15,7 @@ use gpui::{
 };
 use torchsnap_core::console::{Level, Origin, Record, Row, Source, Value, View, format_duration};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::controls::{ButtonSize, CopyButton};
+use torchsnap_ui::controls::{Button, ButtonSize, CopyButton};
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::theme::{self, Palette};
 
@@ -135,6 +135,9 @@ pub(super) const INSETS: ColumnInsets = ColumnInsets {
     leading: px(ROW_STRIPE + ROW_PAD),
     gap: px(8.0),
 };
+
+/// The height of one line of the row's text.
+const LINE_HEIGHT: f32 = 16.0;
 
 /// The size of the row's text in points. The column widths are measured at
 /// this size, so it is the one value that has to match the row.
@@ -351,7 +354,7 @@ fn record_row(
         .border_color(level_color(&palette, record.level))
         .font_family(theme.fonts.mono)
         .text_size(px(ROW_TEXT_SIZE))
-        .line_height(px(16.))
+        .line_height(px(LINE_HEIGHT))
         .text_color(palette.text_primary)
         .on_hover(move |hovered, _, cx| {
             hover_model.update(cx, |model, cx| model.set_hovered(seq, *hovered, cx));
@@ -381,23 +384,21 @@ fn record_row(
                 .text_color(palette.text_muted)
                 .child(if host_tag { "host" } else { "" }),
         );
-    let mut body = div().flex().flex_col().flex_1().min_w_0().child(head);
-    if has_detail {
-        body = body.child(detail);
-    }
-    row = row.child(body);
-
     // The button exists only under the pointer or on the selected row: an
     // invisible control would still be a tab stop, and the list is one
-    // tab stop with `c` as the keyboard's copy.
-    row = row.child(
+    // tab stop with `c` as the keyboard's copy. Its slot is always there, so
+    // the message is as wide with the button as without, and as high as a
+    // line of text: the button is taller than the line and overflows its
+    // slot into the row's padding.
+    head = head.child(
         div()
             .debug_selector(cell_selector("console-copy-slot", seq))
             .flex_none()
-            .w(px(56.))
-            .h(px(16.))
+            .w(px(Button::SMALL_HEIGHT))
+            .h(px(LINE_HEIGHT))
             .flex()
             .items_center()
+            .justify_center()
             .when_some(show_copy.then(|| View::copy_line(record)), |slot, text| {
                 slot.child(
                     CopyButton::new(
@@ -406,10 +407,17 @@ fn record_row(
                         "Copy",
                         "Copied",
                     )
+                    .icon()
                     .size(ButtonSize::Small),
                 )
             }),
     );
+
+    let mut body = div().flex().flex_col().flex_1().min_w_0().child(head);
+    if has_detail {
+        body = body.child(detail);
+    }
+    row = row.child(body);
     row.into_any_element()
 }
 

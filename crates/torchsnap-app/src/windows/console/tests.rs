@@ -1032,10 +1032,10 @@ fn the_copy_slot_never_overlaps_the_fields(cx: &mut TestAppContext) {
     let fields = cell(visual, "console-fields", 1);
     let slot = cell(visual, "console-copy-slot", 1);
     assert!(
-        fields.right() <= slot.left(),
-        "the fields reach {:?}, the copy slot starts at {:?}",
-        fields.right(),
-        slot.left()
+        slot.bottom() <= fields.top(),
+        "the fields start at {:?}, the copy slot ends at {:?}",
+        fields.top(),
+        slot.bottom()
     );
 }
 
@@ -1080,5 +1080,52 @@ fn a_long_message_wraps_inside_its_column_and_the_operation_stays_on_its_line(
         message.top(),
         op.top(),
         "the operation shares the message's first line, it is not a line of its own"
+    );
+}
+
+#[gpui::test]
+fn the_copy_action_is_an_icon_in_a_slot_after_the_message(cx: &mut TestAppContext) {
+    let (_, visual) = console_with_rich_rows(cx, 700.0);
+    let message = cell(visual, "console-message", 1);
+    let op = cell(visual, "console-op", 1);
+    let slot = cell(visual, "console-copy-slot", 1);
+    let button = visual
+        .debug_bounds("copy-idle")
+        .expect("the copy button of the selected row");
+
+    assert_eq!(
+        f32::from(button.size.width),
+        24.0,
+        "an icon button is a square, a text button is wider: {button:?}"
+    );
+    assert!(
+        message.right() <= slot.left(),
+        "the slot is clear of the message"
+    );
+    assert!(op.right() <= slot.left(), "and of the operation");
+    assert_eq!(slot.top(), message.top(), "the slot sits on the first line");
+    assert!(
+        button.center().x >= slot.left() && button.center().x <= slot.right(),
+        "the button is in its slot"
+    );
+}
+
+#[gpui::test]
+fn the_copy_button_is_still_named_copy_and_copies_the_line(cx: &mut TestAppContext) {
+    let (handle, visual) = console_with_rich_rows(cx, 700.0);
+    let button = visual.debug_bounds("copy-idle").expect("the copy button");
+    visual.simulate_click(button.center(), gpui::Modifiers::default());
+    visual.run_until_parked();
+
+    let copied = visual.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    let expected = handle
+        .read_with(visual, |window, cx| {
+            View::copy_line(&window.model.read(cx).selected_record().expect("selected"))
+        })
+        .expect("alive");
+    assert_eq!(copied.as_deref(), Some(expected.as_str()));
+    assert!(
+        visual.debug_bounds("copy-copied").is_some(),
+        "the confirmation shows"
     );
 }

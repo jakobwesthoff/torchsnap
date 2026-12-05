@@ -5,15 +5,22 @@
 //! The `CopyButton`: puts a given text on the clipboard and shows a
 //! confirmation for a moment. Torchsnap's windows offer no text
 //! selection, so every copyable value gets one (architecture D15).
+//! It is a text button, or with [`CopyButton::icon`] a clipboard icon that
+//! turns into a check mark, for a place where a labelled button is too
+//! heavy.
 
 use std::time::Duration;
 
 use gpui::{
     App, ClipboardItem, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, Task, Window, div,
+    SharedString, StatefulInteractiveElement, Task, Window, div,
 };
 
 use super::button::{Button, ButtonSize, ButtonVariant};
+use crate::assets::HeroIconAssets;
+use crate::icon::{Icon, IconTone};
+use crate::overlay::tooltip::Tooltip;
+use crate::scroll::child_id;
 
 /// How long "copied" shows.
 pub const COPIED_FOR: Duration = Duration::from_millis(1500);
@@ -33,9 +40,13 @@ pub struct CopyButton {
     copied_label: SharedString,
     size: ButtonSize,
     disabled: bool,
+    icon: bool,
 }
 
 impl CopyButton {
+    /// The side of the icon an icon button shows.
+    pub const ICON_SIZE: f32 = 14.0;
+
     /// A button showing `label` that copies `text`, then shows
     /// `copied_label` for [`COPIED_FOR`].
     pub fn new(
@@ -51,7 +62,16 @@ impl CopyButton {
             copied_label: copied_label.into(),
             size: ButtonSize::Small,
             disabled: false,
+            icon: false,
         }
+    }
+
+    /// Shows a clipboard icon in place of the label, a check mark while the
+    /// copy is confirmed. The labels stay the button's accessible name and
+    /// its tooltip.
+    pub fn icon(mut self) -> Self {
+        self.icon = true;
+        self
     }
 
     pub fn size(mut self, size: ButtonSize) -> Self {
@@ -96,12 +116,34 @@ impl RenderOnce for CopyButton {
         } else {
             (self.label, "copy-idle")
         };
-        let button = Button::new((self.id, "button"), label)
-            .variant(ButtonVariant::Quiet)
-            .size(self.size)
-            .disabled(self.disabled)
-            .on_click(on_click);
-        div().debug_selector(|| selector.into()).child(button)
+        let button_id = (self.id.clone(), "button");
+        let button = if self.icon {
+            let (name, tone) = if copied {
+                ("check", IconTone::Accent)
+            } else {
+                ("clipboard-document", IconTone::Muted)
+            };
+            let glyph = Icon::hero(&HeroIconAssets::new(), name)
+                .size(Self::ICON_SIZE)
+                .tone(tone);
+            Button::icon(button_id, glyph, label.clone())
+        } else {
+            Button::new(button_id, label.clone())
+        }
+        .variant(ButtonVariant::Quiet)
+        .size(self.size)
+        .disabled(self.disabled)
+        .on_click(on_click);
+        let host = div().debug_selector(|| selector.into());
+        if self.icon {
+            // The icon carries no text, so the label is also its tooltip.
+            host.id(child_id(&self.id, "tooltip"))
+                .tooltip(Tooltip::text(label))
+                .child(button)
+                .into_any_element()
+        } else {
+            host.child(button).into_any_element()
+        }
     }
 }
 
@@ -217,5 +259,52 @@ mod tests {
         click_selector(cx, "copy-idle");
         let copied = cx.debug_bounds("target").expect("laid out").size.height;
         assert_eq!(f32::from(copied), Button::SMALL_HEIGHT);
+    }
+
+    // ---- the icon form ----
+
+    fn icon_button(id: &'static str) -> CopyButton {
+        copy_button(id).icon()
+    }
+
+    #[gpui::test]
+    fn an_icon_button_is_a_square_that_keeps_its_size_when_copied(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || target(icon_button("key")));
+        let idle = cx.debug_bounds("target").expect("laid out").size;
+        assert_eq!(f32::from(idle.width), Button::SMALL_HEIGHT, "a square");
+        assert_eq!(f32::from(idle.height), Button::SMALL_HEIGHT);
+        click_selector(cx, "copy-idle");
+        let copied = cx.debug_bounds("target").expect("laid out").size;
+        assert_eq!(copied, idle);
+    }
+
+    #[gpui::test]
+    fn clicking_an_icon_button_copies_and_shows_copied(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || target(icon_button("key")));
+        assert!(!shows_copied(cx));
+        click_selector(cx, "copy-idle");
+        assert_eq!(clipboard(cx).as_deref(), Some("ssh-ed25519 AAAA"));
+        assert!(shows_copied(cx));
+        cx.executor().advance_clock(COPIED_FOR);
+        cx.run_until_parked();
+        assert!(!shows_copied(cx), "the check mark goes after the delay");
+    }
+
+    #[gpui::test]
+    fn enter_presses_an_icon_button(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || target(icon_button("key")));
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        assert_eq!(clipboard(cx).as_deref(), Some("ssh-ed25519 AAAA"));
+    }
+
+    #[gpui::test]
+    fn a_disabled_icon_button_copies_nothing(cx: &mut TestAppContext) {
+        let (_, cx) = probe(cx, || target(icon_button("key").disabled(true)));
+        click_selector(cx, "copy-idle");
+        focus_first_tab_stop(cx);
+        press(cx, "enter");
+        assert_eq!(clipboard(cx), None);
+        assert!(!shows_copied(cx));
     }
 }

@@ -44,7 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selection. Up, Down, Page Up, Page Down, Home and End move it, `s`
   shows only the selected record's source, `o` only its operation and
   `c` copies its line with a "Copied" confirmation. The selected row is
-  marked and shows its Copy button.
+  marked and shows a copy icon at the end of its first line, which
+  copies the line and turns into a check mark for a moment.
 - A strip under the GPUI developer console list shows its keys as key
   caps with a label each: Up and Down, PgUp and PgDn, Home and End,
   Command K to clear and Command F to filter. While a record is
