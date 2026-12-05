@@ -16,8 +16,8 @@ Read in the code and computed (2026-11-16): it is the last millisecond digit wra
 
 ## Suggested fix
 
-Size the time cell from the font (measure the widest clock string, or `whitespace_nowrap` with a width computed from the character advance) instead of a constant; a test that lays out a row with `23:59:59.999` and asserts the time cell is one line high. Check the other fixed cells (level 44 px, source 96 px with ellipsis, host tag 32 px) the same way. Also decide the font size: the Tauri console used 11 px for rows.
+Jakob called constant widths fragile (2026-11-16: why does it break because a font is formatted differently, shouldn't these take the space they need?). In a virtual list each row lays out on its own, so cells cannot share a flex width; measure the widest clock string (and the other columns' content) with the window's text system for the font in use and size the columns from that, with `whitespace_nowrap` so a cell never wraps; a test that lays out a row with `23:59:59.999` and asserts the time cell is one line high. Check the other fixed cells (level 44 px, source 96 px with ellipsis, host tag 32 px) the same way. Also decide the font size: the Tauri console used 11 px for rows.
 
 ## Relations
 
-- Part of: [Bring the GPUI developer console up to the Tauri console](01M7JC04HEW5G7ZAZSX0EDRFJH-bring-the-gpui-developer-console-up-to-the-tauri-console.md)
+- Part of: [Rework the GPUI developer console's layout and keys](01M7JC04HEW5G7ZAZSX0EDRFJH-rework-the-gpui-developer-consoles-layout-and-keys.md)

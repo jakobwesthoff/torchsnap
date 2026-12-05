@@ -19,8 +19,8 @@ The Tauri row (`src/devtools/console/LogItemRow.tsx`) wrapped the message with `
 
 ## Suggested fix
 
-Constrain the body (`min_w_0`, `w_full`, `overflow_hidden` on the column) and let long values break inside a word when needed; draw each field as its own item with key and value colours like Tauri; put the op id next to the duration in the head line or at the start of the fields. Decide with Jakob whether fields stay always visible (GPUI today) or collapse behind a chevron (Tauri). Test: a record with a 300-character path at a 600 px window lays out inside the list's width and the copy slot does not overlap the message bounds.
+Constrain the body (`min_w_0`, `w_full`, `overflow_hidden` on the column) and let long values break inside a word when needed; draw each field as its own item with key and value colours like Tauri; put the op id next to the duration in the head line or at the start of the fields. Fields stay always visible, wrapped (Jakob, 2026-11-16, asqr 01M7JC4ZFP2XWC8Z8BFEFJT4M8); no chevron. Test: a record with a 300-character path at a 600 px window lays out inside the list's width and the copy slot does not overlap the message bounds.
 
 ## Relations
 
-- Part of: [Bring the GPUI developer console up to the Tauri console](01M7JC04HEW5G7ZAZSX0EDRFJH-bring-the-gpui-developer-console-up-to-the-tauri-console.md)
+- Part of: [Rework the GPUI developer console's layout and keys](01M7JC04HEW5G7ZAZSX0EDRFJH-rework-the-gpui-developer-consoles-layout-and-keys.md)

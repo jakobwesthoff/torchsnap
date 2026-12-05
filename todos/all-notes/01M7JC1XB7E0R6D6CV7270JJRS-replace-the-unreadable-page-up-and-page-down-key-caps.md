@@ -16,8 +16,12 @@ Read in the code (2026-11-16): `KeyCombo::caps` in `crates/torchsnap-app/src/sha
 
 ## Suggested fix
 
-Text caps like the neighbouring "Home" and "End"; which text is Jakob's choice (asked in asqr on 2026-11-16, see Decisions once answered). Update the test in `slots.rs` (`key("PageDown").caps()`) and the console references.
+Text caps `PgUp` and `PgDn`, like the neighbouring "Home" and "End"; the group label stays "Page" and the spoken names stay "Page Up" and "Page Down". Update the test in `slots.rs` (`key("PageDown").caps()`) and the console references.
+
+## Decisions
+
+- 2026-11-16, Jakob (asqr 01M7JC4ZFP2XWC8Z8BFEFJT4M8): `PgUp` / `PgDn`; the arrow glyphs "sehen absurd aus".
 
 ## Relations
 
-- Part of: [Bring the GPUI developer console up to the Tauri console](01M7JC04HEW5G7ZAZSX0EDRFJH-bring-the-gpui-developer-console-up-to-the-tauri-console.md)
+- Part of: [Rework the GPUI developer console's layout and keys](01M7JC04HEW5G7ZAZSX0EDRFJH-rework-the-gpui-developer-consoles-layout-and-keys.md)
