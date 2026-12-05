@@ -1,0 +1,278 @@
+# Developing Torchsnap
+
+This page is for contributors to the Rust workspace at the repository
+root. Setting up a checkout and the common recipes are in the
+[README](../README.md#setting-up-a-fresh-checkout). Gadget authors read
+[`docs/api/gadget-development.md`](api/gadget-development.md).
+
+## The crates
+
+The app is four crates (ADR 0073). `gadgets/` is a second workspace with
+its own lockfile. The fixture crates in `crates/torchsnap-core/tests/fixtures`
+are standalone wasm crates, each with a `[workspace]` of its own. The root
+workspace has a fifth member, `tools/sign-update`, the release signing tool.
+
+| Crate | Holds |
+|-------|-------|
+| `torchsnap-core` | Host logic: gadget runtime and host, settings, control server, updater engine, logging collector, mascot selection. No UI toolkit. |
+| `torchsnap-platform` | One trait per operating system service, a recording fake, an `Unsupported` implementation and the macOS implementation. |
+| `torchsnap-ui` | GPUI components, theme, text editing, markdown and the gallery of stories. |
+| `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge and the `torchsnap` binary. |
+
+`crates/torchsnap-app/tests/architecture.rs` fails when a rule below is
+broken. Each rule is a function over plain data with a planted violation
+in the same file, so you can see what it matches.
+
+Dependencies, from `cargo metadata` for `aarch64-apple-darwin` (add a
+target to `SHIPPED_TARGETS` when another one ships). Only normal
+dependencies count, not dev-dependencies and build-dependencies.
+
+| Crate | Must not depend on, even transitively | Must not depend on directly |
+|-------|---------------------------------------|-----------------------------|
+| `torchsnap-core` | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | |
+| `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
+| `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate | `objc2*` |
+| `torchsnap-app` | `tauri*` | `objc2*` |
+
+So `torchsnap-app` is the only crate that sees core, platform and ui
+together, and calls into the operating system go through
+`torchsnap-platform`. GPUI itself depends on `objc2`, which is why the
+ban is on direct dependencies only.
+
+Other rules the test checks:
+
+- No normal dependency and no `default` feature of any crate enables
+  GPUI's `test-support` or the `window-screenshot` feature, and only the
+  `test-control` recipe in `just/` names `window-screenshot`.
+- A window module under `torchsnap-app/src/windows/<name>/` does not name
+  another window, `crate::adapters` or `crate::bridge`. Files under
+  `src/shared/` name none of `crate::windows`, `crate::adapters` and
+  `crate::bridge`. `windows/mod.rs` has no `pub use`, because the check
+  reads text and a re-export would hide a path from it.
+- Only `src/shell/registry.rs` calls `.remove_window()`.
+- No source of `torchsnap-platform`, `torchsnap-ui` or `torchsnap-app`
+  contains `orderOut`.
+- No type named `SelectableText` exists.
+- Every `.rs` file of the four crates starts with the MPL header, after
+  a shebang line if there is one.
+- No file under `src/` of the four crates prints with `println!`,
+  `eprintln!`, `print!`, `eprint!` or `dbg!`, except `src/single_instance.rs`
+  of the app, which runs before the logger exists. Use the `log` crate.
+
+## Lints
+
+`just lint-workspace` runs `cargo clippy --workspace --all-targets -- -D
+warnings`, then a scan for colour literals.
+
+- `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
+  `clippy.toml` next to their manifest. Clippy reads it for that crate
+  when run from the root. `torchsnap-core` has none.
+- All three disallow `std::process::Command::{status, output, spawn}`,
+  `std::thread::sleep`, `std::sync::mpsc::Receiver::{recv, recv_timeout}`,
+  `tokio::time::sleep` and the macros `println!`, `eprintln!` and `dbg!`.
+  The app also disallows `torchsnap_core::runtime::block_on` and the
+  core handle types (`GadgetHost`, `FileSettingsStore`,
+  `SettingsNotifier`, `FrecencyStore`, `IconCache`,
+  `WebsiteMetadataService`, `FaviconStore`, `LoggingSystem`). Only
+  `adapters/` names them, through one `#![expect]` in `adapters/mod.rs`.
+- `unwrap_used` is denied in platform, ui and app (`[lints.clippy]` in
+  their manifests). Use `expect()` with the reason it cannot fail.
+- A justified exception is an `#[expect(lint, reason = "...")]`, never an
+  `#[allow]`.
+- The colour scan fails on `rgb(`, `rgba(`, `hsl(`, `hsla(` and on struct
+  literals of `Hsla` and `Rgba` in the app, ui and platform crates, except
+  under `crates/torchsnap-ui/src/theme/`. Colours come from the theme,
+  tests included.
+
+## Environment variables
+
+| Variable | Effect |
+|----------|--------|
+| `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascot export and the bundled gadgets from, by default the one it was built from. A release build has no checkout fallback. |
+| `TORCHSNAP_RESOURCE_DIR` | A directory laid out like `Contents/Resources`, read before the bundle's own. For a binary that runs outside a bundle. |
+| `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
+| `TORCHSNAP_GPUI_QUERY` | The text that is put into the search input after that first show. Read only together with `TORCHSNAP_GPUI_SHOW`. |
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. Settings, data, cache and logs of the instance live below it. See [Test instances](control-api.md#test-instances). |
+| `TORCHSNAP_TEST_INSTANCE` | Turns the control API on without a setting and registers no global shortcut. Refused without `TORCHSNAP_PROFILE_DIR`. |
+| `TORCHSNAP_UPDATE_FEED` | An https URL the updater reads instead of the release feed. |
+| `TORCHSNAP_UPDATE_INTERVAL` | Seconds between two automatic update checks, instead of 24 hours. |
+| `TORCHSNAP_UPDATE_PUBKEY` | Only in a build with the `test-update-trust` feature: the public key the updater trusts instead of the release key. A feed on `http://127.0.0.1` is accepted in that build as well. |
+| `TORCHSNAP_UPDATE_REFERENCES` | Any value. The visual tests store what they render as the new references instead of comparing. `just test-visual-update` sets it. |
+
+`TORCHSNAP_GIT_HASH` is not for you to set: `crates/torchsnap-app/build.rs`
+writes it at build time from `git rev-parse --short HEAD`, and `info.gitHash`
+of the control API reports it.
+
+Some tests read variables too: `TORCHSNAP_REAL_UPDATE_ARCHIVE` (a real
+release archive for ignored tests of the updater's verification and extraction),
+`TORCHSNAP_SI_ROLE` and `TORCHSNAP_SI_ARGS` (child processes of the
+single-instance tests), `TORCHSNAP_CRASH_TEST_DIR` and
+`TORCHSNAP_CRASH_TEST_MODE` (the crash hook test) and
+`TORCHSNAP_CONSOLE_NOTE_DIR` (the console crash note test). The release
+recipes' variables are in the README, "Releasing".
+
+## Adding a dependency
+
+1. Check the licence for the exact version that lands, together with
+   the crates it pulls in: `cargo metadata --format-version 1` has a
+   `license` field per package. CLAUDE.md, "Dependencies", lists which
+   licences are acceptable and what needs a decision first.
+2. Add it to the crate that uses it with `cargo add -p <crate>`. `gpui`
+   is the exception: it lives once in `[workspace.dependencies]` of the
+   root `Cargo.toml`, where it is written by hand because `cargo add`
+   cannot pick it out of Zed's repository.
+3. Commit the root `Cargo.lock` with the dependency.
+4. Run `cargo test -p torchsnap-app --test architecture`. A dependency
+   against the table above fails there.
+
+## Adding a runtime file
+
+A file the app reads at run time from `Contents/Resources` needs entries
+in three places:
+
+1. `packaging/macos/resources.manifest`: a `<source> <destination>` line.
+   `tools/bundle-app` copies the source into the bundle, and a source
+   that does not exist fails the assembly.
+2. `packaging/macos/required-resources.txt` and `REQUIRED_RESOURCES` in
+   `crates/torchsnap-platform/src/resource_name.rs`, when the code looks
+   the file up. The two lists must be equal, and a unit test compares
+   them. `tools/verify-bundle` checks each listed path against a built
+   bundle. A directory ends in a slash and must hold at least one file.
+3. `ResourceName` in the same Rust file, for a new directory the app
+   resolves by name. It has the place in the bundle (`bundle_path`) and
+   in a checkout (`checkout_path`), and a test checks that every name has
+   a manifest destination and a required path.
+
+## Platform services
+
+Every operating system service is a trait in
+`crates/torchsnap-platform/src/lib.rs`. `Platform` holds the `Send +
+Sync` services (`Opener`, `Clipboard`, `LoginItem`, `SystemAppearance`,
+`Resources`, `SingleInstance`, `BundleInstaller`, `AppDiscovery`,
+`SettingsDiscovery`, `Icons`, `SystemInfo`). `MainThreadPlatform` holds
+the ones that must stay on the main thread (`NativeWindow`, `Hotkeys`,
+`Tray`, `KeyCapture`). `MainThreadPlatform::install` makes them the
+calling thread's, and `MainThreadPlatform::current` returns them. Events
+that start in the operating system (hotkey presses, tray events,
+forwarded launches) leave through `PlatformSinks`, which is given once at
+construction.
+
+A new service is a trait plus three implementations, one file each:
+
+- `macos/<service>.rs`, compiled on macOS only.
+- `unsupported/<service>.rs`, which answers every call with
+  `PlatformError::Unsupported` and a query as a system without the
+  service would.
+- `fake/<service>.rs`, an implementation on the shared `Fake`.
+
+Tests build a `Fake`, take `platform()` or `main_thread()` from it and
+hand those to the code under test. `Fake::state()` scripts what the
+services answer (`FakeState` has a field per service) and `Fake::calls()`
+lists what the code did, one `Trait::method args` string per call.
+`Fake::fail("Trait::method")` makes that operation fail.
+
+The app calls the operating system only through these traits. A direct
+`objc2` dependency of `torchsnap-app` or `torchsnap-ui` fails the
+architecture test.
+
+## Threads, ports and adapters
+
+GPUI state lives on the main thread and is not `Send`. Core runs on its
+own tokio runtime and calls the app from its threads. Two crossings
+connect them, both in `torchsnap-app/src/bridge/`:
+
+- `MainThread` (`bridge/main_thread.rs`) takes a closure from any thread
+  and runs it on the GPUI foreground. `post` does not wait. `ask` waits
+  for an answer for two seconds, fails at once when called on the main
+  thread, and fails with `ShuttingDown` after the app began quitting.
+  `MainThread::recording()` gives tests a queue they drain with
+  `run_pending` or `run_next`.
+- Models reach core through `bridge::call` (`call`, `call_blocking`),
+  which runs a future or a blocking job on core's runtime and returns a
+  GPUI `Task`. Dropping the task aborts a future. Core's streams come
+  back through `bridge::pump` (`pump`, `pump_batched`, `broadcast_stream`,
+  `watch_stream`). A broadcast that lagged arrives as
+  `Broadcast::Lagged(n)`.
+
+Each model reaches core through one trait in `src/ports/` that takes and
+returns plain data and core data types, never a GPUI type. The adapters in
+`src/adapters/` implement the ports over core's handles, and `src/test_support/`
+has fakes of the ports for model and window tests (behind the
+`test-support` feature). Windows never name an adapter or the bridge, as the
+architecture test requires.
+
+`src/shell/registry.rs` opens, focuses and closes the windows. A window
+implements `WindowSpec` (`src/shell/spec.rs`) and registers with the
+registry. `src/shell/testing.rs` holds the checks every window's tests
+share: its key bindings have handlers, a closed window leaves nothing
+behind, and Tab walks the controls in order.
+
+## Visual tests and the gallery
+
+`cargo run -p torchsnap-ui --example gallery` shows every story in one
+window. A story is one state of one component, a `Story` in a `STORIES`
+slice of a module under `crates/torchsnap-ui/src/gallery/`, listed in
+`SOURCES` in `gallery/mod.rs` (its module documentation has the steps).
+
+`just test-visual` renders every story in light and dark and the
+screenshot tests of the launcher windows of `torchsnap-app`, and compares
+each image with the PNG tracked in the crate's `tests/references/`. A
+story `Button` / `primary` has the references `button-primary-light.png`
+and `button-primary-dark.png`. The comparison is pixel-exact unless a call
+gives a `Tolerance`, and a different image size always fails. A failed run
+lists each changed image and writes `<name>.diff.png` next to the
+rendered image in `target/screenshots/`, with the differing pixels in red.
+
+The renderer is GPUI's Metal one, drawing into an off-screen texture, so
+the recipe needs a Mac with Metal. No window opens and a locked screen
+does not matter.
+The UI crate's tests sit behind the `visual-tests` feature, so `cargo test
+--workspace` skips them, and the recipe is not part of `just fullcycle`.
+
+After you change a component, run `just test-visual-update`, look at the
+changed PNGs and commit them with the change. The recipe also deletes
+references that no story produces any more. It skips the app crate's
+tests that plant a changed pixel, since an update would store the planted
+pixel as the reference.
+
+## Control channel tests
+
+`just test-control` runs `crates/torchsnap-app/tests/control.rs` against
+the built binary on a throw-away profile (see
+[Test instances](control-api.md#test-instances)). The binary is built with
+`window-screenshot`, so `window.screenshot` works. The tests start real
+GPUI processes and open a launcher panel and status items on the screen,
+so the recipe holds the lock directory `/tmp/torchsnap-test-control.lock`
+and a second run waits for the first (up to 900 seconds). The tests carry
+`#[ignore]`, so `cargo test --workspace` does not run them.
+
+To drive a running build by hand, start it with
+`TORCHSNAP_PROFILE_DIR` and `TORCHSNAP_TEST_INSTANCE` set and talk to the
+socket that `info.socketPath` reports.
+
+## Accessibility
+
+The goal is best effort (ADR 0085). The rules below are what the code
+does today.
+
+- GPUI reports an element to the screen reader only when it has an id and
+  a role. `Accessible` (`crates/torchsnap-ui/src/a11y.rs`) carries the
+  role, a label, a value, a description, a position in a set, the modal
+  and hidden flags and a placeholder, and `apply` sets them on an element.
+  `Accessible::new(role)` is for a control that a visible text names.
+  `Accessible::labelled(role, label)` is for one that has no such text,
+  and a control that repeats on a page, such as Undo or Uninstall, takes
+  `Button::aria_label` with the thing it acts on. `Button::icon` requires
+  the label.
+- A string child is drawn as text that the screen reader does not see.
+  `a11y_text` (`crates/torchsnap-ui/src/a11y_text.rs`) makes a text node
+  with an id (`text`), a heading with its level (`heading`,
+  `heading_node`) or an alert (`alert`).
+- Text ids are keyed by owner. The helpers take the owner's id and derive
+  the id of each text from it, so every owner gets its own ids. GPUI's own
+  `text!` macro derives the id from the source location, and a function
+  that several owners share would give all of them the same id: the second
+  node panics in a debug build and is dropped from the tree in a release
+  build. Give each string of one owner its own `part`.
+- A modal sets `modal` on its `Accessible`, as GPUI has no setter for
+  it, and traps focus with `FocusTrap`.

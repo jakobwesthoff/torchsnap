@@ -90,6 +90,10 @@ with plain `cargo build --release` against the `wasm32-wasip2` target.
 `cargo-component` is **not** used. WIT inspection and formatting use
 `wasm-tools`.
 
+[`docs/development.md`](docs/development.md) covers the rules of the
+workspace for contributors: the crate boundaries, lints, environment
+variables, tests and accessibility.
+
 Common recipes (run `just --list` for the full set):
 
 - `just start` runs the app from the checkout as a debug build.
