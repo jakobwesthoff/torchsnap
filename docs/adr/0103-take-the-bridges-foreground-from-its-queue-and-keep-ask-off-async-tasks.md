@@ -71,3 +71,21 @@ fails as well, the state shown can differ from what the OS holds until
 the next change of a shortcut setting.
 
 On macOS both foreground checks name the same thread in the app.
+
+## Consequences
+
+- An `ask` on the foreground fails at once with `OnMainThread` on every
+  platform. Off macOS it no longer blocks the foreground for the 2 s
+  timeout.
+- Tests need no stub for the foreground check. A `recording()` queue
+  counts the thread that created it as its foreground, so tests that run
+  in parallel each have their own.
+- A shortcut registration no longer holds a tokio worker while it waits
+  for the foreground.
+- When the host does not answer a registration in time, a shortcut that
+  did not change keeps its state in Settings instead of showing as
+  refused, and one more registration follows.
+- Nothing checks at run time that `ask` stays off async tasks. A call
+  from one blocks a tokio worker for up to 2 s.
+- After a failed retry, Settings can show a state that differs from what
+  the OS holds until the next change of a shortcut setting.
