@@ -25,7 +25,8 @@ pub const TREE_NODES: usize = 2_000;
 
 /// The most items one list of a view holds; the host cuts the rest. A
 /// gadget that reads its items from a store asks for no more than this.
-pub const LIST_ITEMS: usize = 512;
+/// It is the row cap of a virtual list of primitives, which the kit holds.
+pub const LIST_ITEMS: usize = torchsnap_ui_kit::check::LIST_ROWS;
 
 /// The longest image one view may send. A longer one is never sent and
 /// shows the host's placeholder.

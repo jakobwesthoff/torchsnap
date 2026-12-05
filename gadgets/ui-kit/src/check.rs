@@ -17,6 +17,10 @@ pub const MAX_POINTS: f32 = 4096.0;
 /// The heights of a virtual list's rows and section headers, in points.
 pub const ROW_HEIGHT: RangeInclusive<f32> = 16.0..=400.0;
 
+/// The most rows or cells one virtual list or grid sends at a time; the
+/// host refuses a tree with more, and asks for the rest by window.
+pub const LIST_ROWS: usize = 512;
+
 /// The minimum width of a virtual grid's cells, in points.
 pub const CELL_WIDTH: RangeInclusive<f32> = 16.0..=400.0;
 
