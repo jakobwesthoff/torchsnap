@@ -20,6 +20,8 @@ use crate::wasm::bindings::exports::torchsnap::gadget::{
     lifecycle, messaging, search, setting_events, shortcuts, tasks,
 };
 
+use crate::wasm::manifest::Manifest;
+
 use super::into_anyhow;
 use super::state::GadgetState;
 
@@ -103,6 +105,27 @@ impl GadgetExports {
             messaging: optional!(messaging, "messaging"),
             tasks: optional!(tasks, "tasks"),
         })
+    }
+}
+
+impl GadgetExports {
+    /// Check that the component exports what its manifest declares.
+    ///
+    /// A `[[tasks]]` entry fires `run-task`, a `[shortcuts]` entry calls
+    /// `shortcut-pressed` and a prefix routes queries to `search`. Without
+    /// the export each of them fails on every use, quietly, so the enable
+    /// refuses and Settings shows which interface is missing.
+    pub(crate) fn check_manifest(&self, manifest: &Manifest) -> anyhow::Result<()> {
+        if !manifest.tasks.is_empty() && self.tasks.is_none() {
+            return Err(missing_export("tasks")).context("the manifest declares [[tasks]]");
+        }
+        if !manifest.shortcuts.is_empty() && self.shortcuts.is_none() {
+            return Err(missing_export("shortcuts")).context("the manifest declares [shortcuts]");
+        }
+        if !manifest.gadget.prefixes.is_empty() && self.search.is_none() {
+            return Err(missing_export("search")).context("the manifest declares prefixes");
+        }
+        Ok(())
     }
 }
 

@@ -835,6 +835,12 @@ impl Gadget for WasmGadgetBridge {
             }
         })?;
 
+        if let Err(error) = instance.exports.check_manifest(&self.manifest) {
+            drop(instance);
+            let _ = self.take_instance();
+            return Err(error);
+        }
+
         instance.set_gadget_source(Arc::clone(&self.gadget_source));
 
         // The instance wrote the `gadget.enable` record, an Error
@@ -1381,6 +1387,83 @@ mod tests {
         // A setting change has no listener, which is no failure.
         Gadget::setting_changed(&bridge, "key", serde_json::json!(1));
         Gadget::disable(&bridge);
+    }
+
+    /// A bridge over `fixture` whose manifest `edit` changed, for a
+    /// manifest that declares more than the component exports.
+    fn bridge_with_manifest(
+        fixture: &str,
+        dir: &std::path::Path,
+        edit: impl FnOnce(&mut Manifest),
+    ) -> WasmGadgetBridge {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
+        let mut manifest = source.manifest().clone();
+        edit(&mut manifest);
+        WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            dir,
+            test_caps(),
+        )
+        .expect("bridge construction")
+    }
+
+    #[test]
+    fn enable_refuses_a_declared_task_the_component_cannot_run() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
+            manifest.tasks.push(crate::wasm::manifest::tasks::TaskDef {
+                id: "cleanup".to_owned(),
+                schedule: "0 * * * *".to_owned(),
+            });
+        });
+        let error = Gadget::enable(&bridge).expect_err("no tasks export");
+        assert!(
+            format!("{error:#}").contains("torchsnap:gadget/tasks@0.4.0"),
+            "{error:#}"
+        );
+        assert!(
+            !bridge.instance_is_some(),
+            "a refused enable leaves no instance"
+        );
+    }
+
+    #[test]
+    fn enable_refuses_a_declared_shortcut_the_component_cannot_handle() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
+            manifest.shortcuts.insert(
+                "open".to_owned(),
+                crate::wasm::manifest::ShortcutDef {
+                    label: "Open".to_owned(),
+                    default: "CmdOrCtrl+Shift+O".to_owned(),
+                },
+            );
+        });
+        let error = Gadget::enable(&bridge).expect_err("no shortcuts export");
+        assert!(
+            format!("{error:#}").contains("torchsnap:gadget/shortcuts@0.4.0"),
+            "{error:#}"
+        );
+        assert!(!bridge.instance_is_some());
+    }
+
+    #[test]
+    fn enable_refuses_a_declared_prefix_the_component_cannot_answer() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
+            manifest.gadget.prefixes.push("gh".to_owned());
+        });
+        let error = Gadget::enable(&bridge).expect_err("no search export");
+        assert!(
+            format!("{error:#}").contains("torchsnap:gadget/search@0.4.0"),
+            "{error:#}"
+        );
+        assert!(!bridge.instance_is_some());
     }
 
     #[test]
