@@ -8,6 +8,7 @@
 //! the rest. Rows are flat and always fully shown. The window exists only
 //! while collection is on and closes when it stops.
 
+mod keys;
 pub mod model;
 mod rows;
 
@@ -16,21 +17,23 @@ use std::time::Duration;
 
 use gpui::{
     App, AppContext as _, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle,
-    Focusable, Global, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-    SharedString, Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    actions, div, px, size,
+    Focusable, Global, InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    Styled, Subscription, TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, px,
+    size,
 };
 use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
-use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_bindings, focus_ring, move_focus};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_ring, move_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
-use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill};
+use torchsnap_ui::controls::{Button, ButtonSize, ButtonVariant, FilterPill, KeyCap, ShortcutKeys};
 use torchsnap_ui::scroll::{VirtualList, VirtualListEvent};
 use torchsnap_ui::text::text_field::{self, TextField, TextFieldEvent};
 use torchsnap_ui::theme;
 
+use self::keys::bindings;
 use self::model::{ConsoleEvent, ConsoleModel, Step};
 use crate::ports::console::ConsolePort;
+use crate::shared::launcher_parts::slots::KeyCombo;
 use crate::shell::registry;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
@@ -77,6 +80,9 @@ const ESTIMATED_ROW_HEIGHT: f32 = 40.0;
 
 const TOOLBAR_HEIGHT: f32 = 40.0;
 
+/// The key caps plus 8 px above and below, and the strip's top border.
+const HINT_STRIP_HEIGHT: f32 = 1.0 + 8.0 + KeyCap::HEIGHT + 8.0;
+
 /// The value of the "All sources" option in the source select.
 const ALL_SOURCES: &str = "*all";
 
@@ -87,25 +93,6 @@ const ALL_SOURCES: &str = "*all";
 struct ConsolePortGlobal(Arc<dyn ConsolePort>);
 
 impl Global for ConsolePortGlobal {}
-
-/// The window's own bindings, without the text field's.
-fn bindings() -> Vec<KeyBinding> {
-    let mut bindings = focus_bindings(CONTEXT);
-    bindings.extend([
-        KeyBinding::new("cmd-k", Clear, Some(CONTEXT)),
-        KeyBinding::new("cmd-f", FocusFilter, Some(CONTEXT)),
-        KeyBinding::new("up", SelectPrevious, Some(LIST_CONTEXT)),
-        KeyBinding::new("down", SelectNext, Some(LIST_CONTEXT)),
-        KeyBinding::new("pageup", SelectPagePrevious, Some(LIST_CONTEXT)),
-        KeyBinding::new("pagedown", SelectPageNext, Some(LIST_CONTEXT)),
-        KeyBinding::new("home", SelectFirst, Some(LIST_CONTEXT)),
-        KeyBinding::new("end", SelectLast, Some(LIST_CONTEXT)),
-        KeyBinding::new("s", FilterBySource, Some(LIST_CONTEXT)),
-        KeyBinding::new("o", FilterByOperation, Some(LIST_CONTEXT)),
-        KeyBinding::new("c", CopyRecord, Some(LIST_CONTEXT)),
-    ]);
-    bindings
-}
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(text_field::bindings());
@@ -438,6 +425,61 @@ fn new_rows_label(pending: usize) -> String {
     format!("{} new {noun} below, jump to the newest", grouped(pending))
 }
 
+/// The key caps and the label are drawn text no reader sees, so the
+/// group spells out both: "Command K, Clear".
+fn hint_accessible(hint: &keys::Hint) -> Accessible {
+    let combos: Vec<String> = hint.combos.iter().map(KeyCombo::spoken).collect();
+    Accessible::labelled(
+        Role::Group,
+        format!("{}, {}", combos.join(" and "), hint.label),
+    )
+}
+
+/// The whole strip as a status, so the hints that appear with a selected
+/// record are announced.
+fn hints_accessible(hints: &[keys::Hint]) -> Accessible {
+    let label = hints
+        .iter()
+        .map(|hint| hint_accessible(hint).label.unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join(". ");
+    Accessible::labelled(Role::Status, label)
+}
+
+/// The strip under the list. Its height does not depend on the hints, so
+/// the list does not move when the record hints come and go.
+fn hint_strip(hints: Vec<keys::Hint>, palette: &theme::Palette) -> impl IntoElement {
+    hints_accessible(&hints)
+        .apply(div().id("console-hints"))
+        .debug_selector(|| "console-hints".into())
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(16.))
+        .h(px(HINT_STRIP_HEIGHT))
+        .px(px(12.))
+        .border_t_1()
+        .border_color(palette.border)
+        .text_size(px(12.))
+        .text_color(palette.text_muted)
+        .children(hints.into_iter().map(|hint| {
+            let index = hint.index;
+            let name: SharedString = format!("console-hint-{index}").into();
+            hint_accessible(&hint)
+                .apply(div().id(ElementId::Name(name)))
+                .debug_selector(move || format!("console-hint-{index}"))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .children(
+                    hint.combos
+                        .iter()
+                        .map(|combo| ShortcutKeys::new(combo.caps())),
+                )
+                .child(hint.label)
+        }))
+}
+
 /// The list the rows belong to, which gives their options a context.
 fn records_accessible() -> Accessible {
     Accessible::labelled(Role::ListBox, "Log records")
@@ -653,6 +695,10 @@ impl Render for ConsoleWindow {
                     .children(empty)
                     .children(new_pill),
             )
+            .child(hint_strip(
+                keys::hints(self.model.read(cx).selected_record().is_some()),
+                &palette,
+            ))
     }
 }
 

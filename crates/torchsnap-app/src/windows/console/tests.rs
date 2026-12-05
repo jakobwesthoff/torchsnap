@@ -2,10 +2,11 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use gpui::{ClipboardItem, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{ClipboardItem, KeyBinding, TestAppContext, VisualTestContext, WindowHandle};
 use torchsnap_core::console::Record;
 
 use super::*;
+use crate::shared::launcher_parts::slots::KeyCombo;
 use crate::shell::spec::ShellError;
 use crate::test_support::console::FakeConsole;
 use torchsnap_ui::theme::Palette;
@@ -592,4 +593,162 @@ fn the_selected_row_has_the_theme_selection_background_in_both_themes() {
         );
         assert_eq!(rows::row_background(&palette, false), None);
     }
+}
+
+// =========================================================
+// Key table and hint strip
+// =========================================================
+
+fn table_keystrokes() -> Vec<String> {
+    keys::table()
+        .iter()
+        .flat_map(|group| group.keys.iter().map(|key| key.combo.keystroke()))
+        .collect()
+}
+
+#[test]
+fn the_bindings_are_the_focus_keys_plus_every_key_of_the_table() {
+    let mut bound: Vec<String> = bindings()
+        .iter()
+        .flat_map(|binding| binding.keystrokes().iter().map(ToString::to_string))
+        .filter(|keystroke| !keystroke.contains('\u{21e5}'))
+        .collect();
+    let mut tabled: Vec<String> = table_keystrokes()
+        .iter()
+        .map(|keystroke| KeyBinding::new(keystroke, Clear, None).keystrokes()[0].to_string())
+        .collect();
+    assert!(!tabled.is_empty(), "the table lists the console's keys");
+    bound.sort();
+    tabled.sort();
+    assert_eq!(bound, tabled);
+}
+
+#[test]
+fn the_table_has_the_keys_the_console_documents() {
+    let mut keystrokes = table_keystrokes();
+    keystrokes.sort();
+    let mut expected = [
+        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "c", "cmd-k", "cmd-f",
+    ];
+    expected.sort();
+    assert_eq!(keystrokes, expected);
+}
+
+#[test]
+fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
+    let hints = keys::hints(true);
+    let hinted: Vec<String> = hints
+        .iter()
+        .flat_map(|hint| hint.combos.iter().map(KeyCombo::keystroke))
+        .collect();
+    let mut hinted_sorted = hinted.clone();
+    hinted_sorted.sort();
+    let mut tabled = table_keystrokes();
+    tabled.sort();
+    assert_eq!(hinted_sorted, tabled);
+    assert!(hints.iter().all(|hint| !hint.label.is_empty()));
+}
+
+#[test]
+fn the_record_hints_show_only_while_a_record_is_selected() {
+    let without: Vec<&str> = keys::hints(false).iter().map(|hint| hint.label).collect();
+    let with: Vec<&str> = keys::hints(true).iter().map(|hint| hint.label).collect();
+    assert_eq!(
+        without,
+        ["Select", "Page", "First or last", "Clear", "Filter"]
+    );
+    assert_eq!(
+        with,
+        [
+            "Select",
+            "Page",
+            "First or last",
+            "Only this source",
+            "Only this operation",
+            "Copy record",
+            "Clear",
+            "Filter"
+        ]
+    );
+}
+
+#[test]
+fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
+    let hints = keys::hints(true);
+    let select = hints
+        .iter()
+        .find(|hint| hint.label == "Select")
+        .expect("hint");
+    assert_eq!(
+        hint_accessible(select),
+        Accessible::labelled(Role::Group, "Up Arrow and Down Arrow, Select")
+    );
+    let clear = hints
+        .iter()
+        .find(|hint| hint.label == "Clear")
+        .expect("hint");
+    assert_eq!(
+        hint_accessible(clear),
+        Accessible::labelled(Role::Group, "Command K, Clear")
+    );
+}
+
+#[test]
+fn the_strip_is_a_status_that_lists_every_hint() {
+    assert_eq!(
+        hints_accessible(&keys::hints(false)),
+        Accessible::labelled(
+            Role::Status,
+            "Up Arrow and Down Arrow, Select. Page Up and Page Down, Page. \
+             Home and End, First or last. Command K, Clear. Command F, Filter"
+        )
+    );
+}
+
+fn hint_shown(visual: &mut VisualTestContext, label: &str) -> bool {
+    let index = keys::table()
+        .iter()
+        .position(|group| group.label == label)
+        .expect("a group of that name");
+    let selector: &'static str = Box::leak(format!("console-hint-{index}").into_boxed_str());
+    visual.debug_bounds(selector).is_some()
+}
+
+#[gpui::test]
+fn the_strip_shows_the_record_hints_only_once_a_record_is_selected(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+
+    assert!(visual.debug_bounds("console-hints").is_some(), "the strip");
+    assert!(hint_shown(visual, "Select"));
+    assert!(hint_shown(visual, "Clear"));
+    assert!(hint_shown(visual, "Filter"));
+    assert!(!hint_shown(visual, "Copy record"));
+
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+
+    assert!(hint_shown(visual, "Copy record"));
+    assert!(hint_shown(visual, "Only this source"));
+    assert!(hint_shown(visual, "Only this operation"));
+}
+
+#[gpui::test]
+fn the_strip_keeps_its_height_when_the_record_hints_appear(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    let before = visual.debug_bounds("console-hints").expect("the strip");
+
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down");
+    visual.run_until_parked();
+
+    let after = visual.debug_bounds("console-hints").expect("the strip");
+    assert_eq!(before.size.height, after.size.height);
+    assert_eq!(before.bottom(), after.bottom());
 }

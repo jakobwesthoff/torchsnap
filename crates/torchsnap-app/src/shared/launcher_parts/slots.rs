@@ -71,8 +71,16 @@ impl KeyCombo {
             "Enter" => "Return",
             "Backspace" => "Delete",
             "," => "Comma",
+            "Up" => "Up Arrow",
+            "Down" => "Down Arrow",
+            "PageUp" => "Page Up",
+            "PageDown" => "Page Down",
             "c" => "C",
+            "f" => "F",
+            "k" => "K",
+            "o" => "O",
             "r" => "R",
+            "s" => "S",
             other => other,
         });
         words.join(" ")
@@ -97,8 +105,16 @@ fn key_glyph(key: &'static str) -> &'static str {
         "Enter" => "↵",
         "Backspace" => "⌫",
         "Escape" => "Esc",
+        "Up" => "↑",
+        "Down" => "↓",
+        "PageUp" => "⇞",
+        "PageDown" => "⇟",
         "c" => "C",
+        "f" => "F",
+        "k" => "K",
+        "o" => "O",
         "r" => "R",
+        "s" => "S",
         other => other,
     }
 }
@@ -289,6 +305,21 @@ mod tests {
             key: "Escape",
         };
         assert_eq!(repeated.caps(), ["⇧", "⌘", "Esc"]);
+    }
+
+    #[test]
+    fn navigation_keys_have_glyphs_and_spoken_names() {
+        let key = |key| KeyCombo {
+            modifiers: vec![],
+            key,
+        };
+        assert_eq!(key("Up").caps(), ["↑"]);
+        assert_eq!(key("PageDown").caps(), ["⇟"]);
+        assert_eq!(key("Home").caps(), ["Home"]);
+        assert_eq!(key("Up").spoken(), "Up Arrow");
+        assert_eq!(key("PageUp").spoken(), "Page Up");
+        assert_eq!(key("k").spoken(), "K");
+        assert_eq!(key("PageUp").keystroke(), "pageup");
     }
 
     #[test]
