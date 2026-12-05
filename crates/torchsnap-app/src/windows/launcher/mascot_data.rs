@@ -48,11 +48,8 @@ pub struct MascotData {
 impl MascotData {
     pub fn load(store: &MascotStore) -> Result<Self> {
         let read = |file: &str| {
-            let bytes = store
-                .read(file)
-                .with_context(|| format!("while attempting to read {file}"))?;
-            String::from_utf8(bytes.into_owned())
-                .with_context(|| format!("while attempting to decode {file} as UTF-8"))
+            let bytes = store.read(file).with_context(|| format!("read {file}"))?;
+            String::from_utf8(bytes.into_owned()).with_context(|| format!("decode {file} as UTF-8"))
         };
         Self::from_json(
             &read("mascots.json")?,
@@ -69,9 +66,9 @@ impl MascotData {
         time_zones: &str,
     ) -> Result<Self> {
         let infos: BTreeMap<String, MascotInfo> =
-            serde_json::from_str(mascots).context("while attempting to parse the mascot data")?;
-        let groups = pools::parse_groups(groups)?;
-        let occasions = pools::parse_occasions(occasions)?;
+            serde_json::from_str(mascots).context("parse the mascot data")?;
+        let groups = pools::parse_groups(groups).context("parse the mascot groups")?;
+        let occasions = pools::parse_occasions(occasions).context("parse the mascot occasions")?;
         Self::new(infos, &groups, &occasions, time_zones)
     }
 
@@ -98,7 +95,8 @@ impl MascotData {
         Ok(Self {
             facts: facts_of(&pool_data),
             pools: build_mascot_pools(&pool_data, groups, occasions),
-            time_zones: TimezoneCoordinates::from_json(time_zones)?,
+            time_zones: TimezoneCoordinates::from_json(time_zones)
+                .context("parse the time zone coordinates")?,
             infos,
         })
     }
@@ -203,6 +201,56 @@ mod tests {
         };
         assert_eq!(variants(&from_pack), variants(&from_dir));
         assert!(variants(&from_pack).len() > 100);
+    }
+
+    #[test]
+    fn each_malformed_data_file_is_named_in_its_error() {
+        let ok = std::fs::read_to_string(
+            crate::test_support::mascot_set::export_dir().join("mascot-groups.json"),
+        )
+        .expect("the export has groups");
+        let mascots = std::fs::read_to_string(
+            crate::test_support::mascot_set::export_dir().join("mascots.json"),
+        )
+        .expect("the export has mascots");
+        let zones = std::fs::read_to_string(
+            crate::test_support::mascot_set::export_dir().join("timezone-coordinates.json"),
+        )
+        .expect("the export has time zones");
+
+        let start = |error: anyhow::Error| format!("{error:#}");
+        assert!(
+            start(
+                MascotData::from_json("nope", &ok, OCCASIONS_JSON, &zones)
+                    .err()
+                    .expect("bad mascots")
+            )
+            .starts_with("parse the mascot data: ")
+        );
+        assert!(
+            start(
+                MascotData::from_json(&mascots, "nope", OCCASIONS_JSON, &zones)
+                    .err()
+                    .expect("bad groups")
+            )
+            .starts_with("parse the mascot groups: ")
+        );
+        assert!(
+            start(
+                MascotData::from_json(&mascots, &ok, "nope", &zones)
+                    .err()
+                    .expect("bad occasions")
+            )
+            .starts_with("parse the mascot occasions: ")
+        );
+        assert!(
+            start(
+                MascotData::from_json(&mascots, &ok, OCCASIONS_JSON, "nope")
+                    .err()
+                    .expect("bad zones")
+            )
+            .starts_with("parse the time zone coordinates: ")
+        );
     }
 
     #[test]

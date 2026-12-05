@@ -17,7 +17,7 @@ use serde::Deserialize;
 use torchsnap_core::error::Chain;
 use torchsnap_platform::{MascotStore, ResourceName, Resources};
 
-use self::error_context::Context as _;
+use anyhow::Context as _;
 
 /// How far the centre mascot's feet reach below the card's top edge.
 const CENTER_FEET_Y: f32 = 10.1;
@@ -166,12 +166,10 @@ pub fn image_name(variant: &str, file_size: u32) -> String {
 /// flips it for the sidekick, since GPUI elements have no transforms. The
 /// decoder reads the store's bytes in place, so only this one image is
 /// paged in from a pack.
-pub fn decode(store: &MascotStore, name: &str, mirrored: bool) -> Result<Arc<RenderImage>, String> {
-    let bytes = store
-        .read(name)
-        .map_err(|error| format!("read {name}: {}", Chain(&error)))?;
+pub fn decode(store: &MascotStore, name: &str, mirrored: bool) -> anyhow::Result<Arc<RenderImage>> {
+    let bytes = store.read(name).with_context(|| format!("read {name}"))?;
     let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
-        .context(|| format!("decode {name}"))?;
+        .with_context(|| format!("decode {name}"))?;
     let mut rgba = decoded.into_rgba8();
     if mirrored {
         image::imageops::flip_horizontal_in_place(&mut rgba);
@@ -179,19 +177,6 @@ pub fn decode(store: &MascotStore, name: &str, mirrored: bool) -> Result<Arc<Ren
     Ok(Arc::new(
         crate::shared::launcher_parts::icons::render_image_from_rgba(rgba),
     ))
-}
-
-/// Turns errors into `String`s with a short note of what failed.
-mod error_context {
-    pub trait Context<T> {
-        fn context(self, what: impl FnOnce() -> String) -> Result<T, String>;
-    }
-
-    impl<T, E: std::fmt::Display> Context<T> for Result<T, E> {
-        fn context(self, what: impl FnOnce() -> String) -> Result<T, String> {
-            self.map_err(|error| format!("{}: {error}", what()))
-        }
-    }
 }
 
 #[cfg(test)]
@@ -335,7 +320,10 @@ mod tests {
         let error = decode(&pack_store(), "snappy-nobody-96.webp", false)
             .map(|_| ())
             .expect_err("the pack has no such image");
-        assert!(error.contains("snappy-nobody-96.webp"), "{error}");
+        assert!(
+            format!("{error:#}").contains("snappy-nobody-96.webp"),
+            "{error:#}"
+        );
     }
 
     #[test]
@@ -348,8 +336,24 @@ mod tests {
             .map(|_| ())
             .expect_err("a directory is no image");
 
-        assert!(error.starts_with("read snappy-x-96.webp: read "), "{error}");
-        assert!(error.contains("Is a directory"), "{error}");
+        let text = format!("{error:#}");
+        assert!(text.starts_with("read snappy-x-96.webp: read "), "{text}");
+        assert!(text.contains("Is a directory"), "{text}");
+        assert!(torchsnap_core::error::find_source::<std::io::Error>(&*error).is_some());
+    }
+
+    #[test]
+    fn bytes_that_are_no_image_keep_the_decoder_error_as_the_cause() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(tmp.path().join("snappy-x-96.webp"), b"not a webp").expect("write");
+        let store = MascotStore::open(tmp.path()).expect("the directory opens");
+
+        let error = decode(&store, "snappy-x-96.webp", false)
+            .map(|_| ())
+            .expect_err("garbage is no image");
+
+        assert_eq!(error.to_string(), "decode snappy-x-96.webp");
+        assert!(torchsnap_core::error::find_source::<image::ImageError>(&*error).is_some());
     }
 
     #[test]

@@ -289,7 +289,7 @@ fn decode(variant: &str, mode: MascotMode, random: bool, cx: &mut App) -> Option
             Some(decode_ms)
         }
         Err(error) => {
-            log::warn!("mascot {variant}: {error}");
+            log::warn!("mascot {variant}: {error:#}");
             None
         }
     }
