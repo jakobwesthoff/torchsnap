@@ -7,6 +7,7 @@ publish = false
 description = "The model of gadget UI: commands, effects, result rows and the text cleaning every gadget string passes"
 
 [dependencies]
+unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13"
 
 [dev-dependencies]

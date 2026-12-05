@@ -5,9 +5,10 @@
 //! The cleaning every gadget string passes before it is checked, drawn
 //! or read out.
 
+use unicode_normalization::char::is_combining_mark;
 use unicode_segmentation::UnicodeSegmentation;
 
-/// Extending code points kept after the first character of a grapheme.
+/// Combining marks kept in one grapheme cluster.
 const MAX_EXTENDERS: usize = 8;
 
 /// Clean a single-line string: all control characters go.
@@ -93,12 +94,30 @@ fn clean(input: &str, keep_block_whitespace: bool) -> String {
     limit_extenders(&kept)
 }
 
-/// Cut each grapheme cluster to its first code point and at most
-/// [`MAX_EXTENDERS`] more.
+/// Variation selectors are marks by category and part of an emoji's
+/// spelling, so they do not count toward the cap.
+fn is_variation_selector(c: char) -> bool {
+    matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+}
+
+/// Keep at most [`MAX_EXTENDERS`] combining marks per grapheme cluster. The
+/// cap stops stacked accents that grow a line over its neighbours. Joiners,
+/// variation selectors, emoji modifiers and the pictographs a joiner links
+/// are not marks, so a cluster of ten code points such as two people with
+/// skin tones around a kiss stays whole.
 fn limit_extenders(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for cluster in input.graphemes(true) {
-        out.extend(cluster.chars().take(1 + MAX_EXTENDERS));
+        let mut marks = 0;
+        for c in cluster.chars() {
+            if is_combining_mark(c) && !is_variation_selector(c) {
+                marks += 1;
+                if marks > MAX_EXTENDERS {
+                    continue;
+                }
+            }
+            out.push(c);
+        }
     }
     out
 }
@@ -191,6 +210,48 @@ mod tests {
             clean_text(&format!("e{eight_marks}")),
             format!("e{eight_marks}")
         );
+    }
+
+    /// Person, person with light skin, ZWJ, heart, VS16, ZWJ, kiss mark,
+    /// ZWJ, person, person with dark skin: one grapheme of 10 code points.
+    const KISS: &str =
+        "\u{1f9d1}\u{1f3fb}\u{200d}\u{2764}\u{fe0f}\u{200d}\u{1f48b}\u{200d}\u{1f9d1}\u{1f3ff}";
+
+    #[test]
+    fn a_zwj_sequence_with_skin_tones_survives_cleaning_unchanged() {
+        assert_eq!(KISS.chars().count(), 10);
+        assert_eq!(clean_text(KISS), KISS);
+        assert_eq!(clean_text(&format!("a{KISS}b")), format!("a{KISS}b"));
+    }
+
+    #[test]
+    fn the_family_and_the_flag_keep_every_code_point() {
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+        assert_eq!(clean_text(family), family);
+        let flag = "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+        assert_eq!(clean_text(flag), flag);
+    }
+
+    #[test]
+    fn a_letter_with_twenty_combining_accents_is_cut_to_eight() {
+        let twenty: String = std::iter::repeat_n('\u{301}', 20).collect();
+        let eight: String = std::iter::repeat_n('\u{301}', 8).collect();
+        assert_eq!(clean_text(&format!("e{twenty}")), format!("e{eight}"));
+    }
+
+    #[test]
+    fn a_zwj_chain_carrying_twenty_combining_marks_is_still_cut() {
+        let twenty: String = std::iter::repeat_n('\u{301}', 20).collect();
+        let eight: String = std::iter::repeat_n('\u{301}', 8).collect();
+        let chain = |marks: &str| format!("\u{1f468}\u{200d}\u{1f469}{marks}\u{200d}\u{1f467}");
+        assert_eq!(clean_text(&chain(&twenty)), chain(&eight));
+    }
+
+    #[test]
+    fn variation_selectors_do_not_count_against_the_cap() {
+        let many: String = std::iter::repeat_n('\u{fe0f}', 12).collect();
+        let text = format!("\u{2764}{many}");
+        assert_eq!(clean_text(&text), text);
     }
 
     #[test]
