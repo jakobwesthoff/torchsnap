@@ -235,6 +235,13 @@ gadget, message, duration and all fields. Rows do not expand.
   record with the time of the crash and the path of `crash.log`. A
   marker file `crash.seen` keeps it from being shown again. While the
   setting is off the note is not shown and stays pending.
+- A strip under the list shows the console's keys as key caps. The
+  record keys (`s`, `o`, `c`) appear while a record is selected.
+- Every mascot draw of the launcher writes one Debug record with the
+  target `torchsnap_app::mascot` and the fields `time`, `pool`, `share`,
+  `character`, `variant`, `occasions` (the conditions that held),
+  `recent` (the recently shown characters, newest first) and `excluded`.
+  Filter the text for `mascot` to see them.
 
 ---
 
