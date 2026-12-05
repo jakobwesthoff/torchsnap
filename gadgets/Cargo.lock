@@ -203,7 +203,6 @@ dependencies = [
 name = "emoji-picker-gadget"
 version = "0.1.0"
 dependencies = [
- "nucleo-matcher",
  "serde",
  "serde_json",
  "torchsnap-gadget-sdk",

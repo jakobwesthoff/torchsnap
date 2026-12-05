@@ -11,10 +11,6 @@ license = "MPL-2.0"
 torchsnap-gadget-sdk = { path = "../gadget-sdk" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.149"
-# Match the host's nucleo-matcher version so scoring behaviour
-# stays identical across the WIT boundary (the host also uses
-# nucleo for catalog matching).
-nucleo-matcher = "0.3.1"
 
 [dev-dependencies]
 torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }

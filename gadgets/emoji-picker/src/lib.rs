@@ -30,8 +30,6 @@ use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
 
@@ -208,149 +206,108 @@ fn parse_emoji_data() -> Vec<EmojiData> {
 }
 
 // =========================================================
-// Char-offset → UTF-16-offset conversion
+// Two-pass matching for a typed query
 //
-// nucleo's `pattern.indices()` returns positions into the
-// `Utf32Str` representation, i.e. char indices. An item's
-// title and subtitle highlights are UTF-16 offsets. For
-// ASCII shortcodes this is a pass-through; non-BMP chars
-// in labels (rare but possible) expand to surrogate pairs
-// (`len_utf16() == 2`).
+// Both passes run `ui::rank`, the matcher and configuration of
+// the host's catalog: shortcodes first, then name and keywords
+// of the entries no shortcode matched. `prefer_prefix` in that
+// configuration keeps shortcodes that start with the query
+// (`hug` finds `hugs`) above mid-word matches like `shrug`.
 // =========================================================
 
-fn char_positions_to_utf16(s: &str, char_positions: &[u32]) -> Vec<u32> {
-    // Precompute a cumulative offset table so a subsequent
-    // sparse lookup is O(1) per position.
-    let mut table: Vec<u32> = Vec::with_capacity(s.chars().count() + 1);
-    let mut offset: u32 = 0;
-    table.push(0);
-    for c in s.chars() {
-        offset += c.len_utf16() as u32;
-        table.push(offset);
-    }
-    char_positions
-        .iter()
-        .map(|&p| table.get(p as usize).copied().unwrap_or(offset))
-        .collect()
-}
-
-// =========================================================
-// Two-pass nucleo scoring for non-empty queries
-// =========================================================
-
-/// Intermediate match state while we're still iterating
-/// over pass 1 / pass 2 — converted into a scored row
-/// once both passes have settled on a single hit per
-/// entry.
+/// One entry's match, before the frecency bonus.
 struct EmojiMatch {
     score: u32,
-    /// Char-indexed positions into the chosen shortcode
-    /// (pass 1 hits) or empty (pass 2 hits).
-    title_positions: Vec<u32>,
-    /// Char-indexed positions into the label (pass 2 hits)
-    /// or empty (pass 1 hits).
-    subtitle_positions: Vec<u32>,
-    /// Which shortcode was used for the match — pass 1
-    /// picks the best-scoring one, pass 2 defaults to 0 so
-    /// the default display title (first shortcode) is used.
+    /// The shortcode that matched best, which becomes the title; the
+    /// first one for a name or keyword match.
     shortcode_idx: usize,
+    /// UTF-16 offsets into the title `:<shortcode>:`, for a shortcode
+    /// match.
+    title_highlights: Vec<u32>,
+    /// UTF-16 offsets into the name, for a name match.
+    subtitle_highlights: Vec<u32>,
 }
 
-/// Every entry `query` matches, by catalogue index, unranked.
-fn match_entries(query: &str, entries: &[EmojiData]) -> HashMap<usize, EmojiMatch> {
-    // `prefer_prefix` gives shortcodes that start with the
-    // query (`hug` → `hugs`) a distance-weighted bonus,
-    // keeping prefix hits above mid-word matches like
-    // `shrug`.
-    let mut config = Config::DEFAULT;
-    config.prefer_prefix = true;
-    let mut matcher = Matcher::new(config);
-    let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-    let mut char_buf = Vec::new();
-    let mut indices_buf = Vec::new();
+/// Every entry with a shortcode that `query` matches, by entry index,
+/// unranked. `None` when the query filters and ranks nothing, as one of
+/// only whitespace or matcher syntax (`^`, `!`) does: the matcher then
+/// keeps every shortcode at score 0.
+fn match_entries(query: &str, entries: &[EmojiData]) -> Option<HashMap<usize, EmojiMatch>> {
+    // ---------------------------------------------------------
+    // Pass 1: each shortcode on its own, keyed by its place in
+    // `codes`. An entry can carry several (`grinning` and
+    // `grinning_face`); the best one becomes the title.
+    // ---------------------------------------------------------
+    let codes: Vec<(usize, usize)> = entries
+        .iter()
+        .enumerate()
+        .flat_map(|(index, entry)| (0..entry.shortcodes.len()).map(move |code| (index, code)))
+        .collect();
+    let rows = codes.iter().enumerate().map(|(key, &(index, code))| {
+        ui::item::<Never>(key.to_string(), entries[index].shortcodes[code].as_str())
+    });
+    let ranked = ui::rank(query, rows);
+    // A match scores above 0, so every shortcode kept at 0 means the
+    // query asked for nothing.
+    if ranked.len() == codes.len() && ranked.first().is_none_or(|row| row.score == 0) {
+        return None;
+    }
 
-    // Track which entries matched in pass 1 so pass 2 can
-    // skip them. Using `HashMap` keyed by entry index keeps
-    // us from paying for duplicate pass-2 matches.
     let mut matched: HashMap<usize, EmojiMatch> = HashMap::new();
-
-    // ---------------------------------------------------------
-    // Pass 1: match against each entry's shortcodes. A single
-    // entry can carry several shortcodes (e.g. both `grinning`
-    // and `grinning_face`); we pick the one with the highest
-    // boosted score as the display title.
-    // ---------------------------------------------------------
-    for (idx, entry) in entries.iter().enumerate() {
-        let mut best_score: Option<u32> = None;
-        let mut best_positions: Vec<u32> = Vec::new();
-        let mut best_shortcode_idx = 0;
-
-        for (sc_idx, shortcode) in entry.shortcodes.iter().enumerate() {
-            indices_buf.clear();
-            let haystack = Utf32Str::new(shortcode, &mut char_buf);
-            if let Some(score) = pattern.indices(haystack, &mut matcher, &mut indices_buf) {
-                let boosted = score + SHORTCODE_SCORE_BONUS;
-                if best_score.is_none_or(|s| boosted > s) {
-                    best_score = Some(boosted);
-                    best_positions = indices_buf.clone();
-                    best_shortcode_idx = sc_idx;
-                }
-            }
-        }
-
-        if let Some(score) = best_score {
-            matched.insert(
-                idx,
-                EmojiMatch {
-                    score,
-                    title_positions: best_positions,
-                    subtitle_positions: Vec::new(),
-                    shortcode_idx: best_shortcode_idx,
-                },
-            );
-        }
-    }
-
-    // ---------------------------------------------------------
-    // Pass 2: match against `label + " " + tags` for entries
-    // not already matched. Positions that land in the tag
-    // region are discarded — the launcher only renders the
-    // label, so highlighting those would point into
-    // whitespace the user never sees.
-    // ---------------------------------------------------------
-    for (idx, entry) in entries.iter().enumerate() {
-        if matched.contains_key(&idx) {
-            continue;
-        }
-
-        let combined = if entry.tags.is_empty() {
-            entry.label.clone()
-        } else {
-            format!("{} {}", entry.label, entry.tags.join(" "))
-        };
-
-        indices_buf.clear();
-        let haystack = Utf32Str::new(&combined, &mut char_buf);
-        if let Some(score) = pattern.indices(haystack, &mut matcher, &mut indices_buf) {
-            let label_char_len = entry.label.chars().count() as u32;
-            let subtitle_positions: Vec<u32> = indices_buf
+    for row in ranked {
+        let (index, code) = codes[row_index(&row.item)];
+        // `rank` puts the best first and keeps the given order on equal
+        // scores, so an entry's first row is its best shortcode, the
+        // earlier one on a tie.
+        matched.entry(index).or_insert_with(|| EmojiMatch {
+            score: row.score + SHORTCODE_SCORE_BONUS,
+            shortcode_idx: code,
+            // The title puts a ":", one UTF-16 unit, before the shortcode.
+            title_highlights: row
+                .item
+                .title_highlight_offsets()
                 .iter()
-                .copied()
-                .filter(|&p| p < label_char_len)
-                .collect();
-
-            matched.insert(
-                idx,
-                EmojiMatch {
-                    score,
-                    title_positions: Vec::new(),
-                    subtitle_positions,
-                    shortcode_idx: 0,
-                },
-            );
-        }
+                .map(|offset| offset + 1)
+                .collect(),
+            subtitle_highlights: Vec::new(),
+        });
     }
-    matched
+
+    // ---------------------------------------------------------
+    // Pass 2: name and keywords of the entries no shortcode
+    // matched. `rank` matches the name alone first and lights it.
+    // A query whose words spread over name and keywords matches
+    // their joined text and lights nothing, as only the name
+    // shows.
+    // ---------------------------------------------------------
+    let rest: Vec<ui::Item<Never>> = entries
+        .iter()
+        .enumerate()
+        .filter(|(index, entry)| !entry.shortcodes.is_empty() && !matched.contains_key(index))
+        .map(|(index, entry)| {
+            ui::item(index.to_string(), entry.label.as_str())
+                .keywords(entry.tags.iter().map(String::as_str))
+        })
+        .collect();
+    for row in ui::rank(query, rest) {
+        matched.insert(
+            row_index(&row.item),
+            EmojiMatch {
+                score: row.score,
+                shortcode_idx: 0,
+                title_highlights: Vec::new(),
+                subtitle_highlights: row.item.title_highlight_offsets().to_vec(),
+            },
+        );
+    }
+    Some(matched)
+}
+
+/// The index a pass gave a row as its key.
+fn row_index(row: &ui::Item<Never>) -> usize {
+    row.key()
+        .parse()
+        .expect("each pass keys its rows by an index")
 }
 
 /// What a picker session searches: the parsed entries and, for the emoji
@@ -458,19 +415,17 @@ impl Found {
 /// The cells for `query`, in the order the grid shows them.
 fn find(catalogue: &Catalogue, query: &str) -> Vec<Found> {
     let used = used_emoji(catalogue);
-    if is_blank(query) {
+    // A blank query needs no row for every shortcode to tell.
+    let matched = if query.trim().is_empty() {
+        None
+    } else {
+        match_entries(query, &catalogue.entries)
+    };
+    let Some(matched) = matched else {
         return browse(catalogue, &used);
-    }
+    };
     let bonus: HashMap<usize, u32> = used.into_iter().collect();
-    rank_matches(query, catalogue, &bonus)
-}
-
-/// Whether the matcher reads `query` as no query at all: whitespace, or
-/// only its own syntax such as `^` or `!`.
-fn is_blank(query: &str) -> bool {
-    Pattern::parse(query, CaseMatching::Smart, Normalization::Smart)
-        .atoms
-        .is_empty()
+    rank_matches(matched, &bonus)
 }
 
 /// The empty query: the used emoji once there are enough of them, else
@@ -488,33 +443,22 @@ fn browse(catalogue: &Catalogue, used: &[(usize, u32)]) -> Vec<Found> {
         .collect()
 }
 
-/// Every entry `query` matches, best first. An emoji's frecency score in
-/// `bonus` adds to its match score, as the host adds it to search rows,
-/// so the emoji the user picks rise. The entry index breaks ties, which
-/// keeps the order the same on every search (`match_entries` gives a
-/// `HashMap`).
-fn rank_matches(query: &str, catalogue: &Catalogue, bonus: &HashMap<usize, u32>) -> Vec<Found> {
-    let entries = &catalogue.entries;
-    let mut ranked: Vec<(u32, Found)> = match_entries(query, entries)
+/// The matches best first. An emoji's frecency score in `bonus` adds to
+/// its match score, as the host adds it to search rows, so the emoji the
+/// user picks rise. The entry index breaks ties, which keeps the order
+/// the same on every search (`matched` is a `HashMap`).
+fn rank_matches(matched: HashMap<usize, EmojiMatch>, bonus: &HashMap<usize, u32>) -> Vec<Found> {
+    let mut ranked: Vec<(u32, Found)> = matched
         .into_iter()
-        .filter(|(index, _)| !entries[*index].shortcodes.is_empty())
         .map(|(index, found)| {
-            let entry = &entries[index];
-            let title = entry.title(found.shortcode_idx);
-            // Pass-1 positions count from the shortcode's first char; the
-            // title puts a ":" before it.
-            let title_positions: Vec<u32> = found.title_positions.iter().map(|p| p + 1).collect();
             let score = found
                 .score
                 .saturating_add(bonus.get(&index).copied().unwrap_or(0));
             let cell = Found {
                 index,
                 shortcode: found.shortcode_idx,
-                title_highlights: char_positions_to_utf16(&title, &title_positions),
-                subtitle_highlights: char_positions_to_utf16(
-                    &entry.label,
-                    &found.subtitle_positions,
-                ),
+                title_highlights: found.title_highlights,
+                subtitle_highlights: found.subtitle_highlights,
             };
             (score, cell)
         })
@@ -956,8 +900,8 @@ mod tests {
         let scores: HashMap<String, u32> = testing::with_gadget(&mut gadget, |picker| {
             let entries = &picker.catalogue.entries;
             match_entries("a", entries)
+                .expect("\"a\" asks for something")
                 .into_iter()
-                .filter(|(index, _)| !entries[*index].shortcodes.is_empty())
                 .map(|(index, found)| (entries[index].emoji.clone(), found.score))
                 .collect()
         });
@@ -1033,6 +977,15 @@ mod tests {
             cell_for("pizza", "🍕"),
             (":pizza:".to_owned(), vec![1, 2, 3, 4, 5], Vec::new())
         );
+    }
+
+    #[test]
+    fn a_match_spread_over_name_and_keywords_lights_nothing() {
+        // "pizza" finds the face with spiral eyes only through its name
+        // and its keywords together. Only the name shows, so no letter of
+        // it lights.
+        let (_, title, subtitle) = cell_for("pizza", "😵\u{200d}💫");
+        assert_eq!((title, subtitle), (Vec::new(), Vec::new()));
     }
 
     #[test]
