@@ -60,8 +60,9 @@ Other rules the test checks:
 - A window module under `torchsnap-app/src/windows/<name>/` does not name
   another window, `crate::adapters` or `crate::bridge`. Files under
   `src/shared/` name none of `crate::windows`, `crate::adapters` and
-  `crate::bridge`. `windows/mod.rs` has no `pub use`, because the check
-  reads text and a re-export would hide a path from it.
+  `crate::bridge`. `windows/mod.rs` re-exports nothing, because the check
+  reads the segments a path is written with and a re-export would hide a
+  path from it.
 - Outside `gallery/`, `test_support/`, `theme/`, `lib.rs`, `assets.rs` and
   the test module of each file, `torchsnap-ui` names none of the words
   Torchsnap, gadget, launcher, React and Tailwind, except in the names of

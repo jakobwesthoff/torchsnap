@@ -4,7 +4,7 @@
 
 //! One module per window. A window imports no other window; this file
 //! declares them and re-exports nothing, so the architecture test can
-//! find every cross-window path by its text.
+//! find every cross-window path by the segments it is written with.
 
 pub mod console;
 pub mod launcher;
