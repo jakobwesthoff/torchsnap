@@ -114,14 +114,22 @@ impl Manifest {
     /// The `[settings]` table holds each setting's default. The host
     /// serves a setting as JSON text, and so do the fakes.
     fn seed_settings(&self) -> Result<(), String> {
-        let Some(settings) = self.table.get("settings").and_then(toml::Value::as_table) else {
-            return Ok(());
-        };
-        let mut json = Vec::with_capacity(settings.len());
-        for (key, value) in settings {
+        let mut json = Vec::new();
+        let settings = self.table.get("settings").and_then(toml::Value::as_table);
+        for (key, value) in settings.into_iter().flatten() {
             let text = serde_json::to_string(value)
                 .map_err(|error| format!("setting `{key}` is not JSON: {error}"))?;
             json.push((key.clone(), text));
+        }
+        // A declared shortcut stores its combo under `shortcut.<id>`, and
+        // holds the manifest's default until the user records another.
+        let shortcuts = self.table.get("shortcuts").and_then(toml::Value::as_table);
+        for (id, shortcut) in shortcuts.into_iter().flatten() {
+            if let Some(combo) = shortcut.get("default").and_then(toml::Value::as_str) {
+                let text = serde_json::to_string(combo)
+                    .map_err(|error| format!("shortcut `{id}` is not JSON: {error}"))?;
+                json.push((format!("shortcut.{id}"), text));
+            }
         }
         state::with(|s| s.settings.extend(json));
         Ok(())

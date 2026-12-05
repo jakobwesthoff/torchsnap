@@ -705,3 +705,64 @@ fn a_gadget_without_a_loaded_manifest_is_not_limited() {
         .execute("CREATE TABLE t (a INTEGER)", &[])
         .expect("no manifest, no limit");
 }
+
+// ---- what the host answers the way the host words it ------
+
+#[test]
+fn a_failing_statement_carries_the_text_the_host_adds() {
+    fakes();
+    let db = sql_storage::connection();
+    let error = db
+        .execute("INSERT INTO missing VALUES (1)", &[])
+        .expect_err("no such table");
+    assert!(
+        error.starts_with("execute: execute SQL statement: ") && error.contains("no such table"),
+        "{error}"
+    );
+    let error = db
+        .query("SELECT * FROM missing", &[])
+        .expect_err("no such table");
+    assert!(
+        error.starts_with("query: prepare SQL query: ") && error.contains("no such table"),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_top_frecency_items_are_the_highest_scores_first() {
+    let fakes = fakes();
+    fakes.set_frecency(
+        true,
+        vec![
+            frecency_item("low", 5),
+            frecency_item("high", 90),
+            frecency_item("zero", 0),
+            frecency_item("mid", 40),
+        ],
+    );
+    let ids: Vec<String> = frecency::top_items(2)
+        .into_iter()
+        .map(|item| item.item_id)
+        .collect();
+    assert_eq!(ids, ["high", "mid"]);
+    let all: Vec<String> = frecency::top_items(10)
+        .into_iter()
+        .map(|item| item.item_id)
+        .collect();
+    assert_eq!(
+        all,
+        ["high", "mid", "low"],
+        "an item without score is not listed"
+    );
+}
+
+#[test]
+fn a_declared_shortcut_starts_with_its_default_combo() {
+    fakes()
+        .load_manifest(&fixture("shortcuts-seed"))
+        .expect("loads");
+    assert_eq!(
+        settings::get::<String>("shortcut.open-history").as_deref(),
+        Some("CmdOrCtrl+Shift+H")
+    );
+}

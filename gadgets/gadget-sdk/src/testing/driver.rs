@@ -157,6 +157,9 @@ pub fn update<G: Gadget>(_gadget: &mut TestGadget<G>, event: GadgetEvent<G::Msg>
     let done = runtime::dispatch::<G>(entry, event)
         .unwrap_or_else(|why| panic!("the event did not reach the gadget: {why}"));
     fail_on_drops(&done.dropped);
+    if entry == Entry::Result {
+        fail_on_a_message_beside_effects(done.value.effects());
+    }
     for effect in done.value.effects() {
         assert!(
             runtime::honoured(entry, effect),
@@ -181,8 +184,16 @@ pub fn with_gadget<G: Gadget, R>(_gadget: &mut TestGadget<G>, f: impl FnOnce(&mu
 /// The catalog entries the gadget gives the host to match on its own.
 #[doc(hidden)]
 pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<CatalogEntry<G::Msg>> {
-    runtime::catalog::<G>()
-        .unwrap_or_else(|why| panic!("the catalog call did not reach the gadget: {why}"))
+    let entries = runtime::catalog::<G>()
+        .unwrap_or_else(|why| panic!("the catalog call did not reach the gadget: {why}"));
+    for entry in &entries {
+        for (slot, action) in entry.actions.iter() {
+            assert_survives(&action.command, || {
+                format!("the {slot:?} action of the catalog entry `{}`", entry.id)
+            });
+        }
+    }
+    entries
 }
 
 /// A message of the host's `messaging` export, for the gadgets that
@@ -208,6 +219,31 @@ fn fail_on_drops(dropped: &[Dropped]) {
             entry.name()
         );
     }
+}
+
+/// The host shows the `show_message` of a result action as the action's
+/// failure, and a failed action carries no other effect. A message next
+/// to another effect loses that effect on the host, so the test fails
+/// instead of passing on an effect the user never gets.
+fn fail_on_a_message_beside_effects(effects: &[torchsnap_gadget_ui::Effect]) {
+    use torchsnap_gadget_ui::Effect;
+    let has_message = effects
+        .iter()
+        .any(|effect| matches!(effect, Effect::ShowMessage(_)));
+    if !has_message {
+        return;
+    }
+    let others: Vec<&str> = effects
+        .iter()
+        .filter(|effect| !matches!(effect, Effect::ShowMessage(_)))
+        .map(Effect::name)
+        .collect();
+    assert!(
+        others.is_empty(),
+        "the action returned a show_message next to the {} effect: the host shows the message \
+         as the action's failure and drops every other effect, so return the message alone",
+        others.join(", ")
+    );
 }
 
 /// The host carries a message as JSON from a row to the action that runs

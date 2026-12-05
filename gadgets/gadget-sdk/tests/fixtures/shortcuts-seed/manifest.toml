@@ -1,0 +1,9 @@
+[gadget]
+id = "fixture"
+
+[permissions]
+settings = true
+
+[shortcuts.open-history]
+label = "Open History"
+default = "CmdOrCtrl+Shift+H"

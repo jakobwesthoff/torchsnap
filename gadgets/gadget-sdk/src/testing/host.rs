@@ -173,11 +173,17 @@ pub mod frecency {
             if s.permissions.as_ref().is_some_and(|p| !p.frecency) {
                 return Vec::new();
             }
-            s.frecency_items
+            // The host lists the best scores first and leaves out an item
+            // whose score has decayed to zero.
+            let mut items: Vec<FrecencyItem> = s
+                .frecency_items
                 .iter()
-                .take(limit as usize)
+                .filter(|item| item.score > 0)
                 .cloned()
-                .collect()
+                .collect();
+            items.sort_by_key(|item| std::cmp::Reverse(item.score));
+            items.truncate(limit as usize);
+            items
         })
     }
 }
@@ -541,21 +547,29 @@ pub mod sql_storage {
                     rusqlite::params_from_iter(params.iter().map(to_sqlite)),
                 )
                 .map(|changed| changed as u64)
-                .map_err(|e| e.to_string())
+                .map_err(|e| format!("execute: execute SQL statement: {e}"))
         }
 
         pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
             granted()?;
-            let mut statement = self.connection.prepare(sql).map_err(|e| e.to_string())?;
+            let mut statement = self
+                .connection
+                .prepare(sql)
+                .map_err(|e| format!("query: prepare SQL query: {e}"))?;
             let columns = statement.column_count();
             let mut rows = statement
                 .query(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("query: execute SQL query: {e}"))?;
             let mut collected = Vec::new();
-            while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+            while let Some(row) = rows
+                .next()
+                .map_err(|e| format!("query: read result row: {e}"))?
+            {
                 let mut values = Vec::with_capacity(columns);
                 for index in 0..columns {
-                    let value = row.get_ref(index).map_err(|e| e.to_string())?;
+                    let value = row
+                        .get_ref(index)
+                        .map_err(|e| format!("query: read result row: {e}"))?;
                     values.push(from_sqlite(value));
                 }
                 collected.push(values);

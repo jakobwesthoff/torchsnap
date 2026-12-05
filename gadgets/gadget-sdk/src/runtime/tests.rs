@@ -233,6 +233,28 @@ impl Gadget for LossyGadget {
     }
 }
 
+/// A catalog entry whose action cannot be decoded again.
+struct LossyCatalogGadget;
+
+impl Gadget for LossyCatalogGadget {
+    type Msg = Lossy;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Lossy>), String> {
+        Ok((LossyCatalogGadget, Cmd::none()))
+    }
+
+    fn catalog(&self) -> Vec<CatalogEntry<Lossy>> {
+        vec![CatalogEntry {
+            id: "lost".into(),
+            title: "Lost".into(),
+            subtitle: None,
+            icon: None,
+            keywords: Vec::new(),
+            actions: Actions::new().primary("Go", Lossy::Lost),
+        }]
+    }
+}
+
 crate::wire_gadget!(CounterWiring for Counter);
 
 fn seen() -> Vec<String> {
@@ -781,6 +803,38 @@ fn the_harness_fails_a_test_when_a_row_carries_a_message_that_cannot_be_decoded_
     fakes_fresh();
     let gadget = testing::start::<LossyGadget>().expect("starts");
     let _ = testing::search(&gadget, "q");
+}
+
+#[test]
+#[should_panic(expected = "does not survive")]
+fn the_harness_fails_a_test_when_a_catalog_action_cannot_be_decoded_again() {
+    fakes_fresh();
+    let gadget = testing::start::<LossyCatalogGadget>().expect("starts");
+    let _ = testing::catalog(&gadget);
+}
+
+#[test]
+#[should_panic(expected = "show_message")]
+fn the_harness_fails_a_test_when_an_action_shows_a_message_next_to_another_effect() {
+    fakes_fresh();
+    let mut gadget = testing::start::<Counter>().expect("starts");
+    let _ = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Both));
+}
+
+#[test]
+fn the_harness_lets_an_action_show_a_message_alone() {
+    fakes_fresh();
+    let mut gadget = testing::start::<Counter>().expect("starts");
+    let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Show("boom".into())));
+    assert_eq!(cmd.effects(), [Effect::ShowMessage("boom".into())]);
+}
+
+#[test]
+fn the_harness_lets_the_message_of_a_setting_change_or_a_shortcut_stand_next_to_nothing_else() {
+    fakes_fresh();
+    let mut gadget = testing::start::<Counter>().expect("starts");
+    let cmd = testing::update(&mut gadget, GadgetEvent::Shortcut("open-settings".into()));
+    assert_eq!(cmd.effects(), [Effect::OpenSettings]);
 }
 
 #[test]
