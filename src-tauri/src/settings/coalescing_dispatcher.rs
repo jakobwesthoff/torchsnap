@@ -58,6 +58,12 @@ struct Queue<K> {
     draining: bool,
 }
 
+impl<K: PartialEq> Default for CoalescingDispatcher<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K: PartialEq> CoalescingDispatcher<K> {
     pub fn new() -> Self {
         Self {

@@ -31,7 +31,6 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-use tauri_plugin_store::Store;
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
@@ -48,8 +47,8 @@ use crate::gadget_status::{
 use crate::gadgets::Gadget;
 use crate::icons::IconCache;
 use crate::network::website_metadata::WebsiteMetadataService;
-use crate::settings::SettingsInit;
 use crate::settings::coalescing_dispatcher::CoalescingDispatcher;
+use crate::settings::{SettingsInit, SettingsStore};
 use crate::shortcuts::{
     LAUNCHER_SETTINGS_KEY, SHORTCUT_PROBLEMS_CHANGED, ShortcutPlan, ShortcutProblem,
     ShortcutProblems, ShortcutRequest, plan_shortcuts,
@@ -67,9 +66,9 @@ use crate::wasm::source::GadgetSourceKind;
 /// Host-internal — gadgets never see this struct. Constructed
 /// once in `lib.rs::setup` and passed to `register_with_caps`
 /// and `initialize_and_start`.
-pub(crate) struct ProvisioningContext {
+pub struct ProvisioningContext {
     pub app: tauri::AppHandle,
-    pub store: Arc<Store<tauri::Wry>>,
+    pub store: Arc<dyn SettingsStore>,
     pub frecency: Arc<FrecencyStore>,
     pub icon_cache: Arc<IconCache>,
     pub metadata_service: Arc<WebsiteMetadataService>,
@@ -316,7 +315,7 @@ fn route_setting_key(key: &str) -> Option<(&str, SlotChange)> {
 
 pub struct GadgetHost {
     slots: Vec<GadgetSlot>,
-    store: Arc<Store<tauri::Wry>>,
+    store: Arc<dyn SettingsStore>,
     frecency: Arc<FrecencyStore>,
     entry_store: EntryStore,
 
@@ -328,7 +327,7 @@ pub struct GadgetHost {
 }
 
 impl GadgetHost {
-    pub fn new(store: Arc<Store<tauri::Wry>>, frecency: Arc<FrecencyStore>) -> Self {
+    pub fn new(store: Arc<dyn SettingsStore>, frecency: Arc<FrecencyStore>) -> Self {
         let (tx, rx) = mpsc::channel(1);
         Self {
             slots: Vec::new(),
@@ -584,8 +583,7 @@ impl GadgetHost {
             // Defaults to true if no value exists.
             let enabled_key = format!("enabled.{id}");
             if self.store.get(&enabled_key).is_none() {
-                self.store
-                    .set(enabled_key.clone(), serde_json::Value::Bool(true));
+                self.store.set(&enabled_key, serde_json::Value::Bool(true));
             }
 
             // Read the current enabled state and apply to the slot.

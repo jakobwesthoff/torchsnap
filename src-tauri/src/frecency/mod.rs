@@ -28,9 +28,9 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::settings::SettingsStore;
 use anyhow::{Context, Result};
 use serde::Serialize;
-use tauri_plugin_store::Store;
 
 use crate::settings::notifier::{SettingsNotifier, SettingsWatch};
 use crate::storage::{SqlStorage, SqlValue};
@@ -137,7 +137,7 @@ impl FrecencyStore {
     pub fn open(
         app_data_dir: &Path,
         notifier: &SettingsNotifier,
-        store: &Store<tauri::Wry>,
+        store: &dyn SettingsStore,
     ) -> Result<Self> {
         let db_path = app_data_dir.join("frecency.sqlite3");
         let db = SqlStorage::open(db_path, schema::MIGRATIONS).context("open frecency database")?;

@@ -18,10 +18,11 @@ mod network;
 mod paths;
 mod platform;
 mod runtime;
-mod settings;
+pub mod settings;
 mod shortcuts;
 mod sinks;
 mod storage;
+mod tauri_settings;
 mod unicode;
 mod updates;
 mod wasm;
@@ -962,6 +963,8 @@ pub fn run() {
             use tauri_plugin_store::StoreExt;
 
             let store = app.store("settings.json").expect("settings store");
+            let settings: Arc<dyn settings::SettingsStore> =
+                Arc::new(tauri_settings::TauriSettingsStore::new(Arc::clone(&store)));
             let app_data_dir = app.path().app_data_dir().context("resolve app data dir")?;
             let install_paths = gadget_install::InstallPaths::new(&app_data_dir);
 
@@ -1000,7 +1003,7 @@ pub fn run() {
                 eprintln!("failed to clear the install staging directory: {e:#}");
             }
 
-            settings::SettingsInit::from_store(&store, "")
+            settings::SettingsInit::from_store(&settings, "")
                 .ensure("globalShortcut", "CmdOrCtrl+Shift+Space")
                 .ensure("mascotMode", "center")
                 .ensure("randomMascots", true)
@@ -1008,7 +1011,7 @@ pub fn run() {
                 .ensure("controlChannel.enabled", false)
                 .ensure("frecency.enabled", true)
                 .ensure("websiteMetadata.cacheTtlDays", 30)
-                .apply(&store, "");
+                .apply(&settings, "");
 
             // =========================================================
             // Settings notifier
@@ -1018,8 +1021,9 @@ pub fn run() {
             // =========================================================
             // Frecency store
             // =========================================================
-            let frecency_store = frecency::FrecencyStore::open(&app_data_dir, &notifier, &store)
-                .context("initialize frecency store")?;
+            let frecency_store =
+                frecency::FrecencyStore::open(&app_data_dir, &notifier, settings.as_ref())
+                    .context("initialize frecency store")?;
             let frecency_store = Arc::new(frecency_store);
 
             let icon_cache_dir = app
@@ -1041,7 +1045,7 @@ pub fn run() {
                 .app_cache_dir()
                 .context("resolve app cache dir")?
                 .join("website-metadata");
-            let initial_ttl: u32 = store
+            let initial_ttl: u32 = settings
                 .get("websiteMetadata.cacheTtlDays")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or(30);
@@ -1084,14 +1088,14 @@ pub fn run() {
             // search routing, and shutdown.
             // =========================================================
             let mut host =
-                gadget_host::GadgetHost::new(Arc::clone(&store), Arc::clone(&frecency_store));
+                gadget_host::GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency_store));
 
             // Provisioning context — constructed once before
             // registration so factory-based registration can
             // build caps immediately.
             let prov_ctx = gadget_host::ProvisioningContext {
                 app: app.handle().clone(),
-                store: Arc::clone(&store),
+                store: Arc::clone(&settings),
                 frecency: Arc::clone(&frecency_store),
                 icon_cache: Arc::clone(&icon_cache),
                 metadata_service: Arc::clone(&metadata_service),
@@ -1313,37 +1317,26 @@ pub fn run() {
             // =========================================================
             // Settings-changed listener
             //
-            // Propagates store changes to:
-            // 1. Watch channels (SettingsNotifier) for non-gadget
-            //    SettingsWatch subscribers (FrecencyStore, control, etc.)
-            // 2. Host-managed gadget lifecycle (enable/disable) and
-            //    settings dispatch (setting_changed) via
-            //    CoalescingDispatcher
-            // 3. Shortcut reactor for re-registration
+            // The frontend writes settings through the store plugin and
+            // announces each key with the `settings-changed` event. The
+            // listener forwards the key to the settings store, whose
+            // subscribers (`settings::dispatch`) update the watch
+            // channels, the gadgets and the shortcut reactor.
             // =========================================================
+            settings::dispatch::spawn_settings_dispatch(
+                &settings,
+                Arc::clone(&notifier),
+                Arc::clone(&host),
+            );
             {
-                let notifier = Arc::clone(&notifier);
-                let store_for_listener = Arc::clone(&store);
-                let host_for_listener = Arc::clone(&host);
+                let settings = Arc::clone(&settings);
                 app.listen("settings-changed", move |event: tauri::Event| {
                     #[derive(serde::Deserialize)]
                     struct Payload {
                         key: String,
                     }
                     if let Ok(payload) = serde_json::from_str::<Payload>(event.payload()) {
-                        let value = store_for_listener
-                            .get(&payload.key)
-                            .unwrap_or(serde_json::Value::Null);
-
-                        notifier.notify(&payload.key, value.clone());
-
-                        host_for_listener.handle_setting_changed(&payload.key, value);
-
-                        // Signal shortcut re-registration if the changed
-                        // key affects shortcuts or gadget enabled state.
-                        if host_for_listener.is_key_watched(&payload.key) {
-                            host_for_listener.notify_shortcut_change();
-                        }
+                        settings.notify(&payload.key);
                     }
                 });
             }
@@ -1353,7 +1346,7 @@ pub fn run() {
             // =========================================================
             app.manage(control::ControlChannelState::new());
             app.manage(LauncherLayoutState::new());
-            control::start_control_server_reactor(app.handle(), &notifier, &store);
+            control::start_control_server_reactor(app.handle(), &notifier, &settings);
 
             // =========================================================
             // Hide dock icon (macOS only)

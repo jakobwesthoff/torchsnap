@@ -100,6 +100,12 @@ pub struct SettingsNotifier {
     channels: Mutex<HashMap<String, watch::Sender<Value>>>,
 }
 
+impl Default for SettingsNotifier {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SettingsNotifier {
     pub fn new() -> Self {
         Self {

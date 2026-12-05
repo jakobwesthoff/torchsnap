@@ -37,6 +37,7 @@ use tokio::sync::watch as tokio_watch;
 
 use handler::{ControlError, HandlerRegistry};
 
+use crate::settings::SettingsStore;
 use crate::settings::notifier::{SettingsNotifier, SettingsWatch};
 
 use snapshot::PendingSnapshot;
@@ -471,7 +472,7 @@ fn restrict_to_owner(path: &std::path::Path) -> std::io::Result<()> {
 pub fn start_control_server_reactor(
     app: &tauri::AppHandle,
     notifier: &Arc<SettingsNotifier>,
-    store: &Arc<tauri_plugin_store::Store<tauri::Wry>>,
+    store: &Arc<dyn SettingsStore>,
 ) {
     let initial_enabled: bool = store
         .get("controlChannel.enabled")
