@@ -58,6 +58,8 @@ pub struct InlineFrame<I: Eq + Hash + 'static> {
     images: Arc<HashMap<ImageRequest, ShownImage>>,
     on_images: Option<ImagesHandler>,
     on_link: Option<LinkHandler>,
+    /// Where a view's frame leaves the host of its link that has focus.
+    link_focus: Option<super::LinkFocus>,
     /// Where a view's frame adds the pictures it draws, to the ones of the
     /// surface around it.
     requests: Option<std::rc::Rc<std::cell::RefCell<Vec<ImageRequest>>>>,
@@ -83,6 +85,7 @@ impl<I: Eq + Hash + 'static> InlineFrame<I> {
             images: Arc::default(),
             on_images: None,
             on_link: None,
+            link_focus: None,
             requests: None,
         }
     }
@@ -109,6 +112,14 @@ impl<I: Eq + Hash + 'static> InlineFrame<I> {
         handler: impl Fn(&MouseMoveEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.on_mouse_move = Some(Box::new(handler));
+        self
+    }
+
+    /// Has a view's frame leave the host of its focused link in
+    /// `link_focus`, for the footer.
+    #[must_use]
+    pub fn link_focus(mut self, link_focus: super::LinkFocus) -> Self {
+        self.link_focus = Some(link_focus);
         self
     }
 
@@ -182,8 +193,7 @@ impl<I: Eq + Hash + 'static> RenderOnce for InlineFrame<I> {
             room: INLINE_MAX_HEIGHT,
             markdown: &self.markdown,
             on_link: self.on_link.clone(),
-            // An inline's links are no stops of Tab, so none has focus.
-            link_focus: None,
+            link_focus: self.link_focus.clone(),
             images: &self.images,
             requests: &requests,
         };

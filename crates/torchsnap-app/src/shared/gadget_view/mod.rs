@@ -585,6 +585,10 @@ impl<I: Eq + Hash + Clone + 'static> RenderOnce for ViewSurface<I> {
             .requests_into(Rc::clone(&requests))
             .on_link(self.on_link.clone())
             .selected(selected);
+            let frame = match &self.link_focus {
+                Some(link_focus) => frame.link_focus(Rc::clone(link_focus)),
+                None => frame,
+            };
             let frame = match &self.on_hover {
                 Some(hover) => {
                     let hover = Rc::clone(hover);

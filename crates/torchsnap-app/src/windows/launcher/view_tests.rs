@@ -4982,3 +4982,66 @@ fn a_long_host_is_cut_from_the_front() {
     assert!(elided.starts_with('…'));
     assert!(elided.ends_with(".example.com"));
 }
+
+/// A view whose inline holds a link above the [`LINKS`] markdown.
+fn inline_link_view() -> (Arc<ViewTree>, String) {
+    const NOTE: &str = "[docs](https://docs.example.org/start) and more";
+    let node: ui::Node<String> = ui::vstack()
+        .child(
+            ui::inline("result", "Docs", ui::markdown(NOTE).key("note"))
+                .primary("Copy", "copy".to_owned()),
+        )
+        .child(ui::markdown(LINKS).key("notes"))
+        .into();
+    let tree = Arc::new(
+        node.validate_view_with(|message| Ok(message.clone()))
+            .expect("a valid view")
+            .value
+            .map_icons(&mut |_| None),
+    );
+    let path = tree
+        .inline()
+        .expect("an inline")
+        .content()
+        .path()
+        .to_owned();
+    (tree, path)
+}
+
+#[gpui::test]
+fn the_views_inline_links_come_first_in_the_tab_walk_and_open_with_return(cx: &mut TestAppContext) {
+    const NOTE: &str = "[docs](https://docs.example.org/start) and more";
+    let (tree, path) = inline_link_view();
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        with_content(
+            update(1, 1, Some(tree), None, None, 0),
+            &[],
+            &[(path.as_str(), NOTE), ("/notes", LINKS)],
+        ),
+    );
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    port.calls();
+
+    tab(cx);
+    assert_eq!(
+        footer_primary(&launcher, cx).as_deref(),
+        Some("Opens docs.example.org"),
+        "the inline's link comes first"
+    );
+    press_and_release(cx, "enter");
+    assert_eq!(opened_links(&port.calls()), [(1, format!("{path}#link0"))]);
+    assert!(activations(&port.calls()).is_empty());
+
+    tab(cx);
+    assert_eq!(
+        footer_primary(&launcher, cx).as_deref(),
+        Some("Opens example.com"),
+        "then the view's markdown below it"
+    );
+}
