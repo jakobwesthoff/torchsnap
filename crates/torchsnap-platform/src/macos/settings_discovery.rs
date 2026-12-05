@@ -170,6 +170,7 @@ mod tests {
     use crate::fake::Fake;
 
     use super::*;
+    use crate::error_summary::chain;
 
     // =========================================================
     // Fixtures
@@ -329,8 +330,9 @@ mod tests {
             .expect_err("there is no directory to scan");
 
         assert!(
-            error.to_string().contains("read the extensions directory"),
-            "message: {error}"
+            chain(&error).contains("read the extensions directory"),
+            "message: {}",
+            chain(&error)
         );
     }
 

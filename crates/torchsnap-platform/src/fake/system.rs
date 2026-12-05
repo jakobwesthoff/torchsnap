@@ -29,7 +29,7 @@ mod tests {
             state.locale = Some("de-DE".to_owned());
         }
 
-        assert_eq!(fake.os_version(), Ok((14, 6, 1)));
+        assert_eq!(fake.os_version().expect("the fake answers"), (14, 6, 1));
         assert_eq!(fake.locale().as_deref(), Some("de-DE"));
     }
 

@@ -22,6 +22,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use torchsnap_core::error::Chain;
 
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
@@ -143,26 +144,26 @@ impl HostServices for GpuiHostServices {
         self.platform
             .opener
             .open_url(url)
-            .map_err(|error| error.to_string())
+            .map_err(|error| Chain(&error).to_string())
     }
     fn open_path(&self, path: &str) -> Result<(), String> {
         self.platform
             .opener
             .open_path(Path::new(path))
-            .map_err(|error| error.to_string())
+            .map_err(|error| Chain(&error).to_string())
     }
     fn reveal_path(&self, path: &str) -> Result<(), String> {
         self.platform
             .opener
             .reveal_path(Path::new(path))
-            .map_err(|error| error.to_string())
+            .map_err(|error| Chain(&error).to_string())
     }
 
     fn write_clipboard(&self, text: &str) -> Result<(), String> {
         self.platform
             .clipboard
             .write_text(text)
-            .map_err(|error| error.to_string())
+            .map_err(|error| Chain(&error).to_string())
     }
 
     fn quit(&self) {

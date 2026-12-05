@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
+use torchsnap_core::error::Chain;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
@@ -590,7 +591,10 @@ fn open_in_system(url: &str, cx: &mut App) {
     cx.background_executor()
         .spawn(async move {
             if let Err(error) = opener.open_url(&url) {
-                log::warn!("opening a link from a settings page failed: {error}");
+                log::warn!(
+                    "opening a link from a settings page failed: {}",
+                    Chain(&error)
+                );
             }
         })
         .detach();

@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use torchsnap_core::error::Chain;
 
 use torchsnap_core::updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
 use torchsnap_platform::{BundleInstaller, PlatformError, SignaturePolicy};
@@ -63,13 +64,13 @@ impl BundleSwap for PlatformBundleSwap {
     fn staging_root(&self, bundle: &Path) -> Result<PathBuf, SwapError> {
         self.installer
             .staging_root(bundle)
-            .map_err(|error| SwapError::NoStagingRoot(error.to_string()))
+            .map_err(|error| SwapError::NoStagingRoot(Chain(&error).to_string()))
     }
 
     fn verify_staged(&self, staged: &Path, policy: CorePolicy) -> Result<(), SwapError> {
         self.installer
             .verify_staged(staged, platform_policy(policy))
-            .map_err(|error| SwapError::InvalidCodeSignature(error.to_string()))
+            .map_err(|error| SwapError::InvalidCodeSignature(Chain(&error).to_string()))
     }
 
     fn install(
@@ -84,15 +85,15 @@ impl BundleSwap for PlatformBundleSwap {
             .map_err(|error| match error {
                 PlatformError::Cancelled { .. } => SwapError::AuthorizationCancelled,
                 PlatformError::NotReplaced {
-                    message,
+                    source,
                     kept_backup,
                     ..
                 } => SwapError::Replace {
-                    detail: message,
+                    detail: Chain(source.as_ref()).to_string(),
                     kept_backup,
                 },
                 other => SwapError::Replace {
-                    detail: other.to_string(),
+                    detail: Chain(&other).to_string(),
                     kept_backup: None,
                 },
             })
@@ -101,7 +102,7 @@ impl BundleSwap for PlatformBundleSwap {
     fn relaunch(&self, bundle: &Path) -> Result<(), SwapError> {
         self.installer
             .relaunch(bundle)
-            .map_err(|error| SwapError::Relaunch(error.to_string()))
+            .map_err(|error| SwapError::Relaunch(Chain(&error).to_string()))
     }
 }
 
@@ -121,14 +122,18 @@ mod tests {
         PlatformBundleSwap::with_executable(fake.platform().bundle, || PathBuf::from(EXECUTABLE))
     }
 
-    fn fail(fake: &Fake, operation: &'static str, error: PlatformError) {
-        fake.state().bundle_errors.insert(operation, error);
+    fn fail(
+        fake: &Fake,
+        operation: &'static str,
+        make: impl Fn() -> PlatformError + Send + 'static,
+    ) {
+        fake.fail_bundle(operation, make);
     }
 
     fn not_replaced(kept_backup: Option<&str>) -> PlatformError {
         PlatformError::NotReplaced {
             operation: "BundleInstaller::install",
-            message: "Operation not permitted".into(),
+            source: "Operation not permitted".into(),
             kept_backup: kept_backup.map(PathBuf::from),
         }
     }
@@ -147,11 +152,9 @@ mod tests {
     fn a_failed_locate_names_the_running_executable() {
         let fake = Fake::new();
         let swap = swap_over(&fake);
-        fail(
-            &fake,
-            "BundleInstaller::locate",
-            PlatformError::failed("BundleInstaller::locate", "not inside an app bundle"),
-        );
+        fail(&fake, "BundleInstaller::locate", || {
+            PlatformError::failed("BundleInstaller::locate", "not inside an app bundle")
+        });
         assert_eq!(
             swap.locate(),
             Err(SwapError::NotInBundle(PathBuf::from(EXECUTABLE)))
@@ -167,11 +170,9 @@ mod tests {
             Ok(PathBuf::from("/Applications"))
         );
 
-        fail(
-            &fake,
-            "BundleInstaller::staging_root",
-            PlatformError::failed("BundleInstaller::staging_root", "no volume match"),
-        );
+        fail(&fake, "BundleInstaller::staging_root", || {
+            PlatformError::failed("BundleInstaller::staging_root", "no volume match")
+        });
         let error = swap.staging_root(Path::new(BUNDLE)).expect_err("fails");
         assert!(
             matches!(&error, SwapError::NoStagingRoot(detail) if detail.contains("no volume match")),
@@ -188,14 +189,12 @@ mod tests {
             Ok(())
         );
 
-        fail(
-            &fake,
-            "BundleInstaller::verify_staged",
+        fail(&fake, "BundleInstaller::verify_staged", || {
             PlatformError::failed(
                 "BundleInstaller::verify_staged",
                 "a sealed resource is missing",
-            ),
-        );
+            )
+        });
         let error = swap
             .verify_staged(Path::new("/tmp/s/Torchsnap.app"), STRICT)
             .expect_err("fails");
@@ -209,13 +208,11 @@ mod tests {
     fn a_cancelled_prompt_is_an_authorization_cancel() {
         let fake = Fake::new();
         let swap = swap_over(&fake);
-        fail(
-            &fake,
-            "BundleInstaller::install",
+        fail(&fake, "BundleInstaller::install", || {
             PlatformError::Cancelled {
                 operation: "BundleInstaller::install",
-            },
-        );
+            }
+        });
         assert_eq!(
             swap.install(
                 Path::new("/tmp/s/Torchsnap.app"),
@@ -231,7 +228,7 @@ mod tests {
     fn a_failed_swap_without_a_backup_is_a_replace_without_one() {
         let fake = Fake::new();
         let swap = swap_over(&fake);
-        fail(&fake, "BundleInstaller::install", not_replaced(None));
+        fail(&fake, "BundleInstaller::install", || not_replaced(None));
         assert_eq!(
             swap.install(
                 Path::new("/tmp/s/Torchsnap.app"),
@@ -246,16 +243,37 @@ mod tests {
         );
     }
 
+    /// The window's copied detail names the operation for a failure that
+    /// is not a refused swap, and only the cause for a refused one.
+    #[test]
+    fn a_failed_install_that_did_not_start_a_swap_keeps_the_operation_in_its_detail() {
+        let fake = Fake::new();
+        let swap = swap_over(&fake);
+        fail(&fake, "BundleInstaller::install", || {
+            PlatformError::failed("BundleInstaller::install", "disk is read-only")
+        });
+        assert_eq!(
+            swap.install(
+                Path::new("/tmp/s/Torchsnap.app"),
+                Path::new(BUNDLE),
+                VERSION,
+                STRICT
+            ),
+            Err(SwapError::Replace {
+                detail: "BundleInstaller::install failed: disk is read-only".into(),
+                kept_backup: None,
+            })
+        );
+    }
+
     #[test]
     fn a_failed_swap_carries_the_kept_backup_unchanged() {
         let fake = Fake::new();
         let swap = swap_over(&fake);
         let backup = "/Applications/Torchsnap (previous version).app";
-        fail(
-            &fake,
-            "BundleInstaller::install",
-            not_replaced(Some(backup)),
-        );
+        fail(&fake, "BundleInstaller::install", || {
+            not_replaced(Some(backup))
+        });
         assert_eq!(
             swap.install(
                 Path::new("/tmp/s/Torchsnap.app"),
@@ -284,11 +302,10 @@ mod tests {
         let stranded = staging.join("Torchsnap.app.previous");
         let fake = Fake::new();
         let swap = swap_over(&fake);
-        fail(
-            &fake,
-            "BundleInstaller::install",
-            not_replaced(stranded.to_str()),
-        );
+        let stranded = stranded.to_str().expect("the path is UTF-8").to_owned();
+        fail(&fake, "BundleInstaller::install", move || {
+            not_replaced(Some(&stranded))
+        });
 
         let error = swap
             .install(&staged, Path::new(BUNDLE), VERSION, STRICT)
@@ -311,11 +328,9 @@ mod tests {
         let swap = swap_over(&fake);
         assert_eq!(swap.relaunch(Path::new(BUNDLE)), Ok(()));
 
-        fail(
-            &fake,
-            "BundleInstaller::relaunch",
-            PlatformError::failed("BundleInstaller::relaunch", "no /bin/sh"),
-        );
+        fail(&fake, "BundleInstaller::relaunch", || {
+            PlatformError::failed("BundleInstaller::relaunch", "no /bin/sh")
+        });
         let error = swap.relaunch(Path::new(BUNDLE)).expect_err("fails");
         assert!(
             matches!(&error, SwapError::Relaunch(detail) if detail.contains("no /bin/sh")),

@@ -22,6 +22,7 @@ mod tests;
 
 use std::rc::Rc;
 use std::sync::Arc;
+use torchsnap_core::error::Chain;
 
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
@@ -225,7 +226,7 @@ fn open_url(opener: &Arc<dyn Opener>, url: &str, cx: &App) {
     cx.background_executor()
         .spawn(async move {
             if let Err(error) = opener.open_url(&url) {
-                log::warn!("cannot open {url}: {error}");
+                log::warn!("cannot open {url}: {}", Chain(&error));
             }
         })
         .detach();

@@ -10,6 +10,7 @@
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use torchsnap_core::error::Chain;
 
 use gpui::{App, Entity, Global};
 use torchsnap_core::settings::keys::DevConsoleEnabled;
@@ -138,7 +139,7 @@ impl Global for Shown {}
 impl Shown {
     fn set_developer_tools(&self, visible: bool) {
         if let Err(error) = self.tray.set_visible(DEVELOPER_TOOLS, visible) {
-            log::warn!("{error}");
+            log::warn!("{}", Chain(&error));
         }
     }
 }
@@ -154,7 +155,7 @@ pub fn init(cx: &mut App) {
 
 fn install(tray: Rc<dyn Tray>, cx: &mut App) {
     if let Err(error) = tray.show(ICON_PNG, menu()) {
-        log::error!("{error}");
+        log::error!("{}", Chain(&error));
         return;
     }
     tray_id(cx).set(tray.id());
@@ -245,7 +246,7 @@ pub fn sync(view: TrayView, cx: &mut App) {
     if previous.check_label() != view.check_label()
         && let Err(error) = shown.tray.set_label(CHECK_UPDATES, &view.check_label())
     {
-        log::warn!("{error}");
+        log::warn!("{}", Chain(&error));
     }
     if previous.developer_tools != view.developer_tools {
         shown.set_developer_tools(view.developer_tools);

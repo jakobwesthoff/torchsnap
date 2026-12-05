@@ -14,6 +14,7 @@
 //! its data.
 
 use gpui::{App, Entity, Global};
+use torchsnap_core::error::Chain;
 use torchsnap_platform::Platform;
 
 use crate::bridge::main_thread::MainThread;
@@ -108,7 +109,10 @@ pub fn shutdown(cx: &mut App) {
         on_quit();
     }
     if let Err(error) = cx.global::<AppState>().platform.single_instance.release() {
-        log::warn!("the single-instance endpoint stays behind: {error}");
+        log::warn!(
+            "the single-instance endpoint stays behind: {}",
+            Chain(&error)
+        );
     }
     // Last, so the records above reach the log file before the process ends.
     log::logger().flush();

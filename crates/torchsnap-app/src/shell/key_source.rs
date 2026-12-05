@@ -5,6 +5,7 @@
 //! The shortcut recorder's key source over the platform services.
 
 use std::rc::Rc;
+use torchsnap_core::error::Chain;
 
 use torchsnap_platform::macos::key_capture::accelerator_name;
 use torchsnap_platform::{Hotkeys, KeyCapture};
@@ -37,10 +38,16 @@ impl KeySource for PlatformKeySource {
     /// works for every combination that no registered shortcut owns.
     fn pause_hotkeys(&self) {
         if let Err(error) = self.hotkeys.pause() {
-            log::warn!("cannot pause the global shortcuts while recording: {error}");
+            log::warn!(
+                "cannot pause the global shortcuts while recording: {}",
+                Chain(&error)
+            );
         }
         if let Err(error) = self.capture.begin() {
-            log::warn!("cannot capture physical key codes while recording: {error}");
+            log::warn!(
+                "cannot capture physical key codes while recording: {}",
+                Chain(&error)
+            );
         }
     }
 
@@ -49,7 +56,10 @@ impl KeySource for PlatformKeySource {
     fn resume_hotkeys(&self) {
         self.capture.end();
         if let Err(error) = self.hotkeys.resume() {
-            log::warn!("cannot resume the global shortcuts after recording: {error}");
+            log::warn!(
+                "cannot resume the global shortcuts after recording: {}",
+                Chain(&error)
+            );
         }
     }
 }
