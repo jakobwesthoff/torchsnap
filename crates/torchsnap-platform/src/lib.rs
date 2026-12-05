@@ -290,7 +290,8 @@ pub struct KeyCode(pub u16);
 pub trait KeyCapture {
     fn begin(&self) -> PlatformResult<()>;
     fn end(&self);
-    /// The key code of the latest key-down event since `begin`.
+    /// The key code of the key event being dispatched while a recording is
+    /// active. Valid only inside a key callback.
     fn current_key(&self) -> Option<KeyCode>;
 }
 
