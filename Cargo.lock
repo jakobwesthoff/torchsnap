@@ -7458,6 +7458,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "torchsnap-builtin-gadgets"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "chrono",
+ "clipboard-rs",
+ "flate2",
+ "image",
+ "log",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "torchsnap-base",
+ "torchsnap-caps",
+ "torchsnap-console",
+ "torchsnap-gadget-manifest",
+ "torchsnap-gadget-runtime",
+ "torchsnap-gadget-ui",
+ "torchsnap-host-api",
+ "torchsnap-images",
+ "torchsnap-settings",
+ "torchsnap-storage",
+ "torchsnap-test-support",
+ "ulid",
+]
+
+[[package]]
 name = "torchsnap-caps"
 version = "0.0.0"
 dependencies = [
@@ -7518,10 +7548,7 @@ name = "torchsnap-core"
 version = "0.16.0"
 dependencies = [
  "anyhow",
- "blake3",
  "chrono",
- "clipboard-rs",
- "flate2",
  "global-hotkey",
  "globset",
  "iana-time-zone",
@@ -7531,10 +7558,10 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "tokio",
  "toml 1.2.1+spec-1.1.0",
  "torchsnap-base",
+ "torchsnap-builtin-gadgets",
  "torchsnap-caps",
  "torchsnap-console",
  "torchsnap-control",
@@ -7550,7 +7577,6 @@ dependencies = [
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
- "ulid",
  "url",
  "wit-parser",
 ]

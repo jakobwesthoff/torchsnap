@@ -141,7 +141,7 @@ check-portable:
     done
     for target in $targets; do
         echo "check-portable: $target"
-        RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-base -p torchsnap-console -p torchsnap-storage -p torchsnap-settings -p torchsnap-host-api -p torchsnap-images -p torchsnap-network -p torchsnap-gadget-source -p torchsnap-caps -p torchsnap-gadget-runtime -p torchsnap-core -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform --target "$target"
+        RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-base -p torchsnap-console -p torchsnap-storage -p torchsnap-settings -p torchsnap-host-api -p torchsnap-images -p torchsnap-network -p torchsnap-gadget-source -p torchsnap-caps -p torchsnap-gadget-runtime -p torchsnap-builtin-gadgets -p torchsnap-core -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform --target "$target"
     done
 
 # Lint everything (Rust + rustdoc + WASM gadgets + shell scripts)

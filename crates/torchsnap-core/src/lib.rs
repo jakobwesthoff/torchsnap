@@ -13,6 +13,8 @@
 // The foundation lives in `torchsnap-base`; these re-exports keep the
 // `torchsnap_core::<module>` paths valid.
 pub use torchsnap_base::{app_dirs, best_effort, error, panics, paths, runtime, unicode};
+pub use torchsnap_builtin_gadgets as gadgets;
+pub use torchsnap_builtin_gadgets::platform;
 pub use torchsnap_caps as caps;
 pub use torchsnap_console as console;
 pub use torchsnap_console::record;
@@ -30,6 +32,4 @@ pub use torchsnap_storage as storage;
 
 pub mod gadget_host;
 pub mod gadget_loader;
-pub mod gadgets;
 pub mod mascot;
-pub mod platform;

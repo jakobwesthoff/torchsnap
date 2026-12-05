@@ -1,0 +1,58 @@
+# torchsnap-builtin-gadgets
+
+The gadgets compiled into Torchsnap, and the traits they need from the
+operating system. The gadget contract they implement is in
+`torchsnap-host-api` and is re-exported here, so a caller can name it
+through `gadgets`.
+
+## How it works
+
+Five gadgets, one module each:
+
+- `commands`: the always-available commands Quit, Settings and Developer
+  Tools.
+- `system_commands`: lock screen, sleep, restart, shutdown, log out, the
+  appearance toggle, empty trash, the screen saver and eject disc on macOS. On
+  another platform the gadget has no commands. A command that drives another
+  application runs its AppleScript through a `ScriptRunner`.
+- `app_launcher`: the installed applications as searchable entries. It
+  discovers them at start through `AppDiscovery`, keeps them in memory and
+  refreshes them in the background every 5 minutes. A search within 30 seconds
+  of a failed refresh starts no new one.
+- `system_preferences`: the panes of the system settings app as entries, from
+  `SettingsDiscovery`.
+- `clipboard`: a clipboard manager. A watcher thread records every clipboard
+  change in all of its formats into SQL and file storage, and a view browses
+  and pastes the history. `ClipboardPlatform` tells the watcher which
+  content to skip.
+
+`platform` holds the traits these gadgets take: `AppDiscovery`,
+`SettingsDiscovery`, `ClipboardPlatform` and `ScriptRunner`. The embedding
+application implements them over the operating system and hands them to
+`register_builtin_gadgets` of `torchsnap-core`. This crate links no
+operating system framework itself.
+
+## Getting started
+
+1. Implement the platform traits in the embedding application. The app does it
+   over `torchsnap-platform` in `adapters/system.rs`.
+
+   ```rust
+   impl ScriptRunner for PlatformScripts {
+       fn run_script(&self, script: &str) -> anyhow::Result<()> {
+           // ...
+       }
+   }
+   ```
+
+2. Hand them to the registration, which builds each gadget with the
+   capabilities it requests.
+
+   ```rust
+   gadget_loader::register_builtin_gadgets(
+       &mut host, &context, app_discovery, settings_discovery, clipboard_marks, scripts,
+   );
+   ```
+
+3. Add a native gadget by writing a module that implements `Gadget` and
+   `Search`, and register it in `torchsnap-core`'s `gadget_loader`.

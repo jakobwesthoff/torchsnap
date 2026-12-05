@@ -22,6 +22,7 @@ members = [
     "crates/torchsnap-gadget-source",
     "crates/torchsnap-caps",
     "crates/torchsnap-gadget-runtime",
+    "crates/torchsnap-builtin-gadgets",
     "crates/torchsnap-platform",
     "crates/torchsnap-markdown",
     "crates/torchsnap-ui",

@@ -85,7 +85,7 @@ fn every_icon_of_a_shipped_gadget_is_embedded() {
         );
     }
     files_below(
-        &repo().join("crates/torchsnap-core/src/gadgets"),
+        &repo().join("crates/torchsnap-builtin-gadgets/src"),
         &["rs"],
         &mut files,
     );
