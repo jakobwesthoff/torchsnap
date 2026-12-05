@@ -428,16 +428,43 @@ fn the_echoes_of_older_writes_are_dropped_by_tag_with_repeated_values(cx: &mut T
 fn a_lag_clears_what_the_running_drain_awaits(cx: &mut TestAppContext) {
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
+    // The job writes, but its echo never comes: the drain still awaits it.
+    fake.swallow_next_announcements();
     rig.model.update(cx, |model, cx| {
         model.set_raw("k", json!(1), cx);
         model.flush(cx);
     });
-    // The drain is spawned but has not run; the lag arrives first.
+    cx.run_until_parked();
+    assert_eq!(fake.stored("k"), Some(json!(1)));
+    assert!(!pending_is_empty(&rig, cx), "the echo is still awaited");
+
     fake.lag(1);
     cx.run_until_parked();
 
     assert_eq!(rig.raw("k", cx), Some(json!(1)));
-    assert_eq!(rig.changed(), ["k"], "the echo of the drain adds nothing");
+    assert_eq!(rig.changed(), ["k"], "the reload finds the value stored");
+    assert!(pending_is_empty(&rig, cx));
+}
+
+#[gpui::test]
+fn a_lag_before_the_drains_job_wrote_reverts_the_value_until_the_echo(cx: &mut TestAppContext) {
+    let fake = FakeSettings::new([]);
+    // The job runs only when the test says so, after the lag.
+    let rig = rig_on(&fake, BlockingPool::Deferred, cx);
+    rig.model.update(cx, |model, cx| {
+        model.set_raw("k", json!(1), cx);
+        model.flush(cx);
+    });
+    fake.lag(1);
+    cx.run_until_parked();
+    assert_eq!(rig.raw("k", cx), None, "the reload read a store without it");
+
+    crate::bridge::call::run_deferred_jobs();
+    cx.run_until_parked();
+
+    assert_eq!(rig.raw("k", cx), Some(json!(1)));
+    // Our set, the revert by the reload, and the echo that puts it back.
+    assert_eq!(rig.changed(), ["k", "k", "k"]);
     assert!(pending_is_empty(&rig, cx));
 }
 

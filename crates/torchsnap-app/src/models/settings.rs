@@ -802,6 +802,16 @@ impl SettingsModel {
     /// someone else, so the store wins, and the user's change shows as
     /// reverted. `save_failure` stays set, so a Retry can succeed although
     /// the reverted value was never saved.
+    ///
+    /// The values of a drain whose job has not written yet are dropped the
+    /// same way: they show reverted until the job's announcement brings
+    /// them back. Keeping them would leave the mirror on our value for good
+    /// when the store holds a newer value of someone else, since a lag may
+    /// have swallowed that announcement. A short revert that ends right
+    /// beats a mirror that can stay wrong. The tests
+    /// `a_lag_clears_what_the_running_drain_awaits` (the job wrote first)
+    /// and `a_lag_before_the_drains_job_wrote_reverts_the_value_until_the_echo`
+    /// pin the two orders.
     fn reload(&mut self, cx: &mut Context<Self>) {
         self.unsent.clear();
         let mut fresh: HashMap<String, Value> = self.port.entries().into_iter().collect();

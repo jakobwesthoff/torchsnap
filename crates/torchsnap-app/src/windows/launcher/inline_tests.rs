@@ -860,8 +860,12 @@ fn after_down_the_slot_keys_run_the_row(cx: &mut TestAppContext) {
         cx,
     );
 
-    cx.simulate_keystrokes("down cmd-c enter");
-    cx.run_until_parked();
+    // One key at a time, as the keys of a user arrive: a run is a task of
+    // its own, so keys sent together would run in the scheduler's order.
+    for key in ["down", "cmd-c", "enter"] {
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+    }
 
     assert!(port.inlines_run().is_empty());
     assert_eq!(
