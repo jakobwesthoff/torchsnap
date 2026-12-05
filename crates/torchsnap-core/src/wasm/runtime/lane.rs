@@ -168,6 +168,8 @@ struct State<T: LaneTarget> {
     /// A timer will queue a `Wake` job.
     wake_timed: bool,
     consecutive_wakes: u32,
+    /// A held lane queues without draining until `open`.
+    opened: bool,
 }
 
 /// A caller that waits for its job.
@@ -196,6 +198,16 @@ impl<T: LaneTarget> GadgetLane<T> {
         timers: Arc<dyn Timers>,
         config: LaneConfig,
     ) -> Self {
+        Self::build(target, clock, timers, config, true)
+    }
+
+    fn build(
+        target: Arc<T>,
+        clock: Arc<dyn Clock>,
+        timers: Arc<dyn Timers>,
+        config: LaneConfig,
+        opened: bool,
+    ) -> Self {
         Self {
             shared: Arc::new(Shared {
                 target,
@@ -210,10 +222,31 @@ impl<T: LaneTarget> GadgetLane<T> {
                     wake_queued: false,
                     wake_timed: false,
                     consecutive_wakes: 0,
+                    opened,
                 }),
                 changed: Condvar::new(),
             }),
         }
+    }
+
+    /// A lane that queues but runs nothing until `open`. The bridge holds
+    /// the lane of an instance while the instance starts, so the events that
+    /// arrive meanwhile (a finished request, a setting change) reach the
+    /// gadget only after its first update.
+    pub(crate) fn new_held(
+        target: Arc<T>,
+        clock: Arc<dyn Clock>,
+        timers: Arc<dyn Timers>,
+        config: LaneConfig,
+    ) -> Self {
+        Self::build(target, clock, timers, config, false)
+    }
+
+    /// Lets a held lane run what it has queued.
+    pub(crate) fn open(&self) {
+        let mut state = self.shared.lock();
+        state.opened = true;
+        self.shared.start_drain(&mut state);
     }
 
     /// Queues an event and returns at once. Never waits for the guest.
@@ -486,12 +519,19 @@ impl<T: LaneTarget> Shared<T> {
         }
         queue(&mut state);
         self.changed.notify_all();
-        if !state.draining {
-            state.draining = true;
-            let shared = Arc::clone(self);
-            crate::runtime::spawn_blocking(move || shared.drain());
-        }
+        self.start_drain(&mut state);
         true
+    }
+
+    /// Starts the drain thread when there is work, none runs and the lane
+    /// is open for business.
+    fn start_drain(self: &Arc<Self>, state: &mut State<T>) {
+        if state.draining || !state.opened || state.closed || state.pending.is_empty() {
+            return;
+        }
+        state.draining = true;
+        let shared = Arc::clone(self);
+        crate::runtime::spawn_blocking(move || shared.drain());
     }
 
     /// Runs the queue to its end. One thread at a time.
@@ -793,6 +833,24 @@ mod tests {
 
     fn queued(event: Event) -> Queued {
         Queued { event, stamp: None }
+    }
+
+    fn held_rig() -> Rig {
+        let fake = Arc::new(Fake::default());
+        let clock = FakeClock::new();
+        let timers = Arc::new(ManualTimers::default());
+        let lane = Arc::new(GadgetLane::new_held(
+            Arc::clone(&fake),
+            clock.clone(),
+            timers.clone(),
+            LaneConfig::default(),
+        ));
+        Rig {
+            lane,
+            fake,
+            clock,
+            timers,
+        }
     }
 
     fn tick(key: &str) -> Event {
@@ -1231,5 +1289,45 @@ mod tests {
         assert!(rig.lane.wait_idle(WAIT));
 
         assert!(rig.timers.delays().is_empty(), "no further wake is due");
+    }
+
+    #[test]
+    fn events_queued_before_open_wait_and_run_in_order_at_open() {
+        let rig = held_rig();
+        rig.lane.enqueue(queued(tick("a")));
+        rig.lane.enqueue(queued(setting("k", "1")));
+
+        assert!(
+            !rig.lane.shared.lock().draining,
+            "a held lane starts no drain"
+        );
+        assert!(rig.fake.calls_so_far().is_empty());
+
+        rig.lane.open();
+
+        assert_eq!(
+            rig.fake.wait_for_calls(1),
+            vec![vec![tick("a"), setting("k", "1")]]
+        );
+    }
+
+    #[test]
+    fn a_held_lane_that_closes_never_runs_what_it_queued() {
+        let rig = held_rig();
+        rig.lane.enqueue(queued(tick("a")));
+
+        rig.lane.close();
+        rig.lane.open();
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert!(rig.fake.calls_so_far().is_empty());
+    }
+
+    #[test]
+    fn a_lane_that_was_not_held_runs_at_once() {
+        let rig = rig();
+        rig.lane.enqueue(queued(tick("a")));
+
+        assert_eq!(rig.fake.wait_for_calls(1), vec![vec![tick("a")]]);
     }
 }
