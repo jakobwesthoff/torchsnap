@@ -1,0 +1,8 @@
+crates/torchsnap-ui/src/text/text_field.rs
+  The painting element and the EntityInputHandler implementation follow
+  crates/gpui/examples/input.rs of Zed
+  (https://github.com/zed-industries/zed, revision
+  faf8f0b6980205ca2659af174790a212ae3c416a), changed for Torchsnap.
+  Copyright 2022 - 2025 Zed Industries, Inc.
+  Licensed under the Apache License, Version 2.0
+  (https://www.apache.org/licenses/LICENSE-2.0).
