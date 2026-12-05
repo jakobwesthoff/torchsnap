@@ -95,6 +95,25 @@ fn updater_accepts(
     }
 }
 
+/// A throwaway pair generated in `ws`, the secret key as raw minisign text
+/// without a password and the public key in base64 as Tauri writes it.
+/// The fixture key is encrypted, and deriving its key costs a few hundred
+/// milliseconds in a test build. Tests about the signature's shape or the
+/// order of the checks take this pair; the tests about the password keep
+/// the fixture key.
+fn plain_pair(ws: &Workspace) -> (PathBuf, PathBuf) {
+    let pair = minisign::KeyPair::generate_unencrypted_keypair().expect("a pair can be generated");
+    let key = ws.dir.path().join("plain.key");
+    fs::write(&key, pair.sk.to_box(None).expect("box").to_string()).unwrap();
+    let pubkey = ws.dir.path().join("plain.pub");
+    fs::write(
+        &pubkey,
+        STANDARD.encode(pair.pk.to_box().expect("box").to_string()),
+    )
+    .unwrap();
+    (key, pubkey)
+}
+
 #[test]
 fn a_signed_archive_passes_the_updater_checks() {
     let ws = Workspace::new();
@@ -114,9 +133,8 @@ fn a_signed_archive_passes_the_updater_checks() {
 #[test]
 fn the_signature_is_the_base64_of_a_whole_prehashed_minisign_box() {
     let ws = Workspace::new();
-    let key = fixture("throwaway-tauri.key");
-    let pubkey = fixture("throwaway-tauri.key.pub");
-    sign_update(&request(&ws, &key, &pubkey, PASSWORD, "0.17.0")).expect("signing works");
+    let (key, pubkey) = plain_pair(&ws);
+    sign_update(&request(&ws, &key, &pubkey, "", "0.17.0")).expect("signing works");
 
     let signature = fs::read_to_string(ws.sig_path()).expect("the .sig exists");
     assert!(
@@ -149,9 +167,8 @@ fn the_signature_is_the_base64_of_a_whole_prehashed_minisign_box() {
 #[test]
 fn the_trusted_comment_has_timestamp_file_and_version_in_that_order_separated_by_tabs() {
     let ws = Workspace::new();
-    let key = fixture("throwaway-tauri.key");
-    let pubkey = fixture("throwaway-tauri.key.pub");
-    sign_update(&request(&ws, &key, &pubkey, PASSWORD, "0.17.0-beta.1")).expect("signing works");
+    let (key, pubkey) = plain_pair(&ws);
+    sign_update(&request(&ws, &key, &pubkey, "", "0.17.0-beta.1")).expect("signing works");
 
     let text = String::from_utf8(
         STANDARD
@@ -295,9 +312,8 @@ fn a_key_file_that_is_no_key_fails() {
 fn an_unreadable_archive_fails_without_writing_a_signature() {
     let ws = Workspace::new();
     fs::remove_file(&ws.archive).unwrap();
-    let key = fixture("throwaway-tauri.key");
-    let pubkey = fixture("throwaway-tauri.key.pub");
-    let err = sign_update(&request(&ws, &key, &pubkey, PASSWORD, "0.17.0")).expect_err("must fail");
+    let (key, pubkey) = plain_pair(&ws);
+    let err = sign_update(&request(&ws, &key, &pubkey, "", "0.17.0")).expect_err("must fail");
     assert!(matches!(err, Error::ReadArchive(_)), "{err:?}");
     assert!(!ws.sig_path().exists());
 }
@@ -305,7 +321,7 @@ fn an_unreadable_archive_fails_without_writing_a_signature() {
 #[test]
 fn a_public_key_of_another_pair_fails_the_self_check_and_leaves_no_signature() {
     let ws = Workspace::new();
-    let key = fixture("throwaway-tauri.key");
+    let (key, _) = plain_pair(&ws);
     // A second throwaway pair, generated here: the signature is valid
     // for `key` but not for this public key.
     let other = minisign::KeyPair::generate_unencrypted_keypair().expect("a pair can be generated");
@@ -313,8 +329,7 @@ fn a_public_key_of_another_pair_fails_the_self_check_and_leaves_no_signature() {
     let pk_text = other.pk.to_box().expect("box").to_string();
     fs::write(&other_pub, STANDARD.encode(pk_text)).unwrap();
 
-    let err =
-        sign_update(&request(&ws, &key, &other_pub, PASSWORD, "0.17.0")).expect_err("must fail");
+    let err = sign_update(&request(&ws, &key, &other_pub, "", "0.17.0")).expect_err("must fail");
     assert!(matches!(err, Error::VerifyFailed), "{err:?}");
     assert!(!ws.sig_path().exists());
 }
@@ -332,16 +347,7 @@ fn a_failed_run_keeps_an_existing_signature() {
 #[test]
 fn an_unencrypted_throwaway_key_in_raw_minisign_text_works_too() {
     let ws = Workspace::new();
-    let pair = minisign::KeyPair::generate_unencrypted_keypair().expect("a pair can be generated");
-    let key = ws.dir.path().join("plain.key");
-    fs::write(&key, pair.sk.to_box(None).expect("box").to_string()).unwrap();
-    let pubkey = ws.dir.path().join("plain.pub");
-    fs::write(
-        &pubkey,
-        STANDARD.encode(pair.pk.to_box().expect("box").to_string()),
-    )
-    .unwrap();
-
+    let (key, pubkey) = plain_pair(&ws);
     sign_update(&request(&ws, &key, &pubkey, "", "1.2.3")).expect("signing works");
 }
 
