@@ -210,7 +210,7 @@ fn children_over_256_are_cut_with_a_more_row() {
     let kids = children(&checked.value);
     assert_eq!(kids.len(), 257);
     assert_eq!(content_of(&kids[256]), "... 1 more");
-    assert_eq!(kids[255].path, "/255");
+    assert_eq!(kids[255].path, "/#255");
     assert_eq!(kinds_of(&checked), [DiagnosticKind::ChildrenCut]);
 
     let exact = accepted(&flat(257));
@@ -591,8 +591,33 @@ fn paths_join_keys_and_child_indexes() {
     let kids = children(&checked.value);
     assert_eq!(checked.value.path, "/");
     assert_eq!(kids[0].path, "/card");
-    assert_eq!(children(&kids[0])[0].path, "/card/0");
-    assert_eq!(kids[1].path, "/1");
+    assert_eq!(children(&kids[0])[0].path, "/card/#0");
+    assert_eq!(kids[1].path, "/#1");
+}
+
+/// The renderer keys a node's state (a time label, a badge) by its path,
+/// so two nodes of one tree never share a path, whatever their keys say.
+#[test]
+fn a_key_never_spells_the_path_of_another_node() {
+    let wire = tree(vec![
+        stack(vec![1, 2, 3, 4, 5]),
+        // Position 0, without a key.
+        text_node("unkeyed"),
+        // Keys that spell a position, a nested path and a path segment.
+        keyed("0", text_node("zero")),
+        keyed("#0", text_node("hash zero")),
+        keyed("card/0", text_node("slash")),
+        keyed("card", stack(vec![6])),
+        text_node("nested"),
+    ]);
+    let checked = accepted(&wire);
+    let kids = children(&checked.value);
+    let mut paths: Vec<&str> = kids.iter().map(|kid| kid.path.as_str()).collect();
+    paths.push(&children(&kids[4])[0].path);
+    let mut distinct = paths.clone();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), paths.len(), "{paths:?}");
 }
 
 // --- vocabulary --------------------------------------------------------

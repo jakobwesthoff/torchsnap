@@ -472,8 +472,8 @@ impl<'a> Walker<'a> {
         // good, so the path uses the cleaned key when it has one.
         let cleaned_key = wire_node.key.as_deref().map(clean_text);
         let segment = match &cleaned_key {
-            Some(key) if !key.is_empty() => key.clone(),
-            _ => position.to_string(),
+            Some(key) if !key.is_empty() => path_segment(key),
+            _ => format!("#{position}"),
         };
         let path = match parent {
             None if cleaned_key.as_deref().is_some_and(|key| !key.is_empty()) => {
@@ -820,6 +820,23 @@ impl<'a> Walker<'a> {
         }
         facts
     }
+}
+
+/// The path segment of a keyed node. A node without a key stands as `#`
+/// and its position, so a key's `#`, the separator `/` and the escape
+/// `%` itself are written as `%23`, `%2F` and `%25`: no key can spell the
+/// path of another node, and the renderer keys node state by path.
+fn path_segment(key: &str) -> String {
+    let mut segment = String::with_capacity(key.len());
+    for c in key.chars() {
+        match c {
+            '%' => segment.push_str("%25"),
+            '/' => segment.push_str("%2F"),
+            '#' => segment.push_str("%23"),
+            c => segment.push(c),
+        }
+    }
+    segment
 }
 
 /// A key after cleaning: 1 to 128 bytes, not blank.

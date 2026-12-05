@@ -13,8 +13,9 @@ use crate::node::{Align, Axis, FactValue, Gap, IconSize, TextStyle, TimeStyle, T
 #[derive(Debug, Clone, PartialEq)]
 pub struct ValidNode<I> {
     pub key: Option<String>,
-    /// The parent's path plus this node's key or child position. The
-    /// root's path is `/`.
+    /// The parent's path plus this node's key, with `%`, `/` and `#`
+    /// escaped, or `#` and its child position: `/card/#0`. The root's
+    /// path is `/`. No two nodes of one tree share a path.
     pub path: String,
     pub kind: ValidKind<I>,
 }
