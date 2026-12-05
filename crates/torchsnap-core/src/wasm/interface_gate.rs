@@ -95,10 +95,15 @@ fn classify(import: &str) -> Import {
     if import.starts_with("wasi:") {
         return Import::Wasi;
     }
-    if let Some(mismatch) = api::from_linker_error(import) {
+    let split = split_import(import);
+    // `from_linker_error` finds a package name anywhere in a message, so
+    // only a name whose package is exactly one of ours may reach it.
+    if matches!(split, Some((HOST_PACKAGE | GADGET_PACKAGE, _)))
+        && let Some(mismatch) = api::from_linker_error(import)
+    {
         return Import::Mismatch(mismatch);
     }
-    match split_import(import) {
+    match split {
         Some((HOST_PACKAGE, interface)) if UNGATED_HOST.contains(&interface) => Import::Ungated,
         Some((HOST_PACKAGE, interface)) if GATED.contains(&interface) => {
             Import::Gated(interface.to_owned())
@@ -557,6 +562,44 @@ mod tests {
             matches!(&host_package, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{host_package:?}"
         );
+    }
+
+    #[test]
+    fn classify_reads_a_version_only_from_the_two_torchsnap_packages() {
+        for name in [
+            "xtorchsnap:host/a@0.9.0",
+            "xtorchsnap:gadget/a@0.1.0",
+            "other:torchsnap:host/a@0.9.0",
+            "foo/torchsnap:gadget/a@0.9.0",
+            "torchsnap:hosts/a@0.9.0",
+            "torchsnap:host2/a@0.9.0",
+            "Torchsnap:Gadget/a@0.9.0",
+            "wasix:cli/stdout@0.2.9",
+            "torchsnap:gadget/a/b@0.9.0",
+        ] {
+            assert_eq!(classify(name), Import::Unknown(name.to_owned()), "{name}");
+        }
+    }
+
+    #[test]
+    fn classify_reads_the_track_of_a_prerelease_or_a_build_version() {
+        for name in [
+            "torchsnap:host/clipboard@0.4.0-rc.1",
+            "torchsnap:host/clipboard@0.4.0+build.7",
+            "torchsnap:host/clipboard@0.4.0-rc.1+build.7",
+        ] {
+            assert_eq!(
+                classify(name),
+                Import::Gated("clipboard".to_owned()),
+                "{name}"
+            );
+        }
+        for name in [
+            "torchsnap:host/clipboard@0.5.0-rc.1",
+            "torchsnap:gadget/types@0.3.0+build.7",
+        ] {
+            assert!(matches!(classify(name), Import::Mismatch(_)), "{name}");
+        }
     }
 
     #[test]

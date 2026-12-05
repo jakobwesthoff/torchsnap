@@ -1368,6 +1368,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_gates_typed_mismatch_reaches_the_bridge_as_one() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = test_bridge("old-api-gadget", tmp.path()).expect("bridge construction");
+
+        let error = bridge
+            .ensure_instance()
+            .map(|_| ())
+            .expect_err("the gate refuses the 0.1.0 imports");
+
+        // The linker's own message also names the import, so the text
+        // alone would not show that the gate's typed error got through.
+        assert!(
+            error.downcast_ref::<api::ApiMismatch>().is_some(),
+            "{error:#}"
+        );
+    }
+
     // ---- optional exports --------------------------------
 
     /// An enabled bridge over the fixture `fixture`.
