@@ -117,13 +117,19 @@ a database it loads without asking. So when it opens a gadget's
 connection, the host replaces every function the allowlist does not name,
 as `pragma_function_list` lists them, by one that fails with "<name>() is
 not allowed in a gadget's SQL"; SQLite looks a function up on the
-connection before its built-in ones. The same holds for SQLite's nine
-internal functions of `ALTER TABLE`, which that list does not show and
-which only the resolver refuses elsewhere; one of them reads the schema at
-an index it does not check. SQLite runs its own internal functions in the
-nested parse of `ALTER TABLE`, which prefers built-in functions, so `ALTER
-TABLE` with its constraint forms keeps working. The open fails if a
-replacement cannot be registered.
+connection before its built-in ones. The same holds for SQLite's internal
+functions, which that list does not show and which only the resolver
+refuses elsewhere: the nine of `ALTER TABLE`, one of which reads the
+schema at an index it does not check, and the four that test SQLite's
+expression code. SQLite runs its own `ALTER TABLE` functions in the nested
+parse of `ALTER TABLE`, which prefers built-in functions, so renaming,
+adding and dropping columns and dropping constraints keep working. A
+gadget cannot add a constraint with `ALTER TABLE`: SQLite checks the
+existing rows against it in that nested parse, where its own `instr`,
+`like` and the other replaced functions run, which no deadline stops. The
+authorizer refuses the `sqlite_fail` that check asks for, which also
+refuses `ALTER COLUMN ... SET NOT NULL`. The open fails if a replacement
+cannot be registered.
 
 Triggers may fire each other 16 levels deep, foreign key actions included,
 and a trigger cannot fire itself. `instr`, `replace`, `trim`,

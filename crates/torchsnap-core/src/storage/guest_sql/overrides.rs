@@ -10,8 +10,8 @@
 // computes it, and resolves a CHECK constraint, an index expression or a
 // generated column of a database it loads without asking the authorizer.
 // So the authorizer's allowlist cannot keep a denied function out of a
-// gadget's schema, and SQLite's internal functions for `ALTER TABLE`, which
-// only the resolver refuses, are reachable there too.
+// gadget's schema, and SQLite's internal functions, which only the
+// resolver refuses, are reachable there too.
 //
 // The gadget's connection therefore replaces every function the allowlist
 // does not name by one that fails when it is called. SQLite looks a
@@ -34,8 +34,10 @@ use rusqlite::{Connection, ffi};
 
 use super::policy;
 
-/// SQLite's functions for rewriting the schema in `ALTER TABLE`, which
-/// `pragma_function_list` does not list.
+/// SQLite's internal functions, which `pragma_function_list` does not
+/// list: those for rewriting the schema in `ALTER TABLE`, and those for
+/// testing its expression code, which it computes while it compiles a
+/// statement.
 const INTERNAL_FUNCTIONS: &[&str] = &[
     "sqlite_rename_column",
     "sqlite_rename_table",
@@ -46,6 +48,10 @@ const INTERNAL_FUNCTIONS: &[&str] = &[
     "sqlite_fail",
     "sqlite_add_constraint",
     "sqlite_find_constraint",
+    "implies_nonnull_row",
+    "expr_compare",
+    "expr_implies_expr",
+    "affinity",
 ];
 
 /// A function as `pragma_function_list` lists it.

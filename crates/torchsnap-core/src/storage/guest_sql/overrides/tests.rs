@@ -351,23 +351,115 @@ fn a_default_cannot_reach_sqlite_find_constraint() {
 }
 
 // =========================================================
-// ALTER TABLE keeps working
+// SQLite's internal test functions
+//
+// SQLite computes these while it compiles the statement, and refuses them
+// only while it resolves an expression.
 // =========================================================
 
-/// SQLite runs its own functions for these in a nested parse, where its
-/// built-in functions win over the connection's replacements.
 #[test]
-fn a_migration_that_adds_and_drops_constraints_runs() {
+fn a_default_cannot_reach_implies_nonnull_row() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let inserted = insert_with_default(&open_in(&dir), "implies_nonnull_row(NULL, NULL)");
+    assert_not_allowed(inserted, "implies_nonnull_row");
+}
+
+#[test]
+fn a_default_cannot_reach_expr_compare() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let inserted = insert_with_default(&open_in(&dir), "expr_compare(NULL, NULL)");
+    assert_not_allowed(inserted, "expr_compare");
+}
+
+#[test]
+fn a_default_cannot_reach_expr_implies_expr() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let inserted = insert_with_default(&open_in(&dir), "expr_implies_expr(NULL, NULL)");
+    assert_not_allowed(inserted, "expr_implies_expr");
+}
+
+#[test]
+fn a_default_cannot_reach_affinity() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let inserted = insert_with_default(&open_in(&dir), "affinity(NULL)");
+    assert_not_allowed(inserted, "affinity");
+}
+
+// =========================================================
+// ALTER TABLE
+//
+// SQLite checks the existing rows against a constraint that `ALTER TABLE`
+// adds in a nested parse, where its own functions win over the
+// connection's, so `instr` and the other replaced functions in the check
+// would run as SQLite's built-ins, which no deadline stops. A gadget may
+// drop constraints but not add them.
+// =========================================================
+
+#[track_caller]
+fn assert_alter_refused(database: &GuestDatabase, sql: &str) {
+    let refused = database.execute(
+        sql.to_owned(),
+        vec![],
+        StatementBounds {
+            abort: Some(Arc::new(std::sync::atomic::AtomicBool::new(true))),
+            ..bounds()
+        },
+    );
+    match refused {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("not authorized to use function: sqlite_fail"),
+            "{sql}: {error:#}"
+        ),
+        other => panic!("{sql}: {other:?}"),
+    }
+}
+
+/// A gadget turned off at once still gets the refusal: SQLite refuses the
+/// statement while it prepares it, before any check runs. The values are
+/// small, since SQLite's own `instr` over a 16 MB haystack runs for hours.
+#[test]
+fn a_gadget_cannot_add_a_check_to_a_table() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    execute(&database, "CREATE TABLE h (a, b)").expect("create");
+    execute(&database, "INSERT INTO h VALUES ('aaaa', 'aab')").expect("insert");
+
+    assert_alter_refused(&database, "ALTER TABLE h ADD CHECK (instr(a, b) >= 0)");
+}
+
+#[test]
+fn a_gadget_cannot_add_a_named_constraint_to_a_table() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    execute(&database, "CREATE TABLE h (a, b)").expect("create");
+
+    assert_alter_refused(
+        &database,
+        "ALTER TABLE h ADD CONSTRAINT short CHECK (length(a) < 10)",
+    );
+}
+
+#[test]
+fn a_gadget_cannot_set_not_null_on_a_column() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    execute(&database, "CREATE TABLE h (a, b)").expect("create");
+
+    assert_alter_refused(&database, "ALTER TABLE h ALTER COLUMN a SET NOT NULL");
+}
+
+/// SQLite runs its own `sqlite_drop_constraint` for these in a nested
+/// parse, where its built-in functions win over the connection's
+/// replacements.
+#[test]
+fn a_migration_that_drops_constraints_runs() {
     let dir = tempfile::tempdir().expect("create temp dir");
 
     let database = GuestDatabase::open(
         &database_path(&dir),
         vec![
-            "CREATE TABLE kept (a NOT NULL, b);".to_owned(),
-            "ALTER TABLE kept ADD CONSTRAINT positive CHECK (b > 0); \
-             ALTER TABLE kept DROP CONSTRAINT positive; \
-             ALTER TABLE kept ADD CHECK (b < 100); \
-             ALTER TABLE kept ALTER COLUMN b SET NOT NULL; \
+            "CREATE TABLE kept (a NOT NULL, b, CONSTRAINT positive CHECK (b > 0));".to_owned(),
+            "ALTER TABLE kept DROP CONSTRAINT positive; \
              ALTER TABLE kept ALTER COLUMN a DROP NOT NULL;"
                 .to_owned(),
         ],

@@ -1643,7 +1643,14 @@ keeps working.
   column's default, or from a CHECK constraint, index or generated
   column of a database written before, such a function fails with
   `<name>() is not allowed in a gadget's SQL`.
-- `ALTER TABLE` works in full, adding and dropping constraints included.
+- `ALTER TABLE` renames tables and columns, adds and drops columns, and
+  drops constraints (`DROP CONSTRAINT`, `ALTER COLUMN ... DROP NOT NULL`).
+  Adding a constraint (`ADD CHECK`, `ADD CONSTRAINT`) and `ALTER COLUMN
+  ... SET NOT NULL` fail with `not authorized to use function:
+  sqlite_fail`. SQLite checks the existing rows against an added
+  constraint with its own `instr`, `like` and similar functions, which the
+  time limit cannot stop, and `SET NOT NULL` needs the same function.
+  Create the table anew with the constraint instead.
 - Triggers, foreign key actions included, may fire each other at most 16
   levels deep; past that the statement fails with "too many levels of
   trigger recursion". A trigger does not fire itself.
