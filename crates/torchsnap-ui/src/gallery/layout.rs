@@ -23,6 +23,7 @@ pub const STORIES: &[Story] = &[
     Story::new("Banner", "notice with dismiss", banner_notice).sized(480.0, 96.0),
     Story::new("Section", "rows", section).sized(480.0, 200.0),
     Story::new("Row", "with description", row).sized(480.0, 120.0),
+    Story::new("Row", "wrapping description", row_wrapping).sized(480.0, 140.0),
     Story::new("Row", "disabled", row_disabled).sized(480.0, 120.0),
     Story::new("Stat row", "default", stat_row).sized(360.0, 100.0),
     Story::new("Sidebar", "groups", sidebar).sized(240.0, 320.0),
@@ -83,6 +84,20 @@ fn row(_: &mut Window, _: &mut App) -> AnyElement {
     Row::new("story-row", "Launch at login")
         .description("Starts Torchsnap when you log in.")
         .control(Switch::new("story-row-switch", true, "Launch at login"))
+        .into_any_element()
+}
+
+fn row_wrapping(_: &mut Window, _: &mut App) -> AnyElement {
+    Row::new("story-row-wrapping", "Check for updates automatically")
+        .description(
+            "Once a day, Torchsnap asks torchsnap.app for the newest version. \
+             The request carries your IP address and nothing else about you.",
+        )
+        .control(Switch::new(
+            "story-row-wrapping-switch",
+            true,
+            "Check for updates automatically",
+        ))
         .into_any_element()
 }
 

@@ -205,6 +205,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A setting's long description no longer runs out of its row in Settings.
+  The row grows with the wrapped text and keeps its switch or control
+  centred. Rows of statistics grow the same way when a label wraps.
 - Every window of the GPUI build uses the Inter typeface, as the Tauri
   build did. Settings, the welcome window, the update window and the
   developer console had drawn their text in the system font.
