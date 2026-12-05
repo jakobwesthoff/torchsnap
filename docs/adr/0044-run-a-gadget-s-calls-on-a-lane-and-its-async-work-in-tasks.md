@@ -14,6 +14,8 @@ Amended by [60. Count a gadget call's time limit in wall time and give a gadget 
 
 Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
 
+Amended by [63. Run all recurring work on one service that spreads it over the wall clock](0063-run-all-recurring-work-on-one-service-that-spreads-it-over-the-wall-clock.md)
+
 ## Context
 
 Gadget code that waits on the network or a command must not block the

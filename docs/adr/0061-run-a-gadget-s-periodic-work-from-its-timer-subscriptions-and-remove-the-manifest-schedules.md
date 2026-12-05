@@ -16,6 +16,8 @@ Amends [37. Collect flat log records only while the dev console is enabled](0037
 
 Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
 
+Amended by [63. Run all recurring work on one service that spreads it over the wall clock](0063-run-all-recurring-work-on-one-service-that-spreads-it-over-the-wall-clock.md)
+
 ## Context
 
 A gadget had two ways to get called periodically. A timer in its code,

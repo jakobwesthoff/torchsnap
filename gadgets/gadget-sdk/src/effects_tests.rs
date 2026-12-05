@@ -110,6 +110,30 @@ fn the_timer_interval_is_in_milliseconds() {
 }
 
 #[test]
+fn the_timer_placement_reaches_the_wire() {
+    use std::time::Duration;
+
+    let encode = |sub: Sub<u8>| {
+        let encoded = encode_subscriptions(sub);
+        let wit::Subscription::Every(timer) = &encoded[0] else {
+            panic!("an every subscription");
+        };
+        timer.placement
+    };
+    let every = || Sub::every("t", Duration::from_secs(60), 1_u8);
+
+    assert!(matches!(encode(every()), wit::TimerPlacement::Spread));
+    assert!(matches!(
+        encode(every().soon_after_start()),
+        wit::TimerPlacement::SpreadSoonAfterStart
+    ));
+    assert!(matches!(
+        encode(every().exactly()),
+        wit::TimerPlacement::Exactly
+    ));
+}
+
+#[test]
 fn a_command_without_effects_encodes_to_an_empty_list() {
     assert!(encode_effects(Cmd::<Never>::none().into_effects()).is_empty());
 }

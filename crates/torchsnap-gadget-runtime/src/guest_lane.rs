@@ -29,11 +29,12 @@ use super::runtime::WasmGadgetInstance;
 use super::runtime::clock::Clock;
 use super::runtime::instance::Traced;
 use super::runtime::lane::{
-    Called, Event, GadgetLane, LaneTarget, Queued, TimerCancel, Timers, call_stamp, timer_thread,
+    Called, Event, GadgetLane, LaneTarget, Queued, Timers, call_stamp, timer_thread,
 };
 use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable, request_thread};
 use super::timer_set::{Fire, TimerSet};
 use super::ui_tree::convert_view;
+use torchsnap_base::recurring::RecurringWork;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
@@ -159,6 +160,7 @@ impl GuestTarget {
         views: ViewTrees,
     ) -> Self {
         let TickSource { timers, link } = ticks;
+        let timers = TimerSet::new(RecurringWork::new(timers).owned_by(views.gadget_id.as_str()));
         Self {
             instance,
             views,
@@ -166,7 +168,7 @@ impl GuestTarget {
             links,
             clock,
             console,
-            timers: TimerSet::new(timers),
+            timers,
             tick: Arc::new(move |key| link.tick(key)),
         }
     }
@@ -435,6 +437,10 @@ fn background_label(event: &Event) -> Option<String> {
 }
 
 impl LaneTarget for GuestTarget {
+    fn timer_owner(&self) -> String {
+        self.views.gadget_id.as_str().to_owned()
+    }
+
     type Update = GuestUpdate;
     type Stats = Tree;
 
@@ -665,20 +671,6 @@ impl LaneTarget for GuestTarget {
             Vec::new(),
             None,
         );
-    }
-}
-
-/// Runs a closure after a delay on the host's runtime.
-pub struct RuntimeTimers;
-
-impl Timers for RuntimeTimers {
-    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) -> TimerCancel {
-        let task = torchsnap_base::runtime::spawn(async move {
-            tokio::time::sleep(delay).await;
-            job();
-        });
-        let abort = task.abort_handle();
-        TimerCancel::new(move || abort.abort())
     }
 }
 

@@ -100,6 +100,12 @@ enum Command {
 /// How often the retention cleanup runs.
 const RETENTION_CLEANUP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
+/// A cleanup that deletes at least this many rows is followed by a
+/// `VACUUM`. SQLite keeps the pages of deleted rows in the file for reuse, so
+/// a few rows a day cost nothing, but a long off period can delete a
+/// month of history at once and leave a file that stays large.
+const VACUUM_AFTER_DELETED_ROWS: u64 = 500;
+
 impl Gadget for CalculatorPlugin {
     type Msg = Command;
 
@@ -127,6 +133,9 @@ impl Gadget for CalculatorPlugin {
             RETENTION_CLEANUP_INTERVAL,
             Command::CleanUp,
         )
+        // A first cleanup soon after the start, as the history may have
+        // outlived its retention while the app was off.
+        .soon_after_start()
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
@@ -851,12 +860,16 @@ fn clear_history() -> Result<(), String> {
 fn cleanup_expired_history(retention_days: u32) -> Result<(), String> {
     let days = retention_days.max(1);
     let db = sql_storage::connection();
-    db.execute(
-        "DELETE FROM calc_history \
-         WHERE computed_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)",
-        &[SqlValue::Text(format!("-{days} days"))],
-    )
-    .map_err(|e| format!("delete expired: {e}"))?;
+    let deleted = db
+        .execute(
+            "DELETE FROM calc_history \
+             WHERE computed_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)",
+            &[SqlValue::Text(format!("-{days} days"))],
+        )
+        .map_err(|e| format!("delete expired: {e}"))?;
+    if deleted >= VACUUM_AFTER_DELETED_ROWS {
+        db.vacuum().map_err(|e| format!("vacuum: {e}"))?;
+    }
     Ok(())
 }
 

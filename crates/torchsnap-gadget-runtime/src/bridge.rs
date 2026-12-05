@@ -34,7 +34,7 @@ use torchsnap_console::{Level, Log};
 
 use super::bindings::outcome_of;
 use super::guest_lane::{
-    GuestLane, GuestTarget, GuestUpdate, LaneLink, RuntimeTimers, SlotLinks, TickSource, ViewTrees,
+    GuestLane, GuestTarget, GuestUpdate, LaneLink, SlotLinks, TickSource, ViewTrees,
 };
 use super::judge::judge_settings_action;
 use super::published_catalog::PublishedCatalog;
@@ -161,7 +161,7 @@ impl Default for MigrationNotices {
         Self {
             first: std::time::Duration::from_secs(2),
             every: std::time::Duration::from_secs(30),
-            timers: Arc::new(RuntimeTimers),
+            timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
         }
     }
 }
@@ -439,7 +439,7 @@ impl InstanceSlot {
             Arc::clone(&clock),
             self.console.clone(),
             TickSource {
-                timers: Arc::new(RuntimeTimers),
+                timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
                 link: Arc::clone(&link),
             },
             ViewTrees {
@@ -459,7 +459,7 @@ impl InstanceSlot {
         let lane = Arc::new(GadgetLane::new_held(
             Arc::new(target),
             clock,
-            Arc::new(RuntimeTimers),
+            Arc::new(torchsnap_base::recurring::RuntimeTimers),
             LaneConfig {
                 answer_margin: self.lane_answer_margin,
                 ..LaneConfig::default()

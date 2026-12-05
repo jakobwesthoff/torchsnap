@@ -1,0 +1,107 @@
+# 63. Run all recurring work on one service that spreads it over the wall clock
+
+Date: 2026-12-03
+
+## Status
+
+Accepted
+
+Amends [44. Run a gadget's calls on a lane and its async work in tasks](0044-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
+
+Amends [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+
+## Context
+
+Three kinds of code ran recurring work, each with its own clock. The lane's
+timer set slept on the monotonic clock for each gadget timer, from the moment
+the timer list was first applied. The clipboard history and the website
+metadata cache each had a thread that ran its cleanup at start and then every
+30 minutes on a `Condvar` wait. The frecency store swept events older than 90
+days once, when it was opened, and never again in an app that ran for weeks.
+
+Everything with the same interval ran together. Gadgets started at launch
+ticked within milliseconds of each other, and the clipboard and website
+metadata threads both ran at start and every 30 minutes. The monotonic clock
+of a Mac stops while it sleeps, so a timer counted the awake time only and
+work that was due while the Mac slept ran late by the length of the sleep.
+
+## Decision
+
+All recurring work runs on one service, `RecurringWork` in `torchsnap-base`
+(`recurring`). The gadgets' timers and the host's own jobs are its clients.
+
+A recurring run happens on fixed points of the wall clock, `k * interval +
+offset`. The offset is a hash of the work's identity, spread over `[0,
+interval)`. The identity of a gadget timer is the gadget id and the timer key,
+that of a host job is its name. Nothing is drawn at random and nothing is
+stored: the same identity has the same offset after every restart, and
+different identities spread out. The function is `next_run_of(interval,
+identity, now)`. The hash is FNV-1a with 64 bits over the bytes of the
+identity, finished with the mixing steps of splitmix64. Both are written out
+in the crate because `DefaultHasher` may change between Rust versions and
+platforms.
+
+A job may ask for a first run soon after its start, in a window of 1 to 10
+minutes cut to the interval. A second hash of the identity places it in the
+window, so start runs do not coincide either.
+
+The slots hang on the wall clock, and the service waits for one in hops of at
+most 60 seconds that look at the wall clock again. A Mac that slept through a
+slot runs the work once, at the first hop after it woke, and arms the first
+slot after that, so missed slots do not run in a burst. A wall clock that was
+set back by more than an interval re-arms to the next slot of the new time.
+
+A timer that has to match the clock asks to be exact. An exact timer waits
+one interval on the monotonic clock from the moment it was armed and has no
+offset, which is the behaviour of ADR 61.
+
+The gadget API changes in the unreleased 0.12. `Sub::every` spreads by
+default. `.soon_after_start()` adds the early first run and `.exactly()`
+selects the exact timer. The WIT record `timer` has a field `placement` of
+the enum `timer-placement` (`spread`, `spread-soon-after-start`, `exactly`),
+and the view subscription of the host API carries the same value. The host
+computes the slot, the gadget draws nothing. 0.12 is not released, so the new
+field needs no entry in `accepted-breaks.toml` (ADR 26).
+
+The lane's timer set no longer sleeps by itself. It registers each timer with
+the service under the gadget id and the timer key, and dropping the
+registration ends the timer. A host job registers with a name, an interval and
+a function:
+
+- the clipboard history's retention cleanup, every 30 minutes with a first run
+  soon after start, which replaces its thread. A change of `retention_days`
+  still deletes the expired entries at once;
+- the website metadata cache's eviction, every 30 minutes with a first run
+  soon after start, which replaces the thread of `start_retention`;
+- frecency's age sweep, every 30 minutes on its slot. The sweep of `open`
+  still covers the start.
+
+Gadgets move with it. The calculator's retention cleanup has a first run
+soon after start and runs `VACUUM` after a cleanup that deleted 500 rows or
+more. The template gets a second timer that keeps the newest 100 rows of
+`enable_log`.
+
+## Consequences
+
+Timers of different gadgets and the host's jobs no longer run together, and a
+sleep no longer postpones a slot by its length. A gadget's `every` timer ticks
+at a place that is stable across restarts but not at "one interval after the
+start", so a gadget that relied on the old phase asks for `.exactly()`. The
+docs say when that is needed: displays that must match the clock and short
+polls in an open view.
+
+A gadget timer fires on the thread of the timers, which is a worker of the
+host's runtime, and only posts a tick to the lane. A host job blocks (SQL,
+file deletes), so the service runs it through `Timers::run_blocking`, which
+the host's runtime moves to its blocking pool, and the timer thread arms the
+next slot at once. A run that is still going when the next slot comes does not
+hold it back: both run, as the jobs are idempotent deletes. The same
+can happen after a first run soon after the start, when the regular slot falls
+a few minutes later: the job runs twice in a short time.
+
+A host job has no thread of its own any more. Disabling the clipboard history
+or tearing down the website metadata service drops the registration, and a fire
+that is already armed does nothing.
+
+The service takes its timers and clock from the `Timers` trait, so tests move
+time by hand (`ManualTime`) and never wait.

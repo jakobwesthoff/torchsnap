@@ -32,6 +32,6 @@ in `docs/api/gadget-development.md`.
 - Permission: `[permissions.opener]` for `https` URLs.
 - Host APIs: `settings`, `sql_storage`, `opener` and logging.
 - `manifest.toml` also declares a `[storage.sql]` migration and a
-  settings page. The `heartbeat` timer is in `subscriptions`.
+  settings page. The `heartbeat` and `trim-log` timers are in `subscriptions`.
 - Tests: `src/tests.rs`, run on the host target through the SDK's
   `testing` feature.

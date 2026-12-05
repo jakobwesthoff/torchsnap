@@ -319,7 +319,11 @@ fn disabled_store_is_noop() {
     let enabled =
         notifier.watch_with_initial::<bool>("frecency.enabled", serde_json::Value::Bool(false));
 
-    let store = FrecencyStore { db, enabled };
+    let store = FrecencyStore {
+        db,
+        enabled,
+        age_sweep: Mutex::new(None),
+    };
 
     store.record(&address("p", "a"));
     assert_eq!(store.score(&address("p", "a")), 0);
@@ -459,4 +463,118 @@ fn scores_that_cannot_be_read_log_the_failed_query_and_read_as_zero() {
             "{warning}"
         );
     }
+}
+
+// ----- the age sweep ------------------------------------------------
+
+use torchsnap_base::recurring::{ManualTime, Timers};
+
+fn insert_event_aged(store: &FrecencyStore, item: &str, days_ago: i64) {
+    store
+        .db
+        .execute(
+            "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES ('calc', ?, ?)",
+            &[
+                SqlValue::from(item),
+                SqlValue::from(now_unix_ms() - days_ago * ONE_DAY_MS),
+            ],
+        )
+        .expect("inserts an event");
+}
+
+fn stored_items(store: &FrecencyStore) -> Vec<String> {
+    let mut items = store
+        .db
+        .query_map("SELECT item_id FROM frecency_events", &[], |row| {
+            row.get::<String>(0)
+        })
+        .expect("reads the events");
+    items.sort();
+    items
+}
+
+fn manual_work() -> (Arc<ManualTime>, RecurringWork) {
+    let time = ManualTime::at_epoch_plus(1_000_000);
+    let work = RecurringWork::new(Arc::clone(&time) as Arc<dyn Timers>);
+    (time, work)
+}
+
+#[test]
+fn the_age_sweep_deletes_events_older_than_ninety_days_every_thirty_minutes() {
+    let (store, _dir) = test_store();
+    let store = Arc::new(store);
+    let (time, work) = manual_work();
+    store.start_age_sweep(&work);
+    insert_event_aged(&store, "ancient", 120);
+    insert_event_aged(&store, "recent", 2);
+
+    time.advance(AGE_SWEEP_INTERVAL);
+    assert_eq!(
+        stored_items(&store),
+        ["recent"],
+        "the first slot lies within an interval"
+    );
+
+    insert_event_aged(&store, "ancient-again", 200);
+    time.advance(AGE_SWEEP_INTERVAL);
+    assert_eq!(stored_items(&store), ["recent"], "and the sweep repeats");
+}
+
+#[test]
+fn the_age_sweep_does_not_run_before_its_slot_or_without_being_started() {
+    let (store, _dir) = test_store();
+    let store = Arc::new(store);
+    let (time, work) = manual_work();
+    insert_event_aged(&store, "ancient", 120);
+
+    time.advance(AGE_SWEEP_INTERVAL * 3);
+    assert_eq!(
+        stored_items(&store),
+        ["ancient"],
+        "nothing is registered yet"
+    );
+
+    store.start_age_sweep(&work);
+    time.advance(Duration::from_secs(1));
+    assert_eq!(
+        stored_items(&store),
+        ["ancient"],
+        "a sweep waits for its slot"
+    );
+}
+
+#[test]
+fn a_failed_sweep_does_not_end_the_job() {
+    let (store, _dir) = test_store();
+    let store = Arc::new(store);
+    let (time, work) = manual_work();
+    store.start_age_sweep(&work);
+    store
+        .db
+        .execute("ALTER TABLE frecency_events RENAME TO frecency_gone", &[])
+        .expect("renames");
+
+    time.advance(AGE_SWEEP_INTERVAL);
+    store
+        .db
+        .execute("ALTER TABLE frecency_gone RENAME TO frecency_events", &[])
+        .expect("renames back");
+    insert_event_aged(&store, "ancient", 120);
+    time.advance(AGE_SWEEP_INTERVAL);
+
+    assert!(stored_items(&store).is_empty());
+}
+
+#[test]
+fn the_age_sweep_does_not_keep_the_store_alive_and_ends_with_it() {
+    let (store, _dir) = test_store();
+    let store = Arc::new(store);
+    let (time, work) = manual_work();
+    store.start_age_sweep(&work);
+    let weak = Arc::downgrade(&store);
+
+    drop(store);
+
+    assert!(weak.upgrade().is_none());
+    assert_eq!(time.armed_live(), 0, "the dropped store cancelled its fire");
 }

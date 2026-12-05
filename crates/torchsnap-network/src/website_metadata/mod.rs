@@ -38,6 +38,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+use torchsnap_base::recurring::{RecurringRun, RecurringWork};
 use torchsnap_ui_kit::Icon;
 
 use anyhow::Context;
@@ -62,8 +63,8 @@ mod service_tests;
 /// How long failed fetch attempts are suppressed before retrying.
 const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 
-/// How often the retention cleanup thread wakes up to evict
-/// expired entries and orphaned favicon files.
+/// How often the retention cleanup runs to evict expired entries and
+/// orphaned favicon files.
 const RETENTION_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
 // =========================================================
@@ -248,8 +249,9 @@ pub struct WebsiteMetadataService {
     /// Cache TTL in days, updated reactively from settings.
     cache_ttl_days: Arc<AtomicU32>,
 
-    retention_condvar: Arc<Condvar>,
-    retention_shutdown: Arc<Mutex<bool>>,
+    /// The registered retention cleanup, present between `start_retention`
+    /// and `teardown`.
+    retention: Mutex<Option<RecurringRun>>,
 
     /// Constructs absolute URLs for fetching page metadata and favicons.
     /// Production default builds `https://{domain}{path}`. Tests override
@@ -302,8 +304,7 @@ impl WebsiteMetadataService {
             favicon_unavailable: Mutex::new(HashMap::new()),
             unavailable_ttl: favicon_store::STALL_WINDOW,
             cache_ttl_days,
-            retention_condvar: Arc::new(Condvar::new()),
-            retention_shutdown: Arc::new(Mutex::new(false)),
+            retention: Mutex::new(None),
             url_for_path: Box::new(|domain, path| format!("https://{domain}{path}")),
         })
     }
@@ -342,38 +343,34 @@ impl WebsiteMetadataService {
         }
     }
 
-    /// Start the retention cleanup loop. Must be called after the
-    /// service is wrapped in `Arc`.
-    pub fn start_retention(self: &Arc<Self>) {
-        let service = Arc::clone(self);
-        let condvar = Arc::clone(&self.retention_condvar);
-        let shutdown = Arc::clone(&self.retention_shutdown);
-
-        std::thread::spawn(move || {
-            loop {
-                let ttl_days = service.cache_ttl_days.load(Ordering::Relaxed).max(1);
-                service.retention_pass(ttl_days);
-
-                // Wait for the cleanup interval or a shutdown signal.
-                let guard = shutdown.lock().expect("shutdown mutex not poisoned");
-                let (guard, _) = condvar
-                    .wait_timeout(guard, RETENTION_INTERVAL)
-                    .expect("condvar wait not poisoned");
-
-                if *guard {
-                    break;
+    /// Register the retention cleanup with `work`: every
+    /// `RETENTION_INTERVAL` on the service's slot, and once soon after the
+    /// start. Must be called after the service is wrapped in `Arc`; the job
+    /// holds the service weakly, so it does not keep it alive.
+    pub fn start_retention(self: &Arc<Self>, work: &RecurringWork) {
+        let service = Arc::downgrade(self);
+        let job = work.register_host_job(
+            "website-metadata-retention",
+            RETENTION_INTERVAL,
+            move || {
+                if let Some(service) = service.upgrade() {
+                    let ttl_days = service.cache_ttl_days.load(Ordering::Relaxed).max(1);
+                    service.retention_pass(ttl_days);
                 }
-            }
-        });
+            },
+        );
+        *self
+            .retention
+            .lock()
+            .expect("the retention lock is never poisoned") = Some(job);
     }
 
-    /// Signal background threads to shut down.
+    /// End the retention cleanup.
     pub fn teardown(&self) {
-        *self
-            .retention_shutdown
+        self.retention
             .lock()
-            .expect("shutdown mutex not poisoned") = true;
-        self.retention_condvar.notify_all();
+            .expect("the retention lock is never poisoned")
+            .take();
     }
 
     // ---------------------------------------------------------

@@ -26,8 +26,11 @@ pub use gadget_frecency::GadgetFrecency;
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
+use torchsnap_base::recurring::{AfterRun, Placement, RecurringRun, RecurringWork};
 use torchsnap_base::time::now_unix_ms;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_settings::SettingsStore;
@@ -42,8 +45,11 @@ use torchsnap_storage::{SqlStorage, SqlValue};
 /// Maximum number of events retained per (gadget_id, item_id).
 const MAX_EVENTS_PER_ITEM: i64 = 30;
 
-/// Events older than this are deleted on startup.
+/// Events older than this are deleted by the age sweep.
 const MAX_AGE_MS: i64 = 90 * 24 * 60 * 60 * 1000; // 90 days
+
+/// How often the age sweep repeats while the app runs.
+const AGE_SWEEP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
 /// Maximum items in a single SQL IN clause. Larger sets are
 /// chunked into multiple queries.
@@ -135,6 +141,8 @@ pub struct FrecencyStats {
 pub struct FrecencyStore {
     db: SqlStorage,
     enabled: SettingsWatch<bool>,
+    /// The registered age sweep, present after `start_age_sweep`.
+    age_sweep: Mutex<Option<RecurringRun>>,
 }
 
 impl FrecencyStore {
@@ -154,12 +162,43 @@ impl FrecencyStore {
             .unwrap_or(serde_json::Value::Bool(true));
         let enabled = notifier.watch_with_initial::<bool>("frecency.enabled", initial);
 
-        let frecency = Self { db, enabled };
+        let frecency = Self {
+            db,
+            enabled,
+            age_sweep: Mutex::new(None),
+        };
 
         // Startup age sweep: delete events older than 90 days.
         frecency.sweep_old_events()?;
 
         Ok(frecency)
+    }
+
+    /// Repeat the age sweep every `AGE_SWEEP_INTERVAL` on the store's slot,
+    /// for an app that runs for weeks. The sweep of `open` covers the start.
+    /// The job holds the store weakly, so it does not keep it alive.
+    pub fn start_age_sweep(self: &Arc<Self>, work: &RecurringWork) {
+        let store = Arc::downgrade(self);
+        let job = work.register(
+            "frecency-age-sweep",
+            AGE_SWEEP_INTERVAL,
+            Placement::Spread {
+                soon_after_start: false,
+            },
+            move || {
+                let Some(store) = store.upgrade() else {
+                    return AfterRun::Stop;
+                };
+                if let Err(error) = store.sweep_old_events() {
+                    log::warn!("frecency: sweep the old events: {error:#}");
+                }
+                AfterRun::Again
+            },
+        );
+        *self
+            .age_sweep
+            .lock()
+            .expect("the sweep lock is never poisoned") = Some(job);
     }
 
     // -------------------------------------------------------
@@ -461,7 +500,7 @@ impl FrecencyStore {
     // Internal helpers
     // -------------------------------------------------------
 
-    /// Startup sweep: delete events older than 90 days.
+    /// Age sweep: delete events older than 90 days.
     fn sweep_old_events(&self) -> Result<()> {
         let cutoff = now_unix_ms() - MAX_AGE_MS;
         self.db
@@ -540,7 +579,14 @@ impl FrecencyStore {
         let enabled =
             notifier.watch_with_initial::<bool>("frecency.enabled", serde_json::Value::Bool(true));
 
-        (FrecencyStore { db, enabled }, dir)
+        (
+            FrecencyStore {
+                db,
+                enabled,
+                age_sweep: Mutex::new(None),
+            },
+            dir,
+        )
     }
 }
 

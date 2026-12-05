@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use torchsnap_gadget_ui::{Effect, Selection, Standing};
+use torchsnap_gadget_ui::{Effect, Selection, Standing, TimerPlacement};
 
 use torchsnap_ui_kit::Slot;
 
@@ -401,8 +401,13 @@ pub type ViewImages = Arc<std::collections::HashMap<ImageSource, Arc<[u8]>>>;
 /// One entry of a view's subscription list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ViewSubscription {
-    /// A tick under `key` every `milliseconds`.
-    Every { key: String, milliseconds: u32 },
+    /// A tick under `key` every `milliseconds`, placed on the wall clock as
+    /// `placement` says.
+    Every {
+        key: String,
+        milliseconds: u32,
+        placement: TimerPlacement,
+    },
     /// The launcher's selection, as `selection-changed`.
     Selection,
     /// A setting of the gadget, as `setting-changed` once the gadget scope

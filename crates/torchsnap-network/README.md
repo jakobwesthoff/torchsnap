@@ -51,5 +51,5 @@ server (`with_url_builder`, `with_favicon_store`) and a `Debug` for
    let metadata_service = Arc::new(
        WebsiteMetadataService::new(cache_dir.join("website-metadata"), &notifier, ttl_days)?,
    );
-   metadata_service.start_retention();
+   metadata_service.start_retention(&RecurringWork::system());
    ```

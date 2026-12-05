@@ -231,7 +231,8 @@ impl Gadget for AsyncGadget {
                 "fast",
                 Duration::from_millis(u64::from(self.fast_ms)),
                 Msg::FastTick,
-            ),
+            )
+            .exactly(),
         ])
     }
 

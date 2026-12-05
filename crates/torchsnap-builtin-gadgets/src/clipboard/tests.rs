@@ -405,3 +405,129 @@ fn a_retention_that_is_not_a_whole_number_is_ignored() {
 
     assert_eq!(gadget.retention_days.load(Ordering::Relaxed), 30);
 }
+
+// ----- the retention cleanup ----------------------------------------
+
+use std::time::Duration;
+use torchsnap_base::recurring::{ManualTime, Timers};
+use torchsnap_storage::SqlValue;
+
+/// Stores a text entry that was copied `days_ago` days ago.
+fn store_entry_from(state: &SharedState, id: &str, days_ago: u32) {
+    state
+        .store_entry(
+            id,
+            id,
+            &[formats::CapturedFormat {
+                format: "text".to_owned(),
+                data: id.as_bytes().to_vec(),
+            }],
+        )
+        .expect("stores the entry");
+    state
+        .sql
+        .execute(
+            "UPDATE clipboard_entries \
+             SET captured_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2) WHERE id = ?1",
+            &[
+                SqlValue::from(id),
+                SqlValue::from(format!("-{days_ago} days")),
+            ],
+        )
+        .expect("backdates the entry");
+}
+
+fn entry_ids(state: &SharedState) -> Vec<String> {
+    let mut ids: Vec<String> = state
+        .search_history(None)
+        .expect("reads the history")
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect();
+    ids.sort();
+    ids
+}
+
+fn manual_work() -> (Arc<ManualTime>, RecurringWork) {
+    let time = ManualTime::at_epoch_plus(1_000_000);
+    let work = RecurringWork::new(Arc::clone(&time) as Arc<dyn Timers>);
+    (time, work)
+}
+
+#[test]
+fn the_retention_cleanup_runs_soon_after_the_start_and_deletes_the_expired_entries() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = opened_state(dir.path());
+    store_entry_from(&state, "old", 40);
+    store_entry_from(&state, "fresh", 1);
+    let (time, work) = manual_work();
+    let _cleanup = schedule_retention(&work, Arc::clone(&state), Arc::new(AtomicU32::new(30)));
+
+    time.advance(Duration::from_secs(10 * 60));
+
+    assert_eq!(entry_ids(&state), ["fresh"]);
+}
+
+#[test]
+fn the_retention_cleanup_reads_the_days_anew_on_every_run() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = opened_state(dir.path());
+    store_entry_from(&state, "ten-days-old", 10);
+    let days = Arc::new(AtomicU32::new(30));
+    let (time, work) = manual_work();
+    let _cleanup = schedule_retention(&work, Arc::clone(&state), Arc::clone(&days));
+    time.advance(Duration::from_secs(10 * 60));
+    assert_eq!(entry_ids(&state), ["ten-days-old"], "inside the period");
+
+    days.store(5, Ordering::Relaxed);
+    time.advance(RETENTION_CLEANUP_INTERVAL);
+
+    assert!(entry_ids(&state).is_empty(), "outside the shortened period");
+}
+
+#[test]
+fn stopping_the_watcher_ends_the_retention_cleanup() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = opened_state(dir.path());
+    store_entry_from(&state, "old", 40);
+    let (time, work) = manual_work();
+    let lifecycle = Arc::new(Mutex::new(WatcherLifecycle {
+        watcher_shutdown: None,
+        running: true,
+        app_shutting_down: false,
+        retention: Some(schedule_retention(
+            &work,
+            Arc::clone(&state),
+            Arc::new(AtomicU32::new(30)),
+        )),
+    }));
+
+    stop_watcher(&lifecycle);
+    time.advance(RETENTION_CLEANUP_INTERVAL * 2);
+
+    assert_eq!(entry_ids(&state), ["old"], "no run after the stop");
+    assert_eq!(time.armed_live(), 0, "no armed fire is left");
+}
+
+#[test]
+fn a_retention_change_deletes_the_entries_it_expires_at_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (gadget, _notified) = enabled(dir.path());
+    let state = gadget.state().expect("enabled");
+    store_entry_from(&state, "ten-days-old", 10);
+    store_entry_from(&state, "fresh", 1);
+
+    gadget.setting_changed("retention_days", serde_json::json!(5));
+
+    assert_eq!(entry_ids(&state), ["fresh"]);
+}
+
+#[test]
+fn a_retention_change_of_a_gadget_that_is_not_enabled_deletes_nothing_and_does_not_panic() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gadget = gadget_with_data_dir(dir.path());
+
+    gadget.setting_changed("retention_days", serde_json::json!(5));
+
+    assert_eq!(gadget.retention_days.load(Ordering::Relaxed), 5);
+}

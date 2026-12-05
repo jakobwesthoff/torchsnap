@@ -16,7 +16,8 @@ use httpmock::MockServer;
 use httpmock::prelude::*;
 use tempfile::TempDir;
 
-use super::{LookupError, LookupMode, LookupResult, WebsiteMetadataService};
+use super::{LookupError, LookupMode, LookupResult, RETENTION_INTERVAL, WebsiteMetadataService};
+use std::time::Duration;
 use torchsnap_settings::notifier::SettingsNotifier;
 use torchsnap_ui_kit::Icon;
 
@@ -758,6 +759,123 @@ fn a_failed_key_query_leaves_the_favicon_files_alone() {
             .is_some(),
         "the keys in use are unknown, so no favicon may be treated as an orphan"
     );
+}
+
+fn manual_work() -> (
+    Arc<torchsnap_base::recurring::ManualTime>,
+    torchsnap_base::recurring::RecurringWork,
+) {
+    let time = torchsnap_base::recurring::ManualTime::at_epoch_plus(1_000_000);
+    let work = torchsnap_base::recurring::RecurringWork::new(
+        Arc::clone(&time) as Arc<dyn torchsnap_base::recurring::Timers>
+    );
+    (time, work)
+}
+
+#[test]
+fn the_retention_job_runs_soon_after_the_start_and_removes_the_orphaned_favicons() {
+    let env = new_test_env();
+    let orphan = env
+        .service
+        .favicons
+        .store("https://example.test/i.png", &make_png_bytes(), "image/png")
+        .stored()
+        .expect("favicon stored");
+    let (time, work) = manual_work();
+    env.service.start_retention(&work);
+
+    time.advance(Duration::from_secs(60));
+    assert!(
+        env.service
+            .favicons
+            .resolve(&orphan.key, &orphan.ext)
+            .is_some(),
+        "not within the first minute"
+    );
+    time.advance(Duration::from_secs(9 * 60));
+
+    assert!(
+        env.service
+            .favicons
+            .resolve(&orphan.key, &orphan.ext)
+            .is_none(),
+        "the cleanup ran within ten minutes"
+    );
+}
+
+#[test]
+fn the_retention_job_runs_again_every_thirty_minutes() {
+    let env = new_test_env();
+    let (time, work) = manual_work();
+    env.service.start_retention(&work);
+    time.advance(Duration::from_secs(10 * 60));
+    let orphan = env
+        .service
+        .favicons
+        .store("https://example.test/j.png", &make_png_bytes(), "image/png")
+        .stored()
+        .expect("favicon stored");
+
+    time.advance(RETENTION_INTERVAL);
+
+    assert!(
+        env.service
+            .favicons
+            .resolve(&orphan.key, &orphan.ext)
+            .is_none()
+    );
+}
+
+#[test]
+fn the_retention_job_follows_the_ttl_setting_of_the_moment() {
+    let env = new_test_env();
+    env.service
+        .db
+        .execute(
+            "INSERT INTO website_metadata (domain, fetched_at) \
+             VALUES ('old.test', strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-10 days'))",
+            &[],
+        )
+        .expect("insert an old row");
+    let (time, work) = manual_work();
+    env.service.start_retention(&work);
+    env.service.cache_ttl_days.store(5, Ordering::Relaxed);
+
+    time.advance(Duration::from_secs(10 * 60));
+
+    let rows: Vec<String> = env
+        .service
+        .db
+        .query_map("SELECT domain FROM website_metadata", &[], |row| {
+            Ok(row.get::<String>(0).unwrap_or_default())
+        })
+        .expect("reads the rows");
+    assert!(rows.is_empty(), "{rows:?}");
+}
+
+#[test]
+fn teardown_ends_the_retention_job_and_its_armed_fire() {
+    let env = new_test_env();
+    let (time, work) = manual_work();
+    env.service.start_retention(&work);
+
+    env.service.teardown();
+
+    assert_eq!(time.armed_live(), 0);
+}
+
+#[test]
+fn the_retention_job_does_not_keep_the_service_alive() {
+    let env = new_test_env();
+    let (time, work) = manual_work();
+    env.service.start_retention(&work);
+    let weak = Arc::downgrade(&env.service);
+
+    let TestEnv { service, .. } = env;
+    drop(service);
+
+    assert!(weak.upgrade().is_none());
+    time.advance(Duration::from_secs(10 * 60));
 }
 
 // =========================================================

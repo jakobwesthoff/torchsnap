@@ -285,7 +285,7 @@ impl FaviconStore {
 
     /// Remove all favicon files whose keys are not in the valid set.
     ///
-    /// Called by the retention thread after evicting expired metadata
+    /// Called by the retention cleanup after evicting expired metadata
     /// rows from SQLite.
     pub fn cleanup(&self, valid_keys: &[String]) {
         let valid_set: std::collections::HashSet<&str> =

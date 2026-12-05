@@ -34,6 +34,7 @@ tokio = { version = "1.50.0", default-features = false, features = ["sync", "tim
 url = "2"
 
 [dev-dependencies]
+torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 httpmock = "0.9"
 tempfile = "3.27.0"

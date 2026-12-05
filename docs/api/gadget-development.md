@@ -1931,7 +1931,7 @@ is in the list and stops when it leaves it.
 ```rust
 fn subscriptions(&self) -> Sub<Command> {
     if self.polling {
-        Sub::every("poll", Duration::from_secs(5), Command::Poll)
+        Sub::every("poll", Duration::from_secs(5), Command::Poll).exactly()
     } else {
         Sub::none()
     }
@@ -1939,8 +1939,12 @@ fn subscriptions(&self) -> Sub<Command> {
 ```
 
 `Sub::every(key, interval, msg)` delivers a copy of `msg` (so `Msg` is
-`Clone` here) to `update` as `GadgetEvent::Msg` every `interval`. A timer that stays in the list with
-the same interval keeps its phase. A shorter interval than 50 ms runs at
+`Clone` here) to `update` as `GadgetEvent::Msg` every `interval`, on fixed
+points of the wall clock that the host computes from the gadget id and the
+key (see [Periodic work](#periodic-work)). `.exactly()` counts the interval
+from the start of the timer instead, as the poll above does: a short poll
+in an open view wants its ticks evenly spaced. A timer that stays in the
+list with the same interval and the same placement keeps its phase. A shorter interval than 50 ms runs at
 50 ms, a longer one than `u32::MAX` milliseconds (about 49.7 days) is cut
 to it, a gadget keeps at most 16 timers (the host drops the rest with a
 warn record), and of two timers with the same key the
@@ -2187,6 +2191,7 @@ fn subscriptions(&self) -> Sub<Command> {
         Duration::from_secs(30 * 60),
         Command::CleanUp,
     )
+    .soon_after_start()
 }
 ```
 
@@ -2203,13 +2208,37 @@ A manifest with a `[schedules]` table or a `[[tasks]]` array is refused:
 "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does
 periodic work with `Sub::every` in its `subscriptions`" (ADR 0061).
 
+### Where the ticks fall
+
+`Sub::every` spreads. The host runs the timer on fixed points of the wall
+clock, `k * interval + offset`, where the offset is a hash of the gadget id
+and the timer key spread over one interval. The same timer has the same
+offset after every restart, and two timers with the same interval, in one
+gadget or in two, have different ones, so recurring work does not run all at
+once. The host draws nothing at random (ADR 0063).
+
+- **`.soon_after_start()`** adds a first tick 1 to 10 minutes after the
+  timer started, at a place in that window the host takes from the same
+  hash. The window is cut to the interval. Use it for retention work, so
+  that history which outgrew its period while the app was off does not wait
+  for the first slot. The first slot can fall a few minutes after that early
+  tick, so the work can run twice in a short time: keep it idempotent. Without it, the first tick is the first slot after
+  the start, which is less than one interval away.
+- **`.exactly()`** counts the interval from the moment the timer started,
+  with no offset, as timers did before 0.12. It is for the exception: a
+  clock face in a view that must tick on the second, or a short poll in an
+  open view. Everything else leaves it out. `.soon_after_start()` has no
+  effect on an exact timer.
+
+Both apply to every timer of the `Sub` they are called on.
+
 Semantics:
 
-- **The first tick is one interval after the gadget starts.** There is no
-  immediate tick on enable. Work that belongs at startup goes in `start`.
 - **A timer fires while the gadget is on**, with no view open and the
-  launcher hidden. Its interval counts from the start of the gadget, not
-  from the wall clock.
+  launcher hidden.
+- **A Mac that slept runs the work at the next slot after it woke.** The
+  slots hang on the wall clock, so the missed ones are not made up and do not
+  run in a burst. An exact timer counts awake time only, as before.
 - **A tick cannot ask the launcher for anything.** Its `Cmd` honours
   `rerun_query`, `report_problem` and `clear_problem` only, so the gadget
   logs a failure itself with `error!`. A failure does not turn the gadget
@@ -2221,6 +2250,12 @@ Semantics:
 - **One at a time.** A tick is one event of the gadget's lane. Ticks
   that wait together run in one `update` call, and the gadget's calls on
   its lane run one at a time (ADR 0044).
+
+A gadget that keeps rows should delete them in a timer of its own, as the
+template does: its `trim-log` timer keeps the newest 100 rows of
+`enable_log`. A cleanup that deletes many rows can call
+`sql_storage::connection().vacuum()` afterwards, as the calculator does at
+500 rows, so the file shrinks.
 
 ---
 

@@ -2100,6 +2100,7 @@ fn a_discarded_result_still_applies_its_wake_but_not_its_subscriptions() {
             subscriptions: vec![torchsnap_host_api::views::ViewSubscription::Every {
                 key: "t".into(),
                 milliseconds: 1_000,
+                placement: torchsnap_gadget_ui::TimerPlacement::Exactly,
             }],
             ..SessionReply::default()
         }),
@@ -2700,6 +2701,7 @@ fn every(key: &str, milliseconds: u32) -> ViewSubscription {
     ViewSubscription::Every {
         key: key.into(),
         milliseconds,
+        placement: torchsnap_gadget_ui::TimerPlacement::Exactly,
     }
 }
 

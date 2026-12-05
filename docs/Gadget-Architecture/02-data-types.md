@@ -367,7 +367,7 @@ laid out in rows, one fact a row.
 ### Subscriptions
 
 ```wit
-record timer { key: string, interval-ms: u32 }
+record timer { key: string, interval-ms: u32, placement: timer-placement }
 
 variant subscription {
   every(timer),

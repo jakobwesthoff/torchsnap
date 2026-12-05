@@ -2,9 +2,9 @@
 
 What the other Torchsnap host crates share, and nothing they could not
 share: error plumbing, calls whose failure does not matter, panic marks,
-path resolution, unicode helpers, the app directories, bounded file reads
-and the async runtime handle. The crate depends on no other Torchsnap host
-crate. Its only Torchsnap dependency is `torchsnap-gadget-manifest`, whose
+path resolution, unicode helpers, the app directories, bounded file reads,
+the async runtime handle and the recurring-work service. The crate depends
+on no other Torchsnap host crate. Its only Torchsnap dependency is `torchsnap-gadget-manifest`, whose
 rules `paths` and `error` build on.
 
 ## How it works
@@ -22,6 +22,12 @@ rules `paths` and `error` build on.
 - `runtime`: one tokio handle per process. A binary that owns a runtime
   installs it with `init`. Without one, the first use starts a default
   runtime, which tests and tools get.
+- `recurring`: `RecurringWork` runs every recurring job, a gadget's timers
+  and the host's own cleanups, on fixed points of the wall clock
+  (`next_run_of`), offset by a hash of the job's identity so jobs do not
+  run together. `Placement::Exactly` counts the interval from the start
+  instead. The `test-support` feature adds `ManualTime`, timers and a wall
+  clock that a test moves by hand (ADR 63).
 - `paths`: `PlatformPaths` and `GadgetPaths` resolve the `${...}` tokens of
   permission patterns, and `Platform` with `is_for_other_system` tells which
   patterns belong to another operating system.

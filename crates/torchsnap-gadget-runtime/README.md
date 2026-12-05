@@ -40,7 +40,9 @@ its items where the host finds them and adds the prefix rules for a gadget's
 code.
 
 The `test-support` feature adds `runtime::clock::FakeClock`, a clock a test
-moves by hand, and `TimerCancel::none`. Only dev-dependencies enable it. The
+moves by hand. Only dev-dependencies enable it. The timers of a gadget run
+on `torchsnap_base::recurring::RecurringWork`; its `ManualTime` is the hand
+that tests use. The
 tests load the gadgets under `tests/fixtures/`, which `just
 build-test-fixtures` builds.
 

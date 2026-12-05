@@ -71,15 +71,71 @@ fn starting_records_one_row_in_the_log_table() {
 }
 
 #[test]
-fn the_gadget_subscribes_a_heartbeat_timer_every_five_minutes() {
+fn the_gadget_subscribes_a_heartbeat_and_a_log_trim() {
     let gadget = started();
 
-    // A subscription equals another with the same key and period. What the
-    // tick does follows in the tests below, which fire it by its key.
+    // A subscription equals another with the same key, period and
+    // placement. What the tick does follows in the tests below, which fire
+    // it by its key.
     assert_eq!(
         testing::subscriptions(&gadget),
-        Sub::every("heartbeat", Duration::from_secs(5 * 60), Command::Heartbeat)
+        Sub::batch([
+            Sub::every("heartbeat", Duration::from_secs(5 * 60), Command::Heartbeat),
+            Sub::every("trim-log", Duration::from_secs(30 * 60), Command::TrimLog)
+                .soon_after_start(),
+        ])
     );
+}
+
+fn add_log_rows(count: usize) {
+    let db = sql_storage::connection();
+    for _ in 0..count {
+        db.execute("INSERT INTO enable_log DEFAULT VALUES", &[])
+            .expect("inserts a row");
+    }
+}
+
+#[test]
+fn the_log_trim_keeps_the_newest_rows_and_drops_the_older_ones() {
+    let mut gadget = started();
+    add_log_rows(LOG_ROWS_KEPT + 49);
+
+    let cmd = testing::tick(&mut gadget, "trim-log");
+
+    assert!(cmd.effects().is_empty());
+    assert_eq!(counted_rows(&gadget), LOG_ROWS_KEPT.to_string());
+    let oldest = sql_storage::query_one(
+        &sql_storage::connection(),
+        "SELECT MIN(id) FROM enable_log",
+        &[],
+    )
+    .expect("reads the oldest id")
+    .and_then(|row| row.integer(0))
+    .expect("an id");
+    assert_eq!(oldest, 51, "the 50 oldest of the 150 rows are gone");
+}
+
+#[test]
+fn the_log_trim_leaves_a_short_log_alone() {
+    let mut gadget = started();
+    add_log_rows(3);
+
+    let _ = testing::tick(&mut gadget, "trim-log");
+
+    assert_eq!(counted_rows(&gadget), "4");
+}
+
+#[test]
+fn a_log_trim_that_cannot_run_reports_an_error_and_does_not_panic() {
+    let mut gadget = started();
+    sql_storage::connection()
+        .execute("DROP TABLE enable_log", &[])
+        .expect("drops");
+
+    let _ = testing::tick(&mut gadget, "trim-log");
+
+    let errors = records_at(Level::Error);
+    assert!(errors.iter().any(|m| m.contains("Log trim")), "{errors:?}");
 }
 
 #[test]

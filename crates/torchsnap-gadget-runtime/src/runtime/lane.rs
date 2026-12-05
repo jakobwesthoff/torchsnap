@@ -128,6 +128,12 @@ pub trait LaneTarget: Send + Sync + 'static {
     type Update: Send + 'static;
     type Stats: Send + 'static;
 
+    /// Whose timers the lane's sessions run: the gadget id that the slots of
+    /// their subscriptions hash.
+    fn timer_owner(&self) -> String {
+        String::new()
+    }
+
     /// One guest call with these events, oldest first, or none.
     fn update(&self, events: &[Queued]) -> Called<Self::Update>;
 
@@ -250,34 +256,8 @@ impl Warning {
     }
 }
 
-/// Runs a closure after a delay. The host's runtime in production, a test's
-/// hand in tests.
-pub trait Timers: Send + Sync {
-    /// Arms `job` and returns the handle that ends it before it fires.
-    fn after(&self, delay: Duration, job: Box<dyn FnOnce() + Send>) -> TimerCancel;
-}
-
-/// Ends a timer that has not fired yet, so its task does not sleep out
-/// the rest of a long delay. Dropping the handle leaves the timer armed.
-pub struct TimerCancel(Option<Box<dyn FnOnce() + Send>>);
-
-impl TimerCancel {
-    pub fn new(cancel: impl FnOnce() + Send + 'static) -> Self {
-        Self(Some(Box::new(cancel)))
-    }
-
-    /// For a fake timer nobody needs to end early.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn none() -> Self {
-        Self(None)
-    }
-
-    pub fn cancel(self) {
-        if let Some(cancel) = self.0 {
-            cancel();
-        }
-    }
-}
+use torchsnap_base::recurring::RecurringWork;
+pub use torchsnap_base::recurring::{TimerCancel, Timers};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LaneError {
@@ -424,7 +404,7 @@ impl<T: LaneTarget> GadgetLane<T> {
             shared: Arc::new_cyclic(|shared: &Weak<Shared<T>>| {
                 let lane = Weak::clone(shared);
                 let sessions = Sessions::new(SessionTimers {
-                    timers: Arc::clone(&timers),
+                    work: RecurringWork::new(Arc::clone(&timers)).owned_by(&target.timer_owner()),
                     fire: Arc::new(move |id, key| {
                         lane.upgrade()
                             .is_some_and(|lane| lane.tick_session(id, key))

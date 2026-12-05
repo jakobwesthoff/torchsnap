@@ -345,9 +345,12 @@ only a disk-cached compiled artifact, not a live store.
 8. **Periodic work.** A gadget asks for a timer with `Sub::every` in
    `Gadget::subscriptions`. The subscription list comes back with every
    `gadget-events.update` call, and the lane hands it to the gadget's
-   `TimerSet`, which arms each timer on the host's runtime. A fire queues a
-   `tick(key)` event on the lane without waiting for the guest and arms
-   the next one, as long as the lane is open. No view or window needs to
+   `TimerSet`, which registers each timer with the host's `RecurringWork`
+   service under the gadget id and the key. The service runs a spread timer
+   on fixed points of the wall clock and an `.exactly()` timer one interval
+   after the previous one (ADR 0063). A fire queues a
+   `tick(key)` event on the lane without waiting for the guest and the
+   service arms the next one, as long as the lane is open. No view or window needs to
    be open (ADR 0061).
 9. **Background effects.** A call that no user waits for (a tick, a
    setting change, a completion) still answers with

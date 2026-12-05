@@ -333,6 +333,8 @@ fn main() -> anyhow::Result<()> {
         &notifier,
         settings.as_ref(),
     )?);
+    let recurring_work = torchsnap_base::recurring::RecurringWork::system();
+    frecency.start_age_sweep(&recurring_work);
     let metadata_service = Arc::new(WebsiteMetadataService::new(
         services
             .app_cache_dir()
@@ -341,7 +343,7 @@ fn main() -> anyhow::Result<()> {
         &notifier,
         30,
     )?);
-    metadata_service.start_retention();
+    metadata_service.start_retention(&recurring_work);
 
     let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
     let context = ProvisioningContext {

@@ -133,7 +133,8 @@ fn the_subscriptions_leave_the_view_with_their_keys() {
         [
             ViewSubscription::Every {
                 key: "tick".into(),
-                milliseconds: 250
+                milliseconds: 250,
+                placement: torchsnap_gadget_ui::TimerPlacement::Spread,
             },
             ViewSubscription::Selection,
             ViewSubscription::Setting("theme".into())

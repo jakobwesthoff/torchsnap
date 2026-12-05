@@ -19,9 +19,10 @@
 //
 // Lifecycle:
 //   The host manages enable/disable. On enable(), the gadget
-//   opens its database, starts the clipboard watcher and the
-//   retention cleanup thread. When the system clipboard cannot
-//   be acquired, enable() fails. On disable(), both are stopped.
+//   opens its database, starts the clipboard watcher and registers
+//   the retention cleanup with the recurring work service. When the
+//   system clipboard cannot be acquired, enable() fails. On
+//   disable(), both are stopped.
 //   The host calls setting_changed() for runtime updates to
 //   retention_days and bring_to_front_on_paste.
 // =========================================================
@@ -36,9 +37,11 @@ mod view;
 mod watcher;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use torchsnap_base::recurring::RecurringRun;
+use torchsnap_base::recurring::RecurringWork;
 use torchsnap_ui_kit::Icon;
 
 use anyhow::{Context, Result};
@@ -59,9 +62,9 @@ use self::watcher::WatcherHandler;
 
 use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 
-/// How often the retention cleanup thread wakes to delete expired
-/// entries. Chosen to be infrequent enough to be negligible, but
-/// frequent enough that disk usage doesn't grow unbounded.
+/// How often the retention cleanup runs to delete expired entries.
+/// Chosen to be infrequent enough to be negligible, but frequent enough
+/// that disk usage doesn't grow unbounded.
 const RETENTION_CLEANUP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
 // =========================================================
@@ -79,10 +82,14 @@ pub(super) struct WatcherLifecycle {
     /// Whether the watcher is currently running.
     pub running: bool,
 
-    /// Flipped to true during app teardown. The lifecycle thread
+    /// Flipped to true during app teardown. The watcher thread
     /// checks this to know when to exit entirely (vs. just
     /// stopping the watcher because `enabled` was toggled off).
     pub app_shutting_down: bool,
+
+    /// The registered retention cleanup. Present while running;
+    /// dropping it ends the cleanup.
+    retention: Option<RecurringRun>,
 }
 
 // =========================================================
@@ -108,14 +115,12 @@ pub struct ClipboardGadget {
     /// both the enable/disable path and background threads.
     lifecycle: Arc<Mutex<WatcherLifecycle>>,
 
-    /// Condvar paired with `lifecycle` mutex. Signaled when the
-    /// retention thread should wake (either for cleanup or
-    /// shutdown).
-    retention_condvar: Arc<Condvar>,
+    /// The service that runs the retention cleanup.
+    work: RecurringWork,
 
     /// Current retention days value. Updated by the host via
     /// `setting_changed("retention_days", ...)`. Read by the
-    /// retention cleanup thread each cycle.
+    /// retention cleanup on every run.
     retention_days: Arc<AtomicU32>,
 
     /// Whether to bump pasted entries to the top of history.
@@ -183,8 +188,9 @@ impl ClipboardGadget {
                 watcher_shutdown: None,
                 running: false,
                 app_shutting_down: false,
+                retention: None,
             })),
-            retention_condvar: Arc::new(Condvar::new()),
+            work: RecurringWork::system(),
             retention_days: Arc::new(AtomicU32::new(30)),
             bring_to_front,
             open_clipboard: open_system_clipboard,
@@ -211,8 +217,8 @@ fn retention_days_from(days: u64) -> u32 {
     u32::try_from(days).unwrap_or(u32::MAX).max(1)
 }
 
-/// Start the clipboard watcher and retention cleanup thread on the
-/// acquired clipboard.
+/// Start the clipboard watcher thread and register the retention cleanup
+/// on the acquired clipboard.
 ///
 /// Standalone function (not a method) so it can be called from
 /// `enable()` without borrowing issues.
@@ -222,7 +228,7 @@ fn start_watcher(
     state: &Arc<SharedState>,
     views: &Arc<ViewHost<HistoryView>>,
     lifecycle: &Arc<Mutex<WatcherLifecycle>>,
-    retention_condvar: &Arc<Condvar>,
+    work: &RecurringWork,
     retention_days: &Arc<AtomicU32>,
 ) {
     let mut lc = lifecycle.lock().expect("lifecycle not poisoned");
@@ -247,33 +253,22 @@ fn start_watcher(
     watcher_ctx.add_handler(handler);
     lc.watcher_shutdown = Some(watcher_ctx.get_shutdown_channel());
     lc.running = true;
+    lc.retention = Some(schedule_retention(
+        work,
+        Arc::clone(state),
+        Arc::clone(retention_days),
+    ));
 
-    // Drop the lock before spawning threads.
+    // Drop the lock before spawning the thread.
     drop(lc);
 
     thread::spawn(move || {
         watcher_ctx.start_watch();
     });
-
-    // ----- Retention cleanup thread -----
-    let retention_state = Arc::clone(state);
-    let retention_lifecycle = Arc::clone(lifecycle);
-    let retention_cv = Arc::clone(retention_condvar);
-    let retention_days = Arc::clone(retention_days);
-
-    thread::spawn(move || {
-        retention_cleanup_loop(
-            retention_state,
-            retention_lifecycle,
-            retention_cv,
-            retention_days,
-        );
-    });
 }
 
-/// Stop the clipboard watcher and signal the retention thread
-/// to exit.
-fn stop_watcher(lifecycle: &Arc<Mutex<WatcherLifecycle>>, retention_condvar: &Arc<Condvar>) {
+/// Stop the clipboard watcher and end the retention cleanup.
+fn stop_watcher(lifecycle: &Arc<Mutex<WatcherLifecycle>>) {
     let mut lc = lifecycle.lock().expect("lifecycle not poisoned");
     if !lc.running {
         return;
@@ -285,41 +280,27 @@ fn stop_watcher(lifecycle: &Arc<Mutex<WatcherLifecycle>>, retention_condvar: &Ar
         shutdown.stop();
     }
 
-    // Wake the retention thread so it sees the flag and exits.
-    retention_condvar.notify_all();
+    lc.retention = None;
 }
 
-/// Retention cleanup loop. Runs on a dedicated thread, sleeping
-/// for `RETENTION_CLEANUP_INTERVAL` between cycles. Reads the
-/// current `retention_days` from the shared atomic each cycle.
-/// Exits when the lifecycle transitions to not-running or app
-/// shutdown.
-fn retention_cleanup_loop(
+/// Register the retention cleanup: every `RETENTION_CLEANUP_INTERVAL` on
+/// the gadget's slot, and once soon after the start. Reads the current
+/// `retention_days` from the shared atomic on every run.
+fn schedule_retention(
+    work: &RecurringWork,
     state: Arc<SharedState>,
-    lifecycle: Arc<Mutex<WatcherLifecycle>>,
-    condvar: Arc<Condvar>,
     retention_days: Arc<AtomicU32>,
-) {
-    loop {
-        let days = retention_days.load(Ordering::Relaxed);
+) -> RecurringRun {
+    work.register_host_job(
+        "clipboard-retention",
+        RETENTION_CLEANUP_INTERVAL,
+        move || delete_expired(&state, &retention_days),
+    )
+}
 
-        if let Err(e) = state.delete_expired_entries(days) {
-            log::warn!("clipboard: retention cleanup failed: {e:#}");
-        }
-
-        // Sleep until either the interval elapses or we're
-        // signaled to wake (shutdown/disable).
-        let lc = lifecycle.lock().expect("lifecycle not poisoned");
-        let result = condvar
-            .wait_timeout(lc, RETENTION_CLEANUP_INTERVAL)
-            .expect("lifecycle not poisoned");
-
-        // Check if we should exit: either no longer running
-        // (disabled) or app is shutting down.
-        let lc = result.0;
-        if !lc.running || lc.app_shutting_down {
-            break;
-        }
+fn delete_expired(state: &SharedState, retention_days: &AtomicU32) {
+    if let Err(e) = state.delete_expired_entries(retention_days.load(Ordering::Relaxed)) {
+        log::warn!("clipboard: retention cleanup failed: {e:#}");
     }
 }
 
@@ -413,26 +394,26 @@ impl Gadget for ClipboardGadget {
             lc.app_shutting_down = false;
         }
 
-        // ----- Start watcher + retention thread -----
+        // ----- Start watcher + retention cleanup -----
         start_watcher(
             access,
             &self.platform,
             &shared,
             &self.views,
             &self.lifecycle,
-            &self.retention_condvar,
+            &self.work,
             &self.retention_days,
         );
         Ok(())
     }
 
     fn disable(&self) {
-        // Signal shutdown and stop the watcher + retention thread.
+        // Signal shutdown and stop the watcher + retention cleanup.
         {
             let mut lc = self.lifecycle.lock().expect("lifecycle not poisoned");
             lc.app_shutting_down = true;
         }
-        stop_watcher(&self.lifecycle, &self.retention_condvar);
+        stop_watcher(&self.lifecycle);
 
         // Drop the host's reference to the database and file storage.
         // Operations already running hold their own `Arc` and finish;
@@ -447,8 +428,11 @@ impl Gadget for ClipboardGadget {
                 if let Some(days) = value.as_u64() {
                     self.retention_days
                         .store(retention_days_from(days), Ordering::Relaxed);
-                    // Wake the retention thread so it picks up the new value.
-                    self.retention_condvar.notify_all();
+                    // A shorter retention takes effect at once instead of at
+                    // the next slot.
+                    if let Ok(state) = self.state() {
+                        delete_expired(&state, &self.retention_days);
+                    }
                 }
             }
             "bring_to_front_on_paste" => {

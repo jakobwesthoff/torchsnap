@@ -29,6 +29,68 @@ fn every_carries_its_key_interval_and_a_message_for_each_tick() {
     assert_eq!(timer.message(), Msg::Tick);
 }
 
+fn placement_of(sub: &Sub<Msg>) -> TimerPlacement {
+    let [SubEntry::Every(timer)] = sub.entries() else {
+        panic!("one timer");
+    };
+    timer.placement()
+}
+
+#[test]
+fn every_spreads_by_default() {
+    let sub = Sub::every("cleanup", Duration::from_secs(1800), Msg::Tick);
+
+    assert_eq!(placement_of(&sub), TimerPlacement::Spread);
+}
+
+#[test]
+fn exactly_keeps_the_interval_from_the_start() {
+    let sub = Sub::every("clock", Duration::from_secs(1), Msg::Tick).exactly();
+
+    assert_eq!(placement_of(&sub), TimerPlacement::Exactly);
+}
+
+#[test]
+fn soon_after_start_adds_the_early_first_run() {
+    let sub = Sub::every("cleanup", Duration::from_secs(1800), Msg::Tick).soon_after_start();
+
+    assert_eq!(placement_of(&sub), TimerPlacement::SpreadSoonAfterStart);
+}
+
+#[test]
+fn soon_after_start_leaves_an_exact_timer_exact_in_either_order() {
+    let exact_first = Sub::every("a", Duration::from_secs(1), Msg::Tick)
+        .exactly()
+        .soon_after_start();
+    let exact_last = Sub::every("a", Duration::from_secs(1), Msg::Tick)
+        .soon_after_start()
+        .exactly();
+
+    assert_eq!(placement_of(&exact_first), TimerPlacement::Exactly);
+    assert_eq!(placement_of(&exact_last), TimerPlacement::Exactly);
+}
+
+#[test]
+fn the_placement_methods_apply_to_every_timer_of_a_batch_and_skip_the_rest() {
+    let sub = Sub::batch([
+        Sub::every("a", Duration::from_secs(60), Msg::Tick),
+        Sub::setting("units"),
+        Sub::every("b", Duration::from_secs(60), Msg::Poll),
+    ])
+    .soon_after_start();
+
+    let placements: Vec<_> = sub
+        .entries()
+        .iter()
+        .filter_map(|entry| match entry {
+            SubEntry::Every(timer) => Some(timer.placement()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(placements, vec![TimerPlacement::SpreadSoonAfterStart; 2]);
+    assert!(sub.entries().contains(&SubEntry::Setting("units".into())));
+}
+
 #[test]
 fn selection_and_setting_are_their_own_entries() {
     assert_eq!(Sub::<Msg>::selection().entries(), [SubEntry::Selection]);
@@ -48,6 +110,7 @@ fn subscriptions_compare_by_key_and_interval_not_by_message() {
         Sub::every("a", Duration::from_secs(2), Msg::Tick)
     );
     assert_ne!(tick(Msg::Tick), Sub::selection());
+    assert_ne!(tick(Msg::Tick), tick(Msg::Tick).exactly());
 }
 
 #[test]

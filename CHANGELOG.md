@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A gadget's timers and the host's recurring cleanups run on one service that
+  spreads them over the wall clock. `Sub::every` now ticks on fixed points,
+  `k * interval + offset`, where the offset is a hash of the gadget id and
+  the timer key, so timers with the same interval no longer tick together
+  and the same timer ticks at the same place after every restart. A Mac that
+  slept runs the work at the next slot after it woke instead of counting the
+  awake time. `Sub::every(...).soon_after_start()` adds a first tick 1 to 10
+  minutes after the timer started, and `Sub::every(...).exactly()` keeps the
+  old behaviour, one interval after the start with no offset, for a clock
+  that must tick on the second or a short poll in an open view. The WIT
+  record `timer` has a new field `placement`, so gadgets are built again for
+  0.12. The calculator and the template use the new calls: the calculator's
+  history cleanup also runs soon after the start and rebuilds the database
+  file after it deleted 500 rows or more, and the template trims its
+  `enable_log` to the newest 100 rows every 30 minutes, as an example for
+  gadget authors.
+
 - The developer console can group records by thread. A record can be in
   any number of threads, each a kind and an id such as `request:12`. The row
   shows its threads after the fields, each with a link icon, a click on
@@ -638,6 +655,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   local network" for other private addresses.
 
 ### Changed
+
+- The clipboard history's retention cleanup, the website metadata cache's
+  eviction and frecency's age sweep run every 30 minutes on the new recurring
+  service, each on its own slot. The clipboard and the website metadata
+  cleanups also run once soon after the start. Frecency deleted events older
+  than 90 days only once, when Torchsnap started, so an app that ran for weeks
+  kept them; now it repeats the sweep. Changing the clipboard's retention
+  still deletes the expired entries at once.
 
 - For gadget authors: every list and grid goes to the launcher as an
   excerpt, and a tree states the `total` of each, which is now required on

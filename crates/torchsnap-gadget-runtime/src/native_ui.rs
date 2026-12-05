@@ -19,7 +19,7 @@ use torchsnap_gadget_manifest::GadgetId;
 
 use torchsnap_gadget_ui::{Effect, ViewInfo};
 
-use super::guest_lane::{RuntimeTimers, ViewTrees, open_view_link, take_images, take_view};
+use super::guest_lane::{ViewTrees, open_view_link, take_images, take_view};
 use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{Called, GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
@@ -70,6 +70,10 @@ impl NativeUiTarget {
 }
 
 impl LaneTarget for NativeUiTarget {
+    fn timer_owner(&self) -> String {
+        self.gadget_id.as_str().to_owned()
+    }
+
     type Update = ();
     type Stats = ();
 
@@ -306,7 +310,7 @@ impl NativeViews {
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone(),
             Arc::clone(&self.session_ids),
-            Arc::new(RuntimeTimers),
+            Arc::new(torchsnap_base::recurring::RuntimeTimers),
         ));
     }
 

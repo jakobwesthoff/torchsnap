@@ -27,8 +27,8 @@ use torchsnap_ui_kit::Slot;
 
 use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
-use super::Timers;
 use crate::timer_set::{Fire, TimerSet};
+use torchsnap_base::recurring::RecurringWork;
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
     Activated, CallKind, CollectionExcerpt, EndReason, HostView, ImageSource, LinkRefused,
@@ -327,7 +327,7 @@ impl SessionSlot {
 /// reaches the lane as a `tick` of its session. `false` from the fire ends
 /// the timer.
 pub(super) struct SessionTimers {
-    pub(super) timers: Arc<dyn Timers>,
+    pub(super) work: RecurringWork,
     pub(super) fire: SessionFire,
 }
 
@@ -339,7 +339,7 @@ pub(super) type SessionFire = Arc<dyn Fn(SessionId, &str) -> bool + Send + Sync>
 impl Default for SessionTimers {
     fn default() -> Self {
         struct NoTimers;
-        impl Timers for NoTimers {
+        impl super::Timers for NoTimers {
             fn after(
                 &self,
                 _delay: std::time::Duration,
@@ -349,7 +349,7 @@ impl Default for SessionTimers {
             }
         }
         Self {
-            timers: Arc::new(NoTimers),
+            work: RecurringWork::new(Arc::new(NoTimers)),
             fire: Arc::new(|_, _| false),
         }
     }
@@ -1356,7 +1356,7 @@ fn subscribe(
     let set = slot
         .subscribed
         .timers
-        .get_or_insert_with(|| TimerSet::new(Arc::clone(&timers.timers)));
+        .get_or_insert_with(|| TimerSet::new(timers.work.clone()));
     let fire = Arc::clone(&timers.fire);
     let fire: Fire = Arc::new(move |key| fire(id, key));
     let interest = set.apply_session(&reply.subscriptions, &fire);

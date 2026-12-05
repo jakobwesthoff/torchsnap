@@ -634,6 +634,7 @@ fn render<V: View>(
             SubEntry::Every(timer) => ViewSubscription::Every {
                 key: timer.key().to_owned(),
                 milliseconds: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
+                placement: timer.placement(),
             },
             SubEntry::Selection => ViewSubscription::Selection,
             SubEntry::Setting(key) => ViewSubscription::Setting(key),

@@ -608,7 +608,61 @@ fn the_gadget_subscribes_a_retention_timer_every_thirty_minutes() {
             Duration::from_secs(30 * 60),
             Command::CleanUp
         )
+        .soon_after_start()
     );
+}
+
+/// Inserts `count` rows from the year 2000, each with `padding` bytes of
+/// expression, so that deleting them frees whole pages of the file.
+fn insert_expired_rows(count: u64, padding: usize) {
+    let db = sql_storage::connection();
+    for index in 0..count {
+        db.execute(
+            "INSERT INTO calc_history (id, expression, result, result_type, computed_at, content_hash) \
+             VALUES (?, ?, '1', 'number', '2000-01-01T00:00:00.000Z', ?)",
+            &[
+                SqlValue::Text(format!("old{index}")),
+                SqlValue::Text("x".repeat(padding)),
+                SqlValue::Text(format!("hash{index}")),
+            ],
+        )
+        .expect("inserts an expired row");
+    }
+}
+
+/// The pages the database file holds that no table uses.
+fn free_pages() -> i64 {
+    let rows = sql_storage::connection()
+        .query("PRAGMA freelist_count", &[])
+        .expect("reads the free page count");
+    match rows[0][0] {
+        SqlValue::Integer(pages) => pages,
+        ref other => panic!("a page count, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_cleanup_that_deletes_many_rows_vacuums_the_database() {
+    let mut gadget = started();
+    insert_expired_rows(VACUUM_AFTER_DELETED_ROWS, 600);
+
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+
+    assert_eq!(
+        free_pages(),
+        0,
+        "the file was rebuilt without its free pages"
+    );
+}
+
+#[test]
+fn a_cleanup_that_deletes_few_rows_leaves_the_file_alone() {
+    let mut gadget = started();
+    insert_expired_rows(VACUUM_AFTER_DELETED_ROWS - 1, 600);
+
+    let _ = testing::tick(&mut gadget, "retention-cleanup");
+
+    assert!(free_pages() > 0, "deleted pages stay free for reuse");
 }
 
 #[test]

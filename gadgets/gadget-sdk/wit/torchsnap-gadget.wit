@@ -113,9 +113,25 @@ interface ui-types {
     extension(extension),
   }
 
+  /// Where a timer's ticks sit on the wall clock.
+  enum timer-placement {
+    /// On fixed points of the wall clock, `k * interval + offset`, where
+    /// the host takes the offset from a hash of the gadget id and the
+    /// timer key. The normal case.
+    spread,
+    /// As `spread`, plus a first tick one to ten minutes after the timer
+    /// started.
+    spread-soon-after-start,
+    /// One interval after the previous tick, counted from the moment the
+    /// timer started, with no offset. For displays that must match the
+    /// clock and for short polls in an open view.
+    exactly,
+  }
+
   record timer {
     key: string,
     interval-ms: u32,
+    placement: timer-placement,
   }
 
   /// What a gadget listens to; the host replaces the whole list with

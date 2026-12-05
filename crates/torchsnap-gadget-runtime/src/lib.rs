@@ -21,7 +21,7 @@ pub(crate) mod bindings;
 pub mod bridge;
 pub mod gadget_notes;
 pub(crate) mod guest_lane;
-pub use guest_lane::RuntimeTimers;
+pub use torchsnap_base::recurring::RuntimeTimers;
 pub mod interface_gate;
 pub(crate) mod judge;
 pub mod manifest;

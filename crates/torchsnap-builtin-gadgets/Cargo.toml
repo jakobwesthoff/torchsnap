@@ -36,6 +36,7 @@ torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
 torchsnap-console = { path = "../torchsnap-console", features = ["test-support"] }
 torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
+torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 flate2 = "1.1.11"
 tempfile = "3.27.0"

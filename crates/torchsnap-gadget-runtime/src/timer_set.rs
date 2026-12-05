@@ -18,8 +18,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::bindings::torchsnap::gadget::ui_types::Subscription;
-use super::runtime::lane::{TimerCancel, Timers};
+use super::bindings::torchsnap::gadget::ui_types::{
+    Subscription, TimerPlacement as WireTimerPlacement,
+};
+use torchsnap_base::recurring::{AfterRun, Placement, RecurringRun, RecurringWork};
+use torchsnap_gadget_ui::TimerPlacement;
 use torchsnap_host_api::views::ViewSubscription;
 
 impl From<&Subscription> for ViewSubscription {
@@ -28,6 +31,13 @@ impl From<&Subscription> for ViewSubscription {
             Subscription::Every(timer) => Self::Every {
                 key: timer.key.clone(),
                 milliseconds: timer.interval_ms,
+                placement: match timer.placement {
+                    WireTimerPlacement::Spread => TimerPlacement::Spread,
+                    WireTimerPlacement::SpreadSoonAfterStart => {
+                        TimerPlacement::SpreadSoonAfterStart
+                    }
+                    WireTimerPlacement::Exactly => TimerPlacement::Exactly,
+                },
             },
             Subscription::Selection => Self::Selection,
             Subscription::Setting(key) => Self::Setting(key.clone()),
@@ -73,32 +83,36 @@ pub(crate) const MAX_TIMERS: usize = 16;
 /// says that nobody listens any more, which ends the timer.
 pub(crate) type Fire = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
-struct Running {
+/// What a running timer was started with. A key that stays with the same
+/// interval and placement keeps its run, and with it its phase.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Shape {
     interval: Duration,
-    /// Set when the timer is replaced or removed, so a fire already
-    /// scheduled does nothing and does not arm the next one.
-    stopped: Arc<AtomicBool>,
-    /// Ends the armed fire, so its task does not sleep out the rest of the
-    /// old interval. Each fire arms the next and leaves its handle here.
-    armed: Arc<Mutex<Option<TimerCancel>>>,
+    placement: TimerPlacement,
 }
 
-impl Running {
-    fn stop(&self) {
-        self.stopped.store(true, Ordering::SeqCst);
-        if let Some(armed) = self
-            .armed
-            .lock()
-            .expect("the timer lock is never poisoned")
-            .take()
-        {
-            armed.cancel();
+impl Shape {
+    fn placement(self) -> Placement {
+        match self.placement {
+            TimerPlacement::Spread => Placement::Spread {
+                soon_after_start: false,
+            },
+            TimerPlacement::SpreadSoonAfterStart => Placement::Spread {
+                soon_after_start: true,
+            },
+            TimerPlacement::Exactly => Placement::Exactly,
         }
     }
 }
 
+struct Running {
+    shape: Shape,
+    /// Dropping it ends the timer and its armed fire.
+    _run: RecurringRun,
+}
+
 pub(crate) struct TimerSet {
-    timers: Arc<dyn Timers>,
+    work: RecurringWork,
     /// Set by `stop_all`: a list that arrives afterwards (a call that ended
     /// after the gadget was turned off) arms nothing.
     closed: AtomicBool,
@@ -108,9 +122,9 @@ pub(crate) struct TimerSet {
 }
 
 impl TimerSet {
-    pub(crate) fn new(timers: Arc<dyn Timers>) -> Self {
+    pub(crate) fn new(work: RecurringWork) -> Self {
         Self {
-            timers,
+            work,
             closed: AtomicBool::new(false),
             running: Mutex::new(BTreeMap::new()),
             warned: Mutex::new(BTreeSet::new()),
@@ -138,7 +152,7 @@ impl TimerSet {
         fire: &Fire,
     ) -> SessionInterest {
         let mut interest = SessionInterest::default();
-        let mut wanted: BTreeMap<String, Duration> = BTreeMap::new();
+        let mut wanted: BTreeMap<String, Shape> = BTreeMap::new();
         let mut in_list: BTreeSet<String> = BTreeSet::new();
         let mut warnings = Vec::new();
         let mut warned = self
@@ -154,7 +168,11 @@ impl TimerSet {
 
         for subscription in list {
             match subscription {
-                ViewSubscription::Every { key, milliseconds } => {
+                ViewSubscription::Every {
+                    key,
+                    milliseconds,
+                    placement,
+                } => {
                     // The first entry of a key wins, so a list that repeats
                     // a key does not flip the interval between two values.
                     if wanted.contains_key(key) {
@@ -172,7 +190,13 @@ impl TimerSet {
                     }
                     let interval =
                         Duration::from_millis(u64::from(*milliseconds)).max(MIN_INTERVAL);
-                    wanted.insert(key.clone(), interval);
+                    wanted.insert(
+                        key.clone(),
+                        Shape {
+                            interval,
+                            placement: *placement,
+                        },
+                    );
                 }
                 ViewSubscription::Selection if scope == Scope::Session => {
                     interest.selection = true;
@@ -210,30 +234,23 @@ impl TimerSet {
         if self.closed.load(Ordering::SeqCst) {
             return interest;
         }
-        running.retain(|key, timer| {
-            let keep = wanted.get(key) == Some(&timer.interval);
-            if !keep {
-                timer.stop();
-            }
-            keep
-        });
-        for (key, interval) in wanted {
+        running.retain(|key, timer| wanted.get(key) == Some(&timer.shape));
+        for (key, shape) in wanted {
             if running.contains_key(&key) {
                 continue;
             }
-            let timer = Running {
-                interval,
-                stopped: Arc::new(AtomicBool::new(false)),
-                armed: Arc::new(Mutex::new(None)),
-            };
-            arm(
-                Arc::clone(&self.timers),
-                key.clone(),
-                interval,
-                (Arc::clone(&timer.stopped), Arc::clone(&timer.armed)),
-                Arc::clone(fire),
-            );
-            running.insert(key, timer);
+            let fire = Arc::clone(fire);
+            let tick_key = key.clone();
+            let run = self
+                .work
+                .register(&key, shape.interval, shape.placement(), move || {
+                    if fire(&tick_key) {
+                        AfterRun::Again
+                    } else {
+                        AfterRun::Stop
+                    }
+                });
+            running.insert(key, Running { shape, _run: run });
         }
         interest
     }
@@ -245,9 +262,6 @@ impl TimerSet {
             .lock()
             .expect("the timer lock is never poisoned");
         self.closed.store(true, Ordering::SeqCst);
-        for timer in running.values() {
-            timer.stop();
-        }
         running.clear();
     }
 
@@ -260,56 +274,6 @@ impl TimerSet {
             .keys()
             .cloned()
             .collect()
-    }
-}
-
-/// Arms the next fire of a timer. A fire that finds its timer stopped does
-/// nothing, and one that nobody listens to ends the timer. `control` is the
-/// stop flag and the slot for the handle of the armed fire.
-fn arm(
-    timers: Arc<dyn Timers>,
-    key: String,
-    interval: Duration,
-    control: (Arc<AtomicBool>, Arc<Mutex<Option<TimerCancel>>>),
-    fire: Fire,
-) {
-    let again = Arc::clone(&timers);
-    let (stopped, armed) = control;
-    let handle = timers.after(interval, {
-        let stopped = Arc::clone(&stopped);
-        let armed = Arc::clone(&armed);
-        Box::new(move || {
-            if stopped.load(Ordering::SeqCst) {
-                return;
-            }
-            if fire(&key) {
-                arm(again, key, interval, (stopped, armed), fire);
-            }
-        })
-    });
-    *armed.lock().expect("the timer lock is never poisoned") = Some(handle);
-    // A stop that came between arming and storing the handle found none to
-    // cancel.
-    if stopped.load(Ordering::SeqCst)
-        && let Some(late) = armed
-            .lock()
-            .expect("the timer lock is never poisoned")
-            .take()
-    {
-        late.cancel();
-    }
-}
-
-impl Drop for TimerSet {
-    fn drop(&mut self) {
-        for running in self
-            .running
-            .get_mut()
-            .expect("the timer lock is never poisoned")
-            .values()
-        {
-            running.stop();
-        }
     }
 }
 

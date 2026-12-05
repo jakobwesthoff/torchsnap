@@ -6726,7 +6726,7 @@ fn target_rig_over(
         clock,
         bridge.console.clone(),
         TickSource {
-            timers: Arc::new(RuntimeTimers),
+            timers: Arc::new(torchsnap_base::recurring::RuntimeTimers),
             link: Arc::new(LaneLink::default()),
         },
         ViewTrees::new(bridge.gadget_id.clone()),

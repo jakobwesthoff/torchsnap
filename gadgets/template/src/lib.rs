@@ -41,7 +41,8 @@
 //   listing migration files. The host creates the database
 //   and applies migrations before `start` runs
 // - Periodic background work as a timer in `Gadget::subscriptions`
-//   (`Sub::every`), whose message reaches `update()`
+//   (`Sub::every`), whose message reaches `update()`, among them a
+//   retention timer that trims the gadget's own log table
 // - Tests on the host target with the SDK's `testing` feature:
 //   see the `tests` module at the bottom; `just test-gadget
 //   template` runs them
@@ -109,9 +110,17 @@ impl Gadget for TemplatePlugin {
 
     /// The whole list of what the gadget listens to, asked for after
     /// every call. The heartbeat fires every 5 minutes while the gadget
-    /// is on, with or without a view open.
+    /// is on, with or without a view open. Both timers sit on slots of the
+    /// wall clock that the host computes from the gadget id and the key,
+    /// so they do not tick together with the timers of other gadgets.
     fn subscriptions(&self) -> Sub<Command> {
-        Sub::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat)
+        Sub::batch([
+            Sub::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat),
+            // Retention work of a gadget's own table: it also runs once
+            // soon after the start, so a log that grew while the gadget was
+            // off is trimmed without waiting a whole interval.
+            Sub::every("trim-log", LOG_TRIM_INTERVAL, Command::TrimLog).soon_after_start(),
+        ])
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
@@ -167,6 +176,15 @@ impl Gadget for TemplatePlugin {
                 match db.execute("INSERT INTO enable_log DEFAULT VALUES", &[]) {
                     Ok(_) => info!("Heartbeat fired"),
                     Err(e) => error!("Heartbeat could not record its row: insert: {e}"),
+                }
+                Cmd::none()
+            }
+
+            // Without this, the heartbeat would grow `enable_log` by 288
+            // rows a day for as long as the gadget is installed.
+            GadgetEvent::Msg(Command::TrimLog) => {
+                if let Err(e) = trim_log() {
+                    error!("Log trim could not run: {e}");
                 }
                 Cmd::none()
             }
@@ -242,6 +260,20 @@ impl Gadget for TemplatePlugin {
 // `GadgetEvent::SettingsAction`.
 // =========================================================
 
+/// Deletes all but the newest `LOG_ROWS_KEPT` rows of `enable_log`.
+fn trim_log() -> Result<(), String> {
+    let db = sql_storage::connection();
+    db.execute(
+        "DELETE FROM enable_log WHERE id NOT IN \
+         (SELECT id FROM enable_log ORDER BY id DESC LIMIT ?)",
+        &[sql_storage::SqlValue::Integer(
+            i64::try_from(LOG_ROWS_KEPT).expect("a small count fits an i64"),
+        )],
+    )
+    .map_err(|e| format!("delete: {e}"))?;
+    Ok(())
+}
+
 /// How many rows `enable_log` holds: `start` and the heartbeat task each
 /// append one.
 fn logged_rows() -> Result<i64, String> {
@@ -266,6 +298,11 @@ fn logged_rows() -> Result<i64, String> {
 /// How often the heartbeat timer fires.
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
+/// How often `enable_log` is trimmed, and how many of its newest rows
+/// stay. At 288 heartbeats a day, 100 rows are about eight hours of them.
+const LOG_TRIM_INTERVAL: Duration = Duration::from_secs(30 * 60);
+const LOG_ROWS_KEPT: usize = 100;
+
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 enum Command {
     /// The demo catalog entry's primary action.
@@ -278,6 +315,8 @@ enum Command {
     Settled(String),
     /// The heartbeat timer fired.
     Heartbeat,
+    /// The log trim timer fired.
+    TrimLog,
 }
 
 /// The row the `tpl:` prefix shows for `query`.

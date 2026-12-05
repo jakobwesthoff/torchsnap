@@ -14,7 +14,7 @@ The `negative_cache` in the website-metadata service (`crates/torchsnap-network/
 
 - `record_negative` inserts on every failed fetch.
 - `is_negatively_cached` checks expiry but never removes expired entries.
-- The retention thread cleans the SQLite cache and the favicon files, but never touches the negative cache.
+- The retention job (`retention_pass`, registered with `RecurringWork`) cleans the SQLite cache and the favicon files, but never touches the negative cache.
 - The only removal path is the manual "clear cache" settings action.
 
 Callers feed it user-typed input. A lookup consumer that queries per keystroke (the open-url style flow) produces a stream of intermediate domains (`e`, `ex`, `exa` and so on), each syntactically valid under `validate_domain`. Each fails DNS and deposits a permanent entry. Expired entries also stay in the map forever. After the 30-minute TTL they are dead weight that still occupies memory and takes part in every hash lookup.
@@ -25,6 +25,6 @@ Slow, unbounded memory growth over a long session. Entries are small (a domain s
 
 ## Suggested fix
 
-Evict opportunistically: drop an entry inside `is_negatively_cached` when it is found expired. Let the existing retention loop sweep the map as well, with `retain(|_, t| t.elapsed() < NEGATIVE_CACHE_TTL)`, alongside the SQLite eviction. A size cap is probably unnecessary once expired entries actually leave.
+Evict opportunistically: drop an entry inside `is_negatively_cached` when it is found expired. Let the existing retention job sweep the map as well, with `retain(|_, t| t.elapsed() < NEGATIVE_CACHE_TTL)`, alongside the SQLite eviction. A size cap is probably unnecessary once expired entries actually leave.
 
 The service's other short-lived map already does this: `settle` prunes `favicon_unavailable` with `retain` before each insert (checked 2026-11-20 on R3's branch `rw-r3async`), so the negative cache can follow the same shape in `record_negative`.

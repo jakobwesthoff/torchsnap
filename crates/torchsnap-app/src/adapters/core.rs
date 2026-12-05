@@ -26,6 +26,7 @@ use torchsnap_core::host::{HostEvent, HostServices};
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::paths::PlatformPaths;
+use torchsnap_core::recurring::RecurringWork;
 use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
 use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_core::settings::{
@@ -337,6 +338,10 @@ pub fn start(
         FrecencyStore::open(&app_data_dir, &notifier, settings.as_ref())
             .context("open the frecency store")?,
     );
+    // One service runs the host's recurring jobs: the frecency age sweep
+    // here and the website metadata cleanup below.
+    let recurring_work = RecurringWork::system();
+    frecency.start_age_sweep(&recurring_work);
     let cache_dir = services
         .app_cache_dir()
         .context("resolve the app cache directory")?;
@@ -348,7 +353,7 @@ pub fn start(
         WebsiteMetadataService::new(cache_dir.join("website-metadata"), &notifier, ttl_days)
             .context("start the website metadata service")?,
     );
-    metadata_service.start_retention();
+    metadata_service.start_retention(&recurring_work);
 
     let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
     // Each gadget slot takes the console handle when the gadget is

@@ -6,10 +6,28 @@ use std::fmt;
 use std::rc::Rc;
 use std::time::Duration;
 
+/// Where a timer's ticks sit on the wall clock. The host draws nothing at
+/// random: it computes the places from the gadget id and the timer key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TimerPlacement {
+    /// On fixed points of the wall clock, `k * interval + offset`, with the
+    /// offset taken from a hash of the gadget id and the key. The default
+    /// of [`Sub::every`].
+    Spread,
+    /// As `Spread`, plus a first tick one to ten minutes after the timer
+    /// started.
+    SpreadSoonAfterStart,
+    /// One interval after the previous tick, counted from the moment the
+    /// timer started. For displays that must match the clock and for
+    /// short polls in an open view.
+    Exactly,
+}
+
 /// A timer a gadget subscribes to.
 pub struct Timer<M> {
     key: String,
     interval: Duration,
+    placement: TimerPlacement,
     /// Builds the message of one tick. `Sub::every` takes a `Clone`
     /// message and stores the clone here, so code that only knows
     /// `M` can still deliver every tick its own copy.
@@ -25,6 +43,10 @@ impl<M> Timer<M> {
         self.interval
     }
 
+    pub fn placement(&self) -> TimerPlacement {
+        self.placement
+    }
+
     /// The message of one tick.
     pub fn message(&self) -> M {
         (self.make)()
@@ -36,6 +58,7 @@ impl<M> Clone for Timer<M> {
         Self {
             key: self.key.clone(),
             interval: self.interval,
+            placement: self.placement,
             make: Rc::clone(&self.make),
         }
     }
@@ -46,14 +69,18 @@ impl<M> fmt::Debug for Timer<M> {
         f.debug_struct("Timer")
             .field("key", &self.key)
             .field("interval", &self.interval)
+            .field("placement", &self.placement)
             .finish()
     }
 }
 
-/// Timers compare by key and interval: the message is built by a closure.
+/// Timers compare by key, interval and placement: the message is built by a
+/// closure.
 impl<M> PartialEq for Timer<M> {
     fn eq(&self, other: &Self) -> bool {
-        self.key == other.key && self.interval == other.interval
+        self.key == other.key
+            && self.interval == other.interval
+            && self.placement == other.placement
     }
 }
 
@@ -121,9 +148,15 @@ impl<M> Sub<M> {
         }
     }
 
-    /// `msg` every `interval`, while declared. `M: Clone` because every
-    /// tick delivers its own copy, and `'static` because the copy is built by a
-    /// stored closure.
+    /// `msg` every `interval`, while declared, on a fixed slot of the wall
+    /// clock that the host computes from the gadget id and `key`, so
+    /// recurring work of different gadgets does not run together and a Mac
+    /// that slept runs it at the next slot after waking. A timer that has to
+    /// tick on the second asks for [`Sub::exactly`]; one that also runs
+    /// soon after the start asks for [`Sub::soon_after_start`].
+    ///
+    /// `M: Clone` because every tick delivers its own copy, and `'static`
+    /// because the copy is built by a stored closure.
     pub fn every(key: impl Into<String>, interval: Duration, msg: M) -> Self
     where
         M: Clone + 'static,
@@ -132,9 +165,41 @@ impl<M> Sub<M> {
             entries: vec![SubEntry::Every(Timer {
                 key: key.into(),
                 interval,
+                placement: TimerPlacement::Spread,
                 make: Rc::new(move || msg.clone()),
             })],
         }
+    }
+
+    /// Also a first tick one to ten minutes after the timer started, at a
+    /// place in that window the host takes from the same hash. For
+    /// retention cleanups that should not wait a whole interval after a
+    /// start. Applies to every timer of this `Sub`; has no effect on a timer
+    /// that is [`exactly`](Sub::exactly).
+    #[must_use]
+    pub fn soon_after_start(mut self) -> Self {
+        for entry in &mut self.entries {
+            if let SubEntry::Every(timer) = entry
+                && timer.placement == TimerPlacement::Spread
+            {
+                timer.placement = TimerPlacement::SpreadSoonAfterStart;
+            }
+        }
+        self
+    }
+
+    /// The interval counted from the moment the timer started, with no
+    /// offset: the exception for a clock in a view that must tick on the
+    /// second, or a short poll in an open view. Applies to every timer of
+    /// this `Sub`.
+    #[must_use]
+    pub fn exactly(mut self) -> Self {
+        for entry in &mut self.entries {
+            if let SubEntry::Every(timer) = entry {
+                timer.placement = TimerPlacement::Exactly;
+            }
+        }
+        self
     }
 
     /// The selection stops of a view. Has no effect at gadget scope.

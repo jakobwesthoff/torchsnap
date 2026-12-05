@@ -42,6 +42,7 @@ torchsnap-ui-kit = { version = "0.12.0", path = "../../gadgets/ui-kit" }
 libc = "0.2.186"
 
 [dev-dependencies]
+torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-gadget-manifest = { version = "0.1.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 serde = { version = "1.0.228", features = ["derive"] }
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
