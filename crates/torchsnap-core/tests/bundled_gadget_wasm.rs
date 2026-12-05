@@ -80,14 +80,17 @@ fn built_gadget(id: &str) -> Option<(Arc<dyn GadgetSource + Send + Sync>, tempfi
     let root = keep_alive.path();
     std::fs::write(root.join("manifest.toml"), manifest).expect("the manifest copies");
     std::fs::copy(&built, root.join(&wasm_name)).expect("the component copies");
-    std::fs::create_dir(root.join("migrations")).expect("the migrations directory is created");
-    for entry in std::fs::read_dir(gadget_dir.join("migrations")).expect("migrations read") {
-        let entry = entry.expect("a migration entry reads");
-        std::fs::copy(
-            entry.path(),
-            root.join("migrations").join(entry.file_name()),
-        )
-        .expect("a migration copies");
+    // A gadget without a database has no migrations directory.
+    if let Ok(migrations) = std::fs::read_dir(gadget_dir.join("migrations")) {
+        std::fs::create_dir(root.join("migrations")).expect("the migrations directory is created");
+        for entry in migrations {
+            let entry = entry.expect("a migration entry reads");
+            std::fs::copy(
+                entry.path(),
+                root.join("migrations").join(entry.file_name()),
+            )
+            .expect("a migration copies");
+        }
     }
     let source = DirectorySource::open(root).expect("the copied gadget opens");
     Some((Arc::new(source), keep_alive))
@@ -95,6 +98,12 @@ fn built_gadget(id: &str) -> Option<(Arc<dyn GadgetSource + Send + Sync>, tempfi
 
 /// Runs `body` with the enabled gadget `id`, or prints why it did not.
 fn with_enabled_gadget(id: &str, body: impl FnOnce(&WasmGadgetBridge)) {
+    with_enabled_gadget_in(id, |bridge, _data| body(bridge));
+}
+
+/// Like [`with_enabled_gadget`], and `body` also gets the data directory
+/// the gadget's database lives under.
+fn with_enabled_gadget_in(id: &str, body: impl FnOnce(&WasmGadgetBridge, &Path)) {
     let Some((source, _keep_alive)) = built_gadget(id) else {
         eprintln!(
             "skipping {id}: no build found. Run `just stage-bundled-gadgets` or \
@@ -106,7 +115,7 @@ fn with_enabled_gadget(id: &str, body: impl FnOnce(&WasmGadgetBridge)) {
     let _runtime = torchsnap_core::runtime::handle().enter();
     let data = tempfile::tempdir().expect("a data directory is created");
     let bridge = enabled_bridge(source, data.path());
-    body(&bridge);
+    body(&bridge, data.path());
     Gadget::disable(&bridge);
 }
 
@@ -362,4 +371,100 @@ fn the_bangs_page_declares_the_refresh_action_without_running_it() {
         .flat_map(|section| section.items.iter())
         .any(|item| matches!(item, Item::Action { action, .. } if action == "settings_refresh"));
     assert!(declared);
+}
+
+// =========================================================
+// Search answers
+//
+// What the bundled gadgets answer to a search, as rows. The text of a row
+// includes its commands, which the host hands back unchanged when the user
+// runs an action, so a change to how an answer travels (the WIT's search
+// response) must not change any of them.
+// =========================================================
+
+use torchsnap_core::commands::types::{GadgetResponse, ScoredEntry};
+use torchsnap_core::gadgets::ErasedSearch;
+
+fn row_text(entry: &ScoredEntry) -> String {
+    format!(
+        "{} | {} | {:?} | {:?} | {} | {:?} {:?} | {:?}",
+        entry.id,
+        entry.title,
+        entry.subtitle,
+        entry.icon,
+        entry.score,
+        entry.title_positions,
+        entry.subtitle_positions,
+        entry.actions
+    )
+}
+
+/// The rows a gadget answered, or `None` when it sent no batch at all.
+fn answered_rows(
+    bridge: &WasmGadgetBridge,
+    query: &str,
+    prefix: Option<&str>,
+) -> Option<Vec<String>> {
+    match ErasedSearch::search(bridge, query, prefix)? {
+        GadgetResponse::Results(entries) => Some(entries.iter().map(row_text).collect()),
+        other => panic!("expected plain results, got {other:?}"),
+    }
+}
+
+#[test]
+fn the_calculator_prefix_with_no_history_answers_an_empty_list_that_evicts() {
+    with_enabled_gadget("calculator", |bridge| {
+        assert_eq!(answered_rows(bridge, "", Some("=")), Some(Vec::new()));
+    });
+}
+
+#[test]
+fn the_calculator_without_a_prefix_sends_no_batch() {
+    with_enabled_gadget("calculator", |bridge| {
+        assert_eq!(answered_rows(bridge, "6*7", None), None);
+    });
+}
+
+#[test]
+fn the_calculator_prefix_answers_the_history_rows_that_match() {
+    with_enabled_gadget_in("calculator", |bridge, data| {
+        let db =
+            rusqlite::Connection::open(data.join("gadget-home/calculator/sql/storage.sqlite3"))
+                .expect("the gadget's database opens");
+        for (id, expression, result, hash, at) in [
+            (
+                "01H0000000000000000000000A",
+                "2+2",
+                "4",
+                "h1",
+                "2024-01-01T00:00:01.000Z",
+            ),
+            (
+                "01H0000000000000000000000B",
+                "6*7",
+                "42",
+                "h2",
+                "2024-01-01T00:00:02.000Z",
+            ),
+        ] {
+            db.execute(
+                "INSERT INTO calc_history (id, expression, result, result_type, computed_at, content_hash) \
+                 VALUES (?1, ?2, ?3, 'number', ?4, ?5)",
+                (id, expression, result, at, hash),
+            )
+            .expect("a history row inserts");
+        }
+        drop(db);
+
+        let rows = answered_rows(bridge, "", Some("=")).expect("a batch");
+        assert_eq!(
+            rows,
+            vec![
+            r#"01H0000000000000000000000B | 6*7 | Some("42") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"6*7\",\"result\":\"42\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+            r#"01H0000000000000000000000A | 2+2 | Some("4") | Some(HeroIcon("clock")) | 0 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Copy to Clipboard"), command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\"}}" }), secondary: None, copy: Some(Action { label: None, command: "{\"Copy\":{\"expression\":\"2+2\",\"result\":\"4\"}}" }), reveal: None, delete: None, open_settings: None }"#.to_owned(),
+        ]
+        );
+        let filtered = answered_rows(bridge, "6*", Some("=")).expect("a batch");
+        assert_eq!(filtered.len(), 1, "{filtered:?}");
+    });
 }

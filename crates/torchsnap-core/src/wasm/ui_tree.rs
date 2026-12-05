@@ -1,0 +1,594 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// A search answer's trees on the host
+//
+// A gadget answers a search with up to two trees: the rows and an inline
+// view. Each arrives as a table that the host has lifted out of the
+// guest's memory, and each passes the model crate's validator with the
+// host's caps before anything else sees it. This module turns the two
+// tables into what the host works with, and lists what it noticed on the
+// way: icons that failed the gate, repairs, refusals.
+//
+// A tree that is refused costs the gadget that tree only: a refused
+// inline view never costs the rows, and a refused rows tree answers like
+// "no part in the list".
+// =========================================================
+
+use std::time::{Duration, Instant};
+
+use torchsnap_gadget_ui::ui::{Caps, Checked, Diagnostic, validate_inline, validate_results};
+use torchsnap_gadget_ui::wire::WireTree;
+use torchsnap_gadget_ui::{Actions, Icon};
+
+use super::bindings::{ResolveAppIcon, resolve_entry_icon};
+use crate::commands::types::{
+    Action, EntryActions, EntryIcon, GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
+};
+use crate::unicode::Utf16Positions;
+
+/// The tables of one search answer, as lifted from the guest.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SearchAnswer {
+    pub results: Option<WireTree>,
+    pub inline: Option<WireTree>,
+}
+
+/// What the host makes of a search answer.
+#[derive(Debug)]
+pub(crate) struct Converted {
+    /// `None`: no batch for this gadget (see D4 of the inline plan: a
+    /// gadget that takes no part in the list sends none).
+    pub response: Option<GadgetResponse>,
+    /// Icons that failed the gate, for the gadget's `gadget.search` log.
+    pub warnings: Vec<String>,
+    /// What the validator refused or repaired, for the gadget's
+    /// `gadget.ui` log, one line each.
+    pub ui_records: Vec<String>,
+}
+
+/// At most one repair record per window per gadget, so a gadget that
+/// answers every keystroke with the same repair does not fill the log.
+#[derive(Debug, Default)]
+pub(crate) struct UiRecordLimiter {
+    last: Option<Instant>,
+}
+
+/// What a repair record starts with. The bridge limits these and writes
+/// every other record.
+pub(crate) const REPAIR_RECORD_PREFIX: &str = "repaired the ";
+
+/// How long a repair record keeps the next one out.
+const REPAIR_RECORD_WINDOW: Duration = Duration::from_secs(1);
+
+impl UiRecordLimiter {
+    /// Whether a repair record may be written at `now`. An allowed call
+    /// starts the next window.
+    pub(crate) fn allow(&mut self, now: Instant) -> bool {
+        let open = self
+            .last
+            .is_none_or(|last| now.saturating_duration_since(last) >= REPAIR_RECORD_WINDOW);
+        if open {
+            self.last = Some(now);
+        }
+        open
+    }
+}
+
+fn entry_icon(icon: Icon) -> EntryIcon {
+    match icon {
+        Icon::HeroIcon(name) => EntryIcon::HeroIcon(name),
+        Icon::DataUrl(data) => EntryIcon::DataUrl(data),
+        Icon::AssetIcon(path) => EntryIcon::AssetIcon(path),
+        Icon::Emoji(emoji) => EntryIcon::Emoji(emoji),
+        Icon::AppIcon(identifier) => EntryIcon::AppIcon(identifier),
+    }
+}
+
+/// Run an icon through the gate every icon of a gadget passes: relative
+/// asset paths become the gadget's asset URL, app icons go through the
+/// resolver, and anything else is dropped with a warning. The node or row
+/// the icon belonged to stays.
+fn gate_icon(
+    icon: Icon,
+    gadget_id: &str,
+    app_icons: Option<&dyn ResolveAppIcon>,
+    warnings: &mut Vec<String>,
+) -> Option<EntryIcon> {
+    let mut slot = Some(entry_icon(icon));
+    resolve_entry_icon(&mut slot, gadget_id, app_icons, warnings);
+    slot
+}
+
+fn entry_actions(actions: Actions<String>) -> EntryActions {
+    let convert = |action: Option<torchsnap_gadget_ui::Action<String>>| {
+        action.map(|action| Action {
+            label: action.label,
+            command: action.command,
+        })
+    };
+    EntryActions {
+        primary: convert(actions.primary),
+        secondary: convert(actions.secondary),
+        copy: convert(actions.copy),
+        reveal: convert(actions.reveal),
+        delete: convert(actions.delete),
+        open_settings: convert(actions.open_settings),
+    }
+}
+
+/// One line for what the validator repaired in a tree it accepted. The
+/// validator keeps its first diagnostics and counts the rest, so a tree of
+/// thousands of bad rows is one line and not thousands.
+fn repair_record<T>(what: &str, checked: &Checked<T>) -> Option<String> {
+    if checked.diagnostics.is_empty() {
+        return None;
+    }
+    let cases: Vec<String> = checked
+        .diagnostics
+        .iter()
+        .map(|Diagnostic { path, detail, .. }| format!("{path}: {detail}"))
+        .collect();
+    let mut line = format!("{REPAIR_RECORD_PREFIX}{what} tree: {}", cases.join("; "));
+    if checked.omitted > 0 {
+        line.push_str(&format!("; and {} more", checked.omitted));
+    }
+    Some(line)
+}
+
+/// Convert the tables of `gadget_id`'s answer.
+///
+/// `inline_permitted` is the gadget's `inline-view` permission: an inline
+/// view from a gadget without it is dropped before validation.
+pub(crate) fn convert_answer(
+    answer: SearchAnswer,
+    gadget_id: &str,
+    inline_permitted: bool,
+    app_icons: Option<&dyn ResolveAppIcon>,
+) -> Converted {
+    let mut warnings = Vec::new();
+    let mut ui_records = Vec::new();
+
+    // A rows tree that fails validation answers like no rows at all: the
+    // gadget keeps its earlier rows on a refresh and takes no part in a
+    // new search.
+    let results = answer
+        .results
+        .and_then(|tree| match validate_results(&tree, &Caps::HOST) {
+            Ok(checked) => {
+                ui_records.extend(repair_record("rows", &checked));
+                let entries: Vec<ScoredEntry> = checked
+                    .value
+                    .items
+                    .into_iter()
+                    .map(|item| ScoredEntry {
+                        id: item.key,
+                        title: item.title,
+                        subtitle: item.subtitle,
+                        icon: item
+                            .icon
+                            .and_then(|icon| gate_icon(icon, gadget_id, app_icons, &mut warnings)),
+                        score: item.score,
+                        title_positions: Utf16Positions(item.title_highlights),
+                        subtitle_positions: Utf16Positions(item.subtitle_highlights),
+                        actions: entry_actions(item.actions),
+                    })
+                    .collect();
+                Some(entries)
+            }
+            Err(refusal) => {
+                ui_records.push(format!("refused the rows tree: {refusal}"));
+                None
+            }
+        });
+
+    let inline = match answer.inline {
+        None => InlineAnswer::None,
+        Some(_) if !inline_permitted => {
+            ui_records.push(
+                "dropped the inline view: the gadget has no `inline-view` permission".to_owned(),
+            );
+            InlineAnswer::None
+        }
+        Some(tree) => match validate_inline(&tree, &Caps::HOST) {
+            Ok(checked) => {
+                ui_records.extend(repair_record("inline view", &checked));
+                let inline = checked.value;
+                let content = inline
+                    .content
+                    .map_icons(&mut |icon| gate_icon(icon, gadget_id, app_icons, &mut warnings));
+                InlineAnswer::Offer(Box::new(InlineOffer {
+                    owner: gadget_id.to_owned(),
+                    key: inline.key,
+                    title: inline.title,
+                    score: inline.score,
+                    actions: entry_actions(inline.actions),
+                    content,
+                }))
+            }
+            Err(refusal) => {
+                ui_records.push(format!("refused the inline view: {refusal}"));
+                InlineAnswer::Refused(refusal.detail)
+            }
+        },
+    };
+
+    // Only a gadget that may offer an inline view needs to say, with an
+    // answer of its own, that it offers none now: that is how it takes
+    // an earlier offer back on a refresh.
+    let response = match (results, inline) {
+        (Some(entries), InlineAnswer::None) => Some(GadgetResponse::Results(entries)),
+        (None, InlineAnswer::None) if !inline_permitted => None,
+        (results, inline) => Some(GadgetResponse::WithInline { inline, results }),
+    };
+
+    Converted {
+        response,
+        warnings,
+        ui_records,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use torchsnap_gadget_ui::Scored;
+    use torchsnap_gadget_ui::ui;
+    use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+    use torchsnap_gadget_ui::{Prop, Value};
+
+    fn rows_tree(rows: Vec<Scored<&'static str>>) -> WireTree {
+        ui::encode_results(&rows, |command| Ok((*command).to_owned())).tree
+    }
+
+    fn inline_tree(title: &str) -> WireTree {
+        ui::inline("answer", title, ui::content::value("4", "2+2"))
+            .primary("Copy to Clipboard", "copy")
+            .copy("copy")
+            .scored(900)
+            .encode_with(|command| Ok((*command).to_owned()))
+            .expect("encodes")
+    }
+
+    fn answer(results: Option<WireTree>, inline: Option<WireTree>) -> SearchAnswer {
+        SearchAnswer { results, inline }
+    }
+
+    fn convert(answer: SearchAnswer, permitted: bool) -> Converted {
+        convert_answer(answer, "calc", permitted, None)
+    }
+
+    fn entries(converted: &Converted) -> &[ScoredEntry] {
+        match converted.response.as_ref().expect("a response") {
+            GadgetResponse::Results(entries) => entries,
+            GadgetResponse::WithInline {
+                results: Some(entries),
+                ..
+            } => entries,
+            other => panic!("expected rows, got {other:?}"),
+        }
+    }
+
+    // ---- rows ------------------------------------------------
+
+    #[test]
+    fn rows_become_entries_with_every_field_and_the_commands_untouched() {
+        let rows = vec![
+            ui::item("b", "Beta")
+                .subtitle("Second")
+                .icon(Icon::HeroIcon("bolt".into()))
+                .title_highlights(vec![0, 2])
+                .subtitle_highlights(vec![1])
+                .primary("Open", "open-b")
+                .copy("copy-b")
+                .scored(900),
+            ui::item("a", "Alpha").scored(5),
+        ];
+        let converted = convert(answer(Some(rows_tree(rows)), None), false);
+
+        assert!(converted.warnings.is_empty());
+        assert!(converted.ui_records.is_empty());
+        let entries = entries(&converted);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].id, "b");
+        assert_eq!(entries[0].title, "Beta");
+        assert_eq!(entries[0].subtitle.as_deref(), Some("Second"));
+        assert_eq!(entries[0].icon, Some(EntryIcon::HeroIcon("bolt".into())));
+        assert_eq!(entries[0].score, 900);
+        assert_eq!(entries[0].title_positions.0, vec![0, 2]);
+        assert_eq!(entries[0].subtitle_positions.0, vec![1]);
+        assert_eq!(
+            entries[0].actions.primary,
+            Some(Action::labeled("Open", "open-b".to_owned()))
+        );
+        assert_eq!(
+            entries[0].actions.copy,
+            Some(Action {
+                label: None,
+                command: "copy-b".to_owned()
+            })
+        );
+        assert_eq!(entries[1].id, "a");
+        assert_eq!(entries[1].actions.iter().count(), 0);
+    }
+
+    #[test]
+    fn an_empty_rows_tree_is_an_empty_batch_that_evicts() {
+        let converted = convert(answer(Some(rows_tree(vec![])), None), false);
+        assert!(matches!(
+            converted.response,
+            Some(GadgetResponse::Results(ref rows)) if rows.is_empty()
+        ));
+    }
+
+    #[test]
+    fn no_rows_and_no_inline_is_no_batch() {
+        let converted = convert(answer(None, None), false);
+        assert!(converted.response.is_none());
+        assert!(converted.ui_records.is_empty());
+    }
+
+    #[test]
+    fn a_gadget_with_the_inline_permission_that_sends_nothing_takes_its_inline_back() {
+        let converted = convert(answer(None, None), true);
+        assert!(matches!(
+            converted.response,
+            Some(GadgetResponse::WithInline {
+                inline: InlineAnswer::None,
+                results: None
+            })
+        ));
+    }
+
+    #[test]
+    fn a_rows_tree_the_validator_refuses_counts_as_no_rows_and_is_recorded() {
+        let mut tree = rows_tree(vec![ui::item("a", "A").scored(1)]);
+        tree.nodes[0].kind = "ts.stack".into();
+        let converted = convert(answer(Some(tree), None), false);
+        assert!(converted.response.is_none());
+        assert_eq!(converted.ui_records.len(), 1);
+        assert!(
+            converted.ui_records[0].contains("rows"),
+            "{}",
+            converted.ui_records[0]
+        );
+    }
+
+    #[test]
+    fn repairs_are_summed_up_in_one_record_with_the_first_cases() {
+        let items: Vec<WireNode> = (0..40)
+            .map(|n| WireNode {
+                kind: "ts.item".into(),
+                key: Some(format!("k{n}")),
+                props: vec![
+                    Prop::new("title", Value::Text("T".into())),
+                    Prop::new("sparkle", Value::Text("x".into())),
+                ],
+                children: vec![],
+            })
+            .collect();
+        let mut nodes = vec![WireNode {
+            kind: "ts.results".into(),
+            key: None,
+            props: vec![],
+            children: (1..=40).collect(),
+        }];
+        nodes.extend(items);
+        let tree = WireTree {
+            root: 0,
+            nodes,
+            props: vec![],
+        };
+        let converted = convert(answer(Some(tree), None), false);
+        assert_eq!(entries(&converted).len(), 40);
+        assert_eq!(converted.ui_records.len(), 1, "{:?}", converted.ui_records);
+        assert!(
+            converted.ui_records[0].contains("and 24 more"),
+            "{}",
+            converted.ui_records[0]
+        );
+        assert!(
+            converted.ui_records[0].contains("sparkle"),
+            "{}",
+            converted.ui_records[0]
+        );
+    }
+
+    // ---- inline ----------------------------------------------
+
+    #[test]
+    fn an_inline_with_the_permission_is_offered_with_its_owner_and_commands() {
+        let converted = convert(answer(None, Some(inline_tree("4"))), true);
+        let Some(GadgetResponse::WithInline {
+            inline: InlineAnswer::Offer(offer),
+            results: None,
+        }) = converted.response
+        else {
+            panic!("expected an offer, got {:?}", converted.response);
+        };
+        assert_eq!(offer.owner, "calc");
+        assert_eq!(offer.key, "answer");
+        assert_eq!(offer.title, "4");
+        assert_eq!(offer.score, 900);
+        assert_eq!(
+            offer.actions.primary,
+            Some(Action::labeled("Copy to Clipboard", "copy".to_owned()))
+        );
+        assert_eq!(offer.actions.copy.expect("copy").command, "copy");
+    }
+
+    #[test]
+    fn an_inline_comes_next_to_the_rows_of_the_same_answer() {
+        let rows = rows_tree(vec![ui::item("a", "A").scored(1)]);
+        let converted = convert(answer(Some(rows), Some(inline_tree("4"))), true);
+        let Some(GadgetResponse::WithInline {
+            inline: InlineAnswer::Offer(_),
+            results: Some(entries),
+        }) = converted.response
+        else {
+            panic!("expected rows and an offer");
+        };
+        assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn an_inline_from_a_gadget_without_the_permission_is_dropped_and_the_rows_stay() {
+        let rows = rows_tree(vec![ui::item("a", "A").scored(1)]);
+        let converted = convert(answer(Some(rows), Some(inline_tree("4"))), false);
+        assert!(matches!(
+            converted.response,
+            Some(GadgetResponse::Results(ref rows)) if rows.len() == 1
+        ));
+        assert_eq!(converted.ui_records.len(), 1);
+        assert!(
+            converted.ui_records[0].contains("inline-view"),
+            "{}",
+            converted.ui_records[0]
+        );
+    }
+
+    #[test]
+    fn an_inline_without_the_permission_and_without_rows_is_no_batch() {
+        let converted = convert(answer(None, Some(inline_tree("4"))), false);
+        assert!(converted.response.is_none());
+        assert_eq!(converted.ui_records.len(), 1);
+    }
+
+    #[test]
+    fn a_refused_inline_is_named_and_never_costs_the_rows() {
+        let rows = rows_tree(vec![ui::item("a", "A").scored(1)]);
+        let converted = convert(answer(Some(rows), Some(inline_tree("  "))), true);
+        let Some(GadgetResponse::WithInline {
+            inline: InlineAnswer::Refused(reason),
+            results: Some(entries),
+        }) = converted.response
+        else {
+            panic!(
+                "expected a refusal next to the rows, got {:?}",
+                converted.response
+            );
+        };
+        assert!(reason.contains("title"), "{reason}");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(converted.ui_records.len(), 1);
+    }
+
+    // ---- icons -----------------------------------------------
+
+    #[test]
+    fn icons_of_rows_and_inline_content_pass_the_same_gate() {
+        let rows = rows_tree(vec![
+            ui::item("good", "Good")
+                .icon(Icon::AssetIcon("assets/a.png".into()))
+                .scored(1),
+            ui::item("escape", "Escape")
+                .icon(Icon::AssetIcon("../escape.png".into()))
+                .scored(1),
+            ui::item("absolute", "Absolute")
+                .icon(Icon::AssetIcon("/etc/passwd".into()))
+                .scored(1),
+        ]);
+        let content: ui::Content = ui::vstack()
+            .child(ui::icon(Icon::AssetIcon("assets/b.png".into())))
+            .child(ui::icon(Icon::AssetIcon("C:\\x.png".into())))
+            .into();
+        let inline = ui::inline::<&str>("k", "t", content)
+            .scored(1)
+            .encode_with(|command| Ok((*command).to_owned()))
+            .expect("encodes");
+
+        let converted = convert(answer(Some(rows), Some(inline)), true);
+
+        assert_eq!(converted.warnings.len(), 3, "{:?}", converted.warnings);
+        let Some(GadgetResponse::WithInline {
+            inline: InlineAnswer::Offer(offer),
+            results: Some(entries),
+        }) = converted.response
+        else {
+            panic!("expected rows and an offer");
+        };
+        assert_eq!(
+            entries[0].icon,
+            Some(EntryIcon::AssetIcon(
+                "torchsnap-gadget://localhost/calc/assets/a.png".into()
+            ))
+        );
+        assert_eq!(entries[1].icon, None);
+        assert_eq!(entries[2].icon, None);
+        let torchsnap_gadget_ui::ui::ValidKind::Stack { children, .. } = &offer.content.kind else {
+            panic!("expected a stack");
+        };
+        let icons: Vec<&Option<EntryIcon>> = children
+            .iter()
+            .map(|child| match &child.kind {
+                torchsnap_gadget_ui::ui::ValidKind::Icon { icon, .. } => icon,
+                other => panic!("expected an icon, got {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            icons[0],
+            &Some(EntryIcon::AssetIcon(
+                "torchsnap-gadget://localhost/calc/assets/b.png".into()
+            ))
+        );
+        assert_eq!(icons[1], &None, "the node stays and draws no icon");
+    }
+
+    #[test]
+    fn an_app_icon_goes_through_the_resolver_in_rows_and_inline_content() {
+        struct Resolver;
+        impl ResolveAppIcon for Resolver {
+            fn resolve(&self, _: &str, identifier: &str) -> Option<String> {
+                Some(format!("/cache/{identifier}.png"))
+            }
+        }
+        let rows = rows_tree(vec![
+            ui::item("a", "A")
+                .icon(Icon::AppIcon("com.x".into()))
+                .scored(1),
+        ]);
+        let inline = ui::inline::<&str>("k", "t", ui::icon(Icon::AppIcon("com.y".into())))
+            .scored(1)
+            .encode_with(|command| Ok((*command).to_owned()))
+            .expect("encodes");
+        let converted = convert_answer(
+            answer(Some(rows), Some(inline)),
+            "calc",
+            true,
+            Some(&Resolver),
+        );
+        assert!(converted.warnings.is_empty());
+        let Some(GadgetResponse::WithInline {
+            inline: InlineAnswer::Offer(offer),
+            results: Some(entries),
+        }) = converted.response
+        else {
+            panic!("expected rows and an offer");
+        };
+        assert_eq!(
+            entries[0].icon,
+            Some(EntryIcon::AssetIcon("/cache/com.x.png".into()))
+        );
+        assert!(matches!(
+            offer.content.kind,
+            torchsnap_gadget_ui::ui::ValidKind::Icon {
+                icon: Some(EntryIcon::AssetIcon(ref path)),
+                ..
+            } if path == "/cache/com.y.png"
+        ));
+    }
+
+    // ---- the record limiter ---------------------------------
+
+    #[test]
+    fn a_repair_record_is_allowed_once_per_second() {
+        let start = Instant::now();
+        let mut limiter = UiRecordLimiter::default();
+        assert!(limiter.allow(start));
+        assert!(!limiter.allow(start + Duration::from_millis(999)));
+        assert!(limiter.allow(start + Duration::from_secs(1)));
+        assert!(!limiter.allow(start + Duration::from_millis(1_500)));
+    }
+}

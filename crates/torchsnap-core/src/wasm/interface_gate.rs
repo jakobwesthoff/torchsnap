@@ -181,7 +181,7 @@ fn validate_imports<'a>(
 /// interface name. Returns `None` for a name that has no `package/interface`
 /// shape.
 ///
-/// Handles both versioned (`torchsnap:host/sql-storage@0.5.0`) and
+/// Handles both versioned (`torchsnap:host/sql-storage@0.6.0`) and
 /// unversioned (`torchsnap:host/sql-storage`) forms.
 fn split_import(import: &str) -> Option<(&str, &str)> {
     let (package, rest) = import.split_once('/')?;
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn split_a_versioned_name() {
         assert_eq!(
-            split_import("torchsnap:host/sql-storage@0.5.0"),
+            split_import("torchsnap:host/sql-storage@0.6.0"),
             Some(("torchsnap:host", "sql-storage")),
         );
     }
@@ -526,18 +526,18 @@ mod tests {
     fn classify_skips_wasi_and_judges_the_rest_by_package_and_interface() {
         assert_eq!(classify("wasi:cli/stdout@0.2.9"), Import::Wasi);
         for ungated in [
-            "torchsnap:host/logging@0.5.0",
-            "torchsnap:host/http-types@0.5.0",
-            "torchsnap:host/command-types@0.5.0",
-            "torchsnap:host/requests@0.5.0",
-            "torchsnap:gadget/ui-types@0.5.0",
-            "torchsnap:gadget/tree@0.5.0",
+            "torchsnap:host/logging@0.6.0",
+            "torchsnap:host/http-types@0.6.0",
+            "torchsnap:host/command-types@0.6.0",
+            "torchsnap:host/requests@0.6.0",
+            "torchsnap:gadget/ui-types@0.6.0",
+            "torchsnap:gadget/tree@0.6.0",
             "torchsnap:gadget/types",
         ] {
             assert_eq!(classify(ungated), Import::Ungated, "{ungated}");
         }
         assert_eq!(
-            classify("torchsnap:host/opener@0.5.0"),
+            classify("torchsnap:host/opener@0.6.0"),
             Import::Gated("opener".to_owned())
         );
         assert_eq!(
@@ -549,15 +549,15 @@ mod tests {
     #[test]
     fn classify_refuses_every_name_it_does_not_know() {
         for name in [
-            "torchsnap:gadget/search@0.5.0",
-            "torchsnap:gadget/telepathy@0.5.0",
-            "torchsnap:gadget/clipboard@0.5.0",
-            "torchsnap:host/types@0.5.0",
-            "torchsnap:gadget/requests@0.5.0",
-            "torchsnap:gadget/gadget-events@0.5.0",
-            "torchsnap:other/clipboard@0.5.0",
+            "torchsnap:gadget/search@0.6.0",
+            "torchsnap:gadget/telepathy@0.6.0",
+            "torchsnap:gadget/clipboard@0.6.0",
+            "torchsnap:host/types@0.6.0",
+            "torchsnap:gadget/requests@0.6.0",
+            "torchsnap:gadget/gadget-events@0.6.0",
+            "torchsnap:other/clipboard@0.6.0",
             "torchsnap:host",
-            "foo:bar/clipboard@0.5.0",
+            "foo:bar/clipboard@0.6.0",
             "clipboard",
             "",
         ] {
@@ -582,7 +582,7 @@ mod tests {
             matches!(&newer, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{newer:?}"
         );
-        let host_package = classify("torchsnap:host/clipboard@0.6.0");
+        let host_package = classify("torchsnap:host/clipboard@0.7.0");
         assert!(
             matches!(&host_package, Import::Mismatch(m) if m.to_string().contains("update Torchsnap")),
             "{host_package:?}"
@@ -609,9 +609,9 @@ mod tests {
     #[test]
     fn classify_reads_the_track_of_a_prerelease_or_a_build_version() {
         for name in [
-            "torchsnap:host/clipboard@0.5.0-rc.1",
-            "torchsnap:host/clipboard@0.5.0+build.7",
-            "torchsnap:host/clipboard@0.5.0-rc.1+build.7",
+            "torchsnap:host/clipboard@0.6.0-rc.1",
+            "torchsnap:host/clipboard@0.6.0+build.7",
+            "torchsnap:host/clipboard@0.6.0-rc.1+build.7",
         ] {
             assert_eq!(
                 classify(name),
@@ -620,7 +620,7 @@ mod tests {
             );
         }
         for name in [
-            "torchsnap:host/clipboard@0.6.0-rc.1",
+            "torchsnap:host/clipboard@0.7.0-rc.1",
             "torchsnap:gadget/types@0.3.0+build.7",
         ] {
             assert!(matches!(classify(name), Import::Mismatch(_)), "{name}");
@@ -630,7 +630,7 @@ mod tests {
     #[test]
     fn classify_judges_a_patch_release_of_the_hosts_track_by_its_name() {
         assert_eq!(
-            classify("torchsnap:host/clipboard@0.5.1"),
+            classify("torchsnap:host/clipboard@0.6.1"),
             Import::Gated("clipboard".to_owned())
         );
     }
@@ -684,14 +684,14 @@ mod tests {
     fn validate_imports_refuses_unknown_names_and_lists_them_sorted() {
         let imports = [
             "wasi:cli/stdout@0.2.9",
-            "torchsnap:gadget/zzz@0.5.0",
+            "torchsnap:gadget/zzz@0.6.0",
             "foo:bar/x@1.0.0",
         ];
         let error = validate_imports(imports.into_iter(), &empty_caps(), "g").expect_err("unknown");
         assert_eq!(
             error.to_string(),
             "gadget `g` imports interfaces this Torchsnap does not provide: \
-             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.5.0]"
+             [foo:bar/x@1.0.0, torchsnap:gadget/zzz@0.6.0]"
         );
     }
 
@@ -744,7 +744,7 @@ mod tests {
                 continue;
             }
             for import in api_imports(&runtime, &wasm) {
-                assert!(import.contains("@0.5."), "{}: {import}", dir.display());
+                assert!(import.contains("@0.6."), "{}: {import}", dir.display());
             }
             checked += 1;
         }
@@ -756,7 +756,7 @@ mod tests {
     #[test]
     fn the_blocking_interfaces_are_unknown_to_the_gate() {
         for interface in ["http", "command"] {
-            let import = format!("torchsnap:host/{interface}@0.5.0");
+            let import = format!("torchsnap:host/{interface}@0.6.0");
             assert_eq!(classify(&import), Import::Unknown(import.clone()));
         }
     }
@@ -839,7 +839,7 @@ mod tests {
         let imports = api_imports(&runtime, &wasm);
         assert!(!imports.is_empty());
         assert!(
-            imports.iter().all(|import| !import.contains("@0.5.")),
+            imports.iter().all(|import| !import.contains("@0.6.")),
             "{imports:?}"
         );
     }
@@ -869,7 +869,7 @@ mod tests {
             }
             let imports = api_imports(&runtime, &built);
             for import in &imports {
-                assert!(import.contains("@0.5."), "{}: {import}", built.display());
+                assert!(import.contains("@0.6."), "{}: {import}", built.display());
             }
             let wasm = std::fs::read(&built).expect("read the build");
             let component = runtime.compile(&wasm).expect("the component compiles");

@@ -653,15 +653,15 @@ impl WasmGadgetInstance {
     ///
     /// The flag says that the gadget wants to be called again without a
     /// user event, because tasks it started were still ready.
-    pub fn search(
+    pub(crate) fn search(
         &self,
         query: &str,
         matched_prefix: Option<&str>,
-    ) -> anyhow::Result<(crate::commands::types::GadgetResponse, bool)> {
-        use crate::commands::types::GadgetResponse;
+    ) -> anyhow::Result<(crate::wasm::ui_tree::SearchAnswer, bool)> {
+        use crate::wasm::ui_tree::SearchAnswer;
 
         let Some(guest) = &self.exports.search else {
-            return Ok((GadgetResponse::Results(vec![]), false));
+            return Ok((SearchAnswer::default(), false));
         };
 
         let my_gen = self.search_generation.fetch_add(1, Ordering::AcqRel) + 1;
@@ -673,7 +673,7 @@ impl WasmGadgetInstance {
         if self.search_generation.load(Ordering::Acquire) > my_gen {
             drop(call);
             op.discard();
-            return Ok((GadgetResponse::Results(vec![]), false));
+            return Ok((SearchAnswer::default(), false));
         }
 
         let response = guest
@@ -683,8 +683,7 @@ impl WasmGadgetInstance {
         match response {
             Ok(response) => {
                 op.discard();
-                let wake = crate::wasm::bindings::search_wakes(&response);
-                Ok((response.into(), wake))
+                Ok(crate::wasm::bindings::lift_search_response(response))
             }
             Err(error) => {
                 op.fail(

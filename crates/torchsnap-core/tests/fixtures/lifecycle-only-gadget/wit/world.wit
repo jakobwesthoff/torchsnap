@@ -5,5 +5,5 @@ package test:lifecycle-only;
 
 /// A gadget that exports the required `lifecycle` and nothing else.
 world lifecycle-only {
-  export torchsnap:gadget/lifecycle@0.5.0;
+  export torchsnap:gadget/lifecycle@0.6.0;
 }

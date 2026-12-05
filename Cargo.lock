@@ -7481,7 +7481,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-ui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "unicode-normalization",
  "unicode-segmentation",

@@ -237,42 +237,42 @@ pub(crate) fn outcome_of(
     }
 }
 
-impl From<wit::ScoredEntry> for native::ScoredEntry {
-    fn from(entry: wit::ScoredEntry) -> Self {
-        native::ScoredEntry {
-            id: entry.id,
-            title: entry.title,
-            subtitle: entry.subtitle,
-            icon: entry.icon.map(Into::into),
-            score: entry.score,
-            title_positions: crate::unicode::Utf16Positions(entry.title_highlight_positions),
-            subtitle_positions: crate::unicode::Utf16Positions(entry.subtitle_highlight_positions),
-            actions: entry.actions.into(),
+impl From<torchsnap::gadget::tree::Node> for torchsnap_gadget_ui::wire::WireNode {
+    fn from(node: torchsnap::gadget::tree::Node) -> Self {
+        Self {
+            kind: node.kind,
+            key: node.key,
+            props: node.props.into_iter().map(Into::into).collect(),
+            children: node.children,
         }
     }
 }
 
-/// Whether a search answer asks the host to call the gadget again: it
-/// still had tasks ready when the call had to stop.
-pub(crate) fn search_wakes(response: &wit::SearchResponse) -> bool {
-    matches!(
-        response,
-        wit::SearchResponse::NothingAndWake | wit::SearchResponse::ResultsAndWake(_)
-    )
-}
-
-impl From<wit::SearchResponse> for native::GadgetResponse {
-    fn from(response: wit::SearchResponse) -> Self {
-        match response {
-            wit::SearchResponse::Nothing | wit::SearchResponse::NothingAndWake => {
-                native::GadgetResponse::Results(vec![])
-            }
-            wit::SearchResponse::Results(entries)
-            | wit::SearchResponse::ResultsAndWake(entries) => {
-                native::GadgetResponse::Results(entries.into_iter().map(Into::into).collect())
-            }
+impl From<torchsnap::gadget::tree::Tree> for torchsnap_gadget_ui::wire::WireTree {
+    fn from(tree: torchsnap::gadget::tree::Tree) -> Self {
+        Self {
+            root: tree.root,
+            nodes: tree.nodes.into_iter().map(Into::into).collect(),
+            props: tree.props.into_iter().map(Into::into).collect(),
         }
     }
+}
+
+/// The two tables of a search response and whether it asks the host to
+/// call the gadget again: its `wake-gadget` property says tasks the search
+/// started were still ready when the call had to stop.
+pub(crate) fn lift_search_response(
+    response: wit::SearchResponse,
+) -> (super::ui_tree::SearchAnswer, bool) {
+    let wake = response.props.iter().any(|prop| {
+        prop.name == "wake-gadget"
+            && matches!(prop.value, torchsnap::gadget::tree::Value::Flag(true))
+    });
+    let answer = super::ui_tree::SearchAnswer {
+        results: response.results.map(Into::into),
+        inline: response.inline.map(Into::into),
+    };
+    (answer, wake)
 }
 
 // =========================================================
@@ -327,30 +327,8 @@ pub trait ResolveAppIcon {
 }
 
 /// Rewrite gadget-relative `AssetIcon` paths and resolve `AppIcon`
-/// entries in a search result payload. Returns warning messages for
-/// any rejected icons — the caller (bridge) is responsible for
-/// routing them to the gadget's log.
-#[must_use = "warnings should be surfaced to the gadget's log"]
-pub fn resolve_search_response_asset_icons(
-    response: &mut native::GadgetResponse,
-    gadget_id: &str,
-    app_icons: Option<&dyn ResolveAppIcon>,
-) -> Vec<String> {
-    let entries = match response {
-        native::GadgetResponse::Results(r) => r.as_mut_slice(),
-        native::GadgetResponse::CustomUI { results, .. } => results.as_mut_slice(),
-        native::GadgetResponse::InlineUI { results, .. } => results.as_mut_slice(),
-    };
-    let mut warnings = Vec::new();
-    for entry in entries {
-        resolve_entry_icon(&mut entry.icon, gadget_id, app_icons, &mut warnings);
-    }
-    warnings
-}
-
-/// Rewrite gadget-relative `AssetIcon` paths and resolve `AppIcon`
-/// entries in catalog entries. Returns warning messages — see
-/// [`resolve_search_response_asset_icons`].
+/// entries in catalog entries. Returns warning messages for any rejected
+/// icons, for the caller to route to the gadget's log.
 #[must_use = "warnings should be surfaced to the gadget's log"]
 pub fn resolve_catalog_entries_asset_icons(
     entries: &mut [native::CatalogEntry],
@@ -364,7 +342,7 @@ pub fn resolve_catalog_entries_asset_icons(
     warnings
 }
 
-fn resolve_entry_icon(
+pub(crate) fn resolve_entry_icon(
     slot: &mut Option<native::EntryIcon>,
     gadget_id: &str,
     app_icons: Option<&dyn ResolveAppIcon>,
@@ -487,20 +465,6 @@ fn classify_gadget_asset_path(path: &str) -> AssetPathClass {
 mod tests {
     use super::*;
 
-    /// Helper: build a minimal WIT scored entry for tests.
-    fn wit_scored_entry(id: &str, score: u32) -> wit::ScoredEntry {
-        wit::ScoredEntry {
-            id: id.to_string(),
-            title: id.to_string(),
-            subtitle: None,
-            icon: None,
-            score,
-            title_highlight_positions: vec![],
-            subtitle_highlight_positions: vec![],
-            actions: empty_wit_actions(),
-        }
-    }
-
     fn empty_wit_actions() -> wit::EntryActions {
         wit::EntryActions {
             primary: None,
@@ -519,106 +483,146 @@ mod tests {
         }
     }
 
-    #[test]
-    fn nothing_maps_to_empty_results() {
-        let response: native::GadgetResponse = wit::SearchResponse::Nothing.into();
-        match response {
-            native::GadgetResponse::Results(entries) => assert!(entries.is_empty()),
-            other => panic!("expected Results, got {other:?}"),
+    // =====================================================
+    // The search response: two trees and a wake
+    // =====================================================
+
+    use torchsnap::gadget::tree as wit_tree;
+    use torchsnap_gadget_ui::wire::{WireNode, WireTree};
+    use torchsnap_gadget_ui::{Prop, Value};
+
+    fn wit_prop(name: &str, value: wit_tree::Value) -> wit_tree::Prop {
+        wit_tree::Prop {
+            name: name.to_owned(),
+            value,
+        }
+    }
+
+    fn wit_leaf(kind: &str) -> wit_tree::Node {
+        wit_tree::Node {
+            kind: kind.to_owned(),
+            key: None,
+            props: Vec::new(),
+            children: Vec::new(),
+        }
+    }
+
+    fn wit_tree_of(nodes: Vec<wit_tree::Node>) -> wit_tree::Tree {
+        wit_tree::Tree {
+            root: 0,
+            nodes,
+            props: Vec::new(),
+        }
+    }
+
+    fn response(
+        results: Option<wit_tree::Tree>,
+        inline: Option<wit_tree::Tree>,
+        props: Vec<wit_tree::Prop>,
+    ) -> wit::SearchResponse {
+        wit::SearchResponse {
+            results,
+            inline,
+            props,
         }
     }
 
     #[test]
-    fn results_maps_to_results() {
-        let entries = vec![wit_scored_entry("a", 100), wit_scored_entry("b", 50)];
-        let response: native::GadgetResponse = wit::SearchResponse::Results(entries).into();
-        match response {
-            native::GadgetResponse::Results(entries) => {
-                assert_eq!(entries.len(), 2);
-                assert_eq!(entries[0].id, "a");
-                assert_eq!(entries[0].score, 100);
-                assert_eq!(entries[1].id, "b");
-            }
-            other => panic!("expected Results, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn a_response_with_a_wake_decodes_like_the_one_without() {
-        let ids = |response: wit::SearchResponse| match native::GadgetResponse::from(response) {
-            native::GadgetResponse::Results(entries) => entries
-                .into_iter()
-                .map(|entry| entry.id)
-                .collect::<Vec<_>>(),
-            other => panic!("expected Results, got {other:?}"),
+    fn a_response_lifts_into_the_two_tables_in_the_validators_shape() {
+        let tree = wit_tree::Tree {
+            root: 0,
+            nodes: vec![
+                wit_tree::Node {
+                    kind: "ts.results".into(),
+                    key: Some("k".into()),
+                    props: vec![
+                        wit_prop("a", wit_tree::Value::Text("x".into())),
+                        wit_prop("b", wit_tree::Value::Int(-3)),
+                        wit_prop("c", wit_tree::Value::Float(0.5)),
+                        wit_prop("d", wit_tree::Value::Flag(true)),
+                        wit_prop("e", wit_tree::Value::Nodes(vec![1])),
+                        wit_prop("f", wit_tree::Value::Texts(vec!["t".into()])),
+                        wit_prop("g", wit_tree::Value::Ints(vec![1, 2])),
+                        wit_prop("h", wit_tree::Value::Floats(vec![1.5])),
+                        wit_prop("i", wit_tree::Value::Data(vec![9])),
+                    ],
+                    children: vec![1],
+                },
+                wit_leaf("ts.item"),
+            ],
+            props: vec![wit_prop("level", wit_tree::Value::Int(1))],
         };
 
-        assert!(ids(wit::SearchResponse::NothingAndWake).is_empty());
-        assert!(search_wakes(&wit::SearchResponse::NothingAndWake));
-        assert!(search_wakes(&wit::SearchResponse::ResultsAndWake(vec![])));
-        assert!(!search_wakes(&wit::SearchResponse::Nothing));
-        assert!(!search_wakes(&wit::SearchResponse::Results(vec![])));
+        let (answer, wake) = lift_search_response(response(
+            Some(tree),
+            Some(wit_tree_of(vec![wit_leaf("ts.inline")])),
+            vec![],
+        ));
+
+        assert!(!wake);
+        let rows = answer.results.expect("a rows table");
         assert_eq!(
-            ids(wit::SearchResponse::ResultsAndWake(vec![wit_scored_entry(
-                "a", 1
-            )])),
-            ["a"]
+            rows,
+            WireTree {
+                root: 0,
+                nodes: vec![
+                    WireNode {
+                        kind: "ts.results".into(),
+                        key: Some("k".into()),
+                        props: vec![
+                            Prop::new("a", Value::Text("x".into())),
+                            Prop::new("b", Value::Int(-3)),
+                            Prop::new("c", Value::Float(0.5)),
+                            Prop::new("d", Value::Flag(true)),
+                            Prop::new("e", Value::Nodes(vec![1])),
+                            Prop::new("f", Value::Texts(vec!["t".into()])),
+                            Prop::new("g", Value::Ints(vec![1, 2])),
+                            Prop::new("h", Value::Floats(vec![1.5])),
+                            Prop::new("i", Value::Data(vec![9])),
+                        ],
+                        children: vec![1],
+                    },
+                    WireNode {
+                        kind: "ts.item".into(),
+                        key: None,
+                        props: vec![],
+                        children: vec![],
+                    },
+                ],
+                props: vec![Prop::new("level", Value::Int(1))],
+            }
         );
-    }
-
-    // =====================================================
-    // ScoredEntry conversion (WIT → native)
-    // =====================================================
-
-    fn full_wit_scored_entry() -> wit::ScoredEntry {
-        wit::ScoredEntry {
-            id: "e1".to_string(),
-            title: "Title".to_string(),
-            subtitle: Some("Sub".to_string()),
-            icon: Some(wit::EntryIcon::HeroIcon("star".to_string())),
-            score: 99,
-            title_highlight_positions: vec![0, 1, 2],
-            subtitle_highlight_positions: vec![5],
-            actions: wit::EntryActions {
-                primary: Some(wit_action(Some("Join"), r#"{"Toggle":"abc"}"#)),
-                copy: Some(wit_action(None, r#"{"CopyId":"abc"}"#)),
-                ..empty_wit_actions()
-            },
-        }
-    }
-
-    #[test]
-    fn scored_entry_maps_all_fields() {
-        let native_entry: native::ScoredEntry = full_wit_scored_entry().into();
-        assert_eq!(native_entry.id, "e1");
-        assert_eq!(native_entry.title, "Title");
-        assert_eq!(native_entry.subtitle.as_deref(), Some("Sub"));
-        assert!(
-            matches!(native_entry.icon, Some(native::EntryIcon::HeroIcon(ref s)) if s == "star")
+        assert_eq!(
+            answer.inline.expect("an inline table").nodes[0].kind,
+            "ts.inline"
         );
-        assert_eq!(native_entry.score, 99);
-        assert_eq!(native_entry.title_positions.0, vec![0, 1, 2]);
-        assert_eq!(native_entry.subtitle_positions.0, vec![5]);
     }
 
     #[test]
-    fn slots_keep_labels_and_pass_commands_through_unchanged() {
-        let native_entry: native::ScoredEntry = full_wit_scored_entry().into();
-        assert_eq!(
-            native_entry.actions.primary,
-            Some(native::Action::labeled(
-                "Join",
-                r#"{"Toggle":"abc"}"#.to_string()
-            ))
-        );
-        assert_eq!(
-            native_entry.actions.copy,
-            Some(native::Action {
-                label: None,
-                command: r#"{"CopyId":"abc"}"#.to_string(),
-            })
-        );
-        assert_eq!(native_entry.actions.iter().count(), 2);
+    fn a_response_without_trees_lifts_into_an_answer_without_tables() {
+        let (answer, wake) = lift_search_response(response(None, None, vec![]));
+        assert!(answer.results.is_none());
+        assert!(answer.inline.is_none());
+        assert!(!wake);
+    }
+
+    #[test]
+    fn only_the_wake_gadget_flag_asks_for_a_call() {
+        let flag = |name: &str, on: bool| wit_prop(name, wit_tree::Value::Flag(on));
+        let wakes =
+            |props: Vec<wit_tree::Prop>| lift_search_response(response(None, None, props)).1;
+
+        assert!(wakes(vec![flag("wake-gadget", true)]));
+        assert!(!wakes(vec![flag("wake-gadget", false)]));
+        assert!(!wakes(vec![flag("something-else", true)]));
+        assert!(!wakes(vec![wit_prop(
+            "wake-gadget",
+            wit_tree::Value::Text("true".into())
+        )]));
+        assert!(wakes(vec![
+            flag("something-else", true),
+            flag("wake-gadget", true)
+        ]));
     }
 
     #[test]
@@ -1081,32 +1085,10 @@ mod tests {
         assert!(warnings.is_empty());
     }
 
-    /// Drive an `AppIcon` entry through every public resolve entry
-    /// point — catalog entries and all three `GadgetResponse`
-    /// shapes — with and without a resolver, and confirm no
-    /// `EntryIcon::AppIcon` survives the pass in any of them.
+    /// An `AppIcon` entry of a catalog, with and without a resolver, never
+    /// survives the pass.
     #[test]
-    fn app_icon_never_survives_resolve_pass() {
-        fn assert_no_app_icon_remains(icon: &Option<native::EntryIcon>, label: &str) {
-            assert!(
-                !matches!(icon, Some(native::EntryIcon::AppIcon(_))),
-                "{label} still carries an AppIcon after resolution"
-            );
-        }
-
-        fn scored_entry_with_app_icon(id: &str) -> native::ScoredEntry {
-            native::ScoredEntry {
-                id: id.to_string(),
-                title: id.to_string(),
-                subtitle: None,
-                icon: Some(native::EntryIcon::AppIcon("com.if.Amphetamine".into())),
-                score: 1,
-                title_positions: crate::unicode::Utf16Positions::empty(),
-                subtitle_positions: crate::unicode::Utf16Positions::empty(),
-                actions: native::EntryActions::new(),
-            }
-        }
-
+    fn app_icon_never_survives_the_catalog_pass() {
         for resolver in [
             None,
             Some(StubAppIconResolver::returning(Some("/cache/icon.webp"))),
@@ -1123,70 +1105,10 @@ mod tests {
             }];
             let _warnings =
                 resolve_catalog_entries_asset_icons(&mut catalog_entries, "awake", resolver_ref);
-            assert_no_app_icon_remains(&catalog_entries[0].icon, "catalog entry");
-
-            let mut results_response =
-                native::GadgetResponse::Results(vec![scored_entry_with_app_icon("r1")]);
-            let _warnings =
-                resolve_search_response_asset_icons(&mut results_response, "awake", resolver_ref);
-            match &results_response {
-                native::GadgetResponse::Results(entries) => {
-                    assert_no_app_icon_remains(&entries[0].icon, "Results entry")
-                }
-                other => panic!("expected Results, got {other:?}"),
-            }
-
-            let mut custom_ui_response = native::GadgetResponse::CustomUI {
-                view: "picker".to_string(),
-                data: None,
-                results: vec![scored_entry_with_app_icon("c1")],
-            };
-            let _warnings =
-                resolve_search_response_asset_icons(&mut custom_ui_response, "awake", resolver_ref);
-            match &custom_ui_response {
-                native::GadgetResponse::CustomUI { results, .. } => {
-                    assert_no_app_icon_remains(&results[0].icon, "CustomUI entry")
-                }
-                other => panic!("expected CustomUI, got {other:?}"),
-            }
-
-            let mut inline_ui_response = native::GadgetResponse::InlineUI {
-                view: "result".to_string(),
-                data: None,
-                results: vec![scored_entry_with_app_icon("i1")],
-            };
-            let _warnings =
-                resolve_search_response_asset_icons(&mut inline_ui_response, "awake", resolver_ref);
-            match &inline_ui_response {
-                native::GadgetResponse::InlineUI { results, .. } => {
-                    assert_no_app_icon_remains(&results[0].icon, "InlineUI entry")
-                }
-                other => panic!("expected InlineUI, got {other:?}"),
-            }
-        }
-    }
-
-    // =====================================================
-    // EntryIcon::AppIcon conversions
-    // =====================================================
-
-    #[test]
-    fn app_icon_wit_to_native_round_trip() {
-        let native_icon: native::EntryIcon =
-            wit::EntryIcon::AppIcon("com.if.Amphetamine".to_string()).into();
-        match native_icon {
-            native::EntryIcon::AppIcon(id) => assert_eq!(id, "com.if.Amphetamine"),
-            other => panic!("expected AppIcon, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn app_icon_native_to_wit_round_trip() {
-        let wit_icon: wit::EntryIcon =
-            native::EntryIcon::AppIcon("com.if.Amphetamine".to_string()).into();
-        match wit_icon {
-            wit::EntryIcon::AppIcon(id) => assert_eq!(id, "com.if.Amphetamine"),
-            other => panic!("expected AppIcon, got {other:?}"),
+            assert!(
+                !matches!(catalog_entries[0].icon, Some(native::EntryIcon::AppIcon(_))),
+                "the catalog entry still carries an AppIcon after resolution"
+            );
         }
     }
 }

@@ -59,7 +59,11 @@ impl SearchGuest for AssetsPlugin {
     }
 
     fn search(_query: String, _matched_prefix: Option<String>) -> SearchResponse {
-        SearchResponse::Nothing
+        SearchResponse {
+            results: None,
+            inline: None,
+            props: Vec::new(),
+        }
     }
 
     fn execute(_command: String) -> Result<Vec<Effect>, String> {

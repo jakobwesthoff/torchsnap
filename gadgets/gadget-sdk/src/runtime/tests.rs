@@ -679,10 +679,8 @@ fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
     assert!(adapter::shortcut_pressed::<Counter>("s".into()).is_err());
     adapter::on_setting_changed::<Counter>("k".into(), "1".into());
     assert!(adapter::run_task::<Counter>("t".into()).is_err());
-    assert!(matches!(
-        adapter::search::<Counter>("q".into(), None),
-        crate::wit_search::SearchResponse::Nothing
-    ));
+    let answer = adapter::search::<Counter>("q".into(), None);
+    assert!(answer.results.is_none() && answer.inline.is_none() && answer.props.is_empty());
     assert!(adapter::entries::<Counter>().is_empty());
     adapter::disable::<Counter>();
     assert_eq!(stops(), 0);
@@ -691,15 +689,19 @@ fn the_calls_of_a_gadget_that_is_not_started_answer_neutrally() {
 #[test]
 fn a_search_answers_rows_with_their_actions_encoded() {
     start_counter();
-    match adapter::search::<Counter>("q".into(), Some("=".into())) {
-        crate::wit_search::SearchResponse::Results(rows) => {
-            assert_eq!(rows.len(), 1);
-            assert_eq!(rows[0].title, "count 0 prefix Some(\"=\")");
-            let primary = rows[0].actions.primary.as_ref().expect("primary action");
-            assert_eq!(primary.command, "\"Bump\"");
-        }
-        other => panic!("expected rows, got {other:?}"),
-    }
+    let answer = adapter::search::<Counter>("q".into(), Some("=".into()));
+    let tree = answer.results.expect("a rows tree");
+    let rows = torchsnap_gadget_ui::ui::validate_results(
+        &crate::tree::from_wit(&tree),
+        &torchsnap_gadget_ui::ui::Caps::HOST,
+    )
+    .expect("the rows pass the host's validator")
+    .value
+    .items;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].title, "count 0 prefix Some(\"=\")");
+    let primary = rows[0].actions.primary.as_ref().expect("primary action");
+    assert_eq!(primary.command, "\"Bump\"");
 }
 
 #[test]
@@ -767,10 +769,11 @@ fn the_wiring_forwards_every_guest_trait_to_the_gadget() {
     <CounterWiring as TasksGuest>::run_task("t".into()).expect("handled");
     <CounterWiring as SearchGuest>::execute("\"Bump\"".into()).expect("handled");
     <CounterWiring as MessagingGuest>::handle_message("m".into(), "{}".into()).expect("handled");
-    assert!(matches!(
-        <CounterWiring as SearchGuest>::search("q".into(), None),
-        crate::wit_search::SearchResponse::Results(_)
-    ));
+    assert!(
+        <CounterWiring as SearchGuest>::search("q".into(), None)
+            .results
+            .is_some()
+    );
     assert_eq!(<CounterWiring as SearchGuest>::entries().len(), 1);
     assert_eq!(
         seen(),

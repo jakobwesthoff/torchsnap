@@ -17,6 +17,7 @@ use torchsnap_gadget_ui::Effect;
 use crate::exports::torchsnap::gadget::gadget_events as wit_events;
 use crate::exports::torchsnap::gadget::search as wit_search;
 use crate::runtime::{self, Entry};
+use crate::torchsnap::gadget::tree as wit_tree;
 use crate::wit_ui_types::Effect as WitEffect;
 use crate::{Gadget, GadgetEvent, data, effects, executor, search};
 
@@ -47,7 +48,7 @@ pub fn search<G: Gadget>(
     matched_prefix: Option<String>,
 ) -> wit_search::SearchResponse {
     let Ok(done) = runtime::search::<G>(&query, matched_prefix.as_deref()) else {
-        return wit_search::SearchResponse::Nothing;
+        return search::nothing();
     };
     // Tasks the search started run to their first wait before the answer
     // leaves. What they ask of the host waits for the next `update`, and
@@ -57,15 +58,15 @@ pub fn search<G: Gadget>(
     // Effects that wait for the next `update` need a call to leave in.
     let calls_again = driven.more || !driven.effects.is_empty();
     runtime::hold(driven.effects);
-    let (response, errors) = search::encode_response(done.value);
+    let (mut response, errors) = search::encode_response(done.value);
     search::log_dropped_entries(&errors);
-    match (response, calls_again) {
-        (wit_search::SearchResponse::Nothing, true) => wit_search::SearchResponse::NothingAndWake,
-        (wit_search::SearchResponse::Results(rows), true) => {
-            wit_search::SearchResponse::ResultsAndWake(rows)
-        }
-        (response, _) => response,
+    if calls_again {
+        response.props.push(wit_tree::Prop {
+            name: "wake-gadget".to_owned(),
+            value: wit_tree::Value::Flag(true),
+        });
     }
+    response
 }
 
 /// Run the action behind `command`. A `show_message` in the answer is the

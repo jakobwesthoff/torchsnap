@@ -88,7 +88,11 @@ impl SearchGuest for TrappingCallsPlugin {
 
     fn search(query: String, _matched_prefix: Option<String>) -> SearchResponse {
         trap_on(&query, "search");
-        SearchResponse::Nothing
+        SearchResponse {
+            results: None,
+            inline: None,
+            props: Vec::new(),
+        }
     }
 
     fn execute(command: String) -> Result<Vec<Effect>, String> {

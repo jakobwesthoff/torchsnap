@@ -89,7 +89,11 @@ impl SearchGuest for RequestsGadget {
         if query == "go" {
             try_sleep();
         }
-        SearchResponse::Nothing
+        SearchResponse {
+            results: None,
+            inline: None,
+            props: Vec::new(),
+        }
     }
 
     fn execute(_command: String) -> Result<Vec<Effect>, String> {

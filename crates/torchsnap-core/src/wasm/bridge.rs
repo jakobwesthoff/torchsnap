@@ -96,6 +96,9 @@ pub struct WasmGadgetBridge {
     /// dropped with a warning at the `entries()`/`search()` call
     /// sites in `super::bindings`.
     app_icon_resolver: Option<crate::icons::AppIconResolver>,
+    /// Keeps the repair records of a gadget's search answers to one per
+    /// window.
+    ui_repairs: Mutex<super::ui_tree::UiRecordLimiter>,
     /// The live guest instance and what tears it down. Shared with the
     /// scheduler task, which must be able to report a crash.
     slot: Arc<InstanceSlot>,
@@ -718,6 +721,7 @@ impl WasmGadgetBridge {
             sql_config,
             gadget_source: source,
             app_icon_resolver,
+            ui_repairs: Mutex::default(),
             console,
             parsed_tasks,
             teardown_times: TeardownTimes::default(),
@@ -942,6 +946,24 @@ impl WasmGadgetBridge {
     /// that the instance's own call records do not cover.
     fn log(&self, level: Level, target: &'static str, message: String) {
         self.console.write(level, target, message, Vec::new(), None);
+    }
+
+    /// Write a `gadget.ui` record about a tree of a search answer. A
+    /// repair record is held back inside the limiter's window; a refusal
+    /// is always written, since it is the only trace of what the user
+    /// did not get to see.
+    fn log_ui_record(&self, record: String) {
+        let is_repair = record.starts_with(super::ui_tree::REPAIR_RECORD_PREFIX);
+        if is_repair
+            && !self
+                .ui_repairs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .allow(std::time::Instant::now())
+        {
+            return;
+        }
+        self.log(Level::Warn, "gadget.ui", record);
     }
 
     /// The error that tells the user about a gadget API mismatch. The
@@ -1564,25 +1586,34 @@ impl ErasedSearch for WasmGadgetBridge {
             return None;
         }
         match self.guest_result(&instance, instance.search(query, matched_prefix)) {
-            // `None` is reserved for "gadget not participating"
-            // (disabled / errored); an empty Results must pass
-            // through so the host can forward it and evict stale
-            // per-source entries in the launcher.
-            Ok((mut response, wake)) => {
+            // `None` is "gadget not participating": disabled, errored, or
+            // an answer without rows or an inline view. An empty rows tree
+            // passes through, so the host can forward it and evict the
+            // gadget's stale rows in the launcher.
+            Ok((answer, wake)) => {
                 if wake && let Some(lane) = self.slot.lane() {
                     lane.request_wake();
                 }
-                let warnings = super::bindings::resolve_search_response_asset_icons(
-                    &mut response,
+                let inline_permitted = self
+                    .manifest
+                    .permissions
+                    .as_ref()
+                    .is_some_and(|permissions| permissions.inline_view);
+                let converted = super::ui_tree::convert_answer(
+                    answer,
                     &self.gadget_id,
+                    inline_permitted,
                     self.app_icon_resolver
                         .as_ref()
                         .map(|r| r as &dyn super::bindings::ResolveAppIcon),
                 );
-                for w in warnings {
-                    self.log(Level::Warn, "gadget.search", w);
+                for warning in converted.warnings {
+                    self.log(Level::Warn, "gadget.search", warning);
                 }
-                Some(response)
+                for record in converted.ui_records {
+                    self.log_ui_record(record);
+                }
+                converted.response
             }
             // The instance wrote the Error.
             Err(_) => None,
@@ -1875,7 +1906,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.2, this Torchsnap needs 0.5, rebuild the gadget against the current SDK"
+                "built for gadget API 0.2, this Torchsnap needs 0.6, rebuild the gadget against the current SDK"
             ],
             "developers find the versions in the log"
         );
@@ -1884,9 +1915,9 @@ mod tests {
     #[test]
     fn enabling_a_gadget_built_for_a_newer_api_tells_the_user_to_update_torchsnap() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.6", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.7", tmp.path());
 
-        let error = Gadget::enable(&bridge).expect_err("0.6 is not the host's API");
+        let error = Gadget::enable(&bridge).expect_err("0.7 is not the host's API");
 
         assert_eq!(
             format!("{error:#}"),
@@ -1894,14 +1925,14 @@ mod tests {
         );
         assert_eq!(
             warnings(&collector),
-            ["built for gadget API 0.6, this Torchsnap supports up to 0.5, update Torchsnap"]
+            ["built for gadget API 0.7, this Torchsnap supports up to 0.6, update Torchsnap"]
         );
     }
 
     #[test]
     fn a_gadget_built_for_the_hosts_api_enables() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let (bridge, collector) = bridge_declaring_api("0.5", tmp.path());
+        let (bridge, collector) = bridge_declaring_api("0.6", tmp.path());
 
         Gadget::enable(&bridge).expect("the API matches");
 
@@ -1935,7 +1966,7 @@ mod tests {
         assert_eq!(
             warnings(&collector),
             [
-                "built for gadget API 0.1, this Torchsnap needs 0.5, rebuild the gadget against the current SDK"
+                "built for gadget API 0.1, this Torchsnap needs 0.6, rebuild the gadget against the current SDK"
             ]
         );
     }
@@ -2757,8 +2788,10 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let (bridge, _receiver) = async_bridge(tmp.path());
 
-        let response = ErasedSearch::search(&bridge, "spin", None).expect("a response");
-        assert!(matches!(response, GadgetResponse::Results(rows) if rows.is_empty()));
+        assert!(
+            ErasedSearch::search(&bridge, "spin", None).is_none(),
+            "the gadget takes no part in the list"
+        );
 
         assert_eq!(
             log_after_idle(&bridge),
@@ -2791,8 +2824,7 @@ mod tests {
         let bridge = enabled_bridge("lifecycle-only-gadget", tmp.path());
 
         assert!(ErasedSearch::entries(&bridge).is_empty());
-        let response = ErasedSearch::search(&bridge, "anything", None).expect("a response");
-        assert!(matches!(response, GadgetResponse::Results(rows) if rows.is_empty()));
+        assert!(ErasedSearch::search(&bridge, "anything", None).is_none());
         // A setting change has no listener, which is no failure.
         Gadget::setting_changed(&bridge, "key", serde_json::json!(1));
         Gadget::disable(&bridge);
@@ -2832,7 +2864,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.5.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.6.0"),
             "{error:#}"
         );
         assert!(
@@ -2855,7 +2887,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.5.0"),
+            format!("{error:#}").contains("torchsnap:gadget/gadget-events@0.6.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2869,7 +2901,7 @@ mod tests {
         });
         let error = Gadget::enable(&bridge).expect_err("no search export");
         assert!(
-            format!("{error:#}").contains("torchsnap:gadget/search@0.5.0"),
+            format!("{error:#}").contains("torchsnap:gadget/search@0.6.0"),
             "{error:#}"
         );
         assert!(!bridge.instance_is_some());
@@ -2911,7 +2943,7 @@ mod tests {
             let error = Gadget::enable(&bridge).expect_err("no gadget-events export");
             let message = format!("{error:#}");
             assert!(
-                message.contains("torchsnap:gadget/gadget-events@0.5.0")
+                message.contains("torchsnap:gadget/gadget-events@0.6.0")
                     && message.contains("settings page stats or action items"),
                 "{item:?}: {message}"
             );
@@ -2942,20 +2974,20 @@ mod tests {
             ErasedSearch::execute(&bridge, "command").expect_err("no gadget-events export");
         assert!(
             format!("{execute:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.5.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.6.0"),
             "{execute:#}"
         );
         let press = Gadget::handle_shortcut(&bridge, "id").expect_err("no gadget-events export");
         assert!(
             format!("{press:#}")
-                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.5.0"),
+                .contains("the gadget does not export torchsnap:gadget/gadget-events@0.6.0"),
             "{press:#}"
         );
         let sink: Arc<dyn crate::sinks::MessageSink> = Arc::new(|_| Ok(()));
         let message = Gadget::handle_message(&bridge, "m", serde_json::Value::Null, sink)
             .expect_err("no messaging export");
         assert!(
-            format!("{message:#}").contains("torchsnap:gadget/messaging@0.5.0"),
+            format!("{message:#}").contains("torchsnap:gadget/messaging@0.6.0"),
             "{message:#}"
         );
     }
@@ -3068,7 +3100,7 @@ mod tests {
 
         assert!(
             format!("{error:#}")
-                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.5.0"),
+                .contains("the gadget does not export torchsnap:gadget/lifecycle@0.6.0"),
             "{error:#}"
         );
     }
@@ -3082,7 +3114,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/search@0.5.0"),
+            chain.contains("type-checking export torchsnap:gadget/search@0.6.0"),
             "{chain}"
         );
     }
@@ -3097,7 +3129,7 @@ mod tests {
 
         let chain = format!("{error:#}");
         assert!(
-            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.5.0"),
+            chain.contains("type-checking export torchsnap:gadget/lifecycle@0.6.0"),
             "{chain}"
         );
         assert!(!bridge.instance_is_some());

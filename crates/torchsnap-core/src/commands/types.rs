@@ -264,7 +264,7 @@ impl<C> Serialize for EntryActions<C> {
 
 /// Icon specification for result entries. The launcher resolves
 /// these to actual rendered elements.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum EntryIcon {
     /// Name of a Heroicon (e.g. "x-circle", "cog-6-tooth").
@@ -430,12 +430,49 @@ pub enum GadgetResponse<C = String> {
         data: Option<serde_json::Value>,
         results: Vec<ScoredEntry<C>>,
     },
+    /// A search answer from a gadget with the `inline-view` permission, or
+    /// one that carries an inline view: the inline answer next to the
+    /// rows. `results: None` is a gadget that takes no part in the list.
+    WithInline {
+        inline: InlineAnswer,
+        results: Option<Vec<ScoredEntry<C>>>,
+    },
     /// Gadget requests inline UI (rendered above the result list).
     InlineUI {
         view: String,
         data: Option<serde_json::Value>,
         results: Vec<ScoredEntry<C>>,
     },
+}
+
+/// An inline view a gadget offered with a search answer, after the host
+/// validated it and resolved its icons. It is drawn above the results
+/// when it wins against the other gadgets' offers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InlineOffer {
+    /// The gadget that drew it.
+    pub owner: String,
+    /// Identity within the gadget; the launcher keys its selection and a
+    /// refresh by it.
+    pub key: String,
+    pub title: String,
+    /// 0 to 1 000; the best offer wins.
+    pub score: u32,
+    /// The commands are the strings the gadget encoded its messages to.
+    pub actions: EntryActions,
+    pub content: torchsnap_gadget_ui::ui::ValidNode<EntryIcon>,
+}
+
+/// What a gadget's answer says about its inline view.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InlineAnswer {
+    /// The gadget offers no inline view for this query. A gadget that
+    /// offered one before has taken it back.
+    None,
+    Offer(Box<InlineOffer>),
+    /// The gadget sent an inline view the host refused. The text names
+    /// the rule it broke.
+    Refused(String),
 }
 
 // =========================================================

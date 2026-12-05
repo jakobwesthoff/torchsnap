@@ -21,16 +21,14 @@ wit_bindgen::generate!({
 
 use exports::torchsnap::gadget::lifecycle::Guest as LifecycleGuest;
 use exports::torchsnap::gadget::messaging::Guest as MessagingGuest;
-use exports::torchsnap::gadget::search::{
-    CatalogEntry, Guest as SearchGuest, ScoredEntry, SearchResponse,
-};
+use exports::torchsnap::gadget::search::{CatalogEntry, Guest as SearchGuest, SearchResponse};
 use exports::torchsnap::gadget::gadget_events::{
     GadgetEvent, GadgetInfo, GadgetUpdate, Guest as GadgetEventsGuest, StatRow,
 };
 use exports::torchsnap::gadget::setting_events::Guest as SettingEventsGuest;
 use exports::torchsnap::gadget::shortcuts::Guest as ShortcutsGuest;
 use exports::torchsnap::gadget::tasks::Guest as TasksGuest;
-use torchsnap::gadget::types::EntryActions;
+use torchsnap::gadget::tree::{Node, Prop, Tree, Value};
 use torchsnap::gadget::ui_types::Effect;
 use torchsnap::host::clipboard;
 
@@ -68,24 +66,41 @@ impl ShortcutsGuest for BoundsGadget {
     }
 }
 
-/// A result with a title of the given text.
-fn entry(title: String) -> ScoredEntry {
-    ScoredEntry {
-        id: String::new(),
-        title,
-        subtitle: None,
-        icon: None,
-        score: 1,
-        title_highlight_positions: Vec::new(),
-        subtitle_highlight_positions: Vec::new(),
-        actions: EntryActions {
-            primary: None,
-            secondary: None,
-            copy: None,
-            reveal: None,
-            delete: None,
-            open_settings: None,
-        },
+/// An answer with these rows: a `ts.results` tree with one `ts.item` per
+/// title.
+fn rows(titles: Vec<String>) -> SearchResponse {
+    let mut nodes = vec![Node {
+        kind: "ts.results".to_owned(),
+        key: None,
+        props: Vec::new(),
+        children: (1..=titles.len() as u32).collect(),
+    }];
+    nodes.extend(titles.into_iter().enumerate().map(|(index, title)| Node {
+        kind: "ts.item".to_owned(),
+        key: Some(index.to_string()),
+        props: vec![Prop {
+            name: "title".to_owned(),
+            value: Value::Text(title),
+        }],
+        children: Vec::new(),
+    }));
+    SearchResponse {
+        results: Some(Tree {
+            root: 0,
+            nodes,
+            props: Vec::new(),
+        }),
+        inline: None,
+        props: Vec::new(),
+    }
+}
+
+/// An answer that takes no part in the list.
+fn nothing() -> SearchResponse {
+    SearchResponse {
+        results: None,
+        inline: None,
+        props: Vec::new(),
     }
 }
 
@@ -98,20 +113,19 @@ fn grow(bytes: usize) {
     black_box(&block);
 }
 
-/// Returns `count` results whose titles are all one allocation.
+/// Returns `count` titles that are all one allocation.
 ///
 /// # Safety
-/// The results must never be dropped or freed by the guest: every title
+/// The titles must never be dropped or freed by the guest: every title
 /// claims ownership of the same buffer. The host fails the lift before the
 /// guest frees anything.
-fn aliased_results(count: usize, title_bytes: usize) -> Vec<ScoredEntry> {
+fn aliased_titles(count: usize, title_bytes: usize) -> Vec<String> {
     let mut buffer = std::mem::ManuallyDrop::new(vec![b'a'; title_bytes]);
     let pointer = buffer.as_mut_ptr();
     (0..count)
         .map(|_| {
             // SAFETY: see the function's note; the aliases never reach a free.
-            let title = unsafe { String::from_raw_parts(pointer, title_bytes, title_bytes) };
-            entry(title)
+            unsafe { String::from_raw_parts(pointer, title_bytes, title_bytes) }
         })
         .collect()
 }
@@ -128,11 +142,11 @@ impl SearchGuest for BoundsGadget {
             },
             "sleep-300ms" => {
                 std::thread::sleep(std::time::Duration::from_millis(300));
-                SearchResponse::Nothing
+                nothing()
             }
             "sleep" => {
                 std::thread::sleep(std::time::Duration::from_secs(60));
-                SearchResponse::Nothing
+                nothing()
             }
             "sleep-loop" => loop {
                 // Each wait is a host call; the guest computes almost nothing.
@@ -148,11 +162,11 @@ impl SearchGuest for BoundsGadget {
             }
             "grow" => {
                 grow(512 * MIB);
-                SearchResponse::Nothing
+                nothing()
             }
             "grow-ok" => {
                 grow(8 * MIB);
-                SearchResponse::Nothing
+                nothing()
             }
             "reserve-then-loop" => {
                 let mut block: Vec<u8> = Vec::new();
@@ -161,20 +175,16 @@ impl SearchGuest for BoundsGadget {
                     black_box(&mut block);
                 }
             }
-            "bulk" => SearchResponse::Results(
-                (0..1_500)
-                    .map(|_| entry("b".repeat(64 * 1024)))
-                    .collect(),
-            ),
-            "alias" => SearchResponse::Results(aliased_results(1_000_000, 64 * 1024)),
-            "fill30" => SearchResponse::Results(vec![entry("f".repeat(30 * MIB))]),
+            "bulk" => rows((0..1_500).map(|_| "b".repeat(64 * 1024)).collect()),
+            "alias" => rows(aliased_titles(1_000_000, 64 * 1024)),
+            "fill30" => rows(vec!["f".repeat(30 * MIB)]),
             "clip2" => {
                 let text = "c".repeat(30 * MIB);
                 let _ = black_box(clipboard::write_text(&text));
                 let _ = black_box(clipboard::write_text(&text));
-                SearchResponse::Nothing
+                nothing()
             }
-            _ => SearchResponse::Nothing,
+            _ => nothing(),
         }
     }
 

@@ -271,21 +271,6 @@ fn encode_actions<C: Serialize>(actions: Actions<C>) -> Result<wit::EntryActions
     })
 }
 
-fn encode_scored<C: Serialize>(scored: Scored<C>) -> Result<wit::ScoredEntry, String> {
-    let score = scored.score;
-    let row = scored.item.into_parts();
-    Ok(wit::ScoredEntry {
-        actions: encode_actions(row.actions)?,
-        id: row.key,
-        title: row.title,
-        subtitle: row.subtitle,
-        icon: row.icon.map(EntryIcon::from),
-        score,
-        title_highlight_positions: row.title_highlights,
-        subtitle_highlight_positions: row.subtitle_highlights,
-    })
-}
-
 fn encode_catalog_entry<C: Serialize>(entry: CatalogEntry<C>) -> Result<wit::CatalogEntry, String> {
     Ok(wit::CatalogEntry {
         actions: encode_actions(entry.actions)?,
@@ -319,16 +304,48 @@ pub(crate) fn encode_catalog_entries<C: Serialize>(
     encode_all(entries, encode_catalog_entry)
 }
 
+/// A search response that takes no part: no rows, no inline view, no wake.
+pub(crate) fn nothing() -> wit::SearchResponse {
+    wit::SearchResponse {
+        results: None,
+        inline: None,
+        props: Vec::new(),
+    }
+}
+
+/// The two trees of an answer. A row or an inline view whose commands do
+/// not encode is dropped whole and named in the errors: kept without that
+/// action it could lose its primary action.
 pub(crate) fn encode_response<C: Serialize>(
     response: SearchResponse<C>,
 ) -> (wit::SearchResponse, Vec<String>) {
-    match response.results {
-        None => (wit::SearchResponse::Nothing, Vec::new()),
-        Some(rows) => {
-            let (rows, errors) = encode_all(rows, encode_scored);
-            (wit::SearchResponse::Results(rows), errors)
+    let mut errors = Vec::new();
+
+    let results = response.results.map(|rows| {
+        let encoded =
+            torchsnap_gadget_ui::ui::encode_results(&rows, |command| data::encode(command));
+        errors.extend(encoded.dropped.iter().map(|row| row.error.to_string()));
+        crate::tree::to_wit(encoded.tree)
+    });
+
+    let inline = response.inline.and_then(|inline| {
+        match inline.encode_with(|command| data::encode(command)) {
+            Ok(tree) => Some(crate::tree::to_wit(tree)),
+            Err(error) => {
+                errors.push(error.to_string());
+                None
+            }
         }
-    }
+    });
+
+    (
+        wit::SearchResponse {
+            results,
+            inline,
+            props: Vec::new(),
+        },
+        errors,
+    )
 }
 
 #[cfg(test)]
@@ -358,6 +375,32 @@ mod tests {
         torchsnap_gadget_ui::ui::item(id, format!("Title {id}")).title_highlights(vec![0])
     }
 
+    use crate::torchsnap::gadget::tree as wit_tree;
+    use torchsnap_gadget_ui::ui::{Caps, ValidItem, validate_results};
+    use torchsnap_gadget_ui::wire::WireTree;
+
+    /// The table a gadget sent, as the host reads it.
+    fn wire_of(tree: &wit_tree::Tree) -> WireTree {
+        crate::tree::from_wit(tree)
+    }
+
+    fn valid_items(response: &wit::SearchResponse) -> Vec<ValidItem<Icon>> {
+        let tree = response.results.as_ref().expect("the answer has rows");
+        validate_results(&wire_of(tree), &Caps::HOST)
+            .expect("the rows pass the host's validator")
+            .value
+            .items
+    }
+
+    /// One row through the whole encoding, as the host receives it.
+    fn encode_scored<C: Serialize>(scored: Scored<C>) -> Result<ValidItem<Icon>, String> {
+        let (response, errors) = encode_response(SearchResponse::results(vec![scored]));
+        if let Some(error) = errors.into_iter().next() {
+            return Err(error);
+        }
+        Ok(valid_items(&response).remove(0))
+    }
+
     // ---- Encoding -----------------------------------------
 
     #[test]
@@ -370,7 +413,7 @@ mod tests {
         )
         .expect("encodes");
 
-        let primary = encoded.actions.primary.expect("primary kept");
+        let primary = encoded.actions.primary.clone().expect("primary kept");
         assert_eq!(primary.label.as_deref(), Some("Open"));
         assert_eq!(
             data::decode::<Command>(&primary.command),
@@ -391,13 +434,13 @@ mod tests {
                 .scored(7),
         )
         .expect("encodes");
-        assert_eq!(encoded.id, "a");
+        assert_eq!(encoded.key, "a");
         assert_eq!(encoded.title, "Title a");
         assert_eq!(encoded.subtitle.as_deref(), Some("Sub"));
-        assert!(matches!(encoded.icon, Some(EntryIcon::Emoji(ref e)) if e == "x"));
+        assert_eq!(encoded.icon, Some(Icon::Emoji("x".into())));
         assert_eq!(encoded.score, 7);
-        assert_eq!(encoded.title_highlight_positions, vec![0]);
-        assert_eq!(encoded.subtitle_highlight_positions, vec![1, 2]);
+        assert_eq!(encoded.title_highlights, vec![0]);
+        assert_eq!(encoded.subtitle_highlights, vec![1, 2]);
     }
 
     #[test]
@@ -422,11 +465,9 @@ mod tests {
             row::<Unencodable>("good").scored(1),
         ]));
 
-        let wit::SearchResponse::Results(results) = response else {
-            panic!("results stay results");
-        };
+        let results = valid_items(&response);
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].id, "good");
+        assert_eq!(results[0].key, "good");
         assert_eq!(errors.len(), 1);
         assert!(errors[0].contains("cannot encode"), "{}", errors[0]);
     }
@@ -434,15 +475,83 @@ mod tests {
     #[test]
     fn a_response_without_results_encodes_to_nothing() {
         let (response, errors) = encode_response(SearchResponse::<Command>::nothing());
-        assert!(matches!(response, wit::SearchResponse::Nothing));
+        assert!(response.results.is_none(), "no rows tree");
+        assert!(response.inline.is_none(), "no inline tree");
+        assert!(response.props.is_empty(), "no wake");
         assert!(errors.is_empty());
     }
 
     #[test]
     fn a_response_with_an_empty_list_encodes_to_empty_results() {
         let (response, errors) = encode_response(SearchResponse::<Command>::results(vec![]));
-        assert!(matches!(response, wit::SearchResponse::Results(ref rows) if rows.is_empty()));
+        let tree = response.results.expect("an empty list is still a tree");
+        assert_eq!(tree.nodes.len(), 1);
+        assert_eq!(tree.nodes[0].kind, "ts.results");
+        assert!(valid_items_of(&tree).is_empty());
+        assert!(response.inline.is_none());
         assert!(errors.is_empty());
+    }
+
+    // ---- The two trees --------------------------------------
+
+    fn valid_items_of(tree: &wit_tree::Tree) -> Vec<ValidItem<Icon>> {
+        validate_results(&wire_of(tree), &Caps::HOST)
+            .expect("valid")
+            .value
+            .items
+    }
+
+    #[test]
+    fn rows_travel_as_items_of_one_results_tree_in_order_with_their_scores() {
+        let (response, _) = encode_response(SearchResponse::results(vec![
+            row::<Command>("b").scored(5),
+            row::<Command>("a").scored(9),
+        ]));
+        let tree = response.results.expect("rows");
+        assert_eq!(tree.root, 0);
+        assert_eq!(tree.nodes[0].kind, "ts.results");
+        assert_eq!(tree.nodes[0].children, vec![1, 2]);
+        let items = valid_items_of(&tree);
+        let keys: Vec<(&str, u32)> = items.iter().map(|i| (i.key.as_str(), i.score)).collect();
+        assert_eq!(keys, [("b", 5), ("a", 9)]);
+    }
+
+    #[test]
+    fn an_inline_travels_as_its_own_tree_and_keeps_its_commands() {
+        use torchsnap_gadget_ui::ui;
+        let inline = ui::inline("result", "4", ui::content::value("4", "2+2"))
+            .primary("Copy to Clipboard", Command::Copy("4".into()))
+            .scored(1000);
+        let (response, errors) =
+            encode_response(SearchResponse::<Command>::nothing().with_inline(inline));
+        assert!(errors.is_empty());
+        assert!(response.results.is_none(), "no rows tree");
+        let tree = response.inline.expect("an inline tree");
+        let checked = ui::validate_inline(&wire_of(&tree), &Caps::HOST).expect("valid inline");
+        assert_eq!(checked.value.key, "result");
+        assert_eq!(checked.value.title, "4");
+        assert_eq!(checked.value.score, 1000);
+        let primary = checked.value.actions.primary.expect("primary");
+        assert_eq!(primary.label.as_deref(), Some("Copy to Clipboard"));
+        assert_eq!(
+            data::decode::<Command>(&primary.command),
+            Ok(Command::Copy("4".into()))
+        );
+    }
+
+    #[test]
+    fn an_inline_with_an_unencodable_command_is_dropped_and_the_rows_stay() {
+        use torchsnap_gadget_ui::ui;
+        let inline = ui::inline("k", "t", ui::text("x"))
+            .primary("Go", Unencodable)
+            .scored(1);
+        let response =
+            SearchResponse::results(vec![row::<Unencodable>("a").scored(1)]).with_inline(inline);
+        let (encoded, errors) = encode_response(response);
+        assert!(encoded.inline.is_none());
+        assert_eq!(valid_items(&encoded).len(), 1);
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].contains("cannot encode"), "{}", errors[0]);
     }
 
     // ---- Deprecated types ---------------------------------
@@ -453,7 +562,7 @@ mod tests {
         let old = ScoredEntry {
             id: "k".into(),
             title: "T".into(),
-            subtitle: Some("S".into()),
+            subtitle: Some("Su".into()),
             icon: Some(EntryIcon::HeroIcon("globe-alt".into())),
             score: 42,
             title_highlight_positions: vec![0],
@@ -467,12 +576,18 @@ mod tests {
 
         assert_eq!(scored.score, 42);
         let encoded = encode_scored(scored).expect("encodes");
-        assert_eq!(encoded.id, "k");
-        assert_eq!(encoded.subtitle.as_deref(), Some("S"));
-        assert!(matches!(encoded.icon, Some(EntryIcon::HeroIcon(ref n)) if n == "globe-alt"));
-        assert_eq!(encoded.subtitle_highlight_positions, vec![1]);
+        assert_eq!(encoded.key, "k");
+        assert_eq!(encoded.subtitle.as_deref(), Some("Su"));
+        assert_eq!(encoded.icon, Some(Icon::HeroIcon("globe-alt".into())));
+        assert_eq!(encoded.subtitle_highlights, vec![1]);
         assert_eq!(
-            encoded.actions.primary.expect("primary").label.as_deref(),
+            encoded
+                .actions
+                .primary
+                .clone()
+                .expect("primary")
+                .label
+                .as_deref(),
             Some("Open")
         );
         assert!(encoded.actions.copy.is_some());
@@ -499,13 +614,20 @@ mod tests {
         let encoded = encode_scored(Scored::from(old)).expect("encodes");
 
         assert_eq!(
-            encoded.actions.primary.expect("primary").label.as_deref(),
+            encoded
+                .actions
+                .primary
+                .clone()
+                .expect("primary")
+                .label
+                .as_deref(),
             Some("The Title")
         );
         assert_eq!(
             encoded
                 .actions
                 .secondary
+                .clone()
                 .expect("secondary")
                 .label
                 .as_deref(),

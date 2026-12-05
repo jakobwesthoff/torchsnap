@@ -5,7 +5,7 @@ package test:search-only;
 
 /// A gadget that exports `lifecycle` and `search`.
 world search-only {
-  export torchsnap:gadget/lifecycle@0.5.0;
-  export torchsnap:gadget/search@0.5.0;
-  export torchsnap:gadget/gadget-events@0.5.0;
+  export torchsnap:gadget/lifecycle@0.6.0;
+  export torchsnap:gadget/search@0.6.0;
+  export torchsnap:gadget/gadget-events@0.6.0;
 }

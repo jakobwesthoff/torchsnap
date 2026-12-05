@@ -64,6 +64,7 @@ pub mod settings;
 pub mod settings_page;
 pub mod sql_storage;
 pub mod time;
+mod tree;
 pub mod website_metadata;
 
 #[cfg(feature = "testing")]

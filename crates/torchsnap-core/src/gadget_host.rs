@@ -93,6 +93,14 @@ impl Clone for ProvisioningContext {
 // Internal Helpers
 // =========================================================
 
+/// Whether an answer carries a batch of rows for the launcher. A gadget
+/// that sends no rows tree takes no part in the list: no batch evicts or
+/// replaces anything, so on a refresh its rows stay. A rows tree with no
+/// items is a batch that evicts.
+fn sends_a_batch(response: &GadgetResponse) -> bool {
+    !matches!(response, GadgetResponse::WithInline { results: None, .. })
+}
+
 /// Distinguishes CustomUI from InlineUI in `process_gadget_response`.
 enum ViewKind {
     Custom,
@@ -1310,6 +1318,9 @@ impl GadgetHost {
         let Some(response) = response else {
             return;
         };
+        if !sends_a_batch(&response) {
+            return;
+        }
         let (_view, mut entries) = self.process_gadget_response(response, gadget_id, prefix_mode);
         self.frecency.apply_scores(gadget_id, &mut entries);
         if prefix_mode {
@@ -1779,8 +1790,8 @@ impl GadgetHost {
             let (source, response) = result.expect("query search task not panicked");
 
             let response = match response {
-                Some(r) => r,
-                None => {
+                Some(r) if sends_a_batch(&r) => r,
+                _ => {
                     keystrokes.remove(&source);
                     continue;
                 }
@@ -2279,11 +2290,12 @@ fn process_gadget_response(
                 },
             ));
         }
-        GadgetResponse::Results(_) => {}
+        GadgetResponse::Results(_) | GadgetResponse::WithInline { .. } => {}
     }
 
     let entries: Vec<SourcedEntry> = match response {
         GadgetResponse::Results(results) => results,
+        GadgetResponse::WithInline { results, .. } => results.unwrap_or_default(),
         GadgetResponse::CustomUI { results, .. } | GadgetResponse::InlineUI { results, .. } => {
             results
         }
@@ -2505,7 +2517,7 @@ pub(super) mod tests {
             self
         }
 
-        fn with_search_response(mut self, response: GadgetResponse) -> Self {
+        pub(super) fn with_search_response(mut self, response: GadgetResponse) -> Self {
             self.search_response = Some(response);
             self
         }
@@ -5011,7 +5023,9 @@ mod host_services_tests {
     use super::tests::{MockGadget, scored_entry};
     use super::*;
     use crate::caps::{CapRequest, OpenerPermissions};
-    use crate::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome, ViewRequest};
+    use crate::commands::types::{
+        Action, CatalogEntry, EntryActions, InlineAnswer, NativeOutcome, ViewRequest,
+    };
     use crate::gadgets::{ErasedSearch, GadgetShortcut};
     use crate::host::testing::RecordingHost;
     use crate::settings::FileSettingsStore;
@@ -6354,6 +6368,62 @@ mod host_services_tests {
 
         assert_eq!(gadget.calls(), 1);
         assert_eq!(titles(&received), ["results answer 1", "done"]);
+    }
+
+    // ---- what a search answer without rows means ----------
+
+    fn entry_of(id: &str) -> ScoredEntry {
+        ScoredEntry {
+            id: id.to_owned(),
+            title: id.to_owned(),
+            subtitle: None,
+            icon: None,
+            score: 1,
+            title_positions: crate::unicode::Utf16Positions::empty(),
+            subtitle_positions: crate::unicode::Utf16Positions::empty(),
+            actions: EntryActions::new().primary("Open", id.to_owned()),
+        }
+    }
+
+    /// The messages a search sends to the launcher when the one gadget
+    /// answers `response`.
+    fn messages_for_answer(response: GadgetResponse) -> Vec<String> {
+        let mut fixture = fixture();
+        fixture.add_gadget(
+            Arc::new(MockGadget::new("answerer").with_search_response(response)) as Arc<dyn Gadget>,
+        );
+        let context = fixture.context();
+        fixture.host.initialize_and_start(context);
+        let host = Arc::new(fixture.host);
+        host.refresh.bind(Arc::downgrade(&host));
+        host.slots[0].running.store(true, Ordering::SeqCst);
+        let (sink, received, _arrived) = collecting_sink();
+        crate::runtime::block_on(host.search("anything", sink));
+        titles(&received)
+    }
+
+    #[test]
+    fn a_gadget_with_no_rows_tree_sends_no_batch() {
+        let messages = messages_for_answer(GadgetResponse::WithInline {
+            inline: InlineAnswer::None,
+            results: None,
+        });
+        assert_eq!(messages, ["results ", "done"], "the catalog batch and done");
+    }
+
+    #[test]
+    fn a_gadget_with_an_empty_rows_tree_sends_the_batch_that_evicts() {
+        let messages = messages_for_answer(GadgetResponse::Results(vec![]));
+        assert_eq!(messages, ["results ", "results ", "done"]);
+    }
+
+    #[test]
+    fn a_gadget_with_rows_next_to_an_inline_answer_sends_its_rows() {
+        let messages = messages_for_answer(GadgetResponse::WithInline {
+            inline: InlineAnswer::None,
+            results: Some(vec![entry_of("a")]),
+        });
+        assert_eq!(messages, ["results ", "results a", "done"]);
     }
 
     #[test]

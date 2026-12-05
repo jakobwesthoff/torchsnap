@@ -6,7 +6,7 @@ version = "0.1.0"
 wasm = "template_gadget.wasm"
 icon = "heroicons:puzzle-piece"
 prefixes = ["tpl:"]
-api = "0.5"
+api = "0.6"
 level = 1
 
 [permissions]

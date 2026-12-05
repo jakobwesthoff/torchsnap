@@ -18,7 +18,7 @@ use std::fmt;
 /// `torchsnap:gadget` and `torchsnap:host`, which carry the same one. A
 /// test pins it to the package line of both WIT files, so a version bump
 /// there fails until this follows.
-pub const HOST_GADGET_API: &str = "0.5";
+pub const HOST_GADGET_API: &str = "0.6";
 
 /// The UI level of this host: how much of the vocabulary a gadget may
 /// use. Level 1 is the only level there is.
@@ -247,7 +247,7 @@ mod tests {
         let mismatch = check(Some("0.2")).expect_err("older");
         assert_eq!(
             mismatch.to_string(),
-            "built for gadget API 0.2, this Torchsnap needs 0.5, rebuild the gadget against the current SDK"
+            "built for gadget API 0.2, this Torchsnap needs 0.6, rebuild the gadget against the current SDK"
         );
     }
 
@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn a_newer_api_tells_users_to_update_torchsnap() {
-        let mismatch = check(Some("0.6")).expect_err("newer");
+        let mismatch = check(Some("0.7")).expect_err("newer");
         assert_eq!(
             mismatch.user_message("ZeroTier"),
             "ZeroTier needs a newer version of Torchsnap. Update Torchsnap."
@@ -277,13 +277,13 @@ mod tests {
         let mismatch = from_linker_error(error).expect("names a versioned gadget import");
         assert_eq!(
             mismatch.to_string(),
-            "built for gadget API 0.1, this Torchsnap needs 0.5, rebuild the gadget against the current SDK"
+            "built for gadget API 0.1, this Torchsnap needs 0.6, rebuild the gadget against the current SDK"
         );
     }
 
     #[test]
     fn a_linker_error_for_a_newer_import_is_a_newer_api() {
-        let error = "component imports instance `torchsnap:gadget/logging@0.6.2`, but a matching \
+        let error = "component imports instance `torchsnap:gadget/logging@0.7.2`, but a matching \
             implementation was not found in the linker";
         let mismatch = from_linker_error(error).expect("names a versioned gadget import");
         assert!(mismatch.to_string().ends_with("update Torchsnap"));
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn a_linker_error_for_an_import_of_the_hosts_own_version_is_not_an_api_mismatch() {
-        let error = "component imports instance `torchsnap:host/clipboard@0.5.0`, but a matching \
+        let error = "component imports instance `torchsnap:host/clipboard@0.6.0`, but a matching \
             implementation was not found in the linker";
         assert_eq!(from_linker_error(error), None);
     }
@@ -313,12 +313,12 @@ mod tests {
         let mismatch = check(Some("1.0")).expect_err("newer major");
         assert_eq!(
             mismatch.to_string(),
-            "built for gadget API 1.0, this Torchsnap supports up to 0.5, update Torchsnap"
+            "built for gadget API 1.0, this Torchsnap supports up to 0.6, update Torchsnap"
         );
     }
 
     #[test]
     fn the_same_version_written_with_leading_zeros_passes() {
-        assert_eq!(check(Some("00.05")), Ok(()));
+        assert_eq!(check(Some("00.06")), Ok(()));
     }
 }

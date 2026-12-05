@@ -430,6 +430,10 @@ fn encode_scored<C: Serialize>(entries: Vec<ScoredEntry<C>>) -> Vec<ScoredEntry>
 fn encode_response<C: Serialize>(response: GadgetResponse<C>) -> GadgetResponse {
     match response {
         GadgetResponse::Results(results) => GadgetResponse::Results(encode_scored(results)),
+        GadgetResponse::WithInline { inline, results } => GadgetResponse::WithInline {
+            inline,
+            results: results.map(encode_scored),
+        },
         GadgetResponse::CustomUI {
             view,
             data,

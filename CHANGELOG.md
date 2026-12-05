@@ -299,6 +299,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that runs into its 10-second limit fails the gadget's start, with the
   reason under its switch in Settings, instead of failing to load it. The
   database is closed while the gadget is off.
+- The gadget API is 0.6. A gadget answers a search with a record of two
+  trees, one for the rows and one for an inline view, instead of a list of
+  rows. Rows that a gadget does not send are not an empty list any more:
+  a gadget with no rows tree takes no part in the list and keeps the rows it
+  sent before when a refresh answers with none. A row key over 128 bytes
+  drops the row. Gadgets built for API 0.5 must be rebuilt.
 - Gadgets are built against gadget API 0.4, which splits the WIT into
   the packages `torchsnap:host` (the services a gadget calls) and
   `torchsnap:gadget` (what it exports). A gadget needs only the

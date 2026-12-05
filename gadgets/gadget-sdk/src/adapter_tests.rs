@@ -313,10 +313,8 @@ fn a_task_started_in_a_search_that_outlasts_the_round_bound_gets_a_later_call() 
 
     let response = super::search::<Probe>("chain".to_owned(), None);
 
-    assert!(
-        matches!(response, crate::wit_search::SearchResponse::NothingAndWake),
-        "the answer asks the host to call update"
-    );
+    assert!(wakes(&response), "the answer asks the host to call update");
+    assert!(response.results.is_none(), "and takes no part in the list");
     assert!(log().is_empty());
 
     // No user event: the host's wake is the only reason for the calls.
@@ -338,10 +336,8 @@ fn a_search_whose_tasks_wait_on_the_host_needs_no_wake() {
 
     let response = super::search::<Probe>("fetch".to_owned(), None);
 
-    assert!(matches!(
-        response,
-        crate::wit_search::SearchResponse::Nothing
-    ));
+    assert!(!wakes(&response));
+    assert!(response.results.is_none() && response.inline.is_none());
     assert_eq!(Fakes::current().started_requests().len(), 1);
 }
 
@@ -651,10 +647,22 @@ fn a_search_that_leaves_effects_for_the_next_update_asks_to_be_called() {
     let response = super::search::<Probe>("refresh".into(), None);
 
     assert!(
-        matches!(response, wit_search::SearchResponse::NothingAndWake),
+        wakes(&response),
         "the held refresh-search needs an update to leave"
     );
     assert_eq!(effect_names(&update(Vec::new())), ["refresh-search"]);
+}
+
+/// Whether the answer asks the host to call the gadget again: the
+/// `wake-gadget` property of the search response.
+fn wakes(response: &wit_search::SearchResponse) -> bool {
+    response.props.iter().any(|prop| {
+        prop.name == "wake-gadget"
+            && matches!(
+                prop.value,
+                crate::torchsnap::gadget::tree::Value::Flag(true)
+            )
+    })
 }
 
 fn warnings() -> Vec<String> {

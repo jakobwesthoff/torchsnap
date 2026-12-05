@@ -23,7 +23,7 @@ fn encode_value(value: Value) -> wit_tree::Value {
     }
 }
 
-fn encode_prop(prop: Prop) -> wit_tree::Prop {
+pub(crate) fn encode_prop(prop: Prop) -> wit_tree::Prop {
     wit_tree::Prop {
         name: prop.name,
         value: encode_value(prop.value),

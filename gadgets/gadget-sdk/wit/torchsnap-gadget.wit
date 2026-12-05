@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.5.0;
+package torchsnap:gadget@0.6.0;
 
 /// The generic property list the UI model builds on.
 interface tree {
@@ -25,6 +25,24 @@ interface tree {
   record prop {
     name: string,
     value: value,
+  }
+
+  /// One node of a tree. `kind` names a kind of the host's vocabulary,
+  /// `key` is its identity among its siblings, and `children` index into
+  /// the node table of the tree.
+  record node {
+    kind: string,
+    key: option<string>,
+    props: list<prop>,
+    children: list<u32>,
+  }
+
+  /// A tree as a flat table. Every node is referenced at most once, only
+  /// from a lower index, and the root is index 0.
+  record tree {
+    root: u32,
+    nodes: list<node>,
+    props: list<prop>,
   }
 }
 
@@ -241,7 +259,7 @@ interface gadget-events {
 /// Optional. The host does not call this export: a setting change arrives
 /// as the `setting-changed` event of `gadget-events.update`.
 interface setting-events {
-  /// Not called by the host since 0.5.0; see `gadget-events`. `key` is
+  /// Not called by the host since 0.6.0; see `gadget-events`. `key` is
   /// relative (matching the `settings::get` argument); `value` is the new
   /// JSON-encoded value, same encoding as `settings::get`.
   ///
@@ -256,7 +274,7 @@ interface setting-events {
 interface shortcuts {
   use ui-types.{effect};
 
-  /// Not called by the host since 0.5.0; see `gadget-events`. A global
+  /// Not called by the host since 0.6.0; see `gadget-events`. A global
   /// shortcut the gadget declared in `[shortcuts]` arrives there as the
   /// `shortcut` event with the shortcut's id from the manifest. No launcher
   /// is open, so the host honours only the effects that make sense without
@@ -267,6 +285,7 @@ interface shortcuts {
 interface search {
   use types.{entry-icon, entry-actions};
   use ui-types.{effect};
+  use tree.{tree, prop};
 
   record catalog-entry {
     id: string,
@@ -277,33 +296,23 @@ interface search {
     actions: entry-actions,
   }
 
-  /// A pre-scored search result returned by query gadgets.
-  /// The gadget is responsible for scoring and highlight
-  /// position calculation.
-  record scored-entry {
-    id: string,
-    title: string,
-    subtitle: option<string>,
-    icon: option<entry-icon>,
-    score: u32,
-    /// UTF-16 code unit offsets to highlight in the title.
-    title-highlight-positions: list<u32>,
-    /// UTF-16 code unit offsets to highlight in the subtitle.
-    subtitle-highlight-positions: list<u32>,
-    actions: entry-actions,
-  }
-
-  /// What a query gadget returns from `search()`.
-  variant search-response {
-    /// Gadget has nothing to contribute for this query.
-    nothing,
-    /// Standard scored results merged into the host's list.
-    results(list<scored-entry>),
-    /// As `nothing`, and gadget-scope tasks are still ready after the
-    /// SDK's round bound: the host calls `gadget-events.update` again.
-    nothing-and-wake,
-    /// As `results`, with the same wake.
-    results-and-wake(list<scored-entry>),
+  /// What a query gadget returns from `search()`: up to two trees.
+  record search-response {
+    /// The rows, a `ts.results` tree of `ts.item` nodes. `none` means
+    /// the gadget takes no part in the list: the host sends no batch for
+    /// it, and on a refresh the rows it sent before stay. `some` with no
+    /// items is an answer of no rows, which removes the rows it sent
+    /// before.
+    results: option<tree>,
+    /// An inline view for the space above the results, a `ts.inline`
+    /// tree. Needs the `inline-view` permission. `none` removes the
+    /// gadget's inline view for the query, on a refresh too: a gadget that
+    /// wants to keep it sends it again.
+    inline: option<tree>,
+    /// Room for what later versions add. `wake-gadget` (a flag) asks the
+    /// host to call `gadget-events.update` again: tasks the search
+    /// started were still ready when the call had to stop.
+    props: list<prop>,
   }
 
   /// Return catalog entries for host-side fuzzy matching.
@@ -373,7 +382,7 @@ interface messaging {
 /// when the manifest declares no tasks, so the cost is zero
 /// for gadgets that don't use the API.
 interface tasks {
-  /// Not called by the host since 0.5.0; see `gadget-events`. The
+  /// Not called by the host since 0.6.0; see `gadget-events`. The
   /// `scheduled` event names the task by its manifest-declared `task-id`,
   /// and the gadget dispatches by name.
   run-task: func(task-id: string) -> result<_, string>;
@@ -381,20 +390,20 @@ interface tasks {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.5.0;
-  import torchsnap:host/clipboard@0.5.0;
-  import torchsnap:host/sql-storage@0.5.0;
-  import torchsnap:host/frecency@0.5.0;
-  import torchsnap:host/settings@0.5.0;
-  import torchsnap:host/opener@0.5.0;
-  import torchsnap:host/http-types@0.5.0;
-  import torchsnap:host/filesystem@0.5.0;
-  import torchsnap:host/assets@0.5.0;
-  import torchsnap:host/command-types@0.5.0;
-  import torchsnap:host/platform@0.5.0;
-  import torchsnap:host/path-resolver@0.5.0;
-  import torchsnap:host/website-metadata@0.5.0;
-  import torchsnap:host/requests@0.5.0;
+  import torchsnap:host/logging@0.6.0;
+  import torchsnap:host/clipboard@0.6.0;
+  import torchsnap:host/sql-storage@0.6.0;
+  import torchsnap:host/frecency@0.6.0;
+  import torchsnap:host/settings@0.6.0;
+  import torchsnap:host/opener@0.6.0;
+  import torchsnap:host/http-types@0.6.0;
+  import torchsnap:host/filesystem@0.6.0;
+  import torchsnap:host/assets@0.6.0;
+  import torchsnap:host/command-types@0.6.0;
+  import torchsnap:host/platform@0.6.0;
+  import torchsnap:host/path-resolver@0.6.0;
+  import torchsnap:host/website-metadata@0.6.0;
+  import torchsnap:host/requests@0.6.0;
   import types;
   import tree;
   import ui-types;

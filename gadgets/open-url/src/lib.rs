@@ -207,6 +207,10 @@ async fn look_up(domain: String) -> Command {
     Command::Looked(domain, site)
 }
 
+/// The key of the one row the gadget shows. A domain can be over the
+/// 128 bytes a key may have, and a key over that drops the row.
+const URL_ROW_KEY: &str = "url";
+
 /// The row for a detected URL: Enter opens it, Cmd+C copies it.
 fn url_row(key: String, title: String, url: &str, icon: Icon) -> ui::Item<Command> {
     ui::item(key, title)
@@ -294,7 +298,7 @@ impl Gadget for OpenUrlPlugin {
                 // so the row shows its fallback until the lookup
                 // answers.
                 let row = url_row(
-                    detected.domain.clone(),
+                    URL_ROW_KEY.to_owned(),
                     detected.domain,
                     &detected.full_url,
                     site_icon(None),
@@ -323,7 +327,8 @@ impl Gadget for OpenUrlPlugin {
             Site::Unreachable => return (SearchResponse::nothing(), Cmd::none()),
         };
 
-        let entry = url_row(detected.domain, title, &detected.full_url, icon).scored(URL_SCORE);
+        let entry =
+            url_row(URL_ROW_KEY.to_owned(), title, &detected.full_url, icon).scored(URL_SCORE);
 
         (SearchResponse::results(vec![entry]), Cmd::none())
     }
@@ -390,7 +395,7 @@ mod tests {
         let rows = response.rows();
         assert_eq!(rows.len(), 1);
         let row = &rows[0].item;
-        assert_eq!(row.key(), "example.com");
+        assert_eq!(row.key(), URL_ROW_KEY);
         assert_eq!(row.title_text(), "Example Domain");
         assert_eq!(row.subtitle_text(), Some("Open https://example.com/page"));
         assert_eq!(
@@ -443,6 +448,26 @@ mod tests {
         let rows = response.rows();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].item.title_text(), "localhost");
+    }
+
+    /// The row of a very long domain still reaches the launcher: the
+    /// host drops a row whose key is over 128 bytes, and the key must not
+    /// follow the domain.
+    #[test]
+    fn a_domain_of_200_bytes_still_yields_a_row_the_host_accepts() {
+        use torchsnap_gadget_sdk::prelude::ui;
+
+        let domain = format!("{0}.{0}.{0}.com", "a".repeat(63));
+        assert!(domain.len() > 128, "{}", domain.len());
+        let gadget = started();
+        Fakes::current().set_website(&domain, LookupResult::Unreachable);
+        let response = answer(&gadget, &format!("https://{domain}"));
+
+        let rows = response.results.expect("the typed scheme commits to a row");
+        let encoded = ui::encode_results(&rows, |command| Ok(format!("{command:?}")));
+        let checked =
+            ui::validate_results(&encoded.tree, &ui::Caps::HOST).expect("the rows validate");
+        assert_eq!(checked.value.items.len(), 1, "{:?}", checked.diagnostics);
     }
 
     #[test]
