@@ -4,13 +4,16 @@
 
 //! The install review as a modal over the settings window.
 
+use std::cell::Cell;
+
 use gpui::{
-    AnyElement, App, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
-    StatefulInteractiveElement, Styled, div, px, svg,
+    AnyElement, App, ElementId, FontWeight, InteractiveElement, IntoElement, ParentElement,
+    SharedString, StatefulInteractiveElement, Styled, Text, div, px, svg,
 };
 use torchsnap_core::gadget_install::permission_groups::{EntryTag, GroupEntry, PermissionGroup};
 use torchsnap_core::gadget_install::review::Change;
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonSize, ButtonVariant};
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::disclosure::Disclosure;
@@ -19,6 +22,29 @@ use torchsnap_ui::theme;
 
 use super::review::{Body, Identity, Notice, ReviewView, Reviewed, describe};
 use crate::install;
+
+/// Hands out the text nodes of one review. The review has far more
+/// strings than a fixed name could tell apart, so each gets the next
+/// number below the request's id.
+struct Nodes {
+    owner: ElementId,
+    next: Cell<usize>,
+}
+
+impl Nodes {
+    fn new(request_id: &str) -> Self {
+        Self {
+            owner: SharedString::from(format!("install-review-text-{request_id}")).into(),
+            next: Cell::new(0),
+        }
+    }
+
+    fn text(&self, string: impl Into<SharedString>) -> Text {
+        let n = self.next.get();
+        self.next.set(n + 1);
+        a11y_text::text(&self.owner, format!("text-{n}"), string)
+    }
+}
 
 /// The tallest the review's body grows before it scrolls.
 const BODY_MAX_HEIGHT: f32 = 320.0;
@@ -49,7 +75,7 @@ pub fn review_modal(cx: &App) -> Option<Modal> {
     )
     .on_cancel(cancel.clone());
 
-    modal = modal.child(body(&view, &request.id, cx));
+    modal = modal.child(body(&view, &request.id, &Nodes::new(&request.id), cx));
     modal = modal.secondary(
         Button::new("install-cancel", view.cancel)
             .variant(ButtonVariant::Quiet)
@@ -68,14 +94,14 @@ pub fn review_modal(cx: &App) -> Option<Modal> {
     Some(modal)
 }
 
-fn body(view: &ReviewView, request_id: &str, cx: &App) -> AnyElement {
+fn body(view: &ReviewView, request_id: &str, nodes: &Nodes, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let text = |text: String| {
         div()
             .text_size(px(14.))
             .line_height(px(20.))
             .text_color(palette.text_secondary)
-            .child(text)
+            .child(nodes.text(text))
             .into_any_element()
     };
     // A gadget with many grants outgrows the window, so the body
@@ -95,22 +121,19 @@ fn body(view: &ReviewView, request_id: &str, cx: &App) -> AnyElement {
         Body::Failed { file_name, message } => {
             column = column
                 .child(text(file_name.clone()))
-                .child(failure(message, None, request_id, cx));
+                .child(failure(message, None, request_id, nodes, cx));
         }
         Body::Rejected {
             identity,
             reason,
             detail,
         } => {
-            column = column.child(identity_block(identity, cx)).child(failure(
-                reason,
-                detail.as_deref(),
-                request_id,
-                cx,
-            ));
+            column = column
+                .child(identity_block(identity, nodes, cx))
+                .child(failure(reason, detail.as_deref(), request_id, nodes, cx));
         }
         Body::Reviewed(reviewed) => {
-            column = reviewed_block(column, reviewed, cx);
+            column = reviewed_block(column, reviewed, nodes, cx);
         }
     }
     column.into_any_element()
@@ -118,14 +141,20 @@ fn body(view: &ReviewView, request_id: &str, cx: &App) -> AnyElement {
 
 /// A sentence in the error colour and, when there is one, the technical
 /// error behind it with a button to copy it.
-fn failure(reason: &str, detail: Option<&str>, request_id: &str, cx: &App) -> AnyElement {
+fn failure(
+    reason: &str,
+    detail: Option<&str>,
+    request_id: &str,
+    nodes: &Nodes,
+    cx: &App,
+) -> AnyElement {
     let palette = theme::palette(cx);
     let mut block = div().flex().flex_col().gap(px(8.)).child(
         div()
             .text_size(px(14.))
             .line_height(px(20.))
             .text_color(palette.error)
-            .child(reason.to_owned()),
+            .child(nodes.text(reason.to_owned())),
     );
     let copyable = match detail {
         Some(detail) => format!("{reason}\n{detail}"),
@@ -141,7 +170,7 @@ fn failure(reason: &str, detail: Option<&str>, request_id: &str, cx: &App) -> An
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.text_secondary)
-                .child(detail.to_owned()),
+                .child(nodes.text(detail.to_owned())),
         );
     }
     block
@@ -159,14 +188,14 @@ fn failure(reason: &str, detail: Option<&str>, request_id: &str, cx: &App) -> An
         .into_any_element()
 }
 
-fn identity_block(identity: &Identity, cx: &App) -> AnyElement {
+fn identity_block(identity: &Identity, nodes: &Nodes, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let line = |text: String, size: f32, color| {
         div()
             .text_size(px(size))
             .line_height(px(size + 4.))
             .text_color(color)
-            .child(text)
+            .child(nodes.text(text))
     };
     let mut block = div().flex().flex_col().gap(px(2.)).child(
         line(identity.name_and_version.clone(), 14., palette.text_primary)
@@ -186,10 +215,11 @@ fn identity_block(identity: &Identity, cx: &App) -> AnyElement {
 fn reviewed_block(
     column: gpui::Stateful<gpui::Div>,
     reviewed: &Reviewed,
+    nodes: &Nodes,
     cx: &App,
 ) -> gpui::Stateful<gpui::Div> {
     let palette = theme::palette(cx);
-    let mut column = column.child(identity_block(&reviewed.identity, cx));
+    let mut column = column.child(identity_block(&reviewed.identity, nodes, cx));
     if let Some(Notice { text, warning }) = &reviewed.notice {
         let (color, role) = if *warning {
             (palette.warning, Role::Alert)
@@ -203,7 +233,7 @@ fn reviewed_block(
                     .text_size(px(14.))
                     .line_height(px(20.))
                     .text_color(color)
-                    .child(text.clone()),
+                    .child(nodes.text(text.clone())),
             ),
         );
     }
@@ -213,7 +243,7 @@ fn reviewed_block(
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.text_secondary)
-                .child(summary.clone()),
+                .child(nodes.text(summary.clone())),
         );
     }
     if reviewed.groups.is_empty() {
@@ -222,16 +252,16 @@ fn reviewed_block(
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.text_muted)
-                .child("This gadget asks for no permissions."),
+                .child(nodes.text("This gadget asks for no permissions.")),
         );
     }
     for group in &reviewed.groups {
-        column = column.child(group_block(group, reviewed.show_changes, cx));
+        column = column.child(group_block(group, reviewed.show_changes, nodes, cx));
     }
     column
 }
 
-fn group_block(group: &PermissionGroup, show_changes: bool, cx: &App) -> AnyElement {
+fn group_block(group: &PermissionGroup, show_changes: bool, nodes: &Nodes, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let icon = group
         .icon
@@ -243,10 +273,10 @@ fn group_block(group: &PermissionGroup, show_changes: bool, cx: &App) -> AnyElem
             .line_height(px(16.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(palette.text_secondary)
-            .child(group.title),
+            .child(nodes.text(group.title)),
     );
     if group.broad {
-        heading = heading.child(tag("Broad access", palette.warning, cx));
+        heading = heading.child(tag("Broad access", palette.warning, nodes, cx));
     }
     let mut lines = div().flex().flex_col().gap(px(2.)).min_w_0().child(heading);
     if let Some(note) = group.note {
@@ -255,11 +285,11 @@ fn group_block(group: &PermissionGroup, show_changes: bool, cx: &App) -> AnyElem
                 .text_size(px(12.))
                 .line_height(px(16.))
                 .text_color(palette.text_muted)
-                .child(note),
+                .child(nodes.text(note)),
         );
     }
     for entry in &group.entries {
-        lines = lines.child(entry_block(entry, show_changes, cx));
+        lines = lines.child(entry_block(entry, show_changes, nodes, cx));
     }
     if !group.other_systems.is_empty() {
         // Grants for paths that exist on another system only stay out of
@@ -269,7 +299,7 @@ fn group_block(group: &PermissionGroup, show_changes: bool, cx: &App) -> AnyElem
             format!("+{} for other systems", group.other_systems.len()),
         );
         for entry in &group.other_systems {
-            other = other.child(entry_block(entry, show_changes, cx));
+            other = other.child(entry_block(entry, show_changes, nodes, cx));
         }
         lines = lines.child(other);
     }
@@ -295,7 +325,7 @@ fn group_block(group: &PermissionGroup, show_changes: bool, cx: &App) -> AnyElem
         .into_any_element()
 }
 
-fn entry_block(entry: &GroupEntry, show_changes: bool, cx: &App) -> AnyElement {
+fn entry_block(entry: &GroupEntry, show_changes: bool, nodes: &Nodes, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let removed = entry.change == Change::Removed;
     let line = |text: String, tags: &[EntryTag], marker: Option<&'static str>| {
@@ -308,15 +338,15 @@ fn entry_block(entry: &GroupEntry, show_changes: bool, cx: &App) -> AnyElement {
             .line_height(px(16.))
             .text_color(palette.text_muted)
             .child(if removed {
-                div().line_through().child(text)
+                div().line_through().child(nodes.text(text))
             } else {
-                div().child(text)
+                div().child(nodes.text(text))
             });
         for entry_tag in tags {
-            row = row.child(tag(entry_tag.label, palette.warning, cx));
+            row = row.child(tag(entry_tag.label, palette.warning, nodes, cx));
         }
         if let Some(marker) = marker {
-            row = row.child(tag(marker, palette.accent, cx));
+            row = row.child(tag(marker, palette.accent, nodes, cx));
         }
         row
     };
@@ -344,7 +374,7 @@ fn entry_block(entry: &GroupEntry, show_changes: bool, cx: &App) -> AnyElement {
 }
 
 /// A small label, such as "Broad access" or "New".
-fn tag(label: &'static str, color: gpui::Hsla, _cx: &App) -> AnyElement {
+fn tag(label: &'static str, color: gpui::Hsla, nodes: &Nodes, _cx: &App) -> AnyElement {
     div()
         .px(px(4.))
         .rounded(px(4.))
@@ -353,6 +383,28 @@ fn tag(label: &'static str, color: gpui::Hsla, _cx: &App) -> AnyElement {
         .line_height(px(14.))
         .font_weight(FontWeight::MEDIUM)
         .text_color(color)
-        .child(label)
+        .child(nodes.text(label))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_string_of_a_review_is_a_node_with_its_own_id() {
+        let nodes = Nodes::new("req-1");
+        let first = nodes.text("Weather 1.0");
+        let second = nodes.text("Weather 1.0");
+        assert!(first.id().is_some(), "the text has no id");
+        assert_ne!(first.id(), second.id());
+        assert_eq!(first.text().as_ref(), "Weather 1.0");
+    }
+
+    #[test]
+    fn two_requests_never_share_an_id() {
+        let a = Nodes::new("req-1").text("x");
+        let b = Nodes::new("req-2").text("x");
+        assert_ne!(a.id(), b.id());
+    }
 }
