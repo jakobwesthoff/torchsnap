@@ -214,6 +214,7 @@ fn available_view(
                     ScrollView::new("update-notes-scroll")
                         .aria_label("Release notes")
                         .track(&window.notes_scroll)
+                        .size_full()
                         .child(v_flex().gap(px(16.)).p(px(12.)).children(sections)),
                 ),
         )

@@ -313,9 +313,15 @@ fn a_link_that_takes_focus_scrolls_into_view_of_its_scroll_view(cx: &mut TestApp
     let (_, cx) = probe(cx, move || {
         gpui::div()
             .h(px(100.))
-            .child(ScrollView::new("notes-scroll").track(&tracked).child(
-                MarkdownView::new("notes", document.clone(), |_, _, _, _| {}).scroll(&tracked),
-            ))
+            .child(
+                ScrollView::new("notes-scroll")
+                    .track(&tracked)
+                    .size_full()
+                    .child(
+                        MarkdownView::new("notes", document.clone(), |_, _, _, _| {})
+                            .scroll(&tracked),
+                    ),
+            )
             .into_any_element()
     });
     assert_eq!(f32::from(handle.offset().y), 0.0);
@@ -344,9 +350,15 @@ fn scrolled_notes<'a>(
     let (_, cx) = probe(cx, move || {
         gpui::div()
             .h(px(100.))
-            .child(ScrollView::new("notes-scroll").track(&tracked).child(
-                MarkdownView::new("notes", document.clone(), |_, _, _, _| {}).scroll(&tracked),
-            ))
+            .child(
+                ScrollView::new("notes-scroll")
+                    .track(&tracked)
+                    .size_full()
+                    .child(
+                        MarkdownView::new("notes", document.clone(), |_, _, _, _| {})
+                            .scroll(&tracked),
+                    ),
+            )
             .into_any_element()
     });
     (handle, cx)

@@ -33,6 +33,7 @@ impl Render for Host {
         div().w(px(WIDTH)).h(px(VIEWPORT)).child(
             ScrollView::new("scroller")
                 .track(&self.handle)
+                .size_full()
                 .children((0..self.rows).map(|row| {
                     div()
                         .h(px(ROW))
@@ -51,12 +52,16 @@ impl Render for Untracked {
         div()
             .w(px(WIDTH))
             .h(px(VIEWPORT))
-            .child(ScrollView::new("untracked").children((0..20).map(|row| {
-                div()
-                    .h(px(ROW))
-                    .child(format!("row {row}"))
-                    .into_any_element()
-            })))
+            .child(
+                ScrollView::new("untracked")
+                    .size_full()
+                    .children((0..20).map(|row| {
+                        div()
+                            .h(px(ROW))
+                            .child(format!("row {row}"))
+                            .into_any_element()
+                    })),
+            )
     }
 }
 
@@ -170,10 +175,11 @@ fn a_view_without_a_handle_keeps_its_own_position(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_fitted_view_takes_the_height_of_content_below_its_cap(cx: &mut TestAppContext) {
+fn a_view_with_a_maximum_height_takes_the_height_of_content_below_it(cx: &mut TestAppContext) {
     let height = crate::test_support::laid_out_height(cx, || {
         ScrollView::new("fitted")
-            .fit_content(VIEWPORT)
+            .w_full()
+            .max_h(px(VIEWPORT))
             .child(div().h(px(40.)))
             .into_any_element()
     });
@@ -181,13 +187,14 @@ fn a_fitted_view_takes_the_height_of_content_below_its_cap(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn a_fitted_view_stops_at_its_cap_and_scrolls_the_rest(cx: &mut TestAppContext) {
+fn a_view_with_a_maximum_height_stops_there_and_scrolls_the_rest(cx: &mut TestAppContext) {
     let handle = ScrollHandle::new();
     let tracked = handle.clone();
     let (bounds, cx) = crate::test_support::probe(cx, move || {
         ScrollView::new("fitted")
             .track(&tracked)
-            .fit_content(VIEWPORT)
+            .w_full()
+            .max_h(px(VIEWPORT))
             .child(div().h(px(1000.)))
             .into_any_element()
     });
@@ -197,16 +204,42 @@ fn a_fitted_view_stops_at_its_cap_and_scrolls_the_rest(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-fn a_natural_view_takes_the_height_of_its_content_however_tall(cx: &mut TestAppContext) {
+fn a_view_of_auto_height_takes_the_height_of_its_content_however_tall(cx: &mut TestAppContext) {
     for content in [40.0, 1000.0] {
         let height = crate::test_support::laid_out_height(cx, move || {
             ScrollView::new("natural")
-                .natural_height()
+                .w_full()
+                .flex_shrink(1.0)
                 .child(div().h(px(content)))
                 .into_any_element()
         });
         assert_eq!(height, content);
     }
+}
+
+#[gpui::test]
+fn a_view_shrinks_as_a_flex_item_to_the_room_its_parent_leaves(cx: &mut TestAppContext) {
+    // A scroll container's automatic minimum is 0, so the view gives way to
+    // the 100 px column instead of taking its 1000 px of content.
+    let handle = ScrollHandle::new();
+    let tracked = handle.clone();
+    let (_, cx) = crate::test_support::probe(cx, move || {
+        div()
+            .flex()
+            .flex_col()
+            .h(px(VIEWPORT))
+            .child(
+                ScrollView::new("shrinks")
+                    .track(&tracked)
+                    .w_full()
+                    .flex_shrink(1.0)
+                    .child(div().h(px(1000.))),
+            )
+            .into_any_element()
+    });
+    settle(cx);
+    assert_eq!(f32::from(handle.bounds().size.height), VIEWPORT);
+    assert_eq!(f32::from(handle.max_offset().y), 1000.0 - VIEWPORT);
 }
 
 #[gpui::test]
@@ -219,6 +252,7 @@ fn the_content_area_lays_out_its_children_as_styled_and_scrolls_the_rest(cx: &mu
             .child(
                 ScrollView::new("styled")
                     .track(&tracked)
+                    .size_full()
                     .content_style(|content| content.flex().flex_col().gap(px(10.)))
                     .child(
                         div()
@@ -249,6 +283,7 @@ fn a_child_of_the_content_area_takes_a_percentage_of_the_view(cx: &mut TestAppCo
             .h(px(VIEWPORT))
             .child(
                 ScrollView::new("percent")
+                    .size_full()
                     .content_style(|content| content.flex().flex_col())
                     .child(
                         div()

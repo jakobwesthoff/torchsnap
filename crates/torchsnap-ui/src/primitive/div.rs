@@ -7,18 +7,13 @@
 
 use std::rc::Rc;
 
-use gpui::{
-    AnyElement, App, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
-    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder,
-};
+use gpui::{AnyElement, App, InteractiveElement, IntoElement, ParentElement, Styled, Window, div};
 use torchsnap_ui_kit::Primitive;
-use torchsnap_ui_kit::Size;
 use torchsnap_ui_kit::primitives::DivProps;
 use torchsnap_ui_kit::tokens::OverflowMode;
 
 use super::{Context, TreeOwner, children, look, style};
-use crate::scroll::Scrollbar;
-use crate::scroll::source::Horizontal;
+use crate::scroll::ScrollView;
 use crate::theme::Theme;
 
 pub(super) fn render<A: Clone + 'static>(
@@ -60,15 +55,12 @@ pub(super) fn render<A: Clone + 'static>(
 // Scroll container
 // =========================================================
 
-// A `div` that scrolls on an axis is two boxes: an outer one that takes
-// the div's sizing and holds a scrollbar per scrolling axis, and the
-// content area inside it that fills it, carries the layout and the look,
-// and scrolls. The bars cannot stand in the content area, which moves
-// every child it holds by the scroll offset.
-//
-// The scroll and focus handles live in keyed state under the node's path,
-// which holds its key: a new tree with the same key keeps the offset, and
-// a new key starts at 0. A scrolling div always has a key (its `check`).
+// A `div` that scrolls on an axis is drawn as a `ScrollView`: the view
+// takes the div's sizing like any box, and its content area carries the
+// layout and the look. The view keeps its scroll offset, and the div its
+// focus handle, in keyed state under the node's path, which holds its key:
+// a new tree with the same key keeps them, and a new key starts over. A
+// scrolling div always has a key (its `check`).
 
 fn scroll_container<A: Clone + 'static>(
     props: &DivProps<Primitive<A>>,
@@ -78,72 +70,30 @@ fn scroll_container<A: Clone + 'static>(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let scroll = window
-        .use_keyed_state(context.part("scroll"), cx, |_, _| ScrollHandle::new())
-        .read(cx)
-        .clone();
-    // The focus handle makes the container a stop the keyboard can reach;
-    // the walk that orders the tab stops comes in step 1.6 of the plan.
+    // The focus handle makes the content area a stop the keyboard can
+    // reach; the owner moves the focus along the stops of `stops`.
     let focus = window
         .use_keyed_state(context.part("focus"), cx, |_, cx| cx.focus_handle())
         .read(cx)
         .clone();
+    let view = ScrollView::new(context.part("scroll"))
+        .overflow(props.overflow.x, props.overflow.y)
+        .track_focus(&focus);
+    let view = style::apply_sizing(view, &props.sizing);
 
-    let mut outer = style::apply_sizing(div(), &props.sizing).relative();
-    // A scroll container may shrink below its content, which is what makes
-    // it scroll inside a parent of limited size, unless the author sets a
-    // minimum of their own.
-    if props.sizing.min.width == Size::Auto {
-        outer = outer.min_w_0();
-    }
-    if props.sizing.min.height == Size::Auto {
-        outer = outer.min_h_0();
-    }
-    if let Some(key) = &props.key {
-        let key = key.clone();
-        outer = outer.debug_selector(move || key);
-    }
-
-    let content = style::apply_layout(div(), &props.layout).size_full();
-    let content = look::apply_look(content, &props.look, context, theme);
-    let content = look::apply_pressed(content.id(context.id()), &props.look, context, theme);
-    let (x, y) = (props.overflow.x, props.overflow.y);
-    let content = match (x.scrolls(), y.scrolls()) {
-        (true, true) => content.overflow_scroll(),
-        (true, false) => content.overflow_x_scroll(),
-        (false, _) => content.overflow_y_scroll(),
-    };
-    // The other axis keeps its own rule: `hidden` clips it, `visible` lets
-    // the content show past the edge.
-    let content = match (x, y) {
-        (OverflowMode::Hidden, _) => content.overflow_x_hidden(),
-        (_, OverflowMode::Hidden) => content.overflow_y_hidden(),
-        _ => content,
-    };
-    let children = children(&props.children, context, owner, window, cx);
-    let content = content
-        .track_scroll(&scroll)
-        .track_focus(&focus)
-        .children(children);
-
-    outer
-        .child(content)
-        .when(y.scrolls(), |outer| {
-            let bar = Scrollbar::new(context.part("bar-y"), scroll.clone());
-            outer.child(if y == OverflowMode::Scroll {
-                bar.always_visible()
-            } else {
-                bar
-            })
-        })
-        .when(x.scrolls(), |outer| {
-            let bar =
-                Scrollbar::new(context.part("bar-x"), Horizontal(scroll.clone())).horizontal();
-            outer.child(if x == OverflowMode::Scroll {
-                bar.always_visible()
-            } else {
-                bar
-            })
-        })
+    let layout = props.layout;
+    let look = props.look;
+    let key = props.key.clone();
+    let (context_in, theme) = (context.clone(), *theme);
+    let view = view.content_style(move |content| {
+        let content = style::apply_layout(content, &layout);
+        let content = look::apply_look(content, &look, &context_in, &theme);
+        let content = look::apply_pressed(content, &look, &context_in, &theme);
+        match key {
+            Some(key) => content.debug_selector(move || key),
+            None => content,
+        }
+    });
+    view.children(children(&props.children, context, owner, window, cx))
         .into_any_element()
 }

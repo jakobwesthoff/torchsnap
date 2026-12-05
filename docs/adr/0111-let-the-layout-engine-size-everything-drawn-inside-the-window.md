@@ -86,10 +86,9 @@ Reading measured bounds after layout, for hit tests, scrolling, painting
 and image decode, is not geometry the rules flag; G5 bans writing a
 measured value into a size or offset call.
 
-The rule is enforced by five source rules in the architecture test,
+The rule is enforced by four source rules in the architecture test,
 written on `syn`:
 
-- G1: no `fit_content(..)`.
 - G2: no identifier that names a `room`.
 - G3: no `+` or `-` with a `*HEIGHT` constant among its operands outside
   a `const` or `static`.

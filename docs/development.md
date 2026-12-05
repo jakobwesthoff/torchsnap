@@ -145,10 +145,10 @@ Other rules the test checks:
   `TextStep` in a `LabelTone`, and `.text_step(step, &metrics)` sets a step
   on a container. `torchsnap-ui` has a ceiling of its own for the glyph
   sizes of icons.
-- The layout engine sizes everything drawn inside a window (ADR 0111). Five
-  source rules in `tests/architecture/geometry.rs` ban `fit_content`, a
-  `room` name, a sum of `*HEIGHT` constants, arithmetic in a size call
-  and a measured value written back into one. What stays is on the list
+- The layout engine sizes everything drawn inside a window (ADR 0111). Four
+  source rules in `tests/architecture/geometry.rs` ban a `room` name, a
+  sum of `*HEIGHT` constants, arithmetic in a size call and a measured
+  value written back into one. What stays is on the list
   in that file, each entry with its reason; the list may only shrink. The
   accepted numbers are the list window and the launcher window's size.
 - Only `src/shell/registry.rs` calls `.remove_window()`. Clippy's

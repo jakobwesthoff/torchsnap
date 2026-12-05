@@ -144,7 +144,7 @@ pub fn definite(space: Space) -> DefiniteLength {
 }
 
 /// How a `div` places its children.
-pub fn apply_layout(element: Div, layout: &Layout) -> Div {
+pub fn apply_layout<E: Styled>(element: E, layout: &Layout) -> E {
     let element = match layout.display {
         Display::Flex => match layout.axis {
             Axis::Horizontal => element.flex().flex_row(),
@@ -184,7 +184,7 @@ pub fn apply_layout(element: Div, layout: &Layout) -> Div {
 
 /// How a `div` sizes itself in its parent. The grid placement applies to
 /// columns and rows alike; the parent's tracks decide which one counts.
-pub fn apply_sizing(element: Div, sizing: &Sizing) -> Div {
+pub fn apply_sizing<E: Styled>(element: E, sizing: &Sizing) -> E {
     let mut element = element
         .flex_grow(sizing.grow)
         .flex_shrink(sizing.shrink)
@@ -214,7 +214,12 @@ pub fn apply_sizing(element: Div, sizing: &Sizing) -> Div {
 /// One look of a `div`: its fill, borders and radius. Sides with
 /// different border tokens take the colour of the first side that has
 /// one, since GPUI draws one border colour per element.
-pub fn apply_style(element: Div, style: &Style, palette: &Palette, metrics: &Metrics) -> Div {
+pub fn apply_style<E: Styled>(
+    element: E,
+    style: &Style,
+    palette: &Palette,
+    metrics: &Metrics,
+) -> E {
     let mut element = element;
     if let Some(fill) = style.fill {
         element = element.bg(fill_colour(fill, palette));

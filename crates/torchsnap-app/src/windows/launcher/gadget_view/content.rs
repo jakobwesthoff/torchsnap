@@ -149,10 +149,7 @@ impl Cap {
 
     /// `view` as tall as its content up to the cap, scrolling the rest.
     fn scroll_view(self, view: ScrollView) -> ScrollView {
-        match self {
-            Cap::Parent => view.natural_height(),
-            Cap::Points(points) => view.fit_content(points),
-        }
+        self.height(view.w_full())
     }
 }
 

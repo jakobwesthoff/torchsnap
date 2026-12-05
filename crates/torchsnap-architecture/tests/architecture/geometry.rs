@@ -7,8 +7,6 @@
 //! The rules find the shapes that compute geometry in code, by name and
 //! form, in the production source of the app and the ui crate:
 //!
-//! - G1: `fit_content(..)` on a scroll view. A scroll area takes its
-//!   height from its parent's flex, not from a cap passed down.
 //! - G2: an identifier that names a `room`. A room is a height handed down
 //!   so a child can cap itself, and the child's parent can size it.
 //! - G3: a `+` or `-` that has a `*HEIGHT` constant among its operands
@@ -61,7 +59,7 @@ struct Finding {
     detail: String,
 }
 
-/// Reads one file for the rules G1 to G5, skipping what builds on a test
+/// Reads one file for the rules G2 to G5, skipping what builds on a test
 /// build only.
 #[derive(Default)]
 struct Geometry {
@@ -249,9 +247,6 @@ impl<'ast> Visit<'ast> for Geometry {
     fn visit_expr_method_call(&mut self, call: &'ast ExprMethodCall) {
         let method = call.method.to_string();
         let line = line_of(call.method.span());
-        if method == "fit_content" {
-            self.record("G1", line, &method);
-        }
         if SIZE_METHODS.contains(&method.as_str()) {
             let mut argument = SizeArgument::default();
             call.args.iter().for_each(|arg| argument.visit_expr(arg));
@@ -300,12 +295,6 @@ const ALLOWED: &[Allowed] = &[
         file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
         what: "image_box",
         reason: "the inline frame is as tall as its content up to its token, so no ancestor has a definite height: it caps an image by the token in points",
-    },
-    Allowed {
-        rule: "G1",
-        file: "torchsnap-app/src/windows/launcher/gadget_view/content.rs",
-        what: "scroll_view",
-        reason: "the inline frame is as tall as its content up to its token, so no ancestor has a definite height: it caps a scroll area by the token in points",
     },
     Allowed {
         rule: "G3",
@@ -492,12 +481,6 @@ mod planted {
     }
 
     #[test]
-    fn g1_fit_content_is_caught() {
-        let text = "fn f(view: V) { view.fit_content(self.limit); }";
-        assert_eq!(rules_of(text), ["G1"]);
-    }
-
-    #[test]
     fn g2_a_room_name_is_caught_as_a_field_a_function_and_a_parameter() {
         for text in [
             "struct S { room: f32 }",
@@ -559,7 +542,7 @@ mod planted {
 
     #[test]
     fn code_that_builds_on_a_test_build_only_is_not_read() {
-        let text = "#[cfg(test)]\nmod t { fn f(room: f32) { v.fit_content(room); } }\n#[cfg(test)]\nfn g(room: f32) {}";
+        let text = "#[cfg(test)]\nmod t { fn f(room: f32) { v.max_h(px(room)); } }\n#[cfg(test)]\nfn g(room: f32) {}";
         assert!(rules_of(text).is_empty());
     }
 
@@ -580,7 +563,7 @@ mod planted {
         assert!(covers(&entry, "torchsnap-app/src/a/b.rs", &finding));
         assert!(!covers(&entry, "torchsnap-app/src/c/b.rs", &finding));
         let other_rule = Finding {
-            rule: "G1",
+            rule: "G3",
             ..finding.clone()
         };
         assert!(!covers(&entry, "torchsnap-app/src/a/b.rs", &other_rule));

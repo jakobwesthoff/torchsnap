@@ -36,7 +36,11 @@ fn scroll_view(_: &mut Window, cx: &mut App) -> AnyElement {
     let rows = (0..30).map(|index| row_label(index, cx));
     div()
         .h(px(128.))
-        .child(ScrollView::new("story-scroll-view").children(rows))
+        .child(
+            ScrollView::new("story-scroll-view")
+                .size_full()
+                .children(rows),
+        )
         .into_any_element()
 }
 

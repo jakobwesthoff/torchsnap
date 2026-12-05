@@ -657,6 +657,7 @@ impl RenderOnce for Select {
             .child(
                 ScrollView::new(child_id(&id, "scroll"))
                     .track(&scroll)
+                    .size_full()
                     .children(rows_view),
             );
 

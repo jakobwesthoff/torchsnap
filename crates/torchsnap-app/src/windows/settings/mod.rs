@@ -351,6 +351,7 @@ impl Render for Settings {
                                 ScrollView::new("settings-page")
                                     .aria_label("Settings page")
                                     .track(&self.scroll)
+                                    .size_full()
                                     .child(
                                         v_flex()
                                             .gap(px(PAGE_GAP))

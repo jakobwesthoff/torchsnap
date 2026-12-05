@@ -355,6 +355,7 @@ impl RenderOnce for Sidebar {
                 .child(
                     ScrollView::new((self.id, "scroll"))
                         .track(&scroll)
+                        .size_full()
                         .children(children),
                 ),
         )

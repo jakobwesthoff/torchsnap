@@ -2,32 +2,44 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! A scrolling `div` with a tracked handle and the scrollbar.
+//! The scroll component: a box that scrolls its content on the axes its
+//! overflow says, with a scrollbar per scrolling axis. Host code builds it
+//! directly, and the renderer of the layout primitives draws every `div`
+//! that scrolls through it.
 
 use super::child_id;
 use super::scrollbar::Scrollbar;
+use super::source::Horizontal;
 use crate::a11y::{Accessible, Role};
 use gpui::{
-    AnyElement, App, Div, ElementId, InteractiveElement, IntoElement, ParentElement, Refineable,
-    RenderOnce, ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement,
-    Styled, Window, div, px,
+    AnyElement, App, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, Length,
+    ParentElement, Refineable, RenderOnce, ScrollHandle, SharedString, Stateful,
+    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder,
 };
+use torchsnap_ui_kit::tokens::OverflowMode;
 
-/// A vertically scrolling area with an overlay scrollbar. It fills its
-/// parent unless a size is set. The scroll position lives in keyed state
-/// under the id, or in a handle the caller passes with
+/// A box that scrolls, sized like any other box. The caller sizes it with
+/// the usual style methods (width, height, flex, minimum and maximum), and
+/// it follows the rules of a CSS scroll container:
+///
+/// - Its content area takes the whole box on each axis, and the box's
+///   maximum sizes. A box of `auto` height with a maximum is as tall as
+///   its content up to that maximum and scrolls beyond it.
+/// - Its minimum size is 0 unless the caller sets one, so as a flex item it
+///   shrinks to the room its parent leaves and scrolls the rest.
+///
+/// It scrolls vertically with a bar shown when the content is larger,
+/// unless [`ScrollView::overflow`] says otherwise. The scroll position lives
+/// in keyed state under the id, or in a handle the caller passes with
 /// [`ScrollView::track`] to scroll it from outside.
 #[derive(IntoElement)]
 pub struct ScrollView {
     id: ElementId,
     handle: Option<ScrollHandle>,
+    focus: Option<FocusHandle>,
     label: Option<SharedString>,
-    /// Set: the view is as tall as its content up to this many points and
-    /// scrolls beyond, instead of filling its parent.
-    max_height: Option<f32>,
-    /// Set: the view is as tall as its content, and gives way to the
-    /// height its parent has, scrolling the rest.
-    natural: bool,
+    x: OverflowMode,
+    y: OverflowMode,
     /// Lays out the content area, whose children are the view's.
     content_style: Option<ContentStyle>,
     style: StyleRefinement,
@@ -47,9 +59,10 @@ impl ScrollView {
         Self {
             id: id.into(),
             handle: None,
+            focus: None,
             label: None,
-            max_height: None,
-            natural: false,
+            x: OverflowMode::Visible,
+            y: OverflowMode::Auto,
             content_style: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
@@ -72,36 +85,35 @@ impl ScrollView {
         self
     }
 
-    /// Makes the view as tall as its content, at most `max_height` points,
-    /// for a place whose parent has no height of its own to fill, such as
-    /// a column of text that grows with its content. Taller content
-    /// scrolls.
+    /// Makes the content area the element of `handle`'s focus, so the
+    /// keyboard can reach the area.
     #[must_use]
-    pub fn fit_content(mut self, max_height: f32) -> Self {
-        self.max_height = Some(max_height);
+    pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
+        self.focus = Some(handle.clone());
+        self
+    }
+
+    /// What the view does with content larger than itself on each axis,
+    /// with CSS's values: `scroll` and `auto` scroll and draw a bar,
+    /// `scroll` always and `auto` when the content is larger; `hidden`
+    /// cuts the content at the edge, `visible` lets it show past it.
+    #[must_use]
+    pub fn overflow(mut self, x: OverflowMode, y: OverflowMode) -> Self {
+        self.x = x;
+        self.y = y;
         self
     }
 
     /// Styles the content area the children stand in, such as making it a
     /// flex column. The area is as large as the view, so a percentage size
     /// of a child resolves against the view, and the children's own
-    /// heights make what scrolls.
+    /// sizes make what scrolls.
     #[must_use]
     pub fn content_style(
         mut self,
         style: impl FnOnce(Stateful<Div>) -> Stateful<Div> + 'static,
     ) -> Self {
         self.content_style = Some(Box::new(style));
-        self
-    }
-
-    /// Makes the view as tall as its content and, as a flex item, shrinks
-    /// it to the height its parent leaves, so the rest scrolls. The content
-    /// area takes a percentage of the view, which has that height once the
-    /// parent has laid it out.
-    #[must_use]
-    pub fn natural_height(mut self) -> Self {
-        self.natural = true;
         self
     }
 }
@@ -118,6 +130,20 @@ impl ParentElement for ScrollView {
     }
 }
 
+/// Whether a minimum size the caller set, or left out, is `auto`.
+fn is_auto(minimum: Option<Length>) -> bool {
+    matches!(minimum, None | Some(Length::Auto))
+}
+
+// A scroll view is two boxes. GPUI moves every child of a scrolling element
+// by the scroll offset, absolutely placed ones too, so the bars cannot
+// stand in it: the outer box takes the caller's style and holds the bars,
+// and the content area inside it scrolls. The content area takes 100% of
+// the outer box, which resolves once the outer box has a size of its own
+// (fixed, stretched or flexed); while it has none, the outer box's maximum
+// copied onto the content area is what keeps the content from growing
+// past it.
+
 impl RenderOnce for ScrollView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let handle = match self.handle {
@@ -127,38 +153,78 @@ impl RenderOnce for ScrollView {
                 .read(cx)
                 .clone(),
         };
+
         let content = div().id(child_id(&self.id, "content"));
         let content = match self.content_style {
             Some(style) => style(content),
             None => content,
         };
-        let content = match self.max_height {
-            // A height in percent of a parent that takes its content's
-            // height resolves to nothing, so the content area carries the
-            // cap itself.
-            Some(max) => content.w_full().max_h(px(max)),
-            None if self.natural => content.w_full().max_h_full(),
-            None => content.size_full(),
+        let mut content = content.w_full().h_full();
+        if let Some(width) = self.style.max_size.width {
+            content = content.max_w(width);
+        }
+        if let Some(height) = self.style.max_size.height {
+            content = content.max_h(height);
+        }
+        let content = match (self.x.scrolls(), self.y.scrolls()) {
+            (true, true) => content.overflow_scroll(),
+            (true, false) => content.overflow_x_scroll(),
+            (false, true) => content.overflow_y_scroll(),
+            (false, false) => content,
         };
-        let outer = div().id(self.id.clone()).relative();
-        let outer = match self.max_height {
-            Some(max) => outer.w_full().max_h(px(max)),
-            None if self.natural => outer.w_full().flex_shrink(1.0).min_h_0(),
-            None => outer.size_full(),
+        // An axis that does not scroll keeps its own rule.
+        let content = match (self.x, self.y) {
+            (OverflowMode::Hidden, _) => content.overflow_x_hidden(),
+            (_, OverflowMode::Hidden) => content.overflow_y_hidden(),
+            _ => content,
         };
+        let content = content
+            .track_scroll(&handle)
+            .when_some(self.focus.as_ref(), |content, focus| {
+                content.track_focus(focus)
+            })
+            .children(self.children);
+
+        let mut outer = div().id(self.id.clone()).relative();
+        if is_auto(self.style.min_size.width) {
+            outer = outer.min_w_0();
+        }
+        if is_auto(self.style.min_size.height) {
+            outer = outer.min_h_0();
+        }
         let mut outer = match &self.label {
             Some(label) => accessible(label).apply(outer),
             None => outer,
         };
-        outer.style().refine(&self.style);
+        // The caller's minimum, where it set one, wins over the 0 above.
+        let mut style = self.style;
+        if is_auto(style.min_size.width) {
+            style.min_size.width = None;
+        }
+        if is_auto(style.min_size.height) {
+            style.min_size.height = None;
+        }
+        outer.style().refine(&style);
+
+        let vertical = Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone());
+        let horizontal =
+            Scrollbar::new(child_id(&self.id, "scrollbar-x"), Horizontal(handle)).horizontal();
         outer
-            .child(
-                content
-                    .overflow_y_scroll()
-                    .track_scroll(&handle)
-                    .children(self.children),
-            )
-            .child(Scrollbar::new(child_id(&self.id, "scrollbar"), handle))
+            .child(content)
+            .when(self.y.scrolls(), |outer| {
+                outer.child(if self.y == OverflowMode::Scroll {
+                    vertical.always_visible()
+                } else {
+                    vertical
+                })
+            })
+            .when(self.x.scrolls(), |outer| {
+                outer.child(if self.x == OverflowMode::Scroll {
+                    horizontal.always_visible()
+                } else {
+                    horizontal
+                })
+            })
     }
 }
 

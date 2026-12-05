@@ -79,7 +79,12 @@ fn refinement(
 /// A `div`'s look in the context's state, with the hover look keyed to the
 /// group of the actionable above. The pressed look needs a stateful
 /// element, see [`apply_pressed`].
-pub(super) fn apply_look(element: Div, look: &Look, context: &Context, theme: &Theme) -> Div {
+pub(super) fn apply_look<E: Styled + InteractiveElement>(
+    element: E,
+    look: &Look,
+    context: &Context,
+    theme: &Theme,
+) -> E {
     let style = look_in(look, context.state);
     let element = style::apply_style(element, &style, &theme.colors, &theme.metrics);
     match (&context.group, look.hover) {
