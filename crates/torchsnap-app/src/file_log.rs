@@ -23,6 +23,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::thread::JoinHandle;
 
 /// The size at which the file is rotated.
 pub const MAX_BYTES: u64 = 1024 * 1024;
@@ -128,33 +129,80 @@ pub fn stderr_report() -> ErrorReport {
     })
 }
 
+/// What the writer thread takes from its queue.
+enum Message {
+    Line(String),
+    /// Answered once every line queued before it is written.
+    Flush(mpsc::Sender<()>),
+}
+
 /// A [`LogFile`] fed through a queue by a writer thread.
 pub struct FileSink {
-    lines: SyncSender<String>,
+    /// `None` only while dropping, to close the queue before the join.
+    queue: Option<SyncSender<Message>>,
+    writer: Option<JoinHandle<()>>,
 }
 
 impl FileSink {
-    /// Starts the writer thread. It ends when the sink is dropped.
+    /// Starts the writer thread. Dropping the sink closes the queue, lets
+    /// the thread write what is queued and joins it.
     pub fn start(mut file: LogFile) -> io::Result<Self> {
-        let (lines, queue) = mpsc::sync_channel::<String>(QUEUE_LINES);
-        std::thread::Builder::new()
+        let (queue, messages) = mpsc::sync_channel::<Message>(QUEUE_LINES);
+        let writer = std::thread::Builder::new()
             .name("torchsnap-log-file".into())
             .spawn(move || {
                 #[expect(
                     clippy::disallowed_methods,
                     reason = "the writer thread exists to wait for lines"
                 )]
-                while let Ok(line) = queue.recv() {
-                    file.append(&line);
+                while let Ok(message) = messages.recv() {
+                    match message {
+                        Message::Line(line) => file.append(&line),
+                        Message::Flush(done) => {
+                            // The asker may have stopped waiting.
+                            done.send(()).ok();
+                        }
+                    }
                 }
             })?;
-        Ok(Self { lines })
+        Ok(Self {
+            queue: Some(queue),
+            writer: Some(writer),
+        })
     }
 
     /// Queues `line`. A full queue or a dead writer drops it.
     pub fn write(&self, line: String) {
-        match self.lines.try_send(line) {
-            Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
+        if let Some(queue) = &self.queue {
+            match queue.try_send(Message::Line(line)) {
+                Ok(()) | Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => {}
+            }
+        }
+    }
+
+    /// Returns when every line queued so far is written. It waits for the
+    /// disk, so it belongs at quit and in tests, not on the UI thread.
+    pub fn flush(&self) {
+        let Some(queue) = &self.queue else { return };
+        let (done, written) = mpsc::channel();
+        // A blocking send: a flush that was dropped under a full queue
+        // would return before the lines it covers are written.
+        if queue.send(Message::Flush(done)).is_ok() {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "flush exists to wait for the writer"
+            )]
+            written.recv().ok();
+        }
+    }
+}
+
+impl Drop for FileSink {
+    fn drop(&mut self) {
+        self.queue = None;
+        if let Some(writer) = self.writer.take() {
+            // A panic of the writer has no one left to report to.
+            writer.join().ok();
         }
     }
 }
@@ -326,26 +374,40 @@ mod tests {
     }
 
     #[test]
-    fn the_sink_writes_queued_lines_from_its_thread() {
+    fn dropping_the_sink_writes_what_is_queued() {
         let dir = tempfile::tempdir().expect("a temp dir");
         let path = dir.path().join(FILE_NAME);
         let sink = FileSink::start(file_in(dir.path(), 1000)).expect("the thread starts");
 
         sink.write("queued".into());
-        // Dropping the sink closes the queue; the thread drains it first.
+        sink.write("also queued".into());
         drop(sink);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        while !path.exists() && std::time::Instant::now() < deadline {
-            std::thread::yield_now();
-        }
 
-        assert_eq!(fs::read_to_string(&path).expect("the file"), "queued\n");
+        assert_eq!(
+            fs::read_to_string(&path).expect("the file"),
+            "queued\nalso queued\n"
+        );
+    }
+
+    #[test]
+    fn flushing_returns_after_the_queued_lines_are_written() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let path = dir.path().join(FILE_NAME);
+        let sink = FileSink::start(file_in(dir.path(), 1000)).expect("the thread starts");
+
+        sink.write("first".into());
+        sink.flush();
+
+        assert_eq!(fs::read_to_string(&path).expect("the file"), "first\n");
     }
 
     #[test]
     fn a_full_queue_drops_lines_instead_of_blocking() {
-        let (lines, _queue) = mpsc::sync_channel::<String>(1);
-        let sink = FileSink { lines };
+        let (queue, _messages) = mpsc::sync_channel::<Message>(1);
+        let sink = FileSink {
+            queue: Some(queue),
+            writer: None,
+        };
 
         for n in 0..10 {
             sink.write(format!("line {n}"));
