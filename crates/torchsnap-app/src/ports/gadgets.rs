@@ -84,7 +84,8 @@ pub trait GadgetsPort: Send + Sync + 'static {
     fn icon_image(&self, id: &str) -> Option<Vec<u8>>;
 
     /// Sends a gadget's settings page message (`settings_<name>`) and
-    /// returns its JSON answer as text.
+    /// returns its JSON answer as text. The payload names the kind of
+    /// item: `{"kind":"stats"}` or `{"kind":"action"}`.
     fn message(
         &self,
         id: &str,

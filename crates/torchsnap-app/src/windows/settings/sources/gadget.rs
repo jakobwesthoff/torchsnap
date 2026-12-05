@@ -8,7 +8,9 @@
 //! Values live under `gadgets.<id>.<key>`. The settings model announces
 //! a write to the gadget host, which tells the gadget through
 //! `on-setting-changed`. Stats and actions are messages with the
-//! reserved `settings_` prefix, sent through the gadgets model.
+//! reserved `settings_` prefix, sent through the gadgets model. The
+//! payload names the kind of item, `{"kind":"stats"}` or
+//! `{"kind":"action"}`.
 
 use std::rc::Rc;
 
@@ -23,6 +25,14 @@ use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatLine};
+
+/// The payload of a `stats` item's call. A stats and an action item share
+/// the method namespace, so the payload tells the gadget which of the two
+/// it is asked.
+const STATS_CALL: &str = r#"{"kind":"stats"}"#;
+
+/// The payload of an `action` item's call.
+const ACTION_CALL: &str = r#"{"kind":"action"}"#;
 
 pub struct GadgetSource {
     id: String,
@@ -63,12 +73,18 @@ impl PageSource for GadgetSource {
     }
 
     fn stats(&self, source: &str, cx: &mut App) -> Task<Result<Vec<StatLine>, PortError>> {
-        let answer = self.gadgets.read(cx).message(&self.id, source, "{}", cx);
+        let answer = self
+            .gadgets
+            .read(cx)
+            .message(&self.id, source, STATS_CALL, cx);
         cx.spawn(async move |_| parse_stats(&answer.await?))
     }
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
-        let answer = self.gadgets.read(cx).message(&self.id, action, "{}", cx);
+        let answer = self
+            .gadgets
+            .read(cx)
+            .message(&self.id, action, ACTION_CALL, cx);
         cx.spawn(async move |_| parse_outcome(&answer.await?))
     }
 
@@ -349,7 +365,7 @@ mod tests {
         );
         assert_eq!(
             rig.gadgets.calls().last().map(String::as_str),
-            Some("message bangs settings_stats {}")
+            Some(r#"message bangs settings_stats {"kind":"stats"}"#)
         );
         let rows = rig
             .page
@@ -376,6 +392,20 @@ mod tests {
             .page
             .read_with(&rig.cx, |page, _| page.action_message((0, 2)));
         assert_eq!(message, Some("Updated 3 lists".to_owned()));
+    }
+
+    #[gpui::test]
+    fn an_action_press_names_the_kind_of_its_item_in_the_payload(cx: &mut TestAppContext) {
+        let mut rig = open_page(&[], |_| {}, cx);
+        rig.click("control-0-2");
+        assert!(
+            rig.gadgets
+                .calls()
+                .iter()
+                .any(|call| call == r#"message bangs settings_refresh {"kind":"action"}"#),
+            "{:?}",
+            rig.gadgets.calls()
+        );
     }
 
     #[gpui::test]
@@ -432,7 +462,7 @@ mod tests {
         rig.cx.run_until_parked();
         assert_eq!(
             rig.gadgets.calls().last().map(String::as_str),
-            Some("message bangs settings_stats {}")
+            Some(r#"message bangs settings_stats {"kind":"stats"}"#)
         );
     }
 }

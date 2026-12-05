@@ -798,6 +798,30 @@ mod tests {
     }
 
     #[test]
+    fn the_kind_the_settings_page_sends_changes_nothing_for_the_native_gadget() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let gadget = gadget_with_data_dir(dir.path());
+        *gadget.state.lock().expect("state not poisoned") = Some(opened_state(dir.path()));
+
+        let stats = gadget
+            .handle_message(
+                "settings_stats",
+                serde_json::json!({ "kind": "stats" }),
+                discarding_channel(),
+            )
+            .expect("stats answer");
+        assert_eq!(stats["rows"][0]["label"], "Total entries");
+        let cleared = gadget
+            .handle_message(
+                "settings_clear_history",
+                serde_json::json!({ "kind": "action" }),
+                discarding_channel(),
+            )
+            .expect("the clear answers");
+        assert_eq!(cleared, serde_json::json!({}));
+    }
+
+    #[test]
     fn unprefixed_settings_messages_are_unknown() {
         let dir = tempfile::tempdir().expect("tempdir");
         let gadget = gadget_with_data_dir(dir.path());

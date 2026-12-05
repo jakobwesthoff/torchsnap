@@ -6,7 +6,9 @@
 //! host's bridge. `bundled_gadget_pages.rs` only reads their manifests;
 //! these tests also run the component, so a gadget that stops answering
 //! `settings_stats` or `settings_clear_history` fails here and not on a
-//! user's settings page.
+//! user's settings page. They send what the page sends: the item's
+//! `message` as the method and `{"kind":"stats"}` or `{"kind":"action"}`
+//! as the payload.
 //!
 //! The component comes from one of two places, in this order:
 //!
@@ -250,12 +252,27 @@ impl MessageSink for DiscardingSink {
     }
 }
 
-fn ask(bridge: &WasmGadgetBridge, method: &str) -> anyhow::Result<Value> {
-    Gadget::handle_message(bridge, method, json!({}), Arc::new(DiscardingSink))
+/// A settings page call the way the page sends it: the item's `message`
+/// as the method, and the kind of item as the payload.
+fn ask(bridge: &WasmGadgetBridge, method: &str, kind: &str) -> anyhow::Result<Value> {
+    Gadget::handle_message(
+        bridge,
+        method,
+        json!({ "kind": kind }),
+        Arc::new(DiscardingSink),
+    )
+}
+
+fn ask_stats(bridge: &WasmGadgetBridge, method: &str) -> anyhow::Result<Value> {
+    ask(bridge, method, "stats")
+}
+
+fn ask_action(bridge: &WasmGadgetBridge, method: &str) -> anyhow::Result<Value> {
+    ask(bridge, method, "action")
 }
 
 fn stats_of(bridge: &WasmGadgetBridge) -> Vec<(String, String)> {
-    let answer = ask(bridge, "settings_stats").expect("settings_stats answers");
+    let answer = ask_stats(bridge, "settings_stats").expect("settings_stats answers");
     let reply: StatsReply =
         serde_json::from_value(answer).expect("the answer has the shape the page reads");
     reply
@@ -315,7 +332,7 @@ fn the_calculator_counts_no_history_entries_on_a_fresh_database() {
 #[test]
 fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
     with_enabled_gadget("calculator", |bridge| {
-        let answer = ask(bridge, "settings_clear_history").expect("the clear answers");
+        let answer = ask_action(bridge, "settings_clear_history").expect("the clear answers");
         assert_eq!(answer, json!({}));
         let reply: Option<ActionReply> =
             serde_json::from_value(answer).expect("the answer has the shape the page reads");
@@ -330,9 +347,25 @@ fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
 }
 
 #[test]
-fn the_calculator_rejects_a_message_it_does_not_know() {
+fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
     with_enabled_gadget("calculator", |bridge| {
-        assert!(ask(bridge, "settings_refresh").is_err());
+        let error =
+            ask_action(bridge, "settings_refresh").expect_err("the calculator has no refresh");
+        assert!(
+            format!("{error:#}").contains("unknown settings action: settings_refresh"),
+            "{error:#}"
+        );
+    });
+}
+
+#[test]
+fn the_calculator_answers_an_unknown_statistics_item_with_an_error() {
+    with_enabled_gadget("calculator", |bridge| {
+        let error = ask_stats(bridge, "settings_nope").expect_err("no such item");
+        assert!(
+            format!("{error:#}").contains("gadget has no statistics: settings_nope"),
+            "{error:#}"
+        );
     });
 }
 
