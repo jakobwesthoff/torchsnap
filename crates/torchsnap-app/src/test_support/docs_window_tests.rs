@@ -302,3 +302,56 @@ fn the_samples_are_written_in_both_framings_and_both_appearances() {
         }
     }
 }
+
+#[test]
+fn framed_samples_write_one_framed_picture_per_appearance() {
+    let directory = tempfile::tempdir().expect("the temporary directory can be created");
+    let target = directory.path().join("nested");
+
+    write_framed_samples(
+        &target,
+        "settings-demo",
+        TrafficLights::standard(),
+        |appearance| {
+            window(if appearance == WindowAppearance::Dark {
+                [30, 30, 30]
+            } else {
+                [240, 240, 240]
+            })
+        },
+    );
+
+    let mut written: Vec<String> = std::fs::read_dir(&target)
+        .expect("the gallery directory exists")
+        .map(|entry| {
+            entry
+                .expect("the entry reads")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    written.sort();
+    assert_eq!(
+        written,
+        ["settings-demo-dark.png", "settings-demo-light.png"],
+        "no plain picture beside the framed ones"
+    );
+    for appearance in ["light", "dark"] {
+        let picture = image::open(target.join(format!("settings-demo-{appearance}.png")))
+            .expect("the picture reads")
+            .to_rgba8();
+        assert_eq!(
+            picture.dimensions(),
+            (400 + 2 * MARGIN_SIDES, 300 + MARGIN_TOP + MARGIN_BOTTOM)
+        );
+    }
+    let dark = image::open(target.join("settings-demo-dark.png"))
+        .expect("the picture reads")
+        .to_rgba8();
+    assert_eq!(
+        channels(in_window(&dark, 200, 150)),
+        [30, 30, 30],
+        "the dark picture holds the window drawn for the dark appearance"
+    );
+}

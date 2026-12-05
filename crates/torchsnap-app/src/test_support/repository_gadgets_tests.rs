@@ -1,0 +1,167 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use super::*;
+use serde_json::json;
+use torchsnap_core::settings::SettingsInit;
+
+/// A gadget the user installed.
+const THE_USER: [&str; 1] = ["zerotier"];
+
+fn named(gadgets: &[GadgetDescription], name: &str) -> GadgetDescription {
+    gadgets
+        .iter()
+        .find(|gadget| gadget.name == name)
+        .unwrap_or_else(|| panic!("{name} is listed"))
+        .clone()
+}
+
+#[test]
+fn the_gadgets_are_listed_by_name_as_the_app_lists_them() {
+    let names: Vec<String> = described_gadgets(&THE_USER)
+        .into_iter()
+        .map(|gadget| gadget.name)
+        .collect();
+
+    assert_eq!(
+        names,
+        [
+            "App Launcher",
+            "Awake",
+            "Bangs",
+            "Calculator",
+            "Clipboard",
+            "Emoji Picker",
+            "Open URL",
+            "System Settings",
+            "ZeroTier",
+        ]
+    );
+}
+
+#[test]
+fn each_gadget_has_the_source_and_version_of_its_kind() {
+    let listed = described_gadgets(&THE_USER);
+
+    let clipboard = named(&listed, "Clipboard");
+    assert_eq!(clipboard.source, GadgetSourceKind::Builtin);
+    assert_eq!(clipboard.version, None, "a native gadget has the app's");
+
+    let calculator = named(&listed, "Calculator");
+    assert_eq!(calculator.source, GadgetSourceKind::System);
+    assert_eq!(
+        calculator.version.as_deref(),
+        Some(manifest_of("calculator").gadget.version.as_str())
+    );
+
+    let zerotier = named(&listed, "ZeroTier");
+    assert_eq!(zerotier.source, GadgetSourceKind::User);
+    assert!(zerotier.permissions.is_some(), "its manifest grants some");
+}
+
+#[test]
+fn a_gadget_of_the_user_is_listed_only_when_asked_for() {
+    let listed = described_gadgets(&[]);
+
+    assert!(listed.iter().all(|gadget| gadget.name != "ZeroTier"));
+    assert_eq!(listed.len(), 8);
+}
+
+#[test]
+fn the_pages_are_the_declared_ones() {
+    let listed = described_gadgets(&THE_USER);
+
+    assert_eq!(
+        named(&listed, "Calculator").settings_page,
+        manifest_of("calculator").settings_page
+    );
+    assert_eq!(
+        named(&listed, "Clipboard").settings_page,
+        Some(gadgets::clipboard::declared_settings_page()),
+        "the native gadget hands the host its page"
+    );
+    assert_eq!(named(&listed, "App Launcher").settings_page, None);
+}
+
+/// `gadgets/bundled.toml` is the one list of what ships. The ids of
+/// [`BUNDLED`] are the ones its `gadgets` array holds.
+#[test]
+fn the_bundled_gadgets_are_the_ones_the_bundle_lists() {
+    let list = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/bundled.toml"),
+    )
+    .expect("the bundle list reads");
+    let array = list
+        .split("gadgets = [")
+        .nth(1)
+        .and_then(|rest| rest.split(']').next())
+        .expect("the list has a gadgets array");
+    let mut listed: Vec<&str> = array
+        .lines()
+        .map(|line| line.trim().trim_end_matches(',').trim_matches('"'))
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect();
+    let mut bundled = BUNDLED.to_vec();
+    listed.sort_unstable();
+    bundled.sort_unstable();
+
+    assert_eq!(bundled, listed);
+}
+
+#[test]
+fn the_gadgets_start_with_the_defaults_their_manifests_and_the_clipboard_declare() {
+    let defaults: HashMap<&str, Value> = first_start_settings(&THE_USER).into_iter().collect();
+
+    assert_eq!(
+        defaults.get("gadgets.calculator.retention_days"),
+        Some(&json!(30)),
+        "from the calculator's [settings]"
+    );
+    assert_eq!(
+        defaults.get("gadgets.clipboard-manager.retention_days"),
+        Some(&json!(30))
+    );
+    assert_eq!(
+        defaults.get("gadgets.clipboard-manager.bring_to_front_on_paste"),
+        Some(&json!(true))
+    );
+    assert!(
+        first_start_settings(&[])
+            .iter()
+            .all(|(key, _)| !key.starts_with("gadgets.zerotier.")),
+        "a gadget that is not installed has none"
+    );
+}
+
+#[test]
+fn a_change_that_installs_on_restart_has_the_manifests_name_and_version() {
+    let change = installs_on_restart("hello-world");
+
+    assert_eq!(change.kind, PendingKind::Installed);
+    assert_eq!(change.name, "Hello World");
+    assert_eq!(
+        change.version.as_deref(),
+        Some(manifest_of("hello-world").gadget.version.as_str())
+    );
+    assert_eq!(change.previous_version, None);
+}
+
+#[test]
+fn the_clipboard_starts_with_the_defaults_the_gadget_publishes() {
+    let started: HashMap<&str, Value> = first_start_settings(&[]).into_iter().collect();
+    let published = gadgets::clipboard::default_settings(SettingsInit::empty());
+
+    let clipboard = gadgets::clipboard::metadata().id;
+    let in_the_store: HashMap<String, Value> = published
+        .entries()
+        .iter()
+        .map(|(key, value)| (format!("gadgets.{clipboard}.{key}"), value.clone()))
+        .collect();
+    let started_by_the_clipboard: HashMap<String, Value> = started
+        .into_iter()
+        .filter(|(key, _)| key.starts_with(&format!("gadgets.{clipboard}.")))
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    assert_eq!(started_by_the_clipboard, in_the_store);
+}

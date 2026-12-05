@@ -1111,6 +1111,31 @@ fn an_opened_card_draws_the_lines_under_each_program(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds(line(2)).is_none(), "no third line");
 }
 
+#[gpui::test]
+fn a_permission_list_the_scene_asks_for_starts_open_and_the_others_stay_closed(
+    cx: &mut TestAppContext,
+) {
+    let gadget = |id: &str, name: &str| GadgetDescription {
+        permissions: gadget_with_a_bounded_command().permissions,
+        ..description(id, name, GadgetSourceKind::User)
+    };
+    app(
+        cx,
+        vec![gadget("alpha", "Alpha"), gadget("beta", "Beta")],
+        Vec::new(),
+        Vec::new(),
+    );
+    cx.update(|cx| cx.set_global(StartOpenPermissions(HashSet::from([gid("beta")]))));
+    let mut cx = open_gadgets(cx);
+    let line = |id: &str| leak(format!("gadget-permission-line-{id}-0-0-0"));
+
+    assert!(
+        cx.debug_bounds(line("alpha")).is_none(),
+        "alpha stays closed"
+    );
+    assert!(cx.debug_bounds(line("beta")).is_some(), "beta starts open");
+}
+
 // =========================================================
 // Window contract (architecture 9.1)
 // =========================================================

@@ -9,7 +9,8 @@ use super::schema::ClipboardStats;
 use torchsnap_settings::page::{
     ActionStyle, Item, SHORTCUT_KEY_PREFIX, Section, SettingsPage, ValueFormat,
 };
-use torchsnap_ui_kit::components::{Fact, FactValue};
+use torchsnap_ui_kit::Primitive;
+use torchsnap_ui_kit::components::{self, Fact, FactValue, Facts, STATS_TEXT_SIZE};
 use torchsnap_ui_kit::text::Line;
 
 /// The page the React panel showed: the shortcut, the paste behaviour,
@@ -77,6 +78,39 @@ pub(super) fn page() -> SettingsPage {
             },
         ],
     }
+}
+
+/// The page of [`page`], for the docs gallery to draw.
+pub fn declared_page() -> SettingsPage {
+    page()
+}
+
+/// The tree of the statistics block for `facts`, as the gadget answers its
+/// `stats` item.
+pub(super) fn stats_block(facts: Vec<Fact>) -> Primitive<String> {
+    components::facts::<String>(Facts {
+        size: STATS_TEXT_SIZE,
+        ..Facts::new(facts)
+    })
+}
+
+/// The statistics block of a history of `total_entries` entries with
+/// `entries_by_format` of them in the listed formats, for the docs gallery
+/// to draw with numbers that belong to no machine. The block is the one
+/// the gadget answers its `stats` item with.
+pub fn statistics_block(
+    total_entries: u64,
+    entries_by_format: &[(&str, u64)],
+    total_size_bytes: u64,
+) -> Primitive<String> {
+    stats_block(stats_facts(&ClipboardStats {
+        total_entries,
+        entries_by_format: entries_by_format
+            .iter()
+            .map(|(format, count)| ((*format).to_owned(), *count))
+            .collect(),
+        total_size_bytes,
+    }))
 }
 
 /// The facts of the statistics block: the total, the formats from the

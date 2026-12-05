@@ -36,6 +36,8 @@ mod storage;
 mod view;
 mod watcher;
 
+pub use settings_page::{declared_page as declared_settings_page, statistics_block};
+
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -304,6 +306,15 @@ fn delete_expired(state: &SharedState, retention_days: &AtomicU32) {
     }
 }
 
+/// The settings the gadget stores at its first start, added to `settings`
+/// where a key is missing.
+pub fn default_settings(settings: SettingsInit) -> SettingsInit {
+    settings
+        .ensure("retention_days", 30)
+        .ensure("bring_to_front_on_paste", true)
+        .ensure("shortcut.open-clipboard", "CmdOrCtrl+Shift+V")
+}
+
 // =========================================================
 // Gadget Implementation
 // =========================================================
@@ -332,10 +343,7 @@ impl Gadget for ClipboardGadget {
     }
 
     fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit {
-        settings
-            .ensure("retention_days", 30)
-            .ensure("bring_to_front_on_paste", true)
-            .ensure("shortcut.open-clipboard", "CmdOrCtrl+Shift+V")
+        default_settings(settings)
     }
 
     fn shortcuts(&self) -> Vec<torchsnap_host_api::gadget_contract::GadgetShortcut> {
@@ -449,12 +457,7 @@ impl Gadget for ClipboardGadget {
         match item {
             "stats" => {
                 let facts = settings_page::stats_facts(&self.state()?.stats()?);
-                let tree = torchsnap_ui_kit::components::facts::<String>(
-                    torchsnap_ui_kit::components::Facts {
-                        size: torchsnap_ui_kit::components::STATS_TEXT_SIZE,
-                        ..torchsnap_ui_kit::components::Facts::new(facts)
-                    },
-                );
+                let tree = settings_page::stats_block(facts);
                 let wire = serde_json::to_string(&tree).context("write the statistics tree")?;
                 Ok(torchsnap_gadget_ui::wire::TreeJson::from_json(wire))
             }

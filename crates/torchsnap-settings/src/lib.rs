@@ -62,6 +62,18 @@ pub struct SettingsInit {
 }
 
 impl SettingsInit {
+    /// An initializer that holds no key yet.
+    pub fn empty() -> Self {
+        Self {
+            entries: HashMap::new(),
+        }
+    }
+
+    /// The keys this initializer holds, by their short names.
+    pub fn entries(&self) -> &HashMap<String, Value> {
+        &self.entries
+    }
+
     /// Load all keys matching `prefix` from the store.
     ///
     /// The prefix is stripped from keys in the returned map, so

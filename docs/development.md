@@ -841,17 +841,45 @@ with a stand-in icon into `stand-in/` of the gallery directory, to check
 them away from a Mac; those pictures never belong on the site.
 
 The same recipe renders the window samples of the docs
-(`window-settings-general-*` and `window-welcome-*`), each in two framings:
-`plain`, the window as the renderer draws it with the corners of a macOS
-window, and `framed`, with the edge lines, the shadow and the three window
-buttons macOS draws round it. The drawing is in
-`crates/torchsnap-app/src/test_support/docs_window.rs`, outside the
-renderer, and its numbers are measured from two screenshots of a real macOS
-window (the file's documentation names them). Both windows open with a
-transparent title bar, so the frame has no bar of its own. A window's own
-`screenshots.rs` holds its sample as an ignored `docs_gallery_window_*`
-test that gives `write_window_samples` the window's picture and the place
-of its buttons.
+(`window-welcome-*`), each in two framings: `plain`, the window as the
+renderer draws it with the corners of a macOS window, and `framed`, with
+the edge lines, the shadow and the three window buttons macOS draws round
+it. The drawing is in `crates/torchsnap-app/src/test_support/docs_window.rs`,
+outside the renderer, and its numbers are measured from two screenshots of
+a real macOS window (the file's documentation names them). The window opens
+with a transparent title bar, so the frame has no bar of its own. A
+window's own `screenshots.rs` holds its sample as an ignored
+`docs_gallery_window_*` test that gives `write_window_samples` the window's
+picture and the place of its buttons.
+
+The Settings pictures of the docs site (`site/settings-*.png`) are the whole
+Settings window in the framed variant only, light and dark
+(`write_framed_samples`). They live in
+`windows/settings/screenshots/docs_gallery.rs`: a `DocsWindow` names the
+section, the window's width, the gadgets that were installed and those that
+install on restart, the permission lists that show open, the settings the
+user changed, the statistics the gadgets answer and what the host's history
+and cache hold. A scene is a `DocsWindow` and a line in `site_windows!` in
+`docs_gallery_tests.rs`.
+
+- The window is as tall as its page. `fit` draws it at a height, reads how
+  many points the page overflows by from the last frame and draws it again
+  that much taller, so no picture shows a window that scrolls.
+- The gadgets come from `gadgets/*/manifest.toml` and the native gadgets'
+  metadata through `adapters::gadgets::describe`, the function the app lists
+  its gadgets with: names, versions, permissions, settings pages and their
+  defaults are the repository's. The permission lines name the paths of the
+  system that renders, so the Gadgets picture belongs on a Mac.
+- The statistics of the host's pages are real: `usage_history` fills a
+  frecency store and a website metadata cache with invented usage, and the
+  maintenance model reads them. The statistics of the gadgets are scripted
+  with `FakeGadgets::script_stats`. The clipboard's block comes from
+  `torchsnap_core::gadgets::clipboard::statistics_block`, the function the
+  gadget builds its answer with, and its page from `declared_settings_page`.
+- A permission list opens through `StartOpenPermissions`, a test-only global
+  the Gadgets page reads when a row first draws, since an offscreen window
+  has no pointer and the headless context cannot look up an element's
+  bounds.
 
 ## Test executables and kache
 

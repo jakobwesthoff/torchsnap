@@ -118,3 +118,21 @@ fn a_seeding_that_cannot_be_saved_logs_a_warning_with_the_cause() {
         warnings[0].message
     );
 }
+
+#[test]
+fn an_empty_init_holds_what_was_ensured_and_nothing_else() {
+    let init = SettingsInit::empty();
+    assert!(init.entries().is_empty());
+
+    let init = init
+        .ensure("retention_days", 30)
+        .ensure("track_images", true);
+
+    assert_eq!(
+        init.entries(),
+        &HashMap::from([
+            ("retention_days".to_owned(), json!(30)),
+            ("track_images".to_owned(), json!(true)),
+        ])
+    );
+}

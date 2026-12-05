@@ -400,9 +400,9 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "the window height of one screenshot scene, not a size of the interface",
     ),
     (
-        "torchsnap-app/src/windows/settings/screenshots.rs",
-        "HEIGHT",
-        "the window height of the docs sample of the General page, not a size of the interface",
+        "torchsnap-app/src/windows/settings/screenshots/docs_gallery.rs",
+        "MINIMUM_HEIGHT",
+        "the smallest window height of a docs picture of Settings, not a size of the interface",
     ),
     (
         "torchsnap-app/src/windows/update/mod.rs",

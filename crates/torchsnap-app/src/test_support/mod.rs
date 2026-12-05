@@ -21,6 +21,7 @@ pub mod mascot_set;
 pub mod mock_launcher;
 pub mod pools;
 pub mod probe_opener;
+pub mod repository_gadgets;
 #[cfg(test)]
 pub mod screenshots;
 pub mod settings;

@@ -14,6 +14,8 @@
 //! restart prompt above the list.
 
 use std::collections::HashMap;
+#[cfg(test)]
+use std::collections::HashSet;
 use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::layout::permission_list::{
     PermissionEntry as UiEntry, PermissionGroup as UiGroup, PermissionLine as UiLine,
@@ -506,7 +508,7 @@ fn render_row(
         );
     }
     if row.loaded {
-        text = text.child(permission_line(row));
+        text = text.child(permission_line(row, starts_open(&row.id, cx)));
     }
 
     let switch = {
@@ -615,9 +617,30 @@ fn trailing_control(row: &GadgetRow, installs: Option<&Entity<InstallModel>>) ->
     }
 }
 
+/// The gadgets whose permission list shows open when its row first draws.
+/// A docs gallery picture has no pointer that could open it.
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::windows::settings) struct StartOpenPermissions(pub HashSet<GadgetId>);
+
+#[cfg(test)]
+impl gpui::Global for StartOpenPermissions {}
+
+/// Whether the permission list of `row_id` starts open.
+#[cfg(test)]
+fn starts_open(row_id: &GadgetId, cx: &App) -> bool {
+    cx.try_global::<StartOpenPermissions>()
+        .is_some_and(|open| open.0.contains(row_id))
+}
+
+#[cfg(not(test))]
+fn starts_open(_: &GadgetId, _: &App) -> bool {
+    false
+}
+
 /// The quiet line under a gadget that opens into its grouped
 /// permissions.
-fn permission_line(row: &GadgetRow) -> AnyElement {
+fn permission_line(row: &GadgetRow, open: bool) -> AnyElement {
     let groups = group_permissions(&row.permissions, &[], Platform::current());
     let quiet = |text: &'static str| {
         row_label(&row.id, "permissions", text, TextSize::Sm, Color::TextMuted)
@@ -633,6 +656,7 @@ fn permission_line(row: &GadgetRow) -> AnyElement {
                 label.push_str(" · broad access");
             }
             Disclosure::new(SharedString::from(format!("permissions-{}", row.id)), label)
+                .default_open(open)
                 .child(permission_list(&row.id, &groups))
                 .into_any_element()
         }

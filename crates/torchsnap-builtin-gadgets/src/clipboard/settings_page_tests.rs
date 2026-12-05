@@ -138,3 +138,42 @@ fn sizes_scale_from_bytes_to_gigabytes() {
     assert_eq!(storage(1536), "1.5 KB");
     assert_eq!(storage(5 * 1024 * 1024 * 1024), "5.0 GB");
 }
+
+#[test]
+fn the_statistics_block_is_the_facts_of_the_stats_at_the_stats_text_size() {
+    use torchsnap_ui_kit::components::{Facts, STATS_TEXT_SIZE, facts};
+
+    let formats = [("text", 5), ("image", 7), ("files", 1)];
+    let block = statistics_block(13, &formats, 3 * 1024 * 1024);
+
+    let expected = facts::<String>(Facts {
+        size: STATS_TEXT_SIZE,
+        ..Facts::new(stats_facts(&stats(&formats, 3 * 1024 * 1024)))
+    });
+    assert_eq!(block, expected);
+}
+
+#[test]
+fn the_statistics_block_counts_the_total_it_is_given() {
+    use torchsnap_ui_kit::components::{Facts, STATS_TEXT_SIZE, facts};
+
+    // The total is the history's own count, not the sum of the formats
+    // listed: a format the caller leaves out still counts in it.
+    let block = statistics_block(40, &[("text", 5)], 0);
+
+    let listed = ClipboardStats {
+        total_entries: 40,
+        entries_by_format: HashMap::from([("text".to_owned(), 5)]),
+        total_size_bytes: 0,
+    };
+    let expected = facts::<String>(Facts {
+        size: STATS_TEXT_SIZE,
+        ..Facts::new(stats_facts(&listed))
+    });
+    assert_eq!(block, expected);
+}
+
+#[test]
+fn the_declared_page_is_the_page_the_gadget_hands_the_host() {
+    assert_eq!(declared_page(), page());
+}

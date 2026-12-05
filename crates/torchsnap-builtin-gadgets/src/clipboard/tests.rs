@@ -531,3 +531,20 @@ fn a_retention_change_of_a_gadget_that_is_not_enabled_deletes_nothing_and_does_n
 
     assert_eq!(gadget.retention_days.load(Ordering::Relaxed), 5);
 }
+
+#[test]
+fn the_host_initializes_the_settings_with_the_published_defaults() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gadget = gadget_with_data_dir(dir.path());
+
+    let initialized = gadget.initialize_settings(SettingsInit::empty());
+
+    assert_eq!(
+        initialized.entries(),
+        default_settings(SettingsInit::empty()).entries()
+    );
+    assert!(
+        !initialized.entries().is_empty(),
+        "the gadget has defaults to publish"
+    );
+}

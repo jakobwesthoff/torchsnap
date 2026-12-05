@@ -152,8 +152,13 @@ impl Global for Installed {}
 /// tests of windows that show the pages that need it. The clock stands
 /// still.
 pub fn install_stores(cx: &mut App) {
-    let stores = MaintenanceStores::new();
-    let model = maintenance_model(&stores, || 0, cx);
+    install_seeded(MaintenanceStores::new(), || 0, cx);
+}
+
+/// Makes a maintenance model over `stores`, which the caller filled, the
+/// process-wide one. Its clock stands at `now_unix_ms`.
+pub fn install_seeded(stores: MaintenanceStores, now_unix_ms: fn() -> i64, cx: &mut App) {
+    let model = maintenance_model(&stores, now_unix_ms, cx);
     maintenance::install(model, cx);
     cx.set_global(Installed(stores));
 }

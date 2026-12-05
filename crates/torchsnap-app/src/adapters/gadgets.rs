@@ -65,7 +65,7 @@ impl CoreGadgets {
 }
 
 /// Describes each gadget of `sources` that Settings list, sorted by name.
-fn describe(
+pub(crate) fn describe(
     sources: HashMap<GadgetId, GadgetSourceKind>,
     manifests: &HashMap<GadgetId, Manifest>,
     mut pages: HashMap<GadgetId, SettingsPage>,

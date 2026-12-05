@@ -126,6 +126,25 @@ pub fn write_window_samples(
     }
 }
 
+/// Writes `<name>-light.png` and `<name>-dark.png` into `directory`, which
+/// it creates: the window in a macOS frame, in both appearances.
+pub fn write_framed_samples(
+    directory: &Path,
+    name: &str,
+    lights: TrafficLights,
+    window: impl Fn(WindowAppearance) -> RgbaImage,
+) {
+    std::fs::create_dir_all(directory).expect("the gallery directory can be created");
+    for (appearance, suffix) in [
+        (WindowAppearance::Light, "light"),
+        (WindowAppearance::Dark, "dark"),
+    ] {
+        framed(&window(appearance), appearance, lights)
+            .save(directory.join(format!("{name}-{suffix}.png")))
+            .expect("the PNG can be written");
+    }
+}
+
 // =========================================================
 // Shapes
 // =========================================================
