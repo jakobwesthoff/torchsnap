@@ -555,8 +555,9 @@ has put the focus on a tabgroup, list or grid, everything that reads the
 selection goes by that stop's, and else by the active stop's: the
 arrows, Return, the slot keys and which of them are enabled, Left and
 Right of a grid, the footer, the view's `selection-changed`, the dwell
-and the item remembered for the way back. Tab or Shift+Tab onto a stop
-whose selection differs from the one that counted is the user's move of
+and the item remembered for the way back. Tab, Shift+Tab or a click that
+puts the focus on a stop, also on its empty area or frame, whose
+selection differs from the one that counted is the user's move of
 the selection, as an arrow is: the view's `selection-changed` carries the
 move's stamp, and the entry's `query_preview` shows in the search field
 as it does after an arrow. The focus going back to the field, as when the next tree no longer

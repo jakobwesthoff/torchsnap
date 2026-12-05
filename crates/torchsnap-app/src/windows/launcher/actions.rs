@@ -19,7 +19,7 @@
 
 use gpui::{
     Context, EntityInputHandler as _, Focusable as _, InteractiveElement, KeyBinding, KeyDownEvent,
-    Keystroke, Window, actions,
+    Keystroke, MouseDownEvent, Window, actions,
 };
 use torchsnap_ui::actions::{FocusNext, FocusPrev};
 use torchsnap_ui::primitive::SCROLLER_FOCUS;
@@ -225,6 +225,31 @@ impl Launcher {
             }))
             .on_key_down(cx.listener(Self::type_into_field))
             .capture_key_down(cx.listener(Self::key_rule))
+            .capture_any_mouse_down(cx.listener(Self::watch_click_focus))
+    }
+
+    /// A press of the mouse may put the focus on another stop of the view,
+    /// a list or tabgroup clicked on its empty area or frame. GPUI moves
+    /// the focus while the press goes to the elements, after this capture
+    /// listener, so the stop that counts is read now and again once the
+    /// press is through. A press that ends on another counted stop is the
+    /// user's move of the selection, as a Tab onto it is. A click on an
+    /// entry tells the view through its own click path.
+    fn watch_click_focus(
+        &mut self,
+        _: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let before = self.counted_stop(window);
+        let launcher = cx.entity();
+        window.defer(cx, move |window, cx| {
+            launcher.update(cx, |launcher, cx| {
+                if launcher.counted_stop(window) != before {
+                    launcher.focus_moved_view_selection(window, cx);
+                }
+            });
+        });
     }
 
     /// The launcher's rule for Return, Space and the slot keys, in the

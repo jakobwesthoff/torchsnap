@@ -7232,6 +7232,85 @@ fn the_view_hears_the_selection_of_the_second_list_tab_put_the_focus_on(cx: &mut
     assert_eq!(sent[0].0.as_deref(), Some("r1"));
 }
 
+/// A point in the right list of [`two_lists`] below its last row, where no
+/// entry is.
+fn below_the_right_lists_rows(cx: &mut VisualTestContext) -> gpui::Point<gpui::Pixels> {
+    let last_row = cx.debug_bounds("r4").expect("the last row is drawn");
+    gpui::point(last_row.center().x, last_row.bottom() + gpui::px(20.0))
+}
+
+#[gpui::test]
+fn a_click_that_focuses_a_list_without_an_entry_tells_the_view_its_selection(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_two_lists(&port, true, cx);
+    let empty_area = below_the_right_lists_rows(cx);
+
+    cx.simulate_click(empty_area, gpui::Modifiers::none());
+    cx.executor().advance_clock(SELECTION_DELAY);
+    cx.run_until_parked();
+
+    assert_eq!(focused_stop(&launcher, cx).as_deref(), Some(RIGHT));
+    let told = selections(&port);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0].0.as_deref(), Some("r0"));
+    assert!(
+        told[0].1.is_some(),
+        "the click is the user's move, so it is stamped as Tab's is"
+    );
+
+    press(cx, "down");
+    cx.executor().advance_clock(SELECTION_DELAY);
+    cx.run_until_parked();
+    let sent = selections(&port);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(
+        sent[0].0.as_deref(),
+        Some("r1"),
+        "the arrows move the list the click focused"
+    );
+}
+
+#[gpui::test]
+fn a_click_on_the_focused_list_tells_the_view_nothing_again(cx: &mut TestAppContext) {
+    let port = calc();
+    let (_launcher, cx) = on_two_lists(&port, true, cx);
+    let empty_area = below_the_right_lists_rows(cx);
+    cx.simulate_click(empty_area, gpui::Modifiers::none());
+    cx.executor().advance_clock(SELECTION_DELAY);
+    cx.run_until_parked();
+    selections(&port);
+
+    cx.simulate_click(empty_area, gpui::Modifiers::none());
+    cx.executor().advance_clock(SELECTION_DELAY);
+    cx.run_until_parked();
+
+    assert_eq!(selections(&port), []);
+}
+
+#[gpui::test]
+fn a_click_on_the_active_list_that_changes_no_counted_stop_is_no_move(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_two_lists(&port, false, cx);
+    let last_row = cx.debug_bounds("l4").expect("the last row is drawn");
+
+    cx.simulate_click(
+        gpui::point(last_row.center().x, last_row.bottom() + gpui::px(20.0)),
+        gpui::Modifiers::none(),
+    );
+
+    assert!(
+        !launcher.read_with(cx, |launcher, _| {
+            launcher
+                .view
+                .as_ref()
+                .is_some_and(|open| open.selection_moved)
+        }),
+        "the left list is the active stop, its selection did not change"
+    );
+}
+
 #[gpui::test]
 fn a_tab_onto_another_stop_counts_as_the_users_move_and_one_onto_the_active_stop_does_not(
     cx: &mut TestAppContext,
