@@ -23,6 +23,10 @@ Show the date on a day change (a separator row or a tooltip). Show the hint only
 
 Unit test of the hints for a selected record with and without an operation; a rows test with records on both sides of midnight.
 
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7MW23TDSZK6C3JAMVJR3XS7): a divider row with the date where the day changes between two records (his suggestion), not a date in every timestamp.
+
 ## Relations
 
 - Relates to: [Rework the GPUI developer console's layout and keys](01M7JC04HEW5G7ZAZSX0EDRFJH-rework-the-gpui-developer-consoles-layout-and-keys.md), same window

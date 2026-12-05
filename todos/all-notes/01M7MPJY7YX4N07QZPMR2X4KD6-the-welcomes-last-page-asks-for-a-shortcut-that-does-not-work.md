@@ -24,3 +24,7 @@ On the Done page, when the launcher shortcut has a problem or no keys, show the 
 ## Test
 
 Welcome test with a `FakeShortcuts` problem `Rejected` for the global shortcut: on the Done page the problem text shows and "Press" does not. With the key unset, no "Press  now".
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7MW23TDSZK6C3JAMVJR3XS7): no skip link; the last page keeps its "Open the launcher" link, which the GPUI welcome already has, and the window cannot be closed before. The fix only stops promising a shortcut that does not work.
+

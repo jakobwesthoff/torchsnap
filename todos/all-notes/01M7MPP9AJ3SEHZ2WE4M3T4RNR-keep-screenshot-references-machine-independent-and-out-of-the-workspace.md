@@ -30,6 +30,10 @@ The first CI run, or the suite on another Mac or after a point update, can fail 
 
 `cargo test --workspace -- --list` lists no screenshot tests; `just test-visual` still runs them; a run on a second machine passes.
 
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7MW23TDSZK6C3JAMVJR3XS7): embed a licence-checked monospace font, like Inter, so the references depend only on embedded fonts; before choosing, show Jakob rendered variants (for example JetBrains Mono, IBM Plex Mono, Geist Mono) in asqr.
+
 ## Relations
 
 - Relates to: [Run the end-to-end control tests and visual tests in a required gate](01M7MPMVC996MQC4XAK63K65WZ-run-the-end-to-end-control-tests-and-visual-tests-in-a-required-gate.md), the gate these tests belong in

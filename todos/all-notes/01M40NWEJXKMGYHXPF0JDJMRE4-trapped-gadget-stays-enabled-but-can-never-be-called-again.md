@@ -101,6 +101,10 @@ Fix, landing with this todo: return a typed error, for example `#[derive(thiserr
 
 Test: with the trapping-execute fixture, `execute()` returns an error whose `find_source::<GuestCallFailed>()` has `trap == Some(Trap::UnreachableCodeReached)`, while `format!("{e:#}")` stays the one-line footer text.
 
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7MW23TDSZK6C3JAMVJR3XS7): a gadget whose call crashes is turned off automatically, and the launcher shows "<gadget> crashed and was turned off" like the notice for gadgets that fail to load, with the crash reason in the developer console. Turning it on again in Settings starts a fresh instance. No silent restart.
+
 ## Relations
 
 - Relates to: [Keep a panicking gadget from aborting the whole search and execute pipeline](01KWG1PH0QCDQTARA5JCW7ABYK-keep-a-panicking-gadget-from-aborting-the-whole-search-and-execute.md), host-side panics while running gadget code. This todo covers failures inside the component.
