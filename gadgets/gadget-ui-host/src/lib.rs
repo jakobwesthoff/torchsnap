@@ -58,7 +58,7 @@ mod window_tests;
 
 pub use check::{ValidateContent, ValidateInline, ValidateView};
 pub use height::estimate_valid_height;
-pub use primitive_check::check_primitives;
+pub use primitive_check::FromWire;
 pub use report::{Caps, Checked, Diagnostic, DiagnosticKind, Refusal, RefusalKind};
 
 /// The validator, the validated trees and what they report, together

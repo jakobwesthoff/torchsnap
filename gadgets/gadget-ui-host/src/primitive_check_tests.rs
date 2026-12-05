@@ -8,7 +8,7 @@ use torchsnap_ui_kit::Primitive;
 use super::*;
 
 fn check(tree: Value) -> Result<Primitive<String>, Refusal> {
-    check_primitives(&TreeJson::from_json(tree.to_string()), "view", &Caps::HOST)
+    Primitive::from_wire(&TreeJson::from_json(tree.to_string()), "view", &Caps::HOST)
 }
 
 /// The kind and the detail of the refusal of `tree`.

@@ -340,9 +340,12 @@ pub trait PrimitiveProps: Serialize + DeserializeOwned + Clone {
 }
 ```
 
-The host repairs nothing: any problem `check` reports, and any other
-broken rule, refuses the tree with the node's path and the reason, so the
-author fixes the tree where it is made.
+The host reads a tree with `Primitive::from_wire(&tree, "view", &caps)`,
+from the trait `FromWire` of `torchsnap-gadget-ui-host`; the second
+argument names the root in a refusal. It repairs nothing: any problem
+`check` reports, and any other broken rule, refuses the tree with the
+node's path and the reason, so the author fixes the tree where it is
+made.
 
 Every text field of the props is a `Line` (a label, a title, an alt
 text) or a `Block` (the text of `text`, the source of `markdown`), from

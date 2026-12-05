@@ -30,9 +30,23 @@ use crate::validate::{node_path, too_deep, usable_key};
 /// The most images one tree shows, the cap of API 0.11's image nodes.
 const MAX_IMAGES: usize = 256;
 
-/// Decodes and checks the tree of primitives `tree`, whose root is named
-/// `root` in a refusal, such as "view".
-pub fn check_primitives(
+/// Reads a tree from the text a gadget sent over the wire, as
+/// `Primitive::from_wire(&tree, "view", &caps)`. `Primitive` lives in the
+/// kit, which every gadget builds, and the checks belong to the host
+/// (ADR 112), so reading is a trait of this crate.
+pub trait FromWire: Sized {
+    /// Decodes and checks `tree`, whose root is named `root` in a refusal,
+    /// such as "view".
+    fn from_wire(tree: &TreeJson, root: &str, caps: &Caps) -> Result<Self, Refusal>;
+}
+
+impl FromWire for Primitive<String> {
+    fn from_wire(tree: &TreeJson, root: &str, caps: &Caps) -> Result<Self, Refusal> {
+        check_primitives(tree, root, caps)
+    }
+}
+
+fn check_primitives(
     tree: &TreeJson,
     root: &str,
     caps: &Caps,
