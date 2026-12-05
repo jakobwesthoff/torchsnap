@@ -161,6 +161,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the GPUI build, the Check for Updates menu action opened an update
+  window that did not check. It starts a manual check now, and the
+  window comes up with it.
 - In the GPUI build, "Check for Updates" in the settings General page did
   nothing. It starts a manual check and opens the update window now.
 - In the GPUI build, "Developer Tools..." never showed in the tray menu.
