@@ -15,6 +15,7 @@ mod icon;
 mod primitive;
 pub mod primitives;
 mod size;
+pub mod text;
 pub mod tokens;
 
 pub use actions::{Action, Actions, Slot};

@@ -53,6 +53,7 @@ torchsnap-settings = { path = "../torchsnap-settings", features = ["test-support
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 wit-parser = "=0.263.0"
+torchsnap-ui-kit = { path = "../../gadgets/ui-kit" }
 
 [lints]
 workspace = true

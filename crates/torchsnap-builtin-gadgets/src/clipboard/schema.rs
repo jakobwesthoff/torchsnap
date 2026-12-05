@@ -121,7 +121,7 @@ pub enum BlankText {
 impl BlankText {
     /// `None` for an empty text and for one that shows something.
     pub fn of(text: &str) -> Option<Self> {
-        if text.is_empty() || !torchsnap_gadget_ui::ui::is_blank(text) {
+        if text.is_empty() || !torchsnap_ui_kit::text::is_blank(text) {
             return None;
         }
         if text.chars().all(|c| matches!(c, '\n' | '\r')) {

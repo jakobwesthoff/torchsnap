@@ -6,7 +6,7 @@
 //! path dependency of core. This test builds a value of it in the root
 //! workspace, so a broken path or a lockfile clash fails here.
 
-use torchsnap_gadget_ui::{Cmd, Effect, Never, ui};
+use torchsnap_gadget_ui::{Cmd, Effect, Never};
 
 #[test]
 fn core_builds_values_of_the_model_crate() {
@@ -15,5 +15,5 @@ fn core_builds_values_of_the_model_crate() {
         cmd.effects(),
         [Effect::Dismiss, Effect::ShowMessage("done".into())]
     );
-    assert_eq!(ui::clean_text("a\u{202e}b"), "ab");
+    assert_eq!(torchsnap_ui_kit::text::clean_text("a\u{202e}b"), "ab");
 }

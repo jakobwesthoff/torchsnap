@@ -62,7 +62,7 @@ fn scan(keys: &[String], wanted: &str) -> (Option<u32>, u64) {
         |index| std::borrow::Cow::Borrowed(keys[index as usize].as_str()),
         |raw| {
             cleaned.set(cleaned.get() + 1);
-            crate::text::clean_text(raw)
+            torchsnap_ui_kit::text::clean_text(raw)
         },
     );
     (found, cleaned.get())

@@ -7599,6 +7599,7 @@ dependencies = [
  "torchsnap-settings",
  "torchsnap-storage",
  "torchsnap-test-support",
+ "torchsnap-ui-kit",
  "wit-parser",
 ]
 
@@ -7967,6 +7968,8 @@ name = "torchsnap-ui-kit"
 version = "0.11.0"
 dependencies = [
  "serde",
+ "unicode-normalization",
+ "unicode-segmentation",
 ]
 
 [[package]]

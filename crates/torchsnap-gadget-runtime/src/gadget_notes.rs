@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use torchsnap_gadget_ui::ui::clean_text;
+use torchsnap_ui_kit::text::clean_text;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::runtime::clock::Clock;

@@ -237,7 +237,8 @@ fn comparable_key<'a>(
         return usable.then_some(std::borrow::Cow::Borrowed(raw));
     }
     let key = clean(raw);
-    let usable = !key.is_empty() && key.len() <= KEY_BYTES && !crate::text::is_blank(&key);
+    let usable =
+        !key.is_empty() && key.len() <= KEY_BYTES && !torchsnap_ui_kit::text::is_blank(&key);
     usable.then_some(std::borrow::Cow::Owned(key))
 }
 
@@ -248,7 +249,7 @@ pub(crate) fn find_key<'k>(
     count: u32,
     key_at: impl Fn(u32) -> std::borrow::Cow<'k, str>,
 ) -> Option<u32> {
-    find_key_with(wanted, count, key_at, crate::text::clean_text)
+    find_key_with(wanted, count, key_at, torchsnap_ui_kit::text::clean_text)
 }
 
 /// [`find_key`] with the cleaner given, so a test can count the keys that

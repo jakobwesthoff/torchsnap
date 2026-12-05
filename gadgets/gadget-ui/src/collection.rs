@@ -19,9 +19,9 @@ use crate::geometry::{Aspect, CellSize, CollectionLayout, RowSize};
 use crate::inline::Inline;
 use crate::item::Item;
 use crate::node::{CollectionNode, EmptyNode, Kind, Node, SectionStart, StatusNode};
-use crate::text::is_blank;
 use crate::window::{self, WindowRequest};
 use torchsnap_ui_kit::Key;
+use torchsnap_ui_kit::text::is_blank;
 use torchsnap_ui_kit::{Action, Icon};
 
 /// The most sections one collection sends, the host's cap. Sections after

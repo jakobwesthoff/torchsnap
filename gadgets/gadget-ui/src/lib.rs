@@ -7,7 +7,7 @@
 //! boundary in between: what a gadget asks the host to do ([`Cmd`],
 //! [`Effect`]), the rows a search answers with ([`ui::Item`],
 //! [`Scored`], [`QueryResponse`]) and the cleaning every gadget string
-//! passes ([`ui::clean_text`]).
+//! passes ([`torchsnap_ui_kit::text::clean_text`]).
 //!
 //! The crate has no WIT types. The SDK encodes these values into the
 //! generated bindings and core decodes the bindings into them.
@@ -43,7 +43,6 @@ mod shapes;
 mod sub;
 #[cfg(test)]
 mod surface_tests;
-mod text;
 #[cfg(test)]
 mod tree_tests;
 mod view;
@@ -91,7 +90,6 @@ pub mod ui {
         Alt, Code, Detail, Image, ImageFit, ImageRef, ImageUse, Markdown, Scroll, Share, Split,
         code, detail, image, image_uses, markdown, scroll, split, with_detail,
     };
-    pub use crate::text::{clean_block_text, clean_text, is_blank};
 }
 
 /// The tree as the host and the SDK's test harness read it: the nodes and
@@ -114,6 +112,5 @@ pub mod model {
         StackNode, StatusNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
     };
     pub use crate::panes::{Alt, ImageFit, ImageRef, Share};
-    pub use crate::text::{clean_block_text, clean_line, clean_text, cut_graphemes, is_blank};
     pub use crate::wire::TreeJson;
 }

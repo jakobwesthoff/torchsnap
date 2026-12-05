@@ -19,8 +19,8 @@ use serde::de::{
 };
 
 use crate::report::{Caps, Refusal, RefusalKind};
-use torchsnap_gadget_ui::model::clean_text;
 use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_ui_kit::text::clean_text;
 
 /// The most objects one counted node writes: a result row with its item,
 /// icon, actions object and six slots is the largest.

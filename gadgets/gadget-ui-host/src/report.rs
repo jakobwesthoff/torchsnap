@@ -54,7 +54,7 @@ impl Caps {
         tree_list_elements: 16_384,
         facts: 64,
         tree_text_bytes: 2 * 1024 * 1024,
-        line_graphemes: torchsnap_gadget_ui::limits::LINE_GRAPHEMES,
+        line_graphemes: torchsnap_ui_kit::text::LINE_GRAPHEMES,
         block_chars: 128_000,
         items: torchsnap_gadget_ui::limits::LIST_ITEMS,
         action_payload: 4 * 1024,

@@ -4,7 +4,7 @@ version = "0.11.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "The model of gadget UI: commands, effects, result rows and the text cleaning every gadget string passes"
+description = "The model of gadget UI: commands, effects and result rows"
 
 [features]
 # The futures of `Cmd::task` and `Cmd::run` must be `Send`. Only the host's

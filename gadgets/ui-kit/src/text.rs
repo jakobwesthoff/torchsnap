@@ -34,11 +34,15 @@ pub fn cut_graphemes(text: &str, limit: usize) -> Option<String> {
     Some(cut)
 }
 
+/// The most graphemes one line of text keeps; a longer line ends in an
+/// ellipsis.
+pub const LINE_GRAPHEMES: usize = 256;
+
 /// A line of text as the validator cleans it: cleaned, and cut at the
 /// host's grapheme limit of a line.
 pub fn clean_line(raw: &str) -> String {
     let cleaned = clean_text(raw);
-    cut_graphemes(&cleaned, crate::limits::LINE_GRAPHEMES).unwrap_or(cleaned)
+    cut_graphemes(&cleaned, LINE_GRAPHEMES).unwrap_or(cleaned)
 }
 
 /// Whether a string shows nothing: after cleaning it has no visible

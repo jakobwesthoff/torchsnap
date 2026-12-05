@@ -11,7 +11,7 @@ use unicode_normalization::char::is_combining_mark;
 use unicode_security::confusable_detection::skeleton;
 use unicode_segmentation::UnicodeSegmentation;
 
-use torchsnap_gadget_ui::ui::{clean_text, is_blank};
+use torchsnap_ui_kit::text::{clean_text, is_blank};
 
 /// The most graphemes a display name may have.
 const MAX_NAME_GRAPHEMES: usize = 40;

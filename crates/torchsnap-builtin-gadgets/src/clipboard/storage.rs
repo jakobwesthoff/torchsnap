@@ -703,7 +703,7 @@ fn primary_format_from_csv(csv: Option<&str>) -> &'static str {
 /// built from the cleaned text, and joiners, which show nothing on their
 /// own, do not start it. Empty for a text that shows nothing.
 fn list_text(text: &str) -> String {
-    let cleaned = torchsnap_gadget_ui::ui::clean_block_text(text);
+    let cleaned = torchsnap_ui_kit::text::clean_block_text(text);
     let shows_nothing =
         |c: char| c.is_whitespace() || matches!(c, '\u{200c}' | '\u{200d}' | '\u{fe0f}');
     let mut line = String::new();

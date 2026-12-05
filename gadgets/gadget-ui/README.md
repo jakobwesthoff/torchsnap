@@ -1,8 +1,7 @@
 # torchsnap-gadget-ui
 
-The model of gadget UI: what a gadget asks the host to do, the rows a
-search answers with and the cleaning every gadget string passes. It has no
-WIT types.
+The model of gadget UI: what a gadget asks the host to do and the rows a
+search answers with. It has no WIT types.
 
 ## How it works
 
@@ -28,7 +27,6 @@ The main types are:
 - `Item`, `Scored` and `QueryResponse`: the rows of a search and their
   scores.
 - `View`, `Event` and the node tree: the gadget's own views.
-- `clean_text`: strips control characters from every gadget string.
 
 A gadget author rarely names this crate. The SDK re-exports what a gadget
 needs through `torchsnap_gadget_sdk::prelude`.
@@ -55,7 +53,7 @@ needs through `torchsnap_gadget_sdk::prelude`.
 3. Clean a string that came from outside before it reaches a row.
 
    ```rust
-   let title = torchsnap_gadget_ui::ui::clean_text(&raw);
+   let title = torchsnap_ui_kit::text::clean_text(&raw);
    ```
 
    The feature `send-tasks` makes the futures of `Cmd::task` and

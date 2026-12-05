@@ -516,9 +516,9 @@ fn the_parts_of_a_matcher_call_over_ten_thousand_items() {
         let items: Vec<ui::Item<Msg>> = entries.iter().map(row).collect::<Vec<_>>();
         let mut hasher = DefaultHasher::new();
         for item in &items {
-            model::clean_line(item.title_text()).hash(&mut hasher);
+            torchsnap_ui_kit::text::clean_line(item.title_text()).hash(&mut hasher);
             item.subtitle_text()
-                .map(model::clean_line)
+                .map(torchsnap_ui_kit::text::clean_line)
                 .hash(&mut hasher);
         }
         let hashed = started.elapsed();

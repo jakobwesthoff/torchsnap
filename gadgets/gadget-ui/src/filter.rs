@@ -130,12 +130,12 @@ pub(crate) struct MatchText {
 impl MatchText {
     pub(crate) fn of<M>(item: &crate::item::Item<M>) -> Self {
         Self {
-            title: crate::text::clean_line(item.title_text()),
-            subtitle: item.subtitle_text().map(crate::text::clean_line),
+            title: torchsnap_ui_kit::text::clean_line(item.title_text()),
+            subtitle: item.subtitle_text().map(torchsnap_ui_kit::text::clean_line),
             keywords: item
                 .keyword_list()
                 .iter()
-                .map(|k| crate::text::clean_line(k))
+                .map(|k| torchsnap_ui_kit::text::clean_line(k))
                 .collect(),
         }
     }

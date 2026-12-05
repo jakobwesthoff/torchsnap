@@ -28,8 +28,8 @@ use torchsnap_gadget_ui::model::{
     Accessory, Alt, CollectionNode, DetailNode, EmptyNode, FactValue, ImageNode, ImageRef, Inline,
     Item, Kind, Node, Results, ScoredInline, TextStyle, Tone,
 };
-use torchsnap_gadget_ui::model::{clean_block_text, clean_text, cut_graphemes, is_blank};
 use torchsnap_gadget_ui::wire::TreeJson;
+use torchsnap_ui_kit::text::{clean_block_text, clean_text, cut_graphemes, is_blank};
 use torchsnap_ui_kit::{Action, Actions, Icon, Slot};
 
 /// The latest second a `time` may name: 9999-12-31 23:59:59 UTC.

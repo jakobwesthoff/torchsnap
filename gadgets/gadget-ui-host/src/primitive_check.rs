@@ -19,9 +19,9 @@
 
 use std::collections::HashSet;
 
-use torchsnap_gadget_ui::model::{clean_block_text, clean_text, cut_graphemes};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_ui_kit::primitives::Alt;
+use torchsnap_ui_kit::text::{clean_block_text, clean_text, cut_graphemes};
 use torchsnap_ui_kit::tokens::Animation;
 use torchsnap_ui_kit::{Primitive, Report};
 

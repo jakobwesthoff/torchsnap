@@ -14,7 +14,7 @@
 
 use torchsnap_gadget_manifest::validate_entry_id;
 use torchsnap_gadget_ui::ViewInfo;
-use torchsnap_gadget_ui::ui::{clean_text, is_blank};
+use torchsnap_ui_kit::text::{clean_text, is_blank};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The prefixes of the gadgets that ship with the app, from the table of

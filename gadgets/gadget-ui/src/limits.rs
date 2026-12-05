@@ -37,7 +37,3 @@ pub const LIVE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// The most sections one collection keeps; later ones join the last.
 pub const SECTIONS: usize = 4_096;
-
-/// The most graphemes one line of text keeps; a longer line ends in an
-/// ellipsis.
-pub const LINE_GRAPHEMES: usize = 256;
