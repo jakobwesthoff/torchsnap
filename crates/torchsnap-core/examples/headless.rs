@@ -361,6 +361,7 @@ fn main() -> anyhow::Result<()> {
                 .join("icons"),
         )),
         metadata_service,
+        migration_limit: torchsnap_core::gadget_host::MIGRATION_TIME_LIMIT,
     };
     gadget_loader::register_builtin_gadgets(
         &mut host,

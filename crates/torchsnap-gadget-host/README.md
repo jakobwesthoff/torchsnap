@@ -33,9 +33,10 @@ gadget arrives as the bridge of `torchsnap-gadget-runtime`, a native one as a
 module of `torchsnap-builtin-gadgets`, and `torchsnap-core`'s `gadget_loader`
 registers both.
 
-The `test-support` feature exposes `MIGRATION_LIMIT`, a thread-local limit for
-a gadget's database migrations, and `GadgetHost::bundled_dev_ids`, for the
-tests of `torchsnap-core`. Only dev-dependencies enable it.
+The `test-support` feature exposes `GadgetHost::bundled_dev_ids` for the tests
+of `torchsnap-core`. Only dev-dependencies enable it. The time limit of a
+gadget's database migrations is `ProvisioningContext::migration_limit`; the app
+passes `MIGRATION_TIME_LIMIT`.
 
 ## Getting started
 

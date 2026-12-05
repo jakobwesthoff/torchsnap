@@ -125,6 +125,7 @@ fn fixture() -> Fixture {
             WebsiteMetadataService::new(dir.path().join("metadata"), &notifier, 30)
                 .expect("metadata service"),
         ),
+        migration_limit: crate::gadget_host::MIGRATION_TIME_LIMIT,
     };
     Fixture {
         host: GadgetHost::new(store, frecency),
@@ -431,9 +432,8 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
 /// never end costs the start nothing and does not fail the load.
 #[test]
 fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
-    crate::gadget_host::MIGRATION_LIMIT
-        .with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
     let mut fixture = fixture();
+    fixture.context.migration_limit = std::time::Duration::from_millis(200);
     let gadget = fixture.dir.path().join("gadgets").join("endless");
     std::fs::create_dir_all(gadget.join("migrations")).expect("create gadget dir");
     std::fs::copy(

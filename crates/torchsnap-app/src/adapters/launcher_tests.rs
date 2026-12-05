@@ -823,6 +823,7 @@ fn launcher_over<G: Gadget + 'static>(
         frecency: Arc::clone(&frecency),
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
         metadata_service: Arc::clone(&metadata),
+        migration_limit: torchsnap_core::gadget_host::MIGRATION_TIME_LIMIT,
     };
     let mut host = GadgetHost::new(Arc::clone(&store), frecency);
     host.register_with_caps::<G, _>(

@@ -129,6 +129,7 @@ impl Fixture {
                 WebsiteMetadataService::new(self._dir.path().join("metadata"), &notifier, 30)
                     .expect("metadata service"),
             ),
+            migration_limit: super::MIGRATION_TIME_LIMIT,
         }
     }
 }
@@ -645,8 +646,11 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
     // the test after ten seconds instead of hanging it.
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        super::MIGRATION_LIMIT.with(|limit| limit.set(Some(std::time::Duration::from_millis(200))));
         let fixture = fixture();
+        let context = ProvisioningContext {
+            migration_limit: std::time::Duration::from_millis(200),
+            ..fixture.context()
+        };
         let caps = GadgetHost::build_provisioned_caps(
             "notes",
             &[CapRequest::SqlStorage {
@@ -659,7 +663,7 @@ fn a_migration_that_never_ends_fails_the_open_with_the_time_limit_set_at_provisi
                     max_bytes: torchsnap_gadget_manifest::storage::DEFAULT_DATABASE_BYTES,
                 },
             }],
-            &fixture.context(),
+            &context,
             None,
             &Collector::new(false).log(),
         )

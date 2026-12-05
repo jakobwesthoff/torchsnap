@@ -90,6 +90,9 @@ pub struct ProvisioningContext {
     pub frecency: Arc<FrecencyStore>,
     pub icon_cache: Arc<IconCache>,
     pub metadata_service: Arc<WebsiteMetadataService>,
+    /// How long the migrations of one open of a gadget's database may run.
+    /// The app passes [`MIGRATION_TIME_LIMIT`].
+    pub migration_limit: std::time::Duration,
 }
 
 impl Clone for ProvisioningContext {
@@ -100,6 +103,7 @@ impl Clone for ProvisioningContext {
             frecency: Arc::clone(&self.frecency),
             icon_cache: Arc::clone(&self.icon_cache),
             metadata_service: Arc::clone(&self.metadata_service),
+            migration_limit: self.migration_limit,
         }
     }
 }
@@ -1042,27 +1046,11 @@ async fn run_shortcut_reactor(
     }
 }
 
-#[cfg(any(test, feature = "test-support"))]
-thread_local! {
-    /// Replaces the migration time limit on this thread.
-    pub static MIGRATION_LIMIT:std::cell::Cell<Option<std::time::Duration>> =
-        const { std::cell::Cell::new(None) };
-}
-
 /// How long a gadget's database migrations may run. A turn-off or a quit
 /// cuts them between statements and inside a statement that loops, so this
 /// holds nothing the user cannot stop, and a rebuild of a large database
 /// gets its time.
-const MIGRATION_TIME_LIMIT: std::time::Duration = torchsnap_storage::LONG_SQL_TIME;
-
-/// How long a gadget's database migrations may run, or a test's own limit.
-fn migration_time_limit() -> std::time::Duration {
-    #[cfg(any(test, feature = "test-support"))]
-    if let Some(limit) = MIGRATION_LIMIT.with(std::cell::Cell::get) {
-        return limit;
-    }
-    MIGRATION_TIME_LIMIT
-}
+pub const MIGRATION_TIME_LIMIT: std::time::Duration = torchsnap_storage::LONG_SQL_TIME;
 
 impl GadgetHost {
     pub fn new(store: Arc<dyn SettingsStore>, frecency: Arc<FrecencyStore>) -> Self {
@@ -1408,12 +1396,8 @@ impl GadgetHost {
                     // runs for every installed gadget while the app starts,
                     // whether the gadget is on or off.
                     caps.sql_storage = Some(Arc::new(
-                        SqlStorageCap::new(
-                            db_path,
-                            config.migrations.clone(),
-                            migration_time_limit(),
-                        )
-                        .with_database_bound(config.max_bytes),
+                        SqlStorageCap::new(db_path, config.migrations.clone(), ctx.migration_limit)
+                            .with_database_bound(config.max_bytes),
                     ));
                 }
                 CapRequest::Clipboard => {
