@@ -63,7 +63,7 @@ the effects of the answer with `judge_settings_action`
 - The text of the first `show-message` is the action's failure. A
   message that is empty or white space becomes "The settings action
   failed", since the page shows an error only when there is a text.
-- `refresh-search` and `report-problem` go to the host as the effects
+- `refresh-search`, `report-problem` and `clear-problem` go to the host as the effects
   of a call without a user stamp.
 - `open-settings` does nothing: the user is in Settings already.
 - Every other effect, a second message included, is dropped with a
@@ -163,19 +163,13 @@ pushes results through the stored sink, so one sink covers a session of
 result updates. This pattern depends on holding a `MessageSink` across
 async events and is therefore not available to WASM gadgets.
 
-## The WASM `messaging` export
+## No WASM message channel
 
-<!-- docs-rewrite: changes with R6 -->
-The WIT still has `messaging.handle-message(method, payload) ->
-result<string, string>`, and `WasmGadgetBridge::handle_message`
-forwards to it with JSON strings on both sides. The app calls neither
-`GadgetHost::handle_message` nor a WASM gadget's `messaging` export:
-settings page items take the path above. The Rust SDK keeps the
-`Messaging` trait and `impl_noop_messaging!` for gadgets written before
-`Gadget`, and a hidden `Gadget::handle_message` that answers the
-export for a `Gadget` (the calculator answers `copy` there for its
-former launcher views). A later step removes the export and these
-types.
+A WASM gadget has no message channel. The `messaging` export left the
+WIT with 0.8.0 (ADR 0122) and has no replacement: settings page items
+take the path above, and `WasmGadgetBridge` keeps the default
+`Gadget::handle_message`, which answers "gadget does not handle custom
+messages". The app does not call `GadgetHost::handle_message`.
 
 ## Control Channel (out of scope)
 

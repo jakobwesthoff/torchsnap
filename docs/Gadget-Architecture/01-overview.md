@@ -6,17 +6,17 @@ The host (the `torchsnap-core` crate) loads them at runtime, mediates
 every capability they reach for, and streams their search results to
 the launcher.
 
-<!-- docs-rewrite: changes with U3 (WIT 0.6.0) -->
-The WIT is two packages, both at 0.5.0 (ADR 0117). `torchsnap:host`
+<!-- docs-rewrite: changes with U4, U6 and U7 (each takes the WIT's next version) -->
+The WIT is two packages, both at 0.8.0 (ADR 0117). `torchsnap:host`
 (`wit/deps/host/host.wit`) holds the services a gadget imports and uses
 no gadget type. `torchsnap:gadget` holds the gadget's exports and the
 types they share. Until the packages reach 1.0.0, each change to a
 package's WIT takes its next minor, and the bundled gadgets, the other
 gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
 with it (ADR 0115). `HOST_GADGET_API` (`wasm/manifest/api.rs`) is the
-`major.minor` both packages share, `"0.5"`. The Rust SDK crate
+`major.minor` both packages share, `"0.8"`. The Rust SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` carry
-the same version, 0.5.0 (ADR 0056).
+the same version, 0.8.0 (ADR 0056).
 
 A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
@@ -30,8 +30,10 @@ itself (quit, open Settings, open the developer console). Native
 gadgets implement `Gadget` plus the typed `Search` trait, and a blanket
 impl turns `Search` into `ErasedSearch`. For WASM gadgets, both traits
 are implemented by `WasmGadgetBridge`
-(`crates/torchsnap-core/src/wasm/bridge.rs`), which forwards every call
-across the WIT boundary and passes command strings through unchanged.
+(`crates/torchsnap-core/src/wasm/bridge.rs`), which forwards `search()`
+and `execute()` across the WIT boundary, answers `entries()` from the
+catalog the gadget published, and passes command strings through
+unchanged.
 
 ## Component model
 
@@ -61,31 +63,27 @@ From `torchsnap-gadget.wit`:
 
 ```
 world gadget {
-  import torchsnap:host/logging@0.5.0;
-  import torchsnap:host/clipboard@0.5.0;
-  import torchsnap:host/sql-storage@0.5.0;
-  import torchsnap:host/frecency@0.5.0;
-  import torchsnap:host/settings@0.5.0;
-  import torchsnap:host/opener@0.5.0;
-  import torchsnap:host/http-types@0.5.0;
-  import torchsnap:host/filesystem@0.5.0;
-  import torchsnap:host/assets@0.5.0;
-  import torchsnap:host/command-types@0.5.0;
-  import torchsnap:host/platform@0.5.0;
-  import torchsnap:host/path-resolver@0.5.0;
-  import torchsnap:host/website-metadata@0.5.0;
-  import torchsnap:host/requests@0.5.0;
-  import types;
-  import tree;
-  import ui-types;
+  import torchsnap:host/logging@0.8.0;
+  import torchsnap:host/clipboard@0.8.0;
+  import torchsnap:host/sql-storage@0.8.0;
+  import torchsnap:host/frecency@0.8.0;
+  import torchsnap:host/settings@0.8.0;
+  import torchsnap:host/opener@0.8.0;
+  import torchsnap:host/http-types@0.8.0;
+  import torchsnap:host/filesystem@0.8.0;
+  import torchsnap:host/assets@0.8.0;
+  import torchsnap:host/command-types@0.8.0;
+  import torchsnap:host/platform@0.8.0;
+  import torchsnap:host/path-resolver@0.8.0;
+  import torchsnap:host/website-metadata@0.8.0;
+  import torchsnap:host/requests@0.8.0;
+  import tree;             // type-only
+  import ui-types;         // type-only
+  import catalog;          // publish (the gadget's always-on entries)
 
   export lifecycle;        // enable / disable (required)
   export gadget-events;    // describe / update / stats
-  export setting-events;   // on-setting-changed (not called)
-  export shortcuts;        // shortcut-pressed (not called)
-  export search;           // entries / search / execute (execute not called)
-  export messaging;        // handle-message (not called)
-  export tasks;            // run-task (not called)
+  export search;           // search
 }
 ```
 
@@ -93,16 +91,17 @@ Only `lifecycle` is required. The host loads every other export when
 the component has it, checks each present interface on its own, and
 names the interface in the error when its types differ (ADR 0117).
 `instance.exports.check_manifest` (`wasm/runtime/exports.rs`) refuses a
-gadget whose manifest declares `[[tasks]]` or `[shortcuts]` without
-`gadget-events`, or prefixes without `search`.
+gadget whose manifest declares `[[tasks]]`, `[shortcuts]` or a settings
+page with `stats` or `action` items without `gadget-events`, and the
+bridge refuses one that describes prefixes without `search`.
 
-<!-- docs-rewrite: changes with R6 -->
 The host calls `gadget-events` for actions, settings actions, setting
-changes, shortcuts and scheduled tasks. It does not call
-`search.execute`, `setting-events`, `shortcuts`, `messaging` or
-`tasks`; they stay in the WIT until a later step removes them. The Rust
-SDK's `define_gadget!` implements every export from one `Gadget` value
-(`gadgets/gadget-sdk/src/adapter.rs`).
+changes, shortcuts and scheduled tasks. The interfaces `types`,
+`setting-events`, `shortcuts`, `messaging` and `tasks` and the function
+`search.execute` are gone since 0.8.0 (ADR 0122), and the interface gate
+refuses an import of `torchsnap:gadget/types` as an unknown interface.
+The Rust SDK's `define_gadget!` implements every export from one
+`Gadget` value (`gadgets/gadget-sdk/src/adapter.rs`).
 
 Requests run outside the guest call that starts them (ADR 0116). A
 guest starts one through `requests.start-http`, `start-command`,
@@ -246,9 +245,7 @@ only a disk-cached compiled artifact, not a live store.
 2. **Instantiate on enable.** When the gadget is enabled (at startup
    if its `enabled.<gadget-id>` setting is true, or later when the
    user toggles it on), `WasmGadgetBridge::start_up` checks the
-   manifest's `api` and `level` and, for a gadget that does not ship
-   with the app, its prefixes against the bundled ones. It then
-   instantiates the component: the interface gate
+   manifest's `api` and `level`. It then instantiates the component: the interface gate
    (`wasm/interface_gate.rs`) checks every import against the
    provisioned capabilities first, and the bridge builds a fresh
    `WasmGadgetInstance` (`crates/torchsnap-core/src/wasm/runtime/instance.rs`) with
@@ -258,12 +255,14 @@ only a disk-cached compiled artifact, not a live store.
    `check_manifest`, it invokes the guest's `lifecycle::enable`.
 3. **Finish the start.** `finish_start` calls `gadget-events.describe`
    for the gadget's prefixes, checks them with the prefix rules
-   (`wasm/manifest/prefix_rules.rs`), writes a warn record when they
-   differ from the manifest's, and stores them as the prefixes the host
-   routes by. It then calls `gadget-events.update` with no events,
-   which carries the effects of the guest's start, and opens the lane.
-   A component without `gadget-events` keeps its manifest's prefixes.
-   Last, the bridge spawns the scheduler for `[[tasks]]`.
+   (`wasm/manifest/prefix_rules.rs`), for a gadget that does not ship
+   with the app against the bundled prefixes too, and stores them as the
+   prefixes the host routes by. A gadget that describes prefixes but
+   exports no `search` fails here, and a component without
+   `gadget-events` claims no prefix. The bridge then calls
+   `gadget-events.update` with no events, which carries the effects of
+   the guest's start, and opens the lane. Last, it spawns the scheduler
+   for `[[tasks]]`.
 4. **Disable.** `begin_shutdown` cuts a start that still runs, stops
    the scheduler and closes the lane: queued calls are dropped, timers
    stop and open requests are cancelled. `disable_by` then waits up to
@@ -289,8 +288,8 @@ only a disk-cached compiled artifact, not a live store.
    action, a shortcut and a scheduled task each run alone in their own
    call; ticks, setting changes and completions that wait together run
    in one call, oldest first. `gadget-events.stats` runs on the lane
-   too. `search` and `entries` are direct calls and do not go through
-   it. A caller that waits for a lane call waits at most 3 seconds for
+   too. `search` is a direct call and does not go through it, and the
+   catalog needs no call. A caller that waits for a lane call waits at most 3 seconds for
    it to start, then the call's limit plus 2 seconds.
 6. **Setting changes** flow through a host-side
    `CoalescingDispatcher` (ADR 0026) that deduplicates rapid writes
@@ -300,7 +299,7 @@ only a disk-cached compiled artifact, not a live store.
    stripped).
 7. **Execute** is invoked when the user runs an action of a result.
    Each action sits in a fixed slot and carries a command, which the
-   gadget set in `search()` or `entries()`. The bridge sends the
+   gadget set in its search answer or its published catalog. The bridge sends the
    command of the triggered slot as an `action` event that runs alone
    on the lane, and the host holds the effects the guest answers
    against the result entry point. See
@@ -315,7 +314,7 @@ only a disk-cached compiled artifact, not a live store.
 9. **Background effects.** A call that no user waits for (a tick, a
    setting change, a completion, a scheduled task) still answers with
    effects. `judge_background` (`wasm/judge.rs`) keeps
-   `refresh-search` and `report-problem`, and `dismiss` and
+   `refresh-search`, `report-problem` and `clear-problem`, and `dismiss` and
    `show-message` when the call carries a live user stamp, and the
    bridge hands what it kept to the host's `GadgetEffectSink`. The
    timers a gadget subscribes to run in a `TimerSet`
@@ -356,13 +355,16 @@ until the gadget is turned on again or the app restarts (ADR 0112).
 
 Three modes coexist (ADR 0023, ADR 0024):
 
-- **Catalog.** The gadget returns a finite list of `catalog-entry`
-  values from `search::entries`. The host runs nucleo fuzzy matching
-  against `title + keywords`. Suitable for app launchers, system
-  preferences, clipboard history.
+- **Catalog.** A native gadget returns a finite list from `entries()`;
+  a WASM gadget publishes its list through the `catalog.publish` import
+  whenever it changes, and the host keeps it per instance (ADR 0121).
+  The host runs nucleo fuzzy matching against `title + keywords`
+  without a guest call. Suitable for app launchers, system preferences,
+  clipboard history.
 - **Query.** Every keystroke calls `search::search(query,
   matched-prefix)`. The gadget scores its own results and returns a
-  `search-response`.
+  `search-response`: an optional rows tree and an optional inline view
+  (ADR 0120).
 - **Prefix-routed query.** A query gadget can declare exclusive
   prefixes (e.g. `=` for the calculator, `!` for bangs). When the
   query starts with one, only that gadget's `search` runs and the
@@ -375,18 +377,18 @@ Results stream to a `ResultSink` as `SearchMessage`s
 (`crates/torchsnap-core/src/commands/types.rs`). The launcher merges
 per-source batches into a single sorted list with the same ordering as
 `cmp_sort_key`. Catalog and query results share the `SearchResults`
-variant; a gadget's refreshed answer arrives as `Refreshed`; `Done`
-terminates the stream. The core still tags a native gadget's responses
-as custom or inline views (ADR 0008, ADR 0021), but no window draws a
-gadget view (ADR 0078): the launcher shows the `results` of every
-response. See [03-search-pipeline.md](03-search-pipeline.md).
+variant; a gadget's refreshed answer arrives as `Refreshed`; the
+winning inline view of all gadgets arrives as `Inline`, a refused one
+as a `Note` for the footer; `Done` terminates the stream. See
+[03-search-pipeline.md](03-search-pipeline.md).
 
 ## Gadget views and settings pages
 
-<!-- docs-rewrite: changes with U3 -->
-Custom gadget views are out of scope until their UI is designed
-(ADR 0078). A gadget is Rust plus `manifest.toml`, with no `frontend/`
-folder.
+<!-- docs-rewrite: changes with U4 (launcher views) -->
+The one view a gadget draws in the launcher is its inline view above
+the results: display nodes in a frame, behind the `inline-view`
+permission, one winner per search (ADR 0114, ADR 0120). A gadget is
+Rust plus `manifest.toml`, with no `frontend/` folder (ADR 0078).
 
 A gadget's settings page is data (ADR 0077). Its `stats` items call
 `Gadget::stats` and its `action` items `Gadget::settings_action`. For a
@@ -399,8 +401,9 @@ answers them through `handle_message`. See
 
 The interface gate (`wasm/interface_gate.rs`) judges every import of a
 component by package and interface before the instance is built (ADR
-0117). It skips `wasi:` imports, lets the type-only interfaces and
-`logging`, `platform`, `assets` and `requests` through, requires the
+0117). It skips `wasi:` imports, lets the host's `logging`, `platform`,
+`assets`, `http-types`, `command-types` and `requests` and the gadget
+package's `tree`, `ui-types` and `catalog` through, requires the
 capability of the same name for the other services, and refuses any
 other name. A component that imports a service its manifest does not
 grant does not start. A request checks the grant of the service it uses
@@ -419,6 +422,7 @@ when it starts.
 | `opener` | `[permissions.opener]` | Per-capability flags: `schemes`, `open-path`, `reveal-path`. |
 | `filesystem` | `[permissions.filesystem] read` | Globs canonicalized; symlinks resolved before match. |
 | `website-metadata` | `[permissions] website-metadata = true` | Host-shared cache; `lookup` reads the cache only, a favicon is an optional asset reference. |
+| `catalog` | always | `publish` replaces the gadget's catalog with a `ts.results` tree; the host validates it and keeps it per instance (ADR 0121). |
 | `requests` | always; each start checks its grant | `start-http` needs `[permissions.http] origins` (an allowlist or `"*"`), `start-command` a matching `[[permissions.command]]` rule, `start-metadata` the `website-metadata` grant, `start-sleep` nothing. |
 
 The `${gadget-data}`, `${gadget-archive}`, `${home}`,
@@ -446,15 +450,17 @@ has the record model, the host events, the limits and the file formats.
 `torchsnap-gadget-sdk` (`gadgets/gadget-sdk/src/`) re-exports the
 generated bindings and puts its own types in front of the raw WIT
 interfaces. The model types it shares with the host (`Cmd`, `Effect`,
-`Sub`, `ui::item`, `SearchResponse`, `Actions`) live in the crate
+`Sub`, `ui::item`, `ui::inline`, `SearchResponse`, `Actions`, `Icon`
+and the validator of every tree) live in the crate
 `gadgets/gadget-ui/`, which `torchsnap-core` takes as a path dependency
 too. The rules of a gadget's SQL connection (allowlists, function
 replacements, limits, size bound) live in `gadgets/gadget-sql/`, which
 core's gadget connection and the SDK's `testing` SQL fake both call.
 
 - A gadget implements `Gadget` (`gadget.rs`) on the type that holds its
-  state: `start`, `stop`, `update`, `subscriptions`, `search`, `stats`
-  and the constant `PREFIXES`. `define_gadget!` keeps the value between
+  state: `start`, `stop`, `update`, `subscriptions`, `search`, `stats`,
+  `catalog` and the constant `PREFIXES`. The SDK publishes the list
+  `catalog` returns when it changed (`catalog.rs`). `define_gadget!` keeps the value between
   calls and implements every export of the world from it
   (`adapter.rs`, `runtime/`).
 - The `Msg` of a gadget is encoded to JSON as the command of each

@@ -257,9 +257,9 @@ Values cross the boundary as JSON-encoded strings (`"true"`, `"42"`,
 `none` means the key has never been set in the store, neither by
 manifest defaults nor by a runtime write.
 
-<!-- docs-rewrite: changes with R6 -->
-The `setting-events.on-setting-changed` export is still in the WIT;
-the host does not call it.
+The `setting-changed` event is the only way a setting change reaches a
+WASM gadget; the `setting-events` export left the WIT with 0.8.0
+(ADR 0122).
 
 ### SDK helpers
 
@@ -307,7 +307,8 @@ The calculator instead keeps each setting in a field of its state and
 reads the new value from `value` (`apply_setting` in
 `gadgets/calculator/src/lib.rs`). A change whose value is not JSON is
 dropped with a warn record before it reaches `update`. The `Cmd` of a
-setting change honours `refresh_search` and `report_problem` only.
+setting change honours `refresh_search`, `report_problem` and
+`clear_problem` only.
 
 ## Manifest Defaults
 
@@ -405,8 +406,8 @@ runs a full unregister/re-register cycle every time it is called:
 host share and holds its effects against the shortcut entry point
 (`apply_effects` in `gadget_host.rs`): `open-settings` opens the
 gadget's section in Settings, `open-view` calls
-`HostServices::show_launcher_with_gadget_view`, and `refresh-search` and
-`report-problem` go to the host as from any call. Every other effect is
+`HostServices::show_launcher_with_gadget_view`, and `refresh-search`,
+`report-problem` and `clear-problem` go to the host as from any call. Every other effect is
 dropped with a `gadget.effect` warn record. A failed call is an error
 record `gadget.shortcut`.
 <!-- docs-rewrite: changes with U4 -->
