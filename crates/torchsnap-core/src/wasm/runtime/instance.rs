@@ -160,9 +160,9 @@ struct GuestCall<'a> {
 }
 
 /// The bounds one guest call ran under.
-struct CallBounds {
-    time_limit: Duration,
-    memory_bytes: usize,
+pub(super) struct CallBounds {
+    pub(super) time_limit: Duration,
+    pub(super) memory_bytes: usize,
 }
 
 impl Deref for GuestCall<'_> {
@@ -193,29 +193,33 @@ impl GuestCall<'_> {
         guest_trapped_because(error, bound)
     }
 
-    /// Which bound ended the call, when one did. A refused growth only
-    /// counts when it ended in an abort: a guest can survive one and fail
-    /// for another reason later in the call.
     fn bound_hit(&self, error: &wasmtime::Error) -> Option<String> {
-        match error.downcast_ref::<wasmtime::Trap>() {
-            Some(wasmtime::Trap::Interrupt) if self.store.data().budget.stopped_at_ceiling() => {
-                Some(format!(
-                    "ran longer than {} in all, time in calls to the host included",
-                    describe_duration(self.store.data().budget.ceiling())
-                ))
-            }
-            Some(wasmtime::Trap::Interrupt) => Some(format!(
-                "ran longer than its time limit of {}",
-                describe_duration(self.bounds.time_limit)
-            )),
-            Some(wasmtime::Trap::UnreachableCodeReached) if self.store.data().limiter.denied() => {
-                Some(format!(
-                    "grew past its memory limit of {} MiB",
-                    self.bounds.memory_bytes / (1024 * 1024)
-                ))
-            }
-            _ => None,
-        }
+        bound_hit(self.store.data(), &self.bounds, error)
+    }
+}
+
+/// Which bound ended the call, when one did. A refused growth only counts
+/// when it ended in an abort: a guest can survive one and fail for another
+/// reason later in the call.
+pub(super) fn bound_hit(
+    state: &GadgetState,
+    bounds: &CallBounds,
+    error: &wasmtime::Error,
+) -> Option<String> {
+    match error.downcast_ref::<wasmtime::Trap>() {
+        Some(wasmtime::Trap::Interrupt) if state.budget.stopped_at_ceiling() => Some(format!(
+            "ran longer than {} in all, time in calls to the host included",
+            describe_duration(state.budget.ceiling())
+        )),
+        Some(wasmtime::Trap::Interrupt) => Some(format!(
+            "ran longer than its time limit of {}",
+            describe_duration(bounds.time_limit)
+        )),
+        Some(wasmtime::Trap::UnreachableCodeReached) if state.limiter.denied() => Some(format!(
+            "grew past its memory limit of {} MiB",
+            bounds.memory_bytes / (1024 * 1024)
+        )),
+        _ => None,
     }
 }
 

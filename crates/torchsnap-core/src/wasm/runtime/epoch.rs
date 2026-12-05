@@ -592,12 +592,17 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .expect("a tick arrives while a call runs");
         drop(call);
-        // The tick that was already under way may still arrive.
-        while ticks.recv_timeout(Duration::from_millis(50)).is_ok() {}
 
-        let tick = ticks.recv_timeout(Duration::from_millis(200));
+        // The tick that was already under way may still arrive, and no
+        // second one may follow it.
+        let late_ticks = std::iter::from_fn(|| ticks.recv_timeout(TICK * 20).ok())
+            .take(5)
+            .count();
 
-        assert!(tick.is_err(), "the ticker went on after the last call");
+        assert!(
+            late_ticks <= 1,
+            "the ticker went on after the last call: {late_ticks} ticks"
+        );
     }
 
     #[test]

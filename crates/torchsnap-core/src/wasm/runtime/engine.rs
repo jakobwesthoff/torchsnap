@@ -35,7 +35,7 @@ use crate::wasm::logging::channel::LogContext;
 use super::CompileFailed;
 use super::epoch::{CallTiming, EpochTicker, Verdict};
 use super::exports::GadgetExports;
-use super::instance::WasmGadgetInstance;
+use super::instance::{CallBounds, WasmGadgetInstance, bound_hit};
 use super::into_anyhow;
 use super::limits::{CallClass, GuestLimits};
 use super::state::GadgetState;
@@ -238,9 +238,20 @@ impl WasmRuntime {
             .instantiate_pre(component)
             .map_err(into_anyhow)
             .context("instantiate WASM gadget")?;
+        let bounds = CallBounds {
+            time_limit: self.limits.limit(CallClass::Long),
+            memory_bytes: self.limits.memory_bytes,
+        };
         let instance = pre
             .instantiate(&mut store)
-            .map_err(into_anyhow)
+            .map_err(|error| {
+                let bound = bound_hit(store.data(), &bounds, &error);
+                let error = into_anyhow(error);
+                match bound {
+                    Some(bound) => error.context(bound),
+                    None => error,
+                }
+            })
             .context("instantiate WASM gadget")?;
         let exports = GadgetExports::load(component, &pre, &mut store, &instance)?;
 

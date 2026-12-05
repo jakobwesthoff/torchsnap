@@ -23,6 +23,9 @@ use super::state::GadgetState;
 const BOUNDS_GADGET_WASM: &[u8] =
     include_bytes!("../../../tests/fixtures/bounds-gadget/bounds_gadget.wasm");
 
+const LOOP_AT_START_WASM: &[u8] =
+    include_bytes!("../../../tests/fixtures/loop-at-start/loop_at_start.wasm");
+
 const MIB: usize = 1024 * 1024;
 
 /// An instance of the fixture under `limits`.
@@ -310,6 +313,36 @@ fn another_thread_gets_its_own_deadline() {
 // =========================================================
 // What the user is told
 // =========================================================
+
+#[test]
+fn a_loop_while_instantiating_is_reported_as_exceeding_the_time_limit() {
+    let limits = GuestLimits {
+        long: Duration::from_millis(300),
+        ..fast_limits()
+    };
+    let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
+    let component = runtime
+        .compile(LOOP_AT_START_WASM)
+        .expect("compile the looping component");
+    let caps = GadgetState::default_for_test().caps().clone();
+
+    let error = answers_within_ten_seconds(move || {
+        runtime
+            .instantiate(
+                "loop-at-start",
+                &component,
+                &LogContext::test_context(),
+                caps,
+            )
+            .map(|_| ())
+    })
+    .expect_err("the start function never returns");
+
+    assert!(
+        format!("{error:#}").contains("ran longer than its time limit of 300 ms"),
+        "{error:#}"
+    );
+}
 
 #[test]
 fn a_loop_is_reported_as_exceeding_its_time_limit() {

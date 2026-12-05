@@ -2363,7 +2363,16 @@ migrations = ["migrations/001_init.sql"]
         let looping = Arc::clone(&bridge);
         let search = std::thread::spawn(move || looping.search("loop", None));
         // The loop holds the store mutex from its first instruction on.
+        let waiting_since = std::time::Instant::now();
         while instance.store.try_lock().is_ok() {
+            assert!(
+                !search.is_finished(),
+                "the search ended without ever holding the store"
+            );
+            assert!(
+                waiting_since.elapsed() < std::time::Duration::from_secs(10),
+                "the search never took the store"
+            );
             std::thread::yield_now();
         }
         let disabling = Arc::clone(&bridge);
