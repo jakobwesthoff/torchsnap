@@ -10,7 +10,7 @@ use torchsnap_ui_kit::components::ButtonKind;
 
 use gpui::{AnyElement, App, IntoElement, Window};
 
-use super::Story;
+use super::{Story, content_sized};
 
 use torchsnap_ui::controls::badge::Badge;
 use torchsnap_ui::controls::button::Button;
@@ -30,49 +30,50 @@ use torchsnap_ui::theme::IconStep;
 use torchsnap_ui_kit::tokens::{Scale, TimeStyle};
 
 fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::new("story-button-primary", "Install")
-        .kind(ButtonKind::Filled(Scale::Accent))
-        .into_any_element()
+    content_sized(
+        Button::new("story-button-primary", "Install").kind(ButtonKind::Filled(Scale::Accent)),
+    )
 }
 
 fn button_quiet(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::new("story-button-quiet", "Later").into_any_element()
+    content_sized(Button::new("story-button-quiet", "Later"))
 }
 
 fn button_destructive(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::new("story-button-destructive", "Delete")
-        .kind(ButtonKind::Filled(Scale::Danger))
-        .into_any_element()
+    content_sized(
+        Button::new("story-button-destructive", "Delete").kind(ButtonKind::Filled(Scale::Danger)),
+    )
 }
 
 fn button_outline(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::new("story-button-outline", "Choose file")
-        .kind(ButtonKind::Outline)
-        .into_any_element()
+    content_sized(Button::new("story-button-outline", "Choose file").kind(ButtonKind::Outline))
 }
 
 fn button_small(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::new("story-button-small", "Retry")
-        .kind(ButtonKind::Filled(Scale::Accent))
-        .small()
-        .into_any_element()
+    content_sized(
+        Button::new("story-button-small", "Retry")
+            .kind(ButtonKind::Filled(Scale::Accent))
+            .small(),
+    )
 }
 
 fn button_icon(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::icon(
-        "story-button-icon",
-        Icon::fallback().size(IconStep::Sm),
-        "Settings",
+    content_sized(
+        Button::icon(
+            "story-button-icon",
+            Icon::fallback().size(IconStep::Sm),
+            "Settings",
+        )
+        .kind(ButtonKind::Outline),
     )
-    .kind(ButtonKind::Outline)
-    .into_any_element()
 }
 
 fn button_disabled(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::new("story-button-disabled", "Install")
-        .kind(ButtonKind::Filled(Scale::Accent))
-        .disabled(true)
-        .into_any_element()
+    content_sized(
+        Button::new("story-button-disabled", "Install")
+            .kind(ButtonKind::Filled(Scale::Accent))
+            .disabled(true),
+    )
 }
 
 fn confirm_button(_: &mut Window, _: &mut App) -> AnyElement {
@@ -95,9 +96,7 @@ fn switch_off(_: &mut Window, _: &mut App) -> AnyElement {
 
 fn button_focused(_: &mut Window, _: &mut App) -> AnyElement {
     // The ring is the accent colour, so a primary button's own fill would hide it.
-    Button::new("story-button-focused", "Choose file")
-        .kind(ButtonKind::Outline)
-        .into_any_element()
+    content_sized(Button::new("story-button-focused", "Choose file").kind(ButtonKind::Outline))
 }
 
 fn switch_focused(_: &mut Window, _: &mut App) -> AnyElement {
@@ -145,7 +144,7 @@ fn progress_bar_pulsing(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn key_cap(_: &mut Window, _: &mut App) -> AnyElement {
-    KeyCap::new("Esc").into_any_element()
+    content_sized(KeyCap::new("Esc"))
 }
 
 fn shortcut_keys(_: &mut Window, _: &mut App) -> AnyElement {
@@ -153,31 +152,23 @@ fn shortcut_keys(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn badge_neutral(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("gallery-badge-bundled", "Bundled").into_any_element()
+    content_sized(Badge::new("gallery-badge-bundled", "Bundled"))
 }
 
 fn badge_accent(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("gallery-badge-local", "Local")
-        .scale(Scale::Accent)
-        .into_any_element()
+    content_sized(Badge::new("gallery-badge-local", "Local").scale(Scale::Accent))
 }
 
 fn badge_error(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("gallery-badge-failed", "Failed")
-        .scale(Scale::Danger)
-        .into_any_element()
+    content_sized(Badge::new("gallery-badge-failed", "Failed").scale(Scale::Danger))
 }
 
 fn badge_success(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("gallery-badge-synced", "Synced")
-        .scale(Scale::Success)
-        .into_any_element()
+    content_sized(Badge::new("gallery-badge-synced", "Synced").scale(Scale::Success))
 }
 
 fn badge_warning(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("gallery-badge-stale", "Stale")
-        .scale(Scale::Warning)
-        .into_any_element()
+    content_sized(Badge::new("gallery-badge-stale", "Stale").scale(Scale::Warning))
 }
 
 /// A clock that stands still, so a story and its reference never change
@@ -241,20 +232,23 @@ fn time_label_date_time(window: &mut Window, cx: &mut App) -> AnyElement {
 }
 
 fn badge_outlined_neutral(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("gallery-tag-network", "Network")
-        .outlined()
-        .into_any_element()
+    content_sized(Badge::new("gallery-tag-network", "Network").outlined())
 }
 
 fn badge_outlined_accent(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::new("gallery-tag-broad", "Broad access")
-        .outlined()
-        .scale(Scale::Accent)
-        .into_any_element()
+    content_sized(
+        Badge::new("gallery-tag-broad", "Broad access")
+            .outlined()
+            .scale(Scale::Accent),
+    )
 }
 
 fn badge_compact(_: &mut Window, _: &mut App) -> AnyElement {
-    Badge::filled("gallery-tag-filled", "Broad access", Scale::Warning).into_any_element()
+    content_sized(Badge::filled(
+        "gallery-tag-filled",
+        "Broad access",
+        Scale::Warning,
+    ))
 }
 
 fn error_details(_: &mut Window, _: &mut App) -> AnyElement {
@@ -269,21 +263,15 @@ fn error_details(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn filter_pill_off(_: &mut Window, _: &mut App) -> AnyElement {
-    FilterPill::new("story-pill-off", "Errors", false)
-        .count(12)
-        .into_any_element()
+    content_sized(FilterPill::new("story-pill-off", "Errors", false).count(12))
 }
 
 fn filter_pill_on(_: &mut Window, _: &mut App) -> AnyElement {
-    FilterPill::new("story-pill-on", "Errors", true)
-        .count(12)
-        .into_any_element()
+    content_sized(FilterPill::new("story-pill-on", "Errors", true).count(12))
 }
 
 fn filter_pill_disabled(_: &mut Window, _: &mut App) -> AnyElement {
-    FilterPill::new("story-pill-disabled", "Errors", false)
-        .disabled(true)
-        .into_any_element()
+    content_sized(FilterPill::new("story-pill-disabled", "Errors", false).disabled(true))
 }
 
 /// Every story of this module, in page order.

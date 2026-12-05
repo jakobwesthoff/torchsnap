@@ -6,7 +6,7 @@
 
 use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, px};
 
-use super::{Story, sample_text};
+use super::{Story, content_sized, sample_text};
 use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::drop_zone::DropZone;
 use torchsnap_ui::overlay::tooltip::Tooltip;
@@ -50,7 +50,7 @@ fn drop_zone_disabled(_: &mut Window, cx: &mut App) -> AnyElement {
 /// The tooltip view drawn directly, since a hover tooltip appears only
 /// while the pointer rests on its target.
 fn tooltip_short(window: &mut Window, cx: &mut App) -> AnyElement {
-    Tooltip::text("Copy to clipboard")(window, cx).into_any_element()
+    content_sized(Tooltip::text("Copy to clipboard")(window, cx))
 }
 
 fn tooltip_wrapping(window: &mut Window, cx: &mut App) -> AnyElement {

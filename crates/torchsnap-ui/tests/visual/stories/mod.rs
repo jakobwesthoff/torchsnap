@@ -73,6 +73,18 @@ pub fn sample_text(text: &'static str, cx: &App) -> gpui::Div {
         .child(text)
 }
 
+/// `child` at the width of its own content. The story window is a block
+/// that gives a lone child the whole width, while the app draws badges and
+/// tooltips inside rows, where they hug their text.
+pub fn content_sized(child: impl IntoElement) -> AnyElement {
+    div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .child(child)
+        .into_any_element()
+}
+
 impl Story {
     pub const fn new(
         group: &'static str,
