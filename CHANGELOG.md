@@ -178,6 +178,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The launcher footer of the GPUI build no longer draws its hints into
+  each other. When the hints are wider than the window, their labels
+  shrink and end in an ellipsis while the key caps stay whole, and the
+  primary hint keeps a gap to the others. The footer stays one line high.
 - Italic text in the GPUI build is drawn italic. The build embeds Inter
   Italic, since GPUI does not slant an upright face: the launcher mascot
   info overlay, the "waiting" hint of the shortcut recorder and

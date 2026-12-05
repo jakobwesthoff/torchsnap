@@ -55,13 +55,19 @@ impl RenderOnce for LauncherFooter {
 }
 
 /// `border-t px-5 py-2.5`: primary hint left, the other hints right.
+///
+/// When the hints are wider than the footer, the labels shrink and end in
+/// an ellipsis, as the key caps stay whole. A label that wrapped would
+/// make the footer taller than `HEIGHT`.
 fn hints_footer(state: FooterState, palette: &Palette) -> Stateful<Div> {
     let has_primary = state.primary.is_some();
     hints_accessible(&state)
         .apply(div().id("launcher-footer"))
+        .debug_selector(|| "launcher-footer".into())
         .flex()
         .items_center()
         .justify_between()
+        .gap(px(16.))
         .border_t(px(1.))
         .border_color(palette.border)
         .px(px(20.))
@@ -75,18 +81,35 @@ fn hints_footer(state: FooterState, palette: &Palette) -> Stateful<Div> {
         // no primary hint.
         .when(!has_primary, |footer| footer.child(div()))
         .child(
-            div().flex().items_center().gap(px(16.)).children(
-                state
-                    .hints
-                    .into_iter()
-                    .enumerate()
-                    .map(|(index, item)| hint(("footer-hint", index).into(), item, palette)),
-            ),
+            div()
+                .flex()
+                .items_center()
+                .justify_end()
+                .gap(px(16.))
+                .min_w_0()
+                .children(
+                    state
+                        .hints
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, item)| hint(("footer-hint", index).into(), item, palette)),
+                ),
         )
+}
+
+/// The name tests find a hint by: the id, with the index of a secondary
+/// hint joined by a dash (`footer-hint-2`).
+fn id_selector(id: &ElementId) -> String {
+    match id {
+        ElementId::Name(name) => name.to_string(),
+        ElementId::NamedInteger(name, index) => format!("{name}-{index}"),
+        other => other.to_string(),
+    }
 }
 
 /// `inline-flex items-center gap-1.5 text-xs text-text-muted`.
 fn hint(id: ElementId, hint: Hint, palette: &Palette) -> impl IntoElement {
+    let selector = id_selector(&id);
     hint_accessible(&hint)
         .apply(div().id(id))
         .flex()
@@ -95,8 +118,15 @@ fn hint(id: ElementId, hint: Hint, palette: &Palette) -> impl IntoElement {
         .text_size(px(12.))
         .line_height(px(16.))
         .text_color(palette.text_muted)
-        .child(KeyBindingPill::new(&hint.combo))
-        .child(SharedString::from(hint.label))
+        .min_w_0()
+        .debug_selector(|| selector)
+        .child(div().flex_none().child(KeyBindingPill::new(&hint.combo)))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(hint.label)),
+        )
 }
 
 /// The key caps and the label are drawn text no reader sees, so the
@@ -182,6 +212,52 @@ mod tests {
             LauncherFooter::hints(state.clone()).into_any_element()
         });
         assert_eq!(height, LauncherFooter::HEIGHT);
+    }
+
+    /// Hints that together are wider than the footer: the label of a
+    /// hint must not run into the key caps of the next one.
+    #[gpui::test]
+    fn hints_wider_than_the_footer_do_not_overlap(cx: &mut TestAppContext) {
+        let state = FooterState {
+            primary: Some(hint_of(ActionSlot::Primary, "Safari")),
+            hints: vec![
+                hint_of(ActionSlot::Copy, "Copy"),
+                hint_of(ActionSlot::Reveal, "Reveal in Finder"),
+                hint_of(ActionSlot::Delete, "Delete"),
+                hint_of(ActionSlot::OpenSettings, "Open settings"),
+            ],
+        };
+        let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+            div()
+                .w(px(420.))
+                .child(LauncherFooter::hints(state.clone()))
+                .into_any_element()
+        });
+        let footer = cx
+            .debug_bounds("launcher-footer")
+            .expect("the footer is drawn");
+        let mut hints = vec![
+            cx.debug_bounds("footer-hint-primary")
+                .expect("primary hint"),
+        ];
+        for selector in [
+            "footer-hint-0",
+            "footer-hint-1",
+            "footer-hint-2",
+            "footer-hint-3",
+        ] {
+            hints.push(cx.debug_bounds(selector).expect("a secondary hint"));
+        }
+        for pair in hints.windows(2) {
+            assert!(
+                pair[0].right() <= pair[1].left(),
+                "{:?} runs into {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        let last = hints.last().expect("hints");
+        assert!(last.right() <= footer.right(), "{last:?} leaves {footer:?}");
     }
 
     #[gpui::test]
