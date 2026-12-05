@@ -2469,6 +2469,43 @@ mod tests {
         );
     }
 
+    /// The fixture imports `torchsnap:host/requests` of a track the host
+    /// does not know yet, with a call that does not exist. The host reads
+    /// the version of the import and tells the user to update Torchsnap
+    /// where the gadget has no bug.
+    #[test]
+    fn a_gadget_that_imports_a_newer_api_needs_a_newer_torchsnap() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let (bridge, collector) = test_bridge_collecting("newer-api-gadget", tmp.path());
+
+        let instance_error = bridge
+            .ensure_instance()
+            .map(|_| ())
+            .expect_err("the host has no such import");
+        let mismatch = instance_error
+            .downcast_ref::<api::ApiMismatch>()
+            .unwrap_or_else(|| panic!("a typed mismatch, got {instance_error:#}"));
+        assert_eq!(
+            mismatch.user_message("Newer API Test Gadget"),
+            "Newer API Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
+        );
+
+        let error = Gadget::enable(&bridge).expect_err("the host has no such import");
+        assert_eq!(
+            format!("{error:#}"),
+            "Newer API Test Gadget needs a newer version of Torchsnap. Update Torchsnap."
+        );
+        assert!(
+            warnings(&collector).iter().any(|warning| {
+                warning.contains("imports torchsnap:host")
+                    && warning.contains("0.999")
+                    && warning.ends_with("update Torchsnap")
+            }),
+            "{:?}",
+            warnings(&collector)
+        );
+    }
+
     // ---- optional exports --------------------------------
 
     /// An enabled bridge over the fixture `fixture`.

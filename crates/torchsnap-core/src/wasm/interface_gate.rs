@@ -955,7 +955,8 @@ mod tests {
 
     /// The fixtures that are made for an API other than the host's and are
     /// never rebuilt: the refusals they stand for need that.
-    const FROZEN_FIXTURES: [&str; 2] = ["old-api-gadget", "previous-api-gadget"];
+    const FROZEN_FIXTURES: [&str; 3] =
+        ["old-api-gadget", "previous-api-gadget", "newer-api-gadget"];
 
     /// A fixture built before the last WIT change would load as a
     /// refusal and hide behind a test that expects one.
