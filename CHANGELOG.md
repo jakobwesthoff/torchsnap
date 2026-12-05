@@ -416,6 +416,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Quitting after a failed settings write no longer writes the older value
+  of a setting over one that another part of Torchsnap stored just before
+  (the updater, a gadget turned off after a crash).
 - In the GPUI developer console, the `s` and `o` keys keep the selected
   record in view when the filter leaves a long list. The list had jumped
   to its end and left the record out of sight.

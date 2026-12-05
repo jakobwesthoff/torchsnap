@@ -144,6 +144,11 @@ impl FakeSettings {
             .count()
     }
 
+    /// Removes `key` from the store without announcing it.
+    pub fn remove_silently(&self, key: &str) {
+        self.lock().entries.remove(key);
+    }
+
     /// Changes the store without announcing it, as a missed announcement
     /// would leave it.
     pub fn set_silently(&self, key: &str, value: Value) {
