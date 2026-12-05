@@ -328,6 +328,97 @@ mod tests {
         );
     }
 
+    fn some_handle() -> RawWindowHandle {
+        RawWindowHandle::AppKit(raw_window_handle::AppKitWindowHandle::new(
+            std::ptr::NonNull::dangling(),
+        ))
+    }
+
+    #[test]
+    fn prepare_panel_set_frame_and_show_are_recorded_with_the_frame() {
+        let fake = Fake::new();
+        let window = fake.main_thread().window;
+        let frame = Rect::new(10.0, 20.0, 300.0, 200.0);
+        window.prepare_panel(some_handle()).expect("fake accepts");
+        window
+            .set_frame(some_handle(), frame)
+            .expect("fake accepts");
+        window
+            .show_without_activation(some_handle())
+            .expect("fake accepts");
+        assert_eq!(
+            fake.calls(),
+            [
+                "NativeWindow::prepare_panel".to_owned(),
+                format!("NativeWindow::set_frame {frame:?}"),
+                "NativeWindow::show_without_activation".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn screens_cursor_and_scale_follow_the_state_the_test_sets() {
+        let fake = Fake::new();
+        let window = fake.main_thread().window;
+        assert_eq!(window.screens(), fake.state().screens);
+        assert_eq!(window.cursor(), (720.0, 450.0));
+        assert_eq!(window.main_screen_scale(), 2.0);
+
+        fake.state().cursor = (5.0, 6.0);
+        fake.state().scale = 1.0;
+        fake.state().screens.clear();
+        assert_eq!(window.cursor(), (5.0, 6.0));
+        assert_eq!(window.main_screen_scale(), 1.0);
+        assert!(window.screens().is_empty());
+        assert!(
+            fake.calls().is_empty(),
+            "reading the display state is not a recorded call"
+        );
+    }
+
+    #[test]
+    fn every_fallible_window_call_fails_when_set_to_fail_and_is_still_recorded() {
+        let fake = Fake::new();
+        let window = fake.main_thread().window;
+        let frame = Rect::new(0.0, 0.0, 1.0, 1.0);
+        for operation in [
+            "NativeWindow::prepare_panel",
+            "NativeWindow::set_frame",
+            "NativeWindow::show_without_activation",
+            "NativeWindow::set_collection_behavior",
+            "NativeWindow::set_close_enabled",
+        ] {
+            fake.fail(operation);
+        }
+        let results = [
+            ("prepare_panel", window.prepare_panel(some_handle())),
+            ("set_frame", window.set_frame(some_handle(), frame)),
+            (
+                "show_without_activation",
+                window.show_without_activation(some_handle()),
+            ),
+            (
+                "set_collection_behavior",
+                window.set_collection_behavior(some_handle()),
+            ),
+            (
+                "set_close_enabled",
+                window.set_close_enabled(some_handle(), true),
+            ),
+        ];
+        for (name, result) in results {
+            assert!(
+                matches!(
+                    &result,
+                    Err(PlatformError::Failed { operation, .. })
+                        if *operation == format!("NativeWindow::{name}")
+                ),
+                "{name} fails with its own operation name, got {result:?}"
+            );
+        }
+        assert_eq!(fake.calls().len(), 5, "a failed call is still logged");
+    }
+
     /// A binding whose accelerator differs per letter, so a repeated
     /// combination is never the reason of a refusal.
     fn hotkey_binding(key: &str, letter: char) -> HotkeyBinding {
