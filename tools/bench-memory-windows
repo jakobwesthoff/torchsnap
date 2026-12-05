@@ -18,6 +18,14 @@
 #   closed             after window.close, settled
 #   idle after close   a further settle time later
 #
+# With --check-pixels each window scenario also takes a
+# `window.screenshot` after the open snapshot and fails when the PNG is
+# empty or one colour (tools/png-check). The frontend's state says a
+# window is open even when it painted nothing, and a window that paints
+# nothing looks cheap in memory. The command needs an app built with the
+# `window-screenshot` feature (docs/control-api.md). The launcher
+# scenarios are not checked.
+#
 # Launcher scenarios, one fresh instance each, N cycles with a
 # snapshot at fixed cycle numbers:
 #   launcher-hide      show and dismiss (the hidden panel stays)
@@ -25,9 +33,9 @@
 #
 # Usage:
 #   tools/bench-memory-windows --app target/release/torchsnap \
-#       --out report.tsv [--cycles 100] [--only <scenario>]
+#       --out report.tsv [--cycles 100] [--only <scenario>] [--check-pixels]
 #
-# Prerequisites: socat, jq, footprint (macOS).
+# Prerequisites: socat, jq, footprint (macOS), python3 for --check-pixels.
 # =========================================================
 
 set -euo pipefail
@@ -39,6 +47,7 @@ CYCLES=100
 ONLY=""
 SETTLE=4
 LATE_SETTLE=8
+CHECK_PIXELS=0
 
 usage() {
     cat <<'EOF'
@@ -51,6 +60,9 @@ Usage: bench-memory-windows --app <binary> --out <file> [OPTIONS]
                     settings-appearance, settings-app-launcher, console,
                     welcome, update, launcher-hide, launcher-close)
   --settle <SEC>    Wait before a snapshot [default: 4]
+  --check-pixels    After each window opens, take window.screenshot and fail
+                    the scenario when the PNG is empty or one colour (the app
+                    needs the window-screenshot feature)
   -h, --help        Show this help
 EOF
 }
@@ -62,6 +74,7 @@ while [[ $# -gt 0 ]]; do
     --cycles) CYCLES="$2"; shift 2 ;;
     --only) ONLY="$2"; shift 2 ;;
     --settle) SETTLE="$2"; shift 2 ;;
+    --check-pixels) CHECK_PIXELS=1; shift ;;
     -h | --help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -148,6 +161,22 @@ snap() {
     printf '%s\t%s\t%s\t%s\n' "$SCENARIO" "$phase" "$mb" "$procs" | tee -a "$OUT" >&2
 }
 
+# Fails the run when the window `$1` shows nothing on screen.
+check_pixels() {
+    local id="$1" shot reply
+    shot="$PROFILE/screenshot-$id.png"
+    reply=$(call window.screenshot "{\"id\":\"$id\",\"path\":\"$shot\"}")
+    if jq -e '.error' >/dev/null <<<"$reply"; then
+        echo "$SCENARIO: window.screenshot failed: $(jq -c '.error' <<<"$reply")" >&2
+        exit 1
+    fi
+    if ! python3 -I "$SCRIPT_DIR/png-check" "$shot"; then
+        echo "$SCENARIO: window $id shows nothing on screen" >&2
+        exit 1
+    fi
+    printf '%s\topen pixels\tok\t\n' "$SCENARIO" | tee -a "$OUT" >&2
+}
+
 wants() { [[ -z "$ONLY" || "$ONLY" == "$1" ]]; }
 
 # ---------------------------------------------------------
@@ -162,6 +191,9 @@ window_scenario() {
     call window.open "{\"id\":\"$id\",\"params\":$params}" >&2
     snap "open"
     call window.snapshot "{\"id\":\"$id\"}" | jq -c '.result // .error' >&2
+    if [[ "$CHECK_PIXELS" == 1 ]]; then
+        check_pixels "$id"
+    fi
     call window.close "{\"id\":\"$id\"}" >&2
     snap "closed"
     snap "idle after close" "$LATE_SETTLE"

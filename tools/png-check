@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""Fail when a PNG shows nothing: missing, empty, undecodable or one colour.
+
+tools/bench-memory-windows runs it on the `window.screenshot` of a window
+it just opened. A window that painted nothing still reports a healthy
+frontend state, so only the pixels tell. Exit status: 0 when the image
+has at least two distinct pixel values, 1 otherwise, with the reason on
+stderr.
+
+Reads 8-bit, non-interlaced PNGs of colour types grey, RGB, palette,
+grey+alpha and RGBA, which is what GPUI's renderer writes. Anything else
+is reported as unsupported and fails, since a check that cannot look must
+not pass.
+
+Usage:
+  python3 -I tools/png-check <file.png>
+"""
+
+import struct
+import sys
+import zlib
+
+SIGNATURE = b"\x89PNG\r\n\x1a\n"
+CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
+
+
+class PngError(Exception):
+    pass
+
+
+def read_chunks(data):
+    if not data.startswith(SIGNATURE):
+        raise PngError("not a PNG (bad signature)")
+    pos = len(SIGNATURE)
+    while pos + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[pos : pos + 8])
+        body = data[pos + 8 : pos + 8 + length]
+        if len(body) != length:
+            raise PngError("truncated chunk " + kind.decode("latin-1"))
+        yield kind, body
+        pos += 12 + length
+
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def unfilter(raw, height, stride, bpp):
+    """Undo the per-row PNG filters; returns the rows as bytearrays."""
+    rows = []
+    prev = bytearray(stride)
+    pos = 0
+    for _ in range(height):
+        kind = raw[pos]
+        row = bytearray(raw[pos + 1 : pos + 1 + stride])
+        pos += 1 + stride
+        if kind == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 255
+        elif kind == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 255
+        elif kind == 3:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 255
+        elif kind == 4:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                upleft = prev[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + paeth(left, prev[i], upleft)) & 255
+        elif kind != 0:
+            raise PngError("unknown row filter %d" % kind)
+        rows.append(row)
+        prev = row
+    return rows
+
+
+def check(path):
+    """Raises PngError when the image at `path` is empty or one colour."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError as err:
+        raise PngError("cannot read %s: %s" % (path, err.strerror))
+    if not data:
+        raise PngError("file is empty")
+
+    header = None
+    idat = []
+    for kind, body in read_chunks(data):
+        if kind == b"IHDR":
+            header = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat.append(body)
+    if header is None:
+        raise PngError("no IHDR chunk")
+    width, height, depth, colour, _, _, interlace = header
+    if width == 0 or height == 0:
+        raise PngError("image has no pixels (%dx%d)" % (width, height))
+    if depth != 8 or colour not in CHANNELS or interlace != 0:
+        raise PngError(
+            "unsupported PNG (depth %d, colour type %d, interlace %d)"
+            % (depth, colour, interlace)
+        )
+
+    bpp = CHANNELS[colour]
+    stride = width * bpp
+    try:
+        raw = zlib.decompress(b"".join(idat))
+    except zlib.error as err:
+        raise PngError("pixel data does not decompress: %s" % err)
+    if len(raw) != height * (stride + 1):
+        raise PngError("pixel data has the wrong size")
+
+    rows = unfilter(raw, height, stride, bpp)
+    first = bytes(rows[0][:bpp])
+    uniform_row = first * width
+    if all(bytes(row) == uniform_row for row in rows):
+        raise PngError(
+            "image is one colour (%dx%d, pixel %s)" % (width, height, first.hex())
+        )
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("Usage: png-check <file.png>", file=sys.stderr)
+        return 2
+    try:
+        check(argv[1])
+    except PngError as err:
+        print("png-check: %s: %s" % (argv[1], err), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
