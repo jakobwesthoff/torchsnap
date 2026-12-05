@@ -9,9 +9,22 @@ pub mod gadgets;
 pub mod launcher_session;
 pub mod settings;
 
-use gpui::App;
+use std::sync::Arc;
 
-/// Builds the process-wide models: settings, gadgets, launcher session.
-///
-/// TODO: F6 builds them.
-pub fn init(_cx: &mut App) {}
+use gpui::{App, AppContext as _};
+
+use crate::app_state::{AppState, Models};
+use crate::ports::gadgets::GadgetsPort;
+use crate::ports::settings::SettingsPort;
+
+/// Builds the process-wide models (start step 14) into `AppState`.
+pub fn init(settings: Arc<dyn SettingsPort>, gadgets: Arc<dyn GadgetsPort>, cx: &mut App) {
+    let settings = settings::new(settings, cx);
+    let gadgets = gadgets::new(gadgets, settings.clone(), cx);
+    let launcher_session = cx.new(|_| launcher_session::LauncherSession::default());
+    cx.global_mut::<AppState>().models = Some(Models {
+        settings,
+        gadgets,
+        launcher_session,
+    });
+}

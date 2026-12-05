@@ -25,6 +25,7 @@ use torchsnap_core::control::snapshot::{LauncherSnapshot, SnapshotEntry};
 
 use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
 
+use crate::models::launcher_session::LauncherSession;
 use crate::ports::launcher::{
     ActionSlot, EntryIcon, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
@@ -413,7 +414,7 @@ impl Render for Launcher {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
 
-        let mascot = session::session(cx).mascot.clone();
+        let mascot = session::prepared_mascot(cx);
         let mascot_placement = mascot
             .as_ref()
             .map(|prepared| mascot::place(prepared.mode, prepared.info.as_ref(), CARD_WIDTH));
@@ -592,11 +593,12 @@ impl Launcher {
 /// Environment, for screenshots and benchmarks without a key press:
 /// `TORCHSNAP_GPUI_SHOW=1` shows the launcher once the first mascot is
 /// decoded, `TORCHSNAP_GPUI_QUERY=<text>` types `<text>` into it.
-pub fn init(port: Arc<dyn LauncherPort>, cx: &mut App) {
-    cx.set_global(session::LauncherSession::new(
+pub fn init(port: Arc<dyn LauncherPort>, launcher_session: Entity<LauncherSession>, cx: &mut App) {
+    cx.set_global(session::LauncherWindow::new(
         port,
         Arc::new(HeroIconAssets::new(assets_dir())),
         crate::start::repo_root(),
+        launcher_session,
     ));
     session::prepare_next_mascot(cx);
     registry::register_opener(
@@ -657,7 +659,7 @@ mod tests {
     use super::*;
     use torchsnap_ui::assets::{HeroIconAssets, assets_dir};
 
-    use super::session::LauncherSession;
+    use super::session::LauncherWindow;
     use crate::ports::launcher::{Action, IconBytes, LauncherPort, SearchSink};
     use crate::shared::launcher_parts::slots::ALL_SLOTS;
 
@@ -742,10 +744,12 @@ mod tests {
         let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         cx.update(|cx| {
             bind_keys(cx);
-            cx.set_global(LauncherSession::new(
+            let launcher_session = cx.new(|_| LauncherSession::default());
+            cx.set_global(LauncherWindow::new(
                 backend,
                 Arc::new(HeroIconAssets::new(assets_dir())),
                 crate_dir.join("../.."),
+                launcher_session,
             ));
         });
         cx.add_window_view(Launcher::new)

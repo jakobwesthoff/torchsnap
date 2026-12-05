@@ -29,7 +29,9 @@ pub fn init(cx: &mut App) {
     let main_thread = cx.try_global::<MainThread>().cloned();
     let launch_target = main_thread.clone();
     let sinks = PlatformSinks {
-        on_hotkey: Arc::new(move |id| press.press(id)),
+        on_hotkey: Arc::new(move |id| {
+            press.press(id);
+        }),
         on_launch: Arc::new(move |launch| match &launch_target {
             Some(main_thread) => {
                 let action = single_instance::route(&launch);
@@ -47,10 +49,7 @@ pub fn init(cx: &mut App) {
     let (platform, main_thread) = build(&sinks);
     main_thread.install();
     cx.set_global(Hotkeys(handlers));
-    cx.set_global(AppState {
-        platform,
-        on_quit: None,
-    });
+    cx.set_global(AppState::new(platform));
 }
 
 #[cfg(target_os = "macos")]
