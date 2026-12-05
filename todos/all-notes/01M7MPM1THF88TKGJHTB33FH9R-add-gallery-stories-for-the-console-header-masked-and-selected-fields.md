@@ -16,3 +16,7 @@ No story for: `ColumnHeader`/`ColumnLayout` (the console's resizable header, `co
 ## Done when
 
 Stories exist for: column header (default, and sorted or resizing if those states exist), masked field with text, field with a selection, variable-height list with a visible scrollbar, and focus-ring states of Button, Switch and Checkbox (hover only if the harness can force it). References are generated with `just test-visual-update` and reviewed; `no_reference_is_left_without_a_story` keeps them in step.
+## Decisions
+
+- 2026-11-17, Jakob (asqr 01M7MW23XB58PFY4SH2NSFPKVK): prioritised among the work that makes later regressions less likely; it follows the embedded monospace font (01M7MPP9AJ3S) so the new references use it.
+
