@@ -249,7 +249,7 @@ impl Settings {
         Some(SaveBar {
             // A failed Retry brings back the same message. A new id makes
             // it a new alert node, which assistive technology announces.
-            id: ElementId::NamedInteger("save-failure".into(), self.save.failed_retries),
+            id: ElementId::NamedInteger("save-failure".into(), self.save.alerts),
             kind: BannerKind::Error,
             message: error.to_string().into(),
             retry: true,

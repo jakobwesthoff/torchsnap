@@ -94,10 +94,11 @@ pub struct SaveState {
     pub failure: Option<PortError>,
     /// A Retry runs: from the press until the write that carries it ends.
     pub retrying: bool,
-    /// How many Retries ended in a failure. A window keys its alert by
-    /// it, so assistive technology announces a Retry that failed again
-    /// although the message is the same.
-    pub failed_retries: u64,
+    /// How many times the failure that shows was announced again: once for
+    /// each Retry that ended in a failure. A window keys its alert by it,
+    /// so assistive technology announces the failure again although the
+    /// message is the same.
+    pub alerts: u64,
 }
 
 /// What a window shows while a Retry of a failed save runs.
@@ -212,8 +213,8 @@ pub struct SettingsModel {
     retry_requested: bool,
     /// See [`SaveState::retrying`].
     retrying: bool,
-    /// See [`SaveState::failed_retries`].
-    failed_retries: u64,
+    /// See [`SaveState::alerts`].
+    alerts: u64,
     /// The values of a drain whose job was lost (cancelled or panicked),
     /// so it is unknown whether the store got them or announced them.
     /// They are sent again with the next write. Kept apart from `queue`:
@@ -266,7 +267,7 @@ impl SettingsModel {
             save_failure: None,
             retry_requested: false,
             retrying: false,
-            failed_retries: 0,
+            alerts: 0,
             unsent: Vec::new(),
             logged_wrong_types: RefCell::default(),
             _pump,
@@ -465,7 +466,7 @@ impl SettingsModel {
         SaveState {
             failure: self.save_failure.clone(),
             retrying: self.retrying,
-            failed_retries: self.failed_retries,
+            alerts: self.alerts,
         }
     }
 
@@ -650,7 +651,7 @@ impl SettingsModel {
         if self.retrying && !retry_again {
             self.retrying = false;
             if failure.is_some() {
-                self.failed_retries += 1;
+                self.alerts += 1;
             }
             // The failure may be the one shown before, which notifies
             // nothing below; the end of the Retry changes the window.
@@ -1478,7 +1479,7 @@ mod tests {
         let rig = failed_on_deferred(&fake, cx);
         let failed = save_state(&rig, cx);
         assert!(!failed.retrying);
-        assert_eq!(failed.failed_retries, 0);
+        assert_eq!(failed.alerts, 0);
         // Each failed write is an error of its own with the same text.
         let message = |save: &SaveState| save.failure.as_ref().map(ToString::to_string);
 
@@ -1493,7 +1494,7 @@ mod tests {
             cx.run_until_parked();
             let after = save_state(&rig, cx);
             assert!(!after.retrying, "attempt {attempt} ended");
-            assert_eq!(after.failed_retries, attempt, "each failed Retry counts");
+            assert_eq!(after.alerts, attempt, "each failed Retry counts");
             assert_eq!(message(&after), message(&failed));
         }
     }
@@ -1528,13 +1529,13 @@ mod tests {
         cx.run_until_parked();
         let between = save_state(&rig, cx);
         assert!(between.retrying, "the Retry's attempt has not run");
-        assert_eq!(between.failed_retries, 0);
+        assert_eq!(between.alerts, 0);
 
         crate::bridge::call::run_deferred_jobs();
         cx.run_until_parked();
         let after = save_state(&rig, cx);
         assert!(!after.retrying);
-        assert_eq!(after.failed_retries, 1, "one Retry, one failure");
+        assert_eq!(after.alerts, 1, "one Retry, one failure");
         assert_eq!(fake.writes().len(), 3);
     }
 

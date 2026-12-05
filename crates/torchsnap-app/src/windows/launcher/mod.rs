@@ -1407,7 +1407,7 @@ impl Launcher {
             );
             LauncherNotice::new("Settings could not be saved")
                 .description(description)
-                .announcement(save.failed_retries)
+                .announcement(save.alerts)
                 .on_open(move |_, cx| {
                     settings.update(cx, |settings, cx| settings.retry_save(cx));
                 })
@@ -2798,8 +2798,8 @@ mod tests {
             failed.failure.as_ref().map(ToString::to_string)
         );
         assert_eq!(
-            again.failed_retries,
-            failed.failed_retries + 1,
+            again.alerts,
+            failed.alerts + 1,
             "the line is a new alert, which is announced"
         );
         assert_eq!(
