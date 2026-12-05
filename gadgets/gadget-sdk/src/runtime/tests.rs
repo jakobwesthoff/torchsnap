@@ -697,6 +697,9 @@ fn the_harness_starts_and_drives_a_gadget() {
         serde_json::json!({"rows": [{"label": "Count", "value": "1"}]})
     );
     assert!(testing::stats(&counter, "other").is_err());
+    let catalog = testing::catalog(&counter);
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0].id, "counter");
     let echoed = testing::message(&mut counter, "echo", "{}").expect("handled");
     assert_eq!(echoed, "echo:{}");
     let count = testing::with_gadget(&mut counter, |gadget| gadget.count);

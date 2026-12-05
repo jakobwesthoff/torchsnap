@@ -426,7 +426,7 @@ mod tests {
     #[test]
     fn the_demo_catalog_entry_runs_and_dismisses() {
         let mut gadget = started();
-        let entries = testing::with_gadget(&mut gadget, |template| template.catalog());
+        let entries = testing::catalog(&gadget);
         assert_eq!(entries[0].id, "template-demo");
         let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Command::Demo));
         assert_eq!(cmd.effects(), [Effect::Dismiss]);

@@ -141,8 +141,8 @@ mod tests {
 
     #[test]
     fn the_catalog_holds_the_greeting_entry() {
-        let mut gadget = started();
-        let entries = testing::with_gadget(&mut gadget, |hello| hello.catalog());
+        let gadget = started();
+        let entries = testing::catalog(&gadget);
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].id, "greet");
         assert_eq!(

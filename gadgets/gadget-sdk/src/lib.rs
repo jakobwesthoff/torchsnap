@@ -164,9 +164,7 @@ pub mod prelude {
     // Macros re-exported through the prelude so a single
     // `use torchsnap_gadget_sdk::prelude::*;` is enough to
     // write a minimal gadget.
-    pub use super::{
-        define_gadget, define_legacy_gadget, impl_noop_messaging, impl_noop_search, impl_noop_tasks,
-    };
+    pub use super::{define_gadget, define_legacy_gadget, impl_noop_messaging, impl_noop_tasks};
 }
 
 // =========================================================
@@ -289,34 +287,6 @@ macro_rules! impl_noop_messaging {
         impl $crate::MessagingGuest for $t {
             fn handle_message(method: String, _payload: String) -> Result<String, String> {
                 Err(format!("gadget does not handle messages: {method}"))
-            }
-        }
-    };
-}
-
-/// Stub `SearchGuest` for gadgets that give no search results, such as a
-/// gadget that only reacts to shortcuts. The world exports `search`, so
-/// a gadget without results still needs one.
-///
-/// Interim: a later step removes this with the old traits. A `Gadget` needs
-/// no stub.
-#[macro_export]
-macro_rules! impl_noop_search {
-    ($t:ty) => {
-        impl $crate::SearchGuest for $t {
-            fn entries() -> Vec<$crate::wit_search::CatalogEntry> {
-                Vec::new()
-            }
-
-            fn search(
-                _query: String,
-                _matched_prefix: Option<String>,
-            ) -> $crate::wit_search::SearchResponse {
-                $crate::wit_search::SearchResponse::Nothing
-            }
-
-            fn execute(command: String) -> Result<Vec<$crate::wit_ui_types::Effect>, String> {
-                Err(format!("gadget has no actions to run: {command}"))
             }
         }
     };

@@ -20,7 +20,7 @@ use torchsnap_gadget_ui::{Cmd, SearchResponse};
 
 use super::{Fakes, manifest};
 use crate::runtime::{self, Dropped, Entry};
-use crate::{Gadget, GadgetEvent, StatsReply, data};
+use crate::{CatalogEntry, Gadget, GadgetEvent, StatsReply, data};
 
 /// A started gadget. The value itself stays in the SDK's cell, as it
 /// does in the host; this is the handle a test passes to the drivers.
@@ -176,6 +176,13 @@ pub fn stats<G: Gadget>(_gadget: &TestGadget<G>, item: &str) -> Result<StatsRepl
 pub fn with_gadget<G: Gadget, R>(_gadget: &mut TestGadget<G>, f: impl FnOnce(&mut G) -> R) -> R {
     runtime::with_gadget::<G, R>(f)
         .unwrap_or_else(|why| panic!("the gadget could not be reached: {why}"))
+}
+
+/// The catalog entries the gadget gives the host to match on its own.
+#[doc(hidden)]
+pub fn catalog<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<CatalogEntry<G::Msg>> {
+    runtime::catalog::<G>()
+        .unwrap_or_else(|why| panic!("the catalog call did not reach the gadget: {why}"))
 }
 
 /// A message of the host's `messaging` export, for the gadgets that

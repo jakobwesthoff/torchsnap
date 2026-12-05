@@ -334,7 +334,6 @@ pub(crate) fn encode_response<C: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::impl_noop_search;
     use serde::{Deserialize, Serializer};
 
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -586,21 +585,5 @@ mod tests {
     #[test]
     fn entries_default_to_none() {
         assert!(<TestGadget as Search>::entries().is_empty());
-    }
-
-    #[test]
-    fn the_noop_search_stub_answers_nothing_and_refuses_actions() {
-        struct Stub;
-        impl_noop_search!(Stub);
-
-        assert!(<Stub as SearchGuest>::entries().is_empty());
-        assert!(matches!(
-            <Stub as SearchGuest>::search("q".into(), None),
-            wit::SearchResponse::Nothing
-        ));
-        assert_eq!(
-            <Stub as SearchGuest>::execute("c".into()).err(),
-            Some("gadget has no actions to run: c".to_string())
-        );
     }
 }
