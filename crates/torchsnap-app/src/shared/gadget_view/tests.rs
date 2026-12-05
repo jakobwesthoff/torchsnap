@@ -12,7 +12,7 @@ use torchsnap_gadget_ui::model;
 use gpui::{IntoElement, TestAppContext, px};
 use torchsnap_gadget_ui::Icon;
 use torchsnap_gadget_ui::model::{ValidKind, ValidView};
-use torchsnap_gadget_ui::ui::geometry::LayoutGeometry;
+use torchsnap_gadget_ui::ui::geometry::{GridGeometry, LayoutGeometry};
 use torchsnap_gadget_ui::ui::layout::{HOST, ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 use torchsnap_gadget_ui::ui::{self, Gap, RowSize, TextStyle, Tone};
 use torchsnap_gadget_ui::window::{self, WindowRequest};
@@ -384,6 +384,60 @@ fn an_empty_shown_list_builds_nothing_and_keeps_no_room() {
     let empty = built(&geometry, 0.0, 300.0);
     assert!(empty.rows.is_empty());
     assert_eq!(empty.above + empty.below, 0.0);
+}
+
+#[test]
+fn a_frame_starting_on_a_sections_first_row_leaves_out_the_room_of_its_header() {
+    let sections = vec![
+        ShownSection {
+            title: Some("A".into()),
+            rows: flat(30).remove(0).rows,
+        },
+        ShownSection {
+            title: Some("B".into()),
+            rows: flat(30).remove(0).rows,
+        },
+    ];
+    let geometry = geometry(&sections, LayoutGeometry::Rows(RowSize::Single));
+    let b_top = geometry.item_top(30);
+    // The built part starts one viewport above the scroll: here exactly at
+    // B's first row, whose header stands above it.
+    let at_b = built(&geometry, b_top + ROW_HEIGHT, ROW_HEIGHT);
+    assert_eq!(at_b.rows.start, 30);
+    assert_eq!(
+        at_b.above,
+        b_top - SECTION_HEADER_HEIGHT,
+        "the spacer ends where the header starts"
+    );
+
+    // Inside a section no header stands between two rows.
+    let inside = built(&geometry, b_top + 10.0 * ROW_HEIGHT, ROW_HEIGHT);
+    assert_eq!(inside.above, geometry.item_top(inside.rows.start));
+}
+
+#[test]
+fn a_cloned_grid_frame_draws_from_the_same_list_and_geometry() {
+    let view = view_plain(&["apple".to_owned()], &["hammer".to_owned()]);
+    let collection = view.collection().expect("a list");
+    let sections = flat(2);
+    let list_geometry = geometry(&sections, LayoutGeometry::Rows(RowSize::Single));
+    let frame = GridFrame {
+        collection,
+        sections: &sections,
+        geometry: &list_geometry,
+        grid: GridGeometry {
+            columns: 3,
+            cell_width: 40.0,
+            cell_height: 50.0,
+        },
+    };
+
+    let copy = Clone::clone(&frame);
+
+    assert!(std::ptr::eq(copy.collection, frame.collection));
+    assert!(std::ptr::eq(copy.sections, frame.sections));
+    assert!(std::ptr::eq(copy.geometry, frame.geometry));
+    assert_eq!(copy.grid, frame.grid);
 }
 
 // ----- drawn ----------------------------------------------------------------
