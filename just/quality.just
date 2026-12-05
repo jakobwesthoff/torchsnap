@@ -37,9 +37,11 @@ test-tools-all:
 # from `rustc -vV` keeps this portable across macOS/Linux/arm64/x64
 # without hardcoding.
 
-# Run gadget unit tests (forces host target over the wasm32-wasip2 default)
+# Run gadget unit tests (forces host target over the wasm32-wasip2 default),
+# and the model crate's once more as the host builds it, with `Send` tasks
 test-gadgets:
     cd gadgets && cargo test --target "$(rustc -vV | sed -n 's|host: ||p')"
+    cd gadgets && cargo test -p torchsnap-gadget-ui --features send-tasks --target "$(rustc -vV | sed -n 's|host: ||p')"
 
 # `name` is a crate directory under `gadgets/`: a gadget's, as for
 # `build-gadget`, or one of the SDK crates. Further arguments go to

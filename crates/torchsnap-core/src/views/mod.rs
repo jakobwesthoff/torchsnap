@@ -24,7 +24,7 @@ use crate::gadgets::UserStamp;
 
 pub(crate) mod native;
 
-pub use native::{ErasedUi, NativeReply, ViewHost};
+pub use native::{ErasedUi, NativeEvent, NativeReply, TaskSignal, TaskSink, ViewHost};
 
 /// Queues a gadget's `notify` for one of its sessions, or for all of them
 /// with `None`.
@@ -101,14 +101,18 @@ pub(crate) enum QueuedEvent {
     Ui(UiEvent),
     /// A request a task of the session started is done.
     Completed(u64),
+    /// A task of a native view finished; its output waits in the view's
+    /// host, under this id.
+    TaskDone(u64),
 }
 
 impl QueuedEvent {
     /// The launcher's event, `None` for one of the host's.
+    #[cfg(test)]
     pub(crate) fn into_ui(self) -> Option<UiEvent> {
         match self {
             QueuedEvent::Ui(event) => Some(event),
-            QueuedEvent::Completed(_) => None,
+            QueuedEvent::Completed(_) | QueuedEvent::TaskDone(_) => None,
         }
     }
 }

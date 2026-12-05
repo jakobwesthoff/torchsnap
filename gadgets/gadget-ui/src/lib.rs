@@ -81,7 +81,7 @@ pub mod wire;
 mod wire_tests;
 
 pub use actions::{Action, Actions, Slot};
-pub use cmd::{Cmd, Effect, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};
+pub use cmd::{Cmd, Effect, MaybeSend, Never, TaskKind, TaskSpec, TaskWork, ViewRequest};
 pub use dump::dump;
 pub use encode::{DroppedRow, EncodeError, EncodedResults, encode_catalog, encode_results};
 pub use inline::{Inline, InlineParts, ScoredInline};

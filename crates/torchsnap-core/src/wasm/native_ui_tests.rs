@@ -161,21 +161,36 @@ fn a_panic_in_a_native_view_ends_its_session_as_failed() {
 }
 
 #[test]
-fn a_dropped_task_of_a_native_view_is_written_to_the_console() {
+fn a_failing_run_task_of_a_native_view_is_written_to_the_console() {
     let rig = rig();
     let (id, mut messages) = open(&rig);
-    rig.views
-        .sessions()
-        .expect("sessions")
-        .send(id, action(&NotesMsg::Spawn), None);
+    let mut records = rig.collector.subscribe().expect("collecting");
+
+    rig.views.sessions().expect("sessions").send(
+        id,
+        action(&NotesMsg::RunFails("sync".into())),
+        None,
+    );
     next(&mut messages);
 
-    let warned = rig
-        .collector
-        .records()
-        .iter()
-        .any(|record| record.message.contains("a native view runs no tasks yet"));
-    assert!(warned);
+    let warning = crate::runtime::block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let batch = records.next(64).await.ok()?;
+                if let Some(record) = batch
+                    .records
+                    .iter()
+                    .find(|record| record.message.contains("The task `sync` of the view notes"))
+                {
+                    return Some(record.message.clone());
+                }
+            }
+        })
+        .await
+        .expect("a record comes")
+    })
+    .expect("the collector keeps its ring");
+    assert!(warning.ends_with("failed: the work failed"), "{warning}");
 }
 
 #[test]
@@ -282,4 +297,108 @@ fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
     assert!(opener.permits_url("http://example.com"));
     assert!(opener.permits_url("https://example.com"));
     assert!(!opener.permits_url("file:///etc/passwd"));
+}
+
+// ----- tasks -----
+
+use crate::views::native::tests::PlannedTask;
+
+fn sessions(rig: &Rig) -> Arc<dyn ViewSessions> {
+    rig.views.sessions().expect("a started gadget has sessions")
+}
+
+/// The first message after `messages` whose list holds `key`.
+fn until_item(messages: &mut Messages, key: &str) -> ViewMessage {
+    for _ in 0..20 {
+        let message = next(messages);
+        if tree_keys(&message).is_some_and(|keys| keys.iter().any(|shown| shown == key)) {
+            return message;
+        }
+    }
+    panic!("no tree with the item {key} came");
+}
+
+fn start_task(rig: &Rig, session: SessionId, key: &str, output: NotesMsg) -> PlannedTask {
+    let planned = rig.notes.plan_task(output);
+    sessions(rig)
+        .send(session, action(&NotesMsg::Hold(key.into())), None)
+        .expect("the session is open");
+    planned
+}
+
+#[test]
+fn a_native_task_runs_and_its_message_reaches_the_view_through_the_lane() {
+    let rig = rig();
+    let (id, mut messages) = open(&rig);
+    let planned = start_task(&rig, id, "k", NotesMsg::Add("eggs".into()));
+    next(&mut messages);
+
+    planned.release.send(()).unwrap();
+
+    let shown = until_item(&mut messages, "eggs");
+    let ViewMessage::Update { stamp, .. } = shown else {
+        panic!("an update");
+    };
+    assert_eq!(stamp, None, "a native task's output carries no stamp");
+}
+
+#[test]
+fn a_native_task_panic_ends_the_session_failed_through_the_lane() {
+    let rig = rig();
+    let (id, mut messages) = open(&rig);
+    let planned = rig.notes.plan_task(NotesMsg::Tick);
+    sessions(&rig)
+        .send(id, action(&NotesMsg::Boom("boom".into())), None)
+        .expect("open");
+    next(&mut messages);
+
+    planned.release.send(()).unwrap();
+
+    assert!(matches!(
+        next(&mut messages),
+        ViewMessage::Ended {
+            reason: EndReason::Failed,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn shutting_the_views_down_aborts_their_tasks() {
+    let rig = rig();
+    let (id, mut messages) = open(&rig);
+    let planned = start_task(&rig, id, "k", NotesMsg::Tick);
+    next(&mut messages);
+    planned
+        .started
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the task started");
+
+    rig.views.begin_shutdown();
+
+    assert_eq!(
+        planned.dropped.recv_timeout(Duration::from_secs(10)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+        "the task was dropped"
+    );
+}
+
+#[test]
+fn stopping_the_views_aborts_their_tasks_at_once() {
+    let rig = rig();
+    let (id, mut messages) = open(&rig);
+    let planned = start_task(&rig, id, "k", NotesMsg::Tick);
+    next(&mut messages);
+    planned
+        .started
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the task started");
+
+    assert!(rig.views.stop(Instant::now() + Duration::from_secs(5)));
+
+    assert_eq!(
+        planned.dropped.recv_timeout(Duration::from_secs(10)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+        "the task was dropped"
+    );
 }

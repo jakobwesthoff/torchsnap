@@ -38,7 +38,8 @@ use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use crate::views::{
     Activated, CollectionWindow, EndReason, HostView, LinkRefused, MOST_WOKEN, OpenRefused,
-    OpenView, QueuedEvent, SessionId, SessionOutcome, UiEvent, UiQueued, ViewSessions, ViewSink,
+    OpenView, QueuedEvent, SessionId, SessionOutcome, TaskSignal, UiEvent, UiQueued, ViewSessions,
+    ViewSink,
 };
 use torchsnap_gadget_ui::link::ValidLink;
 
@@ -509,6 +510,37 @@ impl<T: LaneTarget> GadgetLane<T> {
         };
         if !queued {
             self.shared.target.drop_completion(request);
+        }
+    }
+
+    /// A task of a native view reports. A finished one joins its session's
+    /// next call as an event of the host's; a panic ends the session; a
+    /// warning goes to the target.
+    pub(crate) fn native_task(&self, session: SessionId, signal: TaskSignal) {
+        match signal {
+            TaskSignal::Done(task) => {
+                let mut state = self.shared.lock();
+                if !state.closed && state.sessions.task_done(session, task) {
+                    self.shared.changed.notify_all();
+                    self.shared.start_drain(&mut state);
+                }
+            }
+            TaskSignal::Panicked => {
+                let mut state = self.shared.lock();
+                if state.closed {
+                    return;
+                }
+                if let Some((sink, message)) = state.sessions.task_failed(session) {
+                    crate::best_effort::discard(
+                        sink.send(message),
+                        "the launcher may have dropped its receiver",
+                    );
+                    self.shared.tell_target_of_marks(&mut state);
+                    self.shared.changed.notify_all();
+                    self.shared.start_drain(&mut state);
+                }
+            }
+            TaskSignal::Warn(text) => self.shared.target.warn(&text),
         }
     }
 
@@ -1151,7 +1183,7 @@ impl<T: LaneTarget> Shared<T> {
             let before = events.len();
             events.retain(|queued| match queued.event {
                 QueuedEvent::Completed(request) => self.target.deliver(request),
-                QueuedEvent::Ui(_) => true,
+                QueuedEvent::Ui(_) | QueuedEvent::TaskDone(_) => true,
             });
             if before > 0 && events.is_empty() && ask.is_none() && host.images_missing.is_empty() {
                 let mut state = self.lock();
@@ -3548,6 +3580,43 @@ mod tests {
 
         assert!(rig.lane.wait_idle(WAIT));
         assert_eq!(received.wait(3)[2], "update 1 v0 c0 Update");
+    }
+
+    // ----- tasks of a native view -----
+
+    #[test]
+    fn a_native_task_done_reaches_the_session_in_its_next_call() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+
+        rig.lane.native_task(id, TaskSignal::Done(5));
+
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(batches(&rig), [vec![QueuedEvent::TaskDone(5)]]);
+    }
+
+    #[test]
+    fn a_native_task_panic_ends_the_session_failed_and_its_view_hears_its_close() {
+        let rig = rig();
+        let (id, received) = open_session(&rig);
+
+        rig.lane.native_task(id, TaskSignal::Panicked);
+
+        assert_eq!(received.wait(2)[1], "ended 1 Failed");
+        assert!(rig.lane.wait_idle(WAIT));
+        assert_eq!(rig.fake.order_so_far(), ["open:1", "close:1"]);
+        assert_eq!(marks(&rig), ["closed:1", "forgotten:1"]);
+    }
+
+    #[test]
+    fn a_native_task_warning_goes_to_the_target() {
+        let rig = rig();
+        let (id, _received) = open_session(&rig);
+
+        rig.lane
+            .native_task(id, TaskSignal::Warn("the task `sync` failed".into()));
+
+        assert_eq!(*rig.fake.warns.lock().unwrap(), ["the task `sync` failed"]);
     }
 
     #[test]

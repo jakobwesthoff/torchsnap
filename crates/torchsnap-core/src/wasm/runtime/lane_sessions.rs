@@ -203,6 +203,8 @@ struct Slot {
     woken: bool,
     /// A timer will set `woken`.
     wake_timed: bool,
+    /// A task of a native view panicked while the session's open ran.
+    task_panicked: bool,
     /// How many calls in a row named the session itself in their `wake`.
     own_wake_run: u32,
 }
@@ -529,6 +531,7 @@ impl Sessions {
                 marked_closed: false,
                 woken: false,
                 wake_timed: false,
+                task_panicked: false,
                 own_wake_run: 0,
             },
         );
@@ -624,6 +627,59 @@ impl Sessions {
             gadget: stamp.is_none(),
         });
         true
+    }
+
+    /// A task of the native view of session `id` finished, and its output
+    /// waits under `task` in the view's host. The event has no stamp: a
+    /// task of a native view lends none. `false` when the session takes no
+    /// event any more.
+    pub(super) fn task_done(&mut self, id: SessionId, task: u64) -> bool {
+        let Some(slot) = self.slots.get_mut(&id) else {
+            return false;
+        };
+        if !matches!(
+            slot.phase,
+            Phase::Opening(_) | Phase::Running { .. } | Phase::Open
+        ) {
+            return false;
+        }
+        slot.pending.push(UiQueued {
+            event: QueuedEvent::TaskDone(task),
+            stamp: None,
+            seq: 0,
+            // No user stamp: the task's output is the view's own doing.
+            gadget: true,
+        });
+        true
+    }
+
+    /// A task of the native view of session `id` panicked: the session ends
+    /// as it does when host code panics in its call. Returns the end for the
+    /// launcher.
+    pub(super) fn task_failed(&mut self, id: SessionId) -> Option<(ViewSink, ViewMessage)> {
+        let slot = self.slots.get_mut(&id)?;
+        match slot.phase {
+            Phase::Open => {
+                slot.phase = Phase::Closing;
+                slot.pending.clear();
+                slot.unsubscribe();
+                mark_closed(&mut self.marks, id, slot);
+                Some((
+                    slot.sink.clone(),
+                    ViewMessage::Ended {
+                        session: id,
+                        reason: EndReason::Failed,
+                    },
+                ))
+            }
+            // The open is in the guest; its result is turned into the same
+            // end when it returns.
+            Phase::Running { .. } => {
+                slot.task_panicked = true;
+                None
+            }
+            _ => None,
+        }
     }
 
     /// Queue the action in `slot` of the stop at `path` of tree `version`
@@ -912,6 +968,13 @@ impl Sessions {
             }
             return Finished::default();
         }
+        // A task that panicked while the open ran ends the session as host
+        // code panicking in the call would.
+        let outcome = if self.slots.get(&id).is_some_and(|slot| slot.task_panicked) {
+            Err(())
+        } else {
+            outcome
+        };
         let Ok(Some(outcome)) = outcome else {
             // A panic in host code leaves the session nothing to show. The
             // view still hears its close, so its model goes; the launcher's
@@ -1234,6 +1297,7 @@ impl Sessions {
                 marked_closed: false,
                 woken: false,
                 wake_timed: false,
+                task_panicked: false,
                 own_wake_run: 0,
             },
         );
@@ -2240,6 +2304,120 @@ mod tests {
             &mut sessions,
             vec![(query("c"), None), (query("d"), Some(stamp(2)))]
         ));
+    }
+
+    #[test]
+    fn a_native_task_done_joins_the_session_as_a_barrier_of_the_hosts_without_a_stamp() {
+        let mut sessions = one_open();
+        sessions.send(SessionId(1), query("a"), None);
+        assert!(sessions.task_done(SessionId(1), 5));
+        sessions.send(SessionId(1), query("b"), None);
+
+        let Some(SessionWork::Update { events, .. }) = sessions.take_work(SessionId(1)) else {
+            panic!("an update");
+        };
+
+        let seen: Vec<(QueuedEvent, Option<UserStamp>, u64)> = events
+            .into_iter()
+            .map(|queued| (queued.event, queued.stamp, queued.seq))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                (QueuedEvent::Ui(query("a")), None, 1),
+                (QueuedEvent::TaskDone(5), None, 0),
+                (QueuedEvent::Ui(query("b")), None, 2)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_native_task_done_is_the_gadgets_own_change() {
+        let mut sessions = with_tree("a");
+        assert!(sessions.task_done(SessionId(1), 5));
+        let work = sessions.take_work(SessionId(1)).expect("an update");
+        let finished = sessions.finish(SessionId(1), &work, Ok(Some(valid("b"))), false);
+        let Some((
+            _,
+            ViewMessage::Update {
+                gadget_initiated, ..
+            },
+        )) = finished.message
+        else {
+            panic!("an update");
+        };
+        assert!(gadget_initiated);
+    }
+
+    #[test]
+    fn a_session_takes_a_task_event_only_while_it_lives() {
+        let mut sessions = one_open();
+        assert!(sessions.task_done(SessionId(1), 1));
+        sessions.close(SessionId(1));
+
+        assert!(!sessions.task_done(SessionId(1), 2), "closing");
+        assert!(!sessions.task_done(SessionId(9), 3), "unknown");
+    }
+
+    #[test]
+    fn a_task_that_panics_ends_an_open_session_as_a_host_panic_does() {
+        let mut sessions = one_open();
+        sessions.send(SessionId(1), query("a"), None);
+
+        let Some((_, ViewMessage::Ended { session, reason })) = sessions.task_failed(SessionId(1))
+        else {
+            panic!("the session ended");
+        };
+
+        assert_eq!((session, reason), (SessionId(1), EndReason::Failed));
+        assert!(
+            !sessions.task_done(SessionId(1), 1),
+            "it takes no event any more"
+        );
+        assert_eq!(
+            sessions.take_marks(),
+            [Mark::Closed(SessionId(1))],
+            "the target hears the session ended"
+        );
+        assert!(matches!(
+            sessions.take_work(SessionId(1)),
+            Some(SessionWork::Close)
+        ));
+    }
+
+    #[test]
+    fn a_task_that_panics_while_the_open_runs_ends_the_session_when_the_open_returns() {
+        let mut sessions = Sessions::default();
+        let (sink, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        sessions.open(SessionId(1), request(), sink).expect("opens");
+        let work = sessions.take_work(SessionId(1)).expect("the open");
+
+        assert!(
+            sessions.task_failed(SessionId(1)).is_none(),
+            "the open is in the guest"
+        );
+        let finished = sessions.finish(SessionId(1), &work, Ok(Some(ok())), false);
+
+        let Some((_, ViewMessage::Ended { reason, .. })) = finished.message else {
+            panic!("the session ended, got {:?}", finished.message);
+        };
+        assert_eq!(reason, EndReason::Failed);
+        assert!(receiver.try_recv().is_err(), "the lane sends the message");
+        assert!(matches!(
+            sessions.take_work(SessionId(1)),
+            Some(SessionWork::Close)
+        ));
+    }
+
+    #[test]
+    fn a_task_panic_of_a_closing_or_unknown_session_changes_nothing() {
+        let mut sessions = one_open();
+        sessions.close(SessionId(1));
+        sessions.take_marks();
+
+        assert!(sessions.task_failed(SessionId(1)).is_none());
+        assert!(sessions.task_failed(SessionId(9)).is_none());
+        assert!(sessions.take_marks().is_empty());
     }
 
     #[test]

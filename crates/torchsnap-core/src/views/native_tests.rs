@@ -22,6 +22,27 @@ pub(crate) struct Notes {
     /// Holds the next `update`: it says it entered on the sender and runs
     /// on once the receiver hears the release.
     held: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
+    /// The tasks `NotesMsg::Hold` starts, in the order the test planned them.
+    plans: Mutex<std::collections::VecDeque<TaskPlan>>,
+}
+
+/// A task a test planned: it waits for its gate, answers with `output`, and
+/// tells `dropped` when it is dropped, finished or not.
+struct TaskPlan {
+    gate: tokio::sync::oneshot::Receiver<()>,
+    started: std::sync::mpsc::Sender<()>,
+    dropped: std::sync::mpsc::Sender<()>,
+    output: NotesMsg,
+}
+
+/// What a test holds of a planned task.
+pub(crate) struct PlannedTask {
+    /// Lets the task finish.
+    pub(crate) release: tokio::sync::oneshot::Sender<()>,
+    /// Hears the task's first poll.
+    pub(crate) started: std::sync::mpsc::Receiver<()>,
+    /// Hears the task's drop.
+    pub(crate) dropped: std::sync::mpsc::Receiver<()>,
 }
 
 impl Notes {
@@ -30,7 +51,27 @@ impl Notes {
             notes: Mutex::new(notes.iter().map(|note| (*note).to_owned()).collect()),
             log: Arc::default(),
             held: Mutex::default(),
+            plans: Mutex::default(),
         })
+    }
+
+    /// Plans the task the next `NotesMsg::Hold` starts: it answers with
+    /// `output` once released.
+    pub(crate) fn plan_task(&self, output: NotesMsg) -> PlannedTask {
+        let (release, gate) = tokio::sync::oneshot::channel();
+        let (started_tx, started) = std::sync::mpsc::channel();
+        let (dropped_tx, dropped) = std::sync::mpsc::channel();
+        self.plans.lock().unwrap().push_back(TaskPlan {
+            gate,
+            started: started_tx,
+            dropped: dropped_tx,
+            output,
+        });
+        PlannedTask {
+            release,
+            started,
+            dropped,
+        }
     }
 
     /// Holds the view's next `update` until the returned sender releases
@@ -68,6 +109,14 @@ pub(crate) enum NotesMsg {
     Spawn,
     Panic,
     Dismiss,
+    /// Starts the next planned task under this key.
+    Hold(String),
+    /// Stops the task under this key.
+    Stop(String),
+    /// Starts a task under this key that panics once released.
+    Boom(String),
+    /// Starts a `Cmd::run` task under this key whose work fails.
+    RunFails(String),
 }
 
 impl NotesView {
@@ -110,6 +159,53 @@ impl View for NotesView {
             Event::Msg(NotesMsg::Changed) => self.notes = notes.notes.lock().unwrap().clone(),
             Event::Msg(NotesMsg::Listen) => self.ticking = true,
             Event::Msg(NotesMsg::Spawn) => return Cmd::task("mine", async { NotesMsg::Tick }),
+            Event::Msg(NotesMsg::Hold(key)) => {
+                let plan = notes
+                    .plans
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("the test planned a task");
+                return Cmd::task(key, async move {
+                    let _dropped = plan.dropped;
+                    crate::best_effort::discard(
+                        plan.started.send(()),
+                        "the test may have stopped listening",
+                    );
+                    crate::best_effort::discard(
+                        plan.gate.await,
+                        "a dropped gate is a finished task too",
+                    );
+                    plan.output
+                });
+            }
+            Event::Msg(NotesMsg::Stop(key)) => return Cmd::cancel(key),
+            Event::Msg(NotesMsg::Boom(key)) => {
+                let plan = notes
+                    .plans
+                    .lock()
+                    .unwrap()
+                    .pop_front()
+                    .expect("the test planned a task");
+                return Cmd::task(key, async move {
+                    crate::best_effort::discard(
+                        plan.started.send(()),
+                        "the test may have stopped listening",
+                    );
+                    crate::best_effort::discard(
+                        plan.gate.await,
+                        "a dropped gate is a finished task too",
+                    );
+                    let panics = std::hint::black_box(true);
+                    if panics {
+                        panic!("a native task panics on purpose");
+                    }
+                    NotesMsg::Tick
+                });
+            }
+            Event::Msg(NotesMsg::RunFails(key)) => {
+                return Cmd::run(key, async { Err("the work failed".to_owned()) });
+            }
             Event::Msg(NotesMsg::Panic) => panic!("the notes view panics on purpose"),
             Event::Msg(NotesMsg::Dismiss) => return Cmd::dismiss(),
             _ => {}
@@ -382,19 +478,287 @@ fn a_notify_reaches_only_its_own_view() {
     assert!(reply.warnings.is_empty(), "{:?}", reply.warnings);
 }
 
-#[test]
-fn tasks_of_a_native_view_are_dropped_with_a_warning() {
-    let (host, _) = host();
-    host.open(ONE, &request("notes", "")).expect("opens");
-    let reply = host
-        .update(ONE, &[action(&NotesMsg::Spawn)], &HostView::default())
-        .expect("updates");
-    assert_eq!(reply.warnings.len(), 1);
-    assert!(
-        reply.warnings[0].contains("[\"mine\"]"),
-        "{}",
-        reply.warnings[0]
+// ----- tasks -----
+
+const WAIT: Duration = Duration::from_secs(10);
+
+/// What the host's tasks told the lane, in order.
+type Signals = std::sync::mpsc::Receiver<(SessionId, TaskSignal)>;
+
+fn watching(host: &ViewHost<NotesView>) -> Signals {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let sender = Mutex::new(sender);
+    host.bind_tasks(Arc::new(move |session, signal| {
+        sender
+            .lock()
+            .unwrap()
+            .send((session, signal))
+            .expect("the test listens");
+    }));
+    receiver
+}
+
+/// The task was dropped: its guard, held across its await, is gone.
+fn assert_dropped(planned: &PlannedTask) {
+    assert_eq!(
+        planned.dropped.recv_timeout(WAIT),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected),
+        "the task was dropped"
     );
+}
+
+fn done(signals: &Signals) -> u64 {
+    match signals.recv_timeout(WAIT).expect("a task reports") {
+        (ONE, TaskSignal::Done(task)) => task,
+        other => panic!("a finished task, got {other:?}"),
+    }
+}
+
+fn hold(host: &ViewHost<NotesView>, key: &str) {
+    host.update(
+        ONE,
+        &[action(&NotesMsg::Hold(key.into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+}
+
+fn hear(host: &ViewHost<NotesView>, task: u64) -> NativeReply {
+    host.update_events(ONE, &[NativeEvent::TaskDone(task)], &HostView::default())
+        .expect("updates")
+}
+
+fn tasks_host() -> (ViewHost<NotesView>, Arc<Notes>, Signals) {
+    let (host, notes) = host();
+    let signals = watching(&host);
+    host.open(ONE, &request("notes", "")).expect("opens");
+    notes.take_log();
+    (host, notes, signals)
+}
+
+#[test]
+fn a_native_task_message_reaches_update_in_completion_order() {
+    let (host, notes, signals) = tasks_host();
+    let first = notes.plan_task(NotesMsg::Add("first".into()));
+    let second = notes.plan_task(NotesMsg::Add("second".into()));
+    hold(&host, "one");
+    hold(&host, "two");
+    notes.take_log();
+
+    second.release.send(()).unwrap();
+    let second_done = done(&signals);
+    first.release.send(()).unwrap();
+    let first_done = done(&signals);
+    host.update_events(
+        ONE,
+        &[
+            NativeEvent::TaskDone(second_done),
+            NativeEvent::TaskDone(first_done),
+        ],
+        &HostView::default(),
+    )
+    .expect("updates");
+
+    assert_eq!(
+        notes.take_log(),
+        [
+            "update:Msg(Add(\"second\"))",
+            "update:Msg(Add(\"first\"))",
+            "view"
+        ],
+        "the order the lane queued them, one view per call"
+    );
+}
+
+#[test]
+fn a_task_output_nobody_holds_is_dropped() {
+    let (host, notes, _signals) = tasks_host();
+
+    let reply = hear(&host, 4_711);
+
+    assert!(reply.warnings.is_empty(), "{:?}", reply.warnings);
+    assert_eq!(notes.take_log(), ["view"], "no message reached the view");
+}
+
+#[test]
+fn a_replaced_key_aborts_the_first_task_and_drops_its_output() {
+    let (host, notes, signals) = tasks_host();
+    let first = notes.plan_task(NotesMsg::Add("first".into()));
+    let second = notes.plan_task(NotesMsg::Add("second".into()));
+    hold(&host, "k");
+    first.started.recv_timeout(WAIT).expect("the task started");
+
+    hold(&host, "k");
+
+    assert_dropped(&first);
+    drop(first.release);
+    second.release.send(()).unwrap();
+    let task = done(&signals);
+    notes.take_log();
+    hear(&host, task);
+    assert_eq!(
+        notes.take_log(),
+        ["update:Msg(Add(\"second\"))", "view"],
+        "only the second task's message arrived"
+    );
+}
+
+#[test]
+fn a_replaced_task_whose_output_waited_never_delivers() {
+    let (host, notes, signals) = tasks_host();
+    let first = notes.plan_task(NotesMsg::Add("first".into()));
+    hold(&host, "k");
+    first.release.send(()).unwrap();
+    let finished = done(&signals);
+    let _second = notes.plan_task(NotesMsg::Add("second".into()));
+
+    hold(&host, "k");
+    notes.take_log();
+    hear(&host, finished);
+
+    assert_eq!(
+        notes.take_log(),
+        ["view"],
+        "the replaced task never delivers"
+    );
+}
+
+#[test]
+fn a_cancelled_task_whose_output_waited_never_delivers() {
+    let (host, notes, signals) = tasks_host();
+    let first = notes.plan_task(NotesMsg::Add("first".into()));
+    hold(&host, "k");
+    first.release.send(()).unwrap();
+    let finished = done(&signals);
+
+    host.update(
+        ONE,
+        &[action(&NotesMsg::Stop("k".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+    notes.take_log();
+    hear(&host, finished);
+
+    assert_eq!(notes.take_log(), ["view"]);
+}
+
+#[test]
+fn a_cancelled_task_is_dropped() {
+    let (host, notes, _signals) = tasks_host();
+    let planned = notes.plan_task(NotesMsg::Tick);
+    hold(&host, "k");
+    planned
+        .started
+        .recv_timeout(WAIT)
+        .expect("the task started");
+
+    host.update(
+        ONE,
+        &[action(&NotesMsg::Stop("k".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+
+    assert_dropped(&planned);
+}
+
+#[test]
+fn closing_a_native_session_aborts_its_tasks() {
+    let (host, notes, _signals) = tasks_host();
+    let planned = notes.plan_task(NotesMsg::Tick);
+    hold(&host, "k");
+    planned
+        .started
+        .recv_timeout(WAIT)
+        .expect("the task started");
+
+    host.close(ONE);
+
+    assert_dropped(&planned);
+}
+
+#[test]
+fn a_panicking_update_still_aborts_the_sessions_tasks() {
+    let (host, notes, _signals) = tasks_host();
+    let planned = notes.plan_task(NotesMsg::Tick);
+    hold(&host, "k");
+    planned
+        .started
+        .recv_timeout(WAIT)
+        .expect("the task started");
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        host.update(ONE, &[action(&NotesMsg::Panic)], &HostView::default())
+    }));
+    assert!(panicked.is_err());
+
+    host.close(ONE);
+
+    assert_dropped(&planned);
+}
+
+#[test]
+fn abort_tasks_stops_the_tasks_of_every_session() {
+    let (host, notes, _signals) = tasks_host();
+    host.open(SessionId(2), &request("notes", ""))
+        .expect("opens");
+    let one = notes.plan_task(NotesMsg::Tick);
+    let two = notes.plan_task(NotesMsg::Tick);
+    hold(&host, "k");
+    host.update(
+        SessionId(2),
+        &[action(&NotesMsg::Hold("k".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+    one.started.recv_timeout(WAIT).expect("the task started");
+    two.started.recv_timeout(WAIT).expect("the task started");
+
+    host.abort_tasks();
+
+    assert_dropped(&one);
+    assert_dropped(&two);
+}
+
+#[test]
+fn a_native_task_panic_tells_the_lane() {
+    let (host, notes, signals) = tasks_host();
+    let planned = notes.plan_task(NotesMsg::Tick);
+    host.update(
+        ONE,
+        &[action(&NotesMsg::Boom("boom".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+
+    planned.release.send(()).unwrap();
+
+    assert_eq!(
+        signals.recv_timeout(WAIT).expect("the panic is reported"),
+        (ONE, TaskSignal::Panicked)
+    );
+}
+
+#[test]
+fn a_native_run_error_is_a_warning_naming_its_key() {
+    let (host, _notes, signals) = tasks_host();
+
+    host.update(
+        ONE,
+        &[action(&NotesMsg::RunFails("sync".into()))],
+        &HostView::default(),
+    )
+    .expect("updates");
+
+    match signals.recv_timeout(WAIT).expect("the error is reported") {
+        (ONE, TaskSignal::Warn(text)) => {
+            assert!(
+                text.contains("sync") && text.contains("the work failed"),
+                "{text}"
+            );
+        }
+        other => panic!("a warning, got {other:?}"),
+    }
 }
 
 #[test]

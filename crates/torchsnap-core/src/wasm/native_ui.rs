@@ -27,8 +27,8 @@ use super::runtime::requests::RequestId;
 use crate::console::{Level, Log};
 use crate::gadgets::GadgetEffectSink;
 use crate::views::{
-    EndReason, ErasedUi, HostView, NativeReply, OpenView, SessionId, SessionOutcome, SessionReply,
-    TreeReply, UiQueued, ViewSessions,
+    EndReason, ErasedUi, HostView, NativeEvent, NativeReply, OpenView, QueuedEvent, SessionId,
+    SessionOutcome, SessionReply, TreeReply, UiQueued, ViewSessions,
 };
 use torchsnap_gadget_ui::wire::WireTree;
 
@@ -118,11 +118,16 @@ impl LaneTarget for NativeUiTarget {
         events: &[UiQueued],
         host: &HostView,
     ) -> SessionOutcome {
-        let events: Vec<_> = events
+        // A native view has no requests table, so no completion reaches it.
+        let events: Vec<NativeEvent> = events
             .iter()
-            .filter_map(|queued| queued.event.clone().into_ui())
+            .filter_map(|queued| match &queued.event {
+                QueuedEvent::Ui(event) => Some(NativeEvent::Ui(event.clone())),
+                QueuedEvent::TaskDone(task) => Some(NativeEvent::TaskDone(*task)),
+                QueuedEvent::Completed(_) => None,
+            })
             .collect();
-        self.outcome(id, self.ui.update(id, &events, host))
+        self.outcome(id, self.ui.update_events(id, &events, host))
     }
 
     fn open_link(
@@ -201,9 +206,17 @@ pub(crate) fn native_lane(
         session_ids,
     ));
     let weak: Weak<NativeLane> = Arc::downgrade(&lane);
-    ui.bind(Arc::new(move |session, message| {
+    ui.bind(Arc::new({
+        let weak = Weak::clone(&weak);
+        move |session, message| {
+            if let Some(lane) = weak.upgrade() {
+                lane.notify(session, message);
+            }
+        }
+    }));
+    ui.bind_tasks(Arc::new(move |session, signal| {
         if let Some(lane) = weak.upgrade() {
-            lane.notify(session, message);
+            lane.native_task(session, signal);
         }
     }));
     lane.open();
@@ -297,6 +310,9 @@ impl NativeViews {
     pub(crate) fn begin_shutdown(&self) {
         if let Some(lane) = &*self.lane.lock().unwrap_or_else(PoisonError::into_inner) {
             lane.close_with(EndReason::Disabled);
+            // Tasks stop with the sessions, not once a call that may still
+            // run has returned.
+            self.ui.abort_tasks();
         }
     }
 
@@ -319,6 +335,7 @@ impl NativeViews {
             .write()
             .unwrap_or_else(PoisonError::into_inner) = Arc::from([]);
         lane.close_with(EndReason::Disabled);
+        self.ui.abort_tasks();
         let wait = deadline
             .saturating_duration_since(Instant::now())
             .min(IDLE_WAIT);

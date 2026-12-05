@@ -6,6 +6,12 @@ license = "MPL-2.0"
 publish = false
 description = "The model of gadget UI: commands, effects, result rows and the text cleaning every gadget string passes"
 
+[features]
+# The futures of `Cmd::task` and `Cmd::run` must be `Send`. Only the host's
+# crates turn it on, for the tasks of native views; a WASM component runs
+# its tasks on one thread.
+send-tasks = []
+
 [dependencies]
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13"

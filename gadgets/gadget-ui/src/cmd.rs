@@ -111,9 +111,42 @@ impl Effect {
     }
 }
 
-/// Work that runs on the gadget's executor. The futures are not `Send`:
-/// a component has one thread and the executor never moves them.
+/// Work a task runs. A WASM component has one thread and its executor
+/// never moves a future, so the futures need not be `Send`. With the
+/// `send-tasks` feature, which only the host's own crates turn on, they
+/// are: a native view's task runs on the host's runtime.
+#[cfg(not(feature = "send-tasks"))]
 type Work<T> = Pin<Box<dyn Future<Output = T>>>;
+#[cfg(feature = "send-tasks")]
+type Work<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+
+/// `Send` under the `send-tasks` feature and nothing without it, so the
+/// signature of [`Cmd::task`] asks of a future what the crate that runs it
+/// needs.
+#[cfg(feature = "send-tasks")]
+pub trait MaybeSend: Send {}
+#[cfg(feature = "send-tasks")]
+impl<T: Send> MaybeSend for T {}
+
+/// `Send` under the `send-tasks` feature and nothing without it.
+#[cfg(not(feature = "send-tasks"))]
+pub trait MaybeSend {}
+#[cfg(not(feature = "send-tasks"))]
+impl<T> MaybeSend for T {}
+
+/// What a task's future may hold across an await depends on the feature. A
+/// native view's task must be `Send`; a WASM view's need not be.
+///
+#[cfg_attr(
+    feature = "send-tasks",
+    doc = "```compile_fail\n// A future that holds an `Rc` across an await is not `Send`.\nuse torchsnap_gadget_ui::Cmd;\nlet shared = std::rc::Rc::new(1);\nlet _: Cmd<()> = Cmd::task(\"key\", async move {\n    std::future::ready(()).await;\n    let _ = &shared;\n});\n```"
+)]
+#[cfg_attr(
+    not(feature = "send-tasks"),
+    doc = "```\n// Without the feature the same future is accepted.\nuse torchsnap_gadget_ui::Cmd;\nlet shared = std::rc::Rc::new(1);\nlet _: Cmd<()> = Cmd::task(\"key\", async move {\n    std::future::ready(()).await;\n    let _ = &shared;\n});\n```"
+)]
+#[allow(dead_code)]
+struct TaskBounds;
 
 /// What a started task does when it finishes.
 #[non_exhaustive]
@@ -258,7 +291,10 @@ impl<M> Cmd<M> {
     /// that is still running is dropped and replaced; a dropped task never
     /// delivers and its requests are cancelled. `work` owns what it needs
     /// and cannot borrow the model.
-    pub fn task(key: impl Into<String>, work: impl Future<Output = M> + 'static) -> Self {
+    pub fn task(
+        key: impl Into<String>,
+        work: impl Future<Output = M> + MaybeSend + 'static,
+    ) -> Self {
         Self::of_task(key.into(), TaskWork::Message(Box::pin(work)))
     }
 
@@ -268,7 +304,7 @@ impl<M> Cmd<M> {
     /// replacement as for [`Cmd::task`].
     pub fn run(
         key: impl Into<String>,
-        work: impl Future<Output = Result<(), String>> + 'static,
+        work: impl Future<Output = Result<(), String>> + MaybeSend + 'static,
     ) -> Self {
         Self::of_task(key.into(), TaskWork::Run(Box::pin(work)))
     }
