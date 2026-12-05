@@ -361,7 +361,7 @@ impl NativeViews {
                     "gadget.disable";
                     "A view of {} panicked in its close: {}",
                     self.gadget_id,
-                    crate::settings::dispatch::panic_message(payload.as_ref())
+                    crate::panics::panic_message(payload.as_ref())
                 );
             }
         }

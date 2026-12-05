@@ -102,18 +102,9 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
     if let Err(payload) = catch_unwind(AssertUnwindSafe(|| crate::panics::recovering(work))) {
         log::error!(
             "settings: {what} panicked while handling `{key}`: {}",
-            panic_message(payload.as_ref())
+            crate::panics::panic_message(payload.as_ref())
         );
     }
-}
-
-/// The text of a panic payload; panics carry a `&str` or a `String`.
-pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
-    payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("non-text panic payload")
 }
 
 #[cfg(test)]

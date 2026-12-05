@@ -155,7 +155,7 @@ impl AppLauncherGadget {
             if let Err(payload) = panic::catch_unwind(panic::AssertUnwindSafe(refresh)) {
                 log::error!(
                     "background app discovery panicked: {}",
-                    panic_message(&*payload)
+                    crate::panics::panic_message(&*payload)
                 );
                 panic::resume_unwind(payload);
             }
@@ -179,17 +179,6 @@ fn discover_logged(discovery: &dyn AppDiscovery, kind: &str) -> anyhow::Result<V
         started.elapsed().as_millis()
     );
     Ok(apps)
-}
-
-/// The text of a panic payload. `panic!` with a literal yields a
-/// `&str`, with format arguments a `String`; anything else has no
-/// text to show.
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
-    payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-        .unwrap_or("non-text panic payload")
 }
 
 /// What ends a refresh thread, on every way out of it including a

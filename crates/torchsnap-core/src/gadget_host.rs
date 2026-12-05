@@ -785,7 +785,7 @@ impl GadgetSlot {
                     Error,
                     "gadget.setting";
                     "The gadget panicked while handling a settings change ({change:?}): {}",
-                    crate::settings::dispatch::panic_message(payload.as_ref())
+                    crate::panics::panic_message(payload.as_ref())
                 );
             }
         });
@@ -2723,7 +2723,7 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
             Error,
             "gadget.disable";
             "The gadget panicked in {call}() while the app quit: {}",
-            crate::settings::dispatch::panic_message(payload.as_ref())
+            crate::panics::panic_message(payload.as_ref())
         );
     }
 }

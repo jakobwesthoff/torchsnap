@@ -59,6 +59,16 @@ pub fn in_backtrace() -> bool {
     IN_BACKTRACE.try_with(Cell::get).unwrap_or(false)
 }
 
+/// The text of a panic payload. `panic!` with a literal yields a `&str`,
+/// with format arguments a `String`; anything else has no text to show.
+pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("non-text panic payload")
+}
+
 /// Ends one scope when dropped, also by unwinding.
 struct Scope;
 

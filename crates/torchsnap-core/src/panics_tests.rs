@@ -114,3 +114,11 @@ fn unwinding_out_of_catch_unwind_with_the_scope_inside_resets_the_flag() {
     assert!(outcome.is_err());
     recovering(|| assert_eq!(classify_in_scope(), ScopeVerdict::Recovered));
 }
+
+#[test]
+fn a_panic_message_is_read_from_both_payload_types() {
+    let text = catch_unwind(|| panic!("plain")).unwrap_err();
+    let formatted = catch_unwind(|| panic!("{}", "formatted")).unwrap_err();
+    assert_eq!(panic_message(text.as_ref()), "plain");
+    assert_eq!(panic_message(formatted.as_ref()), "formatted");
+}

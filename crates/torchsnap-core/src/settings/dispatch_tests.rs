@@ -98,14 +98,6 @@ fn guarded_work_runs_inside_a_recovery_scope() {
 }
 
 #[test]
-fn a_panic_message_is_read_from_both_payload_types() {
-    let text = catch_unwind(|| panic!("plain")).unwrap_err();
-    let formatted = catch_unwind(|| panic!("{}", "formatted")).unwrap_err();
-    assert_eq!(panic_message(text.as_ref()), "plain");
-    assert_eq!(panic_message(formatted.as_ref()), "formatted");
-}
-
-#[test]
 fn an_announced_change_reaches_the_notifier_watchers() {
     let dir = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn SettingsStore> =
