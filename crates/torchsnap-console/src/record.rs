@@ -8,9 +8,10 @@
 use std::fmt::{self, Write as _};
 use std::time::{Duration, SystemTime};
 
+use torchsnap_base::search::{CaselessNeedle, FieldValue, Haystack, LazyText, Searchable};
+
 use super::detail::{Detail, MAX_DETAILS};
 use super::file_fields::field_cap;
-use super::needle::{Needle, Printed};
 use super::thread::{MAX_THREAD_ID_BYTES, ThreadKey};
 
 /// A per-process operation number, never reused and never reset.
@@ -322,6 +323,7 @@ impl Record {
             + details
             + threads
     }
+
     /// Whether the console's text filter shows this record: the needle
     /// occurs in the message, target, gadget id, a field key, a field
     /// value or a thread as its `kind:id` text, or runs across the `=`
@@ -330,44 +332,55 @@ impl Record {
     ///
     /// `scratch` is the buffer for the values that are not text and for the
     /// threads. The caller reuses one for every record of a pass.
-    pub fn matches(&self, needle: &Needle, scratch: &mut String) -> bool {
-        needle.found_in(&self.message)
-            || needle.found_in(&self.target)
-            || self.gadget.as_deref().is_some_and(|id| needle.found_in(id))
-            || self
-                .fields
-                .iter()
-                .any(|(key, value)| field_matches(needle, key, value, scratch))
-            || self.threads.iter().any(|thread| {
-                scratch.clear();
-                write!(scratch, "{thread}").expect("writing to a String cannot fail");
-                needle.found_in(scratch)
-            })
+    pub fn matches(&self, needle: &CaselessNeedle, scratch: &mut String) -> bool {
+        needle.matches(self, scratch)
     }
 }
 
-fn field_matches(needle: &Needle, key: &str, value: &Value, scratch: &mut String) -> bool {
-    let kind = match value {
-        // Searched as it is, not as the row quotes it.
-        Value::Text(text) => return field_text_matches(needle, key, text),
-        Value::Int(_) => Printed::Int,
-        Value::Float(_) => Printed::Float,
-        Value::Flag(_) => Printed::Flag,
-        Value::Duration(_) => Printed::Duration,
-    };
-    // A needle that this kind never prints is not in the value, so the
-    // formatting is skipped. `spans` still answers for a needle that ends
-    // in `=`, which needs no value.
-    if !needle.can_occur_in(kind) {
-        return needle.found_in(key) || needle.spans(key, "");
+impl Searchable for Record {
+    fn haystacks(&self) -> impl Iterator<Item = Haystack<'_>> {
+        [Haystack::Text(&self.message), Haystack::Text(&self.target)]
+            .into_iter()
+            .chain(self.gadget.as_deref().map(Haystack::Text))
+            .chain(self.fields.iter().map(|(key, value)| Haystack::Field {
+                key,
+                value: match value {
+                    // Searched as it is, not as the row quotes it.
+                    Value::Text(text) => FieldValue::Text(text),
+                    other => FieldValue::Lazy(other),
+                },
+            }))
+            .chain(self.threads.iter().map(|thread| Haystack::Lazy(thread)))
     }
-    scratch.clear();
-    write!(scratch, "{value}").expect("writing to a String cannot fail");
-    field_text_matches(needle, key, scratch)
 }
 
-fn field_text_matches(needle: &Needle, key: &str, value: &str) -> bool {
-    needle.found_in(key) || needle.found_in(value) || needle.spans(key, value)
+impl LazyText for Value {
+    fn write(&self, out: &mut String) {
+        write!(out, "{self}").expect("writing to a String cannot fail");
+    }
+
+    /// For the kinds that write digits the test is on the characters
+    /// alone, so it is a superset of what can occur: it never skips a
+    /// needle that occurs, and a needle such as `4-2` writes a value it
+    /// does not occur in. A flag writes one of two words, so its test is
+    /// exact.
+    fn may_contain(&self, needle: &str) -> bool {
+        // The characters `Display` writes: `i64`'s for `Int`, `f64`'s
+        // (`inf`, `NaN`, never an exponent) for `Float` and
+        // `write_duration`'s for `Duration`.
+        let made_of = |allowed: fn(char) -> bool| needle.chars().all(allowed);
+        match self {
+            Value::Int(_) => made_of(|c| c.is_ascii_digit() || c == '-'),
+            Value::Float(_) => {
+                made_of(|c| c.is_ascii_digit() || matches!(c, '-' | '.' | 'i' | 'n' | 'f' | 'a'))
+            }
+            Value::Flag(_) => "true".contains(needle) || "false".contains(needle),
+            Value::Duration(_) => {
+                made_of(|c| c.is_ascii_digit() || matches!(c, '.' | ' ' | 'u' | 'm' | 's'))
+            }
+            Value::Text(_) => true,
+        }
+    }
 }
 
 /// What one field counts against the buffer's byte bound: its key and,

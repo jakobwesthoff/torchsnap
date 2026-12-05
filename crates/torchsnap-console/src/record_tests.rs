@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::needle::Needle;
 use crate::thread::{MAX_THREAD_ID_BYTES, ThreadKind};
+use torchsnap_base::search::CaselessNeedle;
 
 #[test]
 fn text_within_the_cap_is_kept_whole() {
@@ -156,7 +156,7 @@ fn a_record_keeps_four_details_and_counts_their_text_against_the_buffer() {
 }
 
 fn matches(record: &Record, text: &str) -> bool {
-    let needle = Needle::new(text).expect("the test needle is not empty");
+    let needle = CaselessNeedle::new(text).expect("the test needle is not empty");
     record.matches(&needle, &mut String::new())
 }
 
@@ -294,7 +294,7 @@ fn a_text_value_is_searched_as_it_is_without_the_quotes_the_row_adds() {
 
 #[test]
 fn one_scratch_buffer_serves_every_record_of_a_pass() {
-    let needle = Needle::new("count=47").expect("not empty");
+    let needle = CaselessNeedle::new("count=47").expect("not empty");
     let mut scratch = String::new();
     let first = searched_record();
     let mut second = searched_record();
@@ -444,6 +444,91 @@ fn skipping_the_formatting_gives_the_answer_of_formatting_everything() {
     }
 }
 
+// ---- which values a needle can occur in ------------------------
+
+/// The kinds of `Value` (by the name of their field) a needle can occur in,
+/// out of one of each kind.
+fn kinds_for(text: &str) -> Vec<&'static str> {
+    let kinds = [
+        ("int", Value::Int(1)),
+        ("float", Value::Float(1.0)),
+        ("flag", Value::Flag(true)),
+        ("duration", Value::Duration(Duration::from_micros(1))),
+    ];
+    kinds
+        .into_iter()
+        .filter(|(_, value)| value.may_contain(&text.to_lowercase()))
+        .map(|(name, _)| name)
+        .collect()
+}
+
+#[test]
+fn a_word_with_letters_no_value_writes_can_occur_in_no_kind() {
+    for text in ["error", "größe", "status", "x", "REcord"] {
+        assert_eq!(kinds_for(text), [] as [&str; 0], "{text}");
+    }
+}
+
+#[test]
+fn digits_can_occur_in_every_kind_but_flag() {
+    assert_eq!(kinds_for("12"), ["int", "float", "duration"]);
+}
+
+#[test]
+fn a_minus_sign_can_occur_in_int_and_float() {
+    assert_eq!(kinds_for("-3"), ["int", "float"]);
+}
+
+#[test]
+fn a_dot_can_occur_in_float_and_duration() {
+    assert_eq!(kinds_for(".5"), ["float", "duration"]);
+}
+
+#[test]
+fn a_unit_or_a_space_can_occur_in_a_duration_only() {
+    assert_eq!(kinds_for("ms"), ["duration"]);
+    assert_eq!(kinds_for("us"), ["duration"]);
+    assert_eq!(kinds_for("12.4 ms"), ["duration"]);
+    assert_eq!(kinds_for(" "), ["duration"]);
+    // A lone `s` is also in `false`.
+    assert_eq!(kinds_for("s"), ["flag", "duration"]);
+}
+
+#[test]
+fn infinity_and_not_a_number_can_occur_in_a_float_only() {
+    for text in ["nan", "NaN", "inf", "-inf"] {
+        assert_eq!(kinds_for(text), ["float"], "{text}");
+    }
+}
+
+#[test]
+fn a_flag_needs_the_needle_to_be_part_of_true_or_false() {
+    for text in ["true", "false", "ru", "als", "e", "tr", "fal", "se"] {
+        assert!(kinds_for(text).contains(&"flag"), "{text}");
+    }
+    for text in ["tf", "truefalse", "eurt", "1", "tru e"] {
+        assert!(!kinds_for(text).contains(&"flag"), "{text}");
+    }
+}
+
+#[test]
+fn a_needle_with_a_character_the_kind_never_writes_is_not_in_that_kind() {
+    assert_eq!(kinds_for("1x"), [] as [&str; 0]);
+    assert_eq!(kinds_for("1ms"), ["duration"]);
+}
+
+#[test]
+fn a_text_value_may_contain_anything() {
+    assert!(Value::Text("x".into()).may_contain("anything at all"));
+}
+
+#[test]
+fn a_value_writes_what_the_row_shows() {
+    let mut out = String::from("old");
+    Value::Duration(Duration::from_micros(12_400)).write(&mut out);
+    assert_eq!(out, "old12.4 ms");
+}
+
 // ---- threads ---------------------------------------------------
 
 fn threaded(threads: &[ThreadKey]) -> Record {
@@ -524,4 +609,11 @@ fn a_non_ascii_thread_id_is_found_ignoring_case() {
 
     assert!(matches(&record, "install:äpfel"));
     assert!(matches(&record, "ÄPF"));
+}
+
+#[test]
+fn a_thread_is_written_as_its_kind_and_id() {
+    let mut out = String::new();
+    ThreadKey::new(ThreadKind::Request, "12").write(&mut out);
+    assert_eq!(out, "request:12");
 }

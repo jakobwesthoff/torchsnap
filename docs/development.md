@@ -18,7 +18,7 @@ and `cargo torchsnap pack`).
 | Crate | Holds |
 |-------|-------|
 | `torchsnap-core` | The facade and composition root of the host: `gadget_loader`, mascot selection and the modules of the crates below under their former paths. No UI toolkit. |
-| `torchsnap-base` | The foundation of the host crates: error chains, best-effort helpers, panic marks, path resolution, app directories, bounded file reads, the runtime handle. |
+| `torchsnap-base` | The foundation of the host crates: error chains, best-effort helpers, panic marks, path resolution, app directories, bounded file reads, text search, the runtime handle. |
 | `torchsnap-console` | The dev console and log file records: `Log`, `record!`, the collector and the console view. |
 | `torchsnap-storage` | Sharded file storage and SQLite storage, with the guarded database of a gadget. |
 | `torchsnap-settings` | The settings store behind `settings.json`, the table of typed keys, the change notifier and the console start. |
@@ -538,6 +538,17 @@ holds for the other test doubles (`torchsnap-app/src/test_support/`,
 The app calls the operating system only through these traits. A direct
 `objc2` dependency of `torchsnap-app` or `torchsnap-ui` fails the
 architecture test.
+
+## Searchable lists
+
+A list that is filtered by typed text implements `Searchable` from
+`torchsnap_base::search` on its item type. It only hands out the parts to
+search as `Haystack`s, and a value that costs something to write as text
+(a number, a duration) as a `LazyText` that says through `may_contain`
+which needles it can hold. `CaselessNeedle::matches` does the rest. The list
+also holds a `Narrowing`, reports each change of the filters to it, and
+calls `refilter` to catch up, so that an extended text checks only the rows
+already shown. The console's `Record` and `View` are the example.
 
 ## Threads, ports and adapters
 

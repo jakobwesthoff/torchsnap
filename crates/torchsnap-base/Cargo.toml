@@ -4,12 +4,13 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, the clock and the async runtime handle"
+description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, text search, the clock and the async runtime handle"
 
 [dependencies]
 anyhow = "1"
 dirs = "7.0.0"
 log = { version = "0.4.35", features = ["kv"] }
+memchr = "2.8.3"
 serde = { version = "1.0.228", features = ["derive"] }
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }

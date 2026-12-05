@@ -9,7 +9,9 @@
 //! calls belong to: a request, a view session, an install. A record can be
 //! in any number of threads, and the console filters by one of them.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
+
+use torchsnap_base::search::LazyText;
 
 /// The longest id a thread key written through the `log` crate may have. A
 /// key made in code is cut to it when the record is stored.
@@ -127,6 +129,13 @@ impl ThreadKey {
 impl fmt::Display for ThreadKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}", self.kind.name(), self.id)
+    }
+}
+
+/// A thread is searched as its `kind:id` text.
+impl LazyText for ThreadKey {
+    fn write(&self, out: &mut String) {
+        write!(out, "{self}").expect("writing to a String cannot fail");
     }
 }
 

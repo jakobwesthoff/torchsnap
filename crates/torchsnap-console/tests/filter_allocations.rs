@@ -11,7 +11,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use torchsnap_console::{Level, Needle, Origin, Record, Value};
+use torchsnap_base::search::CaselessNeedle;
+use torchsnap_console::{Level, Origin, Record, ThreadKey, ThreadKind, Value};
 
 /// The system allocator, counting the allocations of each thread.
 struct Counting;
@@ -66,7 +67,7 @@ fn record(message: &str) -> Record {
 
 #[test]
 fn a_non_ascii_needle_searches_a_non_ascii_message_without_allocating() {
-    let needle = Needle::new("ÄNDERUNG").expect("not empty");
+    let needle = CaselessNeedle::new("ÄNDERUNG").expect("not empty");
     let hit = record("eine größe Änderung");
     let miss = record("eine größe Anpassung");
     let mut scratch = String::new();
@@ -83,7 +84,7 @@ fn a_non_ascii_needle_searches_a_non_ascii_message_without_allocating() {
 
 #[test]
 fn a_non_ascii_needle_searches_target_gadget_id_and_fields_without_allocating() {
-    let needle = Needle::new("ÖL").expect("not empty");
+    let needle = CaselessNeedle::new("ÖL").expect("not empty");
     let by_target = Record::new(Level::Info, Origin::Host, "gadget.Öl", "plain");
     let mut by_gadget = record("plain");
     by_gadget.gadget = Some("öl-preise".to_owned());
@@ -99,5 +100,20 @@ fn a_non_ascii_needle_searches_target_gadget_id_and_fields_without_allocating() 
         }
     });
     assert_eq!(found, [true, true, true]);
+    assert_eq!(made, 0);
+}
+
+#[test]
+fn a_non_ascii_needle_searches_the_threads_without_allocating_once_the_scratch_is_big_enough() {
+    let needle = CaselessNeedle::new("ÄPFEL").expect("not empty");
+    let mut threaded = record("plain");
+    threaded.threads = vec![
+        ThreadKey::new(ThreadKind::Request, "12"),
+        ThreadKey::new(ThreadKind::Install, "Äpfel"),
+    ];
+    let mut scratch = String::with_capacity(64);
+    let mut found = false;
+    let made = allocations_in(|| found = threaded.matches(&needle, &mut scratch));
+    assert!(found);
     assert_eq!(made, 0);
 }

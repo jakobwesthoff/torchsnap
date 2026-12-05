@@ -11,9 +11,9 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use chrono::TimeZone;
+use torchsnap_base::search::{CaselessNeedle, Narrowing};
 
 use super::collector::{Batch, MAX_RECORDS};
-use super::needle::Needle;
 use super::record::{Level, OpId, Origin, Record, format_duration};
 use super::thread::ThreadKey;
 
@@ -73,26 +73,13 @@ pub struct View {
     /// is shown.
     hidden_sources: BTreeSet<Source>,
     source_counts: BTreeMap<Source, usize>,
-    needle: Option<Needle>,
+    needle: Option<CaselessNeedle>,
     op: Option<OpId>,
     thread: Option<ThreadKey>,
     missed: u64,
     /// How the list a window keeps relates to the filters, see
     /// [`refilter`](View::refilter).
-    list: List,
-}
-
-/// What a window's list of passing rows holds, compared with the filters
-/// as they are now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum List {
-    /// The rows that pass the filters.
-    Exact,
-    /// The rows that passed before the text was extended: a superset of
-    /// what passes now, in which every row that passes now is held.
-    Wider,
-    /// Anything else, or not known.
-    Unknown,
+    narrowing: Narrowing,
 }
 
 impl Default for View {
@@ -116,7 +103,7 @@ impl View {
             op: None,
             thread: None,
             missed: 0,
-            list: List::Exact,
+            narrowing: Narrowing::default(),
         }
     }
 
@@ -127,11 +114,7 @@ impl View {
     /// The answer says what changed in [`visible_rows`](Self::visible_rows),
     /// so a list that mirrors it need not filter every row again.
     pub fn apply(&mut self, batch: Batch) -> Applied {
-        // What the batch adds and evicts is judged by the filters as they
-        // are, which a list that has not caught up with them cannot take.
-        if self.list != List::Exact {
-            self.list = List::Unknown;
-        }
+        self.narrowing.items_changed();
         let mut applied = Applied::default();
         let mut scratch = String::new();
         if batch.missed > 0 {
@@ -175,13 +158,13 @@ impl View {
     /// list is checked against the new text and nothing else is read. Any
     /// other change, or two changes before this call, takes every row.
     pub fn refilter(&mut self, shown: &mut VecDeque<Row>) {
-        if self.list == List::Wider {
-            let mut scratch = String::new();
-            shown.retain(|row| self.row_passes(row, &mut scratch));
-        } else {
-            *shown = self.visible_rows().into_iter().cloned().collect();
-        }
-        self.list = List::Exact;
+        let mut scratch = String::new();
+        // A copy, as `passes` borrows the whole view.
+        let mut narrowing = self.narrowing;
+        narrowing.refilter(self.rows.iter(), shown, |row| {
+            self.row_passes(row, &mut scratch)
+        });
+        self.narrowing = narrowing;
     }
 
     fn row_passes(&self, row: &Row, scratch: &mut String) -> bool {
@@ -208,7 +191,7 @@ impl View {
         self.level_counts = [0; 5];
         self.source_counts.clear();
         self.missed = 0;
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     // ---- levels -------------------------------------------------
@@ -223,7 +206,7 @@ impl View {
 
     pub fn set_level_shown(&mut self, level: Level, shown: bool) {
         self.levels_shown[level.index()] = shown;
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     // ---- sources ------------------------------------------------
@@ -243,13 +226,13 @@ impl View {
         } else {
             self.hidden_sources.insert(source.clone());
         }
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     /// "All sources".
     pub fn show_all_sources(&mut self) {
         self.hidden_sources.clear();
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     /// The quick way to one gadget: hide every other source that has a
@@ -261,36 +244,26 @@ impl View {
             .filter(|known| *known != source)
             .cloned()
             .collect();
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     // ---- text and operation ---------------------------------------
 
     /// The filter text in lower case, empty when there is none.
     pub fn text(&self) -> &str {
-        self.needle.as_ref().map_or("", Needle::as_str)
+        self.needle.as_ref().map_or("", CaselessNeedle::as_str)
     }
 
     /// Case-insensitive substring over message, target, gadget id and
     /// the fields as `key=value` and the threads as `kind:id`, as
     /// [`Record::matches`] defines it.
     pub fn set_text(&mut self, text: &str) {
-        let needle = Needle::new(text);
+        let needle = CaselessNeedle::new(text);
         if needle == self.needle {
             return;
         }
-        // From a list that is exact or already wider than the filters, a
-        // text that holds the old one (or the first text) only removes rows.
-        let extends = match (&needle, &self.needle) {
-            (Some(new), Some(old)) => new.narrows(old),
-            (Some(_), None) => true,
-            (None, _) => false,
-        };
-        self.list = if extends && self.list != List::Unknown {
-            List::Wider
-        } else {
-            List::Unknown
-        };
+        self.narrowing
+            .needle_changed(self.needle.as_ref(), needle.as_ref());
         self.needle = needle;
     }
 
@@ -302,7 +275,7 @@ impl View {
     /// operation's own record is not held.
     pub fn set_operation(&mut self, op: Option<OpId>) {
         self.op = op;
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     pub fn thread(&self) -> Option<&ThreadKey> {
@@ -312,7 +285,7 @@ impl View {
     /// Narrow the list to the records in one thread.
     pub fn set_thread(&mut self, thread: Option<ThreadKey>) {
         self.thread = thread;
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     /// The thread the keyboard filters by next for `record`. With no thread
@@ -347,7 +320,7 @@ impl View {
         self.op = None;
         self.thread = None;
         self.hidden_sources.clear();
-        self.list = List::Unknown;
+        self.narrowing.invalidate();
     }
 
     // ---- reading ------------------------------------------------
