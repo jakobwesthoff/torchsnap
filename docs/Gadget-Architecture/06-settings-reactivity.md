@@ -340,7 +340,7 @@ for non-gadget subsystems that observe global settings:
 - `control`: watches the `controlChannel.*` keys to start/stop
   the Unix socket server.
 - `WebsiteMetadataService`: watches cache / network settings.
-- The dev console collector (`console/start.rs`): watches its enable
+- The dev console collector (`settings/console_start.rs`): watches its enable
   setting.
 
 ## Shortcut registration

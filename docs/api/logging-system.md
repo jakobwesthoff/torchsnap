@@ -61,7 +61,7 @@ Source files:
   `record!` macro and `Operation`.
 - `crates/torchsnap-core/src/console/log_crate.rs`: the entry for the
   `log` crate.
-- `crates/torchsnap-core/src/console/start.rs`: building the collector
+- `crates/torchsnap-core/src/settings/console_start.rs`: building the collector
   from the setting.
 - `crates/torchsnap-core/src/console/view.rs`: rows, filters, counts and
   copy texts of the console, without a UI toolkit.
@@ -216,7 +216,7 @@ records from Warn up.
 
 **Gadgets** reach the collector through `Collector::record_guest`.
 
-`console::start(store, notifier)` builds the collector from the stored
+`settings::console_start::start(store, notifier)` builds the collector from the stored
 setting before anything that can log, and follows the setting from then
 on. Call it first, so a start with the setting on holds the records of
 the start itself.

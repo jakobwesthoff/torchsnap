@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 pub mod coalescing_dispatcher;
+pub mod console_start;
 pub mod dispatch;
 pub mod keys;
 pub mod notifier;

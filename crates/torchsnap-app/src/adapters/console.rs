@@ -223,7 +223,7 @@ pub fn start(cx: &mut App) {
 /// Everything [`start`] does once the runtime runs.
 fn install(dir: &Path, store: &dyn SettingsStore, cx: &mut App) {
     let notifier = Arc::new(SettingsNotifier::new());
-    let collector = console::start(store, &notifier);
+    let collector = torchsnap_core::settings::console_start::start(store, &notifier);
 
     let port = Arc::new(CoreConsole::new(collector.clone(), dir.to_path_buf()));
     crate::log::attach_sink(port.clone());
@@ -253,8 +253,10 @@ impl Global for ConsoleHandle {}
 /// Core's own follower switches the collector; this one switches the
 /// logger, which has to format at every level while collection is on.
 fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
-    let mut watch =
-        notifier.watch_with_initial::<bool>(console::SETTING_KEY, serde_json::json!(initial));
+    let mut watch = notifier.watch_with_initial::<bool>(
+        torchsnap_core::settings::console_start::SETTING_KEY,
+        serde_json::json!(initial),
+    );
     torchsnap_core::runtime::spawn(async move {
         while let Some(enabled) = watch.changed().await {
             crate::log::set_collecting(enabled);

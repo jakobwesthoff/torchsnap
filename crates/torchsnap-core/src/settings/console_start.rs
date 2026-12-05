@@ -7,11 +7,11 @@
 
 use serde_json::json;
 
-use crate::settings::SettingsStore;
-use crate::settings::keys::{self, LogFileLevel, SettingKey as _};
-use crate::settings::notifier::SettingsNotifier;
+use crate::console::{Collector, Level};
 
-use super::Collector;
+use super::SettingsStore;
+use super::keys::{self, LogFileLevel, SettingKey as _};
+use super::notifier::SettingsNotifier;
 
 /// The settings key of the switch in the Advanced group of the General
 /// page. A boolean, off by default.
@@ -58,7 +58,7 @@ pub fn start(store: &dyn SettingsStore, notifier: &SettingsNotifier) -> Collecto
 
 /// The level a stored value names. A value that is no level reads as the
 /// default, and the first read of it is reported.
-fn file_level(stored: Option<&serde_json::Value>) -> super::Level {
+fn file_level(stored: Option<&serde_json::Value>) -> Level {
     match keys::read::<LogFileLevel>(stored) {
         Ok(level) => level.into(),
         Err((level, wrong)) => {
@@ -74,5 +74,5 @@ fn file_level(stored: Option<&serde_json::Value>) -> super::Level {
 }
 
 #[cfg(test)]
-#[path = "start_tests.rs"]
+#[path = "console_start_tests.rs"]
 mod tests;

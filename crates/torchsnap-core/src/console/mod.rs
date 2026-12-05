@@ -14,7 +14,6 @@ mod log;
 mod log_crate;
 mod record;
 mod stack;
-mod start;
 mod view;
 
 pub use collector::{
@@ -39,5 +38,4 @@ pub use record::{
 pub use stack::{
     CaptureBudget, ERROR_CAPTURES_PER_SECOND, SecondWindow, Stack, WARN_CAPTURES_PER_SECOND,
 };
-pub use start::{SETTING_KEY, start};
 pub use view::{Applied, MAX_ROWS, Row, Source, View};

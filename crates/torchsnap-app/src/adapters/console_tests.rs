@@ -278,7 +278,10 @@ fn store_with(dir: &tempfile::TempDir, enabled: Option<bool>) -> Arc<dyn Setting
             .expect("opens"),
     );
     if let Some(enabled) = enabled {
-        store.set(console::SETTING_KEY, serde_json::json!(enabled));
+        store.set(
+            torchsnap_core::settings::console_start::SETTING_KEY,
+            serde_json::json!(enabled),
+        );
     }
     store
 }
