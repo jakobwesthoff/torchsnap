@@ -2,16 +2,15 @@
 
 ## Overview
 
-Two channels run *parallel* to the search pipeline: the calls a
-gadget's settings page makes for its `stats` and `action` items, and
-the message channel of native gadgets. A search query never travels
-through either.
+The calls a gadget's settings page makes for its `stats` and `action`
+items run parallel to the search pipeline. A search query never
+travels through them.
 
 Settings pages are data (ADR 0077). A `stats` item asks the gadget for
 rows by the item's `message` value, and an `action` item runs the
 gadget's action of that `message` value. For a WASM gadget both go
-through the `gadget-events` export; a native gadget answers them through
-`Gadget::handle_message`.
+through the `gadget-events` export; a native gadget answers them in its
+own `Gadget::stats` and `Gadget::settings_action`.
 
 End-to-end shape of a settings page call:
 
@@ -27,7 +26,7 @@ GadgetHost::stats(source, item) / GadgetHost::settings_action(source, item)
     ▼
 Gadget::stats(item) / Gadget::settings_action(item)
     │
-    ├── native default  → handle_message(item, {"kind":"stats"} / {"kind":"action"})
+    ├── native gadget   → its own stats / settings_action
     └── WasmGadgetBridge → gadget-events.stats(item) on the lane
                            / settings-action(item) event of gadget-events.update
 ```
@@ -130,46 +129,20 @@ settings action failed" (`one_failure` in `adapter.rs`).
 
 ## Native gadgets
 
-`Gadget::handle_message` in `crates/torchsnap-core/src/gadgets/mod.rs`:
+A native gadget whose settings page has `stats` or `action` items
+overrides `Gadget::stats` and `Gadget::settings_action`
+(`crates/torchsnap-core/src/gadgets/mod.rs`); the clipboard gadget
+answers `settings_stats` and `settings_clear_history` there. The
+defaults answer every item with an error that names it: `the gadget has
+no statistics "<item>"` and `the gadget has no action "<item>"`.
 
-```rust
-fn handle_message(
-    &self,
-    _method: &str,
-    _payload: serde_json::Value,
-    _sink: std::sync::Arc<dyn crate::sinks::MessageSink>,
-) -> anyhow::Result<serde_json::Value> {
-    anyhow::bail!("gadget does not handle custom messages")
-}
-```
+## No message channel
 
-The default rejects everything; gadgets opt in by overriding. The
-`sink` (`MessageSink`, `crates/torchsnap-core/src/sinks.rs`) allows
-pushing streamed updates; a send fails with `SinkClosed` once the
-receiving side is gone.
-
-The defaults of `Gadget::stats` and `Gadget::settings_action` call
-`handle_message` with the item's `message` value as the method, a sink
-that refuses every send, and the payload `{"kind":"stats"}` or
-`{"kind":"action"}`. A native gadget answers `{"rows": [...]}` for
-stats, and `{}`, `null` or `{"message": "..."}` for an action.
-
-### Long-lived subscriptions (native only)
-
-The native clipboard gadget keeps the sink of its `"search"` message as
-`ActiveQuery` (`crates/torchsnap-core/src/gadgets/clipboard/storage.rs`).
-When clipboard contents change, the gadget re-runs the stored query and
-pushes results through the stored sink, so one sink covers a session of
-result updates. This pattern depends on holding a `MessageSink` across
-async events and is therefore not available to WASM gadgets.
-
-## No WASM message channel
-
-A WASM gadget has no message channel. The `messaging` export left the
-WIT with 0.8.0 (ADR 0122) and has no replacement: settings page items
-take the path above, and `WasmGadgetBridge` keeps the default
-`Gadget::handle_message`, which answers "gadget does not handle custom
-messages". The app does not call `GadgetHost::handle_message`.
+No gadget has a message channel. The `messaging` export left the WIT
+with 0.8.0 (ADR 0122) and has no replacement, and native gadgets have
+none either: settings page items take the path above, and a gadget's
+own UI is a view (ADR 0124). The clipboard history, for one, reloads
+its open sessions with `ViewHost::notify_all` when the history changes.
 
 ## Control Channel (out of scope)
 

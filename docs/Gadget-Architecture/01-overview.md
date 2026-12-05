@@ -397,7 +397,7 @@ A gadget's settings page is data (ADR 0077). Its `stats` items call
 `Gadget::stats` and its `action` items `Gadget::settings_action`. For a
 WASM gadget the bridge answers them with `gadget-events.stats` and a
 `settings-action` event of `gadget-events.update`; a native gadget
-answers them through `handle_message`. See
+answers them in its own `Gadget::stats` and `Gadget::settings_action`. See
 [05-gadget-messaging.md](05-gadget-messaging.md).
 
 ## Host capabilities

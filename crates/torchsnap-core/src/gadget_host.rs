@@ -58,7 +58,7 @@ use crate::shortcuts::{
     LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
     ShortcutRequest, plan_shortcuts,
 };
-use crate::sinks::{MessageSink, ResultSink};
+use crate::sinks::ResultSink;
 use crate::unicode::Utf16Positions;
 use crate::wasm::source::GadgetSourceKind;
 
@@ -2553,18 +2553,6 @@ impl GadgetHost {
         self.run_command(source, &command, stamp, services)
     }
 
-    pub fn handle_message(
-        &self,
-        source: &str,
-        method: &str,
-        payload: serde_json::Value,
-        sink: Arc<dyn MessageSink>,
-    ) -> anyhow::Result<serde_json::Value> {
-        find_dispatch_target(&self.slots, source)?
-            .gadget
-            .handle_message(method, payload, sink)
-    }
-
     /// The rows of a stats item of `source`'s settings page.
     pub fn stats(&self, source: &str, item: &str) -> anyhow::Result<Vec<crate::gadgets::StatLine>> {
         find_dispatch_target(&self.slots, source)?
@@ -2953,7 +2941,7 @@ fn prefix_claims(slots: &[GadgetSlot], id: &str) -> Vec<PrefixClaim> {
         .collect()
 }
 
-/// Find the slot that `execute` and `handle_message` dispatch to.
+/// Find the slot that `execute` and the settings page items dispatch to.
 /// A disabled gadget is refused here, so a call that races a disable
 /// never reaches a gadget whose runtime state is torn down.
 fn find_dispatch_target<'a>(
@@ -3806,7 +3794,7 @@ pub(super) mod tests {
     }
 
     // =======================================================
-    // Dispatch target (execute / handle_message)
+    // Dispatch target (execute, settings page items)
     // =======================================================
 
     #[test]

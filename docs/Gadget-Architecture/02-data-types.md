@@ -471,8 +471,9 @@ the `settings-action(item)` event of `gadget-events.update`, each with
 the item's `message` value. The bridge reads the first `show-message`
 of an action's answer as its failure, honours `refresh-search`,
 `report-problem` and `clear-problem`, and drops the rest (`judge_settings_action` in
-`wasm/judge.rs`). A native gadget answers both through
-`handle_message` (see [05-gadget-messaging.md](05-gadget-messaging.md)).
+`wasm/judge.rs`). A native gadget answers both in its own
+`Gadget::stats` and `Gadget::settings_action` (see
+[05-gadget-messaging.md](05-gadget-messaging.md)).
 
 ## Known gaps
 

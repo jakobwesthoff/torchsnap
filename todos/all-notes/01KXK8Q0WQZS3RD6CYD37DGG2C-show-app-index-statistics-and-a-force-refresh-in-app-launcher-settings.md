@@ -89,10 +89,9 @@ alone can silently break the index that app discovery depends on.
 Settings pages are data (ADR 0077). A native gadget declares its page in
 `Gadget::settings_page`, as the clipboard gadget does
 (`crates/torchsnap-core/src/gadgets/clipboard/settings_page.rs`), and
-answers its `stats` and `action` items through `handle_message`, which the
-default `Gadget::stats` and `Gadget::settings_action` call with
-`{"kind":"stats"}` or `{"kind":"action"}` (`crates/torchsnap-core/src/gadgets/mod.rs`
-on the R3 branch `rw-r3async`). A `note` item carries the help text.
+answers its `stats` and `action` items in its own `Gadget::stats` and
+`Gadget::settings_action` (`crates/torchsnap-core/src/gadgets/mod.rs`), as
+the clipboard gadget does. A `note` item carries the help text.
 
 The force refresh must bypass `refresh_is_due` and clear
 `retry_not_before`, the 30 s hold after a failed refresh, or the button does
