@@ -44,7 +44,7 @@ pub const CONTEXT: &str = "TextField";
 
 /// The context key the field adds while text is selected. Copy and Cut
 /// are bound only then, so without a selection Cmd+C reaches the window's
-/// own binding (the launcher copies the selected result with it).
+/// own binding (a list window copies the selected row with it).
 pub const HAS_SELECTION: &str = "has_selection";
 
 actions!(
@@ -358,8 +358,8 @@ impl TextField {
     }
 
     /// Turns the focus ring around the field on or off. An owner whose own
-    /// frame already marks the field as the place keys go (the launcher's
-    /// search row, which always holds focus) turns it off, as the ring would
+    /// frame already marks the field as the place keys go (a search row,
+    /// which always holds focus) turns it off, as the ring would
     /// otherwise stay painted after the first key press.
     pub fn set_focus_ring(&mut self, shown: bool, cx: &mut Context<Self>) {
         self.focus_ring = shown;
@@ -1120,8 +1120,8 @@ impl gpui::Element for TextElement {
 
 impl Render for TextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // A field focused before its focus subscription existed (the
-        // launcher focuses it while building its window) gets no focus
+        // A field focused before its focus subscription existed (a
+        // window focuses it while building itself) gets no focus
         // event, so the first render starts the blink instead.
         if !self.blinking && self.focus_handle.is_focused(window) {
             self.reset_blink(cx);

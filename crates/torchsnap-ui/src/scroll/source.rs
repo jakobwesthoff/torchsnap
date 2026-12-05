@@ -9,7 +9,7 @@ use gpui::{ListState, Point, ScrollHandle, UniformListScrollHandle, px};
 use super::scrollbar::Metrics;
 
 /// What the scrollbar reads from and writes to a scrolling element. The
-/// axis is vertical: no Torchsnap surface scrolls sideways.
+/// axis is vertical: nothing built on this crate scrolls sideways.
 pub trait ScrollSource {
     /// Content height, viewport height and the distance scrolled, measured
     /// at the last layout.

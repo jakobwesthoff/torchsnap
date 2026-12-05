@@ -49,6 +49,18 @@ Other rules the test checks:
   `src/shared/` name none of `crate::windows`, `crate::adapters` and
   `crate::bridge`. `windows/mod.rs` has no `pub use`, because the check
   reads text and a re-export would hide a path from it.
+- Outside `gallery/`, `test_support/`, `theme/`, `lib.rs`, `assets.rs` and
+  the test module of each file, `torchsnap-ui` names none of the words
+  Torchsnap, gadget, launcher, React and Tailwind. Components take their
+  strings as parameters and know no product.
+- Files under `torchsnap-app/src/shared/` name `crate::ports` or
+  `crate::models` only if they are on the list in `tests/architecture.rs`,
+  each entry with its reason. The list may only shrink. Sources under
+  `src/ports/` name neither `torchsnap_ui` nor `gpui`.
+- The app's windows and shared components hold at most 47 literal
+  `text_size(px(<number>))` and `rounded(px(<number>))` sites outside
+  their tests (the ceiling in `tests/architecture.rs`, which may only go
+  down). Sizes come from `Metrics` or a named constant.
 - Only `src/shell/registry.rs` calls `.remove_window()`.
 - No source of `torchsnap-platform`, `torchsnap-ui` or `torchsnap-app`
   contains `orderOut`.

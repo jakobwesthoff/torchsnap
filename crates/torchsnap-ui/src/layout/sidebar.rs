@@ -193,7 +193,7 @@ impl RenderOnce for Sidebar {
 
         // The sidebar is one tab stop on the selected item, and the up and
         // down arrows move focus between all items, across the groups. An
-        // arrow only moves focus: choosing a gadget's page is a press of
+        // arrow only moves focus: choosing an item's page is a press of
         // Enter or Space, as a click, so walking past a page does not
         // build it.
         let count: usize = self.groups.iter().map(|group| group.items.len()).sum();

@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The `CopyButton`: puts a given text on the clipboard and shows a
-//! confirmation for a moment. Torchsnap's windows offer no text
-//! selection, so every copyable value gets one (architecture D15).
+//! confirmation for a moment. A window of an app without text
+//! selection gives every copyable value one of these.
 //! It is a text button, or with [`CopyButton::icon`] a clipboard icon that
 //! turns into a check mark, for a place where a labelled button is too
 //! heavy.

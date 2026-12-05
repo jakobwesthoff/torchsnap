@@ -64,7 +64,7 @@ pub struct Modal {
 }
 
 impl Modal {
-    /// The widest the card grows (Tailwind's `max-w-md`).
+    /// The widest the card grows (28 rem).
     pub const MAX_WIDTH: f32 = 448.0;
 
     pub fn new(id: impl Into<ElementId>, title: impl Into<SharedString>) -> Self {

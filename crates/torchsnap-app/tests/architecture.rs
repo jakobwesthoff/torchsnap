@@ -561,6 +561,217 @@ fn no_source_prints_to_a_terminal() {
 }
 
 // =========================================================
+// Rule: the component crate stays free of the product
+// =========================================================
+
+/// The source of a file without its test module, which follows the code
+/// in each file: everything from a `#[cfg(test)]` that opens a `mod`.
+fn without_test_module(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let end = lines
+        .iter()
+        .enumerate()
+        .position(|(index, line)| {
+            line.trim() == "#[cfg(test)]"
+                && lines.get(index + 1).is_some_and(|next| {
+                    next.trim_start().starts_with("mod ")
+                        || next.trim_start().starts_with("pub(crate) mod ")
+                })
+        })
+        .unwrap_or(lines.len());
+    lines[..end].join("\n")
+}
+
+/// Words that tie a component to Torchsnap or to the React UI it was
+/// ported from.
+const PRODUCT_WORDS: &[&str] = &[
+    "torchsnap",
+    "gadget",
+    "gadgets",
+    "launcher",
+    "react",
+    "tailwind",
+];
+
+/// Where the ui crate may name the product: the gallery and the test
+/// support are demo and test content, `lib.rs` states the crate's
+/// contract, `assets.rs` names the decision about the embedded fonts and
+/// icons, and the standard theme is Torchsnap's palette.
+const UI_WORD_EXEMPT: &[&str] = &[
+    "src/gallery/",
+    "src/test_support/",
+    "src/theme/",
+    "src/lib.rs",
+    "src/assets.rs",
+];
+
+/// The lines of `text` (outside its test module) that hold a product
+/// word as a whole word.
+fn product_word_lines(text: &str) -> Vec<String> {
+    without_test_module(text)
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| {
+            line.split(|c: char| !c.is_ascii_alphabetic())
+                .any(|word| PRODUCT_WORDS.contains(&word.to_ascii_lowercase().as_str()))
+        })
+        .map(|(index, line)| format!("{}: {}", index + 1, line.trim()))
+        .collect()
+}
+
+#[test]
+fn the_ui_crate_names_no_product_word_outside_its_demo_content() {
+    let ui = crate_dir("torchsnap-ui");
+    let mut violations = Vec::new();
+    for file in rust_files(&ui.join("src")) {
+        let relative = file
+            .strip_prefix(&ui)
+            .expect("the file is under the crate")
+            .to_string_lossy()
+            .into_owned();
+        if UI_WORD_EXEMPT
+            .iter()
+            .any(|exempt| relative.starts_with(exempt))
+        {
+            continue;
+        }
+        for line in product_word_lines(&read(&file)) {
+            violations.push(format!("{relative}:{line}"));
+        }
+    }
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
+// =========================================================
+// Rule: the app's shared components stay clear of the domain
+// =========================================================
+
+/// The files of `src/shared` that name `crate::ports` or `crate::models`
+/// outside their tests, each with the reason. The list may only shrink: a
+/// new shared component takes plain data, as the ui crate's do.
+const SHARED_DOMAIN_FILES: &[(&str, &str)] = &[
+    (
+        "launcher_parts/slots.rs",
+        "the action slots are the launcher's own domain (ports::launcher)",
+    ),
+    (
+        "launcher_parts/icons.rs",
+        "the cache is keyed by the port's entry icon",
+    ),
+    ("gadget_icon.rs", "maps the gadget model's icons"),
+    (
+        "shortcut_section.rs",
+        "bound to the settings and shortcuts models",
+    ),
+];
+
+fn names_the_domain(text: &str) -> bool {
+    let code = without_test_module(text);
+    code.contains("crate::ports") || code.contains("crate::models")
+}
+
+#[test]
+fn shared_names_no_port_or_model_beyond_the_allowlist() {
+    let shared = crate_dir("torchsnap-app").join("src/shared");
+    let mut violations = Vec::new();
+    for file in rust_files(&shared) {
+        let relative = file
+            .strip_prefix(&shared)
+            .expect("the file is under src/shared")
+            .to_string_lossy()
+            .into_owned();
+        let allowed = SHARED_DOMAIN_FILES
+            .iter()
+            .any(|(name, _)| *name == relative);
+        if names_the_domain(&read(&file)) && !allowed {
+            violations.push(relative);
+        }
+    }
+    assert!(violations.is_empty(), "{violations:#?}");
+}
+
+#[test]
+fn every_allowlisted_shared_file_still_names_the_domain() {
+    let shared = crate_dir("torchsnap-app").join("src/shared");
+    for (name, reason) in SHARED_DOMAIN_FILES {
+        assert!(
+            names_the_domain(&read(&shared.join(name))),
+            "{name} no longer names a port or model, so it leaves the list ({reason})"
+        );
+    }
+}
+
+// =========================================================
+// Rule: ports take plain data
+// =========================================================
+
+fn names_a_ui_type(text: &str) -> bool {
+    let code = without_test_module(text);
+    code.contains("torchsnap_ui") || code.contains("gpui")
+}
+
+#[test]
+fn ports_name_neither_the_ui_crate_nor_gpui() {
+    let offenders: Vec<_> = rust_files(&crate_dir("torchsnap-app").join("src/ports"))
+        .into_iter()
+        .filter(|file| names_a_ui_type(&read(file)))
+        .collect();
+    assert!(offenders.is_empty(), "{offenders:#?}");
+}
+
+// =========================================================
+// Rule: sizes come from the metrics
+// =========================================================
+
+/// How many `text_size(px(<number>))` and `rounded(px(<number>))` sites
+/// the app's windows and shared components hold outside their tests,
+/// measured on 2026-11-17. Tokens (`Metrics`) are the way to size text
+/// and corners; the count may only go down. Sizes named by a constant do
+/// not count.
+const RAW_SIZE_CEILING: usize = 47;
+
+fn raw_size_sites(text: &str) -> usize {
+    let code = without_test_module(text);
+    ["text_size(px(", "rounded(px("]
+        .iter()
+        .map(|pattern| {
+            code.match_indices(pattern)
+                .filter(|(at, _)| {
+                    code[at + pattern.len()..]
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_digit())
+                })
+                .count()
+        })
+        .sum()
+}
+
+#[test]
+fn raw_pixel_sizes_in_windows_and_shared_do_not_grow() {
+    let app = crate_dir("torchsnap-app").join("src");
+    let mut total = 0;
+    let mut sites = Vec::new();
+    for dir in ["windows", "shared"] {
+        for file in rust_files(&app.join(dir)) {
+            // Whole-file test modules (`tests.rs`) are not product code.
+            if file.file_stem().is_some_and(|stem| stem == "tests") {
+                continue;
+            }
+            let count = raw_size_sites(&read(&file));
+            if count > 0 {
+                sites.push(format!("{}: {count}", file.display()));
+            }
+            total += count;
+        }
+    }
+    assert!(
+        total <= RAW_SIZE_CEILING,
+        "{total} raw pixel sizes, above the ceiling of {RAW_SIZE_CEILING}: {sites:#?}"
+    );
+}
+
+// =========================================================
 // Planted violations
 // =========================================================
 
@@ -697,5 +908,49 @@ mod planted {
         assert!(!prints_to_a_terminal("// eprintln!(\"x\")"));
         assert!(!prints_to_a_terminal("log::error!(\"x\")"));
         assert!(!prints_to_a_terminal("my_println!(\"x\")"));
+    }
+
+    #[test]
+    fn a_product_word_in_the_ui_crate_is_caught_but_part_of_a_word_is_not() {
+        assert_eq!(product_word_lines("// the launcher opens it").len(), 1);
+        assert_eq!(product_word_lines("//! Torchsnap's components").len(), 1);
+        assert_eq!(product_word_lines("// ported from React").len(), 1);
+        assert_eq!(product_word_lines("// the Gadgets page").len(), 1);
+        assert!(product_word_lines("// the strip reacts to the pointer").is_empty());
+    }
+
+    #[test]
+    fn a_word_inside_the_test_module_is_not_counted() {
+        let text = "fn a() {}\n#[cfg(test)]\nmod tests {\n    // the launcher\n}\n";
+        assert!(product_word_lines(text).is_empty());
+        // A `#[cfg(test)]` on a single item does not cut the file short.
+        let text = "#[cfg(test)]\nfn helper() {}\n// the launcher\n";
+        assert_eq!(product_word_lines(text).len(), 1);
+    }
+
+    #[test]
+    fn shared_naming_a_port_or_model_is_caught_outside_tests() {
+        assert!(names_the_domain("use crate::ports::launcher::Action;"));
+        assert!(names_the_domain(
+            "use crate::models::gadgets::GadgetsModel;"
+        ));
+        assert!(!names_the_domain(
+            "fn a() {}\n#[cfg(test)]\nmod tests {\n    use crate::ports::x;\n}\n"
+        ));
+    }
+
+    #[test]
+    fn a_port_naming_gpui_or_the_ui_crate_is_caught() {
+        assert!(names_a_ui_type("use gpui::RenderImage;"));
+        assert!(names_a_ui_type("use torchsnap_ui::theme::Colors;"));
+        assert!(!names_a_ui_type("use torchsnap_core::icons::IconCache;"));
+    }
+
+    #[test]
+    fn raw_sizes_count_numbers_but_not_names() {
+        let text = "div().text_size(px(12.)).rounded(px(4.)).text_size(px(SIZE)).rounded(px(r))";
+        assert_eq!(raw_size_sites(text), 2);
+        let with_tests = format!("{text}\n#[cfg(test)]\nmod tests {{ text_size(px(9.)) }}");
+        assert_eq!(raw_size_sites(&with_tests), 2);
     }
 }

@@ -34,7 +34,7 @@ pub fn text(
 
 /// A heading of `level` (1 is the top). The heading is one node whose name
 /// is the string, as a button is named by its label, so a reader says
-/// "heading level 2, Gadgets" and a rotor lists it.
+/// "heading level 2, Settings" and a rotor lists it.
 pub fn heading(
     id: impl Into<ElementId>,
     level: usize,

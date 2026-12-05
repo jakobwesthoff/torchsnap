@@ -6,8 +6,8 @@
 //! [`window_fade`], which fades a transparent, borderless window in and out
 //! with it.
 //!
-//! The fade is root opacity, so it fits windows like the launcher that
-//! draw on a transparent background. A titled window would fade its
+//! The fade is root opacity, so it fits windows that draw on a
+//! transparent background. A titled window would fade its
 //! content against an opaque background while the title bar stays drawn.
 //! Opacity multiplies into every primitive's colour instead of
 //! compositing the window as a group, so overlapping shapes show through

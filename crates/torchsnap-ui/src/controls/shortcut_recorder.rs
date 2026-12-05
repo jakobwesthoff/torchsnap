@@ -15,8 +15,8 @@
 //!   inside the interceptor, the one place the platform still holds the
 //!   key event.
 //! - [`KeySource::pause_hotkeys`] stops the registered global shortcuts, so
-//!   the current launcher shortcut reaches the recorder instead of
-//!   toggling the launcher.
+//!   the current global shortcut reaches the recorder instead of
+//!   triggering its own action.
 //!
 //! Key-ups and modifier changes reach the recorder through its own
 //! element, which takes focus for the recording and ends it when it loses
@@ -26,7 +26,7 @@
 //! never arrive. The recorder sees only the modifiers, treats that as no
 //! input, and its hint promises none of them.
 
-/// What the recorder needs from the operating system. `torchsnap-ui` cannot
+/// What the recorder needs from the operating system. This crate cannot
 /// name the platform crate, so the recorder's caller supplies this.
 pub trait KeySource {
     /// The virtual key code of the key event being dispatched. Read inside
