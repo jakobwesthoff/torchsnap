@@ -108,6 +108,29 @@ fn a_regular_button_is_control_lg_high_and_a_small_one_control_sm() {
 }
 
 #[test]
+fn the_icon_steps_are_12_16_20_28_and_36_points() {
+    let m = Metrics::standard();
+    assert_eq!(
+        [m.icon_xs, m.icon_sm, m.icon_md, m.icon_lg, m.icon_xl],
+        [px(12.0), px(16.0), px(20.0), px(28.0), px(36.0)]
+    );
+}
+
+/// The wire's four sizes are four of the host's five steps, so a gadget's
+/// icon and the host's own icon of the same name have one side.
+#[test]
+fn every_wire_icon_size_is_a_step() {
+    use torchsnap_ui_kit::tokens::IconSize;
+
+    let m = Metrics::standard();
+    assert_eq!(m.icon(IconSize::Sm), m.icon_step(IconStep::Sm));
+    assert_eq!(m.icon(IconSize::Md), m.icon_step(IconStep::Md));
+    assert_eq!(m.icon(IconSize::Lg), m.icon_step(IconStep::Lg));
+    assert_eq!(m.icon(IconSize::Xl), m.icon_step(IconStep::Xl));
+    assert_eq!(m.icon_step(IconStep::Xs), m.icon_xs);
+}
+
+#[test]
 fn a_default_button_is_the_sm_step_with_padding_1_5() {
     let m = Metrics::standard();
     assert_eq!(

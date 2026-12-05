@@ -11,13 +11,13 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ImageSource, IntoElement, ParentElement, RenderImage, RenderOnce,
+    AnyElement, App, ImageSource, IntoElement, ParentElement, Pixels, RenderImage, RenderOnce,
     SharedString, Styled, Window, div, img, px, svg,
 };
 
 use crate::assets::{FALLBACK_ICON_PATH, HeroIconAssets, hero_icon_path};
 use crate::primitive::style;
-use crate::theme::Theme;
+use crate::theme::{IconStep, Metrics, Theme};
 use torchsnap_ui_kit::tokens::Color;
 
 #[derive(Clone)]
@@ -30,14 +30,11 @@ enum IconSource {
 #[derive(IntoElement)]
 pub struct Icon {
     source: IconSource,
-    size: f32,
+    size: IconStep,
     color: Color,
 }
 
 impl Icon {
-    /// The side of the box unless [`Icon::size`] sets another.
-    pub const DEFAULT_SIZE: f32 = 20.0;
-
     /// The colour of a Heroicon unless [`Icon::color`] sets another.
     pub const DEFAULT_COLOR: Color = Color::TextSecondary;
 
@@ -68,14 +65,14 @@ impl Icon {
     fn new(source: IconSource) -> Self {
         Self {
             source,
-            size: Self::DEFAULT_SIZE,
+            size: IconStep::default(),
             color: Self::DEFAULT_COLOR,
         }
     }
 
-    /// The side of the square box in points.
+    /// The step the side of the square box takes, `md` unless set.
     #[must_use]
-    pub fn size(mut self, size: f32) -> Self {
+    pub fn size(mut self, size: IconStep) -> Self {
         self.size = size;
         self
     }
@@ -89,35 +86,42 @@ impl Icon {
 }
 
 impl Icon {
+    /// The side of the box.
+    pub(crate) fn side(&self, metrics: &Metrics) -> Pixels {
+        metrics.icon_step(self.size)
+    }
+
     /// The font size of an emoji: 80 % of the box.
-    fn emoji_font_size(&self) -> f32 {
-        self.size * 0.8
+    fn emoji_font_size(&self, metrics: &Metrics) -> f32 {
+        f32::from(self.side(metrics)) * 0.8
     }
 }
 
 impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let color = style::colour(self.color, &Theme::of(cx));
-        let emoji_font = self.emoji_font_size();
+        let theme = Theme::of(cx);
+        let color = style::colour(self.color, &theme);
+        let side = self.side(&theme.metrics);
+        let emoji_font = self.emoji_font_size(&theme.metrics);
         let inner: AnyElement = match self.source {
             IconSource::Hero(path) => svg()
                 .path(path)
-                .size(px(self.size))
+                .size(side)
                 .text_color(color)
                 .into_any_element(),
             // Emoji glyphs carry space above and below; at 80 % of the box
             // they fill it like the outline icons do.
             IconSource::Emoji(emoji) => div()
                 .text_size(px(emoji_font))
-                .line_height(px(self.size))
+                .line_height(side)
                 .child(emoji)
                 .into_any_element(),
             IconSource::Image(image) => img(ImageSource::Render(image))
-                .size(px(self.size))
+                .size(side)
                 .into_any_element(),
         };
         div()
-            .size(px(self.size))
+            .size(side)
             .flex_none()
             .flex()
             .items_center()

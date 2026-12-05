@@ -27,7 +27,7 @@ use crate::overlay::tooltip::Tooltip;
 use crate::roving::{self, Arrows};
 use crate::scroll::ScrollView;
 use crate::scroll::scrollbar::{THUMB_WIDTH_ENGAGED, TRACK_WIDTH};
-use crate::theme::{self, Colors, Metrics};
+use crate::theme::{self, Colors, IconStep, Metrics};
 use crate::traits::Selectable;
 
 /// A column of groups. `Sidebar::WIDTH` wide and as tall as its parent.
@@ -475,7 +475,7 @@ impl RenderOnce for SidebarItem {
             .when(!self.selected, |item| {
                 item.hover(|style| style.bg(palette.sidebar_hover))
             })
-            .children(self.icon.map(|icon| icon.size(16.)))
+            .children(self.icon.map(|icon| icon.size(IconStep::Sm)))
             // A name wider than the entry is cut to one line, and the
             // tooltip carries the whole of it.
             .tooltip(Tooltip::text(self.label.clone()))

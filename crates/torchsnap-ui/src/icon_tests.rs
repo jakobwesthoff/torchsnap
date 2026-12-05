@@ -7,6 +7,7 @@ use gpui::TestAppContext;
 use super::*;
 use crate::primitive::style;
 use crate::test_support::{both_themes, laid_out_height};
+use crate::theme::{IconStep, Metrics};
 use torchsnap_ui_kit::tokens::Step;
 
 fn decoded_square(side: u32) -> Arc<RenderImage> {
@@ -26,9 +27,9 @@ fn every_source_fills_a_box_of_its_size(cx: &mut TestAppContext) {
     ];
     for build in builders {
         let height = laid_out_height(cx, move || build().into_any_element());
-        assert_eq!(height, Icon::DEFAULT_SIZE);
-        let height = laid_out_height(cx, move || build().size(36.).into_any_element());
-        assert_eq!(height, 36.0);
+        assert_eq!(height, f32::from(Metrics::standard().icon_md));
+        let height = laid_out_height(cx, move || build().size(IconStep::Xl).into_any_element());
+        assert_eq!(height, f32::from(Metrics::standard().icon_xl));
     }
 }
 
@@ -51,8 +52,10 @@ fn a_heroicon_by_path_keeps_the_path_as_given() {
 
 #[test]
 fn an_emoji_is_drawn_at_80_percent_of_its_box() {
-    assert_eq!(Icon::emoji("🧮").emoji_font_size(), 16.0);
-    assert_eq!(Icon::emoji("🧮").size(50.).emoji_font_size(), 40.0);
+    let metrics = Metrics::standard();
+    assert_eq!(Icon::emoji("🧮").emoji_font_size(&metrics), 16.0);
+    let large = Icon::emoji("🧮").size(IconStep::Xl);
+    assert_eq!(large.emoji_font_size(&metrics), 36.0 * 0.8);
 }
 
 /// What the retired `IconTone` drew, as the wire colour that replaced it:

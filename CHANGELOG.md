@@ -595,6 +595,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The copy button of the developer console's rows draws its icon at 16
+  points, where it drew 14, the size of the theme's small icon step.
+
 - A settings section and a file drop zone have corners of 12 points
   (`xl`), where they had 10, a radius that was on no step of the theme.
 

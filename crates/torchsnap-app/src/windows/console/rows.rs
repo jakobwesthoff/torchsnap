@@ -23,7 +23,7 @@ use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::scroll::{ColumnInsets, ColumnLayout};
 use torchsnap_ui::text::label::ScaleStyled;
-use torchsnap_ui::theme::{self, Colors};
+use torchsnap_ui::theme::{self, Colors, IconStep};
 use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::{Color, TextSize};
 
@@ -337,8 +337,6 @@ fn field_item(
 
 /// The Heroicon of the chip that marks a record with details.
 const DETAIL_ICON: &str = "document-text";
-/// The side of that icon.
-const DETAIL_ICON_SIZE: f32 = 12.0;
 
 /// The chip of one detail: its icon and name in a border, after the
 /// fields. It marks that a copy of the record holds more than the line the
@@ -361,7 +359,7 @@ fn detail_chip(seq: u64, name: &str, palette: &Colors, radius: Pixels) -> impl I
         .text_color(palette.text_muted)
         .child(
             Icon::hero(&HeroIconAssets::new(), DETAIL_ICON)
-                .size(DETAIL_ICON_SIZE)
+                .size(IconStep::Xs)
                 .color(Color::TextMuted),
         )
         .child(SharedString::from(name.to_owned()))
@@ -635,7 +633,7 @@ fn record_row(
                     Button::icon(
                         ElementId::NamedInteger("console-copy".into(), seq),
                         Icon::hero(&HeroIconAssets::new(), "clipboard-document")
-                            .size(CopyButton::ICON_SIZE)
+                            .size(IconStep::Sm)
                             .color(Color::TextMuted),
                         "Copy with details",
                     )

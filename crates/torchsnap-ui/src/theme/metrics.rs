@@ -11,7 +11,7 @@
 //! heights from here, never from measured text.
 
 use gpui::{Pixels, px};
-use torchsnap_ui_kit::tokens::{Radius, TextSize};
+use torchsnap_ui_kit::tokens::{IconSize, Radius, TextSize};
 
 /// A font size and the line height that goes with it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -27,6 +27,34 @@ const fn text(size: f32, line_height: f32) -> TextMetrics {
     }
 }
 
+/// The sizes of the host's own icons: the wire's four and `Xs`, which only
+/// the host uses, for the console's detail icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IconStep {
+    /// 12 px.
+    Xs,
+    /// 16 px.
+    Sm,
+    /// 20 px.
+    #[default]
+    Md,
+    /// 28 px.
+    Lg,
+    /// 36 px.
+    Xl,
+}
+
+impl From<IconSize> for IconStep {
+    fn from(size: IconSize) -> Self {
+        match size {
+            IconSize::Sm => Self::Sm,
+            IconSize::Md => Self::Md,
+            IconSize::Lg => Self::Lg,
+            IconSize::Xl => Self::Xl,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Metrics {
     // Corner radii: Tailwind's `rounded`, `rounded-md`, `rounded-lg`
@@ -36,6 +64,14 @@ pub struct Metrics {
     pub radius_lg: Pixels,
     pub radius_xl: Pixels,
     pub radius_2xl: Pixels,
+
+    // The sides of an icon's box: `IconStep`. Gadget UI's `IconSize` names
+    // the same steps but `xs`.
+    pub icon_xs: Pixels,
+    pub icon_sm: Pixels,
+    pub icon_md: Pixels,
+    pub icon_lg: Pixels,
+    pub icon_xl: Pixels,
 
     // Heights of controls that sit in a row: Tailwind's `h-6`, `h-7`
     // and `h-8`. `control_md` is the height of the React buttons
@@ -87,6 +123,22 @@ impl Metrics {
         }
     }
 
+    /// The side of the box of an icon of `step`.
+    pub fn icon_step(&self, step: IconStep) -> Pixels {
+        match step {
+            IconStep::Xs => self.icon_xs,
+            IconStep::Sm => self.icon_sm,
+            IconStep::Md => self.icon_md,
+            IconStep::Lg => self.icon_lg,
+            IconStep::Xl => self.icon_xl,
+        }
+    }
+
+    /// The side of the box of an icon of the wire's `size`.
+    pub fn icon(&self, size: IconSize) -> Pixels {
+        self.icon_step(size.into())
+    }
+
     /// The size and line height of `size`.
     pub fn text(&self, size: TextSize) -> TextMetrics {
         match size {
@@ -109,6 +161,12 @@ impl Metrics {
             radius_lg: px(8.0),
             radius_xl: px(12.0),
             radius_2xl: px(16.0),
+
+            icon_xs: px(12.0),
+            icon_sm: px(16.0),
+            icon_md: px(20.0),
+            icon_lg: px(28.0),
+            icon_xl: px(36.0),
 
             control_sm: px(24.0),
             control_md: px(28.0),

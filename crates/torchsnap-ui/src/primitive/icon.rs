@@ -31,7 +31,7 @@ pub(super) fn render<A: Clone + 'static>(
     cx: &mut App,
 ) -> AnyElement {
     let theme = Theme::of(cx);
-    let side = px(style::icon_side(props.size));
+    let side = theme.metrics.icon(props.size);
     let color = look::color_in(props.color, &props.color_in, context);
     let colour = style::colour(color, &theme);
     let frame = div()
@@ -81,7 +81,7 @@ pub(super) fn render<A: Clone + 'static>(
             .text_size(px(style::emoji_size(props.size)))
             .child(SharedString::from(emoji.clone()))
             .into_any_element(),
-        other => match owner.icon_image(other, style::icon_side(props.size)) {
+        other => match owner.icon_image(other, f32::from(side)) {
             super::Picture::Ready(image) => img(image).size(side).into_any_element(),
             waiting => div()
                 .size(side)

@@ -294,7 +294,7 @@ impl Render for Welcome {
 impl Welcome {
     fn back_button(&self) -> impl IntoElement {
         let model = self.model.clone();
-        let chevron = Icon::hero(&HeroIconAssets::new(), "chevron-left").size(20.);
+        let chevron = Icon::hero(&HeroIconAssets::new(), "chevron-left");
         div()
             .debug_selector(|| "welcome-back".into())
             .absolute()

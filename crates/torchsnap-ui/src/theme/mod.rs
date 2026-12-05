@@ -19,7 +19,7 @@ pub mod radix;
 use gpui::{App, Div, Global, Styled, WindowAppearance, div};
 
 pub use colors::Colors;
-pub use metrics::{Metrics, TextMetrics};
+pub use metrics::{IconStep, Metrics, TextMetrics};
 
 /// The two looks. GPUI's vibrant window appearances fold into them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

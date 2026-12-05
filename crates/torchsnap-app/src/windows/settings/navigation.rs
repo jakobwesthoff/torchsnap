@@ -10,6 +10,7 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
 use torchsnap_ui::prelude::*;
+use torchsnap_ui::theme::IconStep;
 
 use super::{Destination, Settings};
 use crate::models::gadgets::GadgetsModel;
@@ -80,7 +81,7 @@ pub fn sidebar(
                 gadgets_model,
                 &gadget.id,
                 &gadget.icon,
-                16.,
+                IconStep::Sm,
                 scale,
                 cx,
             );

@@ -8,6 +8,7 @@ use gpui::{App, Entity, RenderImage};
 use torchsnap_core::wasm::manifest::{GadgetIcon, GadgetId};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::icon::Icon;
+use torchsnap_ui::theme::IconStep;
 
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::gadgets::GadgetIconRef;
@@ -153,7 +154,7 @@ pub fn decode_image(bytes: &[u8], pixel_size: u32) -> Option<RenderImage> {
     icons::decode_icon(&checked_icon(bytes)?, pixel_size)
 }
 
-/// The icon of gadget `id`, `size` points square. An image file shows
+/// The icon of gadget `id`, as large as the icon step `size`. An image file shows
 /// once the gadgets model has decoded it for this screen's `scale`;
 /// until then, and for a file the app refuses, the fallback icon shows.
 pub fn gadget_icon(
@@ -161,7 +162,7 @@ pub fn gadget_icon(
     gadgets: &Entity<GadgetsModel>,
     id: &GadgetId,
     icon: &GadgetIconRef,
-    size: f32,
+    size: IconStep,
     scale: f32,
     cx: &mut App,
 ) -> Icon {
@@ -169,7 +170,8 @@ pub fn gadget_icon(
         Picture::Hero(name) => Icon::hero(assets, name),
         Picture::Emoji(emoji) => Icon::emoji(emoji.to_owned()),
         Picture::Image => {
-            let pixel_size = (size * scale).round() as u32;
+            let side = f32::from(torchsnap_ui::theme::metrics(cx).icon_step(size));
+            let pixel_size = (side * scale).round() as u32;
             match gadgets.update(cx, |gadgets, cx| gadgets.icon_image(id, pixel_size, cx)) {
                 Some(image) => Icon::image(image),
                 None => Icon::fallback(),

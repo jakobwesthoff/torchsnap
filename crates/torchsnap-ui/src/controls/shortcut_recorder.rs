@@ -70,7 +70,7 @@ use crate::a11y_text;
 use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
 use crate::keys::{Modifiers, caps_of_accelerator, spoken_combo};
-use crate::theme;
+use crate::theme::{self, IconStep};
 use crate::traits::{Disableable, Sizable};
 
 /// What a recorder reports.
@@ -425,7 +425,7 @@ impl Render for ShortcutRecorder {
             };
             let cancel = Button::icon(
                 element_id(&self.id, "cancel-button"),
-                Icon::hero(&HeroIconAssets::new(), "x-mark").size(16.),
+                Icon::hero(&HeroIconAssets::new(), "x-mark").size(IconStep::Sm),
                 self.text.cancel.clone(),
             )
             .small()

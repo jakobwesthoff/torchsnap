@@ -122,6 +122,15 @@ fn both_states_take_the_height_of_the_button(cx: &mut TestAppContext) {
 
 // ---- the icon form ----
 
+#[test]
+fn the_glyph_of_an_icon_button_is_16_points() {
+    let metrics = crate::theme::Metrics::standard();
+    for name in ["clipboard-document", "check"] {
+        let side = glyph(name, Color::TextMuted).side(&metrics);
+        assert_eq!(f32::from(side), 16.0, "{name}");
+    }
+}
+
 fn icon_button(id: &'static str) -> CopyButton {
     copy_button(id).icon()
 }

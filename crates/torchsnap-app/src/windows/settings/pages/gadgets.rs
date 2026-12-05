@@ -44,7 +44,7 @@ use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::overlay::tooltip::{Tooltip, TooltipButton};
 use torchsnap_ui::prelude::*;
-use torchsnap_ui::theme;
+use torchsnap_ui::theme::{self, IconStep};
 
 use crate::app_state;
 use crate::install;
@@ -63,9 +63,8 @@ use crate::windows::settings::{Settings, gadgets_model};
 /// sits in one column whatever the slot holds.
 const TRAILING_WIDTH: f32 = 112.0;
 
-/// The icon tile's side and the icon inside it.
+/// The icon tile's side.
 const TILE: f32 = 32.0;
-const TILE_ICON: f32 = 20.0;
 
 /// How much of a row is left while its gadget is not running or will not
 /// run after the restart.
@@ -446,7 +445,13 @@ fn render_row(
         .bg(palette.hover)
         .opacity(dim)
         .child(gadget_icon(
-            assets, gadgets, &row.id, &row.icon, TILE_ICON, scale, cx,
+            assets,
+            gadgets,
+            &row.id,
+            &row.icon,
+            IconStep::Md,
+            scale,
+            cx,
         ));
 
     let name_line = h_flex()

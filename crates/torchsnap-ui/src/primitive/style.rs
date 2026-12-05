@@ -129,14 +129,11 @@ pub fn text_style(
     }
 }
 
-/// The side of an icon's box in points.
+/// The side of an icon's box in points, for what is decided without a
+/// theme at hand: which size to decode a picture at, how large an icon
+/// asks to be drawn. Every theme's icon sides are the standard metrics'.
 pub fn icon_side(size: IconSize) -> f32 {
-    match size {
-        IconSize::Sm => 16.0,
-        IconSize::Md => crate::icon::Icon::DEFAULT_SIZE,
-        IconSize::Lg => 28.0,
-        IconSize::Xl => 36.0,
-    }
+    f32::from(crate::theme::Metrics::standard().icon(size))
 }
 
 /// The font size of an emoji in an icon's box. An `xl` emoji takes the

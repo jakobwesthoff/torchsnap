@@ -36,7 +36,7 @@ fn an_icon_button_is_a_square_of_its_height(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || {
         target(Button::icon(
             "close",
-            Icon::hero(&HeroIconAssets::new(), "x-mark").size(16.),
+            Icon::hero(&HeroIconAssets::new(), "x-mark").size(crate::theme::IconStep::Sm),
             "Close",
         ))
     });

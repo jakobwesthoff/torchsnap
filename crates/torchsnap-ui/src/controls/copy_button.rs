@@ -23,6 +23,7 @@ use crate::focus_ring::RingGroup;
 use crate::icon::Icon;
 use crate::overlay::tooltip::Tooltip;
 use crate::scroll::child_id;
+use crate::theme::IconStep;
 use crate::traits::{Disableable, Sizable};
 use torchsnap_ui_kit::components::ButtonSize;
 use torchsnap_ui_kit::tokens::{Color, Step};
@@ -49,10 +50,14 @@ pub struct CopyButton {
     ring_group: Option<(RingGroup, usize)>,
 }
 
-impl CopyButton {
-    /// The side of the icon an icon button shows.
-    pub const ICON_SIZE: f32 = 14.0;
+/// The icon of an icon button: a Heroicon of the `sm` step.
+fn glyph(name: &str, color: Color) -> Icon {
+    Icon::hero(&HeroIconAssets::new(), name)
+        .size(IconStep::Sm)
+        .color(color)
+}
 
+impl CopyButton {
     /// A button showing `label` that copies `text`, then shows
     /// `copied_label` for [`COPIED_DURATION`].
     pub fn new(
@@ -127,9 +132,7 @@ impl RenderOnce for CopyButton {
             } else {
                 ("clipboard-document", Color::TextMuted)
             };
-            let glyph = Icon::hero(&HeroIconAssets::new(), name)
-                .size(Self::ICON_SIZE)
-                .color(color);
+            let glyph = glyph(name, color);
             Button::icon(button_id, glyph, label.clone())
         } else {
             Button::new(button_id, label.clone())

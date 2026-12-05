@@ -21,6 +21,7 @@ use torchsnap_ui::layout::split_pane::{SplitPane, SplitShare};
 use torchsnap_ui::layout::stat_row::StatRow;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::prelude::*;
+use torchsnap_ui::theme::IconStep;
 
 pub const STORIES: &[Story] = &[
     Story::new("Banner", "error", banner_error).sized(480.0, 96.0),
@@ -164,12 +165,12 @@ fn sidebar(_: &mut Window, _: &mut App) -> AnyElement {
                     SidebarGroup::new()
                         .item(
                             SidebarItem::new("story-sidebar-general", "General")
-                                .icon(Icon::fallback().size(16.))
+                                .icon(Icon::fallback().size(IconStep::Sm))
                                 .selected(true),
                         )
                         .item(
                             SidebarItem::new("story-sidebar-hotkeys", "Hotkeys")
-                                .icon(Icon::fallback().size(16.)),
+                                .icon(Icon::fallback().size(IconStep::Sm)),
                         ),
                 )
                 .group(
@@ -227,7 +228,7 @@ fn sidebar_long_names(_: &mut Window, _: &mut App) -> AnyElement {
                                 "story-long-icon",
                                 "Quarterly Revenue Dashboard for the Whole Company",
                             )
-                            .icon(Icon::fallback().size(16.))
+                            .icon(Icon::fallback().size(IconStep::Sm))
                             .selected(true),
                         )
                         .item(SidebarItem::new("story-long-plain", "Short"))

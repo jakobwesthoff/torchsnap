@@ -26,6 +26,7 @@ use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::controls::time_label::{Now, TimeLabel, TimeSource};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::prelude::*;
+use torchsnap_ui::theme::IconStep;
 use torchsnap_ui_kit::tokens::{Scale, TimeStyle};
 
 fn button_primary(_: &mut Window, _: &mut App) -> AnyElement {
@@ -58,9 +59,13 @@ fn button_small(_: &mut Window, _: &mut App) -> AnyElement {
 }
 
 fn button_icon(_: &mut Window, _: &mut App) -> AnyElement {
-    Button::icon("story-button-icon", Icon::fallback().size(16.), "Settings")
-        .kind(ButtonKind::Outline)
-        .into_any_element()
+    Button::icon(
+        "story-button-icon",
+        Icon::fallback().size(IconStep::Sm),
+        "Settings",
+    )
+    .kind(ButtonKind::Outline)
+    .into_any_element()
 }
 
 fn button_disabled(_: &mut Window, _: &mut App) -> AnyElement {
