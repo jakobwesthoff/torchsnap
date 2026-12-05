@@ -30,6 +30,8 @@ required-features = ["visual-tests"]
 comrak = { version = "0.59", default-features = false }
 gpui.workspace = true
 log = "0.4"
+# Grapheme clusters and words for cursor moves in text fields.
+unicode-segmentation = "1.13"
 # The screenshot harness: the headless renderer, the macOS text system for
 # real glyphs, and PNG files for references.
 gpui_platform = { workspace = true, optional = true }
