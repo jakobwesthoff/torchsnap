@@ -95,9 +95,11 @@ pub struct FilesystemPermissions {
 /// Compiled fs allowlist for a single gadget instance.
 ///
 /// `globset` is the matcher built from each pattern;
-/// `canonical_patterns` is the human-readable form retained
-/// only for diagnostics (e.g. logging which patterns a denied
-/// request was checked against).
+/// `canonical_patterns` is the human-readable form, retained
+/// for diagnostics (e.g. logging which patterns a denied
+/// request was checked against) and for the check of
+/// `FilesystemCap::below_root` that every pattern stays
+/// below its root.
 #[derive(Debug)]
 struct FsAllowlist {
     globset: GlobSet,
@@ -145,8 +147,11 @@ impl FilesystemCap {
     /// test machine's disk deciding the answer.
     ///
     /// The allowlist checks run unchanged on the paths below the root.
-    /// Every compiled pattern starts with the canonical root, so a symlink
-    /// that leads out of it matches no pattern.
+    /// Compiling resolves the symlinks of a pattern's fixed part, so a
+    /// pattern whose compiled form does not lie below the canonical root
+    /// (through a linked directory, or without a leading `/`) is refused.
+    /// Every pattern then starts with the root, and a request that a
+    /// symlink leads out of it matches none.
     #[cfg(any(test, feature = "test-support"))]
     pub fn below_root(
         patterns: &[String],
@@ -167,6 +172,14 @@ impl FilesystemCap {
             .map(|pattern| format!("{text}{pattern}"))
             .collect();
         let mut allowlist = compile_fs_patterns(&rooted, resolver)?;
+        let below = format!("{text}/");
+        if let Some(outside) = allowlist
+            .canonical_patterns
+            .iter()
+            .find(|pattern| !pattern.starts_with(&below))
+        {
+            anyhow::bail!("the pattern \"{outside}\" lies outside the test root \"{text}\"");
+        }
         allowlist.root = Some(root);
         Ok(Self { allowlist })
     }
@@ -1019,6 +1032,48 @@ mod tests {
             "{result:?}"
         );
         assert!(!cap.file_exists("/data/link.txt"));
+    }
+
+    /// Compiling a pattern resolves the symlinks of its fixed part, so a
+    /// linked directory below the root would turn `/data/**` into a
+    /// pattern for the link's target outside the root.
+    #[cfg(unix)]
+    #[test]
+    fn a_pattern_through_a_linked_directory_that_leaves_the_root_is_refused() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let root = tmp.path().join("root");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&outside).expect("mkdir outside");
+        std::fs::write(outside.join("secret.txt"), b"secret").expect("write");
+        std::fs::create_dir_all(&root).expect("mkdir root");
+        symlink(&outside, root.join("data")).expect("symlink");
+
+        let error = FilesystemCap::below_root(&["/data/**".into()], &ctx, &root)
+            .err()
+            .expect("a pattern that leaves the root is refused");
+
+        assert!(
+            format!("{error:#}").contains("lies outside the test root"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn a_pattern_without_a_leading_slash_is_refused_below_a_root() {
+        let tmp = TempDir::new().expect("tempdir");
+        let ctx = ctx_for(&tmp);
+        let root = tmp.path().join("root");
+        std::fs::create_dir_all(root.join("data")).expect("mkdir data");
+
+        let error = FilesystemCap::below_root(&["data/**".into()], &ctx, &root)
+            .err()
+            .expect("a pattern that does not start below the root is refused");
+
+        assert!(
+            format!("{error:#}").contains("lies outside the test root"),
+            "{error:#}"
+        );
     }
 
     /// The root's text is put in front of every pattern, so a root the
