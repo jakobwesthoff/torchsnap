@@ -507,6 +507,44 @@ fn toml_to_json(value: &toml::Value) -> Option<Value> {
 // Tests
 // =========================================================
 
+// =========================================================
+// What the schema test reads
+// =========================================================
+
+/// Receives each type of the settings page with the path the schema lists
+/// it under.
+#[cfg(test)]
+pub(crate) trait Probe {
+    fn probe<T: serde::de::DeserializeOwned>(&mut self, path: &'static str);
+}
+
+/// Hands every type the page parser reads to `probe`: the page, its
+/// sections, each kind of item and the tables inside them.
+#[cfg(test)]
+pub(crate) fn probe_raw_types(probe: &mut impl Probe) {
+    probe.probe::<RawPage>("settings-page");
+    probe.probe::<RawSection>("settings-page.section[]");
+    probe.probe::<RawToggle>("settings-items.toggle");
+    probe.probe::<RawSlider>("settings-items.slider");
+    probe.probe::<RawNumber>("settings-items.number");
+    probe.probe::<RawText>("settings-items.text");
+    probe.probe::<RawChoice>("settings-items.choice");
+    probe.probe::<RawShortcut>("settings-items.shortcut");
+    probe.probe::<RawStats>("settings-items.stats");
+    probe.probe::<RawAction>("settings-items.action");
+    probe.probe::<RawNote>("settings-items.note");
+    probe.probe::<RawFormat>("settings-items.slider.format");
+    probe.probe::<RawOption>("settings-items.choice.options[]");
+    probe.probe::<RawLink>("settings-items.note.link");
+    probe.probe::<RawCondition>("settings-items.condition");
+}
+
+/// The root keys the page parser reads.
+#[cfg(test)]
+pub(crate) fn root_fields() -> std::collections::BTreeSet<String> {
+    crate::schema_tests::fields_of::<PageDocument>()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::Manifest;

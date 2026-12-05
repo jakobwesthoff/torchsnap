@@ -57,6 +57,9 @@ mod settings_page;
 mod reshape_tests;
 
 #[cfg(test)]
+mod schema_tests;
+
+#[cfg(test)]
 mod test_helpers;
 
 // =========================================================
@@ -502,39 +505,45 @@ impl Manifest {
     }
 }
 
+/// The keys of the manifest's root that the host reads, as their TOML
+/// names. `settings-page` is read by the page parser and the rest by
+/// [`Manifest`].
+pub(crate) const ROOT_KEYS: [&str; 7] = [
+    "gadget",
+    "settings",
+    "shortcuts",
+    "storage",
+    "schedules",
+    "permissions",
+    "settings-page",
+];
+
+/// The keys of `[gadget]` that the host reads, as their TOML names.
+pub(crate) const GADGET_KEYS: [&str; 8] = [
+    "id",
+    "name",
+    "description",
+    "version",
+    "wasm",
+    "icon",
+    "api",
+    "level",
+];
+
 /// The keys of the manifest's root and of its `[gadget]` table that no
 /// field of [`Manifest`] or [`GadgetMeta`] reads, as `key` or
 /// `gadget.key`, sorted. The two lists follow the fields' TOML names.
 fn unknown_keys(raw: &toml::Table) -> Vec<String> {
-    const ROOT: &[&str] = &[
-        "gadget",
-        "settings",
-        "shortcuts",
-        "storage",
-        "schedules",
-        "permissions",
-        "settings-page",
-    ];
-    const GADGET: &[&str] = &[
-        "id",
-        "name",
-        "description",
-        "version",
-        "wasm",
-        "icon",
-        "api",
-        "level",
-    ];
     let root = raw
         .keys()
-        .filter(|key| !ROOT.contains(&key.as_str()))
+        .filter(|key| !ROOT_KEYS.contains(&key.as_str()))
         .cloned();
     let gadget = raw
         .get("gadget")
         .and_then(toml::Value::as_table)
         .into_iter()
         .flat_map(toml::Table::keys)
-        .filter(|key| !GADGET.contains(&key.as_str()))
+        .filter(|key| !GADGET_KEYS.contains(&key.as_str()))
         .map(|key| format!("gadget.{key}"));
     let mut keys: Vec<String> = root.chain(gadget).collect();
     keys.sort();

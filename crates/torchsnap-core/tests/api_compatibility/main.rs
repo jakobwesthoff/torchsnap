@@ -11,6 +11,7 @@
 //! time. The rules are in [`wit`].
 
 mod lint;
+mod manifest;
 mod wit;
 
 /// One way the live contract differs from the released one.
