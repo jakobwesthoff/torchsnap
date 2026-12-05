@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The one loading state of the launcher's views: a tinted box or a
-//! centred message that shows only once the wait has lasted [`LOADING_AFTER`],
+//! The one loading state of a view: a tinted box or the outline of a
+//! detail that shows only once the wait has lasted [`LOADING_AFTER`],
 //! so an answer that comes quickly never flashes it.
 //!
 //! The component keeps its own wait: it starts when it is first drawn and
@@ -25,8 +25,7 @@ use crate::a11y::{Accessible, Role};
 use crate::released::ignore_released;
 use crate::theme::{self, Theme};
 
-/// How long a wait must last before the loading state shows. The
-/// launcher's busy indicator waits as long.
+/// How long a wait must last before the loading state shows.
 pub const LOADING_AFTER: Duration = Duration::from_millis(150);
 
 /// How strongly a skeleton's shapes show against the surface.
