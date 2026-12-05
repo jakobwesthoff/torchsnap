@@ -649,6 +649,9 @@ impl UpdateMachine {
         if let Err(e) = self.config.settings.save() {
             log::warn!("failed to save {key}: {}", crate::error::Chain(&e));
         }
+        // The settings mirror of the app only hears of a change through
+        // the store's announcement.
+        self.config.settings.notify(key);
     }
 }
 
@@ -1582,6 +1585,33 @@ mod tests {
         assert_eq!(rig.machine.phase(), Phase::Idle);
         assert_eq!(rig.settings.get(SKIPPED_VERSION_KEY), Some(json!("0.12.0")));
         assert_eq!(rig.machine.install(), InstallOutcome::NothingToInstall);
+    }
+
+    /// The settings mirror in the app learns of the machine's writes only
+    /// through the store's announcements.
+    #[test]
+    fn a_check_and_a_skip_announce_their_keys() {
+        let rig = rig();
+        let mut announced = rig.settings.subscribe();
+        rig.offered("0.12.0");
+
+        rig.machine.run_check(Trigger::Manual);
+        assert_eq!(
+            announced.try_recv().expect("lastCheck announced"),
+            crate::settings::store::SettingChange {
+                key: LAST_CHECK_KEY.to_string(),
+                value: json!(NOW),
+            }
+        );
+
+        rig.machine.skip();
+        assert_eq!(
+            announced.try_recv().expect("skippedVersion announced"),
+            crate::settings::store::SettingChange {
+                key: SKIPPED_VERSION_KEY.to_string(),
+                value: json!("0.12.0"),
+            }
+        );
     }
 
     #[test]

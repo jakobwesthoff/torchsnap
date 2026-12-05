@@ -20,7 +20,7 @@ tested without starting core.
 
 Settings had two writers in the Tauri build: the frontend wrote the
 store and raised an event per write, and core reacted to each event.
-Concurrent saves of `FileSettingsStore` share one `settings.json.tmp`.
+Several components save the same store, and the saves must not interleave.
 
 GPUI gives async quit hooks 200 ms and then cuts them.
 
@@ -44,7 +44,10 @@ Each model reaches core through one port trait (`SettingsPort`,
 implements the ports over core and is the only module that names core
 handle types; `test_support/` has a fake per port.
 
-`SettingsModel` is the only settings writer of the app. A `set` changes
+`SettingsModel` is the only writer of the user's changes in the app. Core
+writes its own keys (`updates.*`, the gadget settings strip, the welcome
+flag, the defaults) through the same save, which `FileSettingsStore`
+serialises. A `set` changes
 its mirror and notifies at once. The store gets the value through one
 ordered writer: the latest value per key, written after 150 ms without
 a new `set`, at most one write at a time, one save per write, then one

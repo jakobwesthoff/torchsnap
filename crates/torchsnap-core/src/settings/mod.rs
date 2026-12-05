@@ -277,8 +277,8 @@ mod tests {
         let path = dir.path().join("settings.json");
         let store: Arc<dyn SettingsStore> =
             Arc::new(FileSettingsStore::open(&path).expect("opens"));
-        // A directory where the save stages its file makes the write fail.
-        std::fs::create_dir(dir.path().join("settings.json.tmp")).expect("mkdir");
+        // A directory where the file belongs makes the save fail.
+        std::fs::create_dir(&path).expect("mkdir");
 
         let records = crate::log_capture::capture(|| {
             SettingsInit::from_store(&store, "gadgets.demo.")
@@ -300,7 +300,9 @@ mod tests {
             warnings[0].message
         );
         assert!(
-            warnings[0].message.contains("write "),
+            warnings[0]
+                .message
+                .contains("move the temporary file into place"),
             "{}",
             warnings[0].message
         );

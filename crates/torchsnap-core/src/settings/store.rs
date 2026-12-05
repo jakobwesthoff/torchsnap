@@ -12,6 +12,7 @@
 // =========================================================
 
 use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -80,6 +81,11 @@ pub struct FileSettingsStore {
     // Sorted, so a saved file is stable between runs.
     entries: Mutex<BTreeMap<String, Value>>,
     changes: broadcast::Sender<SettingChange>,
+    /// Held for a whole save. Several components save through one store
+    /// (the settings drain, the update machine, gadget installs), and each
+    /// save replaces the file with a snapshot, so the later snapshot has
+    /// to be the later write.
+    saving: Mutex<()>,
 }
 
 impl FileSettingsStore {
@@ -94,6 +100,7 @@ impl FileSettingsStore {
             path,
             entries: Mutex::new(entries),
             changes,
+            saving: Mutex::new(()),
         })
     }
 
@@ -119,17 +126,45 @@ impl FileSettingsStore {
     }
 
     fn write_file(&self) -> anyhow::Result<()> {
+        // A save that panicked left only a temporary file behind, which
+        // its drop removed, so the next save starts clean.
+        let _saving = self
+            .saving
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let bytes = {
             let entries = self.entries.lock().expect("entries lock not poisoned");
             serde_json::to_vec_pretty(&*entries).context("serialize the settings")?
         };
-        if let Some(dir) = self.path.parent() {
-            std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-        }
-        let staging = self.path.with_extension("json.tmp");
-        std::fs::write(&staging, bytes).with_context(|| format!("write {}", staging.display()))?;
-        std::fs::rename(&staging, &self.path)
-            .with_context(|| format!("move {} into place", self.path.display()))
+        // A bare file name has the empty path as its parent.
+        let dir = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| std::path::Path::new("."));
+        std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+        // The temporary file lives next to the target: a rename stays on
+        // one volume, and its unique name cannot collide with another
+        // process saving the same directory.
+        let mut staging = tempfile::NamedTempFile::new_in(dir)
+            .with_context(|| format!("create a temporary file in {}", dir.display()))?;
+        staging
+            .write_all(&bytes)
+            .with_context(|| format!("write {}", staging.path().display()))?;
+        staging
+            .as_file()
+            .sync_all()
+            .with_context(|| format!("sync {}", staging.path().display()))?;
+        staging
+            .persist(&self.path)
+            .map_err(|error| error.error)
+            .with_context(|| {
+                format!(
+                    "move the temporary file into place at {}",
+                    self.path.display()
+                )
+            })?;
+        Ok(())
     }
 }
 
@@ -279,7 +314,7 @@ mod tests {
         );
         let reopened = store_in(&dir);
         assert_eq!(reopened.get("frecency.enabled"), Some(json!(false)));
-        assert!(!dir.path().join("settings.json.tmp").exists());
+        assert_eq!(directory_names(&dir), ["settings.json"]);
     }
 
     #[test]
@@ -287,10 +322,11 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("settings.json");
         let store = FileSettingsStore::open(&path).expect("opens");
-        // A directory where the save stages its file makes the write fail.
-        std::fs::create_dir(dir.path().join("settings.json.tmp")).expect("mkdir");
+        // A directory where the file belongs makes moving the new file
+        // into place fail.
+        std::fs::create_dir(&path).expect("mkdir");
 
-        let error = store.save().expect_err("the staging file is a directory");
+        let error = store.save().expect_err("the target is a directory");
 
         let SettingsStoreError::Save { path: failed, .. } = &error;
         assert_eq!(failed, &path);
@@ -301,9 +337,93 @@ mod tests {
         );
         let text = crate::error::Chain(&error).to_string();
         assert!(
-            text.starts_with(&format!("save the settings to {}: write ", path.display())),
+            text.starts_with(&format!(
+                "save the settings to {}: move the temporary file into place at {}: ",
+                path.display(),
+                path.display()
+            )),
             "{text}"
         );
+        // The failed save leaves no temporary file behind.
+        assert_eq!(directory_names(&dir), ["settings.json"]);
+    }
+
+    /// Core's blocking pool, the update machine and the settings drain all
+    /// save through one store. Every save must succeed and the file must
+    /// always be one writer's complete output.
+    #[test]
+    fn concurrent_saves_all_succeed_and_leave_a_parsable_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = std::sync::Arc::new(store_in(&dir));
+        let long = "x".repeat(4096);
+
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                let store = store.clone();
+                let long = long.clone();
+                std::thread::spawn(move || {
+                    for round in 0..200 {
+                        let value = if (thread + round) % 2 == 0 {
+                            json!(long)
+                        } else {
+                            json!("short")
+                        };
+                        store.set("k", value);
+                        store.save().expect("every concurrent save succeeds");
+                    }
+                })
+            })
+            .collect();
+        for handle in threads {
+            handle.join().expect("no save panics");
+        }
+
+        let written: Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join("settings.json")).expect("file exists"),
+        )
+        .expect("the file is valid JSON");
+        assert!(written["k"] == json!(long) || written["k"] == json!("short"));
+        assert_eq!(directory_names(&dir), ["settings.json"]);
+    }
+
+    fn directory_names(dir: &tempfile::TempDir) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.path())
+            .expect("reads the directory")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The file can hold tokens, so only its owner may read it.
+    #[cfg(unix)]
+    #[test]
+    fn save_leaves_the_settings_file_owner_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("settings.json");
+        let mode = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .expect("file exists")
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        let store = store_in(&dir);
+
+        store.save().expect("saves");
+        assert_eq!(mode(&path), 0o600);
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        store.save().expect("saves again");
+        assert_eq!(mode(&path), 0o600);
     }
 
     #[test]

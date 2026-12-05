@@ -18,9 +18,10 @@ use crate::ports::settings::SettingsPort;
 
 pub struct CoreSettings {
     store: Arc<dyn SettingsStore>,
-    /// Held for a whole write: concurrent saves would share the store's
-    /// one `settings.json.tmp`, and the quit path writes from the main
-    /// thread while a drain may still run on the blocking pool.
+    /// Held for a whole write, so one write's set, save and notify stay
+    /// together: the quit path writes from the main thread while a drain
+    /// may still run on the blocking pool. The store serialises the saves
+    /// themselves.
     writing: Mutex<()>,
 }
 
@@ -115,12 +116,55 @@ mod tests {
         );
     }
 
+    /// The update machine saves on the raw store while the port writes the
+    /// user's changes: set, save and notify, without the port's lock.
+    #[test]
+    fn a_write_racing_a_save_on_the_raw_store_both_succeed() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (store, port) = port_in(&dir);
+        let port = Arc::new(port);
+
+        let writers: Vec<_> = (0..4)
+            .map(|thread| {
+                let port = port.clone();
+                std::thread::spawn(move || {
+                    for round in 0..100 {
+                        let value = json!("x".repeat(1 + (thread + round) % 3 * 2000));
+                        port.write(vec![("mascotMode".to_owned(), value)])
+                            .expect("the write saves");
+                    }
+                })
+            })
+            .collect();
+        let updater = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                for round in 0..400 {
+                    store.set("updates.lastCheck", json!(round));
+                    store.save().expect("the update machine's save succeeds");
+                    store.notify("updates.lastCheck");
+                }
+            })
+        };
+        for writer in writers {
+            writer.join().expect("no write panics");
+        }
+        updater.join().expect("no save panics");
+
+        let on_disk: Value = serde_json::from_slice(
+            &std::fs::read(dir.path().join("settings.json")).expect("file exists"),
+        )
+        .expect("the file is valid JSON");
+        assert!(on_disk["mascotMode"].is_string());
+        assert!(on_disk["updates.lastCheck"].is_number());
+    }
+
     #[test]
     fn a_failed_save_still_announces_and_reports_the_error() {
         let dir = tempfile::tempdir().expect("tempdir");
         let (store, port) = port_in(&dir);
-        // A directory where the save stages its file makes the save fail.
-        std::fs::create_dir(dir.path().join("settings.json.tmp")).expect("mkdir");
+        // A directory where the file belongs makes the save fail.
+        std::fs::create_dir(dir.path().join("settings.json")).expect("mkdir");
         let mut changes = port.changes();
 
         let error = port
@@ -141,7 +185,7 @@ mod tests {
         );
         assert!(
             detail.starts_with(&format!(
-                "save the settings to {}: write ",
+                "save the settings to {}: move the temporary file into place at ",
                 dir.path().join("settings.json").display()
             )),
             "{detail}"

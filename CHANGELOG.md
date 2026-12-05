@@ -167,6 +167,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The Developer Tools console shows the fields of a record dimmer than its
   message: keys in the muted text tone, values one step above.
+- `settings.json` is readable by its owner only.
 - The launcher fades in over about 80 ms and out over about 100 ms
   instead of appearing and vanishing at once. Typing works from the
   first moment, and nothing fades when macOS Reduce motion is on.
