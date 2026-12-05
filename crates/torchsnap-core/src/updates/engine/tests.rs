@@ -14,7 +14,7 @@ use base64::engine::general_purpose::STANDARD;
 use semver::Version;
 
 use super::*;
-use crate::updates::backend::SwapError;
+use crate::updates::backend::{SignaturePolicy, SwapError};
 use crate::updates::download::{DownloadError, Response};
 use crate::updates::location::LocationProblem;
 use crate::updates::testkit::{RawEntry, TestKey, bundle_archive, bundle_entries, gzip, tar_bytes};
@@ -135,20 +135,25 @@ impl BundleSwap for FakeSwap {
         Ok(self.staging_root.path().to_path_buf())
     }
 
-    fn verify_staged(&self, staged: &Path) -> Result<(), SwapError> {
+    fn verify_staged(&self, staged: &Path, policy: SignaturePolicy) -> Result<(), SwapError> {
         self.record(format!(
-            "verify_staged {}",
+            "verify_staged {} {policy:?}",
             staged.file_name().unwrap().to_string_lossy()
         ));
         self.verify_result.clone()
     }
 
-    fn install(&self, staged: &Path, bundle: &Path) -> Result<(), SwapError> {
+    fn install(
+        &self,
+        staged: &Path,
+        bundle: &Path,
+        policy: SignaturePolicy,
+    ) -> Result<(), SwapError> {
         assert!(staged.starts_with(self.staging_root.path()));
         assert!(staged.join("Contents/Info.plist").is_file());
         assert!(staged.join("Contents/MacOS/torchsnap").is_file());
         self.record(format!(
-            "install {} -> {}",
+            "install {} -> {} {policy:?}",
             staged.file_name().unwrap().to_string_lossy(),
             bundle.display()
         ));
@@ -189,6 +194,10 @@ impl Harness {
     }
 
     fn with_swap(swap: FakeSwap) -> Self {
+        Self::with_swap_and_policy(swap, SignaturePolicy::MatchRunningApp)
+    }
+
+    fn with_swap_and_policy(swap: FakeSwap, signature_policy: SignaturePolicy) -> Self {
         let key = TestKey::generate();
         let network = Arc::new(FakeNetwork::default());
         let swap = Arc::new(swap);
@@ -197,6 +206,7 @@ impl Harness {
             Trust {
                 public_key: key.public_key_b64(),
                 allow_local_http: false,
+                signature_policy,
             },
             "aarch64",
             network.clone(),
@@ -305,6 +315,7 @@ fn without_the_test_feature_the_pubkey_variable_is_ignored() {
         Trust {
             public_key: RELEASE_PUBLIC_KEY.to_string(),
             allow_local_http: false,
+            signature_policy: SignaturePolicy::MatchRunningApp,
         }
     );
     assert_eq!(trust(None).public_key, RELEASE_PUBLIC_KEY);
@@ -319,6 +330,7 @@ fn with_the_test_feature_the_pubkey_variable_replaces_the_key() {
         Trust {
             public_key: other.public_key_b64(),
             allow_local_http: true,
+            signature_policy: SignaturePolicy::AnyValid,
         }
     );
     assert_eq!(trust(None).public_key, RELEASE_PUBLIC_KEY);
@@ -380,6 +392,7 @@ fn production_backend_trusts_the_embedded_key_and_https_only() {
     {
         assert_eq!(backend.public_key, RELEASE_PUBLIC_KEY);
         assert!(!backend.allow_local_http);
+        assert_eq!(backend.signature_policy, SignaturePolicy::MatchRunningApp);
     }
 }
 
@@ -549,8 +562,8 @@ fn install_downloads_verifies_stages_and_swaps() {
             "locate",
             "locate",
             "staging_root /Applications/Torchsnap.app",
-            "verify_staged Torchsnap.app",
-            "install Torchsnap.app -> /Applications/Torchsnap.app",
+            "verify_staged Torchsnap.app MatchRunningApp",
+            "install Torchsnap.app -> /Applications/Torchsnap.app MatchRunningApp",
         ]
     );
     let archive_request = &harness.network.requested()[1];
@@ -574,6 +587,25 @@ fn install_downloads_verifies_stages_and_swaps() {
         harness.swap.staging_entries(),
         Vec::<PathBuf>::new(),
         "the staging directory, with the old app in it, is deleted"
+    );
+}
+
+#[test]
+fn install_hands_the_rehearsal_policy_to_the_swap() {
+    let harness = Harness::with_swap_and_policy(
+        FakeSwap::at("/Applications/Torchsnap.app"),
+        SignaturePolicy::AnyValid,
+    );
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    let offer = harness.offer();
+    let (result, _) = harness.install(&offer);
+    assert_eq!(result, Ok(()));
+    assert_eq!(
+        &harness.swap.calls()[3..],
+        [
+            "verify_staged Torchsnap.app AnyValid",
+            "install Torchsnap.app -> /Applications/Torchsnap.app AnyValid",
+        ]
     );
 }
 

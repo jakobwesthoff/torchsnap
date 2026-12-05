@@ -26,8 +26,8 @@ use std::sync::Arc;
 use url::Url;
 
 use super::backend::{
-    BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, SwapError,
-    UpdateBackend,
+    BundleSwap, CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress,
+    SignaturePolicy, SwapError, UpdateBackend,
 };
 use super::download::{DownloadError, Downloader, HttpDownloader};
 use super::extract::{self, ExtractError};
@@ -77,6 +77,7 @@ pub struct FeedBackend {
     feed_url: Url,
     public_key: String,
     allow_local_http: bool,
+    signature_policy: SignaturePolicy,
     /// `std::env::consts::ARCH` in production; the feed's platform keys
     /// are `darwin-<arch>`.
     arch: &'static str,
@@ -98,6 +99,7 @@ struct FeedToken {
 struct Trust {
     public_key: String,
     allow_local_http: bool,
+    signature_policy: SignaturePolicy,
 }
 
 #[cfg(not(feature = "test-update-trust"))]
@@ -105,11 +107,13 @@ fn trust(_pubkey_override: Option<String>) -> Trust {
     Trust {
         public_key: RELEASE_PUBLIC_KEY.to_string(),
         allow_local_http: false,
+        signature_policy: SignaturePolicy::MatchRunningApp,
     }
 }
 
 /// With the feature, the rehearsal's throwaway key replaces the release
-/// key, and a feed on 127.0.0.1 over plain http is accepted.
+/// key, a feed on 127.0.0.1 over plain http is accepted, and the
+/// rehearsal's ad-hoc signed builds pass the code signature check.
 #[cfg(feature = "test-update-trust")]
 fn trust(pubkey_override: Option<String>) -> Trust {
     Trust {
@@ -117,6 +121,7 @@ fn trust(pubkey_override: Option<String>) -> Trust {
             .filter(|key| !key.is_empty())
             .unwrap_or_else(|| RELEASE_PUBLIC_KEY.to_string()),
         allow_local_http: true,
+        signature_policy: SignaturePolicy::AnyValid,
     }
 }
 
@@ -177,6 +182,7 @@ impl FeedBackend {
             feed_url,
             public_key: trust.public_key,
             allow_local_http: trust.allow_local_http,
+            signature_policy: trust.signature_policy,
             arch,
             downloader,
             swap,
@@ -320,7 +326,7 @@ impl UpdateBackend for FeedBackend {
                 },
             })?;
         self.swap
-            .verify_staged(&staged)
+            .verify_staged(&staged, self.signature_policy)
             .map_err(|error| match error {
                 SwapError::InvalidCodeSignature(_) => InstallError::Verification {
                     detail: error.to_string(),
@@ -330,7 +336,7 @@ impl UpdateBackend for FeedBackend {
 
         // The swap.
         progress(Progress::Installing);
-        match self.swap.install(&staged, &bundle) {
+        match self.swap.install(&staged, &bundle, self.signature_policy) {
             Ok(()) => Ok(()),
             Err(SwapError::AuthorizationCancelled) => Err(InstallError::AuthorizationCancelled),
             Err(SwapError::Replace {
