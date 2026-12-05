@@ -383,6 +383,10 @@ const HANDLE_LOGGING_PATHS: &[&str] = &[
     "src/caps/",
 ];
 
+/// The single-instance guard runs before the logger is installed, so
+/// its one `report` helper writes to stderr directly.
+const PRE_LOGGER_PATHS: &[&str] = &["src/single_instance.rs"];
+
 /// The Rust files of the four crates: sources, tests, examples, build
 /// scripts and the core fixture crates.
 fn all_crate_files() -> Vec<PathBuf> {
@@ -442,6 +446,7 @@ fn every_rust_file_starts_with_the_mpl_header() {
 #[test]
 fn no_source_prints_to_a_terminal() {
     let core = crate_dir("torchsnap-core");
+    let app = crate_dir("torchsnap-app");
     let offenders: Vec<PathBuf> = all_crate_files()
         .into_iter()
         .filter(|file| {
@@ -456,7 +461,8 @@ fn no_source_prints_to_a_terminal() {
             let handle_logging = HANDLE_LOGGING_PATHS
                 .iter()
                 .any(|path| file.starts_with(core.join(path)));
-            in_src && !handle_logging
+            let pre_logger = PRE_LOGGER_PATHS.iter().any(|path| *file == app.join(path));
+            in_src && !handle_logging && !pre_logger
         })
         .filter(|file| prints_to_a_terminal(&read(file)))
         .collect();
