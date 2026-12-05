@@ -121,7 +121,7 @@ struct Rig {
 
 fn rig() -> Rig {
     let runtime = WasmRuntime::new().expect("runtime construction succeeds");
-    let component = runtime.compile(WASM).expect("compile the fixture");
+    let component = runtime.compile_shared(WASM);
     let mut state = GadgetState::default_for_test();
     edit_caps(&mut state, |caps| {
         caps.http = Some(Arc::new(HttpCap::open_to_private_addresses(vec![
@@ -697,7 +697,7 @@ use super::lane::LaneTarget;
 /// has to outlive it.
 fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<dyn SlotLinks>) {
     let runtime = WasmRuntime::new().expect("runtime construction succeeds");
-    let component = runtime.compile(wasm).expect("compile the fixture");
+    let component = runtime.compile_shared(wasm);
     let state = GadgetState::default_for_test();
     let instance = Arc::new(
         runtime

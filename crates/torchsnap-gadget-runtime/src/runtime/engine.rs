@@ -178,6 +178,35 @@ impl WasmRuntime {
         Component::new(&self.engine, wasm_bytes).map_err(CompileFailed::wrap)
     }
 
+    /// A test fixture compiled for this engine, through one compiled file
+    /// that every test process of the build shares. nextest runs each test
+    /// in a process of its own, and compiling a fixture costs up to a
+    /// quarter of a second; reading the file back costs a few
+    /// milliseconds.
+    ///
+    /// The file is keyed by the fixture's bytes and the engine's
+    /// compatibility, and written under a temporary name and renamed, so a
+    /// process that reads it while another writes sees the whole file or
+    /// none.
+    #[cfg(test)]
+    pub(crate) fn compile_shared(&self, wasm_bytes: &[u8]) -> Component {
+        let compatibility = self.precompile_compatibility_hex();
+        let key = [wasm_bytes, compatibility.as_bytes()].concat();
+        let dir = torchsnap_test_support::compile_cache::dir_for(&key, |dir| {
+            if dir.join("fixture.cwasm").exists() {
+                return;
+            }
+            let component = self.compile(wasm_bytes).expect("the fixture compiles");
+            let bytes = Self::serialize_component(&component).expect("the fixture serializes");
+            let partial = dir.join(format!("fixture.cwasm.{}", std::process::id()));
+            std::fs::write(&partial, bytes).expect("the compiled fixture is written");
+            std::fs::rename(&partial, dir.join("fixture.cwasm"))
+                .expect("the compiled fixture takes its name");
+        });
+        self.deserialize_component(&dir.join("fixture.cwasm"))
+            .expect("a compiled fixture of this engine reads back")
+    }
+
     /// Instantiate a compiled component into a ready-to-call
     /// gadget instance.
     ///

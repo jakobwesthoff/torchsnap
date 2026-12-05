@@ -48,9 +48,7 @@ struct Rig {
 /// at load, such as a lookup without the grant, is not reached here.
 fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
     let runtime = WasmRuntime::new().expect("runtime construction succeeds");
-    let component = runtime
-        .compile(ASYNC_GADGET_WASM)
-        .expect("compile the async fixture");
+    let component = runtime.compile_shared(ASYNC_GADGET_WASM);
     let mut state = GadgetState::default_for_test();
     edit_caps(&mut state, |caps| {
         caps.command = Some(Arc::new(CommandCap::from_compiled_rules(

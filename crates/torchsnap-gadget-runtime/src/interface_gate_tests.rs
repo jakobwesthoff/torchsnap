@@ -225,7 +225,7 @@ fn individual_cap_presence_checked_correctly() {
 #[test]
 fn validate_passes_for_minimal_gadget_with_empty_caps() {
     let runtime = test_runtime();
-    let component = runtime.compile(MINIMAL_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(MINIMAL_GADGET_WASM);
     validate(&component, runtime.engine(), &empty_caps(), "minimal")
         .expect("minimal gadget should pass with no caps");
 }
@@ -235,7 +235,7 @@ fn validate_passes_for_minimal_gadget_with_empty_caps() {
 #[test]
 fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
     let runtime = test_runtime();
-    let component = runtime.compile(REQUESTS_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(REQUESTS_GADGET_WASM);
     let imports: Vec<String> = component
         .component_type()
         .imports(runtime.engine())
@@ -277,7 +277,7 @@ fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
 /// without the grant of one of them it does not load.
 fn missing_for(edit: impl FnOnce(&mut ProvisionedCaps)) -> String {
     let runtime = test_runtime();
-    let component = runtime.compile(ASYNC_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(ASYNC_GADGET_WASM);
     let (mut caps, _dir) = async_caps();
     edit(&mut caps);
     validate(&component, runtime.engine(), &caps, "async")
@@ -288,7 +288,7 @@ fn missing_for(edit: impl FnOnce(&mut ProvisionedCaps)) -> String {
 #[test]
 fn a_gadget_importing_http_command_and_website_metadata_loads_with_their_grants() {
     let runtime = test_runtime();
-    let component = runtime.compile(ASYNC_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(ASYNC_GADGET_WASM);
     let (caps, _dir) = async_caps();
     validate(&component, runtime.engine(), &caps, "async")
         .expect("every gated import has its grant");
@@ -325,7 +325,7 @@ fn a_gadget_importing_website_metadata_without_the_grant_is_refused_at_load() {
 #[test]
 fn validate_passes_when_gated_imports_are_provisioned() {
     let runtime = test_runtime();
-    let component = runtime.compile(OPENER_HTTP_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let (caps, _dir) = full_caps();
     validate(&component, runtime.engine(), &caps, "opener-http")
         .expect("should pass when opener+path-resolver are provisioned");
@@ -336,7 +336,7 @@ fn validate_passes_when_gated_imports_are_provisioned() {
 #[test]
 fn validate_rejects_missing_gated_imports() {
     let runtime = test_runtime();
-    let component = runtime.compile(OPENER_HTTP_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let err = validate(&component, runtime.engine(), &empty_caps(), "test-gadget")
         .expect_err("should fail with empty caps");
     let msg = format!("{err}");
@@ -359,7 +359,7 @@ fn validate_rejects_missing_gated_imports() {
 #[test]
 fn validate_lists_only_missing_interfaces() {
     let runtime = test_runtime();
-    let component = runtime.compile(OPENER_HTTP_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let (mut caps, _dir) = full_caps();
     caps.opener = None;
     let err = validate(&component, runtime.engine(), &caps, "test")
@@ -376,7 +376,7 @@ fn validate_lists_only_missing_interfaces() {
 #[test]
 fn validate_error_is_sorted() {
     let runtime = test_runtime();
-    let component = runtime.compile(OPENER_HTTP_GADGET_WASM).expect("compile");
+    let component = runtime.compile_shared(OPENER_HTTP_GADGET_WASM);
     let err =
         validate(&component, runtime.engine(), &empty_caps(), "test").expect_err("should fail");
     let msg = format!("{err}");
@@ -724,7 +724,7 @@ fn wasm_of(dir: &std::path::Path) -> Option<std::path::PathBuf> {
 /// The component at `path`, compiled.
 fn compiled(runtime: &WasmRuntime, path: &std::path::Path) -> wasmtime::component::Component {
     let wasm = std::fs::read(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    runtime.compile(&wasm).expect("the component compiles")
+    runtime.compile_shared(&wasm)
 }
 
 /// Every import of `component` that names the gadget API.

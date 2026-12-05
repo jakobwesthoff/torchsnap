@@ -31,9 +31,7 @@ const MIB: usize = 1024 * 1024;
 /// An instance of the fixture under `limits`.
 fn instance_under(limits: GuestLimits) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
-    let component = runtime
-        .compile(BOUNDS_GADGET_WASM)
-        .expect("compile the bounds fixture");
+    let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
     let instance = runtime
         .instantiate("bounds-gadget", &component, &quiet_console(), caps)
@@ -402,9 +400,7 @@ fn an_instantiation_that_fails_for_no_bound_names_no_bound() {
         ..GuestLimits::default()
     })
     .expect("runtime construction succeeds");
-    let component = runtime
-        .compile(BOUNDS_GADGET_WASM)
-        .expect("compile the bounds fixture");
+    let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
 
     let Err(error) = runtime.instantiate("bounds-gadget", &component, &quiet_console(), caps)
@@ -427,9 +423,7 @@ fn a_loop_while_instantiating_is_reported_as_exceeding_the_time_limit() {
         ..fast_limits()
     };
     let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
-    let component = runtime
-        .compile(LOOP_AT_START_WASM)
-        .expect("compile the looping component");
+    let component = runtime.compile_shared(LOOP_AT_START_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
 
     let error = answers_within_ten_seconds(move || {
@@ -662,9 +656,7 @@ fn instance_recorded_with(
     torchsnap_console::Collector,
 ) {
     let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
-    let component = runtime
-        .compile(BOUNDS_GADGET_WASM)
-        .expect("compile the bounds fixture");
+    let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let (context, collector) = collecting_console();
     let instance = runtime
         .instantiate("bounds-gadget", &component, &context, caps)
@@ -801,9 +793,7 @@ fn a_start_past_its_slow_time_is_reported() {
         ..GuestLimits::default()
     };
     let runtime = WasmRuntime::with_limits(limits).expect("runtime");
-    let component = runtime
-        .compile(LOOP_AT_START_WASM)
-        .expect("compile the looping component");
+    let component = runtime.compile_shared(LOOP_AT_START_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
     let (context, collector) = collecting_console();
 
