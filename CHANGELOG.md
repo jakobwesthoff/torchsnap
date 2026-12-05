@@ -209,7 +209,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its backtrace.
 - The developer console shows the date on a divider line between two records
   that lie on different days, so a session across midnight no longer
-  looks out of order. The Time column still shows the time only.
+  looks out of order. The line reads "Date changed: 2026-11-18" on a
+  tinted band, and a screen reader reads it the same way. The Time column
+  still shows the time only.
 
 ### Changed
 

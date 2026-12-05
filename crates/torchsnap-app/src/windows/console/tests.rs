@@ -2542,6 +2542,26 @@ fn a_divider_shows_where_the_day_changes(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_divider_band_spans_the_width_of_the_record_rows(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(
+        vec![
+            at_millis(1, DAY_MILLIS - 1000),
+            at_millis(2, DAY_MILLIS + 1000),
+        ],
+        0,
+    );
+    visual.run_until_parked();
+
+    let divider = cell(visual, "console-day", 2);
+    let row = cell(visual, "console-row", 2);
+    assert_eq!(divider.left(), row.left(), "{divider:?} {row:?}");
+    assert_eq!(divider.right(), row.right(), "{divider:?} {row:?}");
+}
+
+#[gpui::test]
 fn a_gap_between_two_days_puts_the_divider_before_the_later_record(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     open_in_utc(&fake, cx);

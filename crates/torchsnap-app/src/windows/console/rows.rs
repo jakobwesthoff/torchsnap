@@ -155,9 +155,16 @@ impl ClockZone {
     }
 }
 
-/// The divider's node, named by the day it announces.
+/// What the divider says, and what its node is named. The text is a string
+/// child that assistive technology does not see, so the node carries it as
+/// its name.
+fn day_label(day: &str) -> String {
+    format!("Date changed: {day}")
+}
+
+/// The divider's node, named by the text it shows.
 fn day_accessible(day: &str) -> Accessible {
-    Accessible::labelled(Role::Group, day.to_owned())
+    Accessible::labelled(Role::Group, day_label(day))
 }
 
 /// `HH:MM:SS.mmm` of the record in `zone`.
@@ -385,7 +392,8 @@ fn gap_row(index: usize, missed: u64, cx: &App) -> AnyElement {
 fn day_divider(seq: u64, day: &str, cx: &App) -> AnyElement {
     let palette = theme::palette(cx);
     let theme = theme::Theme::of(cx);
-    let text = SharedString::from(day.to_owned());
+    let app_colors = AppColors::of(cx);
+    let text = SharedString::from(day_label(day));
     day_accessible(day)
         .apply(div().id(ElementId::NamedInteger("console-day".into(), seq)))
         .debug_selector(cell_selector("console-day", seq))
@@ -393,13 +401,13 @@ fn day_divider(seq: u64, day: &str, cx: &App) -> AnyElement {
         .items_center()
         .justify_center()
         .h(px(28.))
-        .mx(px(12.))
         .border_t_1()
         .border_b_1()
         .border_color(palette.border_divider)
+        .bg(app_colors.console_day_divider)
         .font_family(theme.fonts.mono)
         .text_size(px(11.))
-        .text_color(palette.text_tertiary)
+        .text_color(palette.text_secondary)
         .child(text)
         .into_any_element()
 }
@@ -843,10 +851,15 @@ mod zone_tests {
     }
 
     #[test]
-    fn the_divider_is_a_group_named_by_its_day() {
+    fn the_divider_says_that_the_date_changed() {
+        assert_eq!(day_label("1970-01-02"), "Date changed: 1970-01-02");
+    }
+
+    #[test]
+    fn the_divider_is_a_group_named_by_its_text() {
         assert_eq!(
             day_accessible("1970-01-02"),
-            Accessible::labelled(Role::Group, "1970-01-02")
+            Accessible::labelled(Role::Group, "Date changed: 1970-01-02")
         );
     }
 

@@ -34,6 +34,11 @@ pub struct AppColors {
     /// outline is near black and vanishes on the dark surface, so a pale
     /// rim keeps the ears and head readable; light has none.
     pub emblem_rim: Hsla,
+
+    /// The band behind the console's date divider. It differs from the
+    /// list's surface and from the divider's own border, and the
+    /// theme's `text_secondary` reads on it at 4.5:1 or more.
+    pub console_day_divider: Hsla,
 }
 
 impl AppColors {
@@ -68,6 +73,8 @@ impl AppColors {
             ],
 
             emblem_rim: gpui::transparent_black(),
+
+            console_day_divider: rgb(0xe5e7eb).into(),
         }
     }
 
@@ -100,6 +107,8 @@ impl AppColors {
             ],
 
             emblem_rim: Hsla::from(rgb(0xf3efe2)).alpha(0.75),
+
+            console_day_divider: rgb(0x262628).into(),
         }
     }
 
@@ -204,6 +213,28 @@ mod tests {
             contrast(rim, surface) >= 3.0,
             "the rim stands out from the dark surface"
         );
+    }
+
+    #[test]
+    fn the_day_divider_stands_out_from_the_rows_around_it_and_from_its_own_border() {
+        for (palette, colors) in both() {
+            let band = colors.console_day_divider;
+            assert_ne!(band, palette.surface, "the band is not the list's surface");
+            assert_ne!(band, palette.surface_hover, "nor a hovered row");
+            assert_ne!(
+                band, palette.border_divider,
+                "nor the border above and below it"
+            );
+        }
+    }
+
+    #[test]
+    fn the_day_divider_text_reads_on_its_band_in_both_appearances() {
+        for (palette, colors) in both() {
+            let band = gpui::Rgba::from(colors.console_day_divider);
+            let ratio = contrast(over(palette.text_secondary, band), band);
+            assert!(ratio >= 4.5, "{ratio}");
+        }
     }
 
     #[test]
