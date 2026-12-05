@@ -8,7 +8,9 @@
 //! converted to sRGB). The theme lives in a GPUI global that follows the OS
 //! appearance. There is no theme setting. Each window root calls
 //! [`Theme::sync`] when its window's appearance changes, and components
-//! read [`Theme::of`] inside `render`.
+//! read [`Theme::of`] inside `render`. A host that wants other colours
+//! installs its own [`ThemeSet`] with [`Theme::install`]; without one the
+//! standard set applies.
 
 pub mod colors;
 pub mod metrics;
@@ -45,6 +47,31 @@ pub struct Fonts {
     pub mono: &'static str,
 }
 
+/// The colours of both appearances. [`Theme::sync`] and [`Theme::force`]
+/// pick the one that matches the appearance they are given.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ThemeSet {
+    pub light: Colors,
+    pub dark: Colors,
+}
+
+impl ThemeSet {
+    /// The colours a theme has until a host installs its own.
+    pub fn standard() -> Self {
+        Self {
+            light: Colors::light(),
+            dark: Colors::dark(),
+        }
+    }
+
+    fn colors(&self, appearance: Appearance) -> Colors {
+        match appearance {
+            Appearance::Light => self.light,
+            Appearance::Dark => self.dark,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     pub appearance: Appearance,
@@ -58,13 +85,10 @@ pub struct Theme {
 }
 
 impl Theme {
-    fn new(appearance: Appearance, reduce_motion: bool) -> Self {
+    fn new(set: &ThemeSet, appearance: Appearance, reduce_motion: bool) -> Self {
         Self {
             appearance,
-            colors: match appearance {
-                Appearance::Light => Colors::light(),
-                Appearance::Dark => Colors::dark(),
-            },
+            colors: set.colors(appearance),
             metrics: Metrics::standard(),
             fonts: Fonts {
                 sans: crate::assets::FONT_FAMILY,
@@ -77,8 +101,10 @@ impl Theme {
     /// The active theme, light until one is installed so that a window
     /// drawn before start-up (a test) still renders.
     pub fn of(cx: &App) -> Self {
-        cx.try_global::<ThemeState>()
-            .map_or_else(|| Self::new(Appearance::Light, false), |state| state.theme)
+        cx.try_global::<ThemeState>().map_or_else(
+            || Self::new(&ThemeSet::standard(), Appearance::Light, false),
+            |state| state.theme,
+        )
     }
 
     /// Installs the theme of `appearance` and redraws every window, since a
@@ -95,23 +121,52 @@ impl Theme {
         if installed {
             return false;
         }
+        let set = Self::installed_set(cx);
         cx.set_global(ThemeState {
-            theme: Self::new(wanted, reduce_motion),
+            theme: Self::new(&set, wanted, reduce_motion),
+            set,
             forced: false,
         });
         cx.refresh_windows();
         true
     }
 
+    /// Installs `set` as the colours of both appearances. The theme is
+    /// rebuilt at once from the appearance, `reduce_motion` and pin it has
+    /// now, so the new colours show without another [`Theme::sync`]
+    /// (which does nothing while the appearance is unchanged).
+    pub fn install(set: ThemeSet, cx: &mut App) {
+        let (appearance, reduce_motion, forced) = match cx.try_global::<ThemeState>() {
+            Some(state) => (
+                state.theme.appearance,
+                state.theme.reduce_motion,
+                state.forced,
+            ),
+            None => (Appearance::Light, false, false),
+        };
+        cx.set_global(ThemeState {
+            theme: Self::new(&set, appearance, reduce_motion),
+            set,
+            forced,
+        });
+        cx.refresh_windows();
+    }
+
+    fn installed_set(cx: &App) -> ThemeSet {
+        cx.try_global::<ThemeState>()
+            .map_or_else(ThemeSet::standard, |state| state.set)
+    }
+
     /// Records the OS's Reduce Motion setting and redraws when it changed.
     pub fn set_reduce_motion(reduce_motion: bool, cx: &mut App) {
-        let mut state = cx
-            .try_global::<ThemeState>()
-            .copied()
-            .unwrap_or_else(|| ThemeState {
-                theme: Self::new(Appearance::Light, false),
+        let mut state = cx.try_global::<ThemeState>().copied().unwrap_or_else(|| {
+            let set = ThemeSet::standard();
+            ThemeState {
+                theme: Self::new(&set, Appearance::Light, false),
+                set,
                 forced: false,
-            });
+            }
+        });
         if state.theme.reduce_motion == reduce_motion && cx.has_global::<ThemeState>() {
             return;
         }
@@ -126,8 +181,10 @@ impl Theme {
     #[cfg(any(test, feature = "test-support"))]
     pub fn force(appearance: WindowAppearance, cx: &mut App) {
         let reduce_motion = Self::of(cx).reduce_motion;
+        let set = Self::installed_set(cx);
         cx.set_global(ThemeState {
-            theme: Self::new(Appearance::from(appearance), reduce_motion),
+            theme: Self::new(&set, Appearance::from(appearance), reduce_motion),
+            set,
             forced: true,
         });
         cx.refresh_windows();
@@ -137,6 +194,9 @@ impl Theme {
 #[derive(Clone, Copy)]
 struct ThemeState {
     theme: Theme,
+    /// What `theme` is built from, kept so a change of appearance can
+    /// rebuild it.
+    set: ThemeSet,
     forced: bool,
 }
 
@@ -249,6 +309,88 @@ mod tests {
         });
     }
 
+    /// Colours no appearance of the standard set has.
+    fn custom_set() -> ThemeSet {
+        ThemeSet {
+            light: Colors {
+                accent: gpui::red(),
+                ..Colors::light()
+            },
+            dark: Colors {
+                accent: gpui::blue(),
+                ..Colors::dark()
+            },
+        }
+    }
+
+    #[gpui::test]
+    fn an_installed_set_is_used_by_the_next_sync(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::install(custom_set(), cx);
+            assert_eq!(palette(cx), custom_set().light);
+            Theme::sync(WindowAppearance::Dark, cx);
+            assert_eq!(palette(cx), custom_set().dark);
+            Theme::sync(WindowAppearance::Light, cx);
+            assert_eq!(palette(cx), custom_set().light);
+        });
+    }
+
+    #[gpui::test]
+    fn installing_after_a_sync_takes_effect_without_another_sync(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::sync(WindowAppearance::Dark, cx);
+            assert_eq!(palette(cx), Colors::dark());
+            Theme::install(custom_set(), cx);
+            assert_eq!(Theme::of(cx).appearance, Appearance::Dark);
+            assert_eq!(palette(cx), custom_set().dark);
+            // The appearance did not change, so a sync has nothing to do.
+            assert!(!Theme::sync(WindowAppearance::Dark, cx));
+            assert_eq!(palette(cx), custom_set().dark);
+        });
+    }
+
+    #[gpui::test]
+    fn a_second_install_replaces_the_first_for_the_same_appearance(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::sync(WindowAppearance::Dark, cx);
+            Theme::install(custom_set(), cx);
+            Theme::install(ThemeSet::standard(), cx);
+            assert_eq!(palette(cx), Colors::dark());
+        });
+    }
+
+    #[gpui::test]
+    fn installing_keeps_reduce_motion(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::set_reduce_motion(true, cx);
+            Theme::install(custom_set(), cx);
+            assert!(Theme::of(cx).reduce_motion);
+            Theme::set_reduce_motion(false, cx);
+            assert_eq!(palette(cx), custom_set().light);
+        });
+    }
+
+    #[gpui::test]
+    fn installing_while_forced_keeps_the_pin_and_takes_the_colours(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            Theme::force(WindowAppearance::Dark, cx);
+            Theme::install(custom_set(), cx);
+            assert_eq!(palette(cx), custom_set().dark);
+            assert!(!Theme::sync(WindowAppearance::Light, cx));
+            assert_eq!(palette(cx), custom_set().dark);
+            // A new force builds from the installed set too.
+            Theme::force(WindowAppearance::Light, cx);
+            assert_eq!(palette(cx), custom_set().light);
+        });
+    }
+
+    #[test]
+    fn the_standard_set_is_the_two_standard_palettes() {
+        let set = ThemeSet::standard();
+        assert_eq!(set.light, Colors::light());
+        assert_eq!(set.dark, Colors::dark());
+    }
+
     #[gpui::test]
     fn the_launcher_names_still_work(cx: &mut TestAppContext) {
         cx.update(|cx| {
@@ -259,7 +401,7 @@ mod tests {
 
     #[test]
     fn fonts_are_inter_and_the_mono_face_of_the_assets() {
-        let fonts = Theme::new(Appearance::Light, false).fonts;
+        let fonts = Theme::new(&ThemeSet::standard(), Appearance::Light, false).fonts;
         assert_eq!(fonts.sans, "Inter");
         assert_eq!(fonts.mono, crate::assets::MONO_FONT_FAMILY);
     }
