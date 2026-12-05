@@ -430,3 +430,82 @@ fn a_query_in_a_migration_runs_once() {
         .expect("count");
     assert_eq!(rows, 1);
 }
+
+// =========================================================
+// A second connection to the same file
+// =========================================================
+
+/// Set by the busy handler of the second connection in
+/// [`a_connection_runs_no_migration_another_committed_while_it_waited`].
+static SECOND_WAITS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Notes that the second connection waits for the lock, and keeps it
+/// trying.
+fn note_the_wait(_count: i32) -> bool {
+    SECOND_WAITS.store(true, std::sync::atomic::Ordering::SeqCst);
+    std::thread::yield_now();
+    true
+}
+
+/// A given-up worker can still migrate while the gadget's database opens
+/// again on a new connection. The new one reads `user_version` before the
+/// other commits and waits for the write lock; it then finds the migration
+/// run and seeds nothing twice.
+#[test]
+fn a_connection_runs_no_migration_another_committed_while_it_waited() {
+    let path = std::env::temp_dir().join(format!(
+        "torchsnap-gadget-sql-race-{}.sqlite3",
+        std::process::id()
+    ));
+    let seed = (
+        "seed.sql",
+        "CREATE TABLE IF NOT EXISTS seeds (x); INSERT INTO seeds VALUES (1);",
+    );
+    let first = Connection::open(&path).expect("open the file");
+    first
+        .pragma_update(None, "journal_mode", "wal")
+        .expect("readers do not wait for the writer");
+    first
+        .busy_timeout(std::time::Duration::from_secs(10))
+        .expect("set the busy timeout");
+    first
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("take the write lock");
+
+    let second = std::thread::spawn({
+        let path = path.clone();
+        move || {
+            let conn = Connection::open(&path).expect("open the file");
+            conn.busy_handler(Some(note_the_wait))
+                .expect("install the busy handler");
+            crate::confine::confine_connection(&conn).expect("the confinement installs");
+            crate::restrict(&conn).expect("the gadget's rules install");
+            run(&conn, &[seed]).map_err(|error| format!("{error:#}"))
+        }
+    });
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !SECOND_WAITS.load(std::sync::atomic::Ordering::SeqCst) {
+        assert!(
+            std::time::Instant::now() < until,
+            "the second connection never waited"
+        );
+        std::thread::yield_now();
+    }
+    first
+        .execute_batch(&format!("{} PRAGMA user_version = 1; COMMIT;", seed.1))
+        .expect("the first connection migrates");
+    let migrated = second.join().expect("the second connection does not panic");
+    let seeded: i64 = first
+        .query_row("SELECT count(*) FROM seeds", [], |row| row.get(0))
+        .expect("count the seeds");
+    drop(first);
+    for file in ["", "-wal", "-shm"] {
+        let file = std::path::PathBuf::from(format!("{}{file}", path.display()));
+        if file.exists() {
+            std::fs::remove_file(&file).expect("remove the test database");
+        }
+    }
+
+    migrated.expect("the second connection's open succeeds");
+    assert_eq!(seeded, 1, "the seed ran twice");
+}

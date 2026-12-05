@@ -561,7 +561,10 @@ fn a_database_with_a_negative_user_version_does_not_open() {
 
     let error = open_error(&dir, &[ITEMS]);
 
-    assert!(error.contains("user_version"), "{error}");
+    assert!(
+        error.starts_with("run database migrations: the database's user_version -1 is negative"),
+        "{error}"
+    );
     assert!(!has_table(&dir, "items"));
 }
 

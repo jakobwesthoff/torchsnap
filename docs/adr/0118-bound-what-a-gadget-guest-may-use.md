@@ -84,8 +84,11 @@ start, before the guest's `enable`, and not while the app loads its gadgets.
 A gadget that is off opens no database, and a migration that reaches its
 deadline fails the gadget's start. The host runs the pending migrations of
 an open in one transaction of its own, which takes the write lock first
-(`BEGIN IMMEDIATE`) and sets `user_version` to the number of migrations
-that ran before it commits. A migration that fails rolls back every
+(`BEGIN IMMEDIATE`), reads `user_version` again under it, runs the
+migrations past that count and sets `user_version` to the number of
+migrations before it commits; a connection that waited for the lock while
+another one, such as a given-up open's, ran the same migrations runs
+none of them again. A migration that fails rolls back every
 migration of that open, so the next start runs them again from the same
 database. A migration cannot begin, commit, end or roll back a
 transaction of its own: those statements fail with "not authorized", and

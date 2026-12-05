@@ -37,13 +37,13 @@ pub fn run(
     migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<()> {
-    let applied = applied(conn, migrations.len())?;
-    let pending = &migrations[applied..];
-    if pending.is_empty() {
+    // A look without the write lock, so an open of a database that is up
+    // to date takes none.
+    if applied(conn, migrations.len())? == migrations.len() {
         return Ok(());
     }
     let previous = set_limits(conn, &MIGRATION_SIZE_LIMITS)?;
-    let migrated = migrate(conn, pending, migrations.len(), stop);
+    let migrated = migrate(conn, migrations, stop);
     let limits_restored = set_limits(conn, &previous).map(drop);
     let restored = conn
         .authorizer(Some(crate::policy::authorize_guest))
@@ -79,12 +79,11 @@ fn applied(conn: &Connection, declared: usize) -> anyhow::Result<usize> {
     Ok(applied)
 }
 
-/// Runs `pending` in a transaction of its own and sets `user_version` to
-/// `declared`, or rolls back.
+/// Runs the migrations of `migrations` that have not run in a transaction
+/// of its own and sets `user_version` to their count, or rolls back.
 fn migrate(
     conn: &Connection,
-    pending: &[(&str, &str)],
-    declared: usize,
+    migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<()> {
     as_host(conn)?;
@@ -93,16 +92,19 @@ fn migrate(
     // retry when another connection wrote meanwhile.
     conn.execute_batch("BEGIN IMMEDIATE")
         .context("begin the migrations' transaction")?;
-    run_pending(conn, pending, declared, stop).map_err(|error| roll_back(conn, error))
+    run_pending(conn, migrations, stop).map_err(|error| roll_back(conn, error))
 }
 
 fn run_pending(
     conn: &Connection,
-    pending: &[(&str, &str)],
-    declared: usize,
+    migrations: &[(&str, &str)],
     stop: &dyn Fn() -> bool,
 ) -> anyhow::Result<()> {
-    for (name, sql) in pending {
+    // Another connection to the file, the worker of an open that was given
+    // up, may have committed migrations between the first look and the
+    // lock, so the count is read again under it.
+    let applied = applied(conn, migrations.len())?;
+    for (name, sql) in &migrations[applied..] {
         conn.authorizer(Some(crate::policy::authorize_migration))
             .context("install the allowlists of a migration")?;
         run_file(conn, sql, stop).map_err(|error| {
@@ -127,7 +129,7 @@ fn run_pending(
         }
     }
     as_host(conn)?;
-    let version = i64::try_from(declared).context("count the migrations")?;
+    let version = i64::try_from(migrations.len()).context("count the migrations")?;
     conn.pragma_update(None, "user_version", version)
         .context("count the migrations in user_version")?;
     conn.execute_batch("COMMIT")
