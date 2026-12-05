@@ -21,7 +21,7 @@ use torchsnap_gadget_ui::ui::geometry::{
     CollectionGeometry, LayoutGeometry, Move, RowSize, SectionSpan,
 };
 
-use crate::shared::gadget_view::{self, ListLayout, ListOrder, SurfaceMeasure, SurfaceStop};
+use super::gadget_view::{self, ListLayout, ListOrder, SurfaceMeasure, SurfaceStop};
 
 /// A stop by what identifies it across trees.
 #[derive(Debug, Clone, PartialEq, Eq)]

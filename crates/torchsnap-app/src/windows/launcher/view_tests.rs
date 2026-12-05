@@ -1801,7 +1801,7 @@ fn an_ended_action_opened_view_returns_to_its_result_list(cx: &mut TestAppContex
 // =========================================================
 
 use super::super::{CHANGE_DWELL, CHANGED_NOTICE};
-use crate::shared::gadget_view::SurfaceStop;
+use super::gadget_view::SurfaceStop;
 
 /// An inline titled `result` over `fruit`, each with a Paste action and
 /// `cherry` also with a delete action.
@@ -5595,7 +5595,7 @@ fn a_link_in_the_views_inline_opens_through_the_host_and_a_click_beside_it_copie
     assert!(activations(&calls).is_empty(), "the link copies nothing");
 
     let frame = cx
-        .debug_bounds(crate::shared::gadget_view::FRAME_ID)
+        .debug_bounds(super::gadget_view::FRAME_ID)
         .expect("the inline is drawn");
     cx.simulate_click(
         gpui::point(

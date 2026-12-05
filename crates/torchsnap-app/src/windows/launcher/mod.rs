@@ -35,6 +35,7 @@ use torchsnap_ui::motion;
 use torchsnap_ui::overlay::modal::BehindModal;
 use torchsnap_ui::prelude::*;
 
+use self::gadget_view::ViewSurface;
 use crate::app_state::AppState;
 use crate::models::gadgets::{
     GadgetsModel, crash_notice_plural_text, crash_notice_text, load_failure_text,
@@ -47,7 +48,6 @@ use crate::ports::launcher::{
     Action, ActionSlot, EntryIcon, InlineView, LauncherPort, PostAction, SearchHandle,
     SearchMessage, SourcedEntry,
 };
-use crate::shared::gadget_view::{self, ViewSurface};
 use crate::shared::launcher_parts::icons::{IconCache, IconKey, IconState};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
@@ -72,6 +72,7 @@ mod confirm;
 mod content_images;
 mod escape;
 mod gadget_effects;
+mod gadget_view;
 #[cfg(test)]
 mod inline_tests;
 mod inline_view;

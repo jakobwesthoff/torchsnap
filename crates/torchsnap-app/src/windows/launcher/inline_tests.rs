@@ -19,10 +19,10 @@ use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContex
 use torchsnap_gadget_ui::model::{Caps, Content};
 use torchsnap_gadget_ui::ui;
 
+use super::gadget_view::{CONTENT_ID, FRAME_ID};
 use super::session::LauncherWindow;
 use super::*;
 use crate::ports::launcher::{Action, IconBytes, InlineContent, SearchSink};
-use crate::shared::gadget_view::{CONTENT_ID, FRAME_ID};
 use crate::shared::launcher_parts::slots::ALL_SLOTS;
 
 // =========================================================

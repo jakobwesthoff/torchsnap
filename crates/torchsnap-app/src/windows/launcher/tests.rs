@@ -388,7 +388,7 @@ fn cmd_backspace_clears_the_query_without_a_delete_slot_with_the_keys_bound_as_t
 /// measured it, which the card's width is.
 #[test]
 fn a_views_list_is_as_wide_as_the_card() {
-    assert_eq!(crate::shared::gadget_view::LIST_WIDTH, CARD_WIDTH);
+    assert_eq!(super::gadget_view::LIST_WIDTH, CARD_WIDTH);
 }
 
 /// The text field's keys are one entry of the key table, shared by

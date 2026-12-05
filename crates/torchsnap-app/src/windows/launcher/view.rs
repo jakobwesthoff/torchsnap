@@ -27,6 +27,7 @@ use super::actions::Step;
 use super::announce::VIEW_SPEECH_WINDOW;
 use super::confirm::{ConfirmTarget, Confirmation};
 use super::escape::{self, Activation, EscapeOutcome, EscapeState};
+use super::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
 use super::view_stack::{OpenOrigin, RequestedView};
 use super::view_stops::{self, ResultStops, StopGeometry, StopKey, ViewStops};
 use super::{
@@ -37,7 +38,6 @@ use crate::ports::launcher::{
     OpenViewRequest, Route, ViewEnd, ViewImages, ViewInput, ViewMarkdown, ViewMessage, ViewRefused,
     ViewSession, ViewTree, ViewWindow,
 };
-use crate::shared::gadget_view::{self, ListLayout, SurfaceMeasure, SurfaceStop};
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;

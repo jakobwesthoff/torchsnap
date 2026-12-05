@@ -5,8 +5,7 @@
 //! A gadget's view drawn from plain data: the validated tree, what the
 //! host's matcher kept of its list, the selected stop and the scroll
 //! position, the icons as the window's cache has them, and callbacks for
-//! hover and click. It names no port and no model, so any window can draw
-//! a view.
+//! hover and click. It names no port and no model.
 //!
 //! The view stands top to bottom as the model crate lays it out: the
 //! display nodes above, the inline, the nodes between, the list, the nodes
@@ -46,7 +45,9 @@ use torchsnap_ui::theme::Theme;
 use torchsnap_ui::traits::Selectable as _;
 
 pub use content::{InlineIcon, caption, icon_points, node_icons};
-pub use inline::{CONTENT_ID, FRAME_ID, InlineFrame};
+pub use inline::InlineFrame;
+#[cfg(test)]
+pub use inline::{CONTENT_ID, FRAME_ID};
 pub use status::announced_text;
 
 pub use collection::ListOrder;

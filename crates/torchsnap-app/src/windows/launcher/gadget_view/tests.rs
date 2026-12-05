@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Tests of the shared view renderer: what each node says, how the list
+//! Tests of the view renderer: what each node says, how the list
 //! is cut for a frame, and a view drawn in a test window.
 
 use std::collections::HashMap;

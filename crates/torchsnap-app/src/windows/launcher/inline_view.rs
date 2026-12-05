@@ -4,7 +4,7 @@
 
 //! The inline view of a search: the one gadget-drawn view above the rows
 //! (ADR 0120). The shared renderer draws its frame
-//! (`shared::gadget_view`); what the frame says, its option key and its
+//! (`gadget_view`); what the frame says, its option key and its
 //! icons are the launcher's, since they read the port's `InlineView`.
 //!
 //! For assistive technology the frame is one option of the results list,
@@ -14,8 +14,8 @@ use torchsnap_gadget_ui::ui::IconSize;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::traits::Selectable as _;
 
-pub(super) use crate::shared::gadget_view::{InlineFrame, InlineIcon, icon_points};
-use crate::shared::gadget_view::{inline_label, node_icons};
+pub(super) use super::gadget_view::{InlineFrame, InlineIcon, icon_points};
+use super::gadget_view::{inline_label, node_icons};
 
 use crate::ports::launcher::{EntryIcon, InlineContent, InlineView};
 

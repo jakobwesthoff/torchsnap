@@ -28,9 +28,9 @@ use std::time::{Duration, Instant};
 use gpui::{Context, Task, Window};
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
+use super::gadget_view::{ImageRequest, ShownImage};
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};
 use crate::ports::launcher::ViewImages;
-use crate::shared::gadget_view::{ImageRequest, ShownImage};
 
 /// The most decoded picture bytes the launcher keeps for one gadget.
 pub(super) const GADGET_CACHE_BYTES: u64 = 64 * 1024 * 1024;

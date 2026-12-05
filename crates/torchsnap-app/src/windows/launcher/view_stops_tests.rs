@@ -14,9 +14,9 @@ use torchsnap_gadget_ui::ui::geometry::{CollectionGeometry, LayoutGeometry, RowS
 use torchsnap_gadget_ui::ui::layout::{ROW_HEIGHT, SECTION_HEADER_HEIGHT};
 
 use super::super::results::ListState;
+use super::gadget_view::list_layout;
 use super::*;
 use crate::ports::launcher::EntryIcon;
-use crate::shared::gadget_view::list_layout;
 
 /// `node` as the host's validator passes a view.
 pub(super) fn view_of(node: ui::Node<String>) -> Arc<ValidView<EntryIcon>> {
@@ -60,7 +60,7 @@ fn stops_of(view: &ValidView<EntryIcon>, query: &str) -> (ViewStops, Option<List
         list_layout(
             collection,
             filtered.as_ref(),
-            crate::shared::gadget_view::LIST_WIDTH,
+            super::gadget_view::LIST_WIDTH,
         )
     });
     (stops(view, layout.as_ref(), filtered.as_ref()), layout)
