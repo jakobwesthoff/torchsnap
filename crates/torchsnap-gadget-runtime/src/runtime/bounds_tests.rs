@@ -751,9 +751,23 @@ fn a_loop_is_reported_slow_and_then_stopped_at_its_limit() {
         .collect();
     assert_eq!(messages.len(), 2, "{messages:?}");
     assert!(messages[0].starts_with("Its search has run for more than 50 ms."));
+    assert_stopped_at_or_after(&messages[1], "search", 0.4);
+}
+
+/// Checks that `message` reports the stop of a `call` and that the time it
+/// names is not below the call's limit. The upper side is left open: a
+/// loaded machine stops a looping call well after its limit (1.1 s for a
+/// 400 ms limit on a CI runner), and only the time of the stop says so.
+fn assert_stopped_at_or_after(message: &str, call: &str, limit_seconds: f64) {
+    let prefix = format!("Its {call} was stopped after ");
+    let seconds: f64 = message
+        .strip_prefix(&prefix)
+        .and_then(|rest| rest.strip_suffix(" s."))
+        .and_then(|number| number.parse().ok())
+        .unwrap_or_else(|| panic!("not a stop message of a {call}: {message:?}"));
     assert!(
-        messages[1].starts_with("Its search was stopped after 0."),
-        "{messages:?}"
+        seconds >= limit_seconds,
+        "stopped after {seconds} s, before the limit of {limit_seconds} s: {message:?}"
     );
 }
 
@@ -787,10 +801,6 @@ fn a_start_past_its_slow_time_is_reported() {
             .is_some_and(|message| message.starts_with("Its start has run for more than 50 ms.")),
         "{messages:?}"
     );
-    assert!(
-        messages
-            .last()
-            .is_some_and(|message| message.starts_with("Its start was stopped after 0.")),
-        "{messages:?}"
-    );
+    let stop = messages.last().expect("the stop is reported");
+    assert_stopped_at_or_after(stop, "start", 0.4);
 }
