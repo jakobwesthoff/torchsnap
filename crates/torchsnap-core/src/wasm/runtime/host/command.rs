@@ -267,6 +267,56 @@ mod tests {
         state
     }
 
+    /// A state that may run `/bin/sleep 20` and nothing else.
+    fn state_allowing_a_long_sleep(collector: &Collector, root: &Path) -> GadgetState {
+        use crate::wasm::argv_matcher::CompiledArgvConstraint;
+
+        let spawn_base = root.join("spawn");
+        std::fs::create_dir_all(&spawn_base).expect("spawn base");
+        let cap = CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: "/bin/sleep".into(),
+                argv: vec![CompiledArgvConstraint::Literal("20".into())],
+                cwd: None,
+                env: vec![],
+            }],
+            root.join("data"),
+        )
+        .with_spawn_base(spawn_base);
+        let mut state = state_with_console(collector);
+        edit_caps(&mut state, |caps| caps.command = Some(Arc::new(cap)));
+        state
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_is_stopped_at_what_the_call_has_left_of_its_ceiling() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let collector = Collector::new(true);
+        let mut state = state_allowing_a_long_sleep(&collector, root.path());
+        let half_second = std::time::Duration::from_millis(250);
+        state
+            .budget
+            .start(std::time::Instant::now(), half_second, half_second);
+        let started = std::time::Instant::now();
+
+        let error = state
+            .run(
+                "/bin/sleep".into(),
+                WitOptions {
+                    args: vec!["20".into()],
+                    ..no_options()
+                },
+            )
+            .expect_err("20 s of sleep is past the call's ceiling");
+
+        assert!(matches!(error, Wit::Timeout), "{error:?}");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "ran {elapsed:?}, the command's own default of 10 s and not the call's ceiling"
+        );
+    }
+
     fn audit(collector: &Collector) -> Vec<Arc<Record>> {
         collector
             .records()

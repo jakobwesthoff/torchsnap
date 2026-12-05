@@ -324,4 +324,77 @@ mod tests {
         assert!(limiter.memory_growing(10, 5, None).expect("answer"));
         assert!(limiter.memory_growing(0, 10, None).expect("answer"));
     }
+
+    // ─── the counts wasmtime enforces through the limiter ─
+
+    /// A store whose limits are the ones a gadget instance gets.
+    fn limited_store() -> wasmtime::Store<GuestLimiter> {
+        let mut config = wasmtime::Config::new();
+        config.strategy(wasmtime::Strategy::Winch);
+        let engine = wasmtime::Engine::new(&config).expect("an engine");
+        let mut store = wasmtime::Store::new(&engine, limiter(usize::MAX));
+        store.limiter(|limiter| limiter);
+        store
+    }
+
+    /// A core module of `count` copies of one memory or table, as raw
+    /// bytes: wasmtime counts the ones a module defines when it
+    /// instantiates it, and a text format is not a dependency.
+    fn module_defining(section: u8, entry: &[u8], count: usize) -> Vec<u8> {
+        let count = u8::try_from(count).expect("a count that fits one LEB128 byte");
+        let size = u8::try_from(1 + entry.len() * usize::from(count))
+            .expect("a section that fits one LEB128 byte");
+        let mut module = vec![0, b'a', b's', b'm', 1, 0, 0, 0, section, size, count];
+        for _ in 0..count {
+            module.extend_from_slice(entry);
+        }
+        module
+    }
+
+    fn instantiate(
+        store: &mut wasmtime::Store<GuestLimiter>,
+        bytes: &[u8],
+    ) -> wasmtime::Result<()> {
+        let module = wasmtime::Module::new(store.engine(), bytes)?;
+        wasmtime::Instance::new(&mut *store, &module, &[]).map(drop)
+    }
+
+    #[test]
+    fn a_module_with_16_memories_instantiates_and_one_with_17_does_not() {
+        // Section 5 holds memories: limits with no flags and a minimum of 0.
+        let memory = [0x00, 0x00];
+
+        instantiate(&mut limited_store(), &module_defining(5, &memory, 16))
+            .expect("16 memories are within the limit");
+        instantiate(&mut limited_store(), &module_defining(5, &memory, 17))
+            .expect_err("17 memories are over the limit");
+    }
+
+    #[test]
+    fn a_module_with_16_tables_instantiates_and_one_with_17_does_not() {
+        // Section 4 holds tables: the funcref type, then limits with no
+        // flags and a minimum of 0.
+        let table = [0x70, 0x00, 0x00];
+
+        instantiate(&mut limited_store(), &module_defining(4, &table, 16))
+            .expect("16 tables are within the limit");
+        instantiate(&mut limited_store(), &module_defining(4, &table, 17))
+            .expect_err("17 tables are over the limit");
+    }
+
+    #[test]
+    fn a_store_holds_128_instances_and_refuses_the_129th() {
+        let mut store = limited_store();
+        // The smallest valid core module: the magic number and version.
+        let empty = wasmtime::Module::new(store.engine(), [0, b'a', b's', b'm', 1, 0, 0, 0])
+            .expect("an empty module");
+
+        for held in 0..128 {
+            wasmtime::Instance::new(&mut store, &empty, &[])
+                .unwrap_or_else(|e| panic!("instance {held} is within the limit: {e}"));
+        }
+
+        wasmtime::Instance::new(&mut store, &empty, &[])
+            .expect_err("the 129th instance is over the limit");
+    }
 }
