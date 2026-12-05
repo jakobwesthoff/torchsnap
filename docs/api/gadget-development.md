@@ -1836,8 +1836,9 @@ Where the program runs depends on the rule's `cwd`:
 - With a rule `cwd`, a call without `.cwd(...)` runs in that root
   (created if missing). A call with `.cwd(path)` must pass an
   absolute path without `..` that resolves to the root or a
-  directory below it; anything else fails with
-  `permission-denied`.
+  directory below it; any other path fails with `permission-denied`,
+  and one inside the root that is no directory fails with
+  `spawn-failed`.
 - Without a rule `cwd`, `.cwd(...)` fails with
   `permission-denied`, and the program runs in an empty directory
   the host creates for that one call and removes afterwards.
@@ -1859,8 +1860,9 @@ own package (`${gadget-archive}`) are off limits:
   those areas. `~`, `~/Library` and `~/Library/Application Support`
   contain the app data directory, so they cannot be used.
 
-The install review says for every command rule that the program runs
-outside the gadget's sandbox with the user's rights, and marks a rule
+The install review says once, for the gadget's command rules, that
+each program runs outside the gadget's sandbox with the user's rights,
+and marks a rule
 "Any arguments" when an argv position (or the `rest` constraint) is
 `any-string`, and "Any value" when a declared env value is.
 
@@ -1899,11 +1901,6 @@ paths. The manifest is rejected when a key is empty or contains
 families, and the interpreter, pager, editor, ssh and git hooks
 listed in `REJECTED_ENV_KEYS` in
 `crates/torchsnap-core/src/wasm/manifest/permissions/command.rs`.
-
-`opener`-class binaries (`open`, `xdg-open`, `start`, `cmd /c
-start`) are rejected at manifest parse time; gadgets that want
-"open with the registered application" use
-`[permissions.opener] open-path = true` instead.
 
 ### `platform`
 
@@ -1989,9 +1986,12 @@ gadget **code** which lives under
 | `<app_data_dir>/gadget-home/<id>/sql/storage.sqlite3`             | Per-gadget SQLite database. |
 | `<resource_dir>/gadgets/`                                         | App-bundle gadgets (read-only). |
 
-Uninstalling a user gadget removes both `gadgets/<id>.torchsnap`
-and `gadget-home/<id>/` on the next start, before any gadget loads.
-Until then the gadget keeps running and the uninstall can be undone.
+Uninstalling a user gadget moves `gadgets/<id>.torchsnap` aside at
+once (to `gadgets/.<id>.torchsnap.prev`, kept for undo) and leaves a
+marker. The gadget keeps running until the next start, and the
+uninstall can be undone until then. The next start deletes
+`gadget-home/<id>/` and the gadget's settings before any gadget loads,
+and removes the kept archive.
 See ADR 0035 (distribution), ADR 0051 (install review) and ADR 0018
 (SQL storage).
 
@@ -2050,9 +2050,10 @@ SQL migrations. An archive with fewer migrations than the
 installed version is refused. The review marks permissions the
 installed version did not have as new.
 
-In a debug build every gadget under `gadgets/` loads as a Dev
-gadget, and installing an archive with a Dev gadget's id is
-refused. Try the install flow in a release build.
+In a debug build a gadget under `gadgets/` whose id no bundled gadget
+has loads as a Dev gadget. Installing an archive with the id of a
+built-in, bundled or Dev gadget is refused. Try the install flow in a
+release build.
 
 ### Trust model (ADR 0036)
 
