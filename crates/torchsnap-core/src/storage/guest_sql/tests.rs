@@ -1054,10 +1054,84 @@ fn trigger_chain(database: &GuestDatabase, links: usize) {
     }
 }
 
+/// A table `t` whose trigger inserts the next number `fan_out` times for
+/// each row while the number is below `below`, on a connection with
+/// recursive triggers on.
+fn recursive_trigger(database: &GuestDatabase, below: usize, fan_out: usize) {
+    run(database, "PRAGMA recursive_triggers = ON").expect("turn recursive triggers on");
+    run(database, "CREATE TABLE t (n)").expect("create the table");
+    let inserts =
+        "INSERT INTO t VALUES (new.n + 1 + length(hex(randomblob(1000))) * 0); ".repeat(fan_out);
+    run(
+        database,
+        &format!(
+            "CREATE TRIGGER t_fires AFTER INSERT ON t WHEN new.n < {below} BEGIN {inserts}END"
+        ),
+    )
+    .expect("create the trigger");
+}
+
 #[test]
-fn a_gadget_connection_refuses_setting_recursive_triggers() {
+fn a_gadget_turns_recursive_triggers_on() {
     let dir = tempfile::tempdir().expect("create temp dir");
-    assert_refused(&open_in(&dir), "PRAGMA recursive_triggers = ON");
+    let database = open_in(&dir);
+    recursive_trigger(&database, 10, 1);
+
+    run(&database, "INSERT INTO t VALUES (0)").expect("the trigger fires itself");
+
+    assert_eq!(
+        run(&database, "SELECT count(*), max(n) FROM t").expect("count"),
+        [[SqlValue::Integer(11), SqlValue::Integer(10)]]
+    );
+}
+
+#[test]
+fn a_recursive_trigger_stops_at_the_trigger_depth() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    recursive_trigger(&database, 100, 1);
+
+    let inserted = run(&database, "INSERT INTO t VALUES (0)");
+
+    match inserted {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("too many levels of trigger recursion"),
+            "{error:#}"
+        ),
+        other => panic!("the trigger ran: {other:?}"),
+    }
+    assert_eq!(
+        run(&database, "SELECT count(*) FROM t").expect("count"),
+        [[SqlValue::Integer(0)]]
+    );
+}
+
+/// A trigger that fires itself twice per row stays under the depth limit
+/// and still enters its program 2^15 times; SQLite looks at the progress
+/// handler across those entries, so the deadline stops it.
+#[test]
+fn a_fanned_out_recursive_trigger_stops_at_the_deadline() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    recursive_trigger(&database, 15, 2);
+
+    let inserted = database.query(
+        "INSERT INTO t VALUES (0)".to_owned(),
+        vec![],
+        bounds_in(Duration::from_millis(20)),
+    );
+
+    match inserted {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("ran past the call's time limit"),
+            "{error:#}"
+        ),
+        other => panic!("the trigger ran: {other:?}"),
+    }
+    assert_eq!(
+        run(&database, "SELECT count(*) FROM t").expect("count"),
+        [[SqlValue::Integer(0)]]
+    );
 }
 
 #[test]

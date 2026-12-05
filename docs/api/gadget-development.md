@@ -2406,7 +2406,8 @@ keeps working.
   the like) fail with `may not be modified`; write to the index
   table itself instead.
 - Of the pragmas, a gadget may set `user_version`, `application_id`,
-  `foreign_keys`, `defer_foreign_keys` and `query_only`; set
+  `foreign_keys`, `defer_foreign_keys`, `query_only` and
+  `recursive_triggers`; set
   `journal_mode` to `wal`, the mode the host uses; run `quick_check` and
   `integrity_check` over the whole database or one table, which take
   time in proportion to the database and stop at the call's time limit;
@@ -2416,7 +2417,7 @@ keeps working.
   settings the host chose (`journal_mode`, `synchronous`, `busy_timeout`,
   `cache_size`, `temp_store`, `page_size`, `page_count`, `freelist_count`,
   `auto_vacuum`, `encoding`, `schema_version`, `data_version`,
-  `collation_list`, `recursive_triggers`). Every other pragma fails with
+  `collation_list`). Every other pragma fails with
   `not authorized`, reading as well as setting: some change how much
   memory or time the connection takes (`temp_store`, `cache_size`,
   `mmap_size`, `threads`).
@@ -2455,7 +2456,8 @@ keeps working.
   gadget does not start, and its card and console name the function.
 - Triggers, foreign key actions included, may fire each other at most 16
   levels deep; past that the statement fails with "too many levels of
-  trigger recursion". A trigger does not fire itself.
+  trigger recursion". With `PRAGMA recursive_triggers = ON` a trigger
+  fires itself, within the same 16 levels.
 - A function takes at most 127 arguments. A statement may be at most
   1 MiB of SQL and compile to at most 16 384 instructions; past that it
   fails with "the statement compiles to more than 16 384 instructions or

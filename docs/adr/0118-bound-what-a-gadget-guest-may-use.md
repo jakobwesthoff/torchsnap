@@ -149,10 +149,10 @@ gadget starts cuts them as it cuts a statement.
 
 A gadget's connection allows only the pragmas and SQL functions that keep
 to these bounds; every other one fails with "not authorized". A gadget may
-set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`
-and `query_only`, set `journal_mode` to `wal`, run `quick_check` and
-`integrity_check` with any value, read the schema pragmas and read the
-settings the host chose, `recursive_triggers` among them. It may
+set `user_version`, `application_id`, `foreign_keys`, `defer_foreign_keys`,
+`query_only` and `recursive_triggers`, set `journal_mode` to `wal`, run
+`quick_check` and `integrity_check` with any value, read the schema
+pragmas and read the settings the host chose. It may
 call SQLite's core, aggregate, window, date and time, JSON and full-text
 search functions, FTS3's `optimize` and R*Tree's `rtreecheck`, among them
 `json_patch`, `jsonb_patch`, `json_pretty` and `unhex`, whose time grows
@@ -204,7 +204,8 @@ The open fails if a replacement cannot be
 registered.
 
 Triggers may fire each other 16 levels deep, foreign key actions included,
-and a trigger cannot fire itself. `instr`, `replace`, `trim`, `ltrim`
+and a trigger fires itself when the gadget turns `recursive_triggers` on,
+within the same depth. `instr`, `replace`, `trim`, `ltrim`
 and `rtrim`, whose time in SQLite grows with the product of their
 arguments' lengths, are replaced on a gadget's connection by versions that
 answer as SQLite's and stop at the statement's deadline or abort. `like`

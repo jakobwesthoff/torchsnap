@@ -549,14 +549,28 @@ fn a_pragma_the_host_refuses_is_refused() {
 }
 
 #[test]
-fn recursive_triggers_can_be_read_but_not_set() {
+fn recursive_triggers_can_be_turned_on() {
     fakes();
     let db = sql_storage::connection();
     let row = sql_storage::query_one(&db, "PRAGMA recursive_triggers", &[])
         .expect("reads the setting")
         .expect("one row");
     assert_eq!(row.integer(0), Some(0));
-    assert_not_authorized("PRAGMA recursive_triggers = ON");
+    db.execute("PRAGMA recursive_triggers = ON", &[])
+        .expect("turns them on");
+    db.execute("CREATE TABLE t (n)", &[]).expect("creates");
+    db.execute(
+        "CREATE TRIGGER t_fires AFTER INSERT ON t WHEN new.n < 3 \
+         BEGIN INSERT INTO t VALUES (new.n + 1); END",
+        &[],
+    )
+    .expect("creates the trigger");
+    db.execute("INSERT INTO t VALUES (0)", &[])
+        .expect("the trigger fires itself");
+    let row = sql_storage::query_one(&db, "SELECT count(*) FROM t", &[])
+        .expect("counts")
+        .expect("one row");
+    assert_eq!(row.integer(0), Some(4));
 }
 
 #[test]

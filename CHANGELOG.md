@@ -180,8 +180,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statement that needs more fails, and the gadget is turned off. Torchsnap's
   own databases are not counted against it. A gadget's SQL may use only
   the pragmas that keep to these bounds: it may set `user_version`,
-  `application_id`, `foreign_keys`, `defer_foreign_keys` and
-  `query_only`, set `journal_mode` to `wal`, run `quick_check` and
+  `application_id`, `foreign_keys`, `defer_foreign_keys`, `query_only`
+  and `recursive_triggers`, set `journal_mode` to `wal`, run `quick_check` and
   `integrity_check`, and read the schema and the
   settings Torchsnap chose; every other pragma fails with "not
   authorized". Of SQLite's functions, `rtreedepth` and `rtreenode` fail
@@ -199,7 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   added CHECK would run it with the gadget's arguments. A gadget whose
   database an earlier version let it write with such a name in its schema
   does not start; its card and console name the function. Triggers may fire each other at
-  most 16 levels deep, and a trigger cannot fire itself. A function takes
+  most 16 levels deep, a trigger that fires itself included. A function takes
   at most 127 arguments, and a statement at most 1 MiB of SQL that
   compiles to at most 16 384 instructions; a statement past that fails
   with "the statement compiles to more than 16 384 instructions or needs

@@ -37,6 +37,10 @@ const SETTABLE_PRAGMAS: &[&str] = &[
     "foreign_keys",
     "defer_foreign_keys",
     "query_only",
+    // A trigger that fires itself stays under the depth of triggers
+    // (`limits::TRIGGER_DEPTH`), and SQLite looks at the interrupt each
+    // time it enters a trigger program.
+    "recursive_triggers",
 ];
 
 /// Pragmas that read the schema; their argument names the table or index
@@ -68,9 +72,6 @@ const READ_ONLY_PRAGMAS: &[&str] = &[
     "schema_version",
     "data_version",
     "collation_list",
-    // Off: a trigger that fires itself would run its program again and
-    // again within one statement, each run with its own instruction limit.
-    "recursive_triggers",
 ];
 
 fn listed(list: &[&str], name: &str) -> bool {
