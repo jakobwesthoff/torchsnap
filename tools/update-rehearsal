@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Rehearse an update end to end on this Mac, below one scratch
+# directory, without touching /Applications or the real profile and
+# without an administrator prompt.
+#
+# What happens (release plan section 12.2):
+#
+#   1. A throwaway key pair replaces the release key.
+#   2. One binary (a build with the `test-update-trust` feature) is
+#      assembled into two ad-hoc signed bundles, versions 9.0.0 and
+#      9.0.1. The app compares feeds with the version compiled into the
+#      binary (0.x), so both bundles offer and take the update the same
+#      way; only `CFBundleShortVersionString` differs.
+#   3. The 9.0.1 bundle is archived, signed with the throwaway key and
+#      announced by a feed that `tools/serve-feed` serves on 127.0.0.1.
+#   4. The 9.0.0 bundle is installed to `$S/Applications`, started on a
+#      profile below `$S` and driven through the control channel:
+#      `update.check`, `update.install`, `update.status`.
+#   5. The result is asserted: the new version is in place and signed,
+#      the process restarted into the same profile, the launcher was
+#      shown once, nothing was left behind.
+#
+# The variants break one thing each and assert that the update is
+# refused and the installed version stays 9.0.0:
+#
+#   --fail bad-signature   the archive is changed after it was signed
+#   --fail wrong-version   the signature names 9.0.2, the feed 9.0.1
+#   --fail old-os          the feed needs a macOS no Mac has; the app must
+#                          not download anything
+#
+# The rehearsal starts and stops only processes that run a bundle below
+# its scratch directory. Another Torchsnap on the Mac, with its own
+# profile and hotkey, keeps running.
+#
+# Usage:
+#   tools/update-rehearsal [--fail VARIANT] [--binary PATH] [--keep]
+#
+# `--binary` takes a binary built with `--features test-update-trust`;
+# without it the debug build is made. `--keep` leaves the scratch
+# directory behind and prints it.
+
+import argparse
+import glob
+import json
+import os
+import pathlib
+import plistlib
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+
+OLD_VERSION = "9.0.0"
+NEW_VERSION = "9.0.1"
+WRONG_SIGNED_VERSION = "9.0.2"
+VARIANTS = ("bad-signature", "wrong-version", "old-os")
+ARCHIVE_NAME = "Torchsnap.app.tar.gz"
+PLATFORM = "darwin-aarch64"
+MARKER = ".show-launcher-after-update"
+# The 104 bytes of a socket address minus the NUL.
+SOCKET_LIMIT = 103
+LSREGISTER = (
+    "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+    "LaunchServices.framework/Support/lsregister"
+)
+
+
+class RehearsalError(Exception):
+    pass
+
+
+# =========================================================
+# Where the app puts its control socket
+# =========================================================
+
+
+def short_hash(data):
+    """FNV-1a, 32 bit: the hash the app puts in the name of its socket directory."""
+    value = 0x811C9DC5
+    for byte in data:
+        value = ((value ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return value
+
+
+def control_socket(profile, uid):
+    """The control socket of an app started with `TORCHSNAP_PROFILE_DIR=profile`.
+
+    `info.socketPath` confirms it once the app runs. The path is
+    computed first because the rehearsal has to know where to wait.
+    """
+    return f"/tmp/torchsnap-{uid}-{short_hash(str(profile).encode()):08x}/control.sock"
+
+
+def check_scratch_path(scratch):
+    """Refuse a scratch directory whose sockets would not fit an address."""
+    # Nothing of the app's own sockets lives below the scratch directory
+    # (they go to `/tmp/torchsnap-<uid>-<hash>`), but a stand-in server or
+    # a debugging session might put one there.
+    longest = len(f"{scratch}/profile/data/app.torchsnap/.control-4294967295.tmp/control.sock")
+    if longest > SOCKET_LIMIT:
+        raise RehearsalError(
+            f"{scratch} is too long: a socket below it would need {longest} bytes, "
+            f"an address takes {SOCKET_LIMIT}"
+        )
+
+
+# =========================================================
+# Variants
+# =========================================================
+
+
+def signed_version(variant):
+    """The version the archive's signature names."""
+    return WRONG_SIGNED_VERSION if variant == "wrong-version" else NEW_VERSION
+
+
+def expects_install(variant):
+    return variant is None
+
+
+def edit_feed(feed, port, variant):
+    """Point the feed `tools/release-feed` wrote at the local server.
+
+    `release-feed` insists on GitHub URLs and on a feed version equal to
+    the signed one, so both are corrected here, after its checks.
+    """
+    if variant is not None and variant not in VARIANTS:
+        raise RehearsalError(f"unknown variant {variant!r}")
+    feed["platforms"][PLATFORM]["url"] = f"http://127.0.0.1:{port}/{ARCHIVE_NAME}"
+    feed["version"] = NEW_VERSION
+    if variant == "old-os":
+        feed["min_macos"] = "99.0"
+    return feed
+
+
+def open_command(app, env):
+    """`open` starting a new instance with `env`. A launched app gets no
+    environment from its parent, only what `--env` names."""
+    command = ["/usr/bin/open", "-n", str(app)]
+    for name, value in env.items():
+        command += ["--env", f"{name}={value}"]
+    return command
+
+
+# =========================================================
+# Talking to the app
+# =========================================================
+
+
+def control_call(sock_path, method, params=None, timeout=10):
+    """One JSON-RPC request on the control socket; returns `result`."""
+    request = {"jsonrpc": "2.0", "id": 1, "method": method}
+    if params is not None:
+        request["params"] = params
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+            client.settimeout(timeout)
+            client.connect(sock_path)
+            client.sendall(json.dumps(request).encode() + b"\n")
+            reply = b""
+            while not reply.endswith(b"\n"):
+                chunk = client.recv(65536)
+                if not chunk:
+                    raise RehearsalError(f"{method}: the app closed the connection")
+                reply += chunk
+    except OSError as error:
+        raise RehearsalError(f"{method}: {sock_path}: {error}") from error
+    answer = json.loads(reply)
+    if "error" in answer:
+        raise RehearsalError(f"{method}: {answer['error']['message']}")
+    return answer["result"]
+
+
+def wait_for(poll, ok, timeout, what="the expected state", interval=0.5, now=time.monotonic, sleep=time.sleep):
+    """Poll until `ok(value)`. A poll that raises counts as not yet: the app or
+    the file the poll reads may not exist for a moment."""
+    deadline = now() + timeout
+    last = None
+    while True:
+        try:
+            last = poll()
+            if ok(last):
+                return last
+        except (RehearsalError, OSError) as error:
+            last = f"error: {error}"
+        if now() >= deadline:
+            raise RehearsalError(f"timed out after {timeout}s waiting for {what}; last answer: {last}")
+        sleep(interval)
+
+
+# =========================================================
+# Processes and files
+# =========================================================
+
+
+def run(command, **kwargs):
+    kwargs.setdefault("check", True)
+    kwargs.setdefault("text", True)
+    kwargs.setdefault("capture_output", True)
+    try:
+        return subprocess.run(command, **kwargs)
+    except subprocess.CalledProcessError as error:
+        raise RehearsalError(
+            f"{' '.join(map(str, command))} failed ({error.returncode}): "
+            f"{(error.stderr or error.stdout or '').strip()}"
+        ) from error
+
+
+def pids_running(bundle):
+    """Pids of processes whose executable lies in `bundle`."""
+    found = subprocess.run(
+        ["pgrep", "-f", f"{bundle}/Contents/MacOS/"], capture_output=True, text=True
+    )
+    return [int(pid) for pid in found.stdout.split()]
+
+
+def stop_bundle_processes(bundle):
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        pids = pids_running(bundle)
+        if not pids:
+            return
+        for pid in pids:
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 5
+        while pids_running(bundle) and time.monotonic() < deadline:
+            time.sleep(0.2)
+
+
+def installed_version(bundle):
+    with open(bundle / "Contents/Info.plist", "rb") as plist:
+        return plistlib.load(plist)["CFBundleShortVersionString"]
+
+
+def leftovers(scratch):
+    """Names of update staging directories next to the app or in the temp folder."""
+    found = []
+    for base in (scratch / "Applications", pathlib.Path(tempfile.gettempdir())):
+        found += glob.glob(str(base / "torchsnap-update-*"))
+    return sorted(found)
+
+
+# =========================================================
+# Building the pieces
+# =========================================================
+
+
+def build_binary(args):
+    if args.binary:
+        binary = pathlib.Path(args.binary).resolve()
+    else:
+        env = {**os.environ, "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "3")}
+        run(
+            ["cargo", "build", "-p", "torchsnap-app", "--bin", "torchsnap",
+             "--features", "test-update-trust"],
+            cwd=REPO, env=env,
+        )
+        metadata = run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=REPO)
+        binary = pathlib.Path(json.loads(metadata.stdout)["target_directory"]) / "debug/torchsnap"
+    if not binary.is_file():
+        raise RehearsalError(f"no binary at {binary}")
+    # A binary without the feature would refuse the throwaway key and the
+    # http feed, and the rehearsal would fail for a reason it cannot name.
+    if b"TORCHSNAP_UPDATE_PUBKEY" not in binary.read_bytes():
+        raise RehearsalError(f"{binary} was built without --features test-update-trust")
+    return binary
+
+
+def assemble_bundle(binary, version, out):
+    run([str(REPO / "tools/bundle-app"), "--binary", str(binary), "--version", version, "--out", str(out)])
+    app = out / "Torchsnap.app"
+    run(["codesign", "--force", "--options", "runtime", "--entitlements",
+         str(REPO / "packaging/macos/Entitlements.plist"), "--sign", "-", str(app)])
+    return app
+
+
+def sign_update_cli(*args):
+    cargo = ["cargo", "run", "--quiet", "--manifest-path", str(REPO / "tools/sign-update/Cargo.toml"), "--"]
+    return run([*cargo, *map(str, args)], cwd=REPO)
+
+
+def write_feed(scratch, variant, signature, pubkey_file, port):
+    changelog = scratch / "CHANGELOG.md"
+    version = signed_version(variant)
+    changelog.write_text(f"# Changelog\n\n## [{version}] - 2026-11-15\n\n### Added\n\n- The rehearsal's release.\n")
+    written = run([
+        str(REPO / "tools/release-feed"),
+        "--changelog", str(changelog), "--version", version, "--pub-date", "2026-11-15T12:00:00Z",
+        "--commit", "0" * 40, "--dmg-sha256", "0" * 64, "--signature", str(signature),
+        "--pubkey-file", str(pubkey_file), "--repo", "rehearsal/torchsnap",
+    ])
+    feed = edit_feed(json.loads(written.stdout), port, variant)
+    (scratch / "feed/latest.json").write_text(json.dumps(feed, indent=2))
+
+
+# =========================================================
+# The rehearsal
+# =========================================================
+
+
+def say(text):
+    print(f"update-rehearsal: {text}", flush=True)
+
+
+def check(condition, message):
+    if not condition:
+        raise RehearsalError(f"assertion failed: {message}")
+    say(f"ok: {message}")
+
+
+def rehearse(scratch, args):
+    variant = args.fail
+    uid = os.getuid()
+    (scratch / "feed").mkdir()
+    (scratch / "Applications").mkdir()
+    tmp_before = set(leftovers(scratch))
+
+    say("generating a throwaway key pair")
+    keys = scratch / "keys"
+    sign_update_cli("--generate-test-key", keys)
+    pubkey = (keys / "test.key.pub").read_text().strip()
+
+    binary = build_binary(args)
+    if not (REPO / "target/bundled-gadgets").is_dir():
+        run(["just", "stage-bundled-gadgets"], cwd=REPO)
+    say(f"assembling bundles {OLD_VERSION} and {NEW_VERSION} from {binary}")
+    old_app = assemble_bundle(binary, OLD_VERSION, scratch / "build/old")
+    new_app = assemble_bundle(binary, NEW_VERSION, scratch / "build/new")
+
+    archive = scratch / "feed" / ARCHIVE_NAME
+    run(["tar", "-czf", str(archive), "-C", str(new_app.parent), "Torchsnap.app"],
+        env={**os.environ, "COPYFILE_DISABLE": "1"})
+    sign_update_cli("--key-file", keys / "test.key", "--version", signed_version(variant),
+                    "--file", archive, "--pubkey-file", keys / "test.key.pub")
+
+    log = scratch / "requests.log"
+    port_file = scratch / "port"
+    server = subprocess.Popen(
+        [str(REPO / "tools/serve-feed"), str(scratch / "feed"), "--port-file", str(port_file), "--log", str(log)]
+    )
+    try:
+        port = int(wait_for(lambda: port_file.read_text() or None, bool, 10, "the feed server").strip())
+        write_feed(scratch, variant, str(archive) + ".sig", keys / "test.key.pub", port)
+        if variant == "bad-signature":
+            with open(archive, "ab") as damaged:
+                damaged.write(b"changed after signing")
+
+        installed = scratch / "Applications/Torchsnap.app"
+        run(["ditto", str(old_app), str(installed)])
+
+        profile = scratch / "profile"
+        settings = profile / "data/app.torchsnap"
+        settings.mkdir(parents=True)
+        # A quiet instance: no welcome window, no scheduled check.
+        (settings / "settings.json").write_text(
+            json.dumps({"welcome.seenRevision": 999, "updates.automaticChecks": False})
+        )
+        env = {
+            "TORCHSNAP_PROFILE_DIR": str(profile),
+            "TORCHSNAP_TEST_INSTANCE": "1",
+            "TORCHSNAP_UPDATE_FEED": f"http://127.0.0.1:{port}/latest.json",
+            "TORCHSNAP_UPDATE_PUBKEY": pubkey,
+        }
+        sock = control_socket(profile, uid)
+        say(f"starting {OLD_VERSION} on the profile {profile}")
+        run(open_command(installed, env))
+        first = wait_for(lambda: control_call(sock, "info"), lambda i: "pid" in i, 90, "the app's control socket")
+        check(first["socketPath"] == sock, f"the app uses the control socket {sock}")
+        check(first["dataDir"].startswith(str(profile)), "the app uses the rehearsal's profile")
+        wait_for(lambda: control_call(sock, "status"), lambda s: s["ready"], 60, "a ready launcher")
+
+        def phase():
+            return control_call(sock, "update.status")
+
+        say("checking for an update")
+        control_call(sock, "update.check")
+        outcome = wait_for(
+            phase, lambda p: p["state"] in ("available", "unsupported", "upToDate", "failed"), 60,
+            "the result of the check",
+        )
+        if variant == "old-os":
+            check(outcome["state"] == "unsupported", f"the feed is reported as unsupported ({outcome})")
+            check(not any(ARCHIVE_NAME in line for line in server_requests(log)),
+                  "no download request reached the server")
+            check(installed_version(installed) == OLD_VERSION, f"the installed version stays {OLD_VERSION}")
+            return
+        check(outcome["state"] == "available" and outcome["version"] == NEW_VERSION,
+              f"the check offers {NEW_VERSION} ({outcome})")
+        check(outcome["canInstall"], "the offer can be installed in place")
+
+        say("installing")
+        control_call(sock, "update.install")
+        if not expects_install(variant):
+            failed = wait_for(phase, lambda p: p["state"] == "failed", 90, "the refusal of the install")
+            wanted = "signature" if variant == "bad-signature" else "signed for version"
+            check(wanted in failed["message"], f"the window reports the refusal ({failed['message']})")
+            check(installed_version(installed) == OLD_VERSION, f"the installed version stays {OLD_VERSION}")
+            check(first["pid"] in pids_running(installed), "the old process keeps running")
+            return
+
+        # The old process quits once the bundle is in place, and the relaunch
+        # helper opens the new one, which takes over the socket.
+        second = wait_for(
+            lambda: control_call(sock, "info"), lambda i: i["pid"] != first["pid"], 120,
+            "the restarted app",
+        )
+        check(second["dataDir"] == first["dataDir"], "the restarted app uses the same profile")
+        wait_for(lambda: control_call(sock, "status"), lambda s: s["ready"], 60, "the restarted launcher")
+        check(installed_version(installed) == NEW_VERSION, f"the installed version is {NEW_VERSION}")
+        check(first["pid"] not in pids_running(installed), "the old process is gone")
+        check(not (pathlib.Path(second["dataDir"]) / MARKER).exists(),
+              f"{MARKER} was consumed in {second['dataDir']}")
+        shown = wait_for(lambda: control_call(sock, "status"), lambda s: s["shownCount"] >= 1, 30,
+                         "the launcher shown after the update")
+        check(shown["shownCount"] == 1, "the launcher opened once after the update")
+        verified = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(installed)],
+                                  capture_output=True, text=True)
+        check(verified.returncode == 0, f"codesign verifies the new bundle {verified.stderr.strip()}")
+        dotfiles = [p for p in installed.rglob("._*")]
+        check(not dotfiles, "no ._ files in the new bundle")
+        check(sorted(p.name for p in (scratch / "Applications").iterdir()) == ["Torchsnap.app"],
+              "the old bundle and the staging directory are gone")
+        check(set(leftovers(scratch)) <= tmp_before, "no update staging directory is left in the temp folder")
+    finally:
+        stop_bundle_processes(scratch / "Applications/Torchsnap.app")
+        server.terminate()
+        server.wait(timeout=10)
+
+
+def server_requests(log):
+    try:
+        return pathlib.Path(log).read_text().splitlines()
+    except FileNotFoundError:
+        return []
+
+
+def forget_bundles(scratch):
+    """Make Launch Services drop the scratch bundles it registered when they opened."""
+    if os.path.exists(LSREGISTER):
+        for bundle in glob.glob(f"{scratch}/**/Torchsnap.app", recursive=True):
+            subprocess.run([LSREGISTER, "-u", bundle], capture_output=True)
+        if os.path.isdir("/Applications/Torchsnap.app"):
+            subprocess.run([LSREGISTER, "-f", "/Applications/Torchsnap.app"], capture_output=True)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Rehearse an update below a scratch directory.")
+    parser.add_argument("--fail", choices=VARIANTS, help="break one thing and assert the refusal")
+    parser.add_argument("--binary", help="a binary built with --features test-update-trust")
+    parser.add_argument("--keep", action="store_true", help="leave the scratch directory behind")
+    args = parser.parse_args(argv)
+
+    scratch = pathlib.Path(tempfile.mkdtemp(prefix="ts-rehearsal.", dir="/tmp"))
+    status = 1
+    try:
+        check_scratch_path(scratch)
+        rehearse(scratch, args)
+        say("passed")
+        status = 0
+    except RehearsalError as error:
+        print(f"update-rehearsal: FAILED: {error}", file=sys.stderr)
+    finally:
+        forget_bundles(scratch)
+        if args.keep:
+            say(f"kept {scratch}")
+        else:
+            shutil.rmtree(scratch, ignore_errors=True)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
