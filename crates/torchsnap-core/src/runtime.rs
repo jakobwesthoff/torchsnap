@@ -64,13 +64,24 @@ pub fn handle() -> Handle {
         .clone()
 }
 
-/// Spawn a future on the runtime.
+/// Spawn a future on the runtime. A panic of the task is caught by tokio and
+/// counts as recovered for the panic hook.
 pub fn spawn<F>(future: F) -> JoinHandle<F::Output>
 where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
 {
-    handle().spawn(future)
+    handle().spawn(recovering_future(future))
+}
+
+/// `future`, each poll of which runs inside a recovery scope. Tokio catches
+/// the panic of a task, so the panic hook must count it as recovered; a
+/// destructor that panics while the task's panic unwinds ends the process,
+/// which only the scope can tell from the thread's name (see
+/// [`crate::panics`]).
+async fn recovering_future<F: Future>(future: F) -> F::Output {
+    let mut future = std::pin::pin!(future);
+    std::future::poll_fn(|cx| crate::panics::recovering(|| future.as_mut().poll(cx))).await
 }
 
 /// Run blocking work on the runtime's blocking pool.
@@ -79,7 +90,7 @@ where
     F: FnOnce() -> R + Send + 'static,
     R: Send + 'static,
 {
-    handle().spawn_blocking(work)
+    handle().spawn_blocking(move || crate::panics::recovering(work))
 }
 
 /// Run a future to completion from synchronous code. Must not be
@@ -110,6 +121,34 @@ mod tests {
                 .expect("the task does not panic")
         });
         assert!(is_runtime_thread(worker.as_deref()), "{worker:?}");
+    }
+
+    #[test]
+    fn a_spawned_task_is_polled_inside_a_recovery_scope_across_an_await() {
+        let in_scope = block_on(async {
+            spawn(async {
+                let before = crate::panics::is_recovering();
+                tokio::task::yield_now().await;
+                (before, crate::panics::is_recovering())
+            })
+            .await
+            .expect("the task does not panic")
+        });
+        assert_eq!(in_scope, (true, true));
+        assert!(
+            !crate::panics::is_recovering(),
+            "the scope ended with the poll"
+        );
+    }
+
+    #[test]
+    fn a_blocking_job_runs_inside_a_recovery_scope() {
+        let in_scope = block_on(async {
+            spawn_blocking(crate::panics::is_recovering)
+                .await
+                .expect("the job does not panic")
+        });
+        assert!(in_scope);
     }
 
     #[test]

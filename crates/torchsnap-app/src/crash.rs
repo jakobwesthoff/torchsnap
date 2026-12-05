@@ -20,7 +20,9 @@
 //!   panic on that thread while the first one unwinds (a destructor that
 //!   panics) ends the process, so it counts as a crash.
 //! - Recovered by tokio: a panic on a thread of core's runtime, which
-//!   catches the panics of its tasks. These threads are known by name
+//!   catches the panics of its tasks. The tasks and blocking jobs that
+//!   core's `runtime::spawn` and `spawn_blocking` start run in a scope, with
+//!   the rule above. Any other work on these threads is known by name
 //!   ([`torchsnap_core::runtime::is_runtime_thread`]). A panic that aborts
 //!   the process anyway (it cannot unwind out of an `extern "C"` frame, for
 //!   example) is reported as recovered too, as the hook cannot tell it apart:

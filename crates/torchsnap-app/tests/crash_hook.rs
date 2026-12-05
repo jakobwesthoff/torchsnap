@@ -51,6 +51,31 @@ fn panics_when_asked() {
             in_scope("recovered in a scope");
             on_thread("torchsnap-core", "recovered on a runtime thread");
         }
+        "runtime-double" => {
+            // A destructor that panics while a task's panic unwinds ends the
+            // process, whatever tokio would have caught. The runtime thread
+            // is known by name, so only the scope can tell.
+            struct Bomb;
+            impl Drop for Bomb {
+                fn drop(&mut self) {
+                    panic!("p2 from a task's destructor");
+                }
+            }
+            let task = torchsnap_core::runtime::spawn(async {
+                let _bomb = Bomb;
+                panic!("p1 in a task");
+            });
+            // The process aborts while this waits.
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "the child waits for its task until the process aborts"
+            )]
+            let result = torchsnap_core::runtime::block_on(task);
+            torchsnap_core::best_effort::discard(
+                result,
+                "the process ends before the task's result exists",
+            );
+        }
         "in-backtrace" => {
             // A panic raised inside std's backtrace code: the hook must not
             // capture a backtrace of its own there.
@@ -382,4 +407,19 @@ fn a_panic_inside_backtrace_code_still_writes_a_report_without_capturing() {
         report.contains("backtrace:\nunavailable (panic inside backtrace code)\n"),
         "{report}"
     );
+}
+
+#[test]
+fn a_destructor_that_panics_in_a_runtime_task_is_a_crash() {
+    let scratch = recovered_dir();
+
+    run_child(scratch.path(), "runtime-double");
+
+    let report = std::fs::read_to_string(crash::crash_file(scratch.path()))
+        .expect("a panic during unwinding ends the process, so it is a crash");
+    // The abort follows a third panic, "panic in a destructor during
+    // cleanup", whose report replaces the destructor's; both earlier
+    // messages are listed.
+    assert!(report.contains("p2 from a task's destructor"), "{report}");
+    assert!(report.contains("p1 in a task"), "{report}");
 }

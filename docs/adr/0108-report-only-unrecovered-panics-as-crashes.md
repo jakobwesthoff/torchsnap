@@ -23,8 +23,10 @@ crashed" and replaced the report of a crash that had ended an earlier run.
   thread of core's tokio runtime, known by its name. Every other thread is
   a crash, the main thread and GPUI's executor threads included.
 - A second panic on a thread while a recovered one unwinds in a scope is a
-  crash. On a runtime thread the rule is by name only, so a panic that ends
-  the process there (a nounwind boundary) is reported as recovered.
+  crash. The tasks and blocking jobs that core's runtime helpers spawn run
+  in such a scope as well, so this holds for them. On a runtime thread
+  outside a scope the rule is by name only, so a panic that ends the process
+  there (a nounwind boundary) is reported as recovered.
 - The hook keeps the last three panics of the process, recovered or not. A
   crash report ends with them under `panics before this one:`.
 - Every panic is logged as an error record. Its line in the log file of a
