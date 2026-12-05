@@ -9,9 +9,10 @@
 //! texts are the contract: each test pins one variant verbatim, so a
 //! change of the error types cannot reword them unnoticed.
 
-use super::Manifest;
-use super::test_helpers::minimal;
-use crate::gadget_host::LoadFailure;
+use torchsnap_gadget_manifest::Manifest;
+
+use super::LoadFailure;
+use crate::wasm::manifest::test_helpers::minimal;
 
 /// The text the install review shows for a manifest that fails to
 /// parse: the whole chain on one line.
@@ -743,7 +744,7 @@ fn a_gadget_id_with_an_invalid_character() {
 
 #[test]
 fn gadget_ids_that_break_a_rule() {
-    use super::validate_gadget_id;
+    use torchsnap_gadget_manifest::validate_gadget_id;
     for (id, text) in [
         ("", "gadget id must not be empty"),
         (

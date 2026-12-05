@@ -6,9 +6,10 @@
 //! install review and the Gadgets page show it. Each test pins one
 //! problem verbatim, from the manifest's TOML through to the text.
 
-use super::Manifest;
-use super::test_helpers::minimal;
-use crate::gadget_host::LoadFailure;
+use torchsnap_gadget_manifest::Manifest;
+
+use super::LoadFailure;
+use crate::wasm::manifest::test_helpers::minimal;
 
 /// `[settings]` with one key of each default type.
 const SETTINGS: &str = "[settings]\nflag = true\ndays = 30\nratio = 0.5\nname = \"\"\nmode = \"full\"\n\

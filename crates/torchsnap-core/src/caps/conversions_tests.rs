@@ -7,7 +7,7 @@ use crate::caps::{
     CapRequest, CommandPermissions, FilesystemPermissions, HttpPermissions, OpenerPermissions,
     SqlStorageConfig,
 };
-use crate::wasm::manifest::ArgvConstraint;
+use torchsnap_gadget_manifest::ArgvConstraint;
 
 #[test]
 fn into_opener_permissions_maps_all_fields() {

@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 mod clipboard;
 mod command;
+mod conversions;
 mod filesystem;
 mod frecency;
 mod http;

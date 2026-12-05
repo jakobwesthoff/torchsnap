@@ -10,9 +10,9 @@
 // which the SDK's test harness calls too (ADR 0127). This
 // module names them where the host's code finds them, and
 // keeps what only the host does with a manifest: the prefix
-// rules for a gadget's code, the capability requests built
-// from its tables, and finding the manifest error in a
-// failed load.
+// rules for a gadget's code and finding the manifest error
+// in a failed load. The capability requests built from the
+// permission tables live in `caps::conversions`.
 // =========================================================
 
 pub use torchsnap_gadget_manifest::{
@@ -20,17 +20,8 @@ pub use torchsnap_gadget_manifest::{
     GadgetMeta, Manifest, ManifestError, ManifestPath, PermissionError, PermissionsDef,
     ScheduleDef, ShortcutDef, StorageDef, ValueSpot, api, validate_entry_id, validate_gadget_id,
 };
-pub(crate) use torchsnap_gadget_manifest::{permissions, storage};
 
 pub mod prefix_rules;
-
-mod conversions;
-
-#[cfg(test)]
-mod error_texts;
-
-#[cfg(test)]
-mod page_error_texts;
 
 /// Manifest and `.torchsnap` archive builders for tests. Public with the
 /// `test-support` feature so the install tests of other crates can use them.

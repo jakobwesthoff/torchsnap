@@ -64,6 +64,11 @@ use lifecycle::{apply_enabled_setting, retry_with, start_gadget};
 mod lifecycle;
 pub mod settings_dispatch;
 
+#[cfg(test)]
+mod error_texts;
+#[cfg(test)]
+mod page_error_texts;
+
 // =========================================================
 // ProvisioningContext — host-internal
 // =========================================================

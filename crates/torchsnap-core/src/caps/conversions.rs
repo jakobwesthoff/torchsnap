@@ -7,10 +7,10 @@
 //! crate, the targets are the host's own types, so the conversions live
 //! here.
 
-use super::permissions::{
+use torchsnap_gadget_manifest::permissions::{
     CommandPermissionDef, FsPermissionsDef, HttpPermissionsDef, OpenerPermissionsDef,
 };
-use super::storage::SqlStorageDef;
+use torchsnap_gadget_manifest::storage::SqlStorageDef;
 
 impl From<OpenerPermissionsDef> for crate::caps::OpenerPermissions {
     fn from(def: OpenerPermissionsDef) -> Self {
