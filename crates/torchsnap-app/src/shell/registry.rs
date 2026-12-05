@@ -401,14 +401,15 @@ fn present_panel<W: WindowSpec>(
         shown = present::order_panel_front(platform, raw);
     }
     cx.update(|cx| {
+        // The native calls above ran callbacks that may have scheduled
+        // another show, or closed the window and opened another. That show
+        // decides what happens to its window.
+        if !is_current_show::<W>(handle, token, cx) {
+            return;
+        }
         if !shown {
             // The refusal is logged by the native call.
             force_close(W::ID, cx);
-            return;
-        }
-        // The native calls above ran callbacks that may have scheduled
-        // another show.
-        if !is_current_show::<W>(handle, token, cx) {
             return;
         }
         match follow_up {
@@ -1371,6 +1372,40 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(show_count(&fake), 0);
         cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 0));
+    }
+
+    #[gpui::test]
+    fn a_refused_show_leaves_a_window_that_a_newer_show_wants(cx: &mut TestAppContext) {
+        let async_cx = cx.to_async();
+        let calls = Rc::new(Cell::new(0));
+        let fake = reentrant_platform({
+            let calls = calls.clone();
+            move || {
+                calls.set(calls.get() + 1);
+                // The first show's order-front call (its second native
+                // call): AppKit's callbacks could end in a hide and a show.
+                if calls.get() == 2 {
+                    async_cx.clone().update(|cx| {
+                        fade::close_faded(WindowId::Launcher, cx);
+                        open(OpenRequest::Launcher, cx).expect("opens again");
+                    });
+                }
+            }
+        });
+        fake.fail("NativeWindow::show_without_activation");
+        cx.update(|cx| {
+            torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+            register::<FadePanel>(cx);
+            open(OpenRequest::Launcher, cx).expect("opens");
+        });
+
+        cx.run_until_parked();
+
+        assert_eq!(
+            show_count(&fake),
+            2,
+            "the refusal of the first show removed the window the second wanted"
+        );
     }
 
     #[gpui::test]
