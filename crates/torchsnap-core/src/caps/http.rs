@@ -151,6 +151,15 @@ pub struct HttpPermissions {
 // HttpCap
 // =========================================================
 
+/// The most response body a gadget request may bring in. A guest's
+/// `max_body_size` can lower it, never raise it.
+const RESPONSE_CAP: u64 = 16 * 1024 * 1024;
+
+/// The body limit of a request: the guest's own, clamped to the cap.
+fn effective_max_body(guest: Option<u64>) -> u64 {
+    guest.map_or(RESPONSE_CAP, |limit| limit.min(RESPONSE_CAP))
+}
+
 pub struct HttpCap {
     origins: Vec<String>,
     client: Arc<Http>,
@@ -224,9 +233,7 @@ impl HttpCap {
         if let Some(ms) = request.timeout_ms {
             builder = builder.timeout(Duration::from_millis(ms as u64));
         }
-        if let Some(max) = request.max_body_size {
-            builder = builder.max_size(max);
-        }
+        builder = builder.max_size(effective_max_body(request.max_body_size));
 
         let (status, headers, body) =
             tokio::task::block_in_place(|| -> Result<_, HttpCapError> {
@@ -595,6 +602,66 @@ mod tests {
             result.is_err(),
             "should fail when response exceeds max_body_size"
         );
+    }
+
+    // ─── The host's response cap ─────────────────────────────
+
+    #[test]
+    fn a_guest_limit_only_lowers_the_response_cap() {
+        let cases = [
+            (None, RESPONSE_CAP),
+            (Some(0), 0),
+            (Some(100), 100),
+            (Some(RESPONSE_CAP), RESPONSE_CAP),
+            (Some(RESPONSE_CAP + 1), RESPONSE_CAP),
+            (Some(u64::MAX), RESPONSE_CAP),
+        ];
+        for (guest, expected) in cases {
+            assert_eq!(effective_max_body(guest), expected, "guest limit {guest:?}");
+        }
+    }
+
+    #[test]
+    fn the_response_cap_is_16_mib() {
+        assert_eq!(RESPONSE_CAP, 16 * 1024 * 1024);
+    }
+
+    /// Fetches a body of `len` bytes with the guest's `max_body_size`.
+    fn fetch_body_of(len: usize, max_body_size: Option<u64>) -> Result<HttpResponse, HttpCapError> {
+        use httpmock::prelude::*;
+        let server = MockServer::start();
+        let _mock = server.mock(|when, then| {
+            when.method(GET).path("/body");
+            then.status(200).body(vec![b'x'; len]);
+        });
+        let cap = HttpCap::with_client(vec!["*".into()], Arc::new(Http::new()));
+        cap.fetch(HttpRequest {
+            url: server.url("/body"),
+            method: HttpMethod::Get,
+            headers: vec![],
+            body: None,
+            timeout_ms: Some(20_000),
+            max_body_size,
+            insecure_tls: false,
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_body_over_the_cap_is_refused_without_a_guest_limit() {
+        let result = fetch_body_of(RESPONSE_CAP as usize + 1, None);
+        assert!(result.is_err(), "a body over the cap must be refused");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_guest_limit_above_the_cap_does_not_raise_it() {
+        let result = fetch_body_of(RESPONSE_CAP as usize + 1, Some(u64::MAX));
+        assert!(result.is_err(), "the guest cannot raise the cap");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_body_at_the_cap_is_delivered() {
+        let response = fetch_body_of(RESPONSE_CAP as usize, None).expect("at the cap");
+        assert_eq!(response.body.len(), RESPONSE_CAP as usize);
     }
 
     // ─── What a gadget sees, and what the host keeps ─────────

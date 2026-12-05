@@ -274,6 +274,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to a service the manifest does not grant, fails as it does on the host.
   The http fake records each request whole. The fakes keep their state per
   test thread.
+- An HTTP response to a gadget is capped at 16 MiB. A request's
+  `max_body_size` can lower the cap, never raise it, and a longer body
+  ends in an `http-error`.
 - Installing a gadget refuses an archive that holds a file declaring more
   than 32 MiB uncompressed (64 MiB for the gadget's component), naming the
   file. Before, the file was refused only when the gadget read it.
