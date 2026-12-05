@@ -1132,6 +1132,15 @@ mod tests {
     /// Loads the minimal gadget with its display name replaced by `name`
     /// and returns the host's load failure for it, if any.
     fn failure_of_minimal_gadget_named(name: &str) -> Option<crate::gadget_host::LoadFailure> {
+        failure_of_minimal_gadget_replacing("Minimal Test Gadget", name)
+    }
+
+    /// Loads the minimal gadget with `from` in its manifest replaced by
+    /// `to`, and returns the first failure the host recorded.
+    fn failure_of_minimal_gadget_replacing(
+        from: &str,
+        to: &str,
+    ) -> Option<crate::gadget_host::LoadFailure> {
         let mut fixture = fixture();
         install_minimal(fixture.dir.path(), "minimal-gadget");
         let manifest = fixture
@@ -1139,11 +1148,8 @@ mod tests {
             .path()
             .join("gadgets/minimal-gadget/manifest.toml");
         let text = std::fs::read_to_string(&manifest).expect("read manifest");
-        assert!(
-            text.contains("Minimal Test Gadget"),
-            "the fixture name moved"
-        );
-        let text = text.replace("Minimal Test Gadget", name);
+        assert!(text.contains(from), "the fixture no longer holds {from:?}");
+        let text = text.replace(from, to);
         std::fs::write(&manifest, text).expect("write manifest");
 
         load_wasm_gadgets(
@@ -1157,6 +1163,20 @@ mod tests {
         .expect("scan succeeds");
 
         fixture.host.load_failures().first().cloned()
+    }
+
+    /// A gadget installed before versions had to be semantic no longer
+    /// loads, and its card says why.
+    #[test]
+    fn a_version_that_is_no_semantic_version_gives_the_version_as_the_reason() {
+        let failure =
+            failure_of_minimal_gadget_replacing("version = \"0.0.0\"", "version = \"nightly\"")
+                .expect("the version is refused");
+        assert_eq!(
+            failure.reason(),
+            "invalid `gadget.version`: `nightly` is not a semantic version such as `1.2.0`: \
+             unexpected character 'n' while parsing major version number"
+        );
     }
 
     #[test]

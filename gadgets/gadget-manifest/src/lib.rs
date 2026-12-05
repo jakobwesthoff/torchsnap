@@ -142,8 +142,9 @@ pub struct GadgetMeta {
     /// below the gadget name.
     pub description: String,
 
-    /// Gadget version (e.g., `"0.1.0"`). For display and
-    /// future update checking.
+    /// The gadget's version, a semantic version such as `"1.2.0"`.
+    /// Install compares it with the installed one to tell an update
+    /// from an older version.
     pub version: String,
 
     /// Path to the WASM component binary within the archive
@@ -355,6 +356,13 @@ impl Manifest {
         {
             return Err(ManifestError::InvalidLevel { found: level });
         }
+        // Judged with the header for every API, like `api` and `level`.
+        if let Err(source) = semver::Version::parse(&gadget.version) {
+            return Err(ManifestError::InvalidVersion {
+                found: gadget.version,
+                source,
+            });
+        }
         let header_only = Manifest {
             gadget,
             settings: HashMap::new(),
@@ -430,5 +438,58 @@ impl Manifest {
             settings_page,
             ..manifest
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_helpers::minimal;
+
+    fn with_version(version: &str, extra: &str) -> String {
+        minimal(extra).replace("version = \"0.1.0\"", &format!("version = \"{version}\""))
+    }
+
+    fn version_refusal(version: &str) -> String {
+        format!("invalid `gadget.version`: `{version}` is not a semantic version such as `1.2.0`")
+    }
+
+    #[test]
+    fn a_semantic_version_parses() {
+        for version in [
+            "0.1.0",
+            "1.2.3",
+            "1.0.0-beta.1",
+            "1.0.0+build.5",
+            "10.20.30",
+        ] {
+            let manifest = Manifest::parse(&with_version(version, "")).expect(version);
+            assert_eq!(manifest.gadget.version, version);
+        }
+    }
+
+    /// Each version is refused on its own, with the version in the text.
+    #[test]
+    fn a_version_that_is_no_semantic_version_refuses_the_manifest() {
+        let accepted: Vec<String> = ["latest", "1.0", "v1.0.0", "1", "", "1.0.0.0", "01.0.0"]
+            .into_iter()
+            .filter_map(
+                |version| match Manifest::parse(&with_version(version, "")) {
+                    Ok(_) => Some(format!("{version:?}: parses")),
+                    Err(error) if error.to_string() == version_refusal(version) => None,
+                    Err(error) => Some(format!("{version:?}: {error}")),
+                },
+            )
+            .collect();
+        assert!(accepted.is_empty(), "{accepted:#?}");
+    }
+
+    /// The version is judged with the header, so a gadget for another API
+    /// gets the same refusal.
+    #[test]
+    fn a_gadget_for_another_api_with_a_bad_version_is_refused() {
+        let error = Manifest::parse(&with_version("latest", "api = \"0.2\""))
+            .expect_err("the version is checked for every API");
+        assert_eq!(error.to_string(), version_refusal("latest"));
     }
 }

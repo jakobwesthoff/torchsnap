@@ -830,6 +830,16 @@ fn sql_table_without_the_permission() {
     );
 }
 
+#[test]
+fn a_version_that_is_no_semantic_version() {
+    let source = minimal("").replace("version = \"0.1.0\"", "version = \"latest\"");
+    let error: anyhow::Error = Manifest::parse(&source).expect_err(&source).into();
+    let text = "invalid `gadget.version`: `latest` is not a semantic version such as `1.2.0`: \
+                unexpected character 'l' while parsing major version number";
+    assert_eq!(format!("{error:#}"), text);
+    assert_eq!(LoadFailure::new("test".into(), None, error).reason(), text);
+}
+
 /// The whole text names the key and the keys the table knows; the
 /// Gadgets page shows the first line, which says where.
 #[test]

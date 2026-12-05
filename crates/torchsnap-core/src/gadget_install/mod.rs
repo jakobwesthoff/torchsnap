@@ -592,6 +592,42 @@ mod tests {
         );
     }
 
+    /// A gadget installed before a manifest rule it breaks no longer
+    /// loads, so startup does not register it. Installing a new version
+    /// over it is a fresh install that takes the place of its archive and
+    /// keeps its data.
+    #[test]
+    fn install_over_a_gadget_whose_manifest_no_longer_loads_replaces_its_archive() {
+        let (_root, paths) = temp_paths();
+        let (_old, broken) = archive_with_manifest("weather", "nightly", "");
+        std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+        std::fs::copy(&broken, paths.archive("weather")).expect("place installed archive");
+        std::fs::create_dir_all(paths.home("weather")).expect("create gadget home");
+        std::fs::write(paths.home("weather").join("storage.sqlite3"), b"db")
+            .expect("write gadget data");
+        let (_src, archive) = archive_with_manifest("weather", "1.4.0", "");
+
+        let info = install(
+            &paths,
+            &RegisteredGadgets::default(),
+            &mut PendingChanges::default(),
+            &archive,
+        )
+        .expect("the install goes through");
+
+        assert_eq!(info.version, "1.4.0");
+        assert_eq!(info.previous_version, None);
+        assert_eq!(dir_entries(&paths.gadgets_dir), vec!["weather.torchsnap"]);
+        assert_eq!(
+            std::fs::read(paths.archive("weather")).expect("published archive"),
+            std::fs::read(&archive).expect("source archive")
+        );
+        assert_eq!(
+            std::fs::read(paths.home("weather").join("storage.sqlite3")).expect("data kept"),
+            b"db"
+        );
+    }
+
     #[test]
     fn install_rejects_ids_owned_by_other_source_kinds() {
         let cases = [

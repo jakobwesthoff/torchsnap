@@ -187,12 +187,6 @@ fn notice(review: &InstallReview) -> Option<Notice> {
             format!("Reinstalls version {version}. Its data and settings are kept."),
             false,
         ),
-        VersionRelation::Unknown => (
-            format!(
-                "Replaces version {previous_version} with {version}. Its data and settings are kept."
-            ),
-            false,
-        ),
     };
     Some(Notice { text, warning })
 }
@@ -393,12 +387,6 @@ mod tests {
             same.text,
             "Reinstalls version 1.0.0. Its data and settings are kept."
         );
-        let unknown = say("nightly", "2.0.0", VersionRelation::Unknown);
-        assert_eq!(
-            unknown.text,
-            "Replaces version nightly with 2.0.0. Its data and settings are kept."
-        );
-        assert!(!unknown.warning);
     }
 
     #[test]

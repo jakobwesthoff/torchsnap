@@ -38,8 +38,6 @@ pub enum VersionRelation {
     Upgrade,
     Same,
     Downgrade,
-    /// At least one side is not a semver version, so no order is known.
-    Unknown,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -184,17 +182,16 @@ fn sql_migration_count(manifest: &Manifest) -> usize {
         .map_or(0, |sql| sql.migrations.len())
 }
 
+/// How `incoming` relates to `installed`, both versions of parsed
+/// manifests.
 pub fn version_relation(installed: &str, incoming: &str) -> VersionRelation {
-    match (
-        semver::Version::parse(installed),
-        semver::Version::parse(incoming),
-    ) {
-        (Ok(installed), Ok(incoming)) => match incoming.cmp(&installed) {
-            std::cmp::Ordering::Greater => VersionRelation::Upgrade,
-            std::cmp::Ordering::Equal => VersionRelation::Same,
-            std::cmp::Ordering::Less => VersionRelation::Downgrade,
-        },
-        _ => VersionRelation::Unknown,
+    let parse = |version: &str| {
+        semver::Version::parse(version).expect("the manifest parse accepts only semantic versions")
+    };
+    match parse(incoming).cmp(&parse(installed)) {
+        std::cmp::Ordering::Greater => VersionRelation::Upgrade,
+        std::cmp::Ordering::Equal => VersionRelation::Same,
+        std::cmp::Ordering::Less => VersionRelation::Downgrade,
     }
 }
 
@@ -659,18 +656,6 @@ mod tests {
         assert_eq!(
             version_relation("1.0.0-beta.1", "1.0.0"),
             VersionRelation::Upgrade
-        );
-    }
-
-    #[test]
-    fn version_relation_is_unknown_for_unparsable_versions() {
-        assert_eq!(
-            version_relation("2024.1", "1.0.0"),
-            VersionRelation::Unknown
-        );
-        assert_eq!(
-            version_relation("1.0.0", "latest"),
-            VersionRelation::Unknown
         );
     }
 

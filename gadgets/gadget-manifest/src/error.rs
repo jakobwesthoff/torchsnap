@@ -36,6 +36,12 @@ pub enum ManifestError {
     },
     #[error("`level` must be a positive whole number, found {found}")]
     InvalidLevel { found: i64 },
+    #[error("invalid `gadget.version`: `{found}` is not a semantic version such as `1.2.0`")]
+    InvalidVersion {
+        found: String,
+        #[source]
+        source: semver::Error,
+    },
     #[error(
         "`[gadget] prefixes` is gone from the manifest: list the prefixes in the gadget's code \
          (`Gadget::PREFIXES`)"
