@@ -207,6 +207,24 @@ fn system_hides_scrollbars(cx: &App) -> bool {
     cx.should_auto_hide_scrollbars()
 }
 
+/// Whether a bar gets a strip of its own under the content. A horizontal
+/// bar that is always shown lies over the last line of the content, so the
+/// strip keeps it clear, as the Mac does when set to show scrollbars
+/// always. Only an axis that scrolls needs it. A vertical bar lies over the
+/// content's edge as before. `metrics` come from the last layout, so an
+/// axis whose strip took the room that made it scroll keeps the strip until
+/// the content shrinks.
+fn takes_strip(hides: bool, always: bool, axis: Axis, metrics: Metrics) -> bool {
+    axis == Axis::Horizontal && (always || !hides) && metrics.is_scrollable()
+}
+
+/// [`takes_strip`] with the system's answer. `always` is a bar made
+/// [`Scrollbar::always_visible`]. [`ScrollView`](super::ScrollView) calls
+/// this to reserve [`TRACK_WIDTH`] under its content.
+pub(crate) fn reserves_strip(cx: &App, always: bool, axis: Axis, metrics: Metrics) -> bool {
+    takes_strip(system_hides_scrollbars(cx), always, axis, metrics)
+}
+
 /// An overlay scrollbar for any [`ScrollSource`]. A vertical bar draws
 /// inside its parent's right edge, a horizontal one inside its bottom
 /// edge, so the parent must be positioned (`relative`) and have the
@@ -222,6 +240,7 @@ pub struct Scrollbar {
     source: Rc<dyn ScrollSource>,
     axis: Axis,
     always: bool,
+    corner: bool,
 }
 
 impl Scrollbar {
@@ -232,6 +251,7 @@ impl Scrollbar {
             source: Rc::new(source),
             axis: Axis::Vertical,
             always: false,
+            corner: false,
         }
     }
 
@@ -248,6 +268,16 @@ impl Scrollbar {
     #[must_use]
     pub fn always_visible(mut self) -> Self {
         self.always = true;
+        self
+    }
+
+    /// A vertical bar that stops [`TRACK_WIDTH`] above the parent's bottom
+    /// edge, where a horizontal bar has its strip. Its track would run over
+    /// that strip otherwise, and its thumb would travel the shorter
+    /// viewport.
+    #[must_use]
+    pub(crate) fn above_horizontal_strip(mut self) -> Self {
+        self.corner = true;
         self
     }
 }
@@ -299,14 +329,17 @@ impl RenderOnce for Scrollbar {
             }
         }
 
-        // TODO: with bars on both axes the two tracks overlap in the corner;
-        // a corner square that both leave free comes with the first view
-        // that scrolls both ways.
+        // A horizontal bar over the content, as on a hiding system, has no
+        // strip to keep the vertical bar out of the corner, so with bars on
+        // both axes the two tracks overlap there. TODO: leave a corner
+        // square free in that case too, with the first view that scrolls
+        // both ways.
         let axis = self.axis;
-        let track = div().id(self.id.clone()).absolute().right_0().bottom_0();
+        let corner = if self.corner { px(TRACK_WIDTH) } else { px(0.) };
+        let track = div().id(self.id.clone()).absolute();
         let track = match axis {
-            Axis::Vertical => track.top_0().w(px(TRACK_WIDTH)),
-            Axis::Horizontal => track.left_0().h(px(TRACK_WIDTH)),
+            Axis::Vertical => track.top_0().right_0().bottom(corner).w(px(TRACK_WIDTH)),
+            Axis::Horizontal => track.left_0().right_0().bottom_0().h(px(TRACK_WIDTH)),
         };
         let thumb = thumb_at(metrics);
 

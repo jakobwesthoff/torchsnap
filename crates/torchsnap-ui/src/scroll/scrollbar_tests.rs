@@ -198,3 +198,33 @@ fn a_system_that_shows_scrollbars_keeps_the_bar_shown() {
     let state = ScrollbarState::default();
     assert_eq!(opacity(&state, Instant::now(), false), 1.0);
 }
+
+#[test]
+fn only_a_horizontal_bar_that_is_shown_and_scrolls_takes_a_strip() {
+    // (system hides, bar always visible, axis, metrics, takes a strip)
+    let scrolls = m(200., 100., 0.);
+    let fits = m(100., 100., 0.);
+    let (h, v) = (Axis::Horizontal, Axis::Vertical);
+    let cases = [
+        (false, false, h, scrolls, true),
+        (false, false, h, fits, false),
+        (true, false, h, scrolls, false),
+        (true, false, h, fits, false),
+        (true, true, h, scrolls, true),
+        (true, true, h, fits, false),
+        (false, true, h, scrolls, true),
+        (false, true, h, fits, false),
+        // A vertical bar stays over the content on every system.
+        (false, false, v, scrolls, false),
+        (true, false, v, scrolls, false),
+        (true, true, v, scrolls, false),
+        (false, true, v, scrolls, false),
+    ];
+    for (hides, always, axis, metrics, expected) in cases {
+        assert_eq!(
+            takes_strip(hides, always, axis, metrics),
+            expected,
+            "hiding {hides}, always {always}, {axis:?}, {metrics:?}"
+        );
+    }
+}

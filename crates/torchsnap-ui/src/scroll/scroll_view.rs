@@ -8,13 +8,14 @@
 //! that scrolls through it.
 
 use super::child_id;
-use super::scrollbar::Scrollbar;
-use super::source::Horizontal;
+use super::scrollbar::{Scrollbar, TRACK_WIDTH, reserves_strip};
+use super::source::{Horizontal, ScrollSource};
 use crate::a11y::{Accessible, Role};
 use gpui::{
-    AnyElement, App, Div, ElementId, FocusHandle, InteractiveElement, IntoElement, Length,
-    ParentElement, Refineable, RenderOnce, ScrollHandle, SharedString, Stateful,
-    StatefulInteractiveElement, StyleRefinement, Styled, Window, div, prelude::FluentBuilder,
+    AbsoluteLength, AnyElement, App, Axis, DefiniteLength, Div, ElementId, FocusHandle,
+    InteractiveElement, IntoElement, Length, ParentElement, Pixels, Refineable, RenderOnce,
+    ScrollHandle, SharedString, Stateful, StatefulInteractiveElement, StyleRefinement, Styled,
+    Window, div, prelude::FluentBuilder, px,
 };
 use torchsnap_ui_kit::tokens::OverflowMode;
 
@@ -130,6 +131,19 @@ impl ParentElement for ScrollView {
     }
 }
 
+/// `maximum` less the strip of a horizontal bar, which the content area
+/// gives up. A maximum that is not a plain length stays as it is.
+fn less_strip(maximum: Length, strip: bool) -> Length {
+    match maximum {
+        Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Pixels(length))) if strip => {
+            Length::Definite(DefiniteLength::Absolute(AbsoluteLength::Pixels(
+                (length - px(TRACK_WIDTH)).max(Pixels::ZERO),
+            )))
+        }
+        other => other,
+    }
+}
+
 /// Whether a minimum size the caller set, or left out, is `auto`.
 fn is_auto(minimum: Option<Length>) -> bool {
     matches!(minimum, None | Some(Length::Auto))
@@ -154,6 +168,18 @@ impl RenderOnce for ScrollView {
                 .clone(),
         };
 
+        // A horizontal bar that is always shown takes a strip along the
+        // bottom of the outer box, so the content ends above it. The
+        // decision reads the last layout, which is empty on the first
+        // frame; the bar asks for the next frame once it saw the layout.
+        let strip = self.x.scrolls()
+            && reserves_strip(
+                cx,
+                self.x == OverflowMode::Scroll,
+                Axis::Horizontal,
+                Horizontal(handle.clone()).metrics(),
+            );
+
         let content = div().id(child_id(&self.id, "content"));
         let content = match self.content_style {
             Some(style) => style(content),
@@ -164,7 +190,7 @@ impl RenderOnce for ScrollView {
             content = content.max_w(width);
         }
         if let Some(height) = self.style.max_size.height {
-            content = content.max_h(height);
+            content = content.max_h(less_strip(height, strip));
         }
         let content = match (self.x.scrolls(), self.y.scrolls()) {
             (true, true) => content.overflow_scroll(),
@@ -205,10 +231,18 @@ impl RenderOnce for ScrollView {
             style.min_size.height = None;
         }
         outer.style().refine(&style);
+        // The bar stands in the padding, which the content area, as the
+        // outer box's percentage, does not count.
+        if strip {
+            outer = outer.pb(px(TRACK_WIDTH));
+        }
 
-        let vertical = Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone());
+        let mut vertical = Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone());
         let horizontal =
             Scrollbar::new(child_id(&self.id, "scrollbar-x"), Horizontal(handle)).horizontal();
+        if strip {
+            vertical = vertical.above_horizontal_strip();
+        }
         outer
             .child(content)
             .when(self.y.scrolls(), |outer| {

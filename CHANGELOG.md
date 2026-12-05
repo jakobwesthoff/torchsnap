@@ -1478,6 +1478,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- On a system set to show scrollbars always, the horizontal scrollbar of a
+  scrolling area gets a strip of its own under the content. The closing
+  brace of a code block and the last line of a long text no longer lie
+  under the bar. The strip appears only when the content is wider than the
+  area. On a system that hides idle scrollbars the bar still lies over the
+  content, and a vertical bar always does.
 - The warning badge is readable in the light theme: "Stale" and "Broad
   access" are dark amber text on a stronger amber tint, where they were
   pale yellow on pale yellow. The dark theme is unchanged.

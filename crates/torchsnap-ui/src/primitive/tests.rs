@@ -3364,6 +3364,34 @@ fn a_wide_row_that_scrolls_in_from_below_widens_the_list(cx: &mut TestAppContext
     );
 }
 
+/// How far the bottom of the last row of the list with one wide row, at
+/// the end of its scroll, is above the bottom of its 100 point pane.
+fn last_row_above_the_pane_bottom(cx: &mut TestAppContext, hides: bool) -> f32 {
+    let _system = crate::test_support::scrollbars::SystemScrollbars::hiding(hides);
+    let cx = draw(cx, Rc::default(), list_with_one_wide_row());
+    settle(cx);
+    // Row 20 is measured, then the content widens, then the bar's strip
+    // comes. The list stays as wide once the row is out of view again.
+    wheel_lines_down(cx, 20.0);
+    settle(cx);
+    settle(cx);
+    wheel_lines_down(cx, 20.0);
+    let pane = cx.debug_bounds("pane").expect("the pane");
+    let last = cx.debug_bounds("w-29").expect("the last row");
+    f32::from(pane.bottom() - last.bottom())
+}
+
+#[gpui::test]
+fn a_list_that_scrolls_sideways_ends_its_rows_above_an_always_shown_bar(cx: &mut TestAppContext) {
+    let strip = crate::scroll::scrollbar::TRACK_WIDTH;
+    assert_eq!(last_row_above_the_pane_bottom(cx, false), strip);
+}
+
+#[gpui::test]
+fn a_list_that_scrolls_sideways_fills_its_pane_on_a_hiding_system(cx: &mut TestAppContext) {
+    assert_eq!(last_row_above_the_pane_bottom(cx, true), 0.0);
+}
+
 #[gpui::test]
 fn unwrapped_code_wider_than_its_pane_scrolls_sideways(cx: &mut TestAppContext) {
     use torchsnap_ui_kit::components::{Code, code};
