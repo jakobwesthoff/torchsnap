@@ -1,0 +1,964 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The collector: every record of the process ends in `push`, which
+//! stores it in a bounded buffer that exists only while the console
+//! setting is on (ADR 0084).
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
+
+use tokio::sync::watch;
+
+use super::log::Log;
+use super::record::{Level, OpId, Origin, Record, Value};
+
+// =========================================================
+// Bound
+//
+// 10,000 records is the capacity the old console ran with. The byte
+// limit is what makes that a memory bound: with the caps of a record
+// one holds up to about 13 KiB, which would be 133 MB at 10,000
+// records. Warn and Error get a ring of their own so that a stream of
+// Debug records cannot push the errors out.
+// =========================================================
+
+#[derive(Debug, Clone, Copy)]
+pub struct RingLimits {
+    pub max_records: usize,
+    pub max_bytes: usize,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// Warn and Error.
+    pub important: RingLimits,
+    /// Trace, Debug and Info.
+    pub other: RingLimits,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            important: RingLimits {
+                max_records: 2_000,
+                max_bytes: 4 * 1024 * 1024,
+            },
+            other: RingLimits {
+                max_records: 8_000,
+                max_bytes: 12 * 1024 * 1024,
+            },
+        }
+    }
+}
+
+/// An operation that is open for this long gets one "still running"
+/// record.
+pub const STUCK_AFTER: Duration = Duration::from_secs(5);
+
+/// Open operations the collector tracks for the "still running" check.
+const MAX_TRACKED_OPERATIONS: usize = 256;
+
+// =========================================================
+// Buffer
+// =========================================================
+
+struct Slot {
+    /// Position of this record among everything its ring ever took.
+    /// Gapless, so the gap between two positions is a record count.
+    ordinal: u64,
+    record: Arc<Record>,
+    bytes: usize,
+}
+
+struct Ring {
+    slots: VecDeque<Slot>,
+    next_ordinal: u64,
+    /// Ordinals below this were emptied by `clear` and count as
+    /// nothing that anyone missed.
+    floor: u64,
+    bytes: usize,
+    limits: RingLimits,
+}
+
+impl Ring {
+    fn new(limits: RingLimits) -> Self {
+        Self {
+            slots: VecDeque::new(),
+            next_ordinal: 0,
+            floor: 0,
+            bytes: 0,
+            limits,
+        }
+    }
+
+    fn first_held(&self) -> u64 {
+        self.slots
+            .front()
+            .map_or(self.next_ordinal, |slot| slot.ordinal)
+    }
+
+    fn push(&mut self, record: Arc<Record>, bytes: usize) {
+        self.slots.push_back(Slot {
+            ordinal: self.next_ordinal,
+            record,
+            bytes,
+        });
+        self.next_ordinal += 1;
+        self.bytes += bytes;
+        while self.slots.len() > 1
+            && (self.slots.len() > self.limits.max_records || self.bytes > self.limits.max_bytes)
+        {
+            let evicted = self.slots.pop_front().expect("more than one slot is held");
+            self.bytes -= evicted.bytes;
+        }
+    }
+
+    fn clear(&mut self) {
+        self.slots.clear();
+        self.bytes = 0;
+        self.floor = self.next_ordinal;
+    }
+}
+
+struct Rings {
+    important: Ring,
+    other: Ring,
+}
+
+impl Rings {
+    fn new(limits: Limits) -> Self {
+        Self {
+            important: Ring::new(limits.important),
+            other: Ring::new(limits.other),
+        }
+    }
+
+    fn ring_mut(&mut self, level: Level) -> &mut Ring {
+        if level.is_important() {
+            &mut self.important
+        } else {
+            &mut self.other
+        }
+    }
+
+    fn both(&self) -> [&Ring; 2] {
+        [&self.important, &self.other]
+    }
+}
+
+struct State {
+    /// `None` while the console setting is off.
+    rings: Option<Rings>,
+    /// Counts across off and on, so a record's number never repeats.
+    next_seq: u64,
+    /// Changes whenever collection stops, which ends every
+    /// subscription of the run before.
+    epoch: u64,
+}
+
+struct OpenOperation {
+    target: String,
+    gadget: Option<String>,
+    started: Instant,
+    reported: bool,
+}
+
+pub(super) struct Shared {
+    enabled: AtomicBool,
+    next_op: AtomicU64,
+    limits: Limits,
+    state: Mutex<State>,
+    /// Holds the newest `seq`. Only waking readers matters, the
+    /// records themselves live in the rings.
+    newest: watch::Sender<u64>,
+    open_operations: Mutex<HashMap<OpId, OpenOperation>>,
+}
+
+impl Shared {
+    /// A poisoned lock is recovered, never unwrapped: a record written
+    /// from the panic hook must not abort the process.
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn open_operations(&self) -> MutexGuard<'_, HashMap<OpId, OpenOperation>> {
+        self.open_operations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+// =========================================================
+// Collector
+// =========================================================
+
+/// Cheap to clone. All clones are the same collector.
+#[derive(Clone)]
+pub struct Collector {
+    pub(super) shared: Arc<Shared>,
+}
+
+impl Collector {
+    /// A collector that starts off or on, as the stored setting says.
+    pub fn new(enabled: bool) -> Self {
+        Self::with_limits(enabled, Limits::default())
+    }
+
+    pub fn with_limits(enabled: bool, limits: Limits) -> Self {
+        let (newest, _) = watch::channel(0);
+        let collector = Self {
+            shared: Arc::new(Shared {
+                enabled: AtomicBool::new(false),
+                next_op: AtomicU64::new(1),
+                limits,
+                state: Mutex::new(State {
+                    rings: None,
+                    next_seq: 0,
+                    epoch: 0,
+                }),
+                newest,
+                open_operations: Mutex::new(HashMap::new()),
+            }),
+        };
+        collector.set_enabled(enabled);
+        collector
+    }
+
+    /// One atomic load. Every way in checks this before it formats or
+    /// allocates anything.
+    pub fn is_enabled(&self) -> bool {
+        self.shared.enabled.load(Ordering::Relaxed)
+    }
+
+    /// Turn collection on or off. Called on core's runtime when the
+    /// setting changes, never on the main thread, and takes the lock
+    /// that `push` takes.
+    pub fn set_enabled(&self, enabled: bool) {
+        let mut state = self.shared.state();
+        if enabled == state.rings.is_some() {
+            return;
+        }
+        if enabled {
+            state.rings = Some(Rings::new(self.shared.limits));
+            self.shared.enabled.store(true, Ordering::Relaxed);
+            let note = Record::new(
+                Level::Info,
+                Origin::Host,
+                "console.enabled",
+                "Collecting records from now on",
+            );
+            self.push_locked(&mut state, note);
+        } else {
+            self.shared.enabled.store(false, Ordering::Relaxed);
+            state.rings = None;
+            state.epoch += 1;
+            let newest = state.next_seq;
+            self.shared.newest.send_modify(|value| *value = newest);
+            self.shared.open_operations().clear();
+        }
+    }
+
+    /// A handle for host code. It has no gadget and no operation.
+    pub fn log(&self) -> Log {
+        Log::new(self.clone())
+    }
+
+    /// The only place a record enters the buffer.
+    pub(super) fn push(&self, record: Record) {
+        if !self.is_enabled() {
+            return;
+        }
+        let record = record.capped();
+        let mut state = self.shared.state();
+        self.push_locked(&mut state, record);
+    }
+
+    fn push_locked(&self, state: &mut State, mut record: Record) {
+        let bytes = record.payload_bytes();
+        let State {
+            rings, next_seq, ..
+        } = state;
+        let Some(rings) = rings else { return };
+        *next_seq += 1;
+        record.seq = *next_seq;
+        let seq = record.seq;
+        rings.ring_mut(record.level).push(Arc::new(record), bytes);
+        self.shared.newest.send_modify(|value| *value = seq);
+    }
+
+    /// The entry the gadgets' WIT `logging.log` import reaches. The
+    /// host knows the gadget and the operation, so a gadget passes
+    /// no ids.
+    pub fn record_guest(
+        &self,
+        gadget: &str,
+        op: Option<OpId>,
+        level: Level,
+        message: String,
+        fields: Vec<(String, Value)>,
+        duration: Option<Duration>,
+    ) {
+        if !self.is_enabled() {
+            return;
+        }
+        let mut record = Record::new(level, Origin::Guest, "gadget.log", message);
+        record.gadget = Some(gadget.to_owned());
+        record.fields = fields;
+        record.duration = duration;
+        record.op = op;
+        self.push(record);
+    }
+
+    pub(super) fn next_op_id(&self) -> OpId {
+        self.shared.next_op.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// How many records are held.
+    pub fn len(&self) -> usize {
+        self.shared.state().rings.as_ref().map_or(0, |rings| {
+            rings.both().iter().map(|ring| ring.slots.len()).sum()
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Whether the buffer exists. False while the setting is off.
+    pub fn holds_buffer(&self) -> bool {
+        self.shared.state().rings.is_some()
+    }
+
+    /// The payload bytes of every held record.
+    pub fn held_bytes(&self) -> usize {
+        self.shared
+            .state()
+            .rings
+            .as_ref()
+            .map_or(0, |rings| rings.both().iter().map(|ring| ring.bytes).sum())
+    }
+
+    /// Every held record in `seq` order.
+    pub fn records(&self) -> Vec<Arc<Record>> {
+        let state = self.shared.state();
+        let Some(rings) = &state.rings else {
+            return Vec::new();
+        };
+        let mut all: Vec<_> = rings
+            .both()
+            .iter()
+            .flat_map(|ring| ring.slots.iter().map(|slot| Arc::clone(&slot.record)))
+            .collect();
+        all.sort_by_key(|record| record.seq);
+        all
+    }
+
+    /// Empty the buffer for everyone. Subscriptions jump over what was
+    /// held without counting it as missed.
+    pub fn clear(&self) {
+        if let Some(rings) = &mut self.shared.state().rings {
+            rings.important.clear();
+            rings.other.clear();
+        }
+    }
+
+    /// A subscription starting at the oldest held record, or `None`
+    /// while the console setting is off.
+    pub fn subscribe(&self) -> Option<Subscription> {
+        let state = self.shared.state();
+        let rings = state.rings.as_ref()?;
+        Some(Subscription {
+            shared: Arc::clone(&self.shared),
+            newest: self.shared.newest.subscribe(),
+            epoch: state.epoch,
+            passed: [rings.important.first_held(), rings.other.first_held()],
+        })
+    }
+
+    /// Subscriptions that are alive. Dropping one lowers the count.
+    pub fn subscriber_count(&self) -> usize {
+        self.shared.newest.receiver_count()
+    }
+}
+
+// =========================================================
+// Operations that stay open
+//
+// A hung guest call writes no record until it ends, and the calls
+// queued behind it write none either. The collector therefore tracks
+// open operations and a task reports each one that stays open.
+// =========================================================
+
+impl Collector {
+    /// Operations the "still running" check currently watches.
+    pub fn open_operation_count(&self) -> usize {
+        self.shared.open_operations().len()
+    }
+
+    pub(super) fn track_operation(&self, id: OpId, target: &str, gadget: Option<&str>) {
+        let mut open = self.shared.open_operations();
+        if open.len() >= MAX_TRACKED_OPERATIONS {
+            return;
+        }
+        open.insert(
+            id,
+            OpenOperation {
+                target: target.to_owned(),
+                gadget: gadget.map(str::to_owned),
+                started: Instant::now(),
+                reported: false,
+            },
+        );
+    }
+
+    pub(super) fn untrack_operation(&self, id: OpId) {
+        self.shared.open_operations().remove(&id);
+    }
+
+    /// Write one Warn record for each operation that has been open for
+    /// `threshold` at `now` and has not been reported yet. `now` is a
+    /// parameter so that tests inject the time.
+    pub fn report_stuck_operations(&self, now: Instant, threshold: Duration) {
+        let stuck: Vec<(OpId, String, Option<String>, Duration)> = {
+            let mut open = self.shared.open_operations();
+            open.iter_mut()
+                .filter(|(_, op)| !op.reported && now.duration_since(op.started) >= threshold)
+                .map(|(id, op)| {
+                    op.reported = true;
+                    (
+                        *id,
+                        op.target.clone(),
+                        op.gadget.clone(),
+                        now.duration_since(op.started),
+                    )
+                })
+                .collect()
+        };
+        for (id, target, gadget, open_for) in stuck {
+            let subject = gadget
+                .as_deref()
+                .map_or(String::new(), |g| format!(" for {g}"));
+            let mut record = Record::new(
+                Level::Warn,
+                Origin::Host,
+                target.clone(),
+                format!(
+                    "{target}{subject} is still running after {} s",
+                    open_for.as_secs()
+                ),
+            );
+            record.gadget = gadget;
+            record.op = Some(id);
+            self.push(record);
+        }
+    }
+
+    /// Look at the open operations once a second for as long as the
+    /// collector lives. Needs a tokio runtime, which is core's.
+    pub fn spawn_watchdog(&self) {
+        let weak: Weak<Shared> = Arc::downgrade(&self.shared);
+        crate::runtime::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                tick.tick().await;
+                let Some(shared) = weak.upgrade() else { return };
+                let collector = Collector { shared };
+                if collector.is_enabled() {
+                    collector.report_stuck_operations(Instant::now(), STUCK_AFTER);
+                }
+            }
+        });
+    }
+}
+
+// =========================================================
+// Subscription
+// =========================================================
+
+/// What one read of a subscription returns.
+#[derive(Debug)]
+pub struct Batch {
+    pub records: Vec<Arc<Record>>,
+    /// Records evicted before this subscription read them.
+    pub missed: u64,
+}
+
+/// Collection stopped, so the subscription has ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Closed;
+
+/// A position in the buffer. It owns no queue: the rings are the
+/// queue, so a slow reader costs nothing but its own `missed` count.
+pub struct Subscription {
+    shared: Arc<Shared>,
+    newest: watch::Receiver<u64>,
+    epoch: u64,
+    /// Per ring, how many of its records this subscription has passed.
+    passed: [u64; 2],
+}
+
+impl Subscription {
+    /// Wait until records after the position exist, then return up to
+    /// `max` of them. The first call returns what is held, which is
+    /// the history, and later calls what came after, both from the
+    /// same read, so nothing falls between them and nothing comes
+    /// twice.
+    pub async fn next(&mut self, max: usize) -> Result<Batch, Closed> {
+        loop {
+            // Marking the value seen before the read makes a push that
+            // lands after the read wake `changed` at once.
+            self.newest.borrow_and_update();
+            let batch = self.try_next(max)?;
+            if !batch.records.is_empty() {
+                return Ok(batch);
+            }
+            if self.newest.changed().await.is_err() {
+                return Err(Closed);
+            }
+        }
+    }
+
+    /// The same read without waiting. The batch may be empty.
+    pub fn try_next(&mut self, max: usize) -> Result<Batch, Closed> {
+        let state = self.shared.state();
+        let rings = state
+            .rings
+            .as_ref()
+            .filter(|_| state.epoch == self.epoch)
+            .ok_or(Closed)?;
+
+        let mut missed = 0;
+        let mut offsets = [0usize; 2];
+        for (i, ring) in rings.both().into_iter().enumerate() {
+            let first = ring.first_held();
+            let start = self.passed[i].max(ring.floor);
+            if start < first {
+                missed += first - start;
+            }
+            self.passed[i] = start.max(first);
+            offsets[i] = (self.passed[i] - first) as usize;
+        }
+
+        let [important, other] = rings.both();
+        let mut records = Vec::with_capacity(max.min(important.slots.len() + other.slots.len()));
+        while records.len() < max {
+            let from_important = important.slots.get(offsets[0]);
+            let from_other = other.slots.get(offsets[1]);
+            let (ring_index, slot) = match (from_important, from_other) {
+                (Some(a), Some(b)) if a.record.seq < b.record.seq => (0, a),
+                (Some(_), Some(b)) => (1, b),
+                (Some(a), None) => (0, a),
+                (None, Some(b)) => (1, b),
+                (None, None) => break,
+            };
+            records.push(Arc::clone(&slot.record));
+            offsets[ring_index] += 1;
+            self.passed[ring_index] += 1;
+        }
+        Ok(Batch { records, missed })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::console::record::MAX_MESSAGE_BYTES;
+
+    fn record(level: Level, message: impl Into<String>) -> Record {
+        Record::new(level, Origin::Host, "test", message)
+    }
+
+    fn on() -> Collector {
+        Collector::new(true)
+    }
+
+    // ---- off: D22 -----------------------------------------------
+
+    #[test]
+    fn a_collector_that_is_off_holds_nothing_after_a_burst_of_every_entry() {
+        let collector = Collector::new(false);
+        for i in 0..5_000 {
+            collector.push(record(Level::Error, format!("push {i}")));
+            collector.record_guest("g", None, Level::Info, format!("guest {i}"), vec![], None);
+            collector
+                .log()
+                .write(Level::Info, "t", format!("log {i}"), vec![], None);
+        }
+        assert_eq!(collector.len(), 0);
+        assert!(!collector.holds_buffer(), "no ring is allocated while off");
+        assert!(collector.subscribe().is_none());
+    }
+
+    #[test]
+    fn turning_on_allocates_the_buffer_and_says_so_in_one_record() {
+        let collector = Collector::new(false);
+        collector.set_enabled(true);
+        assert!(collector.holds_buffer());
+        let held = collector.records();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].target, "console.enabled");
+        assert_eq!(held[0].message, "Collecting records from now on");
+    }
+
+    #[test]
+    fn a_collector_built_on_holds_the_note_from_the_first_instant() {
+        assert_eq!(on().records()[0].target, "console.enabled");
+    }
+
+    #[test]
+    fn turning_off_frees_the_buffer_and_ends_open_subscriptions() {
+        let collector = on();
+        collector.push(record(Level::Info, "held"));
+        let mut subscription = collector.subscribe().expect("on");
+        collector.set_enabled(false);
+        assert!(!collector.holds_buffer());
+        assert_eq!(collector.held_bytes(), 0);
+        assert_eq!(subscription.try_next(10).unwrap_err(), Closed);
+        collector.set_enabled(true);
+        assert_eq!(
+            subscription.try_next(10).unwrap_err(),
+            Closed,
+            "a subscription of the run before stays ended"
+        );
+    }
+
+    #[test]
+    fn seq_keeps_counting_across_off_and_on() {
+        let collector = on();
+        let before = collector.records().last().expect("note").seq;
+        collector.set_enabled(false);
+        collector.set_enabled(true);
+        let after = collector.records().last().expect("note").seq;
+        assert!(after > before, "{after} follows {before}");
+    }
+
+    #[tokio::test]
+    async fn turning_off_wakes_a_waiting_subscription_with_closed() {
+        let collector = on();
+        let mut subscription = collector.subscribe().expect("on");
+        subscription.next(10).await.expect("the note");
+        let waiter = tokio::spawn(async move { subscription.next(10).await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        collector.set_enabled(false);
+        let result = tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .expect("woken")
+            .expect("joined");
+        assert_eq!(result.unwrap_err(), Closed);
+    }
+
+    // ---- the bound ----------------------------------------------
+
+    #[test]
+    fn debug_floods_keep_the_newest_8000_and_never_evict_errors() {
+        let collector = on();
+        for i in 0..10 {
+            collector.push(record(Level::Error, format!("error {i}")));
+        }
+        for i in 0..20_000 {
+            collector.push(record(Level::Debug, format!("debug {i}")));
+        }
+        let held = collector.records();
+        let errors = held.iter().filter(|r| r.level == Level::Error).count();
+        let debugs: Vec<_> = held.iter().filter(|r| r.level == Level::Debug).collect();
+        assert_eq!(errors, 10);
+        assert_eq!(debugs.len(), 8_000);
+        assert_eq!(debugs[0].message, "debug 12000");
+        assert_eq!(debugs[7_999].message, "debug 19999");
+    }
+
+    #[test]
+    fn records_of_maximum_size_keep_the_payload_at_or_under_16_mib() {
+        let collector = on();
+        let mut fields: Vec<(String, Value)> = Vec::new();
+        for i in 0..16 {
+            fields.push((format!("k{i}"), Value::Text("v".repeat(1000))));
+        }
+        for level in [Level::Info, Level::Error] {
+            for i in 0..12_000 {
+                let mut r = record(level, "m".repeat(10_000));
+                r.fields = fields.clone();
+                r.target = format!("target-{i}");
+                collector.push(r);
+            }
+        }
+        assert!(
+            collector.held_bytes() <= 16 * 1024 * 1024,
+            "{}",
+            collector.held_bytes()
+        );
+        assert!(
+            collector.len() < 20_000,
+            "the byte limit evicted before the count did"
+        );
+    }
+
+    #[test]
+    fn a_message_of_one_mebibyte_is_stored_cut_with_head_and_tail() {
+        let collector = on();
+        collector.push(record(
+            Level::Info,
+            format!("first{}last", "x".repeat(1 << 20)),
+        ));
+        let held = collector.records();
+        let message = &held.last().expect("record").message;
+        assert!(message.len() <= MAX_MESSAGE_BYTES);
+        assert!(message.starts_with("first") && message.ends_with("last"));
+    }
+
+    // ---- reading ------------------------------------------------
+
+    #[tokio::test]
+    async fn the_first_read_is_the_history_and_later_reads_are_what_came_after() {
+        let collector = on();
+        collector.push(record(Level::Info, "one"));
+        let mut subscription = collector.subscribe().expect("on");
+        let first = subscription.next(100).await.expect("history");
+        let messages: Vec<_> = first.records.iter().map(|r| r.message.as_str()).collect();
+        assert_eq!(messages, ["Collecting records from now on", "one"]);
+        collector.push(record(Level::Warn, "two"));
+        let second = subscription.next(100).await.expect("live");
+        assert_eq!(second.records.len(), 1);
+        assert_eq!(second.records[0].message, "two");
+        assert_eq!(second.missed, 0);
+    }
+
+    #[tokio::test]
+    async fn the_two_rings_come_back_merged_by_seq() {
+        let collector = on();
+        collector.push(record(Level::Info, "a"));
+        collector.push(record(Level::Error, "b"));
+        collector.push(record(Level::Debug, "c"));
+        collector.push(record(Level::Warn, "d"));
+        let mut subscription = collector.subscribe().expect("on");
+        let batch = subscription.next(100).await.expect("history");
+        let seqs: Vec<_> = batch.records.iter().map(|r| r.seq).collect();
+        assert!(seqs.windows(2).all(|w| w[0] + 1 == w[1]), "{seqs:?}");
+    }
+
+    #[test]
+    fn max_limits_a_read_and_the_rest_comes_next() {
+        let collector = on();
+        for i in 0..10 {
+            collector.push(record(Level::Info, format!("{i}")));
+        }
+        let mut subscription = collector.subscribe().expect("on");
+        let first = subscription.try_next(4).expect("open");
+        let second = subscription.try_next(100).expect("open");
+        assert_eq!(first.records.len(), 4);
+        assert_eq!(second.records.len(), 7);
+        assert_eq!(second.records[0].seq, first.records[3].seq + 1);
+    }
+
+    #[tokio::test]
+    async fn a_waiting_read_returns_when_a_record_arrives() {
+        let collector = on();
+        let mut subscription = collector.subscribe().expect("on");
+        subscription.next(10).await.expect("the note");
+        let writer = collector.clone();
+        let handle = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            writer.push(record(Level::Info, "late"));
+        });
+        let batch = tokio::time::timeout(Duration::from_secs(5), subscription.next(10))
+            .await
+            .expect("woken")
+            .expect("open");
+        assert_eq!(batch.records[0].message, "late");
+        handle.await.expect("writer joined");
+    }
+
+    #[test]
+    fn a_reader_15000_debug_records_behind_misses_7000() {
+        let collector = on();
+        let mut subscription = collector.subscribe().expect("on");
+        subscription.try_next(10).expect("the note");
+        for i in 0..15_000 {
+            collector.push(record(Level::Debug, format!("{i}")));
+        }
+        let batch = subscription.try_next(100_000).expect("open");
+        assert_eq!(batch.missed, 7_000);
+        assert_eq!(batch.records.len(), 8_000);
+        assert_eq!(subscription.try_next(10).expect("open").missed, 0);
+    }
+
+    #[test]
+    fn a_subscription_that_starts_late_does_not_count_what_was_gone_before() {
+        let collector = on();
+        for i in 0..9_000 {
+            collector.push(record(Level::Debug, format!("{i}")));
+        }
+        let mut subscription = collector.subscribe().expect("on");
+        assert_eq!(subscription.try_next(100_000).expect("open").missed, 0);
+    }
+
+    #[test]
+    fn a_subscription_started_mid_stream_reads_every_record_of_a_running_writer_once() {
+        const TOTAL: usize = 50_000;
+        let collector = Collector::with_limits(
+            true,
+            Limits {
+                important: RingLimits {
+                    max_records: 10,
+                    max_bytes: 1 << 20,
+                },
+                other: RingLimits {
+                    max_records: 2 * TOTAL,
+                    max_bytes: 1 << 30,
+                },
+            },
+        );
+        let writer = collector.clone();
+        let started = Arc::new(AtomicBool::new(false));
+        let writer_started = Arc::clone(&started);
+        let handle = std::thread::spawn(move || {
+            for i in 0..TOTAL {
+                writer.push(record(Level::Info, format!("{i}")));
+                if i == 1_000 {
+                    writer_started.store(true, Ordering::Release);
+                }
+            }
+        });
+        while !started.load(Ordering::Acquire) {
+            std::thread::yield_now();
+        }
+        let mut subscription = collector.subscribe().expect("on");
+        let mut seen: Vec<u64> = Vec::new();
+        let mut missed = 0;
+        loop {
+            let batch = subscription.try_next(777).expect("open");
+            missed += batch.missed;
+            seen.extend(batch.records.iter().map(|r| r.seq));
+            let done = seen.last().is_some_and(|seq| *seq as usize == TOTAL + 1);
+            if done {
+                break;
+            }
+            if batch.records.is_empty() {
+                std::thread::yield_now();
+            }
+        }
+        handle.join().expect("writer joined");
+        assert_eq!(missed, 0);
+        assert!(
+            seen.windows(2).all(|w| w[1] == w[0] + 1),
+            "consecutive with no repeat and no gap"
+        );
+    }
+
+    #[test]
+    fn dropping_a_subscription_brings_the_count_back_to_zero() {
+        let collector = on();
+        assert_eq!(collector.subscriber_count(), 0);
+        let one = collector.subscribe().expect("on");
+        let two = collector.subscribe().expect("on");
+        assert_eq!(collector.subscriber_count(), 2);
+        drop(one);
+        drop(two);
+        assert_eq!(collector.subscriber_count(), 0);
+    }
+
+    #[test]
+    fn clear_during_a_subscription_hides_what_came_before_without_a_miss() {
+        let collector = on();
+        let mut subscription = collector.subscribe().expect("on");
+        for i in 0..100 {
+            collector.push(record(Level::Info, format!("old {i}")));
+            collector.push(record(Level::Error, format!("old error {i}")));
+        }
+        collector.clear();
+        collector.push(record(Level::Info, "new"));
+        let batch = subscription.try_next(1_000).expect("open");
+        assert_eq!(batch.missed, 0);
+        let messages: Vec<_> = batch.records.iter().map(|r| r.message.as_str()).collect();
+        assert_eq!(messages, ["new"]);
+        assert_eq!(collector.len(), 1);
+    }
+
+    // ---- locks and operations -----------------------------------
+
+    #[test]
+    fn a_record_written_while_the_lock_is_poisoned_is_stored_and_nothing_panics() {
+        let collector = on();
+        let poisoner = collector.clone();
+        let result = std::thread::spawn(move || {
+            let _guard = poisoner.shared.state.lock().expect("fresh lock");
+            panic!("poison the state lock");
+        })
+        .join();
+        assert!(result.is_err());
+        assert!(collector.shared.state.is_poisoned());
+        collector.push(record(Level::Error, "from the panic hook"));
+        assert!(
+            collector
+                .records()
+                .iter()
+                .any(|r| r.message == "from the panic hook")
+        );
+    }
+
+    #[test]
+    fn guest_records_carry_gadget_origin_and_operation() {
+        let collector = on();
+        collector.record_guest(
+            "hello-world",
+            Some(17),
+            Level::Info,
+            "Enabled".into(),
+            vec![("count".into(), Value::Int(3))],
+            Some(Duration::from_millis(2)),
+        );
+        let held = collector.records();
+        let record = held.last().expect("record");
+        assert_eq!(record.origin, Origin::Guest);
+        assert_eq!(record.gadget.as_deref(), Some("hello-world"));
+        assert_eq!(record.op, Some(17));
+        assert_eq!(record.target, "gadget.log");
+        assert_eq!(record.duration, Some(Duration::from_millis(2)));
+    }
+
+    #[test]
+    fn an_operation_open_for_five_seconds_is_reported_once_with_its_op() {
+        let collector = on();
+        collector.track_operation(9, "gadget.task", Some("hello-world"));
+        let start = Instant::now();
+        collector.report_stuck_operations(start + Duration::from_secs(4), STUCK_AFTER);
+        assert!(collector.records().iter().all(|r| r.level != Level::Warn));
+        collector.report_stuck_operations(start + Duration::from_secs(6), STUCK_AFTER);
+        collector.report_stuck_operations(start + Duration::from_secs(9), STUCK_AFTER);
+        let warns: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|r| r.level == Level::Warn)
+            .collect();
+        assert_eq!(warns.len(), 1);
+        assert_eq!(warns[0].op, Some(9));
+        assert_eq!(warns[0].gadget.as_deref(), Some("hello-world"));
+        assert!(
+            warns[0]
+                .message
+                .contains("gadget.task for hello-world is still running after")
+        );
+    }
+
+    #[test]
+    fn an_operation_that_ended_is_not_reported() {
+        let collector = on();
+        collector.track_operation(3, "gadget.task", None);
+        collector.untrack_operation(3);
+        collector.report_stuck_operations(Instant::now() + Duration::from_secs(60), STUCK_AFTER);
+        assert!(collector.records().iter().all(|r| r.level != Level::Warn));
+    }
+
+    #[test]
+    fn at_most_256_operations_are_tracked() {
+        let collector = on();
+        for id in 0..300 {
+            collector.track_operation(id, "gadget.task", None);
+        }
+        assert_eq!(collector.open_operation_count(), 256);
+    }
+}
