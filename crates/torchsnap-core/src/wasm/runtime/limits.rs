@@ -31,6 +31,11 @@ pub struct GuestLimits {
     /// How often the epoch moves while a guest call runs. A call is
     /// stopped at its limit plus up to one tick.
     pub tick: Duration,
+    /// How much longer than its limit a call may take when the extra time
+    /// is spent inside calls to the host. The time limit counts only guest
+    /// compute, since a call waiting on the network or a command is
+    /// not computing; this bounds the waiting.
+    pub host_allowance: Duration,
 }
 
 impl Default for GuestLimits {
@@ -41,6 +46,7 @@ impl Default for GuestLimits {
             quick: Duration::from_secs(2),
             long: Duration::from_secs(10),
             tick: Duration::from_millis(50),
+            host_allowance: Duration::from_secs(30),
         }
     }
 }
@@ -232,6 +238,7 @@ mod tests {
         assert_eq!(limits.limit(CallClass::Quick), Duration::from_secs(2));
         assert_eq!(limits.limit(CallClass::Long), Duration::from_secs(10));
         assert_eq!(limits.tick, Duration::from_millis(50));
+        assert_eq!(limits.host_allowance, Duration::from_secs(30));
     }
 
     #[test]

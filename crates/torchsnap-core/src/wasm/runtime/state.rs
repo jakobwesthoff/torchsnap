@@ -23,6 +23,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use crate::caps::ProvisionedCaps;
 use crate::console::{Log, OpId};
 
+use super::epoch::CallBudget;
 use super::limits::{GuestLimiter, GuestLimits};
 
 pub struct GadgetState {
@@ -51,6 +52,8 @@ pub struct GadgetState {
     pub(crate) sql_handle_reps: Vec<u32>,
     /// Charges the store's memory and table growth against its budget.
     pub(crate) limiter: GuestLimiter,
+    /// How much of its time the running guest call has used.
+    pub(crate) budget: CallBudget,
 }
 
 impl GadgetState {
@@ -74,6 +77,30 @@ impl GadgetState {
             gadget_source: None,
             sql_handle_reps: Vec::new(),
             limiter: GuestLimiter::new(limits),
+            budget: CallBudget::new(limits.tick, std::time::Instant::now()),
+        }
+    }
+
+    /// The timeout of a request or command the guest makes, lowered to what
+    /// the running call has left of its ceiling. `requested` is the guest's
+    /// own timeout, `default_ms` the one the host applies when there is none.
+    /// A timeout that already fits stays as it is, so a guest that asked for
+    /// nothing keeps the host's default. The result is at least 1 ms, so a
+    /// call at its ceiling gets an answer from the host and not an error about
+    /// a zero timeout.
+    pub(crate) fn timeout_within_ceiling(
+        &self,
+        requested: Option<u32>,
+        default_ms: u32,
+    ) -> Option<u32> {
+        let Some(left) = self.budget.remaining_ceiling(std::time::Instant::now()) else {
+            return requested;
+        };
+        let left_ms = u32::try_from(left.as_millis()).unwrap_or(u32::MAX).max(1);
+        if requested.unwrap_or(default_ms) > left_ms {
+            Some(left_ms)
+        } else {
+            requested
         }
     }
 
@@ -160,5 +187,73 @@ impl GadgetState {
             caps,
             &GuestLimits::default(),
         )
+    }
+}
+
+#[cfg(test)]
+mod ceiling_tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    /// A state whose running call started now with a ceiling of 1 100 ms.
+    fn state_in_a_call() -> GadgetState {
+        let mut state = GadgetState::default_for_test();
+        state.budget.start(
+            Instant::now(),
+            Duration::from_millis(100),
+            Duration::from_secs(1),
+        );
+        state
+    }
+
+    #[test]
+    fn a_timeout_beyond_the_ceiling_is_lowered_to_it() {
+        let state = state_in_a_call();
+
+        let lowered = state
+            .timeout_within_ceiling(Some(u32::MAX), 30_000)
+            .expect("lowered");
+
+        assert!((1..=1_100).contains(&lowered), "{lowered}");
+    }
+
+    #[test]
+    fn a_default_timeout_beyond_the_ceiling_is_lowered_too() {
+        let state = state_in_a_call();
+
+        let lowered = state.timeout_within_ceiling(None, 30_000).expect("lowered");
+
+        assert!((1..=1_100).contains(&lowered), "{lowered}");
+    }
+
+    #[test]
+    fn a_timeout_that_fits_stays_as_asked() {
+        let state = state_in_a_call();
+
+        assert_eq!(state.timeout_within_ceiling(Some(50), 30_000), Some(50));
+        assert_eq!(state.timeout_within_ceiling(None, 50), None);
+    }
+
+    #[test]
+    fn a_call_past_its_ceiling_still_gets_one_millisecond() {
+        let mut state = GadgetState::default_for_test();
+        state.budget.start(
+            Instant::now() - Duration::from_secs(10),
+            Duration::from_millis(100),
+            Duration::from_secs(1),
+        );
+
+        assert_eq!(state.timeout_within_ceiling(Some(5_000), 30_000), Some(1));
+    }
+
+    #[test]
+    fn outside_a_call_nothing_is_lowered() {
+        let state = GadgetState::default_for_test();
+
+        assert_eq!(
+            state.timeout_within_ceiling(Some(u32::MAX), 30_000),
+            Some(u32::MAX)
+        );
     }
 }

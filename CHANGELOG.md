@@ -12,8 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A gadget call that computes for longer than its limit is stopped, and
   the gadget is turned off like one that crashed. A search, a command, a
   shortcut or a settings change gets about 2 seconds, starting the gadget
-  and its scheduled tasks and messages about 10 seconds. The time a gadget
-  waits in a call to Torchsnap itself is counted.
+  and its scheduled tasks and messages about 10 seconds. Time a gadget
+  spends waiting for Torchsnap (a web request, a command) does not count
+  against that limit, but a call that has waited 30 seconds more than its
+  limit is stopped too, and a request or command is cut short at that point.
 - A gadget's memory and tables are limited to 256 MiB together, and the
   host copies at most 48 MiB out of a gadget at once (the arguments of one
   call to the host, or the result of one call to the gadget). A gadget

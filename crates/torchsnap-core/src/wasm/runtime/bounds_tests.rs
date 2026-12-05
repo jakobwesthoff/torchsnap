@@ -387,3 +387,43 @@ fn a_looping_enable_reaches_settings_with_the_time_limit() {
         .unwrap_or_else(|| panic!("no gadget message in {error:#}"));
     assert!(message.0.contains("time limit"), "{}", message.0);
 }
+
+// =========================================================
+// Time in the host
+// =========================================================
+
+/// Quick calls get 100 ms of compute and one second more in the host.
+fn host_wait_limits() -> GuestLimits {
+    GuestLimits {
+        host_allowance: Duration::from_secs(1),
+        ..fast_limits()
+    }
+}
+
+#[test]
+fn a_wait_in_the_host_longer_than_the_limit_is_not_a_timeout() {
+    let (_runtime, instance) = instance_under(host_wait_limits());
+
+    answers_within_ten_seconds(move || search(&instance, "sleep-300ms"))
+        .expect("300 ms of waiting is no compute");
+}
+
+#[test]
+fn a_loop_of_waits_in_the_host_is_stopped_at_the_ceiling() {
+    let (_runtime, instance) = instance_under(host_wait_limits());
+    let started = Instant::now();
+
+    let error = answers_within_ten_seconds(move || search(&instance, "sleep-loop"))
+        .expect_err("a loop of waits never answers");
+
+    assert_eq!(failed_call(&error).trap(), Some(wasmtime::Trap::Interrupt));
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(1_100),
+        "stopped after {elapsed:?}, before the ceiling of 1.1 s"
+    );
+    assert_eq!(
+        failed_call(&error).to_string(),
+        "call the gadget's search(): ran longer than 1100 ms in all, time in calls to the host included"
+    );
+}

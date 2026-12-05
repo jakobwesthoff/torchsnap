@@ -34,7 +34,7 @@ use anyhow::{Context, Result, bail};
 // Default Configuration
 // =========================================================
 
-const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// No size limit by default. Callers opt into limits per-gadget
 /// or per-request via `HttpBuilder::max_size` or

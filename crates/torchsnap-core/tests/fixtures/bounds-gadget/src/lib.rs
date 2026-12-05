@@ -114,13 +114,17 @@ impl SearchGuest for BoundsGadget {
             "loop" => loop {
                 black_box(0u64);
             },
+            "sleep-300ms" => {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                SearchResponse::Nothing
+            }
             "sleep" => {
                 std::thread::sleep(std::time::Duration::from_secs(60));
                 SearchResponse::Nothing
             }
-            "loop-imports" => loop {
-                // A host import that does no work of its own.
-                let _ = black_box(clipboard::write_text(""));
+            "sleep-loop" => loop {
+                // Each wait is a host call; the guest computes almost nothing.
+                std::thread::sleep(std::time::Duration::from_millis(10));
             },
             "grow" => {
                 grow(512 * MIB);

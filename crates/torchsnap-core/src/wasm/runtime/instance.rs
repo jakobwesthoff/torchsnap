@@ -198,6 +198,12 @@ impl GuestCall<'_> {
     /// for another reason later in the call.
     fn bound_hit(&self, error: &wasmtime::Error) -> Option<String> {
         match error.downcast_ref::<wasmtime::Trap>() {
+            Some(wasmtime::Trap::Interrupt) if self.store.data().budget.stopped_at_ceiling() => {
+                Some(format!(
+                    "ran longer than {} in all, time in calls to the host included",
+                    describe_duration(self.store.data().budget.ceiling())
+                ))
+            }
             Some(wasmtime::Trap::Interrupt) => Some(format!(
                 "ran longer than its time limit of {}",
                 describe_duration(self.bounds.time_limit)

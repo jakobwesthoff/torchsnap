@@ -70,6 +70,9 @@ impl From<CommandCapError> for bindings::torchsnap::host::command_types::Command
 // Host trait impl
 // =========================================================
 
+/// The timeout the host applies to a command that names none.
+const DEFAULT_COMMAND_TIMEOUT_MS: u32 = 10_000;
+
 const TARGET: &str = "gadget.cap.command";
 
 /// What the gadget and the record say when the gadget has no command rules.
@@ -95,7 +98,9 @@ impl bindings::torchsnap::host::command::Host for GadgetState {
         };
 
         let argv_clone = options.args.clone();
-        let native_options: CommandOptions = options.into();
+        let mut native_options: CommandOptions = options.into();
+        native_options.timeout_ms =
+            self.timeout_within_ceiling(native_options.timeout_ms, DEFAULT_COMMAND_TIMEOUT_MS);
 
         let console = self.console.with_op(self.current_op);
         let started = std::time::Instant::now();

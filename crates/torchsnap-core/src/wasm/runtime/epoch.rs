@@ -23,6 +23,122 @@ use wasmtime::Store;
 use super::limits::{CallClass, GuestLimits};
 use super::state::GadgetState;
 
+// =========================================================
+// The budget of one call
+//
+// The time limit counts guest compute. A call that waits in a
+// host import (a request, a command) is not computing, so that
+// time is not charged against the limit, but it is charged
+// against a ceiling of limit plus a fixed allowance, or a guest
+// that calls the host in a loop would never be stopped.
+// =========================================================
+
+/// What the epoch callback does when a call reaches its deadline.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Verdict {
+    /// The call is out of time.
+    Stop,
+    /// The call has time left: the next deadline, in ticks.
+    Continue(u64),
+}
+
+/// How much of its time the running call has used. Every method takes the
+/// time as an argument, so tests drive it with made-up instants.
+pub(crate) struct CallBudget {
+    tick: Duration,
+    started: Option<Instant>,
+    limit: Duration,
+    ceiling: Duration,
+    host_time: Duration,
+    host_depth: u32,
+    host_entered: Instant,
+    stopped_at_ceiling: bool,
+}
+
+impl CallBudget {
+    pub(crate) fn new(tick: Duration, now: Instant) -> Self {
+        Self {
+            tick,
+            started: None,
+            limit: Duration::ZERO,
+            ceiling: Duration::ZERO,
+            host_time: Duration::ZERO,
+            host_depth: 0,
+            host_entered: now,
+            stopped_at_ceiling: false,
+        }
+    }
+
+    /// A call starts with `limit` of guest time and `allowance` more for
+    /// time in the host.
+    pub(crate) fn start(&mut self, now: Instant, limit: Duration, allowance: Duration) {
+        self.started = Some(now);
+        self.limit = limit;
+        self.ceiling = limit + allowance;
+        self.host_time = Duration::ZERO;
+        self.host_depth = 0;
+        self.stopped_at_ceiling = false;
+    }
+
+    /// The guest calls into the host.
+    pub(crate) fn entering_host(&mut self, now: Instant) {
+        if self.host_depth == 0 {
+            self.host_entered = now;
+        }
+        self.host_depth += 1;
+    }
+
+    /// The host call returns to the guest.
+    pub(crate) fn returned_from_host(&mut self, now: Instant) {
+        self.host_depth = self.host_depth.saturating_sub(1);
+        if self.host_depth == 0 {
+            self.host_time += now.saturating_duration_since(self.host_entered);
+        }
+    }
+
+    /// The call reached its epoch deadline at `now`: stop it, or say when
+    /// to look again.
+    pub(crate) fn verdict(&mut self, now: Instant) -> Verdict {
+        let Some(started) = self.started else {
+            return Verdict::Stop;
+        };
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= self.ceiling {
+            self.stopped_at_ceiling = true;
+            return Verdict::Stop;
+        }
+        let guest = elapsed.saturating_sub(self.host_time);
+        if guest >= self.limit {
+            return Verdict::Stop;
+        }
+        // The epoch may move right after the deadline is set, so one more
+        // tick than the wait needs keeps the next look from coming early.
+        let wait = (self.limit - guest).min(self.ceiling - elapsed);
+        let tick = self.tick.as_nanos().max(1);
+        Verdict::Continue(u64::try_from(wait.as_nanos().div_ceil(tick) + 1).unwrap_or(u64::MAX))
+    }
+
+    /// Whether the last stop was the ceiling, not the guest's own time.
+    pub(crate) fn stopped_at_ceiling(&self) -> bool {
+        self.stopped_at_ceiling
+    }
+
+    /// The ceiling of the running call.
+    pub(crate) fn ceiling(&self) -> Duration {
+        self.ceiling
+    }
+
+    /// How long the running call may still take in all, host time included.
+    /// `None` when no call runs.
+    pub(crate) fn remaining_ceiling(&self, now: Instant) -> Option<Duration> {
+        let started = self.started?;
+        Some(
+            self.ceiling
+                .saturating_sub(now.saturating_duration_since(started)),
+        )
+    }
+}
+
 /// Starts the ticker's work for a guest call and sets its deadline.
 pub(crate) struct CallTiming {
     ticker: EpochTicker,
@@ -45,6 +161,11 @@ impl CallTiming {
     /// has no standing deadline.
     pub(crate) fn begin(&self, store: &mut Store<GadgetState>, class: CallClass) -> RunningCall {
         let running = self.ticker.call_started();
+        store.data_mut().budget.start(
+            Instant::now(),
+            self.limits.limit(class),
+            self.limits.host_allowance,
+        );
         store.set_epoch_deadline(self.limits.deadline_ticks(class));
         running
     }
@@ -233,6 +354,112 @@ mod tests {
         receiver
             .recv_timeout(Duration::from_secs(10))
             .expect("the work did not finish in time")
+    }
+
+    const LIMIT: Duration = Duration::from_millis(100);
+    const ALLOWANCE: Duration = Duration::from_millis(1_000);
+
+    /// A budget for a call that starts at the returned instant.
+    fn budget() -> (CallBudget, Instant) {
+        let t0 = Instant::now();
+        let mut budget = CallBudget::new(Duration::from_millis(5), t0);
+        budget.start(t0, LIMIT, ALLOWANCE);
+        (budget, t0)
+    }
+
+    fn after(t0: Instant, millis: u64) -> Instant {
+        t0 + Duration::from_millis(millis)
+    }
+
+    #[test]
+    fn a_call_with_time_left_is_given_another_look_one_tick_late() {
+        let (mut budget, t0) = budget();
+
+        // 40 ms used, 60 ms left: 12 ticks of 5 ms, and one more.
+        assert_eq!(budget.verdict(after(t0, 40)), Verdict::Continue(13));
+    }
+
+    #[test]
+    fn a_call_that_used_its_limit_is_stopped() {
+        let (mut budget, t0) = budget();
+
+        assert_eq!(budget.verdict(after(t0, 100)), Verdict::Stop);
+        assert!(!budget.stopped_at_ceiling());
+    }
+
+    #[test]
+    fn time_in_the_host_is_not_charged_to_the_limit() {
+        let (mut budget, t0) = budget();
+        budget.entering_host(after(t0, 10));
+        budget.returned_from_host(after(t0, 410));
+
+        // 410 ms in all, 400 of them in the host: 10 ms of guest time.
+        assert_eq!(budget.verdict(after(t0, 410)), Verdict::Continue(19));
+        // 90 ms of compute later the guest has used its 100 ms.
+        assert_eq!(budget.verdict(after(t0, 500)), Verdict::Stop);
+    }
+
+    #[test]
+    fn time_in_the_host_is_charged_to_the_ceiling() {
+        let (mut budget, t0) = budget();
+        budget.entering_host(after(t0, 10));
+        budget.returned_from_host(after(t0, 1_100));
+
+        assert_eq!(budget.verdict(after(t0, 1_100)), Verdict::Stop);
+        assert!(budget.stopped_at_ceiling());
+    }
+
+    #[test]
+    fn the_next_look_never_goes_past_the_ceiling() {
+        let (mut budget, t0) = budget();
+        budget.entering_host(after(t0, 0));
+        budget.returned_from_host(after(t0, 1_050));
+
+        // 50 ms to the ceiling: 10 ticks, and one more, not the 100 ms of
+        // guest time that are left.
+        assert_eq!(budget.verdict(after(t0, 1_050)), Verdict::Continue(11));
+    }
+
+    #[test]
+    fn nested_host_calls_count_once() {
+        let (mut budget, t0) = budget();
+        budget.entering_host(after(t0, 0));
+        budget.entering_host(after(t0, 100));
+        budget.returned_from_host(after(t0, 200));
+        budget.returned_from_host(after(t0, 300));
+
+        assert_eq!(budget.verdict(after(t0, 300)), Verdict::Continue(21));
+    }
+
+    #[test]
+    fn a_new_call_starts_with_a_clean_budget() {
+        let (mut budget, t0) = budget();
+        budget.entering_host(after(t0, 0));
+        budget.returned_from_host(after(t0, 1_100));
+        assert_eq!(budget.verdict(after(t0, 1_100)), Verdict::Stop);
+
+        budget.start(after(t0, 2_000), LIMIT, ALLOWANCE);
+
+        assert_eq!(budget.verdict(after(t0, 2_040)), Verdict::Continue(13));
+        assert!(!budget.stopped_at_ceiling());
+    }
+
+    #[test]
+    fn the_ceiling_left_shrinks_with_the_call() {
+        let (budget, t0) = budget();
+
+        assert_eq!(
+            budget.remaining_ceiling(after(t0, 300)),
+            Some(Duration::from_millis(800))
+        );
+        assert_eq!(
+            budget.remaining_ceiling(after(t0, 5_000)),
+            Some(Duration::ZERO)
+        );
+        assert_eq!(
+            CallBudget::new(Duration::from_millis(5), t0).remaining_ceiling(t0),
+            None
+        );
     }
 
     #[test]

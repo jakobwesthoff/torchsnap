@@ -81,6 +81,9 @@ impl From<HttpCapError> for bindings::torchsnap::host::http_types::HttpError {
 // Host trait impl
 // =========================================================
 
+/// The timeout the host's client applies to a request that names none.
+const DEFAULT_REQUEST_TIMEOUT_MS: u32 = 30_000;
+
 impl bindings::torchsnap::host::http::Host for GadgetState {
     fn fetch(
         &mut self,
@@ -89,7 +92,9 @@ impl bindings::torchsnap::host::http::Host for GadgetState {
         bindings::torchsnap::host::http_types::HttpResponse,
         bindings::torchsnap::host::http_types::HttpError,
     > {
-        let native_request: HttpRequest = request.into();
+        let mut native_request: HttpRequest = request.into();
+        native_request.timeout_ms =
+            self.timeout_within_ceiling(native_request.timeout_ms, DEFAULT_REQUEST_TIMEOUT_MS);
         let fetched = self.caps().http().fetch(native_request);
         let response = self
             .logged("gadget.cap.http", "fetch", fetched)
@@ -132,6 +137,53 @@ mod tests {
             ])));
         });
         state
+    }
+
+    /// The default the host clamps against is the client's own.
+    #[test]
+    fn the_default_request_timeout_is_the_clients() {
+        assert_eq!(
+            u64::from(DEFAULT_REQUEST_TIMEOUT_MS),
+            crate::network::DEFAULT_TIMEOUT.as_millis() as u64
+        );
+    }
+
+    /// A guest that asks to wait for 49 days on a server that answers after
+    /// three seconds is cut at the ceiling of its call.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_request_may_not_wait_past_the_ceiling_of_its_call() {
+        use httpmock::prelude::*;
+
+        let server = MockServer::start();
+        let _slow = server.mock(|when, then| {
+            when.method(GET).path("/slow");
+            then.status(200).delay(std::time::Duration::from_secs(3));
+        });
+        let collector = Collector::new(true);
+        let mut state = state_with_console(&collector);
+        edit_caps(&mut state, |caps| {
+            caps.http = Some(std::sync::Arc::new(HttpCap::with_client(
+                vec!["*".to_owned()],
+                std::sync::Arc::new(crate::network::Http::new()),
+            )));
+        });
+        state.budget.start(
+            std::time::Instant::now(),
+            std::time::Duration::from_millis(100),
+            std::time::Duration::from_millis(400),
+        );
+        let mut request = get(&server.url("/slow"));
+        request.timeout_ms = Some(u32::MAX);
+        let started = std::time::Instant::now();
+
+        let error = state.fetch(request).expect_err("the wait is cut");
+
+        assert!(matches!(error, Wit::Timeout), "{error:?}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(2_500),
+            "waited {:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

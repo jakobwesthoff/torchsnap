@@ -6,8 +6,9 @@ keyword, so the host tests can check each bound the host puts on a guest.
 | Query | What the guest does |
 |---|---|
 | `loop` | computes forever without calling the host |
+| `sleep-300ms` | sleeps 300 ms through WASI poll, then returns |
 | `sleep` | sleeps 60 s through WASI poll |
-| `loop-imports` | calls a host import in an endless loop |
+| `sleep-loop` | sleeps 10 ms through WASI poll in an endless loop |
 | `grow` | allocates and touches 512 MiB |
 | `grow-ok` | allocates and touches 8 MiB |
 | `reserve-then-loop` | asks for 1 GiB with `try_reserve` (a refusal is survived), then computes forever |
