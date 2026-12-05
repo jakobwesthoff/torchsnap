@@ -1,0 +1,147 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The rows the app's own gadgets answer a query with.
+//!
+//! The picture of a native gadget's result row runs the app's launcher
+//! over a real gadget host: the built-in gadgets, registered as the app
+//! registers them, over the made-up system of a [`SystemFixture`]. Ranking,
+//! match highlights, titles, subtitles and icons are what the gadgets and
+//! the host produce, so a change to a gadget shows in the next gallery run.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use torchsnap_ui_kit::Icon;
+
+use super::system_fixture::{IconLog, LoggedIcons, SystemFixture, SystemSource};
+use crate::ports::launcher::{LauncherPort, SearchMessage, SourcedEntry};
+use crate::test_support::builtin_launcher::BuiltinLauncher;
+
+/// How long the gadgets get to start and draw their icons.
+const START_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How often the search is asked again while the gadgets start.
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// The gadgets that list apps and panes, which draw an icon file for
+/// every row once they have started.
+const ICON_SOURCES: [&str; 2] = ["app-launcher", "system-preferences"];
+
+/// The app's launcher over the built-in gadgets that run over a
+/// [`SystemFixture`], and what says when they are done starting.
+pub(super) struct NativeLauncher {
+    pub launcher: Arc<dyn LauncherPort>,
+    _gadgets: BuiltinLauncher,
+    icon_log: Arc<IconLog>,
+    expected_icons: usize,
+}
+
+/// The launcher over the built-in gadgets that run over `fixture`. The
+/// gadgets are still starting when it returns.
+pub(super) fn start(
+    fixture: &SystemFixture,
+    source: &SystemSource,
+) -> Result<NativeLauncher, String> {
+    let (apps, panes) = source.resolve(fixture)?;
+    let fake = torchsnap_platform::fake::Fake::new();
+    {
+        let mut state = fake.state();
+        state.apps = apps;
+        state.settings_panes = panes;
+    }
+    let mut platform = fake.platform();
+    let (icons, icon_log) = LoggedIcons::new(Arc::clone(&source.icons));
+    platform.icons = Arc::new(icons);
+    let gadgets = BuiltinLauncher::start(platform)
+        .map_err(|error| format!("start the built-in gadgets: {error:#}"))?;
+    Ok(NativeLauncher {
+        launcher: gadgets.launcher(),
+        _gadgets: gadgets,
+        icon_log,
+        expected_icons: fixture.icon_count(),
+    })
+}
+
+impl NativeLauncher {
+    /// What the launcher's search answers `query` with once the gadgets
+    /// have started and drawn the icons of their rows.
+    ///
+    /// The gadgets start on threads of their own, so the first searches
+    /// can come back without the apps or with placeholder icons. The
+    /// search is asked again until the answer holds a row and no row of
+    /// an icon-drawing gadget still shows a placeholder.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the gallery waits for gadgets that start on threads of their own, bounded by START_TIMEOUT"
+    )]
+    pub(super) fn search(&self, query: &str) -> Result<Vec<SearchMessage>, String> {
+        let (icon_log, expected_icons) = (&self.icon_log, self.expected_icons);
+        let started = Instant::now();
+        loop {
+            if let Some(failure) = icon_log.failure() {
+                return Err(failure);
+            }
+            let messages = self.ask(query)?;
+            if icon_log.requested() >= expected_icons && is_settled(&messages) {
+                return Ok(messages);
+            }
+            if started.elapsed() > START_TIMEOUT {
+                return Err(format!(
+                    "the gadgets did not settle within {START_TIMEOUT:?}: {} of {expected_icons} \
+                     icons were requested and the answer to {query:?} was {messages:?}",
+                    icon_log.requested(),
+                ));
+            }
+            std::thread::sleep(POLL_INTERVAL);
+        }
+    }
+
+    /// One search, from its first message to its `Done`.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the search runs on core's runtime and the gallery waits for its messages, bounded by START_TIMEOUT"
+    )]
+    fn ask(&self, query: &str) -> Result<Vec<SearchMessage>, String> {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let handle = self.launcher.search(
+            query.to_owned(),
+            Box::new(move |message| {
+                // The receiver is gone once the search ended.
+                drop(sender.send(message));
+            }),
+        );
+        let mut messages = Vec::new();
+        loop {
+            let message = receiver
+                .recv_timeout(START_TIMEOUT)
+                .map_err(|error| format!("the search of {query:?} did not end: {error}"))?;
+            let done = message == SearchMessage::Done;
+            messages.push(message);
+            if done {
+                break;
+            }
+        }
+        drop(handle);
+        Ok(messages)
+    }
+}
+
+/// Whether the answer holds a row, and no row of a gadget that draws
+/// icon files is still waiting for its file.
+pub(super) fn is_settled(messages: &[SearchMessage]) -> bool {
+    let rows: Vec<&SourcedEntry> = messages
+        .iter()
+        .flat_map(|message| match message {
+            SearchMessage::Results { entries, .. } | SearchMessage::Refreshed { entries, .. } => {
+                entries.iter()
+            }
+            _ => [].iter(),
+        })
+        .collect();
+    let waiting = rows.iter().any(|row| {
+        ICON_SOURCES.contains(&row.source.as_str()) && !matches!(row.icon, Some(Icon::AssetIcon(_)))
+    });
+    !rows.is_empty() && !waiting
+}

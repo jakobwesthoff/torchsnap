@@ -7,9 +7,11 @@
 //! what the launcher itself draws, which is what the docs' pages on the
 //! launcher, the mascot and the gadgets' result rows picture.
 
+use super::native_rows::{self, NativeLauncher};
+use super::system_fixture::{FixtureApp, FixturePane, SystemFixture, SystemSource, system};
 use super::*;
 use crate::ports::launcher::{IconBytes, Route};
-use crate::test_support::screenshots::write_site;
+use crate::test_support::screenshots::{docs_gallery_dir, write_both, write_site};
 
 /// What the gallery shows of the plain launcher.
 pub(super) struct RowsScene {
@@ -17,14 +19,31 @@ pub(super) struct RowsScene {
     pub name: &'static str,
     /// What the user typed. It stands in the search field.
     pub query: &'static str,
-    /// The rows the search finds, whatever the query.
-    pub entries: fn() -> Vec<SourcedEntry>,
-    /// The pictures the rows' asset icons name, by the path of the icon.
-    pub icons: fn() -> Vec<(&'static str, IconBytes)>,
+    /// Where the rows come from.
+    pub rows: Rows,
     /// How many rows down the selection moves from the first.
     pub selected: usize,
     /// Which Snappy stands on the card, and how.
     pub figure: FigureSpec,
+}
+
+/// Where a scene's rows come from.
+pub(super) enum Rows {
+    /// Rows written into the scene, the same for every query.
+    Fixed {
+        entries: fn() -> Vec<SourcedEntry>,
+        /// The pictures the rows' asset icons name, by the path of the icon.
+        icons: fn() -> Vec<(&'static str, IconBytes)>,
+    },
+    /// What the app's own gadgets answer the query with, over the made-up
+    /// system of `fixture`.
+    Native {
+        fixture: &'static SystemFixture,
+        /// Why only macOS can show the scene's rows, for a scene whose
+        /// gadgets or icons exist nowhere else. Such a scene is skipped on
+        /// other systems.
+        needs_macos: Option<&'static str>,
+    },
 }
 
 /// No rows: the launcher before the user has typed.
@@ -44,8 +63,10 @@ impl RowsScene {
         Self {
             name,
             query,
-            entries: no_entries,
-            icons: no_icons,
+            rows: Rows::Fixed {
+                entries: no_entries,
+                icons: no_icons,
+            },
             selected: 0,
             figure: FigureSpec::DEFAULT,
         }
@@ -54,6 +75,23 @@ impl RowsScene {
     /// The scene with `figure` on the card.
     const fn with_figure(self, figure: FigureSpec) -> Self {
         Self { figure, ..self }
+    }
+
+    /// The launcher with `query` typed, showing what the app's gadgets
+    /// find on the system of `fixture`.
+    const fn native(
+        name: &'static str,
+        query: &'static str,
+        fixture: &'static SystemFixture,
+        needs_macos: Option<&'static str>,
+    ) -> Self {
+        Self {
+            rows: Rows::Native {
+                fixture,
+                needs_macos,
+            },
+            ..Self::empty(name, query)
+        }
     }
 }
 
@@ -66,35 +104,145 @@ pub(super) const MASCOT_SIDEKICK: RowsScene = RowsScene::empty("mascot-sidekick"
     .with_figure(FigureSpec::new(ORIGINAL, MascotMode::Sidekick));
 
 // =========================================================
+// The rows of the native gadgets
+//
+// Each scene lists the few apps and panes its picture needs. Ghostty is not
+// one of Apple's apps: the page on searching shows a third-party app, so the
+// picture needs it installed on the Mac that renders it.
+// =========================================================
+
+static GHOSTTY_SYSTEM: SystemFixture = SystemFixture {
+    apps: &[
+        FixtureApp {
+            name: "Ghostty",
+            path: "/Applications/Ghostty.app",
+        },
+        FixtureApp {
+            name: "Calendar",
+            path: "/System/Applications/Calendar.app",
+        },
+        FixtureApp {
+            name: "Notes",
+            path: "/System/Applications/Notes.app",
+        },
+    ],
+    panes: &[],
+};
+
+static APPLE_SYSTEM: SystemFixture = SystemFixture {
+    apps: &[FixtureApp {
+        name: "App Store",
+        path: "/System/Applications/App Store.app",
+    }],
+    panes: &[
+        FixturePane {
+            id: "com.apple.Appearance-Settings.extension",
+            name: "Appearance",
+        },
+        FixturePane {
+            id: "com.apple.systempreferences.AppleIDSettings",
+            name: "Apple Account",
+        },
+    ],
+};
+
+static SOUND_SYSTEM: SystemFixture = SystemFixture {
+    apps: &[],
+    panes: &[FixturePane {
+        id: "com.apple.Sound-Settings.extension",
+        name: "Sound",
+    }],
+};
+
+const SYSTEM_ICONS: &str = "the icons of apps and settings panes come from macOS";
+
+pub(super) const SEARCH: RowsScene =
+    RowsScene::native("search", "ghost", &GHOSTTY_SYSTEM, Some(SYSTEM_ICONS));
+
+pub(super) const GADGET_APP_LAUNCHER: RowsScene = RowsScene::native(
+    "gadget-app-launcher",
+    "app",
+    &APPLE_SYSTEM,
+    Some(SYSTEM_ICONS),
+);
+
+pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::native(
+    "gadget-system-preferences",
+    "sound",
+    &SOUND_SYSTEM,
+    Some(SYSTEM_ICONS),
+);
+
+pub(super) const GADGET_BUILTIN_COMMANDS: RowsScene = RowsScene::native(
+    "gadget-builtin-commands",
+    "quit",
+    &SystemFixture::EMPTY,
+    None,
+);
+
+pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::native(
+    "gadget-system-commands",
+    "light",
+    &SystemFixture::EMPTY,
+    Some("the System Commands gadget lists commands on macOS only"),
+);
+
+// =========================================================
 // The backend
 // =========================================================
 
-/// Answers every query with the same rows and draws the asset icons the
-/// scene hands it. It opens no view: a query always routes to the plain
-/// launcher.
+/// Answers every query with the same messages and draws the asset icons
+/// the scene hands it. It opens no view: a query always routes to the
+/// plain launcher.
 pub(super) struct RowsBackend {
     rows: FixtureBackend,
+    messages: Vec<SearchMessage>,
     icons: HashMap<String, IconBytes>,
+    /// The gadgets that wrote the icon files the rows name.
+    gadgets: Option<NativeLauncher>,
 }
 
 impl RowsBackend {
+    /// A backend whose search finds `entries` and whose asset icons are
+    /// `icons`.
     pub(super) fn new(
         entries: Vec<SourcedEntry>,
         icons: impl IntoIterator<Item = (&'static str, IconBytes)>,
     ) -> Self {
         Self {
-            rows: FixtureBackend(entries),
+            rows: FixtureBackend(Vec::new()),
+            messages: vec![
+                SearchMessage::Results {
+                    source: "fixture".into(),
+                    entries,
+                },
+                SearchMessage::Done,
+            ],
             icons: icons
                 .into_iter()
                 .map(|(path, bytes)| (path.to_owned(), bytes))
                 .collect(),
+            gadgets: None,
+        }
+    }
+
+    /// A backend that answers with `messages`, which `gadgets` sent, and
+    /// draws the icon files those gadgets wrote.
+    pub(super) fn found_by(messages: Vec<SearchMessage>, gadgets: NativeLauncher) -> Self {
+        Self {
+            messages,
+            gadgets: Some(gadgets),
+            ..Self::new(Vec::new(), [])
         }
     }
 }
 
 impl LauncherPort for RowsBackend {
-    fn search(&self, query: String, sink: SearchSink) -> SearchHandle {
-        self.rows.search(query, sink)
+    fn search(&self, _query: String, sink: SearchSink) -> SearchHandle {
+        for message in &self.messages {
+            sink(message.clone());
+        }
+        SearchHandle::new(|| {})
     }
 
     fn execute(
@@ -124,6 +272,7 @@ impl LauncherPort for RowsBackend {
                 .icons
                 .get(path)
                 .cloned()
+                .or_else(|| self.gadgets.as_ref()?.launcher.icon_bytes(icon))
                 .or_else(|| self.rows.icon_bytes(icon)),
             _ => None,
         }
@@ -175,15 +324,98 @@ impl LauncherPort for RowsBackend {
 // The picture of a scene
 // =========================================================
 
-/// Writes the pictures of `scene` into the site folder, light and dark.
-pub(super) fn write(scene: &RowsScene) {
-    write_site(scene.name, |appearance| picture(appearance, scene));
+/// What preparing a scene's backend came to.
+pub(super) enum Prepared {
+    Ready(RowsBackend),
+    /// The scene cannot be drawn on this system. The reason names what is
+    /// missing.
+    Skipped(String),
+    /// The scene's content is wrong for this system, such as an app that is
+    /// not installed.
+    Failed(String),
 }
 
-/// The launcher with `scene`'s query typed, its rows found and its figure
-/// on the card.
-pub(super) fn picture(appearance: WindowAppearance, scene: &RowsScene) -> RgbaImage {
-    let backend = Arc::new(RowsBackend::new((scene.entries)(), (scene.icons)()));
+/// The backend of `scene`, over `system` for a scene whose gadgets list
+/// apps and panes.
+pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -> Prepared {
+    let (fixture, needs_macos) = match &scene.rows {
+        Rows::Fixed { entries, icons } => {
+            return Prepared::Ready(RowsBackend::new(entries(), icons()));
+        }
+        Rows::Native {
+            fixture,
+            needs_macos,
+        } => (*fixture, *needs_macos),
+    };
+    let source = match (system, needs_macos) {
+        (Ok(source), _) => source,
+        (Err(why), Some(reason)) => return Prepared::Skipped(format!("{reason}: {why}")),
+        // Nothing of this scene comes from the system, so any source does.
+        (Err(_), None) => SystemSource::stand_in(fixture, Vec::new()),
+    };
+    let found = native_rows::start(fixture, &source).and_then(|gadgets| {
+        let messages = gadgets.search(scene.query)?;
+        Ok(RowsBackend::found_by(messages, gadgets))
+    });
+    match found {
+        Ok(backend) => Prepared::Ready(backend),
+        Err(why) => Prepared::Failed(why),
+    }
+}
+
+/// Writes the pictures of `scene` into the site folder, light and dark. A
+/// scene this system cannot draw writes nothing and says why.
+pub(super) fn write(scene: &RowsScene) {
+    let backend = match prepare(scene, system()) {
+        Prepared::Ready(backend) => Arc::new(backend),
+        Prepared::Skipped(reason) => {
+            // A passing test's output is not shown, so the skip also
+            // leaves a file where the run's pictures are.
+            let message = format!("docs gallery: {} is skipped: {reason}", scene.name);
+            log::warn!("{message}");
+            let folder = docs_gallery_dir().join("skipped");
+            std::fs::create_dir_all(&folder).expect("the skipped folder can be created");
+            std::fs::write(
+                folder.join(format!("{}.txt", scene.name)),
+                format!("{message}\n"),
+            )
+            .expect("the skip note can be written");
+            return;
+        }
+        Prepared::Failed(why) => panic!("docs gallery: {} cannot be drawn: {why}", scene.name),
+    };
+    write_site(scene.name, |appearance| {
+        picture(appearance, scene, Arc::clone(&backend))
+    });
+}
+
+/// Writes the pictures of a scene that lists apps and panes with a stand-in
+/// icon for each, into the `stand-in` folder of the gallery directory. They
+/// show the layout on a system that draws no real icons and never belong
+/// on the site.
+pub(super) fn write_stand_in(scene: &RowsScene) {
+    let Rows::Native { fixture, .. } = &scene.rows else {
+        panic!("{} lists no apps or panes", scene.name);
+    };
+    let source = SystemSource::stand_in(fixture, gradient_png());
+    let Prepared::Ready(backend) = prepare(scene, Ok(source)) else {
+        panic!("{} could not be prepared with stand-in icons", scene.name);
+    };
+    let backend = Arc::new(backend);
+    write_both(
+        &docs_gallery_dir().join("stand-in"),
+        scene.name,
+        |appearance| picture(appearance, scene, Arc::clone(&backend)),
+    );
+}
+
+/// The launcher over `backend` with `scene`'s query typed and its figure on
+/// the card.
+pub(super) fn picture(
+    appearance: WindowAppearance,
+    scene: &RowsScene,
+    backend: Arc<RowsBackend>,
+) -> RgbaImage {
     let (query, selected) = (scene.query, scene.selected);
     let radius = Rc::new(Cell::new(0.0));
     let radius_in_drive = Rc::clone(&radius);

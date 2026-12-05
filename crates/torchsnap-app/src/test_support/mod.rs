@@ -6,6 +6,7 @@
 //! behind the `test-support` feature.
 
 pub mod app;
+pub mod builtin_launcher;
 pub mod console;
 #[cfg(test)]
 pub mod docs_window;

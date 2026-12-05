@@ -21,8 +21,10 @@ mod collections;
 mod controls;
 mod facts;
 mod layout;
+mod native_rows;
 mod primitives;
 mod rows;
+mod system_fixture;
 mod text_blocks;
 
 use super::super::actions::{MoveSelection, ViewSelectionMove};
@@ -602,6 +604,11 @@ site_tests! {
     docs_gallery_site_launcher => rows::LAUNCHER,
     docs_gallery_site_mascot_cosplay => rows::MASCOT_COSPLAY,
     docs_gallery_site_mascot_sidekick => rows::MASCOT_SIDEKICK,
+    docs_gallery_site_search => rows::SEARCH,
+    docs_gallery_site_gadget_app_launcher => rows::GADGET_APP_LAUNCHER,
+    docs_gallery_site_gadget_system_preferences => rows::GADGET_SYSTEM_PREFERENCES,
+    docs_gallery_site_gadget_builtin_commands => rows::GADGET_BUILTIN_COMMANDS,
+    docs_gallery_site_gadget_system_commands => rows::GADGET_SYSTEM_COMMANDS,
 }
 
 gallery_tests! {

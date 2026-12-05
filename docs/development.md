@@ -815,6 +815,31 @@ sidekick mode shows the half size figure mirrored on the right edge, with
 its pixels mirrored too so that the crop above the card follows the figure.
 A scene is a `RowsScene` const and a line in `site_tests!`.
 
+The rows of a native gadget (`search`, `gadget-app-launcher`,
+`gadget-system-preferences`, `gadget-builtin-commands`,
+`gadget-system-commands`) are not written into the scene. `Rows::Native`
+runs the app's `CoreLauncher` over a real `GadgetHost` that holds the
+built-in gadgets, registered as the app registers them, on a recording
+fake platform (`test_support/builtin_launcher.rs`, driven by
+`docs_gallery/native_rows.rs`). The scene lists the apps
+and settings panes of a made-up system (`SystemFixture` in
+`docs_gallery/system_fixture.rs`), so ranking, match highlights, titles,
+subtitles and the files of the icons are what the gadgets produce. The
+search runs once, before the window opens, and the window replays its
+messages.
+
+The icons of the listed apps and panes are the ones macOS draws, and a
+pane's bundle is found among the system's own by its id. A listed app that
+is not installed, a pane the Mac lacks (the failure lists the ids it has)
+or an icon the system cannot draw fails the scene with a message that names
+it, so no picture shows a generic icon in place of the real one. Other
+systems cannot draw these icons: a scene that needs them, or the System
+Commands gadget, which lists commands on macOS only, writes nothing there.
+It says why in `skipped/<name>.txt` in the gallery directory.
+`docs_gallery_stand_in_native_rows` renders the layout of the icon scenes
+with a stand-in icon into `stand-in/` of the gallery directory, to check
+them away from a Mac; those pictures never belong on the site.
+
 The same recipe renders the window samples of the docs
 (`window-settings-general-*` and `window-welcome-*`), each in two framings:
 `plain`, the window as the renderer draws it with the corners of a macOS

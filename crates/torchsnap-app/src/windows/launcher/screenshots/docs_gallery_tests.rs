@@ -230,3 +230,400 @@ fn the_rows_backend_routes_every_query_to_the_plain_launcher() {
         );
     }
 }
+
+// =========================================================
+// The made-up system of the native gadgets' pictures
+// =========================================================
+
+use super::system_fixture::{
+    FixtureApp, FixturePane, IconLog, LoggedIcons, SystemFixture, SystemSource,
+};
+use torchsnap_platform::{Icons, PlatformError, SettingsDiscovery, SettingsPane};
+
+static ONE_APP_ONE_PANE: SystemFixture = SystemFixture {
+    apps: &[FixtureApp {
+        name: "Ghostty",
+        path: "/Applications/Ghostty.app",
+    }],
+    panes: &[FixturePane {
+        id: "com.apple.Sound-Settings.extension",
+        name: "Sound",
+    }],
+};
+
+/// A source whose system holds a pane under a bundle of its own and
+/// whose apps are installed where `installed` says.
+fn source_installing(installed: fn(&std::path::Path) -> bool) -> SystemSource {
+    let standing_in = SystemSource::stand_in(&ONE_APP_ONE_PANE, Vec::new());
+    SystemSource {
+        installed,
+        panes: Arc::new(SystemPanes(vec![SettingsPane {
+            id: "com.apple.Sound-Settings.extension".into(),
+            // The language of the Mac that renders the picture.
+            name: "Ton".into(),
+            url: "x-apple.systempreferences:com.apple.Sound-Settings.extension".into(),
+            bundle: "/System/Library/ExtensionKit/Extensions/Sound.appex".into(),
+        }])),
+        ..standing_in
+    }
+}
+
+struct SystemPanes(Vec<SettingsPane>);
+
+impl SettingsDiscovery for SystemPanes {
+    fn panes(&self) -> torchsnap_platform::PlatformResult<Vec<SettingsPane>> {
+        Ok(self.0.clone())
+    }
+}
+
+#[test]
+fn an_installed_app_is_listed_where_the_scene_puts_it() {
+    let source = source_installing(|_| true);
+
+    let (apps, _) = source
+        .resolve(&ONE_APP_ONE_PANE)
+        .expect("the app is installed");
+
+    let [app] = apps.as_slice() else {
+        panic!("one app was listed: {apps:?}");
+    };
+    assert_eq!(app.name, "Ghostty");
+    assert_eq!(app.path, std::path::Path::new("/Applications/Ghostty.app"));
+}
+
+#[test]
+fn an_app_that_is_not_installed_fails_the_scene_naming_it() {
+    let source = source_installing(|_| false);
+
+    let refusal = source
+        .resolve(&ONE_APP_ONE_PANE)
+        .expect_err("a picture with a generic icon would look right and be wrong");
+
+    assert!(refusal.contains("Ghostty"), "{refusal}");
+    assert!(refusal.contains("/Applications/Ghostty.app"), "{refusal}");
+}
+
+#[test]
+fn a_pane_keeps_the_scenes_name_and_takes_the_systems_bundle() {
+    let source = source_installing(|_| true);
+
+    let (_, panes) = source.resolve(&ONE_APP_ONE_PANE).expect("the pane exists");
+
+    let [pane] = panes.as_slice() else {
+        panic!("one pane was listed: {panes:?}");
+    };
+    assert_eq!(pane.name, "Sound", "the system's language must not show");
+    assert_eq!(
+        pane.bundle,
+        std::path::Path::new("/System/Library/ExtensionKit/Extensions/Sound.appex")
+    );
+}
+
+#[test]
+fn a_pane_the_system_lacks_fails_the_scene_naming_it_and_the_panes_it_has() {
+    static WANTS_OTHER: SystemFixture = SystemFixture {
+        apps: &[],
+        panes: &[FixturePane {
+            id: "com.apple.Missing-Settings.extension",
+            name: "Missing",
+        }],
+    };
+    let source = source_installing(|_| true);
+
+    let refusal = source
+        .resolve(&WANTS_OTHER)
+        .expect_err("the pane does not exist");
+
+    assert!(refusal.contains("Missing"), "{refusal}");
+    assert!(
+        refusal.contains("com.apple.Missing-Settings.extension"),
+        "{refusal}"
+    );
+    assert!(
+        refusal.contains("com.apple.Sound-Settings.extension"),
+        "the refusal lists the ids the system has: {refusal}"
+    );
+}
+
+#[test]
+fn a_fixture_without_panes_asks_the_system_for_none() {
+    static NO_PANES: SystemFixture = SystemFixture {
+        apps: &[],
+        panes: &[],
+    };
+    struct Refusing;
+    impl SettingsDiscovery for Refusing {
+        fn panes(&self) -> torchsnap_platform::PlatformResult<Vec<SettingsPane>> {
+            Err(PlatformError::failed("SettingsDiscovery::panes", "asked"))
+        }
+    }
+    let source = SystemSource {
+        panes: Arc::new(Refusing),
+        ..source_installing(|_| true)
+    };
+
+    assert!(source.resolve(&NO_PANES).is_ok());
+}
+
+#[test]
+fn the_icon_log_counts_every_request_and_keeps_the_first_failure() {
+    struct DrawsOnlyFirst;
+    impl Icons for DrawsOnlyFirst {
+        fn file_icon_png(
+            &self,
+            path: &std::path::Path,
+            _size: u32,
+        ) -> torchsnap_platform::PlatformResult<Vec<u8>> {
+            if path.ends_with("first.app") {
+                Ok(vec![1])
+            } else {
+                Err(PlatformError::failed("Icons::file_icon_png", "no icon"))
+            }
+        }
+    }
+    let (icons, log): (LoggedIcons, Arc<IconLog>) = LoggedIcons::new(Arc::new(DrawsOnlyFirst));
+
+    assert!(icons.file_icon_png("/first.app".as_ref(), 8).is_ok());
+    assert_eq!(log.failure(), None);
+    assert!(icons.file_icon_png("/second.app".as_ref(), 8).is_err());
+    assert!(icons.file_icon_png("/third.app".as_ref(), 8).is_err());
+
+    assert_eq!(log.requested(), 3);
+    let failure = log.failure().expect("the second request failed");
+    assert!(failure.contains("/second.app"), "{failure}");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn only_macos_offers_the_systems_icons() {
+    let refusal = super::system_fixture::system()
+        .err()
+        .expect("no other system draws these icons");
+
+    assert!(refusal.contains("macOS"), "{refusal}");
+}
+
+// =========================================================
+// The rows the gadgets answer with
+// =========================================================
+
+/// The backend of `scene` over a system that draws `gradient_png` for every
+/// icon, which any system can do.
+fn stand_in_backend(scene: &rows::RowsScene) -> rows::RowsBackend {
+    let rows::Rows::Native { fixture, .. } = &scene.rows else {
+        panic!("the scene lists no apps or panes");
+    };
+    let source = SystemSource::stand_in(fixture, gradient_png());
+    match rows::prepare(scene, Ok(source)) {
+        rows::Prepared::Ready(backend) => backend,
+        rows::Prepared::Skipped(reason) => panic!("skipped: {reason}"),
+        rows::Prepared::Failed(why) => panic!("failed: {why}"),
+    }
+}
+
+/// The rows a backend's search sends, in the order it sends them.
+fn rows_of(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
+    search_messages(backend)
+        .into_iter()
+        .flat_map(|message| match message {
+            SearchMessage::Results { entries, .. } | SearchMessage::Refreshed { entries, .. } => {
+                entries
+            }
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn the_search_scene_finds_the_app_by_the_gadgets_own_ranking() {
+    let backend = stand_in_backend(&rows::SEARCH);
+
+    let found = rows_of(&backend);
+
+    let first = found.first().expect("the query finds Ghostty");
+    assert_eq!(first.title, "Ghostty");
+    assert_eq!(first.subtitle.as_deref(), Some("/Applications/Ghostty.app"));
+    assert_eq!(first.source, gid("app-launcher"));
+    assert_eq!(
+        first.title_positions,
+        [0, 1, 2, 3, 4],
+        "the highlight is the gadget's match of \"ghost\""
+    );
+    assert_eq!(found.len(), 1, "Calendar and Notes do not match: {found:?}");
+}
+
+#[test]
+fn the_apps_row_shows_the_icon_file_the_gadget_wrote() {
+    let backend = stand_in_backend(&rows::SEARCH);
+    let found = rows_of(&backend);
+    let icon = found[0].icon.clone().expect("the row has an icon");
+
+    assert!(matches!(icon, Icon::AssetIcon(_)), "{icon:?}");
+    let served = backend
+        .icon_bytes(&icon)
+        .expect("the file the gadget wrote is served");
+    assert_eq!(served.format, crate::ports::launcher::IconFormat::Webp);
+}
+
+#[test]
+fn the_system_settings_scene_finds_the_sound_pane() {
+    let backend = stand_in_backend(&rows::GADGET_SYSTEM_PREFERENCES);
+
+    let found = rows_of(&backend);
+
+    let [pane] = found.as_slice() else {
+        panic!("one pane matches \"sound\": {found:?}");
+    };
+    assert_eq!(pane.title, "Sound");
+    assert_eq!(pane.subtitle.as_deref(), Some("System Settings"));
+    assert!(matches!(pane.icon, Some(Icon::AssetIcon(_))), "{pane:?}");
+}
+
+#[test]
+fn the_built_in_commands_scene_finds_quit_without_a_system() {
+    let prepared = rows::prepare(
+        &rows::GADGET_BUILTIN_COMMANDS,
+        Err("no system icons".to_owned()),
+    );
+    let rows::Prepared::Ready(backend) = prepared else {
+        panic!("the scene needs nothing of the system");
+    };
+
+    let found = rows_of(&backend);
+
+    let first = found.first().expect("the query finds Quit");
+    assert_eq!(first.title, "Quit Torchsnap");
+    assert_eq!(first.subtitle.as_deref(), Some("Exit the application"));
+    assert_eq!(first.title_positions, [0, 1, 2, 3]);
+}
+
+#[test]
+fn a_scene_that_needs_the_systems_icons_is_skipped_where_there_are_none() {
+    for scene in [
+        &rows::SEARCH,
+        &rows::GADGET_APP_LAUNCHER,
+        &rows::GADGET_SYSTEM_PREFERENCES,
+        &rows::GADGET_SYSTEM_COMMANDS,
+    ] {
+        let prepared = rows::prepare(scene, Err("no icons here".to_owned()));
+
+        let rows::Prepared::Skipped(reason) = prepared else {
+            panic!("{} must not be drawn without the system", scene.name);
+        };
+        assert!(reason.contains("no icons here"), "{}: {reason}", scene.name);
+    }
+}
+
+#[test]
+fn a_scene_whose_app_is_missing_fails_instead_of_drawing_a_wrong_icon() {
+    let source = SystemSource {
+        installed: |_| false,
+        ..SystemSource::stand_in(&ONE_APP_ONE_PANE, Vec::new())
+    };
+
+    let prepared = rows::prepare(&rows::SEARCH, Ok(source));
+
+    let rows::Prepared::Failed(why) = prepared else {
+        panic!("the scene lists an app the system lacks");
+    };
+    assert!(why.contains("not installed"), "{why}");
+    assert!(why.contains("Ghostty"), "{why}");
+}
+
+#[test]
+fn a_scene_whose_icon_cannot_be_drawn_fails_naming_the_app() {
+    struct DrawsNothing;
+    impl Icons for DrawsNothing {
+        fn file_icon_png(
+            &self,
+            _path: &std::path::Path,
+            _size: u32,
+        ) -> torchsnap_platform::PlatformResult<Vec<u8>> {
+            Err(PlatformError::failed("Icons::file_icon_png", "no icon"))
+        }
+    }
+    let source = SystemSource {
+        icons: Arc::new(DrawsNothing),
+        ..SystemSource::stand_in(&ONE_APP_ONE_PANE, Vec::new())
+    };
+
+    let prepared = rows::prepare(&rows::SEARCH, Ok(source));
+
+    let rows::Prepared::Failed(why) = prepared else {
+        panic!("a row without its icon would be a wrong picture");
+    };
+    assert!(why.contains("Ghostty.app"), "{why}");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_search_scene_is_skipped_on_this_system() {
+    let prepared = rows::prepare(&rows::SEARCH, super::system_fixture::system());
+
+    assert!(matches!(prepared, rows::Prepared::Skipped(_)));
+}
+
+fn row_with(source: &str, icon: Icon) -> SourcedEntry {
+    SourcedEntry {
+        source: gid(source),
+        icon: Some(icon),
+        ..row_of("Row")
+    }
+}
+
+fn found(rows: Vec<SourcedEntry>) -> Vec<SearchMessage> {
+    vec![
+        SearchMessage::Results {
+            source: "any".into(),
+            entries: rows,
+        },
+        SearchMessage::Done,
+    ]
+}
+
+#[test]
+fn an_answer_without_a_row_is_not_settled() {
+    assert!(!super::native_rows::is_settled(&found(Vec::new())));
+}
+
+#[test]
+fn an_app_row_with_a_placeholder_icon_is_not_settled() {
+    let answer = found(vec![row_with(
+        "app-launcher",
+        Icon::HeroIcon("rocket-launch".into()),
+    )]);
+
+    assert!(!super::native_rows::is_settled(&answer));
+}
+
+#[test]
+fn an_app_row_with_its_icon_file_is_settled() {
+    let answer = found(vec![row_with(
+        "app-launcher",
+        Icon::AssetIcon("/icons/a.webp".into()),
+    )]);
+
+    assert!(super::native_rows::is_settled(&answer));
+}
+
+#[test]
+fn a_command_row_settles_with_its_hero_icon() {
+    let answer = found(vec![row_with(
+        "builtin-commands",
+        Icon::HeroIcon("x-circle".into()),
+    )]);
+
+    assert!(super::native_rows::is_settled(&answer));
+}
+
+#[test]
+#[ignore = "renders pictures with stand-in icons; `just docs-gallery` runs it"]
+fn docs_gallery_stand_in_native_rows() {
+    for scene in [
+        &rows::SEARCH,
+        &rows::GADGET_APP_LAUNCHER,
+        &rows::GADGET_SYSTEM_PREFERENCES,
+    ] {
+        rows::write_stand_in(scene);
+    }
+}
