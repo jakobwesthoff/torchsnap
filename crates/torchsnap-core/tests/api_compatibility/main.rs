@@ -10,10 +10,16 @@
 //! is either refused here or accepted on purpose, one reviewed line at a
 //! time. The rules are in [`wit`].
 
+mod breaks;
 mod lint;
 mod manifest;
 mod vocabulary;
 mod wit;
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+use wit_parser::Resolve;
 
 /// One way the live contract differs from the released one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,5 +44,243 @@ impl Finding {
     /// The stable name of the finding, which an accepted break quotes.
     pub fn id(&self) -> String {
         format!("{} {}", self.rule, self.path)
+    }
+}
+
+// =========================================================
+// The contract on disk
+// =========================================================
+
+/// Where the pieces of one side of the contract are.
+struct Contract {
+    wit: PathBuf,
+    vocabulary: PathBuf,
+    schema: PathBuf,
+}
+
+impl Contract {
+    /// The live contract of the repository.
+    fn live() -> Self {
+        let gadgets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets");
+        Self {
+            wit: gadgets.join("gadget-sdk/wit"),
+            vocabulary: gadgets.join("gadget-ui/vocabulary.json"),
+            schema: gadgets.join("gadget-manifest/manifest-schema.json"),
+        }
+    }
+
+    /// A released copy: `wit/`, `vocabulary.json` and `manifest-schema.json`
+    /// below `dir`.
+    fn released(dir: &Path) -> Self {
+        Self {
+            wit: dir.join("wit"),
+            vocabulary: dir.join("vocabulary.json"),
+            schema: dir.join("manifest-schema.json"),
+        }
+    }
+
+    fn resolve(&self) -> Result<Resolve, String> {
+        let mut resolve = Resolve::default();
+        resolve
+            .push_dir(&self.wit)
+            .map_err(|error| format!("read the WIT of {}: {error:#}", self.wit.display()))?;
+        Ok(resolve)
+    }
+
+    fn json(path: &Path) -> Result<Value, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| format!("read {}: {error}", path.display()))?;
+        serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
+    }
+}
+
+/// The files a released copy has to hold. A copy missing one cannot say
+/// what was released, so the check refuses it instead of comparing with
+/// nothing.
+fn missing_from(released: &Path) -> Vec<String> {
+    [
+        "wit",
+        "vocabulary.json",
+        "manifest-schema.json",
+        "manifests",
+    ]
+    .into_iter()
+    .filter(|name| !released.join(name).exists())
+    .map(|name| {
+        format!(
+            "released copy incomplete: {} has no `{name}`",
+            released.display()
+        )
+    })
+    .collect()
+}
+
+/// The version of the gadget package of a contract, such as `0.10.0`.
+fn version_of(resolve: &Resolve) -> Option<String> {
+    resolve.packages.iter().find_map(|(_, package)| {
+        let name = &package.name;
+        (name.namespace == "torchsnap" && name.name == "gadget")
+            .then(|| name.version.as_ref().map(ToString::to_string))
+            .flatten()
+    })
+}
+
+/// Everything the live contract changed against the released copy in
+/// `released_dir`, before the list of accepted breaks is applied. The
+/// error is a reason the comparison cannot be made.
+fn findings(released_dir: &Path, live: &Contract) -> Result<(String, Vec<Finding>), String> {
+    let missing = missing_from(released_dir);
+    if !missing.is_empty() {
+        return Err(missing.join("\n"));
+    }
+    let released = Contract::released(released_dir);
+    let (released_wit, live_wit) = (released.resolve()?, live.resolve()?);
+    let (released_vocabulary, live_vocabulary) = (
+        Contract::json(&released.vocabulary)?,
+        Contract::json(&live.vocabulary)?,
+    );
+    let (released_schema, live_schema) = (
+        Contract::json(&released.schema)?,
+        Contract::json(&live.schema)?,
+    );
+
+    // A change of the vocabulary or the manifest schema needs the same
+    // version bump as one of the WIT.
+    let other_changes = released_vocabulary != live_vocabulary || released_schema != live_schema;
+    let mut found = wit::compare(&released_wit, &live_wit, other_changes);
+    found.extend(vocabulary::compare(&released_vocabulary, &live_vocabulary));
+    found.extend(manifest::compare(&released_schema, &live_schema));
+    found.extend(manifest::corpus_findings(&released_dir.join("manifests")));
+    let version =
+        version_of(&released_wit).ok_or("the released WIT has no gadget package version")?;
+    Ok((version, found))
+}
+
+/// What is wrong with the live contract: the findings no accepted break
+/// covers and the entries that may not stand.
+fn problems(released_dir: &Path, live: &Contract, breaks_file: &Path) -> Vec<String> {
+    let (version, found) = match findings(released_dir, live) {
+        Ok(result) => result,
+        Err(reason) => return vec![reason],
+    };
+    let text = match std::fs::read_to_string(breaks_file) {
+        Ok(text) => text,
+        Err(error) => return vec![format!("read {}: {error}", breaks_file.display())],
+    };
+    match breaks::parse(&text) {
+        Ok(entries) => breaks::apply(&version, &entries, &found),
+        Err(error) => vec![format!("{}: {error}", breaks_file.display())],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The seed and its list live in the repository.
+    fn repository_copy() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/released-api")
+    }
+
+    /// The released copy the check reads: the one the release guard names,
+    /// else the one in the repository.
+    fn released_copy() -> PathBuf {
+        std::env::var_os("TORCHSNAP_RELEASED_API").map_or_else(repository_copy, PathBuf::from)
+    }
+
+    #[test]
+    fn the_contract_is_compatible_with_the_released_copy() {
+        let problems = problems(
+            &released_copy(),
+            &Contract::live(),
+            &repository_copy().join("accepted-breaks.toml"),
+        );
+        assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+    }
+
+    fn ids(found: &[Finding]) -> Vec<String> {
+        let mut ids: Vec<String> = found.iter().map(Finding::id).collect();
+        ids.sort();
+        ids
+    }
+
+    /// A copy of the live schema, vocabulary and corpus in a scratch
+    /// directory, ready to take a `wit/` of its own.
+    fn scratch_copy_of_the_live_contract() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let live = Contract::live();
+        std::fs::copy(&live.vocabulary, dir.path().join("vocabulary.json")).expect("copy");
+        std::fs::copy(&live.schema, dir.path().join("manifest-schema.json")).expect("copy");
+        copy_tree(
+            &repository_copy().join("manifests"),
+            &dir.path().join("manifests"),
+        );
+        dir
+    }
+
+    fn copy_tree(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).expect("mkdir");
+        for entry in std::fs::read_dir(from).expect("a readable directory") {
+            let entry = entry.expect("an entry");
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                std::fs::copy(entry.path(), target).expect("copy");
+            }
+        }
+    }
+
+    /// The two WIT files of the 0.9.0 release against the live contract:
+    /// the one change that was not an addition to an imported interface.
+    #[test]
+    fn the_live_contract_against_the_wit_of_0_9_0_has_one_finding() {
+        let dir = scratch_copy_of_the_live_contract();
+        copy_tree(
+            &Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/api_compatibility/fixtures/wit-0.9.0"),
+            &dir.path().join("wit"),
+        );
+        let (_, found) = findings(dir.path(), &Contract::live()).expect("compares");
+        assert_eq!(ids(&found), ["R3 torchsnap:gadget/ui-types/view-info"]);
+    }
+
+    #[test]
+    fn a_copy_without_the_manifest_schema_is_incomplete() {
+        let dir = scratch_copy_of_the_live_contract();
+        copy_tree(&Contract::live().wit, &dir.path().join("wit"));
+        std::fs::remove_file(dir.path().join("manifest-schema.json")).expect("remove");
+        let error = findings(dir.path(), &Contract::live()).expect_err("incomplete");
+        assert!(
+            error.contains("released copy incomplete") && error.contains("manifest-schema.json"),
+            "{error}"
+        );
+    }
+
+    /// The live contract as the released side and a copy with one error
+    /// type changed, at the next minor, as the current side. It reads
+    /// neither the environment nor the list of accepted breaks.
+    #[test]
+    fn a_changed_released_type_fails_the_check() {
+        let live = Contract::live();
+        let track = torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
+        let (now, next) = (track.track(), track.newer_track());
+        let mutated = tempfile::tempdir().expect("tempdir");
+        for relative in ["torchsnap-gadget.wit", "deps/host/host.wit"] {
+            let text = std::fs::read_to_string(live.wit.join(relative)).expect("reads");
+            let text = text
+                .replace(&format!("@{now}."), &format!("@{next}."))
+                .replacen("backend-failure(string)", "backend-failure(u32)", 1);
+            let target = mutated.path().join(relative);
+            std::fs::create_dir_all(target.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(target, text).expect("writes");
+        }
+        let released = live.resolve().expect("the live WIT parses");
+        let mut current = Resolve::default();
+        current
+            .push_dir(mutated.path())
+            .expect("the mutated WIT parses");
+        let found = wit::compare(&released, &current, false);
+        assert_eq!(ids(&found), ["R3 torchsnap:host/clipboard/clipboard-error"]);
     }
 }

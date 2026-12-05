@@ -25,6 +25,7 @@ import unittest
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 RELEASE_JUST = REPO / "just/release.just"
+GADGETS_JUST = REPO / "just/gadgets.just"
 
 BUILD = "release-build"
 PUBLISH = "release-publish"
@@ -51,6 +52,7 @@ def today():
 
 STUB_JUSTFILE = """\
 import 'just/release.just'
+import 'just/gadgets.just'
 
 BUNDLE_OUT := "target/bundle"
 
@@ -140,6 +142,13 @@ COMMANDS = {
 echo "cargo $*" >> "$STUB_LOG"
 case "$1" in
     test)
+        case "$*" in
+            *"--test api_compatibility"*)
+                echo "cargo-api-check released=${TORCHSNAP_RELEASED_API:-unset} vocabulary=$(cat "$TORCHSNAP_RELEASED_API/vocabulary.json" 2>/dev/null)" >> "$STUB_LOG"
+                if [ -n "${STUB_API_CHECK_EXIT:-}" ]; then echo "error: api check failed" >&2; fi
+                exit "${STUB_API_CHECK_EXIT:-0}"
+                ;;
+        esac
         echo "cargo-test archive=${TORCHSNAP_REAL_UPDATE_ARCHIVE:-unset} api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
         echo "running 0 tests"
         echo "test result: ok. 0 passed; 0 failed; 0 ignored"
@@ -288,6 +297,9 @@ class ReleaseCase(unittest.TestCase):
         )
         (self.repo / ".gitignore").write_text("target/\n")
         self.write_changelog()
+        shutil.copy(GADGETS_JUST, self.repo / "just/gadgets.just")
+        self.write_contract()
+        self.snapshot()
 
         git(self.scratch, "init", "--bare", "-b", "main", str(self.origin))
         git(self.repo, "init", "-b", "main")
@@ -304,6 +316,38 @@ class ReleaseCase(unittest.TestCase):
         self.api_key_path.write_text("api")
         self.env_file = self.scratch / "release.env"
         self.write_env_file()
+
+    def write_contract(self, vocabulary="{}"):
+        """The files of the gadget API that `api-live-set` copies."""
+        files = {
+            "gadgets/gadget-sdk/wit/torchsnap-gadget.wit": "package torchsnap:gadget@0.10.0;\n",
+            "gadgets/gadget-sdk/wit/deps/host/host.wit": "package torchsnap:host@0.10.0;\n",
+            "gadgets/gadget-ui/vocabulary.json": vocabulary,
+            "gadgets/gadget-manifest/manifest-schema.json": "{}",
+            "gadgets/gadget-manifest/tests/all-keys.toml": "[gadget]\n",
+            "gadgets/alpha/manifest.toml": "[gadget]\nid = \"alpha\"\n",
+            "crates/torchsnap-core/tests/fixtures/beta-gadget/manifest.toml": "[gadget]\nid = \"beta\"\n",
+            "gadgets/gadget-sdk/tests/fixtures/gamma/manifest.toml": "[gadget]\nid = \"gamma\"\n",
+            "gadgets/gadget-sdk/tests/fixtures/manifest-prefixes/manifest.toml": "[gadget]\nprefixes = []\n",
+        }
+        for name, text in files.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+    def snapshot(self):
+        """Make the released copy equal to the live contract, as `api-snapshot` leaves it."""
+        copy = self.repo / "gadgets/released-api"
+        copy.mkdir(parents=True, exist_ok=True)
+        (copy / "accepted-breaks.toml").write_text("# none\n")
+        (copy / "README.md").write_text("The released copy.\n")
+        for name in ("wit", "manifests", "vocabulary.json", "manifest-schema.json"):
+            target = copy / name
+            if target.is_dir():
+                shutil.rmtree(target)
+            elif target.exists():
+                target.unlink()
+        subprocess.run(["just", "api-live-set", str(copy)], cwd=self.repo, check=True, capture_output=True)
 
     def write_changelog(self, version=VERSION, date=None, link=True):
         date = date or today()
@@ -410,7 +454,7 @@ class BuildHappyPathTest(ReleaseCase):
     def test_the_steps_run_in_the_documented_order(self):
         self.build()
         order = [
-            "fullcycle", "bundle", "sign-bundle", "notarize-app", "cargo-run",
+            "cargo-api-check", "fullcycle", "bundle", "sign-bundle", "notarize-app", "cargo-run",
             "verify-update", "build-dmg", "codesign", "notarize ",
             "xcrun stapler validate -q target/release-dist/Torchsnap.dmg",
             "hdiutil attach", "hdiutil detach", "release-feed",
@@ -493,6 +537,76 @@ class BuildHappyPathTest(ReleaseCase):
         self.commit_and_push()
         result = self.build("0.17.0-beta.1", STUB_APP_VERSION="0.17.0-beta.1", STUB_BUNDLE_VERSION="0.17.0-beta.1")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+class BuildGadgetApiTest(ReleaseCase):
+    """The released copy of the gadget API and the check against the last release."""
+
+    def test_a_copy_equal_to_the_live_contract_passes_and_is_checked_once(self):
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [call] = self.calls_starting("cargo-api-check")
+        self.assertNotIn("released=unset", call)
+
+    def test_a_copy_that_differs_from_the_live_contract_fails_before_anything_builds(self):
+        self.write_contract(vocabulary='{"level": 2}')
+        self.commit_and_push("a vocabulary the copy does not have")
+        result = self.build()
+        self.assert_build_fails(result, "run 'just api-snapshot' and commit it with the version bump")
+        self.assertEqual(self.calls_starting("fullcycle"), [])
+        self.assertEqual(self.calls_starting("cargo-api-check"), [])
+
+    def test_a_file_only_the_copy_has_fails(self):
+        (self.repo / "gadgets/released-api/wit/extra.wit").write_text("package x:y;\n")
+        self.commit_and_push("a file only the copy has")
+        self.assert_build_fails(self.build(), "differs from the live gadget API")
+
+    def test_a_file_only_the_live_contract_has_fails(self):
+        extra = self.repo / "gadgets/gadget-sdk/wit/extra.wit"
+        extra.write_text("package x:y;\n")
+        self.commit_and_push("a file only the live contract has")
+        self.assert_build_fails(self.build(), "differs from the live gadget API")
+
+    def test_the_list_and_the_readme_may_differ_from_anything(self):
+        (self.repo / "gadgets/released-api/accepted-breaks.toml").write_text("# changed\n")
+        (self.repo / "gadgets/released-api/README.md").write_text("changed\n")
+        self.commit_and_push("the list and the README")
+        self.assertEqual(self.build().returncode, 0)
+
+    def test_the_check_runs_against_the_copy_of_the_previous_tag(self):
+        git(self.repo, "tag", "v0.16.0")
+        # A later commit changes the copy together with the live contract.
+        self.write_contract(vocabulary='{"level": 2}')
+        self.snapshot()
+        self.commit_and_push("a new vocabulary")
+        self.assertEqual(self.build().returncode, 0)
+        [call] = self.calls_starting("cargo-api-check")
+        # The stub saw the tag's copy: its vocabulary is the old one.
+        self.assertTrue(call.endswith(" vocabulary={}"), call)
+
+    def test_a_tag_without_a_copy_is_checked_against_the_copy_the_seed_commit_added(self):
+        # The tag predates the copy, so the first commit that added the
+        # list stands in; here the first commit of the repository did.
+        self.write_contract(vocabulary='{"level": 2}')
+        self.snapshot()
+        self.commit_and_push("the copy is overwritten together with a change")
+        self.assertEqual(self.build().returncode, 0)
+        [call] = self.calls_starting("cargo-api-check")
+        self.assertTrue(call.endswith(" vocabulary={}"), call)
+
+    def test_a_failing_check_stops_the_build_before_anything_builds(self):
+        result = self.build(STUB_API_CHECK_EXIT="1")
+        self.assert_build_fails(result, "the gadget API breaks the copy released with")
+        self.assertEqual(self.calls_starting("fullcycle"), [])
+
+    def test_a_tree_without_a_released_copy_skips_the_check_with_one_line(self):
+        git(self.repo, "rm", "-q", "-r", "gadgets/released-api")
+        self.commit_and_push("the copy is gone")
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        skips = [line for line in result.stdout.splitlines() if "skipped its check" in line]
+        self.assertEqual(len(skips), 1, result.stdout)
+        self.assertEqual(self.calls_starting("cargo-api-check"), [])
 
 
 class BuildRealArchiveTest(ReleaseCase):

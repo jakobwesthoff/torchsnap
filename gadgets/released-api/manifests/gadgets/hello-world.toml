@@ -1,0 +1,16 @@
+[gadget]
+id = "hello-world"
+name = "Hello World"
+description = "Minimal test gadget for validating the WASM gadget pipeline"
+version = "0.1.0"
+wasm = "hello_world_gadget.wasm"
+icon = "heroicons:hand-raised"
+api = "0.10"
+level = 1
+
+[permissions]
+clipboard = true
+
+# The echo view's fetch.
+[permissions.http]
+origins = ["https://example.com"]

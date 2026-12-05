@@ -1,0 +1,7 @@
+[gadget]
+id = "catalog-gadget"
+name = "Catalog Test Gadget"
+description = "Test-only fixture that publishes its catalog through the catalog import"
+version = "0.0.0"
+wasm = "catalog_gadget.wasm"
+icon = "heroicons:beaker"

@@ -1,0 +1,24 @@
+[gadget]
+id = "emoji-picker"
+name = "Emoji Picker"
+description = "Search and insert emojis by shortcode"
+version = "0.1.0"
+wasm = "emoji_picker_gadget.wasm"
+icon = "heroicons:face-smile"
+api = "0.10"
+level = 1
+
+[permissions]
+clipboard = true
+
+# No `[settings]` — the gadget has no user-configurable
+# options. Empty-query browse order is driven by the host's
+# frecency store (read via the `frecency` WIT import), not a
+# per-gadget setting.
+#
+# No `[storage.sql]` — all selection history lives in the
+# host's frecency database. The guest only reads it via
+# `frecency::top-items` to prime the empty-query grid.
+#
+# No `[schedules]` — no background work; frecency eviction is
+# handled by the host on startup.

@@ -1,0 +1,7 @@
+[gadget]
+id = "first-update-wakes-gadget"
+name = "First-Update-Wakes Test Gadget"
+description = "Test-only fixture whose first update asks to be called again"
+version = "0.0.0"
+wasm = "first_update_wakes_gadget.wasm"
+icon = "heroicons:bell"

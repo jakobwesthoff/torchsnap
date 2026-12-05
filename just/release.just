@@ -166,6 +166,45 @@ release-build version:
         || fail "CHANGELOG.md has no link definition for [$version]"
 
     # =====================================================
+    # Gadget API
+    # =====================================================
+
+    # The released copy of the gadget API (`gadgets/released-api/`) is
+    # refreshed in the release commit, so the copy a later release is
+    # checked against says what this one shipped.
+    release_api=gadgets/released-api
+    if [ ! -e "$release_api/accepted-breaks.toml" ]; then
+        echo "release-build: no released copy of the gadget API in this tree, skipped its check"
+    else
+        live_api=$(mktemp -d)
+        just api-live-set "$live_api"
+        drift=$(diff -r "$live_api" "$release_api" --exclude=accepted-breaks.toml --exclude=README.md 2>&1 || true)
+        rm -rf "$live_api"
+        if [ -n "$drift" ]; then
+            printf '%s\n' "$drift" >&2
+            fail "$release_api differs from the live gadget API: run 'just api-snapshot' and commit it with the version bump"
+        fi
+
+        # What this release may change is judged against the copy the last
+        # release shipped. A tag from before the copy existed has none: the
+        # copy of the commit that added it stands in, so a copy overwritten
+        # together with a break cannot hide the break.
+        previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
+        if [ -n "$previous" ] && git cat-file -e "$previous:$release_api/accepted-breaks.toml" 2>/dev/null; then
+            baseline="$previous"
+        else
+            baseline=$(git log --diff-filter=A --format=%H -- "$release_api/accepted-breaks.toml" | tail -1)
+            [ -n "$baseline" ] || fail "no commit added $release_api/accepted-breaks.toml"
+        fi
+        released_dir=$(mktemp -d)
+        git archive "$baseline" "$release_api" | tar -x -C "$released_dir"
+        TORCHSNAP_RELEASED_API="$released_dir/$release_api" \
+            cargo test -p torchsnap-core --test api_compatibility \
+            || fail "the gadget API breaks the copy released with ${previous:-the first copy}"
+        rm -rf "$released_dir"
+    fi
+
+    # =====================================================
     # Live feed
     # =====================================================
 

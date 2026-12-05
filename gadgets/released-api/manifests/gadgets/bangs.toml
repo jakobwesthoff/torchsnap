@@ -1,0 +1,46 @@
+[gadget]
+id = "bangs"
+name = "Bangs"
+description = "DuckDuckGo bang shortcuts for quick web searches"
+version = "0.1.0"
+wasm = "bangs_gadget.wasm"
+icon = "heroicons:arrow-top-right-on-square"
+api = "0.10"
+level = 1
+
+[storage.sql]
+migrations = [
+    "migrations/001_init.sql",
+]
+
+[permissions]
+clipboard = true
+website-metadata = true
+
+[permissions.opener]
+schemes = ["https", "http"]
+
+[permissions.http]
+origins = ["https://duckduckgo.com"]
+
+# The settings page the host draws (ADR 77).
+[[settings-page.section]]
+title = "Database"
+[[settings-page.section.item]]
+type = "stats"
+id = "stats"
+refresh = true
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "action"
+label = "Refresh bang database"
+description = "Download the latest bang definitions from DuckDuckGo"
+id = "refresh"
+button = "Refresh"
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "note"
+text = "Bang definitions are provided by DuckDuckGo. A huge thank you to DuckDuckGo and the community of contributors who submit and maintain these bang shortcuts. If you don't already, give DuckDuckGo a try. They are awesome."
+link = { label = "duckduckgo.com/bangs", url = "https://duckduckgo.com/bangs" }

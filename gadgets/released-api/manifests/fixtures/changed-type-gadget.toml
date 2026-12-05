@@ -1,0 +1,7 @@
+[gadget]
+id = "changed-type-gadget"
+name = "Changed-type Test Gadget"
+description = "Test-only fixture: exports a search interface whose types differ from the host's"
+version = "0.0.0"
+wasm = "changed_type_gadget.wasm"
+icon = "heroicons:beaker"

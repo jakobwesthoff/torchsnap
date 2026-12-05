@@ -296,3 +296,62 @@ fmt-check-wit:
         echo "Run 'just fmt-wit' to fix"
         exit 1
     fi
+
+# The released copy of the gadget API, `gadgets/released-api/`, holds the
+# contract of the last release: the WIT tree, the vocabulary, the manifest
+# schema and a corpus of manifests. Every `just test` compares the live
+# contract with it (`crates/torchsnap-core/tests/api_compatibility`). The
+# release commit makes the live contract the new copy.
+
+# Check the live gadget API against the released copy, then make it the new copy
+api-snapshot:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    release=gadgets/released-api
+
+    # A change the list of accepted breaks does not cover stops here, with
+    # both sides as they were.
+    cargo test -p torchsnap-core --test api_compatibility the_contract_is_compatible_with_the_released_copy
+
+    stage=$(mktemp -d "$release.stage.XXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    just api-live-set "$stage"
+
+    # Only the contract changes: the list of accepted breaks and the
+    # README stay.
+    rm -rf "$release/wit" "$release/manifests" "$release/vocabulary.json" "$release/manifest-schema.json"
+    mkdir -p "$release"
+    mv "$stage/wit" "$stage/manifests" "$stage/vocabulary.json" "$stage/manifest-schema.json" "$release/"
+    echo "api-snapshot: $release holds the live contract"
+
+# Write the live contract into `dest` in the layout of the released copy:
+# `wit/`, `vocabulary.json`, `manifest-schema.json` and `manifests/`
+[private]
+api-live-set dest:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dest="{{ dest }}"
+    cp -R gadgets/gadget-sdk/wit "$dest/wit"
+    cp gadgets/gadget-ui/vocabulary.json "$dest/vocabulary.json"
+    cp gadgets/gadget-manifest/manifest-schema.json "$dest/manifest-schema.json"
+
+    # The corpus: every gadget's manifest, every fixture's, and the one that
+    # uses every key. The check reads each with its `api` set to the host's.
+    corpus="$dest/manifests"
+    mkdir -p "$corpus/gadgets" "$corpus/fixtures" "$corpus/sdk-fixtures"
+    for manifest in gadgets/*/manifest.toml; do
+        cp "$manifest" "$corpus/gadgets/$(basename "$(dirname "$manifest")").toml"
+    done
+    for manifest in crates/torchsnap-core/tests/fixtures/*/manifest.toml; do
+        cp "$manifest" "$corpus/fixtures/$(basename "$(dirname "$manifest")").toml"
+    done
+    # A fixture that exists to be refused is no manifest of a release.
+    refused=" manifest-prefixes "
+    sdk=gadgets/gadget-sdk/tests/fixtures
+    while IFS= read -r manifest; do
+        name=${manifest#"$sdk"/}
+        name=${name%/manifest.toml}
+        case "$refused" in *" $name "*) continue ;; esac
+        cp "$manifest" "$corpus/sdk-fixtures/${name//\//-}.toml"
+    done < <(find "$sdk" -name manifest.toml | sort)
+    cp gadgets/gadget-manifest/tests/all-keys.toml "$corpus/all-keys.toml"

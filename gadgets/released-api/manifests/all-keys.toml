@@ -1,0 +1,158 @@
+# A manifest that uses every key and every value form the schema lists
+# (`manifest-schema.json`). The compatibility check parses it with the
+# current parser, so a key the parser dropped fails there.
+
+[gadget]
+id = "all-keys"
+name = "Every Key"
+description = "Uses every key of the manifest"
+version = "1.0.0"
+wasm = "all_keys.wasm"
+icon = "heroicons:beaker"
+api = "0.10"
+level = 1
+
+[settings]
+enabled = true
+volume = 5
+retention = 30
+greeting = "Hello"
+theme = "light"
+
+[shortcuts.open-history]
+label = "Open history"
+default = "CmdOrCtrl+Shift+H"
+
+[storage.sql]
+migrations = ["migrations/001_init.sql"]
+max-size = "512 MiB"
+
+[schedules.cleanup]
+cron = "*/30 * * * *"
+
+[permissions]
+website-metadata = true
+clipboard = true
+app-icons = true
+path-resolver = true
+inline-view = true
+
+[permissions.opener]
+schemes = ["https"]
+open-path = true
+reveal-path = true
+
+[permissions.http]
+origins = ["https://api.example.com", "http://nas.lan:8123"]
+local-network = ["http://nas.lan:8123"]
+
+[permissions.filesystem]
+read = ["${home}/.config/example/*"]
+
+[[permissions.command]]
+binary = "git"
+argv = [
+    { kind = "literal", value = "log" },
+    { kind = "enum", values = ["--oneline", "--stat"] },
+    { kind = "glob", pattern = "*.md" },
+    { kind = "regex", pattern = "^[a-f0-9]+$" },
+    { kind = "path-under", root = "${home}/projects" },
+    { kind = "any-string" },
+    { kind = "rest", constraint = { kind = "any-string" } },
+]
+cwd = "${home}/projects"
+timeout-ms-max = 5000
+max-output-bytes = 1048576
+max-stdin-bytes = 1024
+
+[permissions.command.env]
+GIT_AUTHOR_NAME = { kind = "regex", pattern = "[A-Za-z ]{1,64}" }
+
+[[settings-page.section]]
+title = "General"
+
+[[settings-page.section.item]]
+type = "toggle"
+key = "enabled"
+label = "Enabled"
+description = "Turns the gadget on"
+enabled-when = { key = "theme", is = "light" }
+
+[[settings-page.section.item]]
+type = "slider"
+key = "volume"
+label = "Volume"
+description = "How loud"
+min = 0
+max = 10
+step = 1
+enabled-when = { key = "enabled", is = true }
+
+[settings-page.section.item.format]
+unit = "step"
+plural = "steps"
+
+[settings-page.section.item.format.labels]
+"0" = "Off"
+
+[[settings-page.section.item]]
+type = "number"
+key = "retention"
+label = "Retention"
+description = "Days to keep"
+min = 1
+max = 365
+enabled-when = { key = "enabled", is = true }
+
+[[settings-page.section.item]]
+type = "text"
+key = "greeting"
+label = "Greeting"
+description = "What it says"
+placeholder = "Hello"
+secret = false
+enabled-when = { key = "enabled", is = true }
+
+[[settings-page.section.item]]
+type = "choice"
+key = "theme"
+label = "Theme"
+description = "How it looks"
+options = [
+    { value = "light", label = "Light" },
+    { value = "dark", label = "Dark" },
+]
+enabled-when = { key = "theme", is-not = "dark" }
+
+[[settings-page.section.item]]
+type = "shortcut"
+shortcut = "open-history"
+label = "Open"
+description = "Opens the history"
+
+[[settings-page.section]]
+title = "Tools"
+
+[[settings-page.section.item]]
+type = "stats"
+label = "Statistics"
+id = "stats"
+refresh = true
+
+[[settings-page.section.item]]
+type = "action"
+label = "Clear history"
+description = "Deletes everything"
+id = "clear-history"
+style = "destructive"
+button = "Clear"
+confirm = "Delete everything?"
+enabled-when = { key = "enabled", is = true }
+
+[[settings-page.section.item]]
+type = "note"
+text = "Read more online"
+
+[settings-page.section.item.link]
+label = "Documentation"
+url = "https://example.com/docs"

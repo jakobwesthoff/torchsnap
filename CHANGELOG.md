@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For maintainers: every change of the gadget API (the WIT, the UI
+  vocabulary and the manifest schema) is checked against a copy of the last
+  release, `gadgets/released-api/`, which `just test` reads. A break is
+  accepted on purpose in `accepted-breaks.toml`, `just api-snapshot` makes
+  the live contract the new copy, and `release-build` refuses a copy that
+  differs from it.
+
 - The install review and the gadget cards show how long a program a
   gadget may run, how much output it may keep and how much input it may
   be given, when the gadget's rule limits them. A card lists a program's

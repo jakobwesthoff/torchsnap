@@ -1,0 +1,7 @@
+[gadget]
+id = "first-update-fails-gadget"
+name = "First-Update-Fails Test Gadget"
+description = "Test-only fixture whose first update returns an error"
+version = "0.0.0"
+wasm = "first_update_fails_gadget.wasm"
+icon = "heroicons:exclamation-triangle"

@@ -1,0 +1,7 @@
+[gadget]
+id = "rank-gadget"
+name = "Rank Test Gadget"
+description = "Test-only fixture that ranks its search rows with the model crate's matcher"
+version = "0.0.0"
+wasm = "rank_gadget.wasm"
+icon = "heroicons:beaker"

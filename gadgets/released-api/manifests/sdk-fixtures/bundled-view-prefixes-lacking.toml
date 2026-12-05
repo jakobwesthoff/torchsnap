@@ -1,0 +1,7 @@
+[gadget]
+id = "lacking"
+name = "Fixture"
+description = "A gadget of the SDK harness tests"
+version = "0.1.0"
+wasm = "fixture.wasm"
+icon = "heroicons:beaker"

@@ -1,0 +1,7 @@
+[gadget]
+id = "bad-views-gadget"
+name = "Bad Views Test Gadget"
+description = "Test-only fixture whose views share a name"
+version = "0.0.0"
+wasm = "bad_views_gadget.wasm"
+icon = "heroicons:exclamation-triangle"

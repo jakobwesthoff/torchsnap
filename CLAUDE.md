@@ -180,6 +180,10 @@ Record decisions in `docs/adr/`:
 - `packaging/macos/min-macos` is the one source of the minimum macOS: the
   build's deployment target, `LSMinimumSystemVersion` and the feed's
   `min_macos` (ADR 0088).
+- The release commit runs `just api-snapshot` and commits the gadget API
+  copy in `gadgets/released-api/` (its README, "Changing the gadget API");
+  `release-build` refuses a copy that differs from the live contract and
+  checks the live contract against the copy the previous tag shipped.
 - Each release ships one arm64 DMG uploaded as `Torchsnap.dmg`; the
   bundle is `Torchsnap.app`, identifier `app.torchsnap` (ADR 0048).
 - Releases are made locally with `just release-build <version>` and

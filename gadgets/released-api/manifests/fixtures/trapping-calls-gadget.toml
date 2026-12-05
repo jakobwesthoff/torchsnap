@@ -1,0 +1,12 @@
+[gadget]
+id = "trapping-calls-gadget"
+name = "Trapping-Calls Test Gadget"
+description = "Test-only fixture whose guest calls trap on demand"
+version = "0.0.0"
+wasm = "trapping_calls_gadget.wasm"
+icon = "heroicons:exclamation-triangle"
+
+# The task exists so a test can drive the scheduler's per-fire step with
+# the id `trap`; the schedule is never reached by a wall clock.
+[schedules.trap]
+cron = "0 0 1 1 *"

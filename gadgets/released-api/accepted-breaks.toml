@@ -1,0 +1,7 @@
+# Breaks of the gadget API made on purpose, one entry per item. The rules
+# for an entry are in README.md, "Changing the gadget API".
+#
+# [[break]]
+# released = "0.10.0"                            # the release the break is made against
+# finding = "R2 torchsnap:gadget/search/search"  # one item, as the check names it
+# reason = "why the break is worth it"

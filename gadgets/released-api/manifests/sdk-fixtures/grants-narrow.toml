@@ -1,0 +1,19 @@
+[gadget]
+id = "fixture"
+name = "Fixture"
+description = "A gadget of the SDK harness tests"
+version = "0.1.0"
+wasm = "fixture.wasm"
+icon = "heroicons:beaker"
+
+[permissions]
+clipboard = true
+
+[permissions.opener]
+schemes = ["https"]
+
+[permissions.http]
+origins = ["https://duckduckgo.com"]
+
+[permissions.filesystem]
+read = ["/allowed/info.plist", "/tree/**", "/flat/*.txt", "${xdg-config}/app/token"]

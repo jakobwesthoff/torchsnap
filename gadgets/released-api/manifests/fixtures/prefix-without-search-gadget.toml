@@ -1,0 +1,7 @@
+[gadget]
+id = "prefix-without-search-gadget"
+name = "Prefix-without-search Test Gadget"
+description = "Test-only fixture that describes a prefix but exports no search"
+version = "0.0.0"
+wasm = "prefix_without_search_gadget.wasm"
+icon = "heroicons:beaker"

@@ -1,0 +1,225 @@
+{
+  "description": "The keys of a gadget's manifest.toml for the gadget API of this host. Every table lists the keys the parser reads, with the type of the value, whether the key is required and, for a closed set, its values. A table whose keys are chosen by the author (`settings`, `shortcuts`, `schedules`, `permissions.command[].env`) is a map: `keys` names the keys of one entry. The test `the_schema_lists_exactly_what_the_parser_reads` compares these lists with the parser's own.",
+  "tables": {
+    "": {
+      "shape": "table",
+      "keys": {
+        "gadget": { "type": "table", "required": true },
+        "settings": { "type": "map", "required": false },
+        "shortcuts": { "type": "map", "required": false },
+        "storage": { "type": "table", "required": false },
+        "schedules": { "type": "map", "required": false },
+        "permissions": { "type": "table", "required": false },
+        "settings-page": { "type": "table", "required": false }
+      }
+    },
+    "gadget": {
+      "shape": "table",
+      "keys": {
+        "id": { "type": "string", "required": true },
+        "name": { "type": "string", "required": true },
+        "description": { "type": "string", "required": true },
+        "version": { "type": "string", "required": true },
+        "wasm": { "type": "string", "required": true },
+        "icon": { "type": "string", "required": true },
+        "api": { "type": "string", "required": false },
+        "level": { "type": "integer", "required": false }
+      }
+    },
+    "settings": {
+      "shape": "map",
+      "entry": "any",
+      "keys": {}
+    },
+    "shortcuts.<id>": {
+      "shape": "map",
+      "keys": {
+        "label": { "type": "string", "required": true },
+        "default": { "type": "string", "required": true }
+      }
+    },
+    "schedules.<id>": {
+      "shape": "map",
+      "keys": {
+        "cron": { "type": "string", "required": true }
+      }
+    },
+    "storage": {
+      "shape": "table",
+      "keys": {
+        "sql": { "type": "table", "required": false }
+      }
+    },
+    "storage.sql": {
+      "shape": "table",
+      "keys": {
+        "migrations": { "type": "array of string", "required": false },
+        "max-size": { "type": "string or integer", "required": false }
+      }
+    },
+    "permissions": {
+      "shape": "table",
+      "keys": {
+        "opener": { "type": "table", "required": false },
+        "http": { "type": "table", "required": false },
+        "filesystem": { "type": "table", "required": false },
+        "command": { "type": "array of table", "required": false },
+        "website-metadata": { "type": "boolean", "required": false },
+        "clipboard": { "type": "boolean", "required": false },
+        "app-icons": { "type": "boolean", "required": false },
+        "path-resolver": { "type": "boolean", "required": false },
+        "inline-view": { "type": "boolean", "required": false }
+      }
+    },
+    "permissions.opener": {
+      "shape": "table",
+      "keys": {
+        "schemes": { "type": "array of string", "required": false },
+        "open-path": { "type": "boolean", "required": false },
+        "reveal-path": { "type": "boolean", "required": false }
+      }
+    },
+    "permissions.http": {
+      "shape": "table",
+      "keys": {
+        "origins": { "type": "array of string", "required": true },
+        "local-network": { "type": "array of string", "required": false }
+      }
+    },
+    "permissions.filesystem": {
+      "shape": "table",
+      "keys": {
+        "read": { "type": "array of string", "required": true }
+      }
+    },
+    "permissions.command[]": {
+      "shape": "array",
+      "keys": {
+        "binary": { "type": "string", "required": true },
+        "argv": { "type": "array of argv constraint", "required": false },
+        "cwd": { "type": "string", "required": false },
+        "env": { "type": "map of argv constraint", "required": false },
+        "timeout-ms-max": { "type": "integer", "required": false },
+        "max-output-bytes": { "type": "integer", "required": false },
+        "max-stdin-bytes": { "type": "integer", "required": false }
+      }
+    },
+    "settings-page": {
+      "shape": "table",
+      "keys": {
+        "section": { "type": "array of table", "required": true }
+      }
+    },
+    "settings-page.section[]": {
+      "shape": "array",
+      "keys": {
+        "title": { "type": "string", "required": false },
+        "item": { "type": "array of table", "required": false }
+      }
+    }
+  },
+  "argv-constraints": {
+    "description": "An argv constraint is a table with a `kind`; the other keys depend on it.",
+    "kind": ["literal", "enum", "glob", "regex", "path-under", "any-string", "rest"],
+    "keys": {
+      "literal": { "value": "string" },
+      "enum": { "values": "array of string" },
+      "glob": { "pattern": "string" },
+      "regex": { "pattern": "string" },
+      "path-under": { "root": "string" },
+      "any-string": {},
+      "rest": { "constraint": "argv constraint" }
+    }
+  },
+  "settings-items": {
+    "description": "An item of `[[settings-page.section.item]]` is a table with a `type`; the other keys depend on it.",
+    "type": ["toggle", "slider", "number", "text", "choice", "shortcut", "stats", "action", "note"],
+    "keys": {
+      "toggle": {
+        "key": { "type": "string", "required": true },
+        "label": { "type": "string", "required": true },
+        "description": { "type": "string", "required": false },
+        "enabled-when": { "type": "table", "required": false }
+      },
+      "slider": {
+        "key": { "type": "string", "required": true },
+        "label": { "type": "string", "required": true },
+        "description": { "type": "string", "required": false },
+        "min": { "type": "number", "required": true },
+        "max": { "type": "number", "required": true },
+        "step": { "type": "number", "required": false },
+        "format": { "type": "table", "required": false },
+        "enabled-when": { "type": "table", "required": false }
+      },
+      "number": {
+        "key": { "type": "string", "required": true },
+        "label": { "type": "string", "required": true },
+        "description": { "type": "string", "required": false },
+        "min": { "type": "number", "required": false },
+        "max": { "type": "number", "required": false },
+        "enabled-when": { "type": "table", "required": false }
+      },
+      "text": {
+        "key": { "type": "string", "required": true },
+        "label": { "type": "string", "required": true },
+        "description": { "type": "string", "required": false },
+        "placeholder": { "type": "string", "required": false },
+        "secret": { "type": "boolean", "required": false },
+        "enabled-when": { "type": "table", "required": false }
+      },
+      "choice": {
+        "key": { "type": "string", "required": true },
+        "label": { "type": "string", "required": true },
+        "description": { "type": "string", "required": false },
+        "options": { "type": "array of table", "required": true },
+        "enabled-when": { "type": "table", "required": false }
+      },
+      "shortcut": {
+        "shortcut": { "type": "string", "required": true },
+        "label": { "type": "string", "required": false },
+        "description": { "type": "string", "required": false }
+      },
+      "stats": {
+        "label": { "type": "string", "required": false },
+        "id": { "type": "string", "required": true },
+        "refresh": { "type": "boolean", "required": false }
+      },
+      "action": {
+        "label": { "type": "string", "required": true },
+        "description": { "type": "string", "required": false },
+        "id": { "type": "string", "required": true },
+        "style": { "type": "string", "required": false },
+        "button": { "type": "string", "required": false },
+        "confirm": { "type": "string", "required": false },
+        "enabled-when": { "type": "table", "required": false }
+      },
+      "note": {
+        "text": { "type": "string", "required": true },
+        "link": { "type": "table", "required": false }
+      }
+    },
+    "tables": {
+      "settings-items.slider.format": {
+        "unit": { "type": "string", "required": false },
+        "plural": { "type": "string", "required": false },
+        "labels": { "type": "map of string", "required": false }
+      },
+      "settings-items.choice.options[]": {
+        "value": { "type": "string", "required": true },
+        "label": { "type": "string", "required": true }
+      },
+      "settings-items.note.link": {
+        "label": { "type": "string", "required": true },
+        "url": { "type": "string", "required": true }
+      },
+      "settings-items.condition": {
+        "key": { "type": "string", "required": true },
+        "is": { "type": "any", "required": false },
+        "is-not": { "type": "any", "required": false }
+      }
+    }
+  },
+  "values": {
+    "settings-items.action.style": ["normal", "destructive"]
+  }
+}

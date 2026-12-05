@@ -1,0 +1,57 @@
+[gadget]
+id = "template"
+name = "Template Gadget"
+description = "Starting point for new Torchsnap gadgets"
+version = "0.1.0"
+wasm = "template_gadget.wasm"
+icon = "heroicons:puzzle-piece"
+api = "0.10"
+level = 1
+
+# `Command::OpenUrl` calls `opener::open_url` with an https URL.
+[permissions.opener]
+schemes = ["https"]
+
+[settings]
+greeting = "Hello from Template!"
+verbose = false
+
+[storage.sql]
+migrations = [
+    "migrations/001_init.sql",
+]
+
+# Scheduled background work. The host runs a per-gadget
+# tokio scheduler that walks every `[schedules.<id>]` table,
+# sleeps until the earliest next fire across all of them, and
+# hands the due schedule's id to `update` as
+# `GadgetEvent::Scheduled`.
+#
+# A `cron` value is a 5-field POSIX cron expression
+# (`minute hour day month weekday`). Sub-minute scheduling
+# is intentionally not supported.
+[schedules.heartbeat]
+cron = "*/5 * * * *"
+
+# The settings page the host draws from these tables (ADR 77). Each
+# item that stores a value names a key of `[settings]` above; the
+# `stats` item names the message the gadget answers with the rows
+# to show (see `Gadget::stats` in `src/lib.rs`).
+[[settings-page.section]]
+title = "Greeting"
+[[settings-page.section.item]]
+type = "text"
+key = "greeting"
+label = "Greeting"
+description = "Logged when the gadget is enabled"
+[[settings-page.section.item]]
+type = "toggle"
+key = "verbose"
+label = "Verbose logging"
+
+[[settings-page.section]]
+title = "Statistics"
+[[settings-page.section.item]]
+type = "stats"
+id = "stats"
+refresh = true

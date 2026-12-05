@@ -1,0 +1,13 @@
+[gadget]
+id = "fixture"
+name = "Fixture"
+description = "A gadget of the SDK harness tests"
+version = "0.1.0"
+wasm = "fixture.wasm"
+icon = "heroicons:beaker"
+
+[permissions]
+
+[shortcuts.open-history]
+label = "Open History"
+default = "CmdOrCtrl+Shift+H"

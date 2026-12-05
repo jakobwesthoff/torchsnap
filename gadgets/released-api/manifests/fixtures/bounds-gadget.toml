@@ -1,0 +1,7 @@
+[gadget]
+id = "bounds-gadget"
+name = "Bounds Test Gadget"
+description = "Test-only fixture whose guest misuses time, memory and lifted data on demand"
+version = "0.0.0"
+wasm = "bounds_gadget.wasm"
+icon = "heroicons:exclamation-triangle"

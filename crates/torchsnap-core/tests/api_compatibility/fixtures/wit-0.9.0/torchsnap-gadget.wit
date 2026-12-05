@@ -1,0 +1,390 @@
+/// This Source Code Form is subject to the terms of the Mozilla Public
+/// License, v. 2.0. If a copy of the MPL was not distributed with this
+/// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+///
+/// Torchsnap gadget interface: what a gadget exports to the host and the
+/// types both sides share. The services a gadget calls live in the
+/// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
+/// required; the host treats every other export as optional.
+package torchsnap:gadget@0.9.0;
+
+/// The generic property list the UI model builds on.
+interface tree {
+  variant value {
+    text(string),
+    int(s64),
+    float(f64),
+    flag(bool),
+    nodes(list<u32>),
+    texts(list<string>),
+    ints(list<s64>),
+    floats(list<f64>),
+    data(list<u8>),
+  }
+
+  record prop {
+    name: string,
+    value: value,
+  }
+
+  /// One node of a tree. `kind` names a kind of the host's vocabulary,
+  /// `key` is its identity among its siblings, and `children` index into
+  /// the node table of the tree.
+  record node {
+    kind: string,
+    key: option<string>,
+    props: list<prop>,
+    children: list<u32>,
+  }
+
+  /// A tree as a flat table. Every node is referenced at most once, only
+  /// from a lower index, and the root is index 0.
+  record tree {
+    root: u32,
+    nodes: list<node>,
+    props: list<prop>,
+  }
+
+  /// Image bytes, sent once per session under a key.
+  record image-bytes {
+    key: string,
+    bytes: list<u8>,
+  }
+}
+
+/// Types the exports below share. Ungated.
+interface ui-types {
+  use tree.{tree, prop, image-bytes};
+
+  /// Minted by the host per gadget, never reused while the process runs.
+  type session-id = u64;
+
+  /// A kind this interface has no case for, with its arguments.
+  record extension {
+    kind: string,
+    args: list<prop>,
+  }
+
+  /// `value` is JSON, as in `settings.get`.
+  record setting-change {
+    key: string,
+    value: string,
+  }
+
+  /// A view of the calling gadget, by name.
+  record view-request {
+    view: string,
+    argument: option<string>,
+    /// The query to open with.
+    query: option<string>,
+    /// Room for what later versions add.
+    props: list<prop>,
+  }
+
+  /// What a gadget asks the host to do about its own UI.
+  variant effect {
+    /// Hide the launcher.
+    dismiss,
+    /// What Escape on an empty query does inside a view.
+    close,
+    open-view(view-request),
+    /// Open the Settings window on this gadget's section.
+    open-settings,
+    show-message(string),
+    set-query(string),
+    /// Key of an item or the inline.
+    select(string),
+    /// Ask this gadget's `search` again for the query still on screen.
+    refresh-search,
+    /// A failure after `enable` that Settings shows on the gadget's card
+    /// until the gadget clears it.
+    report-problem(string),
+    /// Remove the problem this gadget reported, once it is solved.
+    clear-problem,
+    extension(extension),
+  }
+
+  record timer {
+    key: string,
+    milliseconds: u32,
+  }
+
+  /// What a gadget listens to; the host replaces the whole list with
+  /// every `gadget-update`.
+  variant subscription {
+    every(timer),
+    /// The view's selection stops.
+    selection,
+    /// Key of one of the gadget's own settings.
+    setting(string),
+    extension(extension),
+  }
+
+  /// One view, as `ui.describe` reports it.
+  record view-info {
+    name: string,
+    /// Typing this prefix opens the view.
+    prefix: option<string>,
+    /// The host records frecency for the view's items when their actions
+    /// run.
+    record-frecency: bool,
+    props: list<prop>,
+  }
+
+  /// What the host shows of the view's collection.
+  record collection-state {
+    /// The first item the host wants and how many from there, counted
+    /// in items; section headers are not counted.
+    start: u32,
+    count: u32,
+    /// The key of the selected item, if one is selected.
+    selected: option<string>,
+    props: list<prop>,
+  }
+
+  /// What a view opens with.
+  record open-request {
+    /// The view's name, as `ui.describe` reported it.
+    view: string,
+    /// Free text from the `view-request` that opened the view.
+    argument: option<string>,
+    /// The launcher's text after the prefix.
+    query: string,
+    /// The window of the view's collection the host wants first and the
+    /// key it remembered for the view, as `host-state` carries them in an
+    /// update. `none` asks for the first items with nothing selected.
+    collection: option<collection-state>,
+    props: list<prop>,
+  }
+
+  /// Host-owned state a view needs to build its next tree.
+  record host-state {
+    /// The host refused the previous result's tree, so the next tree is
+    /// sent even when it did not change.
+    resend: bool,
+    collection: option<collection-state>,
+    props: list<prop>,
+  }
+
+  /// What happened while a view was open.
+  variant event {
+    /// The launcher's text after the prefix.
+    query-changed(string),
+    /// The key of the selected stop (an item or the inline); none when
+    /// nothing is selected.
+    selection-changed(option<string>),
+    /// The command of the action the user ran, as the tree carried it.
+    action(string),
+    /// The key of the timer that fired.
+    tick(string),
+    setting-changed(setting-change),
+    /// Queued by `ui-host.notify`.
+    message(string),
+    /// A request a task of this session started is done; read it with
+    /// `requests.take-*`. A `torchsnap:host` request id.
+    completed(u64),
+    extension(extension),
+  }
+
+  /// What one call of a view answers.
+  record view-update {
+    /// The whole view; none leaves what the host shows as it is.
+    render: option<tree>,
+    /// Image bytes not sent before in this session.
+    images: list<image-bytes>,
+    effects: list<effect>,
+    /// Everything the view listens to from now on.
+    subscriptions: list<subscription>,
+    /// Other sessions of this gadget whose tasks were woken in this call.
+    wake: list<session-id>,
+    /// A gadget-scope task was woken in this call, so the host calls
+    /// `gadget-events.update` next.
+    wake-gadget: bool,
+    props: list<prop>,
+  }
+}
+
+/// Required. The only export a gadget must have.
+interface lifecycle {
+  /// Activate the gadget. Returning `err(string)` signals the
+  /// host that initialization failed: the gadget will be
+  /// disabled and no further calls dispatched to it. The
+  /// error string is logged to the gadget's devtools stream.
+  enable: func() -> result<_, string>;
+
+  disable: func();
+}
+
+/// Optional on the host side. Everything gadget-wide that is not a search:
+/// actions, settings actions, setting changes, shortcuts, scheduled tasks,
+/// finished requests and timers all arrive through `update`.
+interface gadget-events {
+  use ui-types.{effect, extension, setting-change, subscription, session-id};
+  use tree.{prop};
+
+  /// What the gadget says about itself, from constants in its code.
+  record gadget-info {
+    /// The prefixes the gadget answers to; `search` gets a query behind
+    /// one of them with `matched-prefix` set.
+    prefixes: list<string>,
+    props: list<prop>,
+  }
+
+  variant gadget-event {
+    /// The `command` of an action on one of this gadget's results.
+    action(string),
+    /// A settings page `action` item ran; its `message` value.
+    settings-action(string),
+    setting-changed(setting-change),
+    /// A shortcut id from `[[shortcuts]]`.
+    shortcut(string),
+    /// A task id from `[[tasks]]` is due.
+    scheduled(string),
+    /// A request a gadget-scope task started is done; read it with
+    /// `requests.take-*`.
+    completed(u64),
+    /// Key of a gadget-scope timer that fired.
+    tick(string),
+    extension(extension),
+  }
+
+  record gadget-update {
+    effects: list<effect>,
+    /// The gadget's subscriptions from now on.
+    subscriptions: list<subscription>,
+    /// Sessions of this gadget whose tasks were woken in this call.
+    wake: list<session-id>,
+    /// Gadget-scope tasks are still ready after the SDK's round bound;
+    /// the host calls `update` again.
+    wake-gadget: bool,
+    props: list<prop>,
+  }
+
+  record stat-row {
+    label: string,
+    value: string,
+  }
+
+  /// Called once right after `enable`; the host keeps the answer until
+  /// the gadget is disabled.
+  describe: func() -> gadget-info;
+
+  /// Every event that waited, oldest first. The host calls it once with
+  /// no events right after `describe`, for the first subscription list.
+  update: func(events: list<gadget-event>) -> result<gadget-update, string>;
+
+  /// Rows for a settings page `stats` item, by its `message` value.
+  stats: func(item: string) -> result<list<stat-row>, string>;
+}
+
+/// Imported. Ungated. The gadget's always-on entries, which the host
+/// matches against every query itself, without calling the gadget.
+interface catalog {
+  use tree.{tree};
+
+  /// Replaces the published entries: a `ts.results` tree of `ts.item`
+  /// nodes, the gadget's whole catalog. An empty tree clears it.
+  ///
+  /// The host ignores an item's `score` and highlight properties and
+  /// scores each entry against the query itself. It keeps at most 512
+  /// items and cuts the rest. A tree it refuses (another root, a broken
+  /// table, over the node, text or property caps) leaves the previous
+  /// entries in place and writes a `gadget.catalog` record; it never traps
+  /// the call. A tree too large to lift within the hostcall fuel fails the
+  /// call like the arguments of any other import. The entries count from
+  /// the next keystroke, and the host drops them when the gadget stops.
+  publish: func(entries: tree);
+}
+
+interface search {
+  use tree.{tree, prop};
+
+  /// What a query gadget returns from `search()`: up to two trees.
+  record search-response {
+    /// The rows, a `ts.results` tree of `ts.item` nodes. `none` means
+    /// the gadget takes no part in the list: the host sends no batch for
+    /// it, and on a refresh the rows it sent before stay. `some` with no
+    /// items is an answer of no rows, which removes the rows it sent
+    /// before.
+    results: option<tree>,
+    /// An inline view for the space above the results, a `ts.inline`
+    /// tree. Needs the `inline-view` permission. `none` removes the
+    /// gadget's inline view for the query, on a refresh too: a gadget that
+    /// wants to keep it sends it again.
+    inline: option<tree>,
+    /// Asks the host to call `gadget-events.update` again: tasks the
+    /// search started were still ready when the call had to stop, or
+    /// asked for effects that leave with an update.
+    wake-gadget: bool,
+    /// Room for what later versions add.
+    props: list<prop>,
+  }
+
+  /// Gadget-driven search. Called on every query keystroke.
+  /// Returns scored results directly (call-return, no streaming).
+  search: func(query: string, matched-prefix: option<string>) -> search-response;
+}
+
+/// Optional on the host side. The gadget's views: each open view is a
+/// session the host mints an id for.
+interface ui {
+  use ui-types.{session-id, open-request, view-info, event, host-state, view-update};
+
+  /// Every view of the gadget. Called once after `enable` and
+  /// `gadget-events.describe`, before the gadget takes part in any query.
+  describe: func() -> list<view-info>;
+
+  /// Build the model of a new session and its first tree. An error opens
+  /// nothing; the host shows the text.
+  open: func(session: session-id, request: open-request) -> result<view-update, string>;
+
+  /// Every event that waited for this session, oldest first, and the host
+  /// state. `events` is empty when only the state changed.
+  update: func(session: session-id, events: list<event>, state: host-state) -> result<view-update, string>;
+
+  /// The session is gone.
+  close: func(session: session-id);
+}
+
+/// Imported. Ungated.
+interface ui-host {
+  use ui-types.{session-id};
+
+  /// Queue `message` for one session of this gadget, or for all of them
+  /// with none. Returns at once; does nothing without a session.
+  notify: func(session: option<session-id>, message: string);
+}
+
+/// ─── The gadget world ───────────────────────────────────
+world gadget {
+  import torchsnap:host/logging@0.9.0;
+  import torchsnap:host/clipboard@0.9.0;
+  import torchsnap:host/sql-storage@0.9.0;
+  import torchsnap:host/frecency@0.9.0;
+  import torchsnap:host/settings@0.9.0;
+  import torchsnap:host/opener@0.9.0;
+  import torchsnap:host/http-types@0.9.0;
+  import torchsnap:host/filesystem@0.9.0;
+  import torchsnap:host/assets@0.9.0;
+  import torchsnap:host/command-types@0.9.0;
+  import torchsnap:host/platform@0.9.0;
+  import torchsnap:host/path-resolver@0.9.0;
+  import torchsnap:host/website-metadata@0.9.0;
+  import torchsnap:host/requests@0.9.0;
+  import tree;
+  import ui-types;
+  import catalog;
+  import ui-host;
+
+  export lifecycle;
+  export gadget-events;
+  export search;
+  export ui;
+}
+/// This Source Code Form is subject to the terms of the Mozilla Public
+/// License, v. 2.0. If a copy of the MPL was not distributed with this
+/// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+///
+/// Torchsnap host services: what the host provides to gadgets, each one
+/// gated by the gadget's manifest except the type-only interfaces and
+/// `logging`, `platform` and `assets`.

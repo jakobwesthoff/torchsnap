@@ -1,0 +1,10 @@
+[gadget]
+id = "images-gadget"
+name = "Images Test Gadget"
+description = "Test-only fixture: views that send image bytes and markdown past the SDK"
+version = "0.0.0"
+wasm = "images_gadget.wasm"
+icon = "heroicons:beaker"
+
+[permissions]
+inline-view = true
