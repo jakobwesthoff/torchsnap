@@ -126,9 +126,22 @@ pub fn render(id: &str, window: &mut Window, cx: &mut Context<Settings>) -> AnyE
 // Shortcut items
 // =========================================================
 
+fn shortcut_spec(gadget: &str, item: &Item) -> Option<ShortcutSpec> {
+    let Item::Shortcut { key, label, .. } = item else {
+        return None;
+    };
+    Some(ShortcutSpec {
+        id: format!("gadget-shortcut-{gadget}-{key}").into(),
+        label: label.clone().into(),
+        show_label: false,
+        settings_key: format!("gadgets.{gadget}.{key}"),
+    })
+}
+
 /// Draws a `shortcut` item as the shared shortcut section, which records
 /// the keys and shows why the host could not register them. The item's
-/// row already carries the label, so the section gets none.
+/// row already shows the label, so the section only uses it as the
+/// recorder's accessible name.
 fn shortcut_renderer(gadget: String, cx: &mut App) -> ShortcutRenderer {
     let models = app_state::models(cx);
     let keys: Rc<dyn KeySource> = {
@@ -145,11 +158,7 @@ fn shortcut_renderer(gadget: String, cx: &mut App) -> ShortcutRenderer {
             return div().into_any_element();
         };
         let id = SharedString::from(format!("gadget-shortcut-{gadget}-{key}"));
-        let spec = ShortcutSpec {
-            id: id.clone(),
-            label: SharedString::default(),
-            settings_key: format!("gadgets.{gadget}.{key}"),
-        };
+        let spec = shortcut_spec(&gadget, item).expect("matched as a shortcut item above");
         let (keys, settings) = (keys.clone(), models.settings.clone());
         let section = window.use_keyed_state(id.clone(), cx, move |window, cx| {
             ShortcutSection::new(spec, keys, settings, shortcuts::model(cx), window, cx)
@@ -345,5 +354,18 @@ mod tests {
             cx.debug_bounds("gadget-shortcut-calculator-shortcut.open-problem-slot")
                 .is_none()
         );
+    }
+
+    #[test]
+    fn a_shortcut_item_names_its_recorder_but_draws_no_label() {
+        let item = Item::Shortcut {
+            key: "shortcut.open".to_owned(),
+            label: "Open".to_owned(),
+            description: None,
+        };
+        let spec = shortcut_spec("calculator", &item).expect("a shortcut item");
+        assert_eq!(spec.label, "Open");
+        assert!(!spec.show_label, "the row already shows the label");
+        assert_eq!(spec.settings_key, SHORTCUT_KEY);
     }
 }

@@ -104,6 +104,7 @@ impl Welcome {
         let spec = ShortcutSpec {
             id: "welcome-shortcut".into(),
             label: "Global Shortcut".into(),
+            show_label: true,
             settings_key: SHORTCUT_KEY.to_owned(),
         };
         let section = settings.clone();

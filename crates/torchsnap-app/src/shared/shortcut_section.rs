@@ -50,9 +50,12 @@ pub struct ShortcutSpec {
     /// Prefixes the ids of the row's parts, so it must be unique in the
     /// window.
     pub id: SharedString,
-    /// Empty when the surrounding row already names the shortcut; the
-    /// section then draws no label.
+    /// Names the recorder for assistive technology, and is drawn when
+    /// `show_label` is set.
     pub label: SharedString,
+    /// False when the surrounding row already shows the label, so the
+    /// section draws none but the recorder keeps the name.
+    pub show_label: bool,
     /// The settings key that stores the combo, which is also the key
     /// `ShortcutsModel` reports problems under.
     pub settings_key: String,
@@ -61,6 +64,7 @@ pub struct ShortcutSpec {
 pub struct ShortcutSection {
     id: SharedString,
     label: SharedString,
+    show_label: bool,
     settings_key: String,
     recorder: Entity<ShortcutRecorder>,
     settings: Entity<SettingsModel>,
@@ -81,6 +85,7 @@ impl ShortcutSection {
         let ShortcutSpec {
             id,
             label,
+            show_label,
             settings_key,
         } = spec;
         let stored = stored_combo(settings.read(cx), &settings_key);
@@ -110,6 +115,7 @@ impl ShortcutSection {
         Self {
             id,
             label,
+            show_label,
             settings_key,
             recorder,
             settings,
@@ -124,6 +130,11 @@ impl ShortcutSection {
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.recorder
             .update(cx, |recorder, cx| recorder.set_disabled(disabled, cx));
+    }
+
+    /// The accessible name of the button that starts a recording.
+    pub fn change_button_name(&self, cx: &App) -> String {
+        self.recorder.read(cx).change_button_name()
     }
 
     /// The sentence under the row, if the shortcut has a problem.
@@ -204,7 +215,7 @@ impl Render for ShortcutSection {
                     .items_start()
                     .justify_between()
                     .gap(px(16.))
-                    .children((!self.label.is_empty()).then(|| {
+                    .children(self.show_label.then(|| {
                         selectable(
                             &self.id,
                             "label",
@@ -272,8 +283,25 @@ mod tests {
         rig_labelled("Open clipboard", stored, problems, cx)
     }
 
+    fn rig_hidden_label<'a>(
+        label: &'static str,
+        cx: &'a mut TestAppContext,
+    ) -> (Rig, &'a mut VisualTestContext) {
+        rig_with(label, false, &[], &[], cx)
+    }
+
     fn rig_labelled<'a>(
         label: &'static str,
+        stored: &[(&'static str, serde_json::Value)],
+        problems: &[(&'static str, ShortcutProblem)],
+        cx: &'a mut TestAppContext,
+    ) -> (Rig, &'a mut VisualTestContext) {
+        rig_with(label, true, stored, problems, cx)
+    }
+
+    fn rig_with<'a>(
+        label: &'static str,
+        show_label: bool,
         stored: &[(&'static str, serde_json::Value)],
         problems: &[(&'static str, ShortcutProblem)],
         cx: &'a mut TestAppContext,
@@ -294,6 +322,7 @@ mod tests {
                 ShortcutSpec {
                     id: "clip".into(),
                     label: label.into(),
+                    show_label,
                     settings_key: KEY.to_owned(),
                 },
                 source,
@@ -514,9 +543,11 @@ mod tests {
     }
 
     #[gpui::test]
-    fn an_empty_label_draws_no_label_element(cx: &mut TestAppContext) {
-        let (_, cx) = rig_labelled("", &[], &[], cx);
+    fn a_hidden_label_still_names_the_recorder(cx: &mut TestAppContext) {
+        let (rig, cx) = rig_hidden_label("Open clipboard", cx);
         assert!(cx.debug_bounds("clip-label").is_none());
+        let name = cx.update(|_, cx| rig.section.read(cx).change_button_name(cx));
+        assert_eq!(name, "Change shortcut: Open clipboard, now not set");
     }
 
     // =========================================================

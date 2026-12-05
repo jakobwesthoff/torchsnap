@@ -171,6 +171,7 @@ impl General {
                 ShortcutSpec {
                     id: "general-shortcut".into(),
                     label: "Global shortcut".into(),
+                    show_label: true,
                     settings_key: GlobalShortcut::KEY.to_owned(),
                 },
                 services.keys.clone(),
