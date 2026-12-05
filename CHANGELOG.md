@@ -322,10 +322,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capability call, a compile or enable failure), also with the developer
   console off. They were lost before.
 - Every line of the log file is one line. A gadget's message, a field and
-  a `log` record are cut to 4 KiB (1 KiB for a gadget's own lines), URL
+  a `log` record are cut to 4 KiB (1 KiB for a gadget's own lines and for
+  the host's records of its capability calls), URL
   credentials and queries are removed, and control characters are
-  escaped. A gadget can write 30 lines and 16 KiB per minute to the
-  file, and the file says when it dropped more.
+  escaped. For its own lines, and again for the host's records of its
+  capability calls, a gadget can write 30 lines and 16 KiB per minute to
+  the file, and the file says when it dropped more.
 - The failure texts of a gadget's search and command no longer carry the
   query or the command line in the log.
 - The website metadata cache no longer deletes its favicon files when

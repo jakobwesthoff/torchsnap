@@ -161,8 +161,10 @@ writes records follows these points.
   `command` and `key` do).
 - A gadget's lines and the host records of its capability calls
   (`gadget.cap.*` targets) are limited to 30 lines and 16 KiB per 60 s
-  and gadget. Other host records are not. Give a record that a gadget
-  can provoke at will a `gadget.cap.` target.
+  and gadget, counted apart for the two classes, and their messages are
+  cut to 1 KiB. Other host records are cut to 4 KiB and not limited.
+  Give a record that a gadget can provoke at will a `gadget.cap.`
+  target.
 - A test that needs the mirror calls `Collector::set_file_mirror` on its
   own collector; the app's tests leak a `Logger` and call `mirror_into`.
 

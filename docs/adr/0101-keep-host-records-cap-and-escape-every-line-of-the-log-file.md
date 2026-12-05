@@ -48,8 +48,10 @@ Core builds one file copy of each record and the app formats it.
   and the backslash are escaped, then the text is cut in the middle to
   its cap with a marker. Redaction runs before any cut so a cut cannot
   leave half a URL.
-- Caps: a message of the host is cut to 4 KiB, a message of a gadget to
-  1 KiB.
+- Caps: a message is cut to 1 KiB when it is limited (what a gadget
+  writes, and the host records of its capability calls) and to 4 KiB for
+  every other host record. The limiter counts the real bytes of a limited
+  line.
 - Only allow-listed fields reach the file. The list is `LOGGED_FIELDS` in
   `record.rs`, today `trap` with 4 KiB. Fields a gadget sends never
   reach it. The `query` of a search and the `command` of a command stay
@@ -61,9 +63,13 @@ Core builds one file copy of each record and the app formats it.
   `gadget.cap.`). The first line over the limit writes one note, the
   first line of the next window writes how many lines were dropped. Host
   records of every other kind (traps, enable and compile failures,
-  API mismatch, operation ends, stuck operations) are not limited. The
-  numbers bound what one gadget takes of the 2 MiB: with the window edge
-  about 64 KiB per minute, so about half an hour replaces both files.
+  API mismatch, operation ends, stuck operations) are not limited. Each
+  gadget has two buckets, so it writes at most 32 KiB of message text per
+  minute. Across the edge of a fixed window, one bucket can write the end
+  of one window and the start of the next, which makes 64 KiB of message
+  text in a short time, still about half an hour of continuous writing to
+  replace the 2 MiB. Each line adds its time, level and source, and a
+  bucket admits at most 30 lines per window.
 - The writer counts the lines a full queue dropped and writes one line
   with the count once the queue has room. The panic hook flushes the
   queue with a bounded wait, so a stalled disk cannot hang a crash.

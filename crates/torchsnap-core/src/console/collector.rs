@@ -416,7 +416,7 @@ impl Collector {
                 ),
             }
         }
-        let (message_cap, fields) = match origin {
+        let (host_cap, fields) = match origin {
             Origin::Host => {
                 let logged = fields
                     .iter()
@@ -434,6 +434,13 @@ impl Collector {
                 (HOST_FILE_MESSAGE_BYTES, logged)
             }
             Origin::Guest => (GADGET_FILE_MESSAGE_BYTES, Vec::new()),
+        };
+        // The limiter counts a limited line at its message, at most the
+        // gadget cap, so the line must not be longer than that.
+        let message_cap = if class.is_some() {
+            GADGET_FILE_MESSAGE_BYTES
+        } else {
+            host_cap
         };
         mirror(&FileRecord {
             origin,
@@ -1146,6 +1153,39 @@ mod tests {
             records[2].message.len()
         );
         assert!(records[2].message.contains("bytes left out"));
+    }
+
+    #[test]
+    fn a_capability_record_is_cut_to_the_gadget_cap_while_other_host_records_keep_the_host_cap() {
+        let (collector, seen) = host_mirrored(false);
+        let log = collector.log().for_gadget("g");
+
+        log.write(
+            Level::Warn,
+            "gadget.cap.http",
+            "c".repeat(5000),
+            vec![],
+            None,
+        );
+        log.write(
+            Level::Error,
+            "gadget.execute",
+            "e".repeat(5000),
+            vec![],
+            None,
+        );
+
+        let records = taken(&seen);
+        assert!(
+            records[0].message.len() <= 1024,
+            "a capability line must fit the byte budget it is counted at, got {}",
+            records[0].message.len()
+        );
+        assert!(
+            records[1].message.len() > 1024 && records[1].message.len() <= 4096,
+            "{}",
+            records[1].message.len()
+        );
     }
 
     #[test]
