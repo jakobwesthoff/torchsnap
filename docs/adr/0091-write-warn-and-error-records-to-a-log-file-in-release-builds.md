@@ -12,6 +12,8 @@ Amended by [101. Keep host records, cap and escape every line of the log file](0
 
 Amended by [108. Report only unrecovered panics as crashes](0108-report-only-unrecovered-panics-as-crashes.md)
 
+Amended by [111. Make the log file level a setting and add the Developer page](0111-make-the-log-file-level-a-setting-and-add-the-developer-page.md)
+
 Amended by [109. Attach details and stacks to records](0109-attach-details-and-stacks-to-records.md)
 
 ## Context
@@ -24,11 +26,12 @@ not show, an update download fails) leaves no trace.
 
 ## Decision
 
-A release build writes the `warn` and `error` records of the `log`
-crate, of every target, to `~/Library/Logs/Torchsnap/torchsnap.log`,
-the macOS location that Console.app lists. This holds whether the
-console is on or off. Records of `info` and below never reach the file.
-Debug builds write no file and keep logging to stderr.
+A release build writes the records of the `log` crate, of every target,
+to `~/Library/Logs/Torchsnap/torchsnap.log`, the macOS location that
+Console.app lists. Which levels reach the file is the setting
+`logFile.level` (ADR 111): `warn` and `error` by default. This holds
+whether the console is on or off. Debug builds write no file and keep
+logging to stderr.
 
 - The directory comes from `AppDirs::log_dir`. With `TORCHSNAP_PROFILE_DIR`
   set it is `<profile>/logs`, so a test instance never writes into the

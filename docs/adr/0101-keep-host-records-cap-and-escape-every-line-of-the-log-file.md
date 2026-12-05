@@ -12,6 +12,8 @@ Amended by [107. Watch operations for the log file while the console is off](010
 
 Amended by [109. Attach details and stacks to records](0109-attach-details-and-stacks-to-records.md)
 
+Amended by [111. Make the log file level a setting and add the Developer page](0111-make-the-log-file-level-a-setting-and-add-the-developer-page.md)
+
 ## Context
 
 ADR 0091 sends the `warn` and `error` records of the `log` crate and of

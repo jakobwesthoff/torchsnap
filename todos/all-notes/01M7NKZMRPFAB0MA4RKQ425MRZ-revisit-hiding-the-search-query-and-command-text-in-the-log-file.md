@@ -19,4 +19,4 @@ What else to hide belongs here too. The file hides the keys `query`, `command` a
 
 ## Revisit when
 
-The log level setting of the Developer page exists and someone needs query or command text from a user's log to debug a report.
+Someone needs query or command text from a user's log to debug a report. The log level setting of the Developer page exists (ADR 0111).

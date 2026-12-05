@@ -10,6 +10,8 @@ Amended by [91. Write warn and error records to a log file in release builds](00
 
 Amended by [107. Watch operations for the log file while the console is off](0107-watch-operations-for-the-log-file-while-the-console-is-off.md)
 
+Amended by [111. Make the log file level a setting and add the Developer page](0111-make-the-log-file-level-a-setting-and-add-the-developer-page.md)
+
 ## Context
 
 Until now the log stream had three kinds of items: messages, span
@@ -135,8 +137,8 @@ and its siblings and the span functions are removed.
 
 ### Opt-in and bound
 
-The setting `devConsole.enabled` (bool, default false) is a switch in
-the Advanced group of the General settings page.
+The setting `devConsole.enabled` (bool, default false) is a switch on
+the Developer page of the settings window.
 
 While it is off, the collector holds no buffer and every entry returns
 after reading one flag. The tray item "Developer Tools..." and the

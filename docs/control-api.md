@@ -10,7 +10,7 @@ integrations.
 The Control API is disabled by default. To enable it:
 
 1. Open Torchsnap Settings (right-click the tray icon → Settings).
-2. Navigate to the **General** section.
+2. Navigate to the **Developer** section.
 3. Toggle **Control API** on.
 
 Once enabled, Torchsnap opens a Unix domain socket that accepts connections

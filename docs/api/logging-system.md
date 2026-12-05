@@ -4,8 +4,9 @@ Torchsnap collects flat log records from three kinds of writers: WASM
 gadgets, host code in `torchsnap-core` and the other crates. One
 collector in `torchsnap-core` takes every record and keeps them in a
 bounded in-memory buffer that the developer console reads (ADR 0084).
-A release build also writes warn and error records to a log file
-(ADR 0091).
+A release build also writes records to a log file (ADR 0091), warn and
+error by default and down to the level the Developer page sets
+(ADR 0111).
 
 The collector holds no buffer and takes no record while the developer
 console is off. The setting `devConsole.enabled` is off by default.
@@ -142,7 +143,7 @@ answers per call, and the gadget does not keep the answer:
 |---|---|
 | Developer console on | every level |
 | Console off, debug build (guest records go to stderr) | info, warn, error |
-| Console off, release build with the log file | warn, error |
+| Console off, release build with the log file | the log file level and above: warn and error by default |
 | Console off and no mirror | none |
 
 The Rust SDK wraps this in macros that ask `enabled(level)` with their
@@ -228,7 +229,7 @@ The console shows one row per record in the order of writing: time,
 level, gadget or "Torchsnap", a `host` tag on host records about a
 gadget, message, duration and all fields. Rows do not expand.
 
-- The switch is in Settings, General, group Advanced. While it is off,
+- The switch is in Settings, Developer. While it is off,
   the tray menu has no "Developer Tools..." item and the launcher has no
   "Developer Tools" entry.
 - Turning it on starts collecting from that moment and writes a record
@@ -307,11 +308,14 @@ told from a gadget that was blocked.
 
 ## Log file
 
-A release build writes the `warn` and `error` records of the `log`
-crate, of every target, to `~/Library/Logs/Torchsnap/torchsnap.log`,
-whether the console is on or off. Gadget records of level warn and
-above are written as well, with the target `gadget:<id>`. Records of
-`info` and below never reach the file. Debug builds write no file and
+A release build writes the records of the `log` crate, of every target,
+to `~/Library/Logs/Torchsnap/torchsnap.log`, whether the console is on or
+off. Gadget records are written as well, with the target `gadget:<id>`.
+The level from which records are written is the setting `logFile.level`
+(Settings, Developer): `error`, `warn`, `info`, `debug` or `trace`, `warn`
+by default. Records of Torchsnap's own crates, of the host and of gadgets
+go in down to that level. A record of a dependency goes in at the stricter
+of warn and the chosen level. Debug builds write no file and
 log to stderr: records of targets that start with `torchsnap` from `info`
 up, records of other crates from `warn` up. A stderr line is
 `torchsnap <LEVEL> <target>: <message>`. Release builds write nothing to
@@ -424,7 +428,7 @@ joined by ` | `, at most 40 frames and 8 KiB.
 | Stack text in the log file | errors 960 KiB and warnings 320 KiB per 60 s, a line takes 40 frames and 8 KiB |
 | "Still running" warning | 5 s |
 | Log file | 5 MiB per file, ten files, eight of them gzip-compressed |
-| Gadget lines in the log file | 600 lines and 320 KiB per 60 s and class |
+| Gadget lines in the log file | 600 lines and 320 KiB per 60 s, class and kind (warnings and errors, or below) |
 
 Each ring drops its oldest record first. The values come from
 `Limits::default` and the constants in `record.rs` and `collector.rs`.

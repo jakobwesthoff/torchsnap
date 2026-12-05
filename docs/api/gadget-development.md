@@ -1075,8 +1075,8 @@ gadget-facing module of its own. Its `entry-icon` and
 ### `logging`
 
 The host takes records by level: every level while the user has the
-developer console on, and in a release build warn and error for its log
-file. The file line of a record carries its message, its `key = value`
+developer console on, and in a release build the levels of its log file:
+warn and error unless the user chose a more verbose level. The file line of a record carries its message, its `key = value`
 pairs and its duration as written, with URL queries and credentials
 removed, and users attach that file to bug reports: keep a value the user
 typed out of warn and error records, or give it the key `query`, whose

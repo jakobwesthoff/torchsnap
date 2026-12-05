@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the frames joined by ` | `, at most 40 frames and 8 KiB). The file
   takes at most 960 KiB of error stacks and 320 KiB of warning stacks per
   60 s. The line of a panic carries its stack the same way.
+- Settings has a Developer page, last in the sidebar's fixed pages. It sets
+  the most verbose level `torchsnap.log` records (error, warn, info,
+  debug or trace, warn by default), shows the log file's path with a
+  "Show in Finder" button, and holds the Control API and Developer console
+  switches. A dependency's records go into the file at warn or the chosen
+  level, whichever is stricter. A debug build writes no log file; its page
+  says so and the button is off.
 - The lines of `torchsnap.log` carry what the developer console shows for
   the record: its fields as ` key=value` (at most 16), its duration as
   ` duration=12.4ms`, then its stack. The value of `query`, `command` and
@@ -195,6 +202,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only while it is shown, where 0.16.0 always listed it, with `visible`
   false while it was hidden. Every `title` is empty, where 0.16.0 gave
   the window's title, and `visible` is true for every listed window.
+- The Control API and Developer console switches are on the Developer page
+  of Settings, no longer in the Advanced section of General, which is gone.
 - Key caps, code in the update notes and the Developer Tools console are
   set in Geist Mono, which the app embeds, instead of the system font
   Menlo. The licence text ships as `licenses/GeistMono-OFL.txt`.
