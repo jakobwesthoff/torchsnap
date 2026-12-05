@@ -140,6 +140,9 @@ fn snapshot_icon(icon: &EntryIcon) -> String {
 
 impl Launcher {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // The window has no titlebar, so the title is only what assistive
+        // technology reads when the panel appears.
+        window.set_window_title("Torchsnap");
         let input = cx.new(|cx| {
             let mut field = TextField::new("launcher-query", "Search", window, cx);
             field.set_placeholder("Type to search", cx);
@@ -922,6 +925,14 @@ mod tests {
             (actual - expected).abs() < 1e-3,
             "window height {actual}, expected {expected}"
         );
+    }
+
+    // ---- accessibility ----
+
+    #[gpui::test]
+    fn the_window_announces_its_title(cx: &mut TestAppContext) {
+        let (_launcher, cx) = launcher(backend(Vec::new()), cx);
+        assert_eq!(cx.window_title().as_deref(), Some("Torchsnap"));
     }
 
     // ---- keys ----
