@@ -704,6 +704,29 @@ impl<'a> Walker<'a> {
                 align: props.named("align", Align::from_wire_name, Align::Start),
                 children: self.children(node, path, depth),
             },
+            "ts.group" => {
+                let title = self.line(props.text("title").expect("a required property"), path);
+                if is_blank(&title) {
+                    self.park(refuse(
+                        RefusalKind::MissingLabel,
+                        format!("{path}: a group needs a title a screen reader can name it by"),
+                    ));
+                    return None;
+                }
+                let children = self.children(node, path, depth);
+                if self.refused.is_some() {
+                    return None;
+                }
+                if children.is_empty() {
+                    self.diagnostics.push(
+                        DiagnosticKind::EmptyGroup,
+                        path,
+                        "a group holds no child, it is dropped",
+                    );
+                    return None;
+                }
+                ValidKind::Group { title, children }
+            }
             "ts.divider" => ValidKind::Divider,
             "ts.spacer" => ValidKind::Spacer,
             "ts.text" => self.text(props, path),

@@ -33,6 +33,8 @@ pub mod geometry;
 mod geometry_tests;
 #[cfg(test)]
 mod grid_tests;
+#[cfg(test)]
+mod group_tests;
 mod inline;
 mod item;
 pub mod layout;
@@ -89,8 +91,8 @@ pub use view::{Event, OpenRequest, View, ViewInfo};
 /// code does not change when it does.
 pub mod ui {
     pub use crate::build::{
-        Badge, Divider, Facts, IconBuilder, Progress, Spacer, Stack, Text, Time, badge, divider,
-        facts, hstack, icon, progress, spacer, text, time, vstack,
+        Badge, Divider, Facts, Group, IconBuilder, Progress, Spacer, Stack, Text, Time, badge,
+        divider, facts, group, hstack, icon, progress, spacer, text, time, vstack,
     };
     pub use crate::collection::{
         Collection, Empty, Grid, MAX_SECTIONS, Rows, Status, empty, grid, list, status,
@@ -108,8 +110,8 @@ pub mod ui {
     pub use crate::link;
     pub use crate::node::{
         Align, Axis, BadgeNode, CodeNode, CollectionNode, Content, DetailNode, EmptyNode,
-        FactValue, FactsNode, Gap, IconNode, IconSize, ImageNode, Kind, MarkdownNode, Node,
-        ProgressNode, ScrollNode, SectionStart, SplitNode, StackNode, StatusNode, TextNode,
+        FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, ImageNode, Kind, MarkdownNode,
+        Node, ProgressNode, ScrollNode, SectionStart, SplitNode, StackNode, StatusNode, TextNode,
         TextStyle, TimeNode, TimeStyle, Tone,
     };
     pub use crate::panes::{

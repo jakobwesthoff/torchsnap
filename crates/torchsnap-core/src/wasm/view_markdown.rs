@@ -195,7 +195,7 @@ fn markdown_nodes<'v>(view: &'v ValidView<EntryIcon>, nodes: &mut Vec<(&'v str, 
 fn collect<'v>(node: &'v ValidNode<EntryIcon>, nodes: &mut Vec<(&'v str, &'v str)>) {
     match node.kind() {
         ValidKind::Markdown { source, .. } => nodes.push((node.path(), source)),
-        ValidKind::Stack { children, .. } => {
+        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
             for child in children {
                 collect(child, nodes);
             }
@@ -336,5 +336,16 @@ mod tests {
         );
         assert_eq!(parsed.links.len(), 1);
         assert!(parsed.links[0].0.ends_with("#link0"));
+    }
+
+    #[test]
+    fn markdown_in_a_group_is_parsed() {
+        let group = ui::group::<String>("Notes").child(ui::markdown("[g](https://g.example)"));
+        let parsed = MarkdownIntake::default().take(
+            ONE,
+            &view(ui::vstack().child(group).into()),
+            &mut Vec::new(),
+        );
+        assert_eq!(parsed.links.len(), 1);
     }
 }

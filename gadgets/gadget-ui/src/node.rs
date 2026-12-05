@@ -43,6 +43,8 @@ pub enum Align {
     Start,
     Center,
     End,
+    /// Each child takes the stack's whole cross-axis extent.
+    Stretch,
 }
 
 /// The direction a stack lays its children out in.
@@ -229,6 +231,14 @@ pub struct DetailNode<M> {
     pub content: Option<Box<Node<M>>>,
 }
 
+/// A titled, bordered group of display nodes, drawn one below the other
+/// with a hairline between neighbours.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupNode<M> {
+    pub title: String,
+    pub children: Vec<Node<M>>,
+}
+
 /// An area that scrolls its one child on its own.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScrollNode<M> {
@@ -258,6 +268,7 @@ pub struct ImageNode {
 #[non_exhaustive]
 pub enum Kind<M> {
     Stack(StackNode<M>),
+    Group(GroupNode<M>),
     Divider,
     Spacer,
     Text(TextNode),

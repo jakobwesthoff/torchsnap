@@ -126,7 +126,7 @@ macro_rules! wire_names {
 }
 
 wire_names!(Gap { None => "none", Small => "small", Medium => "medium", Large => "large" });
-wire_names!(Align { Start => "start", Center => "center", End => "end" });
+wire_names!(Align { Start => "start", Center => "center", End => "end", Stretch => "stretch" });
 wire_names!(Axis { Vertical => "vertical", Horizontal => "horizontal" });
 wire_names!(TextStyle {
     Body => "body",

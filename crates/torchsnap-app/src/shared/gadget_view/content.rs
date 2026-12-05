@@ -306,6 +306,7 @@ impl<I: Eq + Hash> Drawer<'_, I> {
                     Align::Start => stack.items_start(),
                     Align::Center => stack.items_center(),
                     Align::End => stack.items_end(),
+                    Align::Stretch => stack.items_stretch(),
                 }
                 .into_any_element()
             }

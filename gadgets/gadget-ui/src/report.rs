@@ -145,6 +145,8 @@ pub enum DiagnosticKind {
     ViewOnly,
     /// A section of a view's list holds no item; it is dropped.
     EmptySection,
+    /// A group holds no child the validator kept; it is dropped.
+    EmptyGroup,
     /// The tree names more images than the host takes; the rest show its
     /// placeholder.
     ImagesCut,

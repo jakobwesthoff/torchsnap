@@ -112,6 +112,14 @@ fn collect_text<I>(node: &ValidNode<I>, texts: &mut Vec<String>) {
                 collect_text(child, texts);
             }
         }
+        ValidKind::Group {
+            title, children, ..
+        } => {
+            texts.push(title.clone());
+            for child in children {
+                collect_text(child, texts);
+            }
+        }
         ValidKind::Text { content, .. } => texts.push(content.clone()),
         ValidKind::Badge { label, .. } => texts.push(label.clone()),
         ValidKind::Progress { label, .. } => texts.push(label.clone()),

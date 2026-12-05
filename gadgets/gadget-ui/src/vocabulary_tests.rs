@@ -83,7 +83,11 @@ fn a_drifted_file_fails_the_comparison() {
     assert!(compare(&changed_default, KINDS, COMMON_PROPS).is_err());
 
     let mut missing_prop = file();
-    missing_prop["kinds"][3]["props"]
+    let text = KINDS
+        .iter()
+        .position(|def| def.kind == "ts.text")
+        .expect("the table lists ts.text");
+    missing_prop["kinds"][text]["props"]
         .as_array_mut()
         .expect("a list")
         .pop();
@@ -206,6 +210,7 @@ fn every_kind_of_the_table_has_a_builder_and_every_encoded_property_is_listed() 
             ui::vstack()
                 .child(ui::scroll("s", ui::code("x").wrap(true)))
                 .child(ui::markdown("x"))
+                .child(ui::group("g").child(ui::text("x")))
                 .child(
                     ui::image(ui::ImageRef::asset("a.png"), ui::Alt::text("a"))
                         .fit(ui::ImageFit::Cover),

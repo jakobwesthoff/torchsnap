@@ -88,6 +88,12 @@ fn push<M>(
                 ],
             )
         }
+        Kind::Group(group) => {
+            for child in &group.children {
+                children.push(push(nodes, child, messages)?);
+            }
+            ("ts.group", vec![text_prop("title", &group.title)])
+        }
         Kind::Divider => ("ts.divider", Vec::new()),
         Kind::Spacer => ("ts.spacer", Vec::new()),
         Kind::Text(text) => {

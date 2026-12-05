@@ -466,6 +466,7 @@ fn nodes_of<M>(item: &Item<M>) -> u32 {
 fn tree_nodes<M>(node: &Node<M>) -> u32 {
     match node.kind() {
         Kind::Stack(stack) => 1 + stack.children.iter().map(tree_nodes).sum::<u32>(),
+        Kind::Group(group) => 1 + group.children.iter().map(tree_nodes).sum::<u32>(),
         _ => 1,
     }
 }

@@ -287,7 +287,7 @@ fn collect(node: &ValidNode<EntryIcon>, named: &mut HashSet<StoreKey>) {
                 ImageSource::Key(key) => StoreKey::Bytes(key.clone()),
             });
         }
-        ValidKind::Stack { children, .. } => {
+        ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
             for child in children {
                 collect(child, named);
             }
@@ -521,5 +521,13 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(named, expected);
+    }
+
+    #[test]
+    fn named_keys_reach_into_a_group() {
+        let group = ui::group::<String>("Photos")
+            .child(ui::image(ui::ImageRef::key("photo"), ui::Alt::decorative()));
+        let named = named_keys(&view(ui::vstack().child(group).into()));
+        assert_eq!(named, HashSet::from([StoreKey::Bytes("photo".into())]));
     }
 }

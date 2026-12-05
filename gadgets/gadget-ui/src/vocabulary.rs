@@ -143,7 +143,13 @@ pub(crate) const PLACEMENT_KINDS: &[&str] = &[
 
 /// Kinds a later step adds. An inline that uses one is refused with a
 /// reason that names the step, not dropped as unknown.
-pub(crate) const LATER_KINDS: &[&str] = &["ts.markdown", "ts.code", "ts.image", "ts.scroll"];
+pub(crate) const LATER_KINDS: &[&str] = &[
+    "ts.markdown",
+    "ts.code",
+    "ts.image",
+    "ts.scroll",
+    "ts.group",
+];
 
 /// Kinds that exist in the architecture's vocabulary but cannot sit in
 /// an inline view.
@@ -167,7 +173,7 @@ pub const COMMON_PROPS: &[PropDef] = &[
 ];
 
 pub const GAPS: &[&str] = &["none", "small", "medium", "large"];
-pub const ALIGNS: &[&str] = &["start", "center", "end"];
+pub const ALIGNS: &[&str] = &["start", "center", "end", "stretch"];
 pub const AXES: &[&str] = &["vertical", "horizontal"];
 pub const TEXT_STYLES: &[&str] = &["body", "caption", "title", "display", "mono"];
 pub const TONES: &[&str] = &["normal", "muted", "accent", "success", "warning", "danger"];
@@ -193,6 +199,11 @@ pub const KINDS: &[KindDef] = &[
             PropDef::new("gap", PropType::Text).one_of("small", GAPS),
             PropDef::new("align", PropType::Text).one_of("start", ALIGNS),
         ],
+    },
+    KindDef {
+        kind: "ts.group",
+        since: 1,
+        props: &[PropDef::new("title", PropType::Text).required().must()],
     },
     KindDef {
         kind: "ts.divider",

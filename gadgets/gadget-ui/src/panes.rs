@@ -352,6 +352,11 @@ fn collect_images<'n, M>(node: &'n Node<M>, item: Option<u32>, uses: &mut Vec<Im
                 collect_images(child, item, uses);
             }
         }
+        Kind::Group(group) => {
+            for child in &group.children {
+                collect_images(child, item, uses);
+            }
+        }
         Kind::Inline(inline) => collect_images(inline.content(), item, uses),
         Kind::Collection(collection) => {
             for (position, entry) in collection.items.iter().enumerate() {

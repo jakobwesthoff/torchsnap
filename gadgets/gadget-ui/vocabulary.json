@@ -68,9 +68,25 @@
           "values": [
             "start",
             "center",
-            "end"
+            "end",
+            "stretch"
           ],
           "class": "decorative",
+          "since": 1
+        }
+      ]
+    },
+    {
+      "kind": "ts.group",
+      "since": 1,
+      "props": [
+        {
+          "name": "title",
+          "type": "text",
+          "required": true,
+          "default": null,
+          "values": [],
+          "class": "must-understand",
           "since": 1
         }
       ]

@@ -61,6 +61,12 @@ pub enum ValidKind<I> {
         align: Align,
         children: Vec<ValidNode<I>>,
     },
+    /// A titled, bordered group; it holds at least one child.
+    #[non_exhaustive]
+    Group {
+        title: String,
+        children: Vec<ValidNode<I>>,
+    },
     #[non_exhaustive]
     Divider,
     #[non_exhaustive]
@@ -166,6 +172,13 @@ impl<I> ValidNode<I> {
                     .map(|child| child.map_icons(resolve))
                     .collect(),
             },
+            ValidKind::Group { title, children } => ValidKind::Group {
+                title,
+                children: children
+                    .into_iter()
+                    .map(|child| child.map_icons(resolve))
+                    .collect(),
+            },
             ValidKind::Divider => ValidKind::Divider,
             ValidKind::Spacer => ValidKind::Spacer,
             ValidKind::Text {
@@ -231,7 +244,7 @@ impl<I> ValidNode<I> {
 
     fn convert_highlights(&mut self, convert: &mut impl FnMut(&str, Vec<u32>) -> Vec<u32>) {
         match &mut self.kind {
-            ValidKind::Stack { children, .. } => {
+            ValidKind::Stack { children, .. } | ValidKind::Group { children, .. } => {
                 for child in children {
                     child.convert_highlights(convert);
                 }
@@ -252,6 +265,12 @@ impl<I> ValidNode<I> {
     fn hash_text(&self, hasher: &mut DefaultHasher) {
         match &self.kind {
             ValidKind::Stack { children, .. } => {
+                for child in children {
+                    child.hash_text(hasher);
+                }
+            }
+            ValidKind::Group { title, children } => {
+                title.hash(hasher);
                 for child in children {
                     child.hash_text(hasher);
                 }

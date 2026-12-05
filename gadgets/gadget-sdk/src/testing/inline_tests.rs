@@ -339,3 +339,18 @@ fn the_permission_check_comes_before_validation() {
 }
 
 without_views!(Answers);
+
+#[test]
+fn content_text_reads_a_group_s_title_before_its_children() {
+    let group: ui::Node<String> = ui::group("Totals")
+        .child(ui::text("one"))
+        .child(ui::badge("two"))
+        .into();
+    let checked = group
+        .validate_view_with(|message| Ok(message.clone()))
+        .expect("a valid view");
+    let [group] = checked.value.header() else {
+        panic!("one node");
+    };
+    assert_eq!(content_text(group), ["Totals", "one", "two"]);
+}

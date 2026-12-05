@@ -857,6 +857,20 @@ fn frame_and_content(
 }
 
 #[gpui::test]
+fn a_stretched_stack_draws_with_the_height_of_its_children(cx: &mut TestAppContext) {
+    let stretched = ui::vstack()
+        .align(ui::Align::Stretch)
+        .child(ui::text("4"))
+        .child(ui::text("2+2"));
+    let (_, content) = frame_and_content(stretched, cx);
+    let layout = torchsnap_gadget_ui::ui::layout::HOST;
+    assert_eq!(
+        f32::from(content.size.height),
+        2.0 * layout.text_body + ui::Gap::Small.points()
+    );
+}
+
+#[gpui::test]
 fn a_clipped_view_keeps_its_beginning_and_loses_its_end(cx: &mut TestAppContext) {
     let (frame, content) = frame_and_content(ui::text(format!("{LONG} {LONG}")).title(), cx);
     assert!(

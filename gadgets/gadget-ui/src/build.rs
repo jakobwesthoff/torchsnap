@@ -7,7 +7,7 @@
 
 use crate::Icon;
 use crate::node::{
-    Align, Axis, BadgeNode, FactValue, FactsNode, Gap, IconNode, IconSize, Kind, Node,
+    Align, Axis, BadgeNode, FactValue, FactsNode, Gap, GroupNode, IconNode, IconSize, Kind, Node,
     ProgressNode, StackNode, TextNode, TextStyle, TimeNode, TimeStyle, Tone,
 };
 
@@ -128,6 +128,51 @@ impl<M> From<Stack<M>> for Node<M> {
                 gap: stack.gap,
                 align: stack.align,
                 children: stack.children,
+            }),
+        )
+    }
+}
+
+/// A titled group of display nodes, see [`group`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Group<M> {
+    key: Option<String>,
+    title: String,
+    children: Vec<Node<M>>,
+}
+
+/// A titled, bordered group of display nodes. The title names the group
+/// for a screen reader too, so it must not be blank. A group the
+/// validator keeps no child of is dropped.
+pub fn group<M>(title: impl Into<String>) -> Group<M> {
+    Group {
+        key: None,
+        title: title.into(),
+        children: Vec::new(),
+    }
+}
+
+impl<M> Group<M> {
+    common_methods!();
+
+    pub fn child(mut self, child: impl Into<Node<M>>) -> Self {
+        self.children.push(child.into());
+        self
+    }
+
+    pub fn children(mut self, children: impl IntoIterator<Item = impl Into<Node<M>>>) -> Self {
+        self.children.extend(children.into_iter().map(Into::into));
+        self
+    }
+}
+
+impl<M> From<Group<M>> for Node<M> {
+    fn from(group: Group<M>) -> Self {
+        Node::new(
+            group.key,
+            Kind::Group(GroupNode {
+                title: group.title,
+                children: group.children,
             }),
         )
     }

@@ -45,6 +45,12 @@ pub struct LayoutMetrics {
     pub progress_bar: f32,
     pub progress_gap: f32,
     pub divider: f32,
+    /// A group's title line and the gap below it.
+    pub group_title: f32,
+    /// A group's border, on each side.
+    pub group_border: f32,
+    /// The hairline between two children of a group.
+    pub group_hairline: f32,
     /// Room above and below the content inside the frame.
     pub frame_padding_y: f32,
 }
@@ -65,6 +71,9 @@ pub const HOST: LayoutMetrics = LayoutMetrics {
     progress_bar: 4.0,
     progress_gap: 4.0,
     divider: 1.0,
+    group_title: 22.0,
+    group_border: 1.0,
+    group_hairline: 1.0,
     frame_padding_y: 12.0,
 };
 
@@ -97,6 +106,13 @@ pub fn estimate_height<M>(node: &Node<M>, metrics: &LayoutMetrics) -> f32 {
                 Axis::Horizontal => heights.fold(0.0, f32::max),
             }
         }
+        Kind::Group(group) => group_height(
+            group
+                .children
+                .iter()
+                .map(|child| estimate_height(child, metrics)),
+            metrics,
+        ),
         Kind::Divider => metrics.divider,
         Kind::Spacer => 0.0,
         Kind::Text(text) => {
@@ -168,6 +184,18 @@ pub fn frame_height(content: &Content) -> f32 {
     height.clamp(INLINE_MIN_HEIGHT, INLINE_MAX_HEIGHT)
 }
 
+/// A group of children `heights` tall: its title, its border and the
+/// hairlines between the children.
+fn group_height(heights: impl Iterator<Item = f32>, metrics: &LayoutMetrics) -> f32 {
+    let (count, sum) = heights.fold((0usize, 0.0), |(count, sum), height| {
+        (count + 1, sum + height)
+    });
+    metrics.group_title
+        + 2.0 * metrics.group_border
+        + sum
+        + count.saturating_sub(1) as f32 * metrics.group_hairline
+}
+
 /// [`estimate_height`] for a node that passed the validator. The two
 /// follow the same rules; a test keeps them equal.
 pub fn estimate_valid_height<I>(node: &ValidNode<I>, metrics: &LayoutMetrics) -> f32 {
@@ -189,6 +217,12 @@ pub fn estimate_valid_height<I>(node: &ValidNode<I>, metrics: &LayoutMetrics) ->
                 Axis::Horizontal => heights.fold(0.0, f32::max),
             }
         }
+        ValidKind::Group { children, .. } => group_height(
+            children
+                .iter()
+                .map(|child| estimate_valid_height(child, metrics)),
+            metrics,
+        ),
         ValidKind::Divider => metrics.divider,
         ValidKind::Spacer => 0.0,
         ValidKind::Text {
