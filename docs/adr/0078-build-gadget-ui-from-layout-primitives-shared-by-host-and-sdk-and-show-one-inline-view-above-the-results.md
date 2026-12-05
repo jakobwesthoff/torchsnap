@@ -175,9 +175,10 @@ gadget (`Caps::HOST`):
 
 Every broken rule refuses the tree, with the node's path and the reason;
 the host repairs nothing, so the author fixes the tree where it is made.
-Text that comes from data, such as a copied clip, is the gadget's to make
-fit: the SDK has functions that strip control characters and cut a text to
-the length of a line or a block. The SDK's test harness runs the same
+Every text field is a `Line` or a `Block`, which hold only text that fits:
+`new` refuses one that does not, and `sanitized` makes text that comes from
+data, such as a copied clip, fit by cleaning it and cutting it to the length
+of a line or a block. The SDK's test harness runs the same
 checks on every answer, so a gadget's test fails where the host would
 refuse.
 

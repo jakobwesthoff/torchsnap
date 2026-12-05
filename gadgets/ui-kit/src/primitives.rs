@@ -15,6 +15,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::check::{CELL_ASPECT, CELL_WIDTH, GRID_TRACKS, ROW_HEIGHT, Report};
+use crate::text::{Block, Line};
 use crate::tokens::{
     Align, Animation, Axis, Display, Family, IconSize, ImageFit, Justify, Look, Overflow,
     OverflowMode, States, TextSize, TimeStyle, Tone, Weight,
@@ -235,7 +236,7 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for DivProps<N> {
 #[serde(deny_unknown_fields)]
 pub struct TextProps {
     #[serde(default)]
-    pub text: String,
+    pub text: Block,
     #[serde(default, skip_serializing_if = "is_default")]
     pub size: TextSize,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -317,7 +318,7 @@ pub struct IconProps {
     /// What a screen reader says for the icon. Without one the icon is
     /// decorative and skipped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
+    pub label: Option<Line>,
 }
 
 impl PrimitiveProps for IconProps {
@@ -354,7 +355,7 @@ pub enum ImageSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Alt {
-    Text(String),
+    Text(Line),
     /// The image adds nothing the text around it does not say, so a
     /// screen reader skips it.
     Decorative,
@@ -375,7 +376,7 @@ impl PrimitiveProps for ImageProps {
 #[serde(deny_unknown_fields)]
 pub struct MarkdownProps {
     #[serde(default)]
-    pub source: String,
+    pub source: Block,
 }
 
 impl PrimitiveProps for MarkdownProps {
@@ -397,7 +398,7 @@ impl PrimitiveProps for MarkdownProps {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Section {
-    pub title: String,
+    pub title: Line,
     /// The index of the section's first row in the whole list.
     pub first: u32,
 }
@@ -411,7 +412,7 @@ pub struct VirtualListProps<N> {
     pub key: Key,
     /// What a screen reader names the list by.
     #[serde(default)]
-    pub label: String,
+    pub label: Line,
     pub row_height: f32,
     /// Needed once the list has sections.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -477,7 +478,7 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for VirtualListProp
 pub struct VirtualGridProps<N> {
     pub key: Key,
     #[serde(default)]
-    pub label: String,
+    pub label: Line,
     pub min_cell_width: f32,
     /// The cell's width over its height.
     pub aspect: f32,
@@ -594,7 +595,7 @@ fn check_window(
 pub struct ActionableProps<A, N> {
     pub key: Key,
     /// What a screen reader says for the entry.
-    pub label: String,
+    pub label: Line,
     #[serde(default = "Actions::new", skip_serializing_if = "Actions::is_empty")]
     pub actions: Actions<A>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -672,7 +673,7 @@ impl<N: Serialize + DeserializeOwned + Clone> PrimitiveProps for TabgroupProps<N
 #[serde(deny_unknown_fields)]
 pub struct OverlayProps<A, N> {
     /// What a screen reader names the dialog by.
-    pub label: String,
+    pub label: Line,
     #[serde(default = "no_command", skip_serializing_if = "Option::is_none")]
     pub dismiss: Option<A>,
     pub child: N,

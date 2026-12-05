@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use gpui::{AppContext, TestAppContext, VisualTestContext, px};
 use torchsnap_ui_kit::primitives::{Layout, Sizing};
+use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::tokens::{Axis, Fill, Overflow, OverflowMode, TextSize};
 use torchsnap_ui_kit::{Actions, Dimensions, Primitive, Size};
 
@@ -19,6 +20,10 @@ use crate::controls::testing::{click_selector, paints_background};
 use crate::test_support::probe;
 use crate::theme::{Colors, Metrics, Theme};
 use torchsnap_ui_kit::tokens::{Look, States, Style, Tone};
+
+fn line(text: &str) -> Line {
+    Line::new(text).expect("a test's line fits")
+}
 
 /// A host that records the commands it runs and reports `selected` for
 /// the keys it is given.
@@ -185,7 +190,7 @@ fn selectable_entry() -> Primitive<String> {
     });
     Primitive::from(ActionableProps {
         key: "entry".into(),
-        label: "Entry".into(),
+        label: line("Entry"),
         actions: Actions::new().primary("Open", "open".to_owned()),
         disabled: false,
         child: inner,
@@ -388,7 +393,7 @@ fn long_list() -> Primitive<String> {
     let placeholder = keyed("placeholder", width(10.0), Overflow::default(), Vec::new());
     let list = Primitive::from(VirtualListProps {
         key: "list".into(),
-        label: "Rows".into(),
+        label: line("Rows"),
         row_height: 20.0,
         section_height: None,
         total: Some(1_000),

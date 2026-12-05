@@ -55,7 +55,7 @@ impl Caps {
         facts: 64,
         tree_text_bytes: 2 * 1024 * 1024,
         line_graphemes: torchsnap_ui_kit::text::LINE_GRAPHEMES,
-        block_chars: 128_000,
+        block_chars: torchsnap_ui_kit::text::BLOCK_CHARS,
         items: torchsnap_gadget_ui::limits::LIST_ITEMS,
         action_payload: 4 * 1024,
         sections: torchsnap_gadget_ui::limits::SECTIONS,
@@ -119,9 +119,6 @@ pub enum RefusalKind {
     DuplicateKey,
     /// A tree shows more images than the host draws.
     TooManyImages,
-    /// A text holds control characters, or is longer than a line or a
-    /// block may be. The SDK's text functions make text from data fit.
-    UnfitText,
 }
 
 /// A tree that is not shown at all.

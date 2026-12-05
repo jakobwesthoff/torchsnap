@@ -16,6 +16,7 @@ use torchsnap_ui_kit::primitives::{
     ActionableProps, DivProps, IconProps, ImageSource, Layout, Section, Sizing, TextProps,
     TimeProps, VirtualGridProps, VirtualListProps,
 };
+use torchsnap_ui_kit::text::{Block, Line};
 use torchsnap_ui_kit::tokens::{
     Align, Axis, Border, Display, Fill, Grid, Look, Radius, States, Style, TextSize, TimeStyle,
     Tone, TrackMin, Tracks, Weight,
@@ -65,6 +66,14 @@ impl TreeOwner<String> for StoryHost {
     }
 }
 
+fn line(text: &str) -> Line {
+    Line::new(text).expect("a story's line fits")
+}
+
+fn block(text: &str) -> Block {
+    Block::new(text).expect("a story's block fits")
+}
+
 fn drawn(tree: Primitive<String>) -> AnyElement {
     let owner = Rc::new(StoryHost) as Rc<dyn TreeOwner<String>>;
     TreeElement::new("story", Rc::new(tree), owner).into_any_element()
@@ -72,7 +81,7 @@ fn drawn(tree: Primitive<String>) -> AnyElement {
 
 fn text(text: &str, size: TextSize, tone: Tone) -> Primitive<String> {
     Primitive::from(TextProps {
-        text: text.into(),
+        text: block(text),
         size,
         tone,
         ..TextProps::default()
@@ -106,7 +115,7 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
         label: None,
     });
     let heading = Primitive::from(TextProps {
-        text: title.into(),
+        text: block(title),
         size: TextSize::Sm,
         weight: Weight::Medium,
         max_lines: Some(1),
@@ -114,7 +123,7 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
         ..TextProps::default()
     });
     let subtitle = Primitive::from(TextProps {
-        text: "Copied from the terminal".into(),
+        text: block("Copied from the terminal"),
         size: TextSize::Xs,
         tone: Tone::Muted,
         tone_in: States {
@@ -171,7 +180,7 @@ fn entry(key: &str, title: &str, disabled: bool) -> Primitive<String> {
     });
     Primitive::from(ActionableProps {
         key: key.into(),
-        label: title.into(),
+        label: line(title),
         actions: Actions::new().primary("Paste", format!("paste:{key}")),
         disabled,
         child: row,
@@ -418,7 +427,7 @@ fn list(_: &mut Window, _: &mut App) -> AnyElement {
     ];
     let list = Primitive::from(VirtualListProps {
         key: "story-list".into(),
-        label: "History".into(),
+        label: line("History"),
         row_height: 52.0,
         section_height: Some(24.0),
         total: Some(40),
@@ -426,11 +435,11 @@ fn list(_: &mut Window, _: &mut App) -> AnyElement {
         rows,
         sections: vec![
             Section {
-                title: "Today".into(),
+                title: line("Today"),
                 first: 0,
             },
             Section {
-                title: "Yesterday".into(),
+                title: line("Yesterday"),
                 first: 2,
             },
         ],
@@ -451,7 +460,7 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
                 size: torchsnap_ui_kit::tokens::IconSize::Regular,
                 tone: Tone::Normal,
                 tone_in: States::default(),
-                label: Some(name.into()),
+                label: Some(line(name)),
             });
             Primitive::from(DivProps {
                 layout: Layout {
@@ -473,7 +482,7 @@ fn grid(_: &mut Window, _: &mut App) -> AnyElement {
         .collect();
     let grid = Primitive::from(VirtualGridProps {
         key: "story-grid".into(),
-        label: "Symbols".into(),
+        label: line("Symbols"),
         min_cell_width: 48.0,
         aspect: 1.0,
         section_height: None,

@@ -37,7 +37,7 @@ pub(super) fn render<A: Clone + 'static>(
         Some(lines) => element.line_clamp(usize::from(lines)).text_ellipsis(),
         None => element,
     };
-    let text = SharedString::from(props.text.clone());
+    let text = SharedString::from(props.text.clone().into_string());
     if props.highlights.is_empty() {
         return element.child(text).into_any_element();
     }

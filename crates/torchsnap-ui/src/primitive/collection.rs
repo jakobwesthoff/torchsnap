@@ -202,7 +202,9 @@ impl<A: Clone + 'static> Collection<'_, A> {
                     .text_size(header_step.size)
                     .line_height(header_step.line_height)
                     .text_color(header_colour)
-                    .child(SharedString::from(self.sections[*index].title.clone())),
+                    .child(SharedString::from(
+                        self.sections[*index].title.clone().into_string(),
+                    )),
                 Line::Row(items) => {
                     let share = relative(1.0 / per_row as f32);
                     let mut cells = Vec::with_capacity(items.len());

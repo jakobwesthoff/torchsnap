@@ -7,14 +7,23 @@ use std::collections::BTreeSet;
 use serde_json::json;
 
 use crate::primitives::*;
+use crate::text::{Block, Line};
 use crate::tokens::*;
 use crate::*;
 
 type Wire = Primitive<String>;
 
+fn line(text: &str) -> Line {
+    Line::new(text).expect("a test's line fits")
+}
+
+fn block(text: &str) -> Block {
+    Block::new(text).expect("a test's block fits")
+}
+
 fn text(text: &str) -> Wire {
     Wire::from(TextProps {
-        text: text.into(),
+        text: block(text),
         ..TextProps::default()
     })
 }
@@ -30,7 +39,7 @@ fn every_primitive() -> Wire {
         label: None,
     });
     let title = Wire::from(TextProps {
-        text: "Hello world".into(),
+        text: block("Hello world"),
         max_lines: Some(1),
         highlights: vec![0, 1],
         tone_in: States {
@@ -63,7 +72,7 @@ fn every_primitive() -> Wire {
     });
     let entry = Wire::from(ActionableProps {
         key: "clip-42".into(),
-        label: "Hello world".into(),
+        label: line("Hello world"),
         actions: Actions::new().primary("Paste", "paste:42".to_owned()),
         disabled: false,
         child: row,
@@ -85,21 +94,21 @@ fn every_primitive() -> Wire {
     });
     let list = Wire::from(VirtualListProps {
         key: "history".into(),
-        label: "History".into(),
+        label: line("History"),
         row_height: 44.0,
         section_height: Some(28.0),
         total: Some(120),
         offset: 0,
         rows: vec![entry],
         sections: vec![Section {
-            title: "Today".into(),
+            title: line("Today"),
             first: 0,
         }],
         placeholder: placeholder.clone(),
     });
     let grid = Wire::from(VirtualGridProps {
         key: "emoji".into(),
-        label: "Emoji".into(),
+        label: line("Emoji"),
         min_cell_width: 40.0,
         aspect: 1.0,
         section_height: None,
@@ -120,11 +129,11 @@ fn every_primitive() -> Wire {
     });
     let preview = Wire::from(ImageProps {
         source: ImageSource::Asset("img/preview.png".into()),
-        alt: Alt::Text("Preview".into()),
+        alt: Alt::Text(line("Preview")),
         fit: ImageFit::Cover,
     });
     let notes = Wire::from(MarkdownProps {
-        source: "See [the docs](https://example.org).".into(),
+        source: block("See [the docs](https://example.org)."),
     });
     let detail = Wire::from(DivProps {
         key: Some("detail".into()),
@@ -157,7 +166,7 @@ fn every_primitive() -> Wire {
         ..DivProps::default()
     });
     let dialog = Wire::from(OverlayProps {
-        label: "Delete entry".into(),
+        label: line("Delete entry"),
         dismiss: Some("cancel".into()),
         child: text("Delete it?"),
     });
@@ -449,7 +458,7 @@ fn check_reports_a_virtual_lists_heights_and_window() {
     let list = |row_height, section_height, total, offset, rows: usize, firsts: &[u32]| -> Wire {
         Primitive::VirtualList(Box::new(VirtualListProps {
             key: "list".into(),
-            label: String::new(),
+            label: Line::default(),
             row_height,
             section_height,
             total,
@@ -458,7 +467,7 @@ fn check_reports_a_virtual_lists_heights_and_window() {
             sections: firsts
                 .iter()
                 .map(|first| Section {
-                    title: "Section".into(),
+                    title: line("Section"),
                     first: *first,
                 })
                 .collect(),
@@ -490,7 +499,7 @@ fn check_reports_a_virtual_lists_heights_and_window() {
 fn check_reports_a_virtual_grids_cell_bounds() {
     let grid: Wire = Primitive::VirtualGrid(Box::new(VirtualGridProps {
         key: "grid".into(),
-        label: String::new(),
+        label: Line::default(),
         min_cell_width: 8.0,
         aspect: 10.0,
         section_height: None,
@@ -506,7 +515,7 @@ fn check_reports_a_virtual_grids_cell_bounds() {
 #[test]
 fn check_reports_text_lines_highlights_and_blank_labels() {
     let line: Wire = Primitive::Text(TextProps {
-        text: "héllo".into(),
+        text: block("héllo"),
         max_lines: Some(0),
         highlights: vec![4, 5],
         ..TextProps::default()
@@ -514,7 +523,7 @@ fn check_reports_text_lines_highlights_and_blank_labels() {
     assert_eq!(fields(&line), ["max_lines", "highlights"]);
     let entry: Wire = Primitive::Actionable(Box::new(ActionableProps {
         key: " ".into(),
-        label: String::new(),
+        label: Line::default(),
         actions: Actions::new(),
         disabled: false,
         child: text("entry"),

@@ -3,8 +3,13 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The cleaning every gadget string passes before it is checked, drawn
-//! or read out.
+//! or read out, and the two text types of a tree's props: [`Line`] and
+//! [`Block`].
 
+use std::fmt;
+use std::ops::Deref;
+
+use serde::{Deserialize, Deserializer, Serialize};
 use unicode_normalization::char::is_combining_mark;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -44,6 +49,177 @@ pub fn clean_line(raw: &str) -> String {
     let cleaned = clean_text(raw);
     cut_graphemes(&cleaned, LINE_GRAPHEMES).unwrap_or(cleaned)
 }
+
+/// The most characters one block of text holds.
+pub const BLOCK_CHARS: usize = 128_000;
+
+/// Cut `text` to `limit` characters, the last of them an ellipsis, or
+/// `None` when it fits.
+fn cut_chars(text: &str, limit: usize) -> Option<String> {
+    text.chars().nth(limit)?;
+    let mut cut: String = text.chars().take(limit - 1).collect();
+    cut.push('…');
+    Some(cut)
+}
+
+// =========================================================
+// Line and Block
+// =========================================================
+
+// A text field of a tree's props holds a `Line` or a `Block`, so a text
+// that the host would refuse cannot be built in the first place: `new`
+// takes a text that already fits or says why it does not, and
+// `sanitized` makes any text fit, for text that comes from data (a
+// clipboard entry, a file name). On the wire both are plain strings, and
+// reading one checks it like `new`, so a tree with an unfit text fails
+// its strict decode with the field's path.
+
+/// Why a text does not fit a [`Line`] or a [`Block`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnfitText {
+    /// It holds a character the cleaning removes: a control character
+    /// (other than a block's line breaks and tabs), a bidi control or an
+    /// invisible character.
+    Unclean,
+    /// A line longer than [`LINE_GRAPHEMES`] graphemes.
+    LongLine,
+    /// A block longer than [`BLOCK_CHARS`] characters.
+    LongBlock,
+}
+
+impl fmt::Display for UnfitText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            UnfitText::Unclean => {
+                f.write_str("the text holds control, bidi or invisible characters")
+            }
+            UnfitText::LongLine => {
+                write!(f, "a line is at most {LINE_GRAPHEMES} graphemes long")
+            }
+            UnfitText::LongBlock => write!(f, "a block is at most {BLOCK_CHARS} characters long"),
+        }
+    }
+}
+
+impl std::error::Error for UnfitText {}
+
+/// One line of text: a label, a title, an alt text. Clean, and at most
+/// [`LINE_GRAPHEMES`] graphemes long.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize)]
+#[serde(transparent)]
+pub struct Line(String);
+
+impl Line {
+    /// `text` as a line, or why it does not fit one.
+    pub fn new(text: impl Into<String>) -> Result<Line, UnfitText> {
+        let text = text.into();
+        if clean_text(&text) != text {
+            return Err(UnfitText::Unclean);
+        }
+        if cut_graphemes(&text, LINE_GRAPHEMES).is_some() {
+            return Err(UnfitText::LongLine);
+        }
+        Ok(Line(text))
+    }
+
+    /// `text` cleaned and, when it is longer than a line, cut to one
+    /// ending in an ellipsis.
+    pub fn sanitized(text: &str) -> Line {
+        Line(clean_line(text))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+/// A text of one or more lines: a paragraph, a markdown source. Clean
+/// except for line breaks and tabs, and at most [`BLOCK_CHARS`]
+/// characters long.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize)]
+#[serde(transparent)]
+pub struct Block(String);
+
+impl Block {
+    /// `text` as a block, or why it does not fit one.
+    pub fn new(text: impl Into<String>) -> Result<Block, UnfitText> {
+        let text = text.into();
+        if clean_block_text(&text) != text {
+            return Err(UnfitText::Unclean);
+        }
+        if text.chars().nth(BLOCK_CHARS).is_some() {
+            return Err(UnfitText::LongBlock);
+        }
+        Ok(Block(text))
+    }
+
+    /// `text` cleaned and, when it is longer than a block, cut to one
+    /// ending in an ellipsis.
+    pub fn sanitized(text: &str) -> Block {
+        let cleaned = clean_block_text(text);
+        Block(cut_chars(&cleaned, BLOCK_CHARS).unwrap_or(cleaned))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_string(self) -> String {
+        self.0
+    }
+}
+
+/// `Deref`, `AsRef`, `Display` and a comparison with `str` for a text
+/// type, so code that reads one treats it as the `str` it holds.
+macro_rules! reads_as_str {
+    ($text:ident) => {
+        impl Deref for $text {
+            type Target = str;
+
+            fn deref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl AsRef<str> for $text {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $text {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+
+        impl PartialEq<str> for $text {
+            fn eq(&self, other: &str) -> bool {
+                self.0 == other
+            }
+        }
+
+        impl PartialEq<&str> for $text {
+            fn eq(&self, other: &&str) -> bool {
+                self.0 == *other
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $text {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let text = String::deserialize(deserializer)?;
+                $text::new(text).map_err(serde::de::Error::custom)
+            }
+        }
+    };
+}
+
+reads_as_str!(Line);
+reads_as_str!(Block);
 
 /// Whether a string shows nothing: after cleaning it has no visible
 /// character. ZWNJ, ZWJ and VS16 are kept by the cleaning but are not

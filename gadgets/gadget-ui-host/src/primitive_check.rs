@@ -5,13 +5,13 @@
 //! Reads a tree of layout primitives, as gadget API 0.12 sends it: the
 //! JSON text is decoded strictly (`decode`), then walked once. Whatever is
 //! wrong refuses the whole tree with the node's path and the reason, so
-//! the author fixes it where it comes from; nothing is repaired.
+//! the author fixes it where it comes from; nothing is repaired. A text
+//! that does not fit its `Line` or `Block` already fails the decode.
 //!
 //! The walk refuses a tree that nests deeper or holds more nodes,
 //! children, items, sections or images than the caps allow; a key that is
 //! blank, too long, holds control characters or is used by an earlier
-//! sibling; a text with control characters or longer than a line or a
-//! block may be; a value outside its bounds (each primitive's `check`);
+//! sibling; a value outside its bounds (each primitive's `check`);
 //! and what breaks a rule about the nodes around it: a tab group or an
 //! actionable inside one of its own kind, a tab group without an
 //! actionable, a spin around anything but an icon, a second overlay, a
@@ -20,8 +20,6 @@
 use std::collections::HashSet;
 
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_ui_kit::primitives::Alt;
-use torchsnap_ui_kit::text::{clean_block_text, clean_text, cut_graphemes};
 use torchsnap_ui_kit::tokens::Animation;
 use torchsnap_ui_kit::{Primitive, Report};
 
@@ -104,7 +102,6 @@ impl Walk<'_> {
         if depth > self.caps.depth {
             return Err(too_deep(&path, depth, self.caps));
         }
-        self.texts(node, &path)?;
         let mut report = Report::new();
         node.check(&mut report);
         if let Some(problem) = report.into_problems().into_iter().next() {
@@ -287,86 +284,6 @@ impl Walk<'_> {
         within: Within,
     ) -> Result<(), Refusal> {
         self.node(child, Some(parent), 0, depth, within, &mut HashSet::new())
-    }
-
-    /// The texts of `node` are fit to show: lines and blocks without
-    /// control characters (a block keeps line breaks and tabs) and within
-    /// their lengths.
-    fn texts(&self, node: &Primitive<String>, path: &str) -> Result<(), Refusal> {
-        let line = |text: &str, field: &str| self.line(text, path, field);
-        match node {
-            Primitive::Text(text) => self.block(&text.text, path, "text"),
-            Primitive::Markdown(markdown) => self.block(&markdown.source, path, "source"),
-            Primitive::Icon(icon) => icon
-                .label
-                .as_deref()
-                .map_or(Ok(()), |label| line(label, "label")),
-            Primitive::Image(image) => match &image.alt {
-                Alt::Text(text) => line(text, "alt.text"),
-                Alt::Decorative => Ok(()),
-            },
-            Primitive::VirtualList(virtual_list) => {
-                line(&virtual_list.label, "label")?;
-                virtual_list
-                    .sections
-                    .iter()
-                    .try_for_each(|section| line(&section.title, "sections.title"))
-            }
-            Primitive::VirtualGrid(grid) => {
-                line(&grid.label, "label")?;
-                grid.sections
-                    .iter()
-                    .try_for_each(|section| line(&section.title, "sections.title"))
-            }
-            Primitive::Actionable(actionable) => line(&actionable.label, "label"),
-            Primitive::Overlay(overlay) => line(&overlay.label, "label"),
-            Primitive::Div(_)
-            | Primitive::Time(_)
-            | Primitive::Tabgroup(_)
-            | Primitive::Animate(_) => Ok(()),
-        }
-    }
-
-    fn line(&self, text: &str, path: &str, field: &str) -> Result<(), Refusal> {
-        if clean_text(text) != text {
-            return Err(refuse(
-                RefusalKind::UnfitText,
-                path,
-                format!("{field} holds control characters"),
-            ));
-        }
-        if cut_graphemes(text, self.caps.line_graphemes).is_some() {
-            return Err(refuse(
-                RefusalKind::UnfitText,
-                path,
-                format!(
-                    "{field} is longer than a line's {} graphemes",
-                    self.caps.line_graphemes
-                ),
-            ));
-        }
-        Ok(())
-    }
-
-    fn block(&self, text: &str, path: &str, field: &str) -> Result<(), Refusal> {
-        if clean_block_text(text) != text {
-            return Err(refuse(
-                RefusalKind::UnfitText,
-                path,
-                format!("{field} holds control characters"),
-            ));
-        }
-        if text.chars().count() > self.caps.block_chars {
-            return Err(refuse(
-                RefusalKind::UnfitText,
-                path,
-                format!(
-                    "{field} is longer than a block's {} characters",
-                    self.caps.block_chars
-                ),
-            ));
-        }
-        Ok(())
     }
 }
 

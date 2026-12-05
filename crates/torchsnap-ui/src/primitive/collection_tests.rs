@@ -6,7 +6,8 @@ use super::*;
 
 fn section(first: u32) -> Section {
     Section {
-        title: format!("from {first}"),
+        title: torchsnap_ui_kit::text::Line::new(format!("from {first}"))
+            .expect("a section title fits"),
         first,
     }
 }

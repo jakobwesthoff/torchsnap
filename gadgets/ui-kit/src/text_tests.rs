@@ -139,3 +139,71 @@ fn plain_text_passes_unchanged() {
         "Torchsnap, naïve café 日本語 🙂"
     );
 }
+
+// =========================================================
+// Line and Block
+// =========================================================
+
+#[test]
+fn a_line_takes_clean_text_up_to_its_length() {
+    let full = "x".repeat(LINE_GRAPHEMES);
+    assert_eq!(
+        Line::new(full.as_str()).expect("a full line fits"),
+        full.as_str()
+    );
+    assert_eq!(
+        Line::new(format!("{full}x")),
+        Err(UnfitText::LongLine),
+        "one grapheme past the limit"
+    );
+    assert_eq!(Line::new("a\nb"), Err(UnfitText::Unclean), "a line break");
+    assert_eq!(
+        Line::new("a\u{202e}b"),
+        Err(UnfitText::Unclean),
+        "a bidi control"
+    );
+}
+
+#[test]
+fn a_block_keeps_line_breaks_and_tabs_up_to_its_length() {
+    assert_eq!(Block::new("a\n\tb").expect("a block keeps them"), "a\n\tb");
+    assert_eq!(Block::new("a\rb"), Err(UnfitText::Unclean));
+    let full = "x".repeat(BLOCK_CHARS);
+    assert!(Block::new(full.as_str()).is_ok(), "a full block fits");
+    assert_eq!(Block::new(format!("{full}x")), Err(UnfitText::LongBlock));
+}
+
+#[test]
+fn sanitized_text_is_cleaned_and_cut_to_fit() {
+    assert_eq!(Line::sanitized("a\nb\u{0}c"), "abc");
+    let line = Line::sanitized(&"x".repeat(LINE_GRAPHEMES + 10));
+    assert_eq!(line.graphemes(true).count(), LINE_GRAPHEMES);
+    assert!(line.ends_with('…'));
+    assert!(
+        Line::new(line.into_string()).is_ok(),
+        "a sanitized line fits"
+    );
+
+    assert_eq!(Block::sanitized("a\nb\rc"), "a\nbc");
+    let block = Block::sanitized(&"x".repeat(BLOCK_CHARS + 10));
+    assert_eq!(block.chars().count(), BLOCK_CHARS);
+    assert!(block.ends_with('…'));
+    assert!(
+        Block::new(block.into_string()).is_ok(),
+        "a sanitized block fits"
+    );
+}
+
+#[test]
+fn reading_a_text_checks_it_and_writing_gives_the_plain_string() {
+    let line: Line = serde_json::from_str("\"Paste\"").expect("a clean line reads");
+    assert_eq!(
+        serde_json::to_string(&line).expect("a line writes"),
+        "\"Paste\""
+    );
+    let error = serde_json::from_str::<Line>("\"a\\u0000b\"").expect_err("a control refuses");
+    assert!(error.to_string().contains("control"), "{error}");
+    let error = serde_json::from_str::<Block>(&format!("\"{}\"", "x".repeat(BLOCK_CHARS + 1)))
+        .expect_err("a long block refuses");
+    assert!(error.to_string().contains("a block is at most"), "{error}");
+}

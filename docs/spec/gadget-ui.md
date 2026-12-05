@@ -340,10 +340,19 @@ pub trait PrimitiveProps: Serialize + DeserializeOwned + Clone {
 
 The host repairs nothing: any problem `check` reports, and any other
 broken rule, refuses the tree with the node's path and the reason, so the
-author fixes the tree where it is made. Text must arrive fit to show,
-without control characters (a block keeps line breaks and tabs) and
-within a line's 256 graphemes or a block's 128 000 characters. Text from
-data, such as a copied clip, is made fit with the SDK's text functions.
+author fixes the tree where it is made.
+
+Every text field of the props is a `Line` (a label, a title, an alt
+text) or a `Block` (the text of `text`, the source of `markdown`), from
+`torchsnap_ui_kit::text`. A line is at most 256 graphemes, a block at
+most 128 000 characters, and neither holds control, bidi or invisible
+characters; a block keeps line breaks and tabs. `Line::new` and
+`Block::new` take a text that already fits and give the reason when it
+does not. `Line::sanitized` and `Block::sanitized` make text from data,
+such as a copied clip, fit: they clean it and cut it to the limit,
+ending in an ellipsis. On the wire both are plain strings; reading one
+checks it like `new`, so an unfit text fails the strict decode with the
+field's path.
 
 A node is an object with the primitive's name as its only key and the
 props as its value. Fields left out take their defaults; a field without

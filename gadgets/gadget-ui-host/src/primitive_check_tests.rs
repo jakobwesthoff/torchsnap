@@ -111,17 +111,22 @@ fn a_key_that_is_unusable_or_taken_is_refused() {
 }
 
 #[test]
-fn text_with_control_characters_or_past_its_length_is_refused() {
-    assert_eq!(
-        refused(json!({ "text": { "text": "a\u{0}b" } })).0,
-        RefusalKind::UnfitText
+fn text_with_control_characters_or_past_its_length_fails_the_decode_with_its_path() {
+    let (kind, detail) = refused(json!({ "text": { "text": "a\u{0}b" } }));
+    assert_eq!(kind, RefusalKind::Decode);
+    assert!(
+        detail.contains("view.text.text") && detail.contains("control"),
+        "{detail}"
     );
     let long_label = "x".repeat(Caps::HOST.line_graphemes + 1);
     let (kind, detail) = refused(
         json!({ "actionable": { "key": "a", "label": long_label, "child": { "text": { "text": "a" } } } }),
     );
-    assert_eq!(kind, RefusalKind::UnfitText);
-    assert!(detail.contains("label is longer than a line"), "{detail}");
+    assert_eq!(kind, RefusalKind::Decode);
+    assert!(
+        detail.contains("view.actionable.label") && detail.contains("a line is at most"),
+        "{detail}"
+    );
 }
 
 #[test]
