@@ -93,6 +93,15 @@ pub struct CommandPermissionDef {
 /// constraints show in the review.
 const OPENER_BINARIES: &[&str] = &["open", "xdg-open", "start"];
 
+/// Whether `file_name` names an opener. The comparison ignores case
+/// because the default macOS file system does: `/usr/bin/OPEN` runs
+/// `open`.
+pub(crate) fn is_opener_name(file_name: &str) -> bool {
+    OPENER_BINARIES
+        .iter()
+        .any(|opener| file_name.eq_ignore_ascii_case(opener))
+}
+
 // ─── Domain conversions ──────────────────────────────────
 
 impl From<Vec<CommandPermissionDef>> for crate::caps::CommandPermissions {
@@ -133,14 +142,11 @@ impl CommandPermissionDef {
             });
         }
         // The base name decides, so `/usr/bin/open` and a copy of it in
-        // another directory are both refused. The comparison ignores case
-        // because the default macOS file system does: `/usr/bin/OPEN` runs
-        // `open`. A link to an opener under another name is not caught here.
+        // another directory are both refused. A link to an opener under
+        // another name passes here; the command capability checks the
+        // program the name resolves to before each call.
         let base_name = self.binary.rsplit('/').next().unwrap_or(&self.binary);
-        if OPENER_BINARIES
-            .iter()
-            .any(|opener| base_name.eq_ignore_ascii_case(opener))
-        {
+        if is_opener_name(base_name) {
             return Err(PermissionError::OpenerBinary {
                 rule: index,
                 binary: self.binary.clone(),

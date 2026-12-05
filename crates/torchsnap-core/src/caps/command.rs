@@ -26,7 +26,7 @@ use crate::error::{Cause, Chain};
 use crate::paths::PathResolver;
 use crate::wasm::argv_matcher::{self, CompiledCommandRule};
 use crate::wasm::manifest::CommandPermissionDef;
-use crate::wasm::manifest::permissions::path_tokens;
+use crate::wasm::manifest::permissions::{is_opener_name, path_tokens};
 use crate::wasm::path_safety::{Containment, lies_within};
 
 // =========================================================
@@ -216,6 +216,8 @@ pub struct CommandCap {
     /// Where each spawn's private directories are created (see
     /// [`SpawnDirs`]).
     spawn_base: PathBuf,
+    /// The child's `PATH`, which a bare `binary` name is looked up on.
+    search_path: String,
     /// Where the capability's own records go. Off until
     /// [`CommandCap::with_console`] attaches the gadget's handle.
     console: Log,
@@ -272,6 +274,7 @@ impl CommandCap {
             rules,
             writable,
             spawn_base,
+            search_path: COMMAND_PATH.to_owned(),
             console: Collector::new(false).log(),
             load_notes,
         })
@@ -306,6 +309,7 @@ impl CommandCap {
                 package: None,
             },
             spawn_base: default_spawn_base(),
+            search_path: COMMAND_PATH.to_owned(),
             console: Collector::new(false).log(),
             load_notes: Vec::new(),
         }
@@ -316,6 +320,14 @@ impl CommandCap {
     #[cfg(test)]
     pub(crate) fn with_spawn_base(mut self, base: PathBuf) -> Self {
         self.spawn_base = base;
+        self
+    }
+
+    /// Give the child `search_path` as its `PATH`, so a test can put a
+    /// program of its own on it.
+    #[cfg(test)]
+    pub(crate) fn with_search_path(mut self, search_path: &str) -> Self {
+        self.search_path = search_path.to_owned();
         self
     }
 
@@ -356,6 +368,23 @@ impl CommandCap {
 
         // Every check that can deny the call runs before anything is
         // created on disk.
+
+        // The manifest refuses an opener by the name the rule gives it; a
+        // link can give one another name, so the program the name resolves
+        // to is checked as well. The child still starts by the name as
+        // given, since a program may read which name started it.
+        if let Some(program) = resolve_program(binary, &self.search_path)
+            && program
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_opener_name)
+        {
+            return Err(CommandCapError::denied(format!(
+                "`{binary}` resolves to the opener \"{}\"; use the opener permission instead",
+                program.display()
+            )));
+        }
+
         for value in argv_matcher::path_under_arguments(rule, &options.args) {
             // The message names the argument by its position: its value is
             // what the gadget chose, and the message reaches the log file.
@@ -393,7 +422,12 @@ impl CommandCap {
             .or(rule_default_cwd)
             .unwrap_or_else(|| spawn_dirs.cwd().to_path_buf());
 
-        let env = build_command_env(std::env::vars_os(), &spawn_dirs, &env_overrides);
+        let env = build_command_env(
+            std::env::vars_os(),
+            &self.search_path,
+            &spawn_dirs,
+            &env_overrides,
+        );
 
         Ok(PreparedRun {
             call: ChildCall {
@@ -1052,6 +1086,39 @@ fn checked_path_value(
 /// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
 const COMMAND_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin";
 
+/// The file a child started as `binary` runs, with every link resolved:
+/// `binary` itself when it names a path, otherwise the first executable
+/// file of that name in a directory of `search_path`, the order `execvp`
+/// tries them in. `None` when there is none; the spawn then fails on its
+/// own.
+fn resolve_program(binary: &str, search_path: &str) -> Option<PathBuf> {
+    let candidate = if binary.contains('/') {
+        PathBuf::from(binary)
+    } else {
+        search_path
+            .split(':')
+            .filter(|dir| !dir.is_empty())
+            .map(|dir| std::path::Path::new(dir).join(binary))
+            .find(|path| is_executable_file(path))?
+    };
+    candidate.canonicalize().ok()
+}
+
+fn is_executable_file(path: &std::path::Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        metadata.is_file()
+    }
+}
+
 /// Whether the host's value of `key` passes to the child.
 /// `__CF_USER_TEXT_ENCODING` is macOS-specific: CoreFoundation reads
 /// the default text encoding from it. Other platforms need their own
@@ -1064,11 +1131,12 @@ fn is_inherited_env_key(key: &std::ffi::OsStr) -> bool {
     matches!(key, "LANG" | "LANGUAGE" | "TZ" | "__CF_USER_TEXT_ENCODING") || key.starts_with("LC_")
 }
 
-/// The child's environment: the inherited locale keys, the fixed
-/// `PATH`, the spawn's `HOME` and `TMPDIR`, then `overrides`, each
+/// The child's environment: the inherited locale keys, `search_path`
+/// as `PATH`, the spawn's `HOME` and `TMPDIR`, then `overrides`, each
 /// replacing a key of the same name.
 fn build_command_env(
     inherited: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
+    search_path: &str,
     spawn_dirs: &SpawnDirs,
     overrides: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -1078,7 +1146,7 @@ fn build_command_env(
         .into_iter()
         .filter(|(key, _)| is_inherited_env_key(key))
         .collect();
-    env.push(("PATH".into(), COMMAND_PATH.into()));
+    env.push(("PATH".into(), search_path.into()));
     env.push(("HOME".into(), spawn_dirs.home().into()));
     env.push(("TMPDIR".into(), spawn_dirs.tmp().into()));
 
@@ -1740,6 +1808,106 @@ mod tests {
         assert_eq!(entries(&base), Vec::<String>::new());
     }
 
+    // ─── openers behind another name ──────────────────────
+
+    /// A program `dir/name` that creates `marker` when it runs.
+    #[cfg(unix)]
+    fn marker_program(dir: &std::path::Path, name: &str, marker: &std::path::Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+
+        std::fs::create_dir_all(dir).expect("program dir");
+        let program = dir.join(name);
+        std::fs::write(
+            &program,
+            format!("#!/bin/sh\n/usr/bin/touch '{}'\n", marker.display()),
+        )
+        .expect("write the program");
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+            .expect("make the program executable");
+        program
+    }
+
+    /// A cap with one rule that grants `binary` without arguments, whose
+    /// children get `search_path` as their `PATH`.
+    #[cfg(unix)]
+    fn cap_granting(root: &std::path::Path, binary: &str, search_path: &str) -> CommandCap {
+        CommandCap::from_compiled_rules(
+            vec![CompiledCommandRule {
+                binary: binary.to_owned(),
+                argv: vec![],
+                cwd: None,
+                env: vec![],
+            }],
+            gadget_paths(root, "spawner").gadget_data,
+        )
+        .with_search_path(search_path)
+    }
+
+    /// An opener hands its argument to any registered application, so a
+    /// link that gives one an innocent name is refused like the opener.
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_symlink_to_an_opener_under_another_name_is_denied() {
+        for opener in ["open", "xdg-open", "Start"] {
+            let root = tempfile::TempDir::new().expect("tempdir");
+            let marker = root.path().join("ran");
+            let target = marker_program(&root.path().join("bin"), opener, &marker);
+            let launcher = root.path().join("launcher");
+            std::os::unix::fs::symlink(&target, &launcher).expect("link the opener");
+            let binary = launcher.to_string_lossy().into_owned();
+
+            let result =
+                cap_granting(root.path(), &binary, COMMAND_PATH).run(&binary, options(&[]));
+
+            match result {
+                Err(CommandCapError::PermissionDenied { message, .. }) => {
+                    assert!(message.contains("opener"), "{opener}: {message}");
+                }
+                other => panic!("{opener}: expected PermissionDenied, got {other:?}"),
+            }
+            assert!(!marker.exists(), "{opener}: the opener ran");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bare_name_that_the_path_resolves_to_an_opener_is_denied() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let marker = root.path().join("ran");
+        let target = marker_program(&root.path().join("bin"), "xdg-open", &marker);
+        let search_dir = root.path().join("search");
+        std::fs::create_dir_all(&search_dir).expect("search dir");
+        std::os::unix::fs::symlink(&target, search_dir.join("launcher")).expect("link the opener");
+
+        let result = cap_granting(root.path(), "launcher", &search_dir.to_string_lossy())
+            .run("launcher", options(&[]));
+
+        match result {
+            Err(CommandCapError::PermissionDenied { message, .. }) => {
+                assert!(message.contains("opener"), "{message}");
+            }
+            other => panic!("expected PermissionDenied, got {other:?}"),
+        }
+        assert!(!marker.exists(), "the opener ran");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_symlink_to_a_program_that_is_no_opener_runs() {
+        let root = tempfile::TempDir::new().expect("tempdir");
+        let marker = root.path().join("ran");
+        let target = marker_program(&root.path().join("bin"), "opener-tool", &marker);
+        let runner = root.path().join("runner");
+        std::os::unix::fs::symlink(&target, &runner).expect("link the program");
+        let binary = runner.to_string_lossy().into_owned();
+
+        cap_granting(root.path(), &binary, COMMAND_PATH)
+            .run(&binary, options(&[]))
+            .expect("the program runs");
+
+        assert!(marker.exists(), "the program did not run");
+    }
+
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn spawn_dirs_with_read_only_subdirectories_are_removed() {
@@ -1973,7 +2141,7 @@ mod tests {
         ]
         .map(|key| (key.into(), "secret".into()));
 
-        let env = build_command_env(inherited, &dirs, &[]);
+        let env = build_command_env(inherited, COMMAND_PATH, &dirs, &[]);
 
         let leaked: Vec<_> = env
             .iter()
@@ -1996,7 +2164,7 @@ mod tests {
         ]
         .map(|(key, value)| (key.into(), value.into()));
 
-        let env = build_command_env(inherited.clone(), &dirs, &[]);
+        let env = build_command_env(inherited.clone(), COMMAND_PATH, &dirs, &[]);
 
         for (key, value) in inherited {
             assert!(
@@ -2013,7 +2181,7 @@ mod tests {
         let dirs = SpawnDirs::create(&std::env::temp_dir()).expect("spawn dirs");
         let key = std::ffi::OsString::from_vec(b"LC_\xff".to_vec());
 
-        let env = build_command_env([(key.clone(), "x".into())], &dirs, &[]);
+        let env = build_command_env([(key.clone(), "x".into())], COMMAND_PATH, &dirs, &[]);
 
         assert!(!env.iter().any(|(name, _)| name == &key));
     }
@@ -2028,7 +2196,7 @@ mod tests {
         ]
         .map(|(key, value)| (key.into(), value.into()));
 
-        let env = build_command_env(inherited, &dirs, &[]);
+        let env = build_command_env(inherited, COMMAND_PATH, &dirs, &[]);
 
         let value = |key: &str| {
             env.iter()
@@ -2045,7 +2213,12 @@ mod tests {
         let dirs = SpawnDirs::create(&std::env::temp_dir()).expect("spawn dirs");
         let inherited = [("LANG".into(), "de_DE.UTF-8".into())];
 
-        let env = build_command_env(inherited, &dirs, &[("LANG".into(), "C".into())]);
+        let env = build_command_env(
+            inherited,
+            COMMAND_PATH,
+            &dirs,
+            &[("LANG".into(), "C".into())],
+        );
 
         let langs: Vec<_> = env.iter().filter(|(key, _)| key == "LANG").collect();
         assert_eq!(langs, vec![&("LANG".into(), "C".into())]);
