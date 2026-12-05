@@ -6,6 +6,7 @@
 //! keys as stored; stats and actions go to whatever answers
 //! [`HostCalls`].
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{App, Entity, Subscription, Task};
@@ -25,17 +26,33 @@ pub trait HostCalls {
 pub struct HostSource {
     settings: Entity<SettingsModel>,
     calls: Rc<dyn HostCalls>,
+    defaults: HashMap<String, Value>,
 }
 
 impl HostSource {
     pub fn new(settings: Entity<SettingsModel>, calls: Rc<dyn HostCalls>) -> Self {
-        Self { settings, calls }
+        Self {
+            settings,
+            calls,
+            defaults: HashMap::new(),
+        }
+    }
+
+    /// Answers a key that is missing or holds the wrong type with
+    /// `defaults`, which is what the host does for its own keys.
+    pub fn with_defaults(mut self, defaults: HashMap<String, Value>) -> Self {
+        self.defaults = defaults;
+        self
     }
 }
 
 impl PageSource for HostSource {
     fn value(&self, key: &str, cx: &App) -> Option<Value> {
         self.settings.read(cx).get_raw(key).cloned()
+    }
+
+    fn default_value(&self, key: &str, _cx: &App) -> Option<Value> {
+        self.defaults.get(key).cloned()
     }
 
     fn set_value(&self, key: &str, value: Value, cx: &mut App) {

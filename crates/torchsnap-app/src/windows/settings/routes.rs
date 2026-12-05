@@ -5,10 +5,10 @@
 //! The routing table: which element a [`Destination`] shows.
 //!
 //! Every arm is a placeholder until the package that owns the page
-//! replaces it: General (S3), Gadgets (S5), Appearance, Frecency and
-//! Website Metadata (S4). A gadget that declares a settings page shows it
-//! through the page renderer; S7 puts the gadget's header and enable
-//! switch around it.
+//! replaces it: General (S3) and Gadgets (S5). The host's other pages
+//! are declared in `pages::host_pages`. A gadget that declares a settings
+//! page shows it through the page renderer; S7 puts the gadget's header
+//! and enable switch around it.
 //! A replacement is a call to the page's `render` in its module under
 //! `pages/` in place of the `placeholder` call.
 
@@ -18,6 +18,7 @@ use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::theme;
 
+use super::pages::host_pages::{self, HostPage};
 use super::sources::gadget;
 use super::{Destination, Settings, pages};
 
@@ -30,9 +31,11 @@ pub fn page(
     match destination {
         Destination::General => pages::general::render(window, cx),
         Destination::Gadgets => pages::gadgets::render(window, cx),
-        Destination::Appearance => placeholder("Appearance", cx),
-        Destination::Frecency => placeholder("Frecency", cx),
-        Destination::WebsiteMetadata => placeholder("Website Metadata", cx),
+        Destination::Appearance => host_page("Appearance", HostPage::Appearance, window, cx),
+        Destination::Frecency => host_page("Frecency", HostPage::Frecency, window, cx),
+        Destination::WebsiteMetadata => {
+            host_page("Website Metadata", HostPage::WebsiteMetadata, window, cx)
+        }
         Destination::Gadget(id) => match declared_page(id, cx) {
             Some(page) => div()
                 .flex()
@@ -74,6 +77,22 @@ fn heading(title: String, cx: &mut Context<Settings>) -> AnyElement {
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme::palette(cx).text_primary)
         .child(title)
+        .into_any_element()
+}
+
+/// A page of the host's own: its title, then the declared page.
+fn host_page(
+    title: &str,
+    page: HostPage,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> AnyElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(16.))
+        .child(heading(title.to_owned(), cx))
+        .child(host_pages::page_view(page, window, cx))
         .into_any_element()
 }
 
@@ -146,6 +165,7 @@ mod tests {
                 launcher_session,
             });
             cx.set_global(state);
+            crate::test_support::maintenance::install_fake(cx);
             super::super::init(cx);
         });
         (store, fake)
@@ -185,6 +205,24 @@ mod tests {
             store.stored("gadgets.calculator.scientific"),
             Some(json!(true))
         );
+    }
+
+    #[gpui::test]
+    fn the_host_pages_show_their_declared_pages(cx: &mut TestAppContext) {
+        app(cx);
+        // The first control of each page that has one, and the refresh
+        // button of the statistics block where there is one.
+        for (section, selector) in [
+            ("appearance", "segment-0"),
+            ("frecency", "refresh-1-0"),
+            ("website-metadata", "refresh-2-0"),
+        ] {
+            let (_, mut visual) = open_at(cx, section);
+            assert!(
+                visual.debug_bounds(selector).is_some(),
+                "{section} shows {selector}"
+            );
+        }
     }
 
     #[gpui::test]
