@@ -46,8 +46,9 @@ jobs:
 
       # `just install` runs ImageMagick for the tray icon, `just bundle-smoke`
       # reads the app version with jq, and `just lint` runs shellcheck and
-      # scans for colour literals with ripgrep.
-      - run: brew install imagemagick jq shellcheck ripgrep
+      # scans for colour literals with ripgrep. The shell recipes need bash 5
+      # (`just doctor`), which comes first on `PATH` over macOS's bash 3.2.
+      - run: brew install bash imagemagick jq shellcheck ripgrep
 
       # GPUI compiles its Metal shaders with Xcode's `metal`. A runner
       # image without it gets the toolchain from Apple.
