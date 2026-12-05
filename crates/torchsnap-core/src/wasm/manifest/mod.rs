@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 pub mod api;
+pub mod prefix_rules;
 
 mod error;
 pub(crate) use error::located;
@@ -157,6 +158,12 @@ pub struct GadgetMeta {
     /// component for another API fails with a linker message instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api: Option<String>,
+
+    /// The UI level the gadget was built for. The host refuses a level
+    /// above its own. `just build-gadget` writes it; absent means the
+    /// gadget makes no claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<i64>,
 
     /// Optional search prefixes for exclusive query routing
     /// (e.g., `[":"]` for the emoji picker). Omit for catalog
@@ -301,8 +308,16 @@ pub struct ShortcutDef {
 
 impl Manifest {
     /// Whether the gadget API the manifest declares is the host's.
+    ///
+    /// The `api` is judged first, then the `level`.
     pub fn check_gadget_api(&self) -> Result<(), api::ApiMismatch> {
-        api::check(self.gadget.api.as_deref())
+        api::check(self.gadget.api.as_deref())?;
+        // `parse` rejected a level below 1 and one beyond `u32`.
+        api::check_level(
+            self.gadget
+                .level
+                .and_then(|level| u32::try_from(level).ok()),
+        )
     }
 
     /// Parse a manifest from TOML source text.
@@ -322,6 +337,12 @@ impl Manifest {
         if let Some(api) = &manifest.gadget.api {
             api::parse(api).map_err(|source| ManifestError::InvalidApi { source })?;
         }
+        if let Some(level) = manifest.gadget.level
+            && !(1..=i64::from(u32::MAX)).contains(&level)
+        {
+            return Err(ManifestError::InvalidLevel { found: level });
+        }
+        prefix_rules::check_shape(&manifest.gadget.prefixes)?;
 
         // Validate and normalize `[permissions]` entries.
         // `validate_permissions` consumes the raw value and returns a
@@ -355,11 +376,20 @@ impl Manifest {
             return Err(ManifestError::SqlTableWithoutPermission);
         }
 
-        let settings_page = settings_page::parse_settings_page(
+        // A gadget built for another API or level is refused with the
+        // version message, which tells the user what to do. Its page may
+        // use items this host does not know, so a page problem must not
+        // hide that message: the page is left out and the refusal comes
+        // from `check_gadget_api`.
+        let settings_page = match settings_page::parse_settings_page(
             toml_source,
             &manifest.settings,
             &manifest.shortcuts,
-        )?;
+        ) {
+            Ok(page) => page,
+            Err(_) if manifest.check_gadget_api().is_err() => None,
+            Err(error) => return Err(error),
+        };
 
         Ok(Manifest {
             settings_page,
@@ -367,6 +397,9 @@ impl Manifest {
         })
     }
 }
+
+#[cfg(test)]
+mod level_tests;
 
 // =========================================================
 // Tests

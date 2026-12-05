@@ -31,6 +31,7 @@ use crate::settings::SettingsInit;
 use crate::settings::page::SHORTCUT_KEY_PREFIX;
 
 use super::logging::channel::LogContext;
+use super::manifest::prefix_rules::{self, PrefixContext};
 use super::manifest::{Manifest, api};
 use crate::console::{Level, Log};
 
@@ -48,6 +49,9 @@ use super::source::GadgetSource;
 /// instance slot.
 pub struct WasmGadgetBridge {
     manifest: Manifest,
+    /// How the manifest's prefixes relate to the bundled gadgets'; without
+    /// it only the shape rules of the manifest parse apply.
+    prefix_context: Option<PrefixContext>,
     gadget_id: String,
     /// Materialized from the manifest's `[storage.sql]` section at
     /// construction, mirroring the `SqlStorageConfig` cap request built
@@ -378,6 +382,14 @@ impl WasmGadgetBridge {
         Ok(requests)
     }
 
+    /// Say how this gadget's prefixes relate to the bundled gadgets', so
+    /// `enable` can refuse one that sits under a bundled prefix.
+    #[must_use]
+    pub fn with_prefix_context(mut self, context: PrefixContext) -> Self {
+        self.prefix_context = Some(context);
+        self
+    }
+
     /// Build a bridge from a parsed manifest, a handle to
     /// the shared runtime, and the gadget source.
     ///
@@ -456,6 +468,7 @@ impl WasmGadgetBridge {
 
         Ok(Self {
             manifest,
+            prefix_context: None,
             gadget_id,
             slot,
             sql_config,
@@ -789,6 +802,16 @@ impl Gadget for WasmGadgetBridge {
     }
 
     fn enable(&self) -> anyhow::Result<()> {
+        // A gadget that does not ship with the app may not claim a prefix
+        // a bundled gadget owns. The list is read now, not at
+        // construction, because the loader fills it while it loads.
+        if let Some(PrefixContext::Other(bundled)) = &self.prefix_context {
+            let bundled = bundled
+                .read()
+                .expect("the loader does not panic holding it");
+            prefix_rules::check_against_bundled(&self.manifest.gadget.prefixes, &bundled)?;
+        }
+
         // Settings show the error under the gadget's switch (ADR 63). The
         // user gets what they can do about it, and the versions go to the
         // log for the gadget's developer.
@@ -1330,6 +1353,87 @@ mod tests {
                 "built for gadget API 0.1, this Torchsnap needs 0.3, rebuild the gadget against the current SDK"
             ]
         );
+    }
+
+    fn bridge_with_prefixes(
+        prefixes: &[&str],
+        context: Option<PrefixContext>,
+        app_data_dir: &std::path::Path,
+    ) -> WasmGadgetBridge {
+        let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
+        let source: Arc<dyn GadgetSource + Send + Sync> =
+            Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+        let mut manifest = source.manifest().clone();
+        manifest.gadget.prefixes = prefixes.iter().map(|p| (*p).to_owned()).collect();
+        let bridge = WasmGadgetBridge::new(
+            manifest,
+            test_runtime(),
+            LogContext::test_context(),
+            source,
+            app_data_dir,
+            test_caps(),
+        )
+        .expect("bridge construction");
+        match context {
+            Some(context) => bridge.with_prefix_context(context),
+            None => bridge,
+        }
+    }
+
+    fn bundled(prefixes: &[&str]) -> PrefixContext {
+        PrefixContext::Other(Arc::new(std::sync::RwLock::new(
+            prefixes.iter().map(|p| (*p).to_owned()).collect(),
+        )))
+    }
+
+    #[test]
+    fn enable_refuses_a_prefix_under_a_bundled_one_and_names_it() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_prefixes(&[":s"], Some(bundled(&[":"])), tmp.path());
+
+        let error = Gadget::enable(&bridge).expect_err("`:s` sits under `:`");
+
+        let text = format!("{error:#}");
+        assert!(text.contains("`:s`") && text.contains("`:`"), "{text}");
+        assert!(
+            bridge.current_instance().is_none(),
+            "nothing was instantiated"
+        );
+    }
+
+    #[test]
+    fn enable_accepts_the_same_prefix_as_a_bundled_gadget_and_unrelated_ones() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_prefixes(&[":", "x:"], Some(bundled(&[":"])), tmp.path());
+        Gadget::enable(&bridge).expect("equal and unrelated prefixes enable");
+    }
+
+    #[test]
+    fn a_bundled_gadget_is_not_checked_against_the_bundled_prefixes() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_prefixes(&[":s"], Some(PrefixContext::Bundled), tmp.path());
+        Gadget::enable(&bridge).expect("a bundled gadget is the reference");
+    }
+
+    #[test]
+    fn a_bridge_without_a_prefix_context_checks_nothing_at_enable() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let bridge = bridge_with_prefixes(&[":s"], None, tmp.path());
+        Gadget::enable(&bridge).expect("the shape was judged at parse");
+    }
+
+    #[test]
+    fn the_bundled_prefixes_are_read_when_the_gadget_is_enabled() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let list = Arc::new(std::sync::RwLock::new(Vec::new()));
+        let bridge = bridge_with_prefixes(
+            &[":s"],
+            Some(PrefixContext::Other(Arc::clone(&list))),
+            tmp.path(),
+        );
+        list.write().expect("not poisoned").push(":".to_owned());
+
+        Gadget::enable(&bridge).expect_err("the list filled after construction still counts");
     }
 
     #[test]

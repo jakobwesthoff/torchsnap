@@ -19,6 +19,10 @@ use std::fmt;
 /// file, so a version bump there fails until this follows.
 pub const HOST_GADGET_API: &str = "0.3";
 
+/// The UI level of this host: how much of the vocabulary a gadget may
+/// use. Level 1 is the only level there is.
+pub const HOST_GADGET_LEVEL: u32 = 1;
+
 /// A declared `api` is `major.minor`, such as `0.3`.
 pub fn parse(declared: &str) -> Result<(u32, u32), ApiParseError> {
     let (major, minor) = declared
@@ -53,11 +57,26 @@ impl ApiParseError {
 pub struct ApiMismatch {
     declared: String,
     newer: bool,
+    subject: Subject,
+}
+
+/// What a mismatch is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subject {
+    Api,
+    Level,
 }
 
 impl fmt::Display for ApiMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let declared = &self.declared;
+        if self.subject == Subject::Level {
+            return write!(
+                f,
+                "built for gadget level {declared}, this Torchsnap supports up to \
+                 {HOST_GADGET_LEVEL}, update Torchsnap"
+            );
+        }
         if self.newer {
             write!(
                 f,
@@ -99,8 +118,14 @@ impl std::error::Error for ApiMismatch {}
 /// `api`. Anything that names no versioned `torchsnap:gadget` import, or
 /// the host's own version, is some other failure.
 pub fn from_linker_error(message: &str) -> Option<ApiMismatch> {
-    const PREFIX: &str = "torchsnap:gadget/";
-    let after_prefix = &message[message.find(PREFIX)? + PREFIX.len()..];
+    // Both packages carry the same `major.minor` while the gadget API is
+    // below 1.0, so either one names the API the gadget was built for.
+    const PREFIXES: [&str; 2] = ["torchsnap:gadget/", "torchsnap:host/"];
+    let (start, prefix) = PREFIXES
+        .iter()
+        .filter_map(|prefix| message.find(prefix).map(|start| (start, *prefix)))
+        .min_by_key(|(start, _)| *start)?;
+    let after_prefix = &message[start + prefix.len()..];
     let name_end = after_prefix.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))?;
     let version = after_prefix[name_end..].strip_prefix('@')?;
     let version_len = version
@@ -125,11 +150,27 @@ pub fn check(declared: Option<&str>) -> Result<(), ApiMismatch> {
         Ok(Ordering::Greater) => Err(ApiMismatch {
             declared: declared.to_owned(),
             newer: true,
+            subject: Subject::Api,
         }),
         Ok(Ordering::Less) | Err(_) => Err(ApiMismatch {
             declared: declared.to_owned(),
             newer: false,
+            subject: Subject::Api,
         }),
+    }
+}
+
+/// Whether a gadget that declares `declared` as its `level` can run on
+/// this host. A gadget that declares nothing passes. Level 1 is the only
+/// level, so a mismatch always means a newer one.
+pub fn check_level(declared: Option<u32>) -> Result<(), ApiMismatch> {
+    match declared {
+        Some(level) if level > HOST_GADGET_LEVEL => Err(ApiMismatch {
+            declared: level.to_string(),
+            newer: true,
+            subject: Subject::Level,
+        }),
+        _ => Ok(()),
     }
 }
 
@@ -177,6 +218,14 @@ mod tests {
         };
         assert_eq!(HOST_GADGET_API, format!("{major}.{minor}"));
         parse(HOST_GADGET_API).expect("the constant has the declared shape");
+    }
+
+    #[test]
+    fn a_linker_error_for_a_host_package_import_names_the_mismatch() {
+        let message = "component imports instance `torchsnap:host/clipboard@0.1.0`, but a \
+                       matching implementation was not found in the linker";
+        let mismatch = from_linker_error(message).expect("a versioned torchsnap import");
+        assert!(mismatch.to_string().contains("API 0.1"), "{mismatch}");
     }
 
     #[test]

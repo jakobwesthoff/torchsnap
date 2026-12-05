@@ -159,7 +159,10 @@ pub fn load_wasm_gadgets(
     let mut loaded_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut count: usize = 0;
 
+    let bundled_ids = bundled_dev_ids(console);
     let mut ctx = GadgetLoadContext {
+        bundled_prefixes: Arc::default(),
+        bundled_ids,
         runtime,
         host,
         log_ctx,
@@ -243,6 +246,65 @@ pub fn load_wasm_gadgets(
     Ok(count)
 }
 
+/// How a gadget's prefixes relate to the bundled gadgets'. The bundled
+/// gadgets load first (the roots run System, Dev, User) and the list is
+/// read at enable, so every other gadget sees all of them.
+fn prefix_context_for(
+    ctx: &GadgetLoadContext,
+    source_kind: crate::wasm::source::GadgetSourceKind,
+    gadget_id: &str,
+    prefixes: &[String],
+) -> crate::wasm::manifest::prefix_rules::PrefixContext {
+    use crate::wasm::manifest::prefix_rules::PrefixContext;
+    let is_bundled = source_kind == crate::wasm::source::GadgetSourceKind::System
+        || ctx.bundled_ids.iter().any(|id| id == gadget_id);
+    if !is_bundled {
+        return PrefixContext::Other(Arc::clone(&ctx.bundled_prefixes));
+    }
+    ctx.bundled_prefixes
+        .write()
+        .expect("no thread panics holding the list")
+        .extend(prefixes.iter().cloned());
+    PrefixContext::Bundled
+}
+
+/// The ids of `gadgets/bundled.toml`, which a debug build reads because
+/// its bundled gadgets load from the repository (the Dev root) and not
+/// from a bundle. A release build has no such root and returns none.
+fn bundled_dev_ids(console: &crate::console::Log) -> Vec<String> {
+    #[cfg(debug_assertions)]
+    {
+        #[derive(serde::Deserialize)]
+        struct Bundled {
+            gadgets: Vec<String>,
+        }
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/bundled.toml");
+        match std::fs::read_to_string(&path)
+            .map_err(anyhow::Error::from)
+            .and_then(|text| Ok(toml::from_str::<Bundled>(&text)?))
+        {
+            Ok(bundled) => bundled.gadgets,
+            Err(error) => {
+                crate::record!(
+                    console,
+                    Warn,
+                    "gadget.load",
+                    path = path;
+                    "Could not read the bundled gadget list {}: {error:#}",
+                    path.display()
+                );
+                Vec::new()
+            }
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        let _ = console;
+        Vec::new()
+    }
+}
+
 /// Open a gadget source from a filesystem path, choosing
 /// `DirectorySource` vs `ArchiveSource` by directory-ness.
 /// Split out of `load_wasm_gadgets` so the collision check
@@ -297,6 +359,12 @@ fn log_loader_error(
 /// `source`/`source_kind` pair passed alongside it to
 /// `load_single_wasm_gadget`.
 struct GadgetLoadContext<'a> {
+    /// The prefixes of the bundled gadgets, filled as they load and read
+    /// by the other gadgets when they are enabled.
+    bundled_prefixes: crate::wasm::manifest::prefix_rules::BundledPrefixes,
+    /// Ids of the gadgets that ship with the app but load from the repository
+    /// in a debug build, where no bundle exists.
+    bundled_ids: Vec<String>,
     runtime: Arc<crate::wasm::runtime::WasmRuntime>,
     host: &'a mut crate::gadget_host::GadgetHost,
     log_ctx: &'a crate::wasm::logging::channel::LogContext,
@@ -322,6 +390,9 @@ fn load_single_wasm_gadget(
     let log_ctx = ctx.log_ctx.clone();
     let app_data_dir = ctx.app_data_dir;
 
+    let prefix_context =
+        prefix_context_for(ctx, source_kind, &gadget_id, &manifest.gadget.prefixes);
+
     ctx.host
         .register_with_caps::<crate::wasm::bridge::WasmGadgetBridge, _>(
             &gadget_id,
@@ -337,6 +408,7 @@ fn load_single_wasm_gadget(
                     app_data_dir,
                     caps,
                 )
+                .map(|bridge| bridge.with_prefix_context(prefix_context))
             },
             source_kind,
         )
@@ -365,6 +437,7 @@ mod tests {
     use crate::settings::notifier::SettingsNotifier;
     use crate::settings::{FileSettingsStore, SettingsStore};
     use crate::wasm::logging::channel::LogContext;
+    use crate::wasm::manifest::prefix_rules::PrefixContext;
     use crate::wasm::source::GadgetSourceKind;
     use crate::wasm::source_registry::new_registry;
 
@@ -467,6 +540,69 @@ mod tests {
             std::fs::copy(Path::new(MINIMAL_FIXTURE).join(file), target.join(file))
                 .expect("copy fixture file");
         }
+    }
+
+    // ---- prefix context ------------------------------------
+
+    fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoadContext<'a> {
+        GadgetLoadContext {
+            bundled_prefixes: Arc::default(),
+            bundled_ids: bundled_ids.iter().map(|id| (*id).to_owned()).collect(),
+            runtime: crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
+            host: &mut fixture.host,
+            log_ctx: Box::leak(Box::new(LogContext::test_context())),
+            source_registry: Box::leak(Box::new(new_registry())),
+            app_data_dir: fixture.dir.path(),
+            prov_ctx: &fixture.context,
+        }
+    }
+
+    #[test]
+    fn a_system_gadgets_prefixes_join_the_bundled_list_and_it_is_the_reference() {
+        let mut fixture = fixture();
+        let ctx = load_context(&mut fixture, &[]);
+
+        let context = prefix_context_for(&ctx, GadgetSourceKind::System, "calc", &["=".into()]);
+
+        assert!(matches!(context, PrefixContext::Bundled));
+        assert_eq!(*ctx.bundled_prefixes.read().expect("not poisoned"), ["="]);
+    }
+
+    #[test]
+    fn a_user_gadget_shares_the_bundled_list_and_adds_nothing_to_it() {
+        let mut fixture = fixture();
+        let ctx = load_context(&mut fixture, &[]);
+        prefix_context_for(&ctx, GadgetSourceKind::System, "emoji", &[":".into()]);
+
+        let context = prefix_context_for(&ctx, GadgetSourceKind::User, "mine", &[":s".into()]);
+
+        let PrefixContext::Other(list) = context else {
+            panic!("a user gadget is not bundled");
+        };
+        assert!(Arc::ptr_eq(&list, &ctx.bundled_prefixes));
+        assert_eq!(*list.read().expect("not poisoned"), [":"]);
+    }
+
+    #[test]
+    fn a_dev_gadget_listed_in_bundled_toml_is_bundled_and_an_unlisted_one_is_not() {
+        let mut fixture = fixture();
+        let ctx = load_context(&mut fixture, &["calculator"]);
+
+        let listed = prefix_context_for(&ctx, GadgetSourceKind::Dev, "calculator", &["=".into()]);
+        let unlisted =
+            prefix_context_for(&ctx, GadgetSourceKind::Dev, "hello-world", &["!".into()]);
+
+        assert!(matches!(listed, PrefixContext::Bundled));
+        assert!(matches!(unlisted, PrefixContext::Other(_)));
+        assert_eq!(*ctx.bundled_prefixes.read().expect("not poisoned"), ["="]);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_debug_build_reads_the_bundled_ids_from_the_repository() {
+        let ids = bundled_dev_ids(&LogContext::test_context().console);
+        assert!(ids.iter().any(|id| id == "calculator"), "{ids:?}");
+        assert!(!ids.iter().any(|id| id == "hello-world"), "{ids:?}");
     }
 
     #[test]
