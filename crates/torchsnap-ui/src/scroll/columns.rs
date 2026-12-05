@@ -54,6 +54,10 @@ pub struct ColumnSpec {
     pub id: &'static str,
     pub title: SharedString,
     pub resize: Resize,
+    /// The room at the start of the cells that the rows fill with something
+    /// other than text, such as a dot before a name. The header's title
+    /// starts after it, so the title stands over the text of the rows.
+    pub lead: Pixels,
 }
 
 impl ColumnSpec {
@@ -62,7 +66,16 @@ impl ColumnSpec {
             id,
             title: title.into(),
             resize,
+            lead: px(0.),
         }
+    }
+
+    /// Reserves `lead` at the start of the column's cells, on top of the
+    /// content width the owner sets.
+    #[must_use]
+    pub fn lead(mut self, lead: Pixels) -> Self {
+        self.lead = lead;
+        self
     }
 }
 
@@ -77,10 +90,14 @@ struct Column {
 }
 
 impl Column {
-    /// The dragged width, else the content's, kept inside the limits. A
-    /// minimum above the maximum wins, so the limits cannot panic.
+    /// The dragged width, else the content's and the lead, kept inside the
+    /// limits. A dragged width is the whole cell, so the lead is not added
+    /// to it. A minimum above the maximum wins, so the limits cannot panic.
     fn width(&self) -> Pixels {
-        self.dragged.unwrap_or(self.fit).min(self.max).max(self.min)
+        self.dragged
+            .unwrap_or(self.fit + self.spec.lead)
+            .min(self.max)
+            .max(self.min)
     }
 }
 
@@ -186,6 +203,16 @@ impl ColumnLayout {
             .find(|column| column.spec.id == id)
             .filter(|column| column.spec.resize != Resize::Fill)
             .map(Column::width)
+    }
+
+    /// The room the column's cells keep free at their start.
+    pub fn lead(&self, id: &str) -> Pixels {
+        self.columns
+            .iter()
+            .find(|column| column.spec.id == id)
+            .unwrap_or_else(|| panic!("the layout has no column {id:?}"))
+            .spec
+            .lead
     }
 
     /// Whether the user dragged the column away from its content width.
@@ -380,7 +407,7 @@ impl RenderOnce for ColumnHeader {
             .layout
             .read(cx)
             .columns()
-            .map(|(spec, width)| (spec.id, spec.title.clone(), spec.resize, width))
+            .map(|(spec, width)| (spec.id, spec.title.clone(), spec.resize, spec.lead, width))
             .collect();
 
         let mut row = Accessible::labelled(Role::Group, "Column headers")
@@ -394,18 +421,25 @@ impl RenderOnce for ColumnHeader {
             .pl(insets.leading)
             .text_color(palette.text_muted);
 
-        for (id, title, resize, width) in cells {
+        for (id, title, resize, lead, width) in cells {
             let mut cell = h_flex().items_center().relative();
             cell = match width {
                 Some(width) => cell.flex_none().w(width),
                 None => cell.flex_1().min_w_0(),
             };
+            // The lead is the room the rows keep for a dot or an icon, so the
+            // title starts where their text does.
             let label = div()
                 .min_w_0()
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
-                .child(title_text(layout_id, id, title));
+                .pl(lead)
+                .child(
+                    div()
+                        .debug_selector(move || format!("column-title-{id}"))
+                        .child(title_text(layout_id, id, title)),
+                );
             cell = cell.child(label);
             if resize == Resize::Drag {
                 cell = cell.child(self.handle(id, insets.gap, &palette));

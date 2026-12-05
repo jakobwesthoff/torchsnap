@@ -46,6 +46,10 @@ Windows compose these before they reach for a bare `div()`.
 - `overlay::popover::Popover`: content that opens next to a trigger inside
   the window. `within` keeps it inside an area, `on_leave` runs when the
   pointer leaves trigger and content.
+- `controls::FieldFrame`: the box a `TextField` is drawn in. It has the
+  height, border and focus ring of a `Select` of the same size, a fixed
+  width (`.width`) or the rest of the row (`.grow()`), and a danger border
+  while `.invalid(true)`. The field has no frame of its own.
 - `controls::Badge`: tinted, `.outlined()`, or `Badge::filled` for a
   compact marker in a colour of the caller's.
 - `controls::interaction::interactive` (crate-internal): the tab stop, ring and click

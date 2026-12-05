@@ -5,25 +5,20 @@
 //! Stories of the `TextField`. The sample texts are demo content, not
 //! strings of the product.
 
-use gpui::{
-    AnyElement, App, EntityInputHandler, Focusable, IntoElement, ParentElement, SharedString,
-    Styled, Window, div, px,
-};
+use gpui::{AnyElement, App, EntityInputHandler, Focusable, IntoElement, SharedString, Window};
 
 use super::Story;
-use torchsnap_ui::focus_ring::{Placement, focus_ring};
+use torchsnap_ui::controls::FieldFrame;
 use torchsnap_ui::text::text_field::TextField;
-use torchsnap_ui::theme;
 
-/// The frame a text field sits in, as on a settings page.
+/// The width of the frame a text field sits in, as on a settings page.
 const FRAME_WIDTH: f32 = 220.0;
-const FRAME_HEIGHT: f32 = 28.0;
-const FRAME_RADIUS: f32 = 6.0;
 
 pub const STORIES: &[Story] = &[
     Story::new("Text field", "empty with placeholder", empty),
     Story::new("Text field", "with text", with_text),
     Story::new("Text field", "disabled", disabled),
+    Story::new("Text field", "invalid", invalid),
     Story::new("Text field", "focused", focused),
     Story::new("Text field", "keyboard focus", keyboard_focused).focus_tab(1),
     Story::new("Text field", "masked with text", masked),
@@ -39,6 +34,8 @@ struct Setup {
     text: &'static str,
     placeholder: &'static str,
     disabled: bool,
+    /// The owner refused the value: the frame's border is the danger colour.
+    invalid: bool,
     focused: bool,
     masked: bool,
     /// Selects all of `text`.
@@ -48,7 +45,7 @@ struct Setup {
 }
 
 impl Setup {
-    /// A field with `text` that is not disabled, focused, masked, selected
+    /// A field with `text` that is not disabled, invalid, focused, masked, selected
     /// or composing.
     const fn plain(id: &'static str, text: &'static str) -> Self {
         Self {
@@ -56,6 +53,7 @@ impl Setup {
             text,
             placeholder: "Search gadgets",
             disabled: false,
+            invalid: false,
             focused: false,
             masked: false,
             selected: false,
@@ -84,29 +82,9 @@ fn field(setup: Setup, window: &mut Window, cx: &mut App) -> AnyElement {
         }
         field
     });
-    // The field has no look of its own: its owner draws the frame and the
-    // focus ring round it, as a settings page does.
-    let palette = theme::palette(cx);
-    let handle = field.focus_handle(cx);
-    div()
-        .w(px(FRAME_WIDTH))
-        .h(px(FRAME_HEIGHT))
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .rounded(px(FRAME_RADIUS))
-        .border_1()
-        .border_color(palette.border_input)
-        .bg(palette.surface)
-        .text_size(px(13.))
-        .text_color(palette.text)
-        .child(field)
-        .child(focus_ring(
-            &handle,
-            FRAME_RADIUS,
-            Placement::bordered(1.),
-            cx,
-        ))
+    FieldFrame::new(field)
+        .width(FRAME_WIDTH)
+        .invalid(setup.invalid)
         .into_any_element()
 }
 
@@ -127,6 +105,18 @@ fn disabled(window: &mut Window, cx: &mut App) -> AnyElement {
         Setup {
             disabled: true,
             ..Setup::plain("story-text-field-disabled", "calculator")
+        },
+        window,
+        cx,
+    )
+}
+
+/// The border is the danger colour while the owner refuses the value.
+fn invalid(window: &mut Window, cx: &mut App) -> AnyElement {
+    field(
+        Setup {
+            invalid: true,
+            ..Setup::plain("story-text-field-invalid", "calculator!")
         },
         window,
         cx,

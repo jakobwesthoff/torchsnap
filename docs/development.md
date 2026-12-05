@@ -148,7 +148,7 @@ Other rules the test checks:
   listed with their reason in `ALLOWED_SIZE_CONSTANTS`; a control's height
   is a `Metrics.control_*` token and an icon's side a `Metrics.icon_*`
   token. The `px(<number>)` gaps, paddings and margins of the two crates
-  have a ceiling of 135 that may only go down, so new code takes
+  have a ceiling of 117 that may only go down, so new code takes
   `Metrics::space`. All of it is in `tests/architecture/sizes.rs`. Text takes its size and line height from the type
   scale, the nine `Metrics.text_*` tokens: `Label` draws one string at a
   `TextSize` in a wire `Color`, and `.text_scale(size, &metrics)` sets a size

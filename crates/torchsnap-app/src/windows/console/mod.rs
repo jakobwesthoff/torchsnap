@@ -29,7 +29,7 @@ use torchsnap_core::console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusCycling as _, keep_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};
-use torchsnap_ui::controls::{Button, FilterPill};
+use torchsnap_ui::controls::{Button, FieldFrame, FilterPill};
 use torchsnap_ui::focus_ring::{Placement, RingGroup, focus_ring};
 use torchsnap_ui::layout::{HintBar, HintItem};
 use torchsnap_ui::prelude::*;
@@ -103,9 +103,6 @@ const TOOLBAR_HEIGHT: f32 = 40.0;
 /// The space between the controls of a toolbar row. A focus ring reaches
 /// less far, so no control's fill covers a neighbour's ring.
 const TOOLBAR_GAP: f32 = 8.0;
-/// The room beside the text in the filter's frame, whose height is
-/// `control_md` and whose corners are `md`, which the focus ring follows.
-const FILTER_FRAME_PADDING: f32 = 6.0;
 
 /// The row of column titles above the list.
 const HEADER_HEIGHT: f32 = 28.0;
@@ -176,7 +173,7 @@ impl ConsoleWindow {
             ColumnLayout::new([
                 ColumnSpec::new("time", "Time", Resize::Fixed),
                 ColumnSpec::new("level", "Level", Resize::Fixed),
-                ColumnSpec::new("source", "Source", Resize::Drag),
+                ColumnSpec::new("source", "Source", Resize::Drag).lead(rows::SOURCE_LEAD),
                 ColumnSpec::new("host", "", Resize::Fixed),
                 ColumnSpec::new("message", "Message", Resize::Fill),
             ])
@@ -675,11 +672,11 @@ impl Render for ConsoleWindow {
         let second_row = h_flex()
             .flex_none()
             .items_center()
-            .gap(px(8.))
+            .gap(px(TOOLBAR_GAP))
             .h(px(TOOLBAR_HEIGHT))
             .px(px(12.))
             .child(self.sources_select(cx))
-            .child(self.filter_frame(cx))
+            .child(FieldFrame::new(self.filter.clone()).grow())
             .children(operation_chip)
             .children(copied_note)
             .child(
@@ -834,29 +831,6 @@ impl Render for ConsoleWindow {
 }
 
 impl ConsoleWindow {
-    /// The filter field with room around its text, so that its focus ring
-    /// stands off the text instead of touching it.
-    fn filter_frame(&self, cx: &App) -> impl IntoElement {
-        let metrics = torchsnap_ui::theme::metrics(cx);
-        let radius = metrics.radius_md;
-        div()
-            .debug_selector(|| "console-filter-frame".into())
-            .flex()
-            .items_center()
-            .flex_1()
-            .min_w_0()
-            .h(metrics.control_md)
-            .px(px(FILTER_FRAME_PADDING))
-            .rounded(radius)
-            .child(self.filter.clone())
-            .child(focus_ring(
-                &self.filter.focus_handle(cx),
-                f32::from(radius),
-                Placement::OUTSIDE,
-                cx,
-            ))
-    }
-
     /// The keyboard counterpart of a double click on the Source column's
     /// header handle. The layout notifies only when a width changed, which
     /// is what makes the window lay the rows out again.
@@ -901,8 +875,7 @@ impl ConsoleWindow {
 
         let time = measure(&mono, &clocks).max(measure(&mono, &[text("Time")]));
         let level = measure(&semibold, &levels).max(measure(&mono, &[text("Level")]));
-        let source = (measure(&mono, &sources) + px(rows::SOURCE_DOT + rows::SOURCE_DOT_GAP))
-            .max(measure(&mono, &[text("Source")]));
+        let source = measure(&mono, &sources).max(measure(&mono, &[text("Source")]));
         let host = measure(&mono, &[text("host")]);
         let source_min = measure(&mono, &[text("0000")]);
         let source_max = window.viewport_size().width * MAX_SOURCE_SHARE;

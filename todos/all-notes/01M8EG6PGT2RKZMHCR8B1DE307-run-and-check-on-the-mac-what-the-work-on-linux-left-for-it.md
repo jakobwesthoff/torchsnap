@@ -66,7 +66,11 @@ What remains:
   (2026-12-01, `components-code-*`, `components-long-text-*`; on the Mac
   also check with System Settings set to always show scrollbars), and the
   vertical strip (2026-12-01: settings pages, lists with a vertical bar,
-  `select-long-list-open`, `sidebar-short-window`, launcher view lists). Check on the Mac that the key caps' symbols now come
+  `select-long-list-open`, `sidebar-short-window`, launcher view lists),
+  and the framed fields (2026-12-01: `console-*`, `settings-weather-*`,
+  `settings-developer-*`, every `text-field-*` plus the new `text-field-invalid`,
+  every `select-*`, `shared-states-*`, `column-header-*`). The docs site's
+  console screenshot shows the old toolbar; take it again on the Mac. Check on the Mac that the key caps' symbols now come
   from Inter, as on Linux.
 - One update from a folder the user may not write (ADR 0111), which must
   show the download offer instead of the swap. Jakob skipped it on

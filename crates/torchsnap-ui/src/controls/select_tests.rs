@@ -97,13 +97,49 @@ fn only_an_option_with_a_dot_draws_one_before_its_label(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-fn the_closed_control_is_one_line_high_and_draws_no_list(cx: &mut TestAppContext) {
+fn the_closed_control_is_as_high_as_a_button_of_its_size_and_draws_no_list(
+    cx: &mut TestAppContext,
+) {
+    let metrics = crate::theme::Metrics::standard();
+    for (size, expected) in [
+        (ButtonSize::Small, metrics.control_sm),
+        (ButtonSize::Regular, metrics.control_lg),
+    ] {
+        let (_, cx) = probe(cx, move || {
+            target(single(3, None, &reports()).with_size(size))
+        });
+        assert_eq!(
+            f32::from(bounds(cx, "select-trigger").size.height),
+            f32::from(expected),
+            "{size:?}"
+        );
+        assert!(!is_open(cx));
+    }
+}
+
+#[gpui::test]
+fn a_select_is_small_unless_told_otherwise(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || target(single(3, None, &reports())));
     assert_eq!(
         f32::from(bounds(cx, "select-trigger").size.height),
-        f32::from(crate::theme::Metrics::standard().control_md)
+        f32::from(Button::height(
+            ButtonSize::Small,
+            &crate::theme::Metrics::standard()
+        ))
     );
-    assert!(!is_open(cx));
+}
+
+#[gpui::test]
+fn the_visible_box_is_as_wide_as_the_width_it_is_given(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || target(single(3, None, &reports()).width(260.)));
+    let trigger = bounds(cx, "select-trigger");
+    assert_eq!(f32::from(trigger.size.width), 260.0);
+    let border = crate::controls::testing::border_colour(cx, "select-trigger");
+    assert_eq!(
+        border,
+        Some(cx.update(|_, cx| crate::theme::palette(cx).border_input)),
+        "the trigger itself carries the border, with no slot round it"
+    );
 }
 
 #[gpui::test]
@@ -536,23 +572,25 @@ fn the_select_is_a_tab_stop_and_shows_the_focus_ring() {
 }
 
 #[gpui::test]
-fn the_ring_stands_off_the_visible_box_not_off_the_transparent_slot(cx: &mut TestAppContext) {
+fn the_ring_stands_off_the_box_by_the_reach(cx: &mut TestAppContext) {
     use crate::controls::testing::ring_quad;
     use crate::focus_ring::REACH;
 
-    let (_, cx) = probe(cx, || {
-        target(Select::new("level", "Level", options(3), None))
-    });
-    let trigger = cx.debug_bounds("select-trigger").expect("laid out");
-    focus_first_tab_stop(cx);
-    let (ring, radius) = ring_quad(cx).expect("a ring after Tab");
-    let reach = px(REACH - Select::RING);
-    assert_eq!(ring.origin, trigger.origin - gpui::point(reach, reach));
-    assert_eq!(ring.size, trigger.size + gpui::size(reach * 2., reach * 2.));
-    assert_eq!(
-        radius,
-        f32::from(crate::theme::Metrics::standard().radius_md) + REACH
-    );
+    for size in [ButtonSize::Small, ButtonSize::Regular] {
+        let (_, cx) = probe(cx, move || {
+            target(Select::new("level", "Level", options(3), None).with_size(size))
+        });
+        let trigger = cx.debug_bounds("select-trigger").expect("laid out");
+        focus_first_tab_stop(cx);
+        let (ring, radius) = ring_quad(cx).expect("a ring after Tab");
+        let reach = px(REACH);
+        assert_eq!(ring.origin, trigger.origin - gpui::point(reach, reach));
+        assert_eq!(ring.size, trigger.size + gpui::size(reach * 2., reach * 2.));
+        assert_eq!(
+            radius,
+            f32::from(crate::theme::Metrics::standard().radius_md) + REACH
+        );
+    }
 }
 
 #[test]
@@ -636,7 +674,7 @@ struct AtBottom {
 impl Render for AtBottom {
     fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let top = f32::from(window.viewport_size().height)
-            - f32::from(crate::theme::Metrics::standard().control_md)
+            - f32::from(crate::theme::Metrics::standard().control_sm)
             - 4.0;
         div().size_full().child(
             div()

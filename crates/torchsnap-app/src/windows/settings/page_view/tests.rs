@@ -10,6 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui::Focusable as _;
 use gpui::{
     Context, Entity, FocusHandle, IntoElement, Modifiers, MouseButton, Render, TestAppContext,
     VisualTestContext, WeakEntity, Window, WindowHandle, div, point, px,
@@ -37,6 +38,8 @@ struct Harness {
     page: Option<Entity<PageView>>,
     /// Where focus goes when a test clicks away from a field.
     elsewhere: FocusHandle,
+    /// The Escape keys that no field took and that reached the window.
+    escapes: usize,
 }
 
 impl Harness {
@@ -44,14 +47,20 @@ impl Harness {
         Self {
             page: None,
             elsewhere: cx.focus_handle(),
+            escapes: 0,
         }
     }
 }
 
 impl Render for Harness {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .w(px(640.))
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, _, _| {
+                if event.keystroke.key == "escape" {
+                    this.escapes += 1;
+                }
+            }))
             .children(self.page.clone())
             .child(div().track_focus(&self.elsewhere))
     }
@@ -175,6 +184,36 @@ impl Rig {
             .expect("the window is open");
         self.cx.update(|window, cx| window.focus(&elsewhere, cx));
         self.redraw();
+    }
+
+    /// How many Escape keys reached the window.
+    fn escapes(&mut self) -> usize {
+        self.harness
+            .read_with(&self.cx, |harness, _| harness.escapes)
+            .expect("the window is open")
+    }
+
+    /// The border colour of the quad that covers the element `selector`
+    /// names.
+    fn border_of(&mut self, selector: &'static str) -> Option<gpui::Hsla> {
+        let wanted = self.cx.debug_bounds(selector)?;
+        self.cx.update(|window, _| {
+            let scale = window.scale_factor();
+            window
+                .painted_quads()
+                .iter()
+                .rev()
+                .find(|quad| {
+                    let bounds = torchsnap_ui::test_support::ring::logical(quad.bounds, scale);
+                    let near = |a: gpui::Pixels, b: gpui::Pixels| f32::from(a - b).abs() < 0.51;
+                    quad.border_widths.top.0 > 0.0
+                        && near(bounds.origin.x, wanted.origin.x)
+                        && near(bounds.origin.y, wanted.origin.y)
+                        && near(bounds.size.width, wanted.size.width)
+                        && near(bounds.size.height, wanted.size.height)
+                })
+                .map(|quad| quad.border_color)
+        })
     }
 
     fn problem(&mut self, pos: Pos) -> Option<String> {
@@ -590,10 +629,7 @@ fn a_focused_text_field_draws_its_focus_ring_round_its_frame(cx: &mut TestAppCon
     keyboard_input(&mut rig.cx);
     rig.redraw();
     let (ring, radius) = ring_quad(&mut rig.cx).expect("a ring round the focused field");
-    let frame = rig
-        .cx
-        .debug_bounds("settings-field-frame")
-        .expect("laid out");
+    let frame = rig.cx.debug_bounds("field-frame").expect("laid out");
     let reach = px(REACH);
     assert_eq!(ring.origin, frame.origin - point(reach, reach));
     assert_eq!(ring.size, frame.size + gpui::size(reach * 2., reach * 2.));
@@ -709,6 +745,74 @@ fn escape_restores_the_stored_value_and_clears_the_note(cx: &mut TestAppContext)
     assert_eq!(rig.problem((0, 0)), None);
     rig.blur();
     assert_eq!(rig.stored("days"), Some(json!(5)));
+}
+
+#[gpui::test]
+fn a_refused_draft_draws_the_danger_border_and_escape_clears_it(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![number("days", Some(1.0), Some(30.0), true)])],
+        &[("days", json!(5))],
+        cx,
+    );
+    let palette = rig.cx.update(|_, cx| torchsnap_ui::theme::palette(cx));
+    assert_eq!(rig.border_of("field-frame"), Some(palette.border_input));
+
+    rig.type_into((0, 0), "99");
+    rig.press("enter");
+    assert_eq!(rig.border_of("field-frame"), Some(palette.danger));
+
+    rig.press("escape");
+    assert_eq!(rig.border_of("field-frame"), Some(palette.border_input));
+}
+
+#[gpui::test]
+fn an_escape_with_nothing_to_restore_reaches_the_window(cx: &mut TestAppContext) {
+    let mut rig = rig(
+        vec![section(vec![text("name")])],
+        &[("name", json!("old"))],
+        cx,
+    );
+    rig.type_into((0, 0), "new");
+    rig.press("escape");
+    assert_eq!(rig.text((0, 0)), "old");
+    assert_eq!(rig.escapes(), 0, "the draft took the key");
+
+    rig.press("escape");
+    assert_eq!(rig.escapes(), 1, "nothing left to restore");
+}
+
+#[gpui::test]
+fn a_disabled_field_takes_no_escape_either(cx: &mut TestAppContext) {
+    let mut item = text("name");
+    if let Item::Text { enabled_when, .. } = &mut item {
+        *enabled_when = vec![is("on", json!(true))];
+    }
+    let mut rig = rig(
+        vec![section(vec![item])],
+        &[("on", json!(false)), ("name", json!("old"))],
+        cx,
+    );
+    let field = rig.field((0, 0));
+    rig.cx.update(|window, cx| {
+        let focus = field.focus_handle(cx);
+        window.focus(&focus, cx);
+    });
+    rig.press("escape");
+    assert_eq!(rig.escapes(), 1);
+}
+
+#[gpui::test]
+fn a_settings_field_is_as_tall_as_a_small_button(cx: &mut TestAppContext) {
+    let mut rig = rig(vec![section(vec![text("name")])], &[], cx);
+    let frame = rig.cx.debug_bounds("field-frame").expect("laid out");
+    assert_eq!(
+        frame.size.height,
+        torchsnap_ui::controls::Button::height(
+            torchsnap_ui::prelude::ButtonSize::Small,
+            &torchsnap_ui::theme::Metrics::standard()
+        )
+    );
+    assert_eq!(f32::from(frame.size.width), super::CONTROL_WIDTH);
 }
 
 #[gpui::test]

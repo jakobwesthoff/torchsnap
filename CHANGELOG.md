@@ -602,6 +602,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The console's filter field looks like the source select beside it: the
+  same height, border and focus ring, and it fills the rest of its row up
+  to the counter. Text and number fields on a settings page are 24 points
+  high, as the selects and small buttons are, so a settings row without a
+  description is 4 points lower. A select draws its box at the full width
+  it is given, where it was 4 points narrower.
 - The update window keeps the release notes while the update downloads,
   installs or has failed. The progress or the error message stands at the
   top and the notes below it, as in the offer. A failed check has no offer
@@ -1478,6 +1484,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The Source title in the console's column header stands over the source
+  names of the rows, not over the dot before each name.
 - On a system set to show scrollbars always, a scrolling area gives each
   of its scrollbars a strip of its own, as the Mac does. The closing brace
   of a code block and the last line of a long text no longer lie under a

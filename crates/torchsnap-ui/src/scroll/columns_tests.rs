@@ -15,7 +15,15 @@ fn specs() -> Vec<ColumnSpec> {
 }
 
 fn layout() -> ColumnLayout {
-    let mut layout = ColumnLayout::new(specs());
+    layout_with_lead(px(0.))
+}
+
+/// The layout with `lead` in front of the source cells, as the console's
+/// dot takes it.
+fn layout_with_lead(lead: Pixels) -> ColumnLayout {
+    let mut specs = specs();
+    specs[1] = specs[1].clone().lead(lead);
+    let mut layout = ColumnLayout::new(specs);
     layout.set_fits(&[("time", px(80.)), ("source", px(60.))]);
     layout.set_limits("source", px(30.), px(200.));
     layout
@@ -165,6 +173,63 @@ fn two_filling_columns_are_refused() {
 #[should_panic(expected = "fills the row")]
 fn the_filling_column_takes_no_content_width() {
     layout().set_fits(&[("message", px(10.))]);
+}
+
+// ---- the lead ----
+
+#[test]
+fn a_column_has_no_lead_unless_its_spec_sets_one() {
+    let layout = layout();
+    assert_eq!(layout.lead("source"), px(0.));
+    assert_eq!(layout.width("source"), Some(px(60.)));
+}
+
+#[test]
+fn the_lead_of_a_column_is_the_one_its_spec_set() {
+    let layout = layout_with_lead(px(14.));
+    assert_eq!(layout.lead("source"), px(14.));
+    assert_eq!(layout.lead("time"), px(0.));
+}
+
+#[test]
+#[should_panic(expected = "no column")]
+fn the_lead_of_a_column_the_layout_lacks_is_refused() {
+    layout().lead("nope");
+}
+
+#[test]
+fn the_content_width_comes_on_top_of_the_lead() {
+    let layout = layout_with_lead(px(14.));
+    assert_eq!(layout.width("source"), Some(px(74.)));
+}
+
+#[test]
+fn a_dragged_width_is_the_whole_cell_and_gets_no_lead_on_top() {
+    let mut layout = layout_with_lead(px(14.));
+    layout.begin_drag("source", px(100.));
+    layout.drag_to(px(130.), 1.0);
+    assert_eq!(
+        layout.width("source"),
+        Some(px(104.)),
+        "the drag starts at the whole cell, 74, and the lead is not added again"
+    );
+}
+
+#[test]
+fn the_limits_clamp_the_whole_width_with_the_lead() {
+    let mut layout = layout_with_lead(px(14.));
+    layout.set_fits(&[("source", px(190.))]);
+    assert_eq!(
+        layout.width("source"),
+        Some(px(200.)),
+        "204 held to the maximum"
+    );
+    layout.set_fits(&[("source", px(10.))]);
+    assert_eq!(
+        layout.width("source"),
+        Some(px(30.)),
+        "24 raised to the minimum"
+    );
 }
 
 // ---- measuring ----
@@ -325,6 +390,59 @@ fn the_titles_sit_after_the_leading_inset_in_the_widths_and_gaps(cx: &mut TestAp
         (centre - (source_right + 4.)).abs() < 0.6,
         "the handle straddles the gap after the source column: {centre} against {}",
         source_right + 4.
+    );
+}
+
+#[gpui::test]
+fn a_title_starts_after_the_lead_of_its_column_and_not_before(cx: &mut TestAppContext) {
+    struct Leading(Entity<ColumnLayout>);
+    impl Render for Leading {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(600.))
+                .child(ColumnHeader::new(self.0.clone(), INSETS))
+        }
+    }
+    let layout = cx.new(|_| layout_with_lead(px(14.)));
+    let (_, cx) = cx.add_window_view(|_, _| Leading(layout));
+    cx.run_until_parked();
+    let header = cx.debug_bounds("column-header").expect("the header");
+    let time = cx
+        .debug_bounds("column-title-time")
+        .expect("the time title");
+    let source = cx
+        .debug_bounds("column-title-source")
+        .expect("the source title");
+    assert_eq!(
+        time.left(),
+        header.left() + INSETS.leading,
+        "no lead, no shift"
+    );
+    // 14 inset, the time column's 80, a gap of 8, then the source's lead.
+    let cell_left = header.left() + px(14. + 80. + 8.);
+    assert_eq!(source.left(), cell_left + px(14.));
+}
+
+#[gpui::test]
+fn the_handle_of_a_column_with_a_lead_stays_on_the_edge_of_the_whole_cell(cx: &mut TestAppContext) {
+    struct Leading(Entity<ColumnLayout>);
+    impl Render for Leading {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(600.))
+                .child(ColumnHeader::new(self.0.clone(), INSETS))
+        }
+    }
+    let layout = cx.new(|_| layout_with_lead(px(14.)));
+    let (_, cx) = cx.add_window_view(|_, _| Leading(layout));
+    cx.run_until_parked();
+    let header = cx.debug_bounds("column-header").expect("the header");
+    let right = f32::from(header.left()) + 14. + 80. + 8. + 74.;
+    let centre = f32::from(handle(cx).center().x);
+    assert!(
+        (centre - (right + 4.)).abs() < 0.6,
+        "{centre} against {}",
+        right + 4.
     );
 }
 

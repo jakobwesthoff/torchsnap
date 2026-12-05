@@ -23,20 +23,22 @@ const INSETS: ColumnInsets = ColumnInsets {
 
 /// The console's five columns with content widths of its sample rows: the
 /// time, level and host columns are fixed, the source column can be
-/// dragged and the message fills the rest.
+/// dragged and the message fills the rest. The source column keeps room
+/// for the dot its rows draw before each name, so its title starts over
+/// the names.
 fn layout(window: &mut Window, cx: &mut App, id: &'static str) -> Entity<ColumnLayout> {
     window.use_keyed_state(id, cx, |_, _| {
         let mut layout = ColumnLayout::new([
             ColumnSpec::new("time", "Time", Resize::Fixed),
             ColumnSpec::new("level", "Level", Resize::Fixed),
-            ColumnSpec::new("source", "Source", Resize::Drag),
+            ColumnSpec::new("source", "Source", Resize::Drag).lead(px(14.)),
             ColumnSpec::new("host", "", Resize::Fixed),
             ColumnSpec::new("message", "Message", Resize::Fill),
         ]);
         layout.set_fits(&[
             ("time", px(80.)),
             ("level", px(40.)),
-            ("source", px(80.)),
+            ("source", px(66.)),
             ("host", px(28.)),
         ]);
         layout

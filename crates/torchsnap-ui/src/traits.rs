@@ -30,7 +30,8 @@ pub trait Selectable: Sized {
 }
 
 /// A control that comes in the sizes of [`ButtonSize`]. A control draws
-/// each size at a fixed size of its own.
+/// each size at a fixed size of its own. Buttons, selects and field frames
+/// of one size are equally high, so they line up in a row.
 pub trait Sizable: Sized {
     #[must_use]
     fn with_size(self, size: ButtonSize) -> Self;

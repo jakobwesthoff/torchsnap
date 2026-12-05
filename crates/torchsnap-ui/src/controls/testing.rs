@@ -98,6 +98,31 @@ pub(crate) fn paints_border(cx: &mut VisualTestContext, colour: gpui::Hsla) -> b
     })
 }
 
+/// The border colour of the quad that covers exactly the element named by
+/// `selector` in the last frame. `None` when no quad borders it.
+pub(crate) fn border_colour(
+    cx: &mut VisualTestContext,
+    selector: &'static str,
+) -> Option<gpui::Hsla> {
+    let wanted = cx.debug_bounds(selector)?;
+    cx.update(|window, _| {
+        let scale = window.scale_factor();
+        window
+            .painted_quads()
+            .iter()
+            .rev()
+            .find(|quad| {
+                let bounds = logical(quad.bounds, scale);
+                quad.border_widths.top.0 > 0.0
+                    && (f32::from(bounds.origin.x) - f32::from(wanted.origin.x)).abs() < 0.51
+                    && (f32::from(bounds.origin.y) - f32::from(wanted.origin.y)).abs() < 0.51
+                    && (f32::from(bounds.size.width) - f32::from(wanted.size.width)).abs() < 0.51
+                    && (f32::from(bounds.size.height) - f32::from(wanted.size.height)).abs() < 0.51
+            })
+            .map(|quad| quad.border_color)
+    })
+}
+
 /// The clip of the focus ring's quad in the last frame, in logical pixels.
 pub(crate) fn ring_clip(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
     cx.update(|window, cx| {

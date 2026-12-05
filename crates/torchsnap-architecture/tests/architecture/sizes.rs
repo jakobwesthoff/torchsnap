@@ -18,10 +18,11 @@ const SPACING_METHODS: &[&str] = &[
 ];
 
 /// How many `px(<number>)` gaps, paddings and margins torchsnap-ui and
-/// torchsnap-app hold outside their tests, measured on 2026-12-01 (84 in torchsnap-ui, 51 in torchsnap-app). Spacing
-/// has no step to name for every value, so the existing sites stay; the
-/// count may only go down, so new code takes `Metrics::space`.
-const MAX_RAW_SPACING_SITES: usize = 135;
+/// torchsnap-app hold outside their tests, measured on 2026-12-01 (59 in
+/// torchsnap-ui, 58 in torchsnap-app). Spacing has no step to name for
+/// every value, so the existing sites stay; the count may only go down, so
+/// new code takes `Metrics::space`.
+const MAX_RAW_SPACING_SITES: usize = 117;
 
 /// Whether `expr` starts with a number, as the argument of `px(` does for
 /// `px(12.)` and `px(12. * scale)`. A constant, a variable or a

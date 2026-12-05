@@ -97,6 +97,9 @@ pub(super) fn level_color(colors: &AppColors, level: Level) -> gpui::Hsla {
 pub(super) const SOURCE_DOT: f32 = 8.0;
 /// The space between that dot and the name.
 pub(super) const SOURCE_DOT_GAP: f32 = 6.0;
+/// The room the dot takes at the start of a source cell. The Source column
+/// reserves it, so the header's title stands over the names.
+pub(super) const SOURCE_LEAD: gpui::Pixels = gpui::px(SOURCE_DOT + SOURCE_DOT_GAP);
 
 /// The colour of the dot before a source's name. A gadget takes the colour
 /// of its position among the gadgets seen. The host is not one of them and
@@ -451,6 +454,9 @@ fn record_row(
     let dot_color = source_dot_color(&palette, &app_colors, model.read(cx).dot_position(&source));
 
     let columns = columns.read(cx);
+    // The dot sits in the room the column reserves in front of the names,
+    // which is also where the header's title starts.
+    let lead = columns.lead("source");
     let source_cell = source_accessible(&source)
         .apply(
             columns
@@ -460,7 +466,6 @@ fn record_row(
         .debug_selector(cell_selector("console-source", seq))
         .flex()
         .items_center()
-        .gap(px(SOURCE_DOT_GAP))
         .overflow_hidden()
         .cursor_pointer()
         .text_color(palette.text_secondary)
@@ -469,15 +474,17 @@ fn record_row(
             source_model.update(cx, |model, cx| model.only_source(&source_target, cx));
         })
         .child(
-            div()
-                .debug_selector(cell_selector("console-source-dot", seq))
-                .size(px(SOURCE_DOT))
-                .flex_none()
-                .rounded_full()
-                .bg(dot_color),
+            div().w(lead).flex_none().child(
+                div()
+                    .debug_selector(cell_selector("console-source-dot", seq))
+                    .size(px(SOURCE_DOT))
+                    .rounded_full()
+                    .bg(dot_color),
+            ),
         )
         .child(
             div()
+                .debug_selector(cell_selector("console-source-name", seq))
                 .flex_1()
                 .min_w_0()
                 .overflow_hidden()

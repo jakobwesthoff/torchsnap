@@ -21,17 +21,18 @@ use gpui::prelude::FluentBuilder;
 use gpui::{
     App, ClickEvent, ElementId, Entity, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, div, px, svg, transparent_black,
+    Subscription, Window, div, px, svg,
 };
 
 use crate::a11y::{Accessible, Role};
-use crate::focus_ring::{Placement, focus_ring};
 use crate::overlay::popover::Popover;
 use crate::scroll::{ScrollView, child_id};
-use crate::theme;
-use crate::traits::Disableable;
+use crate::theme::{self, Metrics};
+use crate::traits::{Disableable, Sizable};
+use torchsnap_ui_kit::components::ButtonSize;
 
 use super::check_box::check_box;
+use super::field_box::field_box;
 use super::interaction::DISABLED_OPACITY;
 
 /// One choice: the value that is reported and the text shown for it.
@@ -198,6 +199,7 @@ pub struct Select {
     summary: Option<SharedString>,
     accessible: Accessible,
     width: f32,
+    size: ButtonSize,
     default_open: bool,
     on_change: Option<ChangeHandler>,
 }
@@ -213,8 +215,6 @@ impl Select {
     const LIST_BORDER: f32 = 1.0;
     /// The diameter of an option's colour dot.
     pub const DOT: f32 = 8.0;
-    /// The width of the 2 px ring slot around the closed control.
-    const RING: f32 = 2.0;
 
     /// A select that chooses one of `options`; `selected` is the value
     /// shown, if any. The control has no text of its own while nothing is
@@ -261,6 +261,7 @@ impl Select {
             summary: None,
             accessible: Accessible::labelled(Role::ComboBox, aria_label),
             width: Self::DEFAULT_WIDTH,
+            size: ButtonSize::Small,
             default_open: false,
             on_change: None,
         }
@@ -472,6 +473,7 @@ impl RenderOnce for Select {
             summary,
             accessible,
             width,
+            size,
             default_open,
             on_change,
         } = self;
@@ -544,16 +546,14 @@ impl RenderOnce for Select {
             state,
         });
 
-        // The ring slot is a transparent 2 px border, so focusing never
-        // moves the box inside it.
-        let mut trigger = div()
+        let ring_focus = (!disabled).then_some(&focus);
+        let mut trigger = field_box(size, ring_focus, cx)
             .id((id.clone(), "trigger"))
             .debug_selector(|| "select-trigger".into())
             .w_full()
-            .h(metrics.control_md)
-            .border(px(Self::RING))
-            .border_color(transparent_black())
-            .rounded(metrics.radius_lg)
+            .justify_between()
+            .gap(Metrics::space(2.))
+            .text_color(trigger_colour(showing_placeholder, &palette))
             .aria_expanded(open);
         let accessible = match chosen {
             Some(chosen) => accessible.valued(chosen),
@@ -568,37 +568,15 @@ impl RenderOnce for Select {
             trigger
                 .track_focus(&focus)
                 .cursor_pointer()
-                .child(focus_ring(
-                    &focus,
-                    f32::from(metrics.radius_md),
-                    Placement::OUTSIDE,
-                    cx,
-                ))
                 .on_click(move |event, window, cx| on_click.on_trigger_click(event, window, cx))
                 .on_key_down(move |event, _, cx| on_key.on_key_down(event, cx))
         };
-        let trigger = trigger.child(
-            div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap(px(8.))
-                .px(px(8.))
-                .rounded(metrics.radius_md)
-                .border_1()
-                .border_color(palette.border_input)
-                .bg(palette.surface)
-                .text_scale(TextSize::Md, &crate::theme::metrics(cx))
-                .text_color(trigger_colour(showing_placeholder, &palette))
-                .child(div().flex_1().truncate().child(text))
-                .child(
-                    svg()
-                        .path(CHEVRON_PATH)
-                        .size(px(14.))
-                        .flex_none()
-                        .text_color(palette.text_muted),
-                ),
+        let trigger = trigger.child(div().flex_1().truncate().child(text)).child(
+            svg()
+                .path(CHEVRON_PATH)
+                .size(px(14.))
+                .flex_none()
+                .text_color(palette.text_muted),
         );
 
         let rows_view = list_rows
@@ -695,3 +673,11 @@ impl Disableable for Select {
 #[cfg(test)]
 #[path = "select_tests.rs"]
 mod tests;
+
+/// The closed control is as high as a button of the same size.
+impl Sizable for Select {
+    fn with_size(mut self, size: ButtonSize) -> Self {
+        self.size = size;
+        self
+    }
+}

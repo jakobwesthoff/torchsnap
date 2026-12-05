@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::controls::{
-    Button, ConfirmButton, CopyButton, FilterPill, SegmentedControl, Select, Slider, Switch,
+    Button, ConfirmButton, CopyButton, FieldFrame, FilterPill, SegmentedControl, Select, Slider,
+    Switch,
 };
 use crate::layout::row::Row;
 use crate::layout::sidebar::SidebarItem;
@@ -58,4 +59,6 @@ fn the_controls_implement_the_traits_they_are_listed_for() {
     sizable::<Button>();
     sizable::<ConfirmButton>();
     sizable::<CopyButton>();
+    sizable::<Select>();
+    sizable::<FieldFrame>();
 }

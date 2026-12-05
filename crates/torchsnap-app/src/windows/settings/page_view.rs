@@ -24,17 +24,17 @@ use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
-    Focusable as _, Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    SharedString, Styled as _, Subscription, Task, WeakEntity, Window, div, px,
+    Hsla, InteractiveElement as _, IntoElement, ParentElement as _, Render, SharedString,
+    Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use serde_json::{Value, json};
 use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
-    Button, ConfirmButton, SegmentOption, SegmentedControl, Select, SelectOption, Slider,
+    Button, ConfirmButton, FieldFrame, SegmentOption, SegmentedControl, Select, SelectOption,
+    Slider,
 };
-use torchsnap_ui::focus_ring::{Placement, focus_ring};
 use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
@@ -133,7 +133,6 @@ const MAX_SEGMENTS: usize = 4;
 /// How much of a page shows while its source is not enabled.
 const GREYED_OPACITY: f32 = 0.5;
 
-/// The corner radius of a text field's frame, which its focus ring follows.
 /// The width of the controls that have none of their own.
 const CONTROL_WIDTH: f32 = 220.0;
 const SLIDER_WIDTH: f32 = 260.0;
@@ -763,7 +762,7 @@ impl PageView {
                         .entity
                         .update(cx, |field, cx| field.set_disabled(off, cx));
                 }
-                let framed = self.field_frame(pos, field, off, weak, cx);
+                let framed = self.field_control(pos, field, off, weak);
                 let mut elements = vec![
                     row(row_id, label, description, control(pos, framed), off).into_any_element(),
                 ];
@@ -914,39 +913,22 @@ impl PageView {
         }
     }
 
-    /// The frame a text field has no look for itself: border, fill and
-    /// the Escape key that gives the stored value back.
-    fn field_frame(
+    /// The control of a text or number item: the field in its frame, and
+    /// the Escape key that gives the stored value back while the field is
+    /// on.
+    fn field_control(
         &self,
         pos: Pos,
         field: &Field,
         off: bool,
         weak: WeakEntity<Self>,
-        cx: &App,
     ) -> AnyElement {
-        let palette = theme::palette(cx);
-        let border = if field.problem.is_some() {
-            palette.danger
-        } else {
-            palette.border_input
-        };
-        // The focus ring follows the frame's corners.
-        let frame_radius = torchsnap_ui::theme::metrics(cx).radius_md;
-        let mut frame = div()
-            .debug_selector(|| "settings-field-frame".into())
-            .w(px(CONTROL_WIDTH))
-            .h(px(28.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .rounded(frame_radius)
-            .border_1()
-            .border_color(border)
-            .bg(palette.surface)
-            .text_scale_size(TextSize::Md, &torchsnap_ui::theme::metrics(cx))
-            .text_color(palette.text);
+        let frame = FieldFrame::new(field.entity.clone())
+            .width(CONTROL_WIDTH)
+            .invalid(field.problem.is_some());
+        let mut control = div().child(frame);
         if !off {
-            frame = frame.on_key_down(move |event, window, cx| {
+            control = control.on_key_down(move |event, window, cx| {
                 if event.keystroke.key != "escape" {
                     return;
                 }
@@ -963,20 +945,7 @@ impl PageView {
                 }
             });
         }
-        // A disabled field keeps focus when it was focused as it became
-        // disabled, but it takes no keys, so it shows no ring.
-        let ring = (!off).then(|| {
-            focus_ring(
-                &field.entity.focus_handle(cx),
-                f32::from(frame_radius),
-                Placement::bordered(1.),
-                cx,
-            )
-        });
-        frame
-            .child(field.entity.clone())
-            .children(ring)
-            .into_any_element()
+        control.into_any_element()
     }
 
     fn stats_elements(

@@ -6,25 +6,29 @@
 //! that has them: `Disableable`, `Sizable` and `Selectable`. Each line
 //! shows a control without the state next to the same control with it, so
 //! a control that ignores the state draws two equal halves in the
-//! reference. `Row` and `DropZone` have no disabled look, so only their
+//! reference. The small size is shown on the buttons, the select and the
+//! text field's frame, which share one height. `Row` and `DropZone` have no disabled look, so only their
 //! accessibility tests can catch them. The sample texts are demo content.
 
-use gpui::{AnyElement, App, Div, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    AnyElement, App, Div, Entity, IntoElement, ParentElement, SharedString, Styled, Window, div, px,
+};
 
 use super::{Story, sample_text};
 use torchsnap_ui::controls::drop_zone::DropZone;
 use torchsnap_ui::controls::{
-    Button, ConfirmButton, CopyButton, FilterPill, SegmentOption, SegmentedControl, Select,
-    SelectOption, Slider, Switch,
+    Button, ConfirmButton, CopyButton, FieldFrame, FilterPill, SegmentOption, SegmentedControl,
+    Select, SelectOption, Slider, Switch,
 };
 use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::sidebar::SidebarItem;
 use torchsnap_ui::prelude::*;
+use torchsnap_ui::text::text_field::TextField;
 
 pub const STORIES: &[Story] = &[
     Story::new("Shared states", "disabled", disabled).sized(560.0, 500.0),
-    Story::new("Shared states", "small", small).sized(560.0, 120.0),
+    Story::new("Shared states", "small", small).sized(560.0, 230.0),
     Story::new("Shared states", "selected", selected).sized(560.0, 160.0),
 ];
 
@@ -123,7 +127,18 @@ fn disabled(_: &mut Window, cx: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn small(_: &mut Window, _: &mut App) -> AnyElement {
+/// A text field that keeps its text from one frame to the next.
+fn text_field(id: &'static str, window: &mut Window, cx: &mut App) -> Entity<TextField> {
+    window.use_keyed_state(SharedString::from(id), cx, |window, cx| {
+        let mut field = TextField::new(id, "Search", window, cx);
+        field.set_text("calculator", window, cx);
+        field
+    })
+}
+
+fn small(window: &mut Window, cx: &mut App) -> AnyElement {
+    let regular_field = text_field("shared-field-regular", window, cx);
+    let small_field = text_field("shared-field-small", window, cx);
     column()
         .child(pair(
             Button::new("shared-button-regular", "Retry"),
@@ -136,6 +151,26 @@ fn small(_: &mut Window, _: &mut App) -> AnyElement {
         .child(pair(
             CopyButton::new("shared-copy-regular", "ssh-ed25519 AAAA", "Copy", "Copied").regular(),
             CopyButton::new("shared-copy-small", "ssh-ed25519 AAAA", "Copy", "Copied").small(),
+        ))
+        .child(pair(
+            Select::new(
+                "shared-select-regular",
+                "Level",
+                levels(),
+                Some("warn".into()),
+            )
+            .regular(),
+            Select::new(
+                "shared-select-small",
+                "Level",
+                levels(),
+                Some("warn".into()),
+            )
+            .small(),
+        ))
+        .child(pair(
+            FieldFrame::new(regular_field).regular(),
+            FieldFrame::new(small_field).small(),
         ))
         .into_any_element()
 }

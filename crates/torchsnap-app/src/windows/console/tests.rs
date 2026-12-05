@@ -407,7 +407,7 @@ fn the_record_list_draws_its_focus_ring_along_its_own_edge(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut TestAppContext) {
+fn the_filter_draws_its_focus_ring_round_its_field_frame(cx: &mut TestAppContext) {
     use torchsnap_ui::focus_ring::REACH;
     use torchsnap_ui::test_support::ring::ring_quad;
 
@@ -420,9 +420,7 @@ fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut
         })
         .expect("alive");
     visual.simulate_keystrokes("cmd-f");
-    let frame = visual
-        .debug_bounds("console-filter-frame")
-        .expect("laid out");
+    let frame = visual.debug_bounds("field-frame").expect("laid out");
     let (ring, radius) = ring_quad(visual).expect("a ring round the focused filter");
     let reach = gpui::px(REACH);
     assert_eq!(ring.origin, frame.origin - gpui::point(reach, reach));
@@ -431,6 +429,63 @@ fn the_filter_draws_its_focus_ring_round_a_frame_with_room_for_the_text(cx: &mut
         radius,
         f32::from(torchsnap_ui::theme::Metrics::standard().radius_md) + REACH
     );
+}
+
+#[gpui::test]
+fn the_filter_and_the_source_select_are_as_high_as_a_small_button(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (_, visual) = window(cx);
+    let filter = visual.debug_bounds("field-frame").expect("laid out");
+    let select = visual.debug_bounds("select-trigger").expect("laid out");
+    let small = torchsnap_ui::controls::Button::height(
+        torchsnap_ui::prelude::ButtonSize::Small,
+        &torchsnap_ui::theme::Metrics::standard(),
+    );
+    assert_eq!(filter.size.height, small);
+    assert_eq!(select.size.height, small);
+    assert_eq!(filter.top(), select.top());
+    assert_eq!(
+        filter.left(),
+        select.right() + gpui::px(TOOLBAR_GAP),
+        "the toolbar's gap separates the two"
+    );
+}
+
+#[gpui::test]
+fn the_filter_fills_the_second_row_up_to_the_counter(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    send_three_with_operations(&fake, visual);
+
+    let filter = visual.debug_bounds("field-frame").expect("laid out");
+    let counter = visual.debug_bounds("console-counter").expect("laid out");
+    assert_eq!(
+        filter.right() + gpui::px(TOOLBAR_GAP),
+        counter.left(),
+        "no operation chip: the filter runs up to the counter and a gap"
+    );
+
+    handle
+        .update(visual, |window, _, cx| {
+            window
+                .model
+                .update(cx, |model, cx| model.set_operation(Some(7), cx));
+        })
+        .expect("alive");
+    visual.run_until_parked();
+    let with_chip = visual.debug_bounds("field-frame").expect("laid out");
+    let counter = visual.debug_bounds("console-counter").expect("laid out");
+    assert!(
+        with_chip.size.width < filter.size.width,
+        "the chip takes room from the filter"
+    );
+    assert!(
+        with_chip.right() + gpui::px(2. * TOOLBAR_GAP) < counter.left(),
+        "the chip sits between the filter and the counter, a gap on each side"
+    );
+    assert_eq!(with_chip.left(), filter.left());
 }
 
 #[gpui::test]
@@ -1538,6 +1593,31 @@ fn a_long_source_name_is_not_cut_off(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_source_title_starts_where_the_source_names_of_the_rows_start(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_in_utc(&fake, cx);
+    let (_, visual) = window(cx);
+    fake.send(vec![timed(1, None), timed(2, Some("clipboard"))], 0);
+    visual.run_until_parked();
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+
+    let title = visual
+        .debug_bounds("column-title-source")
+        .expect("the source title");
+    for seq in [1, 2] {
+        let source = cell(visual, "console-source", seq);
+        let name = cell(visual, "console-source-name", seq);
+        assert_eq!(
+            name.left(),
+            source.left() + rows::SOURCE_LEAD,
+            "the name of record {seq} follows the dot's room"
+        );
+        assert_eq!(title.left(), name.left(), "the title over record {seq}");
+    }
+}
+
+#[gpui::test]
 fn every_source_cell_starts_with_a_dot_before_the_name(cx: &mut TestAppContext) {
     let fake = FakeConsole::new();
     open_in_utc(&fake, cx);
@@ -1548,7 +1628,7 @@ fn every_source_cell_starts_with_a_dot_before_the_name(cx: &mut TestAppContext) 
     visual.run_until_parked();
 
     for seq in [1, 2] {
-        let cell = cell(visual, "console-source", seq);
+        let source = cell(visual, "console-source", seq);
         let dot = visual
             .debug_bounds(Box::leak(
                 format!("console-source-dot-{seq}").into_boxed_str(),
@@ -1556,8 +1636,9 @@ fn every_source_cell_starts_with_a_dot_before_the_name(cx: &mut TestAppContext) 
             .unwrap_or_else(|| panic!("the source cell of record {seq} has no dot"));
         assert_eq!(f32::from(dot.size.width), rows::SOURCE_DOT);
         assert_eq!(f32::from(dot.size.height), rows::SOURCE_DOT);
-        assert_eq!(dot.left(), cell.left(), "the dot leads the cell");
-        assert!(dot.right() < cell.right());
+        assert_eq!(dot.left(), source.left(), "the dot leads the cell");
+        let name = cell(visual, "console-source-name", seq);
+        assert!(dot.right() <= name.left(), "the dot ends before the name");
     }
 }
 
@@ -1605,10 +1686,10 @@ fn the_source_column_holds_the_dot_and_the_longest_name(cx: &mut TestAppContext)
             &[name.into()],
         )
     });
-    assert!(
-        cell.size.width >= needed + gpui::px(rows::SOURCE_DOT + rows::SOURCE_DOT_GAP),
-        "{:?} leaves no room for the dot next to {needed:?}",
-        cell.size.width
+    assert_eq!(
+        cell.size.width,
+        needed + rows::SOURCE_LEAD,
+        "the longest name and the room of the dot, no more"
     );
 }
 

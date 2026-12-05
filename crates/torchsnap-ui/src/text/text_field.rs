@@ -15,9 +15,9 @@
 //! label, text) from its owner and reads its colours from the theme. Font,
 //! size and line height come from the surrounding text style; the frame
 //! around the field (border, padding, background) is the owner's, and so
-//! is the focus ring, which the owner draws round its frame with
-//! [`focus_ring`](crate::focus_ring::focus_ring) and the field's focus
-//! handle.
+//! is the focus ring. [`FieldFrame`](crate::controls::FieldFrame) draws
+//! both, as a [`Select`](crate::controls::Select) of the same size has
+//! them.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
