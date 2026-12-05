@@ -43,26 +43,26 @@ pub fn ring_quad(cx: &mut VisualTestContext) -> Option<(Bounds<Pixels>, f32)> {
     })
 }
 
-/// Whether any ring quad of the last frame reaches beyond the clip its
-/// ancestors give it, so that part of the ring is cut off. `None` when no
-/// ring is painted.
+/// Whether the clip of the ancestors cuts part of the focus ring off in
+/// the last frame. `None` when no ring is painted. GPUI paints the ring's
+/// border in several quads, each with a clip that covers its own strip,
+/// so the check compares the ring with the union of the clips.
 pub fn ring_is_clipped(cx: &mut VisualTestContext) -> Option<bool> {
     cx.update(|window, cx| {
         let ring = crate::theme::palette(cx).focus_ring;
         let scale = window.scale_factor();
-        let mut quads = window
+        let quads: Vec<_> = window
             .painted_quads()
             .into_iter()
             .filter(|quad| is_ring(quad.border_color, ring) && quad.border_widths.top.0 > 0.0)
-            .peekable();
-        quads.peek()?;
-        Some(quads.any(|quad| {
-            let (bounds, mask) = (
-                logical(quad.bounds, scale),
-                logical(quad.content_mask.bounds, scale),
-            );
-            mask.intersect(&bounds) != bounds
-        }))
+            .collect();
+        let first = quads.first()?;
+        let bounds = logical(first.bounds, scale);
+        let visible = quads
+            .iter()
+            .map(|quad| logical(quad.content_mask.bounds, scale))
+            .reduce(|a, b| a.union(&b))?;
+        Some(visible.intersect(&bounds) != bounds)
     })
 }
 

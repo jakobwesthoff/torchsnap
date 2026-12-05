@@ -18,6 +18,7 @@ use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::disclosure::Disclosure;
 use torchsnap_ui::controls::tag::Tag;
+use torchsnap_ui::focus_ring::REACH;
 use torchsnap_ui::overlay::modal::Modal;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
@@ -120,7 +121,10 @@ fn body(view: &ReviewView, request_id: &str, nodes: &Nodes, cx: &App) -> AnyElem
             .into_any_element()
     };
     // A gadget with many grants outgrows the window, so the body
-    // scrolls inside the card and the buttons stay in view.
+    // scrolls inside the card and the buttons stay in view. A scrolling
+    // box clips the focus rings of the controls at its edge. Padding of
+    // the rings' reach keeps them inside, and the same negative margin
+    // leaves the text where it was.
     let mut column = div()
         .id("install-review-body")
         .flex()
@@ -128,6 +132,8 @@ fn body(view: &ReviewView, request_id: &str, nodes: &Nodes, cx: &App) -> AnyElem
         .gap(px(12.))
         .min_w_0()
         .max_h(px(BODY_MAX_HEIGHT))
+        .p(px(REACH))
+        .m(px(-REACH))
         .overflow_y_scroll();
     match &view.body {
         Body::Reading { file_name } => {

@@ -381,3 +381,38 @@ fn enter_installs_a_request_that_arrives_while_the_window_is_open(cx: &mut TestA
     cx.run_until_parked();
     assert_eq!(calls(&fake, "confirm"), ["confirm r1"]);
 }
+
+#[gpui::test]
+fn the_ring_of_the_copy_button_in_the_review_body_is_not_cut_off(cx: &mut TestAppContext) {
+    use torchsnap_ui::controls::Button;
+    use torchsnap_ui::test_support::ring::{ring_is_clipped, ring_quad};
+
+    let mut failed = request("req-1");
+    failed.state = RequestStateView::Failed {
+        message: "The archive is damaged.".to_owned(),
+    };
+    let (_, mut cx) = open_with(cx, vec![failed], Vec::new());
+    // The modal focuses its footer button. Tab reaches the copy button, a
+    // small button in the body.
+    let small = Button::SMALL_HEIGHT + 2. * torchsnap_ui::focus_ring::REACH;
+    let mut ring = None;
+    for _ in 0..4 {
+        ring = ring_quad(&mut cx).map(|(ring, _)| ring);
+        if ring.is_some_and(|ring| f32::from(ring.size.height) == small) {
+            break;
+        }
+        cx.simulate_keystrokes("tab");
+        cx.run_until_parked();
+    }
+    let ring = ring.expect("a ring round the focused button");
+    assert_eq!(
+        f32::from(ring.size.height),
+        small,
+        "tab did not reach the copy button: {ring:?}"
+    );
+    assert_eq!(
+        ring_is_clipped(&mut cx),
+        Some(false),
+        "the review body cuts the ring of the copy button off"
+    );
+}
