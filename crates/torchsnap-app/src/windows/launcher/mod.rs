@@ -156,9 +156,15 @@ impl Launcher {
 
         // Any key other than a bare modifier clears the footer error. The
         // observer runs after dispatch, so the key that starts a failing
-        // action clears the old error before the new one arrives.
-        let keystrokes = cx.observe_keystrokes(|this, _, _, cx| {
-            if this.action_error.take().is_some() {
+        // action clears the old error before the new one arrives. GPUI
+        // reports a modifier pressed and released on its own as a key
+        // named after the modifier.
+        let keystrokes = cx.observe_keystrokes(|this, event, _, cx| {
+            let lone_modifier = matches!(
+                event.keystroke.key.as_str(),
+                "shift" | "control" | "alt" | "platform" | "function"
+            );
+            if !lone_modifier && this.action_error.take().is_some() {
                 cx.notify();
             }
         });
@@ -1070,6 +1076,30 @@ mod tests {
         });
         cx.simulate_keystrokes("down");
         launcher.read_with(cx, |launcher, _| assert_eq!(launcher.action_error, None));
+    }
+
+    #[gpui::test]
+    fn a_lone_modifier_keeps_the_action_error(cx: &mut TestAppContext) {
+        let backend = backend(entries(&[("failing", &[ActionSlot::Primary])]));
+        let (launcher, cx) = launcher(backend, cx);
+        type_query(&launcher, "i", cx);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+
+        // Pressing and releasing Shift, Cmd, Alt or Ctrl alone.
+        for modifiers in [
+            gpui::Modifiers::shift(),
+            gpui::Modifiers::command(),
+            gpui::Modifiers::alt(),
+            gpui::Modifiers::control(),
+        ] {
+            cx.simulate_modifiers_change(modifiers);
+            cx.simulate_modifiers_change(gpui::Modifiers::none());
+        }
+        launcher.read_with(cx, |launcher, _| assert!(launcher.action_error.is_some()));
+
+        cx.simulate_keystrokes("down");
+        launcher.read_with(cx, |launcher, _| assert!(launcher.action_error.is_none()));
     }
 
     #[gpui::test]
