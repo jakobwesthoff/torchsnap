@@ -14,8 +14,8 @@ gadget reactivity, and a shortcut-reactor signal for global hotkey
 re-registration.
 
 Change propagation (ADR 0006), per-gadget coalescing (ADR 0026), and the
-WASM `settings` / `lifecycle::on-setting-changed` interfaces (ADR 0029)
-are the three load-bearing mechanisms.
+WASM `settings` interface (ADR 0029) with the `setting-changed` event of
+`gadget-events` (ADR 0119) are the three load-bearing mechanisms.
 
 ## Key Layout
 
@@ -175,8 +175,11 @@ Threading model:
 - `dispatch` runs the callback inline on the draining thread, also for
   changes other callers enqueued. For a setting change the slot's
   handler calls `gadget.setting_changed(k, v.clone())`, which for
-  native gadgets is whatever the gadget implements and for WASM gadgets
-  crosses the wasmtime boundary.
+  native gadgets is whatever the gadget implements. For WASM gadgets it
+  queues a setting event on the gadget's lane and returns without
+  waiting for the guest (`WasmGadgetBridge::setting_changed`). Turning
+  a WASM gadget off on this thread waits for a running call: up to 3
+  seconds, one 50 ms tick and 1 second more (ADR 0119).
 
 The queue lock is released before each callback runs, so a callback
 may enqueue. A panicking callback leaves `draining` set, and the
@@ -208,16 +211,20 @@ relative keys.
 - `initialize_settings` reads `[settings]` from the manifest
   (`manifest.toml`) and calls `settings.ensure(key, json_value)` for
   every entry, converting TOML values to JSON.
-- `enable()` clones `ctx.settings` (a `GadgetSettings`) and stashes
-  it on the wasmtime store data via `instance.set_settings(...)`
-  *before* invoking the guest's `enable()`, so the guest can call
-  `settings::get` from within its own initialization.
-- `disable()` calls `instance.clear_settings()` so subsequent host
-  imports see the unset/no-op behavior.
+- `initialize_settings` also writes the default combo of each
+  `[shortcuts]` entry under `shortcut.<id>`.
+- With `[permissions] settings = true`, the instance's capability
+  bundle holds a `GadgetSettings` handle (`caps.settings`), so the
+  guest can call `settings::get` from its own `enable()`. Without the
+  permission a component that imports `settings` does not start (the
+  interface gate, ADR 0117).
 - `setting_changed` re-encodes the `serde_json::Value` to a JSON
-  string and calls `instance.on_setting_changed(key, &json)`. By the
-  time this fires, the `CoalescingDispatcher` has already collapsed
-  rapid same-key writes.
+  string and queues it on the gadget's lane as a setting event, which
+  reaches the guest as `setting-changed(setting-change)` in a
+  `gadget-events.update` call. Setting changes that wait together run
+  in one call, oldest first. By the time this fires, the
+  `CoalescingDispatcher` has already collapsed rapid same-key
+  writes.
 
 `GadgetSettings` (`crates/torchsnap-core/src/settings/mod.rs`) carries the
 store plus a `gadgets.<id>.` prefix. `get_raw(key)` returns the
@@ -227,23 +234,32 @@ their bucket regardless of the key string they pass.
 ### WIT contracts
 
 ```wit
+// torchsnap:host
 interface settings {
   get: func(key: string) -> option<string>;
 }
 
-interface lifecycle {
-  enable: func() -> result<_, string>;
-  disable: func();
-  on-setting-changed: func(key: string, value: string);
+// torchsnap:gadget, ui-types and gadget-events
+record setting-change {
+  key: string,
+  value: string,   // JSON, as in settings.get
+}
+
+variant gadget-event {
+  // ...
+  setting-changed(setting-change),
+  // ...
 }
 ```
 
 Values cross the boundary as JSON-encoded strings (`"true"`, `"42"`,
 `"\"hello\""`, `"{\"a\":1}"`) because WIT has no opaque value type.
 `none` means the key has never been set in the store, neither by
-manifest defaults nor by a runtime write. `enable` returns a
-`result`: an `err(string)` disables the gadget and the string is
-logged.
+manifest defaults nor by a runtime write.
+
+<!-- docs-rewrite: changes with R6 -->
+The `setting-events.on-setting-changed` export is still in the WIT;
+the host does not call it.
 
 ### SDK helpers
 
@@ -269,20 +285,29 @@ let manual: String = settings::get_or_else("manualToken", String::new);
 
 ### Reacting to changes
 
+A gadget written with the SDK gets `GadgetEvent::Setting { key, value }`
+in `Gadget::update`, with `value` decoded to a `serde_json::Value`.
+ZeroTier starts its token check again when the user pastes a token:
+
 ```rust
-impl LifecycleGuest for ZeroTierGadget {
-    fn on_setting_changed(key: String, _value: String) {
-        if key == "manualToken" {
-            // re-resolve token, invalidate caches, etc.
+fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
+    match event {
+        // ...
+        GadgetEvent::Setting { key, .. } if key == "manualToken" => {
+            // The user pasted a new token; re-resolve and
+            // re-validate against the daemon.
+            begin_auth(self.runtime.get_mut())
         }
+        _ => Cmd::none(),
     }
 }
 ```
 
-`value` is the new JSON-encoded string. Gadgets typically re-read
-through the typed `settings::get_or` helper rather than parsing
-`value` inline. The WIT argument exists so the guest doesn't have to
-cross the boundary again, but type-safe access is more ergonomic.
+The calculator instead keeps each setting in a field of its state and
+reads the new value from `value` (`apply_setting` in
+`gadgets/calculator/src/lib.rs`). A change whose value is not JSON is
+dropped with a warn record before it reaches `update`. The `Cmd` of a
+setting change honours `refresh_search` and `report_problem` only.
 
 ## Manifest Defaults
 
@@ -305,8 +330,9 @@ wrapper over `tokio::sync::watch::Receiver<Value>`. Subscribers obtain
 one via `SettingsNotifier::watch_with_initial(key, initial)` and call
 `.get()`, `.changed().await`, or `.blocking_changed()`.
 
-This is **not** part of the gadget-facing API; gadgets use
-`setting_changed` / `on-setting-changed`. `SettingsWatch` survives
+This is **not** part of the gadget-facing API; native gadgets use
+`setting_changed` and WASM gadgets the `setting-changed` event.
+`SettingsWatch` survives
 for non-gadget subsystems that observe global settings:
 
 - `FrecencyStore`: watches its own retention / enable settings.
@@ -338,8 +364,9 @@ pub struct GadgetShortcut {
 
 WASM gadget manifests declare `[shortcuts]` as a map of shortcut
 IDs to `ShortcutDef { label, default }`. `WasmGadgetBridge` implements
-`shortcuts()` and `handle_shortcut()` over them
-(`crates/torchsnap-core/src/wasm/bridge.rs`).
+`shortcuts()` and `handle_shortcut_stamped()` over them
+(`crates/torchsnap-core/src/wasm/bridge.rs`): a press runs alone on the
+gadget's lane as the `shortcut(id)` event of `gadget-events.update`.
 
 ### Registration
 
@@ -365,7 +392,8 @@ runs a full unregister/re-register cycle every time it is called:
    the last answered registration keeps its state, a new or changed one
    shows the failure, and the reactor registers once more.
    The launcher toggle calls `HostServices::on_launcher_shortcut`;
-   gadget shortcuts call `owner.handle_shortcut(&shortcut_id)`.
+   gadget shortcuts call `owner.handle_shortcut_stamped(&shortcut_id,
+   stamp)` with the number of the key press.
 4. The problems replace the previous ones (after a call the host could not
    carry out, as step 3 describes) and the host emits
    `HostEvent::ShortcutProblemsChanged`. `ShortcutsPort::problems`
@@ -373,10 +401,17 @@ runs a full unregister/re-register cycle every time it is called:
    Settings, which words each one in `problem_sentence`
    (`crates/torchsnap-app/src/shared/shortcut_section.rs`).
 
-`handle_shortcut` returns a `PostAction`. If it returns
-`ShowCustomUI { view, data }`, the host calls
-`HostServices::show_launcher_with_gadget_view`. The app logs a warning
-that the view is not available (ADR 0078).
+`handle_shortcut` returns a `NativeOutcome`. The host carries out its
+host share and holds its effects against the shortcut entry point
+(`apply_effects` in `gadget_host.rs`): `open-settings` opens the
+gadget's section in Settings, `open-view` calls
+`HostServices::show_launcher_with_gadget_view`, and `refresh-search` and
+`report-problem` go to the host as from any call. Every other effect is
+dropped with a `gadget.effect` warn record. A failed call is an error
+record `gadget.shortcut`.
+<!-- docs-rewrite: changes with U4 -->
+No window draws gadget views yet, so the app logs the request for a
+view (ADR 0078).
 
 ### Shortcut reactor
 
@@ -407,11 +442,13 @@ pages are built in Rust, native gadgets return theirs from
 writes through the `SettingsModel` described above, so a write in one
 window shows in the others through the same model.
 
-A gadget opens its own settings by returning `PostAction::OpenSettings`
-(`open-settings` in WIT) from `execute()`, typically for the command
-of a "configuration required" entry's `primary` action, as ZeroTier's
-"token not configured" entry does. `GadgetHost::execute` answers it
-with `HostServices::show_settings(Some(gadget_id))`, which opens the
-Settings window with that gadget id as the start section. A gadget id
+A gadget opens its own settings by answering an action with the
+`open-settings` effect (`Cmd::open_settings()` in the SDK), typically
+for the command of a "configuration required" entry's `primary`
+action, as ZeroTier's "token not configured" entry does.
+`GadgetHost::execute` answers it with
+`HostServices::show_settings(Some(gadget_id))`, which opens the
+Settings window with that gadget id as the start section, and hides the
+launcher. A gadget id
 that matches no gadget opens `Destination::FALLBACK`
 (`crates/torchsnap-app/src/windows/settings/destination.rs`).
