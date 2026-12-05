@@ -96,6 +96,14 @@ fn bind_over(path: &std::path::Path) -> std::io::Result<(tokio::net::UnixListene
     Ok((listener, id))
 }
 
+/// What the accept loop serves its connections with, and whom.
+struct Service {
+    registry: Arc<HandlerRegistry>,
+    host: Arc<dyn ControlHost>,
+    /// The effective uid a peer must have to be served.
+    owner: u32,
+}
+
 struct ControlServer {
     registry: Arc<HandlerRegistry>,
     recheck: std::time::Duration,
@@ -103,6 +111,8 @@ struct ControlServer {
     /// The socket file the accept loop currently serves. The loop replaces
     /// it when it binds again.
     bound: Arc<std::sync::Mutex<Option<(PathBuf, SocketId)>>>,
+    /// The effective uid a peer must have to be served.
+    owner: u32,
 }
 
 impl ControlServer {
@@ -116,6 +126,7 @@ impl ControlServer {
             recheck,
             shutdown_tx: None,
             bound: Arc::default(),
+            owner: own_uid(),
         }
     }
 
@@ -132,8 +143,11 @@ impl ControlServer {
         crate::runtime::spawn(serve(
             listener,
             path,
-            Arc::clone(&self.registry),
-            Arc::clone(host),
+            Service {
+                registry: Arc::clone(&self.registry),
+                host: Arc::clone(host),
+                owner: self.owner,
+            },
             Arc::clone(&self.bound),
             self.recheck,
             shutdown_rx,
@@ -155,11 +169,13 @@ impl ControlServer {
 /// exists: a predecessor that quits late can unlink the path after this
 /// process bound it, and nothing could connect then. A file that is there
 /// but is not ours was bound by a process that took over, and stays.
+///
+/// A connection whose peer is not `service.owner` is closed before
+/// anything is read from it.
 async fn serve(
     mut listener: tokio::net::UnixListener,
     path: PathBuf,
-    registry: Arc<HandlerRegistry>,
-    host: Arc<dyn ControlHost>,
+    service: Service,
     bound: Arc<std::sync::Mutex<Option<(PathBuf, SocketId)>>>,
     recheck: std::time::Duration,
     mut shutdown_rx: tokio_watch::Receiver<bool>,
@@ -171,8 +187,13 @@ async fn serve(
             result = listener.accept() => {
                 match result {
                     Ok((stream, _addr)) => {
-                        let registry = Arc::clone(&registry);
-                        let host = Arc::clone(&host);
+                        let peer = stream.peer_cred().map(|cred| cred.uid());
+                        if let Err(reason) = check_peer(peer, service.owner) {
+                            log::warn!("control: refused a connection, {reason}");
+                            continue;
+                        }
+                        let registry = Arc::clone(&service.registry);
+                        let host = Arc::clone(&service.host);
                         tokio::spawn(async move {
                             handle_connection(stream, registry, host).await;
                         });
@@ -207,6 +228,32 @@ async fn serve(
     // covers a server dropped without it.
     if let Some((path, id)) = bound.lock().expect("not poisoned").take() {
         remove_socket_if(&path, id);
+    }
+}
+
+// =========================================================
+// Peer check
+// =========================================================
+
+/// The effective uid of this process, the only user the server serves.
+fn own_uid() -> u32 {
+    // SAFETY: `geteuid` has no preconditions and cannot fail.
+    unsafe { libc::geteuid() }
+}
+
+/// Decides whether a peer whose effective uid is `peer` may talk to a
+/// server that serves `owner`. A peer whose credentials cannot be read is
+/// refused. The error is the reason to log.
+///
+/// The socket's 0600 mode already keeps other users out on both kernels,
+/// but an inheritable ACL entry on a parent directory survives the chmod
+/// on macOS. The peer's uid is checked by the kernel, so it holds then
+/// too.
+fn check_peer(peer: std::io::Result<u32>, owner: u32) -> Result<(), String> {
+    match peer {
+        Ok(uid) if uid == owner => Ok(()),
+        Ok(uid) => Err(format!("its user {uid} is not the server's user {owner}")),
+        Err(e) => Err(format!("its credentials cannot be read: {e}")),
     }
 }
 
@@ -411,8 +458,8 @@ fn private_dir(path: &std::path::Path) -> PathBuf {
 
 /// Connect needs write permission on the socket file on Linux and
 /// macOS, so mode 0600 leaves the socket to its owner. On macOS an
-/// inherited ACL entry survives the chmod
-/// (`01KWH4J9BPTRAYF451YZD2145V-control-socket-has-no-peer-check-and-startup-unlinks-an-existing-socket.md`).
+/// inherited ACL entry survives the chmod; `check_peer` refuses the
+/// other users such an entry lets connect.
 fn restrict_to_owner(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
@@ -1173,5 +1220,104 @@ mod server_tests {
         start_control_server_reactor(host, &notifier, &store);
 
         wait_for(&socket, true).await;
+    }
+}
+
+#[cfg(test)]
+mod peer_tests {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    use super::host::testing::MockControlHost;
+    use super::*;
+
+    // ---------- the decision ----------
+
+    #[test]
+    fn a_peer_of_the_servers_own_user_is_admitted() {
+        assert_eq!(check_peer(Ok(501), 501), Ok(()));
+    }
+
+    #[test]
+    fn a_peer_of_another_user_is_refused_and_both_uids_are_named() {
+        let reason = check_peer(Ok(502), 501).expect_err("another user is refused");
+
+        assert!(reason.contains("502"), "{reason}");
+        assert!(reason.contains("501"), "{reason}");
+    }
+
+    #[test]
+    fn a_peer_of_root_is_refused_by_a_server_of_a_user() {
+        assert!(check_peer(Ok(0), 501).is_err());
+    }
+
+    #[test]
+    fn a_peer_whose_credentials_cannot_be_read_is_refused() {
+        let reason = check_peer(Err(std::io::Error::other("no credentials")), 501)
+            .expect_err("unknown peer is refused");
+
+        assert!(reason.contains("no credentials"), "{reason}");
+    }
+
+    // ---------- the server ----------
+
+    /// A server on `socket` that serves peers with effective uid `owner`.
+    fn server(socket: &std::path::Path, owner: u32) -> (ControlServer, Arc<MockControlHost>) {
+        let host = Arc::new(MockControlHost::default());
+        *host.socket.lock().expect("not poisoned") = Some(socket.to_path_buf());
+        let mut registry = HandlerRegistry::new();
+        handlers::register_all(&mut registry);
+        let mut server = ControlServer::new(Arc::new(registry));
+        server.owner = owner;
+        (server, host)
+    }
+
+    /// Sends a `status` request and returns whatever line comes back,
+    /// empty when the server closes the connection without answering.
+    async fn status_reply(path: &std::path::Path) -> String {
+        let stream = tokio::net::UnixStream::connect(path)
+            .await
+            .expect("server is listening");
+        let (reader, mut writer) = stream.into_split();
+        // A server that already closed the connection makes the write
+        // fail; the reply below tells the outcome either way.
+        let _ = writer
+            .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"status\"}\n")
+            .await;
+        let mut line = String::new();
+        let _ = BufReader::new(reader).read_line(&mut line).await;
+        line
+    }
+
+    #[tokio::test]
+    async fn a_connection_from_the_servers_own_user_is_served() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server(&socket, own_uid());
+        let as_host: Arc<dyn ControlHost> = host.clone();
+        server.start(&as_host).expect("server starts");
+
+        let reply = status_reply(&socket).await;
+        server.stop();
+
+        let response: Value = serde_json::from_str(&reply).expect("response is JSON");
+        assert_eq!(response["result"]["ready"], true);
+        assert_eq!(host.calls(), vec!["status"]);
+    }
+
+    // The test process cannot connect as another user, so the server is
+    // told to serve a uid that is not the test's.
+    #[tokio::test]
+    async fn a_connection_from_another_user_is_closed_without_reading_a_request() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let socket = dir.path().join("control.sock");
+        let (mut server, host) = server(&socket, own_uid().wrapping_add(1));
+        let as_host: Arc<dyn ControlHost> = host.clone();
+        server.start(&as_host).expect("server starts");
+
+        let reply = status_reply(&socket).await;
+        server.stop();
+
+        assert_eq!(reply, "");
+        assert!(host.calls().is_empty(), "{:?}", host.calls());
     }
 }
