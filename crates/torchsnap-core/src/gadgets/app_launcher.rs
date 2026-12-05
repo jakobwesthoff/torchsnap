@@ -603,6 +603,57 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_relative_id_is_refused_before_the_opener_runs() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let backend = |calls: &Arc<std::sync::atomic::AtomicUsize>| -> Box<_> {
+            let calls = Arc::clone(calls);
+            Box::new(move |_: &str| {
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Ok(())
+            })
+        };
+        let opener = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec![],
+                open_path: true,
+                reveal_path: true,
+            },
+            backend(&calls),
+            backend(&calls),
+            backend(&calls),
+        );
+        let caps = Arc::new(ProvisionedCaps {
+            opener: Some(Arc::new(opener)),
+            http: None,
+            filesystem: None,
+            command: None,
+            clipboard: None,
+            sql_storage: None,
+            website_metadata: None,
+            icon_cache: None,
+            settings: None,
+            frecency: None,
+            path_resolver: None,
+        });
+        let (discovery, _calls) = ScriptedDiscovery::new(vec![]);
+        let gadget = AppLauncherGadget::new(caps, discovery);
+
+        let open = gadget
+            .execute(Command::Open("Gone.app".into()))
+            .expect_err("relative");
+        let reveal = gadget
+            .execute(Command::Reveal("Gone.app".into()))
+            .expect_err("relative");
+
+        assert_eq!(format!("{open:#}"), "open application: relative path");
+        assert_eq!(
+            format!("{reveal:#}"),
+            "reveal application in file manager: relative path"
+        );
+        assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
     /// The ids of the cached apps, read without triggering a refresh.
     fn cached_ids(gadget: &AppLauncherGadget) -> Vec<String> {
         let cache = gadget.cache.read().expect("app cache not poisoned");

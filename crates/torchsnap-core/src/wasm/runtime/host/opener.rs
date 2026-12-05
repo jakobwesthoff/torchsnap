@@ -21,7 +21,11 @@ impl From<OpenerError> for bindings::torchsnap::gadget::opener::OpenerError {
         match e {
             OpenerError::PermissionDenied(_) => Self::PermissionDenied(e.guest_message()),
             OpenerError::InvalidUrl { .. } => Self::InvalidUrl(e.guest_message()),
-            OpenerError::BackendFailure(_) => Self::BackendFailure(e.guest_message()),
+            // A refused relative path reuses this case so the WIT interface stays
+            // as installed gadgets import it.
+            OpenerError::RelativePath | OpenerError::BackendFailure(_) => {
+                Self::BackendFailure(e.guest_message())
+            }
         }
     }
 }
@@ -172,5 +176,26 @@ mod tests {
             records[0].message,
             "reveal_path failed: backend failure: reveal refused"
         );
+    }
+
+    #[test]
+    fn a_relative_path_reaches_the_gadget_as_a_backend_failure_without_the_path() {
+        let collector = Collector::new(true);
+        let mut state = state_with_opener(&collector, &[]);
+
+        let open = state.open_path("SECRET/x".into()).expect_err("relative");
+        let reveal = state.reveal_path("SECRET/x".into()).expect_err("relative");
+
+        assert!(
+            matches!(&open, Wit::BackendFailure(m) if m == "relative path"),
+            "{open:?}"
+        );
+        assert!(
+            matches!(&reveal, Wit::BackendFailure(m) if m == "relative path"),
+            "{reveal:?}"
+        );
+        let records = failures(&collector, "gadget.cap.opener");
+        assert_eq!(records[0].message, "open_path failed: relative path");
+        assert_eq!(records[1].message, "reveal_path failed: relative path");
     }
 }

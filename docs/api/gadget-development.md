@@ -1243,6 +1243,10 @@ opener::open_path("/Applications/Calendar.app")?;     // requires open-path=true
 opener::reveal_path("/Users/me/Documents/report.pdf")?; // requires reveal-path=true
 ```
 
+`open_path` and `reveal_path` take an absolute path. Any other string,
+including a relative path and a URL, fails with `BackendFailure("relative
+path")` and nothing is opened. Use `open_url` for URLs.
+
 Errors come back as the `OpenerError` variant
 (`PermissionDenied(String)`, `InvalidUrl(String)`,
 `BackendFailure(String)`).

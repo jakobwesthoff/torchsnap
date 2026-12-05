@@ -10,7 +10,8 @@
 //
 //   - `open_url` gates on a scheme allowlist. A wildcard
 //     entry `"*"` permits any scheme.
-//   - `open_path` and `reveal_path` are boolean gates.
+//   - `open_path` and `reveal_path` are boolean gates and accept
+//     absolute paths only.
 //
 // Constructed with both permission config and platform
 // closures. The closures call `HostServices`;
@@ -31,6 +32,10 @@ pub enum OpenerError {
         #[source]
         source: url::ParseError,
     },
+    /// The path a gadget passed is not absolute. The text omits the path
+    /// like the other refusals do, since it reaches the log file.
+    #[error("relative path")]
+    RelativePath,
     /// What the host reported for a failed open or reveal. The source is
     /// the host's own cause, so the chain reads `backend failure: <cause>`
     /// and the host's step ("open the path") stays out of the launcher
@@ -52,6 +57,7 @@ impl OpenerError {
         match self {
             Self::PermissionDenied(message) => message.clone(),
             Self::InvalidUrl { url, .. } => url.clone(),
+            Self::RelativePath => self.to_string(),
             Self::BackendFailure(cause) => Chain(cause.as_ref()).to_string(),
         }
     }
@@ -125,6 +131,7 @@ impl OpenerCap {
                 "open-path not granted".into(),
             ));
         }
+        check_absolute(path)?;
         (self.open_path_fn)(path).map_err(OpenerError::from)
     }
 
@@ -134,7 +141,22 @@ impl OpenerCap {
                 "reveal-path not granted".into(),
             ));
         }
+        check_absolute(path)?;
         (self.reveal_path_fn)(path).map_err(OpenerError::from)
+    }
+}
+
+/// open(1) resolves a relative path against the working directory of the
+/// Torchsnap process, which the gadget neither controls nor knows. It also
+/// opens an argument shaped like a URL as a URL, so a string such as
+/// `https://example.com` would pass the `schemes` allowlist through the
+/// path calls. An absolute path is the one form that means the same file
+/// for every process.
+fn check_absolute(path: &str) -> Result<(), OpenerError> {
+    if std::path::Path::new(path).is_absolute() {
+        Ok(())
+    } else {
+        Err(OpenerError::RelativePath)
     }
 }
 
@@ -444,6 +466,126 @@ mod tests {
         );
         cap.reveal_path("/test/path").expect("should succeed");
         assert_eq!(call_count.load(Ordering::Relaxed), 1);
+    }
+
+    // ─── Relative paths ──────────────────────────────────────
+
+    /// A cap whose backends only record what they were asked to do, so a
+    /// refused call shows up as an empty list.
+    fn recording_cap(
+        open_path: bool,
+        reveal_path: bool,
+    ) -> (OpenerCap, Arc<std::sync::Mutex<Vec<String>>>) {
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let recorder = |kind: &'static str| -> OpenerBackendFn {
+            let calls = Arc::clone(&calls);
+            Box::new(move |argument| {
+                calls
+                    .lock()
+                    .expect("a test thread never panics holding the lock")
+                    .push(format!("{kind} {argument}"));
+                Ok(())
+            })
+        };
+        let cap = OpenerCap::from_closures(
+            OpenerPermissions {
+                schemes: vec!["*".to_string()],
+                open_path,
+                reveal_path,
+            },
+            recorder("open_url"),
+            recorder("open_path"),
+            recorder("reveal_path"),
+        );
+        (cap, calls)
+    }
+
+    fn recorded(calls: &Arc<std::sync::Mutex<Vec<String>>>) -> Vec<String> {
+        calls
+            .lock()
+            .expect("a test thread never panics holding the lock")
+            .clone()
+    }
+
+    /// One module per refused string with one test per operation, so each
+    /// case goes red and green on its own.
+    macro_rules! refused_path {
+        ($case:ident, $path:expr) => {
+            mod $case {
+                use super::*;
+
+                #[test]
+                fn open_path_refuses_it() {
+                    let (cap, calls) = recording_cap(true, true);
+
+                    let err = cap.open_path($path).expect_err("not absolute");
+
+                    assert!(matches!(err, OpenerError::RelativePath), "{err:?}");
+                    assert_eq!(recorded(&calls), Vec::<String>::new());
+                }
+
+                #[test]
+                fn reveal_path_refuses_it() {
+                    let (cap, calls) = recording_cap(true, true);
+
+                    let err = cap.reveal_path($path).expect_err("not absolute");
+
+                    assert!(matches!(err, OpenerError::RelativePath), "{err:?}");
+                    assert_eq!(recorded(&calls), Vec::<String>::new());
+                }
+            }
+        };
+    }
+
+    refused_path!(an_empty_path, "");
+    refused_path!(a_bare_file_name, "notes.txt");
+    refused_path!(a_dot_path, "./notes.txt");
+    refused_path!(a_parent_path, "../x");
+    refused_path!(a_tilde_path, "~/notes.txt");
+    refused_path!(a_nested_relative_path, "a/b");
+    refused_path!(an_https_url, "https://example.com");
+    refused_path!(a_file_url, "file:///tmp/x");
+    refused_path!(a_deep_link, "zoommtg:join");
+
+    #[test]
+    fn an_absolute_path_reaches_the_backend_as_given() {
+        let (cap, calls) = recording_cap(true, true);
+
+        cap.open_path("/tmp/../x").expect("absolute");
+        cap.reveal_path("/tmp/../x").expect("absolute");
+
+        assert_eq!(
+            recorded(&calls),
+            ["open_path /tmp/../x", "reveal_path /tmp/../x"]
+        );
+    }
+
+    #[test]
+    fn a_missing_grant_is_reported_before_the_path_is_judged() {
+        let (cap, calls) = recording_cap(false, false);
+
+        let open = cap.open_path("rel").expect_err("not granted");
+        let reveal = cap.reveal_path("rel").expect_err("not granted");
+
+        assert!(matches!(open, OpenerError::PermissionDenied(_)), "{open:?}");
+        assert!(
+            matches!(reveal, OpenerError::PermissionDenied(_)),
+            "{reveal:?}"
+        );
+        assert_eq!(recorded(&calls), Vec::<String>::new());
+    }
+
+    /// The text reaches the log file, and the path can hold what a person
+    /// typed. The gadget knows its own input and gets the cause only.
+    #[test]
+    fn a_relative_path_is_kept_out_of_the_error_text() {
+        let (cap, _calls) = recording_cap(true, true);
+
+        let err = cap.open_path("SECRET/x").expect_err("not absolute");
+
+        assert_eq!(err.to_string(), "relative path");
+        assert_eq!(Chain(&err).to_string(), "relative path");
+        assert_eq!(err.guest_message(), "relative path");
     }
 
     // ─── Error display ───────────────────────────────────────

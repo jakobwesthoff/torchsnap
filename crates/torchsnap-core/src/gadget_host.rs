@@ -4262,6 +4262,32 @@ mod host_services_tests {
     }
 
     #[test]
+    fn the_opener_cap_refuses_a_relative_path_before_the_services_see_it() {
+        let fixture = fixture();
+        let caps = GadgetHost::build_provisioned_caps(
+            "links",
+            &[CapRequest::Opener {
+                permissions: OpenerPermissions {
+                    schemes: vec![],
+                    open_path: true,
+                    reveal_path: true,
+                },
+            }],
+            &fixture.context(),
+            None,
+            &Collector::new(false).log(),
+        )
+        .expect("caps");
+        let opener = caps.opener.as_ref().expect("opener cap");
+
+        opener.open_path("rel").expect_err("relative");
+        opener.reveal_path("rel").expect_err("relative");
+        opener.reveal_path("/tmp/file").expect("absolute");
+
+        assert_eq!(fixture.services.calls(), vec!["reveal_path /tmp/file"]);
+    }
+
+    #[test]
     fn sql_storage_lives_under_the_app_data_dir_of_the_services() {
         let fixture = fixture();
 

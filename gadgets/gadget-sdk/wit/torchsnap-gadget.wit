@@ -234,8 +234,10 @@ interface opener {
     invalid-url(string),
     /// The host's opener / reveal backend reported a failure (no
     /// registered handler for the URL scheme or path type, file
-    /// inaccessible, platform-specific failure mode). The string
-    /// carries the backend's diagnostic message.
+    /// inaccessible, platform-specific failure mode), or `open-path`
+    /// or `reveal-path` was given a path that is not absolute (the
+    /// string is then `relative path`). Otherwise the string carries
+    /// the backend's diagnostic message.
     backend-failure(string),
   }
 
@@ -248,12 +250,14 @@ interface opener {
   /// Open `path` with the OS-registered application for that path's
   /// type (LaunchServices on macOS, GIO on Linux, ShellExecute on
   /// Windows). Requires `open-path = true` in the gadget's
-  /// `[permissions.opener]` block.
+  /// `[permissions.opener]` block. `path` must be absolute; any other
+  /// string, including a URL, fails with `backend-failure`.
   open-path: func(path: string) -> result<_, opener-error>;
 
   /// Reveal `path` in the OS file manager (Show in Finder, Show in
   /// Files, Show in Explorer). Requires `reveal-path = true` in the
-  /// gadget's `[permissions.opener]` block.
+  /// gadget's `[permissions.opener]` block. `path` must be absolute; any
+  /// other string, including a URL, fails with `backend-failure`.
   reveal-path: func(path: string) -> result<_, opener-error>;
 }
 

@@ -205,6 +205,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A gadget's `open_path` and `reveal_path` refuse a path that is not
+  absolute with the error `backend-failure("relative path")` and open
+  nothing. A relative path used to resolve against the working directory of
+  Torchsnap, and a string shaped like a URL (`https://...`, `file://...`,
+  `zoommtg:...`) was opened as a URL past the gadget's `schemes` list.
 - Control API in the GPUI build: `windows` lists the launcher (`main`)
   only while it is shown, where 0.16.0 always listed it, with `visible`
   false while it was hidden. Every `title` is empty, where 0.16.0 gave

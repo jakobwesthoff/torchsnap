@@ -69,6 +69,7 @@ Chains that raise it to code execution (then **high**):
   but `*` short-circuits, so `/usr/bin/open /Applications/Foo.app`
   launches the app.
 - Custom and deep-link schemes (`zoommtg:`, `slack:`, `tel:`, `ms-...:`) reach the OS handler and can trigger actions in other apps.
+- A bare relative path (`notes.txt`) passes the same way and open(1) resolves it against the working directory of Torchsnap. `open_path` and `reveal_path` refuse every path that is not absolute (`check_absolute` in `caps/opener.rs`), so the fix of this route can reuse that check.
 
 Under `*`, `open_url` is a **strict superset of `open_path`** for local
 content. It does everything `open_path` does, skips the existence
