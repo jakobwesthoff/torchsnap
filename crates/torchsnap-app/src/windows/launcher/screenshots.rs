@@ -112,7 +112,7 @@ impl LauncherPort for InlineFixtureBackend {
             source: "fixture".into(),
             entries: self.entries.clone(),
         });
-        sink(SearchMessage::Inline(Some(self.view.clone())));
+        sink(SearchMessage::Inline(Some(Box::new(self.view.clone()))));
         sink(SearchMessage::Done);
         SearchHandle::new(|| {})
     }
@@ -401,7 +401,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
             )
             .child(ui::list("History").items(
                 &history,
-                |(expression, _)| expression,
+                |(expression, _)| *expression,
                 |(expression, value)| {
                     ui::item(*expression, *value)
                         .subtitle(*expression)
@@ -429,8 +429,8 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
                 }
             };
             ui::list("Notes")
-                .section("Today", &today, |(title, _)| title, row)
-                .section("Older", &older, |(title, _)| title, row)
+                .section("Today", &today, |(title, _)| *title, row)
+                .section("Older", &older, |(title, _)| *title, row)
                 .into()
         }
         ViewScene::Empty => {
@@ -438,7 +438,7 @@ fn scene_tree(scene: ViewScene) -> Arc<crate::ports::launcher::ViewTree> {
             ui::list("Notes")
                 .items(
                     &nothing,
-                    |(title, _)| title,
+                    |(title, _)| *title,
                     |(title, _)| ui::item(*title, *title),
                 )
                 .empty(
