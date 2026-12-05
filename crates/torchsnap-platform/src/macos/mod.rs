@@ -36,8 +36,7 @@ pub fn platform(_sinks: &PlatformSinks) -> Platform {
     Platform {
         opener: Arc::new(opener::MacOpener),
         clipboard: Arc::new(clipboard::MacClipboard),
-        // TODO: launch at login (F8d).
-        login_item: unsupported.clone(),
+        login_item: Arc::new(login_item::MacLoginItem::for_current_process()),
         // TODO: Reduce Motion (F8a).
         appearance: unsupported.clone(),
         // TODO: bundle resources (F2b); the app resolves them itself until then.
