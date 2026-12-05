@@ -58,6 +58,7 @@ fn framed_png(width: u32, height: u32) -> Vec<u8> {
 
 struct Picture {
     view: Arc<ValidView<String>>,
+    room: f32,
     shown: Rc<RefCell<HashMap<ImageRequest, ShownImage>>>,
     asked: Rc<RefCell<Vec<ImageRequest>>>,
 }
@@ -70,7 +71,7 @@ impl Render for Picture {
                 Arc::clone(&self.view),
                 HashMap::new(),
                 Arc::new(SystemClock),
-                WIDTH,
+                self.room,
             )
             .session(1)
             .images(Arc::new(self.shown.borrow().clone()))
@@ -80,7 +81,7 @@ impl Render for Picture {
     }
 }
 
-/// `node` drawn with the pictures `sources` names (by image key, with their
+/// `node` drawn in a room `room` points high with the pictures `sources` names (by image key, with their
 /// pixel size and the PNG they decode from), decoded as the host decodes
 /// them for the boxes the frames ask for. Without `decoded` the pictures are
 /// pending and the clock passes 750 ms, so the loading shimmer is mid-sweep.
@@ -91,6 +92,7 @@ fn view_scene(
     png: fn(u32, u32) -> Vec<u8>,
     decoded: bool,
     height: f32,
+    room: f32,
 ) -> RgbaImage {
     let view = Arc::new(
         node.validate_view_with(|message| Ok(message.clone()))
@@ -108,6 +110,7 @@ fn view_scene(
         build: move |_: &mut Window, cx: &mut App| {
             cx.new(|_| Picture {
                 view,
+                room,
                 shown: build_shown,
                 asked: build_asked,
             })
@@ -169,7 +172,7 @@ fn picture_scene(appearance: WindowAppearance, source: (u32, u32)) -> RgbaImage 
         .into();
     // The sources live as long as the test, which is the process.
     let sources: &'static [(&'static str, (u32, u32))] = Box::leak(Box::new([("picture", source)]));
-    view_scene(appearance, node, sources, framed_png, true, 520.0)
+    view_scene(appearance, node, sources, framed_png, true, 520.0, WIDTH)
 }
 
 /// The smallest rectangle (left, top, right, bottom) holding every pixel
@@ -363,6 +366,7 @@ fn check_row(name: &str, appearance: WindowAppearance, captioned: bool, decoded:
         gradient_png,
         decoded,
         300.0,
+        WIDTH,
     );
     assert_matches_reference(&references(), name, &image, Tolerance::EXACT);
 }
@@ -435,4 +439,69 @@ fn a_captioned_image_and_a_text_in_a_row_decoded_light() {
 #[test]
 fn a_captioned_image_and_a_text_in_a_row_decoded_dark() {
     check_row("view-card-decoded-dark", WindowAppearance::Dark, true, true);
+}
+
+/// The room that caps the box of a 16:9 picture below the column's width.
+const CAPPING_ROOM: f32 = 260.0;
+
+/// A view of a title over one image that the room caps, in a column
+/// aligned `align`.
+fn capped_box(name: &str, appearance: WindowAppearance, align: ui::Align) {
+    let node: ui::Node<String> = ui::vstack()
+        .align(align)
+        .child(ui::text("Holiday photo").title())
+        .child(
+            ui::image(
+                ui::ImageRef::key("lake"),
+                ui::Alt::text("A photo of the lake"),
+            )
+            .key("lake"),
+        )
+        .into();
+    let image = view_scene(
+        appearance,
+        node,
+        LAKE,
+        gradient_png,
+        true,
+        340.0,
+        CAPPING_ROOM,
+    );
+    assert_matches_reference(&references(), name, &image, Tolerance::EXACT);
+}
+
+#[test]
+fn a_box_the_room_caps_stands_at_the_start_of_its_column_light() {
+    capped_box(
+        "view-capped-start-light",
+        WindowAppearance::Light,
+        ui::Align::Start,
+    );
+}
+
+#[test]
+fn a_box_the_room_caps_stands_at_the_start_of_its_column_dark() {
+    capped_box(
+        "view-capped-start-dark",
+        WindowAppearance::Dark,
+        ui::Align::Start,
+    );
+}
+
+#[test]
+fn a_box_the_room_caps_stands_in_the_middle_of_a_centred_column_light() {
+    capped_box(
+        "view-capped-center-light",
+        WindowAppearance::Light,
+        ui::Align::Center,
+    );
+}
+
+#[test]
+fn a_box_the_room_caps_stands_in_the_middle_of_a_centred_column_dark() {
+    capped_box(
+        "view-capped-center-dark",
+        WindowAppearance::Dark,
+        ui::Align::Center,
+    );
 }

@@ -2304,3 +2304,50 @@ fn a_box_narrower_than_its_column_follows_the_align_of_its_stack(cx: &mut TestAp
         );
     }
 }
+
+#[gpui::test]
+fn a_box_the_inline_room_caps_follows_the_align_of_its_stack(cx: &mut TestAppContext) {
+    // The room of an inline frame is 140 points, so its box is 186.67 wide
+    // in a column of 448 (480 less the frame's padding of 16 each side).
+    let (column_width, box_width) = (448.0, 140.0 * 4.0 / 3.0);
+    for (align, offset) in [
+        (ui::Align::Start, 0.0),
+        (ui::Align::Center, (column_width - box_width) / 2.0),
+        (ui::Align::End, column_width - box_width),
+    ] {
+        cx.update(torchsnap_ui::theme::init);
+        let column: ui::Content = ui::vstack()
+            .align(align)
+            .child(ui::image(ui::ImageRef::asset("pic.png"), ui::Alt::text("A photo")).key("img"))
+            .into();
+        let content = Arc::new(content_of(column));
+        let (_, cx) = torchsnap_ui::test_support::probe(cx, move || {
+            gpui::div()
+                .w(px(480.0))
+                .child(InlineFrame::new(
+                    torchsnap_ui::a11y::Accessible::labelled(
+                        torchsnap_ui::a11y::Role::ListBoxOption,
+                        "Photo",
+                    ),
+                    Arc::clone(&content),
+                    HashMap::new(),
+                    Arc::new(SystemClock),
+                ))
+                .into_any_element()
+        });
+        next_frame(cx);
+        next_frame(cx);
+        let frame = bounds_of(cx, "inline-view");
+        let image = bounds_of(cx, "view-image:/img");
+        assert!(
+            (f32::from(image.size.width) - box_width).abs() < 0.6,
+            "{align:?}: the box is {image:?}"
+        );
+        let left = f32::from(image.left() - frame.left());
+        assert!(
+            (left - (16.0 + offset)).abs() < 0.6,
+            "{align:?}: the box starts {left} in and not {}",
+            16.0 + offset
+        );
+    }
+}
