@@ -159,7 +159,11 @@ impl Theme {
     }
 
     /// Records the OS's Reduce Motion setting and redraws when it changed.
+    /// GPUI's own flag follows it, so `with_animation` and animated images
+    /// stand still without a check of their own. The theme stays the one
+    /// place the app writes the setting to.
     pub fn set_reduce_motion(reduce_motion: bool, cx: &mut App) {
+        cx.set_reduce_motion(reduce_motion);
         let mut state = cx.try_global::<ThemeState>().copied().unwrap_or_else(|| {
             let set = ThemeSet::standard();
             ThemeState {

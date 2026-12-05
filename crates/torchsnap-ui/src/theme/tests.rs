@@ -46,6 +46,29 @@ fn sync_keeps_reduce_motion(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn reduce_motion_reaches_gpui_in_both_directions(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        assert!(!cx.reduce_motion());
+        Theme::set_reduce_motion(true, cx);
+        assert!(cx.reduce_motion());
+        Theme::set_reduce_motion(false, cx);
+        assert!(!cx.reduce_motion());
+    });
+}
+
+#[gpui::test]
+fn reduce_motion_reaches_gpui_when_the_theme_already_holds_the_value(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        Theme::set_reduce_motion(true, cx);
+        // Something else cleared GPUI's flag; the theme still says true, and
+        // setting the same value again must bring GPUI back in step.
+        cx.set_reduce_motion(false);
+        Theme::set_reduce_motion(true, cx);
+        assert!(cx.reduce_motion());
+    });
+}
+
+#[gpui::test]
 fn reduce_motion_can_be_set_before_any_appearance(cx: &mut TestAppContext) {
     cx.update(|cx| {
         Theme::set_reduce_motion(true, cx);

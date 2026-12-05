@@ -1295,6 +1295,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Reduce Motion now also reaches GPUI's own flag, so animations the app
+  does not check by hand stand still when the system setting is on.
+
 - For gadget authors: a `glob` constraint of a `[[permissions.command]]`
   rule now matches like the globs of `[permissions.filesystem]`. `*` and
   `?` stay within one path segment and `**` crosses segments, where `*`
