@@ -66,7 +66,7 @@ every settings window shares the picture.
 GPUI's asset cache keeps every loaded picture for the life of the
 process, and a window's atlas keeps every texture it drew until the
 window closes. For the emblem that is one picture per appearance and
-screen scale, about 200 KB each at a scale of 2. The bounded
+screen scale, a 189 px square of about 140 KB at a scale of 2. The bounded
 `ImageCache` of `crates/torchsnap-ui/src/image.rs` stays for lists,
 whose module doc names the missing eviction as its reason.
 
