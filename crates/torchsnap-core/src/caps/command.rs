@@ -3554,23 +3554,34 @@ end if";
         timeout_ms: u64,
         max_output_bytes: u64,
     ) -> Result<CommandResult, CommandCapError> {
-        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
         let call = run_child_with_caps(
-            ChildCall {
-                binary: binary.to_owned(),
-                program: resolve_program(binary, COMMAND_PATH),
-                args,
-                cwd: PathBuf::from("/"),
-                env: vec![],
-                stdin,
-                timeout_ms,
-                max_output_bytes,
-            },
+            raw_call(binary, args, stdin, timeout_ms, max_output_bytes),
             tokio::sync::oneshot::channel().1,
         );
         tokio::time::timeout(tokio::time::Duration::from_secs(15), call)
             .await
             .expect("the call outlived the watchdog, so the ceiling does not hold")
+    }
+
+    /// A call of `binary` in `/` with an empty environment.
+    #[cfg(unix)]
+    fn raw_call(
+        binary: &str,
+        args: &[&str],
+        stdin: Option<Vec<u8>>,
+        timeout_ms: u64,
+        max_output_bytes: u64,
+    ) -> ChildCall {
+        ChildCall {
+            binary: binary.to_owned(),
+            program: resolve_program(binary, COMMAND_PATH),
+            args: args.iter().map(|arg| arg.to_string()).collect(),
+            cwd: PathBuf::from("/"),
+            env: vec![],
+            stdin,
+            timeout_ms,
+            max_output_bytes,
+        }
     }
 
     #[cfg(unix)]
@@ -3630,6 +3641,146 @@ end if";
         );
     }
 
+    // ─── waiting for the child, not for the clock ─────────
+    //
+    // A test that must hold on a loaded machine waits for what the child
+    // reports on a fifo, and leaves the call unpolled meanwhile: an
+    // unpolled call sends no signal and passes no grace, as on a runtime
+    // that is slow to come back to it.
+
+    /// How long a test waits for a child before it fails. It only ends a
+    /// test that would otherwise hang, so it is generous.
+    #[cfg(unix)]
+    const CHILD_GUARD: std::time::Duration = std::time::Duration::from_secs(30);
+
+    #[cfg(unix)]
+    fn make_fifo(path: &std::path::Path) {
+        use std::os::unix::ffi::OsStrExt;
+        let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("path has no NUL");
+        // SAFETY: `c_path` is a valid NUL-terminated string.
+        let made = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
+        assert_eq!(made, 0, "mkfifo failed");
+    }
+
+    /// Runs the blocking `wait` and returns what it returns, failing with
+    /// `what` after `CHILD_GUARD`. The guard is real time, so a paused
+    /// clock does not end it early.
+    #[cfg(unix)]
+    async fn wait_blocking<T: Send + 'static>(
+        what: &'static str,
+        wait: impl FnOnce() -> T + Send + 'static,
+    ) -> T {
+        tokio::task::spawn_blocking(move || {
+            let (done_tx, done_rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                crate::best_effort::discard(
+                    done_tx.send(wait()),
+                    "a test that gave up no longer listens",
+                );
+            });
+            done_rx.recv_timeout(CHILD_GUARD).expect(what)
+        })
+        .await
+        .expect("the waiting task does not panic")
+    }
+
+    /// What a test hears from a script on a fifo.
+    #[cfg(unix)]
+    #[derive(Debug, PartialEq)]
+    enum Heard {
+        /// A line the script wrote.
+        Line(String),
+        /// The end of the file: every process that held the write end has
+        /// exited.
+        End,
+    }
+
+    #[cfg(unix)]
+    type Listener = std::sync::Arc<std::sync::Mutex<std::sync::mpsc::Receiver<Heard>>>;
+
+    /// Reads `fifo` on a thread of its own and passes on what it hears.
+    /// The open blocks until the script opens the write end.
+    #[cfg(unix)]
+    fn listen(fifo: PathBuf) -> Listener {
+        use std::io::BufRead;
+        let (heard_tx, heard_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let file = std::fs::File::open(&fifo).expect("open the fifo");
+            for line in std::io::BufReader::new(file).lines() {
+                let line = line.expect("read the fifo");
+                heard_tx.send(Heard::Line(line)).expect("the test listens");
+            }
+            heard_tx.send(Heard::End).expect("the test listens");
+        });
+        std::sync::Arc::new(std::sync::Mutex::new(heard_rx))
+    }
+
+    #[cfg(unix)]
+    async fn hear(listener: &Listener, what: &'static str) -> Heard {
+        let listener = std::sync::Arc::clone(listener);
+        wait_blocking(what, move || {
+            listener
+                .lock()
+                .expect("one hear at a time")
+                .recv()
+                .expect("the listener sends the end before it stops")
+        })
+        .await
+    }
+
+    /// The process id a script wrote as its next line.
+    #[cfg(unix)]
+    async fn hear_pid(listener: &Listener) -> i32 {
+        match hear(listener, "the script notes its pid").await {
+            Heard::Line(pid) => pid.parse().expect("a process id"),
+            Heard::End => panic!("the script ended before it noted its pid"),
+        }
+    }
+
+    /// Waits until the child `pid` has exited and leaves it unreaped, so
+    /// that the call under test collects its status on its next poll.
+    #[cfg(unix)]
+    async fn exited_unreaped(pid: i32) {
+        wait_blocking("the child exits", move || {
+            let pid = libc::id_t::try_from(pid).expect("a process id is positive");
+            loop {
+                // SAFETY: `siginfo_t` is plain data, valid as all zeros.
+                let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                // SAFETY: `info` is a valid out-pointer; WNOWAIT leaves the
+                // child waitable.
+                let waited = unsafe {
+                    libc::waitid(libc::P_PID, pid, &mut info, libc::WEXITED | libc::WNOWAIT)
+                };
+                if waited == 0 {
+                    return;
+                }
+                let error = std::io::Error::last_os_error();
+                assert_eq!(
+                    error.kind(),
+                    std::io::ErrorKind::Interrupted,
+                    "waitid {pid}: {error}"
+                );
+            }
+        })
+        .await;
+    }
+
+    /// Polls `call` once and leaves it pending; it must not end.
+    #[cfg(unix)]
+    async fn poll_once<F>(mut call: std::pin::Pin<&mut F>)
+    where
+        F: Future,
+        F::Output: std::fmt::Debug,
+    {
+        std::future::poll_fn(|cx| {
+            if let std::task::Poll::Ready(outcome) = call.as_mut().poll(cx) {
+                panic!("the call ended on a single poll: {outcome:?}");
+            }
+            std::task::Poll::Ready(())
+        })
+        .await;
+    }
+
     // ─── no process outlives the call ─────────────────────
 
     /// Whether no process of the group `group` is left. A killed process
@@ -3678,16 +3829,50 @@ end if";
         (result, group)
     }
 
+    /// The shell exits at once, but the `sleep` it started holds the pipes,
+    /// so the call is still draining them when its ceiling passes. The
+    /// clock is paused and the call left unpolled until the shell is
+    /// waitable; the ceiling's poll reaps the shell before it looks at the
+    /// clock, so the timeout comes after the reap however slow the machine
+    /// is.
     #[cfg(unix)]
-    #[tokio::test(flavor = "multi_thread")]
+    #[tokio::test(start_paused = true)]
     async fn a_timeout_after_the_child_was_reaped_still_ends_its_group() {
-        let (result, group) = run_script_noting_its_group("sleep 1000 & echo x", 300).await;
+        let scratch = tempfile::TempDir::new().expect("tempdir");
+        let fifo = scratch.path().join("talk");
+        make_fifo(&fifo);
+        let fifo_arg = fifo.to_string_lossy().into_owned();
+        let ceiling_ms = 300;
+        // The `sleep` keeps the fifo open, so the fifo ends when the
+        // group's last process is gone.
+        let script = "exec 3> \"$1\"; echo $$ >&3; sleep 1000 & echo x";
+        let mut call = std::pin::pin!(run_child_with_caps(
+            raw_call(
+                "/bin/sh",
+                &["-c", script, "sh", &fifo_arg],
+                None,
+                ceiling_ms,
+                1024
+            ),
+            tokio::sync::oneshot::channel().1,
+        ));
+        let listener = listen(fifo);
+
+        poll_once(call.as_mut()).await;
+        let pid = hear_pid(&listener).await;
+        exited_unreaped(pid).await;
+        tokio::time::advance(tokio::time::Duration::from_millis(ceiling_ms)).await;
+        let result = call.await;
 
         assert!(
             matches!(result, Err(CommandCapError::Timeout)),
             "{result:?}"
         );
-        assert!(group_ends_soon(group), "the group {group} is still running");
+        assert_eq!(
+            hear(&listener, "the group ends").await,
+            Heard::End,
+            "the shell's group outlived the timeout"
+        );
     }
 
     #[cfg(unix)]
@@ -3783,70 +3968,62 @@ end if";
         assert_eq!(entries(&base), Vec::<String>::new());
     }
 
-    /// A fifo the test reads to learn that the child got as far as the
-    /// script's `echo > fifo`, without sleeping.
-    #[cfg(unix)]
-    fn make_fifo(path: &std::path::Path) {
-        use std::os::unix::ffi::OsStrExt;
-        let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("path has no NUL");
-        // SAFETY: `c_path` is a valid NUL-terminated string.
-        let made = unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) };
-        assert_eq!(made, 0, "mkfifo failed");
-    }
-
-    #[cfg(unix)]
-    async fn read_fifo(path: std::path::PathBuf) -> String {
-        tokio::task::spawn_blocking(move || std::fs::read_to_string(path).expect("read the fifo"))
-            .await
-            .expect("the reader ends")
-    }
-
+    /// The kill sends the group a terminate signal, and the shell's trap
+    /// reports whether its working directory still exists. The call is
+    /// polled once after the kill, which sends the signal, and then not
+    /// until the shell has exited: the kill grace cannot pass before the
+    /// trap ran, however slow the machine is.
     #[cfg(unix)]
     #[tokio::test(flavor = "multi_thread")]
     async fn firing_the_kill_ends_the_child_and_keeps_the_dirs_until_it_has_exited() {
         let scratch = tempfile::TempDir::new().expect("tempdir");
         let root = tempfile::TempDir::new().expect("tempdir");
         let (cap, base) = cap_with_spawn_base(root.path());
-        let pid_file = scratch.path().join("pid");
-        let mark_file = scratch.path().join("mark");
-        let gate = scratch.path().join("gate");
-        make_fifo(&gate);
+        let fifo = scratch.path().join("talk");
+        make_fifo(&fifo);
+        // The background `sleep` gets no copy of the fifo, so the fifo ends
+        // when the shell exits.
         let script = format!(
-            "echo $$ > '{pid}'; trap '[ -d \"$PWD\" ] && echo alive > \"{mark}\"; exit 0' TERM; \
-             echo ready > '{gate}'; sleep 30 & wait",
-            pid = pid_file.display(),
-            mark = mark_file.display(),
-            gate = gate.display(),
+            "exec 3> '{fifo}'; echo $$ >&3; \
+             trap 'if [ -d \"$PWD\" ]; then echo alive; else echo gone; fi >&3; exit 0' TERM; \
+             echo ready >&3; sleep 30 3>&- & wait",
+            fifo = fifo.display(),
         );
         let mut opts = options(&["-c", &script]);
         opts.timeout_ms = Some(60_000);
         let (future, kill) = cap.start("/bin/sh", opts).expect("sh starts");
-        let task = tokio::spawn(future);
+        let mut call = std::pin::pin!(future);
+        let listener = listen(fifo);
 
-        read_fifo(gate).await;
+        let pid = tokio::select! {
+            outcome = call.as_mut() => panic!("the call ended before the kill: {outcome:?}"),
+            pid = async {
+                let pid = hear_pid(&listener).await;
+                let ready = hear(&listener, "the shell sets its trap").await;
+                assert_eq!(ready, Heard::Line("ready".into()));
+                pid
+            } => pid,
+        };
         assert_eq!(entries(&base).len(), 1, "the dirs exist while it runs");
         kill.send(()).expect("the future still listens");
-        let ended = tokio::time::timeout(std::time::Duration::from_secs(10), task)
+        poll_once(call.as_mut()).await;
+
+        assert_eq!(
+            hear(&listener, "the trap runs").await,
+            Heard::Line("alive".into()),
+            "the spawn directory exists when the child is told to end"
+        );
+        assert_eq!(hear(&listener, "the shell exits").await, Heard::End);
+        exited_unreaped(pid).await;
+        assert_eq!(entries(&base).len(), 1, "the dirs outlast the child");
+        let ended = tokio::time::timeout(CHILD_GUARD, call)
             .await
-            .expect("the kill ends the future")
-            .expect("the task does not panic");
+            .expect("the kill ends the call");
 
         assert!(ended.is_err(), "a killed command is no result: {ended:?}");
-        let pid: i32 = std::fs::read_to_string(&pid_file)
-            .expect("the child noted its pid")
-            .trim()
-            .parse()
-            .expect("a process id");
         // SAFETY: signal 0 only asks whether the process exists.
-        let alive = unsafe { libc::kill(pid, 0) } == 0;
-        assert!(!alive, "the child {pid} outlived the kill");
-        assert_eq!(
-            std::fs::read_to_string(&mark_file)
-                .expect("the trap ran")
-                .trim(),
-            "alive",
-            "the spawn directory existed when the child was told to end"
-        );
+        let exists = unsafe { libc::kill(pid, 0) } == 0;
+        assert!(!exists, "the call did not reap the child {pid}");
         assert_eq!(entries(&base), Vec::<String>::new());
     }
 
