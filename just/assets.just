@@ -155,3 +155,11 @@ asset-timezone-data:
     echo "Generating timezone coordinate data..."
     tools/generate-timezone-coords "$src" > "$dst"
     echo "Timezone data: done."
+
+# The emoji picker embeds three JSON files of the npm package
+# `emojibase-data`. The tool checks the registry's sha512 integrity and
+# the MIT licence of the version before it changes any file.
+
+# Update the emoji picker's emojibase data to a release of emojibase-data (needs network)
+update-emojibase version:
+    tools/update-emojibase {{ version }}

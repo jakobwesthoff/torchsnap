@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Update the emoji data of the emoji picker to a release of the npm
+# package `emojibase-data`.
+#
+# The tool reads the version's metadata from the npm registry, refuses a
+# version whose licence is not MIT, downloads the tarball and checks it
+# against the sha512 integrity of the metadata. It then copies the
+# three JSON files the picker embeds and the package's `LICENSE` into
+# `gadgets/emoji-picker/src/emojibase/` and writes the version into the
+# README there and into `THIRD-PARTY-NOTICES`.
+#
+# Everything is checked before the first file is written, so a refused
+# version leaves the tree as it was. The new data still needs a build of
+# the gadget and a look at the diff: a new Emoji release can change the
+# JSON shapes the gadget parses.
+#
+# Usage:
+#   tools/update-emojibase <version> [--registry URL] [--root DIR]
+#
+
+import argparse
+import base64
+import hashlib
+import io
+import json
+import pathlib
+import re
+import sys
+import tarfile
+import urllib.error
+import urllib.parse
+import urllib.request
+
+PACKAGE = "emojibase-data"
+DEFAULT_REGISTRY = "https://registry.npmjs.org"
+DATA_DIR = "gadgets/emoji-picker/src/emojibase"
+NOTICES = "THIRD-PARTY-NOTICES"
+
+VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
+
+# Path in the tarball, then path under the data directory. The picker
+# embeds the first three with `include_str!`.
+FILES = [
+    ("package/en/data.json", "data.json"),
+    ("package/en/shortcodes/github.json", "shortcodes/github.json"),
+    ("package/en/shortcodes/emojibase.json", "shortcodes/emojibase.json"),
+    ("package/LICENSE", "LICENSE"),
+]
+
+# The version mentions that change with each release: the README names
+# it in backticks, the notices without.
+README_MENTION = re.compile(r"(`" + PACKAGE + r"` )\S+( \()")
+NOTICES_MENTION = re.compile(r"(" + PACKAGE + r" )\S+( \()")
+
+
+class Refused(Exception):
+    pass
+
+
+def fetch(url):
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            return response.read()
+    except (urllib.error.URLError, ValueError) as error:
+        raise Refused(f"cannot fetch {url}: {error}") from error
+
+
+def check_integrity(tarball, integrity):
+    """The registry's `sha512-<base64>` value against the tarball's digest."""
+    expected = [item for item in (integrity or "").split() if item.startswith("sha512-")]
+    if not expected:
+        raise Refused("the registry metadata has no sha512 integrity for the tarball")
+    actual = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode()
+    if actual not in expected:
+        raise Refused(f"the tarball does not match its registry integrity (got {actual})")
+
+
+def read_members(tarball):
+    """The wanted files of the tarball, read in memory and never extracted."""
+    found = {}
+    with tarfile.open(fileobj=io.BytesIO(tarball), mode="r:gz") as archive:
+        for source, _ in FILES:
+            try:
+                member = archive.getmember(source)
+            except KeyError:
+                raise Refused(f"the tarball has no {source[len('package/'):]}") from None
+            handle = archive.extractfile(member)
+            if handle is None:
+                raise Refused(f"{source[len('package/'):]} in the tarball is not a file")
+            found[source] = handle.read()
+    return found
+
+
+def replace_once(pattern, text, version, name):
+    new, count = pattern.subn(lambda m: m.group(1) + version + m.group(2), text)
+    if count != 1:
+        raise Refused(f"{name} names the {PACKAGE} version {count} times, expected once")
+    return new
+
+
+def update(version, registry, root):
+    if not VERSION.fullmatch(version):
+        raise Refused(f"{version!r} is not a version like 19.0.0")
+
+    # The registry answers `/<package>/<version>` with that version's
+    # metadata alone.
+    base = registry.rstrip("/")
+    metadata = json.loads(fetch(f"{base}/{PACKAGE}/{urllib.parse.quote(version)}"))
+    if metadata.get("license") != "MIT":
+        raise Refused(f"{PACKAGE} {version} is licensed {metadata.get('license')!r}, not MIT")
+
+    dist = metadata.get("dist", {})
+    tarball = fetch(dist.get("tarball", ""))
+    check_integrity(tarball, dist.get("integrity"))
+    members = read_members(tarball)
+
+    # The package's own licence file must still be the MIT text the
+    # notices point to.
+    if not members["package/LICENSE"].lstrip().startswith(b"MIT License"):
+        raise Refused("LICENSE in the tarball does not start with 'MIT License'")
+
+    data_dir = root / DATA_DIR
+    readme = data_dir / "README.md"
+    notices = root / NOTICES
+    new_readme = replace_once(README_MENTION, readme.read_text(encoding="utf-8"), version, str(readme))
+    new_notices = replace_once(NOTICES_MENTION, notices.read_text(encoding="utf-8"), version, NOTICES)
+
+    for source, target in FILES:
+        path = data_dir / target
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(members[source])
+    readme.write_text(new_readme, encoding="utf-8")
+    notices.write_text(new_notices, encoding="utf-8")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="Update the emoji picker's emojibase data.")
+    parser.add_argument("version", help="a release of the npm package emojibase-data, like 19.0.0")
+    parser.add_argument("--registry", default=DEFAULT_REGISTRY, help="npm registry URL")
+    parser.add_argument(
+        "--root",
+        type=pathlib.Path,
+        default=pathlib.Path(__file__).resolve().parent.parent,
+        help="repository root",
+    )
+    args = parser.parse_args(argv)
+    try:
+        update(args.version, args.registry, args.root)
+    except Refused as error:
+        print(f"update-emojibase: {error}", file=sys.stderr)
+        return 1
+    print(f"update-emojibase: {PACKAGE} {args.version} written to {DATA_DIR}/")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
