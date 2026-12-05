@@ -1225,10 +1225,17 @@ content or the collection's detail.
 
 ### Scroll areas, groups, code, markdown and status
 
-- `ui::scroll(key, child)` is an area that fills its pane and scrolls on
-  its own. It needs a key and holds exactly one child. Outside a split's
-  pane, a scroll area and code are as tall as their content, at most the
-  launcher's room, and scroll the rest.
+- `ui::scroll(key, child)` is an area that scrolls on its own. It needs a
+  key and holds exactly one child. In a split's detail pane or content
+  pane it fills the pane. In a view's column it is as tall as its child,
+  or as tall as the view leaves it, and scrolls the rest.
+- A view has the height of the view's area, whatever its shape. Its
+  display nodes and its inline keep their own height. A picture, a code
+  block and a scroll area give way to the height the list needs, which
+  keeps at least one row. Only the list, when there is one, and scroll
+  areas scroll. What does not fit is clipped, so a view without a list
+  that can hold more than fits (a long text, a table of lines, a stack
+  of pictures) puts that content in a `ui::scroll`.
 - `ui::group(title)` draws its display-node children as a bordered
   section with the title, which must not be blank. A group with no child
   the validator keeps is dropped.
@@ -1273,7 +1280,7 @@ picture that adds nothing the text around it does not say. A tree with an
 image that has neither is refused. `.fit(ImageFit::Contain)` shows the
 whole picture inside the box (the default), `ImageFit::Cover` fills the
 box and crops around the middle. The box spans the view's width at
-4:3 and is at most as tall as the launcher's room. When the room caps the
+4:3 and is at most as tall as the view's area. When the area caps the
 box it is narrower than the view and takes its place from the stack's
 `align`: at the start by default, centred with `Align::Center`, at the end
 with `Align::End`. A picture that is not 4:3 stands whole and centred in

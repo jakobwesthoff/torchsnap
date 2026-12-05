@@ -30,7 +30,7 @@ pub const GRID_INSET: f32 = 12.0;
 
 /// The height an image is counted with: the content room of the tallest
 /// inline frame, which an image's box fills at most. Elsewhere the box is
-/// four by three of the width it stands in, at most the launcher's room,
+/// four by three of the width it stands in, at most the view's area,
 /// which an estimate without the width does not know.
 const IMAGE_HEIGHT: f32 = INLINE_MAX_HEIGHT - 2.0 * HOST.frame_padding_y;
 
