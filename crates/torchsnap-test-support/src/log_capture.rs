@@ -21,12 +21,41 @@ pub struct Captured {
     pub level: log::Level,
     pub target: String,
     pub message: String,
+    /// The `gadget` key-value of the record, the one the console shows
+    /// the record at its gadget by.
+    pub gadget: Option<String>,
     thread: ThreadId,
 }
 
 static CAPTURED: Mutex<Vec<Captured>> = Mutex::new(Vec::new());
 
 struct CapturingLogger;
+
+/// Reads the `gadget` key-value, the key
+/// `torchsnap_console::GADGET_KEY` names.
+struct GadgetKey(Option<String>);
+
+impl<'kvs> log::kv::VisitSource<'kvs> for GadgetKey {
+    fn visit_pair(
+        &mut self,
+        key: log::kv::Key<'kvs>,
+        value: log::kv::Value<'kvs>,
+    ) -> Result<(), log::kv::Error> {
+        if key.as_str() == "gadget" {
+            self.0 = Some(value.to_string());
+        }
+        Ok(())
+    }
+}
+
+fn gadget_of(record: &log::Record) -> Option<String> {
+    let mut found = GadgetKey(None);
+    record
+        .key_values()
+        .visit(&mut found)
+        .expect("the key-values of a record in a test visit without error");
+    found.0
+}
 
 impl log::Log for CapturingLogger {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
@@ -44,6 +73,7 @@ impl log::Log for CapturingLogger {
                 level: record.level(),
                 target: record.target().to_owned(),
                 message: record.args().to_string(),
+                gadget: gadget_of(record),
                 thread: thread::current().id(),
             });
     }

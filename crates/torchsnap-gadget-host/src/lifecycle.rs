@@ -35,7 +35,7 @@ pub(super) fn enable_gadget(
     let Err(e) = gadget.enable() else {
         return false;
     };
-    log::error!("gadget {id}: enable failed: {e:#}");
+    log::error!(gadget = id; "gadget {id}: enable failed: {e:#}");
     if active
         .compare_exchange(true, false, Ordering::SeqCst, Ordering::SeqCst)
         .is_ok()

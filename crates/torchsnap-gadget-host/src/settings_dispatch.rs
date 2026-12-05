@@ -102,10 +102,17 @@ fn guarded(what: &str, key: &str, work: impl FnOnce()) {
     if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
         torchsnap_base::panics::recovering(work)
     })) {
-        log::error!(
-            "settings: {what} panicked while handling `{key}`: {}",
-            torchsnap_base::panics::panic_message(payload.as_ref())
-        );
+        let message = torchsnap_base::panics::panic_message(payload.as_ref());
+        // A key of a gadget shows the record at that gadget in the
+        // console; the message names the key for the log file. A
+        // `None` as key-value would read as the gadget "null".
+        match super::route_setting_key(key) {
+            Some((gadget, _)) => log::error!(
+                gadget = gadget;
+                "settings: {what} panicked while handling `{key}`: {message}"
+            ),
+            None => log::error!("settings: {what} panicked while handling `{key}`: {message}"),
+        }
     }
 }
 

@@ -7,7 +7,7 @@ publish = false
 description = "Helpers the tests of the Torchsnap crates share: a capturing logger and a read-only directory guard"
 
 [dependencies]
-log = "0.4.35"
+log = { version = "0.4.35", features = ["kv"] }
 
 [lints]
 workspace = true

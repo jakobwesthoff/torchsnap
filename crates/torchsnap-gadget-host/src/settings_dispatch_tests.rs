@@ -87,6 +87,60 @@ fn a_panic_during_the_resync_does_not_skip_the_other_keys() {
     assert!(seen.lock().unwrap().contains(&"beta".to_string()));
 }
 
+fn panic_record(key: &str) -> torchsnap_test_support::log_capture::Captured {
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        guarded("the gadget host", key, || panic!("gadget bug"));
+    });
+    let [record] = <[_; 1]>::try_from(records).expect("one record expected");
+    record
+}
+
+#[test]
+fn a_panic_on_a_gadget_setting_is_logged_at_that_gadget() {
+    let record = panic_record("gadgets.clipboard.pollingInterval");
+
+    assert_eq!(record.level, log::Level::Error);
+    assert_eq!(
+        record.message,
+        "settings: the gadget host panicked while handling \
+         `gadgets.clipboard.pollingInterval`: gadget bug"
+    );
+    assert_eq!(record.gadget.as_deref(), Some("clipboard"));
+}
+
+#[test]
+fn a_panic_on_an_enabled_switch_is_logged_at_that_gadget() {
+    assert_eq!(
+        panic_record("enabled.clipboard").gadget.as_deref(),
+        Some("clipboard")
+    );
+}
+
+#[test]
+fn a_panic_on_a_key_outside_the_gadget_namespaces_is_a_host_record() {
+    assert_eq!(panic_record("controlChannel.enabled").gadget, None);
+}
+
+#[test]
+fn falling_behind_is_a_host_record() {
+    let (_dir, store) = empty_store();
+    let (tx, rx) = broadcast::channel(1);
+    tx.send(change("x", json!(0))).unwrap();
+    tx.send(change("x", json!(1))).unwrap();
+    drop(tx);
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        run_dispatch(rx, &store, |_, _| {});
+    });
+
+    let behind: Vec<_> = records
+        .iter()
+        .filter(|record| record.message.contains("fell behind"))
+        .collect();
+    assert_eq!(behind.len(), 1, "{records:?}");
+    assert_eq!(behind[0].gadget, None);
+}
+
 #[test]
 fn guarded_work_runs_inside_a_recovery_scope() {
     let seen = std::cell::Cell::new(None);

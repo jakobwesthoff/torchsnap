@@ -113,6 +113,27 @@ fn failure_of(failures: &EnableFailures) -> Option<String> {
 // -----------------------------------------------------
 
 #[test]
+fn a_failed_enable_is_logged_at_its_gadget() {
+    let gadget = TestGadget::failing("no clipboard");
+    let active = AtomicBool::new(true);
+    let failures = EnableFailures::default();
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        enable_gadget(&gadget, &active, &failures);
+    });
+
+    let [record] = records.as_slice() else {
+        panic!("one record expected: {records:?}");
+    };
+    assert_eq!(record.level, log::Level::Error);
+    assert_eq!(
+        record.message,
+        "gadget broken: enable failed: start the gadget: no clipboard"
+    );
+    assert_eq!(record.gadget.as_deref(), Some("broken"));
+}
+
+#[test]
 fn the_gadgets_own_message_is_recorded_without_the_bridge_prefix() {
     let gadget = TestGadget::failing_in_its_own_words("Amphetamine is not installed");
     let active = AtomicBool::new(true);
