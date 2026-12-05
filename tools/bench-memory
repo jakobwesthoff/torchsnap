@@ -16,10 +16,19 @@
 #    taking a discrete memory snapshot after each phase
 # 7. Stops sampling and kills the app
 # 8. Appends a combined report (overall stats + phase
-#    breakdown) to the benchmark log
+#    breakdown) to the benchmark log, or writes it to the
+#    file given by --report-file
+#
+# Another build is measured with --process-name, --app and
+# --build-command. An --app that is not a `.app` bundle is
+# started directly in the background and measured as the
+# process tree below it, as a bare binary shares the
+# coalition of the shell that started it.
 #
 # Usage:
 #   tools/bench-memory -d "baseline, no optimizations"
+#   tools/bench-memory -d "gpui" --skip-build \
+#       --process-name torchsnap-gpui --app /path/to/torchsnap-gpui
 #
 # Prerequisites:
 #   - socat (brew install socat)
@@ -42,6 +51,10 @@ LOG_FILE="$PROJECT_DIR/memory-benchmark.log"
 
 DESCRIPTION=""
 SKIP_BUILD=false
+PROCESS_NAME="torchsnap"
+STAGE_GADGETS=false
+BUILD_COMMAND=""
+REPORT_FILE=""
 
 usage() {
     cat <<'EOF'
@@ -52,6 +65,16 @@ Run a full memory benchmark cycle (build → launch → measure → report).
 Options:
   -d, --description <TEXT>   Description for the log entry (required)
   --skip-build               Skip the release build step
+  --process-name <NAME>      Executable name of the app [default: torchsnap]
+  --app <PATH>               App to launch: a .app bundle (started with
+                             `open`) or an executable (started directly)
+                             [default: the release bundle of this checkout]
+  --stage-gadgets            Run `just stage-bundled-gadgets` before the
+                             default build, which skips gadget staging
+  --build-command <CMD>      Build with this shell command, run in the
+                             project directory, instead of the default
+  --report-file <FILE>       Write the report to FILE (replacing it)
+                             instead of appending to memory-benchmark.log
   -h, --help                 Show this help
 EOF
 }
@@ -65,6 +88,26 @@ while [[ $# -gt 0 ]]; do
     --skip-build)
         SKIP_BUILD=true
         shift
+        ;;
+    --process-name)
+        PROCESS_NAME="$2"
+        shift 2
+        ;;
+    --app)
+        APP_BUNDLE="$2"
+        shift 2
+        ;;
+    --stage-gadgets)
+        STAGE_GADGETS=true
+        shift
+        ;;
+    --build-command)
+        BUILD_COMMAND="$2"
+        shift 2
+        ;;
+    --report-file)
+        REPORT_FILE="$2"
+        shift 2
         ;;
     -h | --help)
         usage
@@ -128,6 +171,8 @@ send() {
 
 APP_PID=""
 MEMSNAP_PID=""
+# `coalition` for a bundle started with `open`, `tree` for a bare binary.
+MEMSNAP_SCOPE=coalition
 
 cleanup() {
     if [[ -n "$MEMSNAP_PID" ]] && kill -0 "$MEMSNAP_PID" 2>/dev/null; then
@@ -135,7 +180,7 @@ cleanup() {
         wait "$MEMSNAP_PID" 2>/dev/null || true
     fi
     if [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
-        echo "Stopping Torchsnap (PID $APP_PID)..."
+        echo "Stopping $PROCESS_NAME (PID $APP_PID)..."
         kill "$APP_PID" 2>/dev/null || true
         wait "$APP_PID" 2>/dev/null || true
     fi
@@ -150,7 +195,8 @@ SAMPLES_FILE="bench-memory-$(date +%Y%m%d-%H%M%S).json"
 SNAPSHOTS_FILE="bench-memory-$(date +%Y%m%d-%H%M%S).snapshots.jsonl"
 
 snap() {
-    "$SCRIPT_DIR/memsnap" snapshot -l "$1" -o "$SNAPSHOTS_FILE"
+    "$SCRIPT_DIR/memsnap" snapshot -N "$PROCESS_NAME" -S "$MEMSNAP_SCOPE" \
+        -p "$APP_PID" -l "$1" -o "$SNAPSHOTS_FILE"
 }
 
 # =========================================================
@@ -159,14 +205,23 @@ snap() {
 
 if [[ "$SKIP_BUILD" == true ]]; then
     echo "Skipping build (--skip-build)."
-    if [[ ! -d "$APP_BUNDLE" ]]; then
-        echo "Error: App bundle not found at $APP_BUNDLE" >&2
+    if [[ ! -e "$APP_BUNDLE" ]]; then
+        echo "Error: App not found at $APP_BUNDLE" >&2
         echo "Run without --skip-build first." >&2
         exit 1
     fi
 else
     echo "Building release app..."
-    (cd "$PROJECT_DIR" && bun run tauri build -b app)
+    if [[ -n "$BUILD_COMMAND" ]]; then
+        (cd "$PROJECT_DIR" && bash -c "$BUILD_COMMAND")
+    else
+        # The bundle ships the gadget archives staged by this recipe,
+        # so a bundle built without it can carry stale or missing gadgets.
+        if [[ "$STAGE_GADGETS" == true ]]; then
+            (cd "$PROJECT_DIR" && just stage-bundled-gadgets)
+        fi
+        (cd "$PROJECT_DIR" && bun run tauri build -b app)
+    fi
     echo
 fi
 
@@ -192,9 +247,9 @@ fi
 # Step 3: Kill any existing Torchsnap instance
 # =========================================================
 
-if pgrep -x torchsnap &>/dev/null; then
-    echo "Stopping existing Torchsnap instance..."
-    pkill -x torchsnap
+if pgrep -x "$PROCESS_NAME" &>/dev/null; then
+    echo "Stopping existing $PROCESS_NAME instance..."
+    pkill -x "$PROCESS_NAME"
     sleep 1
 fi
 
@@ -202,21 +257,30 @@ fi
 # Step 4: Launch the app
 # =========================================================
 
-echo "Launching Torchsnap..."
-open "$APP_BUNDLE"
-
-for _ in $(seq 1 30); do
-    APP_PID=$(pgrep -x torchsnap 2>/dev/null || true)
-    if [[ -n "$APP_PID" ]]; then break; fi
-    sleep 0.2
-done
+echo "Launching $PROCESS_NAME..."
+if [[ -d "$APP_BUNDLE" && "$APP_BUNDLE" == *.app ]]; then
+    open "$APP_BUNDLE"
+    for _ in $(seq 1 30); do
+        APP_PID=$(pgrep -x "$PROCESS_NAME" 2>/dev/null || true)
+        if [[ -n "$APP_PID" ]]; then break; fi
+        sleep 0.2
+    done
+else
+    "$APP_BUNDLE" >/dev/null 2>&1 &
+    APP_PID=$!
+    sleep 0.5
+    if ! kill -0 "$APP_PID" 2>/dev/null; then
+        APP_PID=""
+    fi
+    MEMSNAP_SCOPE=tree
+fi
 
 if [[ -z "$APP_PID" ]]; then
-    echo "Error: Torchsnap did not start within 6 seconds." >&2
+    echo "Error: $PROCESS_NAME did not start within 6 seconds." >&2
     exit 1
 fi
 
-echo "Torchsnap PID: $APP_PID"
+echo "$PROCESS_NAME PID: $APP_PID"
 
 # =========================================================
 # Step 5: Wait for the control socket
@@ -261,6 +325,9 @@ echo "Starting background sampler (${SCENARIO_DURATION}s, 200ms interval)..."
 "$SCRIPT_DIR/memsnap" sample \
     -i 0.2 \
     -d "$SCENARIO_DURATION" \
+    -N "$PROCESS_NAME" \
+    -S "$MEMSNAP_SCOPE" \
+    -p "$APP_PID" \
     -o "$SAMPLES_FILE" &
 MEMSNAP_PID=$!
 sleep 1
@@ -359,7 +426,7 @@ MEMSNAP_PID=""
 # Step 9: Stop the app
 # =========================================================
 
-echo "Stopping Torchsnap..."
+echo "Stopping $PROCESS_NAME..."
 kill "$APP_PID" 2>/dev/null || true
 wait "$APP_PID" 2>/dev/null || true
 APP_PID=""
@@ -380,9 +447,14 @@ fi
 
 REPORT=$("$SCRIPT_DIR/memsnap-report" "${REPORT_ARGS[@]}")
 echo "$REPORT"
-echo "$REPORT" >>"$LOG_FILE"
-
-echo
-echo "Report appended to: $LOG_FILE"
+if [[ -n "$REPORT_FILE" ]]; then
+    echo "$REPORT" >"$REPORT_FILE"
+    echo
+    echo "Report written to: $REPORT_FILE"
+else
+    echo "$REPORT" >>"$LOG_FILE"
+    echo
+    echo "Report appended to: $LOG_FILE"
+fi
 echo "Continuous data: $SAMPLES_FILE"
 echo "Snapshot data: $SNAPSHOTS_FILE"

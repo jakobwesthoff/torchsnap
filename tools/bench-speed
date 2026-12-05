@@ -1,0 +1,410 @@
+#!/usr/bin/env -S python3 -I
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# =========================================================
+# bench-speed: launcher latency benchmark for Torchsnap
+#
+# Measures two things through the control channel, so the same
+# scenario runs against the Tauri app and against `torchsnap-gpui`:
+#
+#   show_ack    `show` sent until its response arrives.
+#   show_ready  `show` sent until `snapshot` reports
+#               contentVisible and inputFocused.
+#   query:<q>   `query {text}` sent until `snapshot` reports
+#               the text as the query, searching == false and a
+#               non-empty result list.
+#
+# All times are milliseconds on a monotonic clock, taken by this
+# script. They include the socket round trips and, for the
+# `snapshot` polls, the time the app needs to answer one. They are
+# an upper bound on what a user sees, not the shortcut-to-pixel
+# latency, and the two builds are comparable only because both
+# answer the same requests.
+#
+# An app that already answers on the control socket is used as is
+# and left running. Otherwise --app is launched (a `.app` bundle
+# through `open`, anything else directly), the control channel is
+# enabled in settings.json if needed, and the app is stopped at
+# the end.
+# =========================================================
+
+import argparse
+import json
+import math
+import os
+import platform
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import time
+from datetime import datetime
+
+PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_APP = os.path.join(
+    PROJECT_DIR, "src-tauri/target/release/bundle/macos/Torchsnap.app"
+)
+SETTINGS_DIR = os.path.expanduser("~/Library/Application Support/app.torchsnap")
+SETTINGS_FILE = os.path.join(SETTINGS_DIR, "settings.json")
+SOCK_PATH = os.path.join(SETTINGS_DIR, "control.sock")
+
+DEFAULT_QUERIES = ["Safari", "Terminal", "term", "set"]
+
+# A measurement that has not completed after this long counts as failed
+# and is stored as null, so one hang does not stall the whole run.
+POLL_TIMEOUT_S = 5.0
+
+
+def ms_since(start_ns):
+    return (time.perf_counter_ns() - start_ns) / 1e6
+
+
+# =========================================================
+# Control channel
+#
+# One connection per request. The protocol allows several
+# requests per connection, but a fresh unix-socket connect costs
+# microseconds and keeps this client independent of how either
+# build handles a reused connection.
+# =========================================================
+
+
+class ControlError(Exception):
+    pass
+
+
+class Control:
+    def __init__(self, path):
+        self.path = path
+        self.next_id = 0
+
+    def call(self, method, params=None):
+        self.next_id += 1
+        request = {"jsonrpc": "2.0", "id": self.next_id, "method": method}
+        if params is not None:
+            request["params"] = params
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(POLL_TIMEOUT_S)
+            try:
+                sock.connect(self.path)
+                sock.sendall(json.dumps(request).encode() + b"\n")
+                buf = b""
+                while not buf.endswith(b"\n"):
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        break
+                    buf += chunk
+            except OSError as err:
+                raise ControlError(f"{method}: {err}") from err
+        try:
+            response = json.loads(buf)
+        except ValueError as err:
+            raise ControlError(f"{method}: invalid response {buf!r}") from err
+        if "error" in response:
+            raise ControlError(f"{method}: {response['error'].get('message')}")
+        return response.get("result")
+
+    def is_ready(self):
+        """True once the socket answers and, if reported, the frontend is subscribed.
+
+        The socket opens before the launcher frontend has subscribed, and
+        `show` and `dismiss` fail in between.
+        """
+        try:
+            return self.call("status").get("ready", True) is not False
+        except (ControlError, AttributeError):
+            return False
+
+
+# =========================================================
+# Polling
+#
+# `snapshot` is itself a round trip to the frontend, so a loop
+# without sleeps is paced by the app and adds no artificial delay.
+# An error response (for example the 2 s snapshot timeout) is
+# retried until the deadline.
+# =========================================================
+
+
+def poll_until(control, start_ns, accept):
+    """Return ms from start_ns until accept(snapshot) holds, or None."""
+    deadline = time.monotonic() + POLL_TIMEOUT_S
+    while time.monotonic() < deadline:
+        try:
+            snap = control.call("snapshot")
+        except ControlError:
+            continue
+        if snap is not None and accept(snap):
+            return ms_since(start_ns)
+    return None
+
+
+def wait_hidden(control, settle_s):
+    """Dismiss and wait until the card is gone, then let the app settle."""
+    control.call("dismiss")
+    poll_until(control, time.perf_counter_ns(), lambda s: not s.get("contentVisible"))
+    time.sleep(settle_s)
+
+
+def show_and_wait(control):
+    start = time.perf_counter_ns()
+    control.call("show")
+    ack = ms_since(start)
+    ready = poll_until(
+        control,
+        start,
+        lambda s: bool(s.get("contentVisible")) and bool(s.get("inputFocused")),
+    )
+    return ack, ready
+
+
+def measure_query(control, text):
+    start = time.perf_counter_ns()
+    control.call("query", {"text": text})
+    return poll_until(
+        control,
+        start,
+        lambda s: s.get("query") == text
+        and not s.get("searching")
+        and len(s.get("results") or []) > 0,
+    )
+
+
+def clear_query(control):
+    control.call("query", {"text": ""})
+    poll_until(
+        control,
+        time.perf_counter_ns(),
+        lambda s: s.get("query") == "" and not s.get("searching"),
+    )
+
+
+# =========================================================
+# Scenario
+# =========================================================
+
+
+def run_scenario(control, reps, queries, warmup, settle_s):
+    results = {"show_ack": [], "show_ready": []}
+    for q in queries:
+        results[f"query:{q}"] = []
+
+    wait_hidden(control, settle_s)
+
+    for i in range(warmup + reps):
+        ack, ready = show_and_wait(control)
+        if i >= warmup:
+            results["show_ack"].append(ack)
+            results["show_ready"].append(ready)
+        wait_hidden(control, settle_s)
+
+    # The query phase runs with the launcher shown, as a user types
+    # into an open card. Warm-up rounds go through the same path so a
+    # first-search cost does not land in the first repetition.
+    show_and_wait(control)
+    time.sleep(settle_s)
+    for i in range(warmup + reps):
+        for q in queries:
+            value = measure_query(control, q)
+            if i >= warmup:
+                results[f"query:{q}"].append(value)
+            clear_query(control)
+    wait_hidden(control, settle_s)
+    return results
+
+
+# =========================================================
+# Report
+# =========================================================
+
+
+def percentile(sorted_values, fraction):
+    """Nearest-rank percentile."""
+    rank = max(1, math.ceil(fraction * len(sorted_values)))
+    return sorted_values[rank - 1]
+
+
+def summarize(values):
+    ok = sorted(v for v in values if v is not None)
+    if not ok:
+        return None
+    return {
+        "n": len(ok),
+        "failed": len(values) - len(ok),
+        "min": ok[0],
+        "median": statistics.median(ok),
+        "p90": percentile(ok, 0.9),
+        "max": ok[-1],
+    }
+
+
+def render_table(results):
+    header = ["Measurement", "n", "fail", "min", "median", "p90", "max"]
+    rows = []
+    for name, values in results.items():
+        s = summarize(values)
+        if s is None:
+            rows.append([name, "0", str(len(values)), "-", "-", "-", "-"])
+        else:
+            rows.append(
+                [name, str(s["n"]), str(s["failed"])]
+                + [f"{s[k]:.1f}" for k in ("min", "median", "p90", "max")]
+            )
+    widths = [max(len(r[i]) for r in [header] + rows) for i in range(len(header))]
+
+    def line(cells):
+        first = cells[0].ljust(widths[0])
+        rest = [c.rjust(w) for c, w in zip(cells[1:], widths[1:])]
+        return "  ".join([first] + rest)
+
+    rule = "-" * len(line(header))
+    return "\n".join([line(header), rule] + [line(r) for r in rows]) + "\n(ms)"
+
+
+# =========================================================
+# App lifecycle
+# =========================================================
+
+
+def ensure_control_enabled():
+    os.makedirs(SETTINGS_DIR, exist_ok=True)
+    settings = {}
+    if os.path.exists(SETTINGS_FILE):
+        with open(SETTINGS_FILE, encoding="utf-8") as fh:
+            settings = json.load(fh)
+    if settings.get("controlChannel.enabled") is True:
+        return
+    print("Enabling Control API in settings...", file=sys.stderr)
+    settings["controlChannel.enabled"] = True
+    with open(SETTINGS_FILE + ".tmp", "w", encoding="utf-8") as fh:
+        json.dump(settings, fh)
+    os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
+
+
+def pgrep(name):
+    out = subprocess.run(
+        ["pgrep", "-x", name], capture_output=True, text=True, check=False
+    )
+    pids = out.stdout.split()
+    return int(pids[0]) if pids else None
+
+
+def launch(app, process_name):
+    """Start the app and return (pid, popen or None)."""
+    ensure_control_enabled()
+    if os.path.isdir(app) and app.endswith(".app"):
+        subprocess.run(["open", app], check=True)
+        for _ in range(30):
+            pid = pgrep(process_name)
+            if pid:
+                return pid, None
+            time.sleep(0.2)
+        raise SystemExit(f"Error: {process_name} did not start within 6 seconds.")
+    proc = subprocess.Popen(
+        [app], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    return proc.pid, proc
+
+
+def wait_for_control(control):
+    for _ in range(50):
+        if os.path.exists(SOCK_PATH) and control.is_ready():
+            return
+        time.sleep(0.2)
+    raise SystemExit("Error: Control API did not become ready within 10 seconds.")
+
+
+def stop(pid, proc):
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    if proc is not None:
+        proc.wait()
+
+
+# =========================================================
+# Main
+# =========================================================
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Measure show and query latency through the control channel."
+    )
+    parser.add_argument("-n", "--reps", type=int, default=20,
+                        help="repetitions per measurement [default: 20]")
+    parser.add_argument("--warmup", type=int, default=2,
+                        help="uncounted warm-up repetitions [default: 2]")
+    parser.add_argument("--process-name", default="torchsnap",
+                        help="executable name of the app [default: torchsnap]")
+    parser.add_argument("--app", default=DEFAULT_APP,
+                        help="app to launch when none runs: a .app bundle "
+                             "or an executable [default: release bundle]")
+    parser.add_argument("--query", action="append", dest="queries",
+                        help="query to measure, repeatable "
+                             f"[default: {', '.join(DEFAULT_QUERIES)}]")
+    parser.add_argument("--settle-ms", type=int, default=300,
+                        help="pause after dismiss and show [default: 300]")
+    parser.add_argument("--json", dest="json_path",
+                        help="raw values file [default: bench-speed-<time>.json]")
+    args = parser.parse_args()
+
+    queries = args.queries or DEFAULT_QUERIES
+    json_path = args.json_path or datetime.now().strftime("bench-speed-%Y%m%d-%H%M%S.json")
+    control = Control(SOCK_PATH)
+
+    pid, proc, launched = None, None, False
+    if control.is_ready():
+        print(f"Using the running app on {SOCK_PATH}.", file=sys.stderr)
+    else:
+        if pgrep(args.process_name):
+            raise SystemExit(
+                f"Error: {args.process_name} runs but the control socket does not answer."
+            )
+        print(f"Launching {args.process_name}...", file=sys.stderr)
+        pid, proc = launch(args.app, args.process_name)
+        launched = True
+        wait_for_control(control)
+
+    try:
+        results = run_scenario(
+            control, args.reps, queries, args.warmup, args.settle_ms / 1000
+        )
+    finally:
+        try:
+            control.call("dismiss")
+        except ControlError:
+            pass
+        if launched:
+            stop(pid, proc)
+
+    print(f"bench-speed: {args.process_name}, {args.reps} repetitions, "
+          f"{args.warmup} warm-up, queries {queries}")
+    print(render_table(results))
+
+    with open(json_path, "w", encoding="utf-8") as fh:
+        json.dump(
+            {
+                "date": datetime.now().isoformat(timespec="seconds"),
+                "process_name": args.process_name,
+                "app": args.app if launched else None,
+                "host": platform.platform(),
+                "reps": args.reps,
+                "warmup": args.warmup,
+                "queries": queries,
+                "unit": "ms",
+                "values": results,
+                "summary": {k: summarize(v) for k, v in results.items()},
+            },
+            fh,
+            indent=2,
+        )
+    print(f"Raw values: {json_path}")
+
+
+if __name__ == "__main__":
+    main()

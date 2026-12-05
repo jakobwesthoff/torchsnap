@@ -61,5 +61,38 @@ class MemsnapSampleTest(unittest.TestCase):
         self.assertEqual(argv[argv.index("--sample-duration") + 1], "7")
 
 
+class MemsnapTreeScopeTest(MemsnapSampleTest):
+    def setUp(self):
+        super().setUp()
+        me = os.getpid()
+        # The process table: this process, a child, a grandchild and an
+        # unrelated process that must not be measured.
+        table = f"{me} 1\n{me + 1} {me}\n{me + 2} {me + 1}\n{me + 3} 1\n"
+        (self.dir / "ps").write_text(f"#!/bin/sh\ncat <<'EOF'\n{table}EOF\n")
+
+    def test_tree_scope_measures_the_process_and_its_descendants(self):
+        result = self.sample("-S", "tree", "-o", "out.json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = self.footprint_args()
+        measured = {int(argv[i + 1]) for i, a in enumerate(argv) if a == "-p"}
+        me = os.getpid()
+        self.assertEqual(measured, {me, me + 1, me + 2})
+
+    def test_unknown_scope_is_rejected(self):
+        result = self.sample("-S", "everything", "-o", "out.json")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown scope", result.stderr)
+
+    def test_process_name_is_used_for_the_lookup(self):
+        env = {"PATH": f"{self.dir}:/usr/bin:/bin"}
+        result = subprocess.run(
+            ["/bin/bash", str(MEMSNAP), "snapshot", "-N", "no-such-binary-xyz",
+             "-l", "x", "-o", "out.jsonl"],
+            env=env, capture_output=True, text=True, cwd=self.dir,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no-such-binary-xyz is not running", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
