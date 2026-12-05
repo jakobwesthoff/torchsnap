@@ -23,9 +23,10 @@ kinds are gone.
 Phase 0, the removal of the tree vocabulary from the released-API check,
 was done before the steps were filed, the screenshot harness runs on
 Linux (only its emoji wait for a font), and `torchsnap-ui-kit` holds the
-props of the primitives, the `Ui` trait and the SDK backend. Then, in this
-order: count the gadget UI code and measure a long text; build the GPUI
-backend of the primitives;
+props of the primitives, the `Ui` trait and the SDK backend, and the GPUI
+backend in `torchsnap-ui` draws them (its macOS references wait in the Mac
+todo). Then, in this order: count the gadget UI code and measure a long
+text;
 decode, check and bridge trees of primitives; keep the state of primitives
 by key path; collect tab stops and route the keys of the search field;
 write the shared components. Phase 2 switches over the host's own UI, the
