@@ -720,6 +720,20 @@ fn a_case_sensitive_like_of_a_prefix_searches_an_index() {
     );
 }
 
+#[test]
+fn rtreecheck_runs() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE VIRTUAL TABLE boxes USING rtree(id, x0, x1)", &[])
+        .expect("creates the index");
+    db.execute("INSERT INTO boxes VALUES (1, 0, 1)", &[])
+        .expect("inserts a box");
+    let row = sql_storage::query_one(&db, "SELECT rtreecheck('boxes')", &[])
+        .expect("allowed")
+        .expect("one row");
+    assert_eq!(row.text(0), Some("ok"));
+}
+
 /// The checks of the database take time in proportion to it, and a
 /// deadline stops them as any statement.
 #[test]

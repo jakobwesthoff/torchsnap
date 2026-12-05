@@ -161,6 +161,10 @@ const ALLOWED_FUNCTIONS: &[&str] = &[
     // given up and the gadget turned off at its deadline.
     "glob",
     "like",
+    // R*Tree's check of a whole index, in time in proportion to the index.
+    // It reads the index through statements of its own, which the
+    // progress handler sees, so the statement's deadline stops it.
+    "rtreecheck",
     // The connection's own counters and SQLite's version: constant.
     "changes",
     "last_insert_rowid",
@@ -281,7 +285,6 @@ const DENIED_FUNCTIONS: &[(&str, &str)] = &[
         "unhex",
         "searches its second argument once per character of the first",
     ),
-    ("rtreecheck", "checks a whole R*Tree index in one call"),
     (
         "rtreedepth",
         "reads R*Tree internals, which a gadget has no use for",

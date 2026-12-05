@@ -748,3 +748,70 @@ fn measure_the_checks_at_the_gadget_bound() {
     let report_path = std::env::temp_dir().join("sqlmig-checks.txt");
     std::fs::write(&report_path, report).expect("write the report");
 }
+
+/// Fills a gadget database to the bound with an R*Tree index and times
+/// `rtreecheck` over it, with time enough and with a deadline of 20 ms. Run
+/// alone and by hand:
+/// `cargo test -p torchsnap-core --lib -- --ignored size::tests::measure_rtreecheck`;
+/// it writes its report to `sqlmig-rtreecheck.txt` in the system's
+/// temporary directory.
+#[test]
+#[ignore = "fills the gadget bound; a measurement, not a check"]
+fn measure_rtreecheck_at_the_gadget_bound() {
+    use std::fmt::Write as _;
+    let mut report = String::new();
+    let batch = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 10000) \
+                 INSERT INTO boxes (x0, x1, y0, y1) \
+                 SELECT x * 7919 % 100000, x * 7919 % 100000 + 1, x * 104729 % 100000, \
+                 x * 104729 % 100000 + 1 FROM c";
+    let bounds_of = |limit: Duration| StatementBounds {
+        deadline: Instant::now() + limit,
+        max_result_bytes: crate::wasm::runtime::host::sql::MAX_RESULT_BYTES,
+        abort: None,
+    };
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let schema = "CREATE VIRTUAL TABLE boxes USING rtree(id, x0, x1, y0, y1);";
+    let mut database = open_with(&db_path(&dir), &[schema], DatabaseLimits::GADGET);
+    let started = Instant::now();
+    let mut batches = 0;
+    let stopped = loop {
+        let filled = database.execute(batch.to_owned(), vec![], bounds_of(Duration::from_secs(60)));
+        if filled.is_err() {
+            break filled;
+        }
+        batches += 1;
+    };
+    let file = std::fs::metadata(db_path(&dir)).expect("the file").len();
+    writeln!(
+        report,
+        "{batches} batches in {:?}, stopped: {stopped:?}, file {file} bytes",
+        started.elapsed()
+    )
+    .expect("a String takes the text");
+    for limit in [Duration::from_secs(600), Duration::from_millis(20)] {
+        let started = Instant::now();
+        let result = database.query(
+            "SELECT rtreecheck('boxes')".to_owned(),
+            vec![],
+            bounds_of(limit),
+        );
+        writeln!(
+            report,
+            "  rtreecheck ({limit:?}): {:?}, {result:?}",
+            started.elapsed()
+        )
+        .expect("a String takes the text");
+        if matches!(result, Err(GuestSqlError::Abandoned { .. })) {
+            let ended = database.wait_exited(Duration::from_secs(600));
+            writeln!(
+                report,
+                "    the given-up statement ended after {:?}: {ended}",
+                started.elapsed()
+            )
+            .expect("a String takes the text");
+            database = open_with(&db_path(&dir), &[schema], DatabaseLimits::GADGET);
+        }
+    }
+    let report_path = std::env::temp_dir().join("sqlmig-rtreecheck.txt");
+    std::fs::write(&report_path, report).expect("write the report");
+}

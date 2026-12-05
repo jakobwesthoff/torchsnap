@@ -98,8 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `case_sensitive_like`, set `journal_mode` to `wal`, run
   `quick_check` and `integrity_check`, and read the schema and the
   settings Torchsnap chose; every other pragma fails with "not
-  authorized". Of SQLite's functions, `json_patch`, `json_pretty`, `unhex` and the R*Tree
-  check functions fail with "not authorized" too, as does reading `dbstat`.
+  authorized". Of SQLite's functions, `json_patch`, `json_pretty`, `unhex`,
+  `rtreedepth` and `rtreenode` fail with "not authorized" too, as does
+  reading `dbstat`; `rtreecheck` works and stops at the time limit.
   Called from a column's default, or from a constraint of a database
   written before, such a function fails with "<name>() is not allowed in a
   gadget's SQL". `ALTER TABLE` can drop a constraint or a NOT NULL, and

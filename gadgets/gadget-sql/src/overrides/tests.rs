@@ -54,7 +54,7 @@ fn a_function_nobody_listed_is_denied_at_every_number_of_arguments() {
 fn an_extension_s_function_is_denied_at_its_own_number_of_arguments() {
     let listed = [
         Listed {
-            name: "rtreecheck".to_owned(),
+            name: "rtreedepth".to_owned(),
             builtin: false,
             arguments: -1,
             encoding: "utf8".to_owned(),
@@ -79,7 +79,7 @@ fn an_extension_s_function_is_denied_at_its_own_number_of_arguments() {
     );
     assert!(
         denied.contains(&Denial {
-            name: "rtreecheck".to_owned(),
+            name: "rtreedepth".to_owned(),
             arguments: -1,
             encoding: rusqlite::ffi::SQLITE_UTF8,
         }),

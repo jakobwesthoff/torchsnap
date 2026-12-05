@@ -918,6 +918,24 @@ fn a_gadget_connection_refuses_a_journal_mode_other_than_wal() {
     assert_refused(&open_in(&dir), "PRAGMA journal_mode = MEMORY");
 }
 
+/// R*Tree's own check takes time in proportion to the index, and a
+/// deadline stops it as `quick_check`, which runs it too.
+#[test]
+fn a_gadget_runs_rtreecheck() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_migrated(
+        &dir,
+        &["CREATE VIRTUAL TABLE boxes USING rtree(id, x0, x1); \
+           INSERT INTO boxes VALUES (1, 0, 1);"],
+    )
+    .expect("the index is created");
+
+    assert_eq!(
+        run(&database, "SELECT rtreecheck('boxes')").expect("allowed"),
+        [[SqlValue::Text("ok".into())]]
+    );
+}
+
 #[test]
 fn a_gadget_runs_integrity_check_over_a_table_and_the_whole_database() {
     let dir = tempfile::tempdir().expect("create temp dir");
