@@ -624,6 +624,61 @@ fn an_unusable_node_takes_its_fallback() {
     assert_eq!(content_of(&kids[0]), "plain");
 }
 
+/// A table whose root is the first of `hops` unknown nodes, each falling
+/// back to the next, and whose last node is a text.
+fn fallback_chain(hops: usize) -> WireTree {
+    let mut nodes: Vec<WireNode> = (0..hops)
+        .map(|hop| {
+            node(
+                "x.future",
+                vec![p("fallback", Value::Nodes(vec![hop as u32 + 1]))],
+                vec![],
+            )
+        })
+        .collect();
+    nodes.push(text_node("plain"));
+    tree(nodes)
+}
+
+#[test]
+fn a_short_fallback_chain_resolves_to_its_last_usable_node() {
+    let checked = accepted(&fallback_chain(3));
+    assert_eq!(content_of(&checked.value), "plain");
+    assert_eq!(
+        kinds_of(&checked),
+        [DiagnosticKind::UnknownKind; 3],
+        "each hop is reported"
+    );
+}
+
+/// A guest can fill the whole node table with one fallback chain. Each hop
+/// counts as a level, so the chain is refused at the depth cap instead of
+/// recursing once per node on a thread with a small stack.
+#[test]
+fn a_fallback_chain_past_the_depth_cap_is_refused_on_a_small_stack() {
+    let wire = fallback_chain(1_999);
+    assert_eq!(wire.nodes.len(), 2_000, "the chain fills the node cap");
+    let refused = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || run(&wire).map(|_| ()).map_err(|refusal| refusal.kind))
+        .expect("the thread starts")
+        .join()
+        .expect("the validator returns instead of overflowing its stack");
+    assert_eq!(refused, Err(RefusalKind::TooDeep));
+}
+
+#[test]
+fn a_fallback_chain_counts_like_nesting_against_the_depth_cap() {
+    // 23 hops put the text at depth 24, as deep as nesting may go.
+    let checked = accepted(&fallback_chain(23));
+    assert_eq!(content_of(&checked.value), "plain");
+    assert_eq!(
+        refusal(&fallback_chain(24)),
+        RefusalKind::TooDeep,
+        "one hop more crosses the cap"
+    );
+}
+
 #[test]
 fn a_required_node_that_is_unusable_refuses_the_tree() {
     let mut unknown = node(

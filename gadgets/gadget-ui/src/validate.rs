@@ -425,7 +425,8 @@ impl<'a> Walker<'a> {
             return Err(refuse(
                 RefusalKind::TooDeep,
                 format!(
-                    "node {index} is at depth {depth}, the limit is {}",
+                    "node {index} is at depth {depth}, counting each fallback as a level, \
+                     the limit is {}",
                     self.caps.depth
                 ),
             ));
@@ -518,7 +519,10 @@ impl<'a> Walker<'a> {
             if let Some(key) = &key {
                 siblings.remove(key);
             }
-            return self.node(fallback, parent, position, depth, siblings);
+            // Each hop counts as a level: a chain of fallbacks through the
+            // whole table recurses once per hop, and the depth cap is what
+            // bounds the recursion.
+            return self.node(fallback, parent, position, depth + 1, siblings);
         }
         if flag_of(wire_node, "required") {
             return Err(refuse(
