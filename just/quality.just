@@ -63,6 +63,60 @@ coverage-crates:
 # Check compilation (Rust + WIT + WASM gadgets)
 check: check-workspace check-wit check-gadgets
 
+# `torchsnap-core` and `torchsnap-platform` have no UI toolkit and no
+# macOS-only code outside `cfg(target_os = "macos")`, so they must
+# compile for Linux and Windows too. CI checks them on runners of both
+# (`.github/workflows/ci.yml`); this recipe does it from one machine with
+# `--target`. It needs both rustup targets and, because the crates'
+# dependencies compile C code in build scripts, a C compiler for each
+# target. Without `CC_<target>` set, the recipe lets `zig cc` stand in
+# when zig is installed. It skips with a message when a target or a
+# compiler is missing, and stays out of `fullcycle` for that reason.
+
+# Check that core and platform compile for Linux and Windows
+check-xplat:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    targets="x86_64-unknown-linux-gnu x86_64-pc-windows-gnu"
+    installed="$(rustup target list --installed)"
+    for target in $targets; do
+        if ! grep -qx "$target" <<<"$installed"; then
+            echo "check-xplat: skipped, run: rustup target add $target"
+            exit 0
+        fi
+    done
+    wrappers="$(mktemp -d)"
+    trap 'rm -rf "$wrappers"' EXIT
+    for target in $targets; do
+        var="CC_${target//-/_}"
+        if [ -z "${!var:-}" ]; then
+            if ! command -v zig >/dev/null; then
+                echo "check-xplat: skipped, set $var to a C compiler for $target or install zig"
+                exit 0
+            fi
+            # zig takes its own `-target`, so the `--target` cc-rs adds is dropped.
+            zig_target="${target/unknown-/}"
+            zig_target="${zig_target/pc-/}"
+            cat >"$wrappers/cc-$target" <<EOF
+    #!/bin/sh
+    for arg in "\$@"; do
+        shift
+        case "\$arg" in --target=*) ;; *) set -- "\$@" "\$arg" ;; esac
+    done
+    exec zig cc -target $zig_target "\$@"
+    EOF
+            chmod +x "$wrappers/cc-$target"
+            export "$var=$wrappers/cc-$target"
+            printf '#!/bin/sh\nexec zig ar "$@"\n' >"$wrappers/ar-$target"
+            chmod +x "$wrappers/ar-$target"
+            export "AR_${target//-/_}=$wrappers/ar-$target"
+        fi
+    done
+    for target in $targets; do
+        echo "check-xplat: $target"
+        RUSTFLAGS="-D warnings" cargo check -p torchsnap-core -p torchsnap-platform --target "$target"
+    done
+
 # Lint everything (Rust + WASM gadgets + shell scripts)
 lint: lint-workspace lint-gadgets lint-shell
 

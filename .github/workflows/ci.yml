@@ -4,6 +4,8 @@ name: CI
 # and on pull requests. It ends in `just bundle-smoke`, which assembles
 # an unsigned debug bundle and checks it. Releases are built, signed and
 # published from a developer machine, so this workflow needs no secrets.
+# `xplat` also checks that the crates without a UI toolkit compile on
+# Linux and Windows.
 
 on:
   push:
@@ -61,3 +63,25 @@ jobs:
       - run: just install
 
       - run: just fullcycle
+
+  # `torchsnap-core` and `torchsnap-platform` must compile off macOS, so a
+  # macOS-only dependency or an unguarded `std::os::unix` import fails
+  # here. Each leg checks its own runner's target (Windows with MSVC, the
+  # target a release would use), which needs no cross compiler, unlike
+  # one Ubuntu job checking both. `just check-xplat` does the same from
+  # one machine.
+  xplat:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo check --locked -p torchsnap-core -p torchsnap-platform
