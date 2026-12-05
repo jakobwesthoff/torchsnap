@@ -13,7 +13,7 @@ use gpui::{App, KeyBinding};
 
 use torchsnap_ui::text::text_field;
 
-use crate::actions::{CloseWindow, Minimize, OpenSettings, Quit};
+use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Quit};
 use crate::ports::launcher::ActionSlot;
 use crate::shared::launcher_parts::slots;
 use crate::windows;
@@ -24,6 +24,8 @@ pub const QUIT: &str = "cmd-q";
 pub const CLOSE_WINDOW: &str = "cmd-w";
 pub const MINIMIZE: &str = "cmd-m";
 pub const OPEN_SETTINGS: &str = "cmd-,";
+pub const HIDE_APP: &str = "cmd-h";
+pub const HIDE_OTHERS: &str = "alt-cmd-h";
 
 /// The `app` keys, active in every window.
 pub fn app_bindings() -> Vec<KeyBinding> {
@@ -32,6 +34,8 @@ pub fn app_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(CLOSE_WINDOW, CloseWindow, None),
         KeyBinding::new(MINIMIZE, Minimize, None),
         KeyBinding::new(OPEN_SETTINGS, OpenSettings, None),
+        KeyBinding::new(HIDE_APP, HideApp, None),
+        KeyBinding::new(HIDE_OTHERS, HideOthers, None),
     ]
 }
 
@@ -188,6 +192,16 @@ mod tests {
                 "{keystroke} is bound by the app and by the text field"
             );
         }
+    }
+
+    #[test]
+    fn the_hide_keys_are_bound_to_the_hide_actions() {
+        let names: BTreeMap<String, String> = app_bindings()
+            .iter()
+            .map(|binding| (key_of(binding).0, binding.action().name().to_owned()))
+            .collect();
+        assert_eq!(names[HIDE_APP], "app::HideApp");
+        assert_eq!(names[HIDE_OTHERS], "app::HideOthers");
     }
 
     #[test]

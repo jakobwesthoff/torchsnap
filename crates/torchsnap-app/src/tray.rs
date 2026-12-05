@@ -30,6 +30,12 @@ const ICON_PNG: &[u8] = include_bytes!("../../../assets/tray-icon/tray-icon-temp
 /// The label "Check for Updates..." has while no update waits.
 const CHECK_LABEL: &str = "Check for Updates...";
 
+/// The labels the tray, the menu bar and the Dock menu have in common.
+pub(crate) const OPEN_LAUNCHER_LABEL: &str = "Open Launcher";
+pub(crate) const SETTINGS_LABEL: &str = "Settings...";
+pub(crate) const DEVELOPER_TOOLS_LABEL: &str = "Developer Tools...";
+pub(crate) const QUIT_LABEL: &str = "Quit Torchsnap";
+
 const OPEN_LAUNCHER: &str = "open-launcher";
 const CHECK_UPDATES: &str = "check-updates";
 const SETTINGS: &str = "settings";
@@ -57,7 +63,7 @@ pub struct TrayView {
 }
 
 impl TrayView {
-    fn check_label(&self) -> String {
+    pub(crate) fn check_label(&self) -> String {
         match &self.waiting_update {
             Some(version) => format!("Update to {version}..."),
             None => CHECK_LABEL.to_owned(),
@@ -77,13 +83,13 @@ pub fn menu() -> Vec<TrayMenuItem> {
     // show a key the keymap does not have.
     let quit_accelerator = keymap::accelerator(keymap::QUIT);
     vec![
-        item(OPEN_LAUNCHER, "Open Launcher", None),
+        item(OPEN_LAUNCHER, OPEN_LAUNCHER_LABEL, None),
         TrayMenuItem::Separator,
         item(CHECK_UPDATES, CHECK_LABEL, None),
-        item(SETTINGS, "Settings...", None),
-        item(DEVELOPER_TOOLS, "Developer Tools...", None),
+        item(SETTINGS, SETTINGS_LABEL, None),
+        item(DEVELOPER_TOOLS, DEVELOPER_TOOLS_LABEL, None),
         TrayMenuItem::Separator,
-        item(QUIT, "Quit Torchsnap", Some(&quit_accelerator)),
+        item(QUIT, QUIT_LABEL, Some(&quit_accelerator)),
     ]
 }
 
@@ -218,11 +224,17 @@ pub fn observe_update(cx: &mut App) {
         .detach();
 }
 
-fn sync_update_label(model: &Entity<UpdateModel>, cx: &mut App) {
-    let waiting_update = match model.read(cx).phase() {
+/// The version of the update that waits in `phase`, which relabels
+/// "Check for Updates..." wherever it is offered.
+pub(crate) fn waiting_update(phase: &Phase) -> Option<String> {
+    match phase {
         Phase::Available(available) => Some(available.version.clone()),
         _ => None,
-    };
+    }
+}
+
+fn sync_update_label(model: &Entity<UpdateModel>, cx: &mut App) {
+    let waiting_update = waiting_update(model.read(cx).phase());
     let Some(shown) = cx.try_global::<Shown>() else {
         return;
     };

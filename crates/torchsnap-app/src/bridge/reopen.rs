@@ -3,12 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! A click on the app in Finder or the Dock while it runs shows the
-//! launcher, the one window an Accessory app without a Dock icon offers.
+//! launcher. AppKit reports it only when no Torchsnap window is open.
 
 use gpui::{App, Application};
 
 use super::main_thread::MainThread;
-use crate::shell::registry;
 
 /// Registers the handler on the application builder (start step 5).
 pub fn on_reopen(application: Application) -> Application {
@@ -24,11 +23,7 @@ fn handle_reopen(cx: &mut App) {
     let Some(main_thread) = cx.try_global::<MainThread>() else {
         return;
     };
-    main_thread.post(|cx| {
-        if let Some(launcher) = registry::launcher_control(cx) {
-            (launcher.show)(cx);
-        }
-    });
+    main_thread.post(crate::actions::show_launcher);
 }
 
 #[cfg(test)]
@@ -36,6 +31,7 @@ mod tests {
     use gpui::{Global, TestAppContext};
 
     use super::*;
+    use crate::shell::registry;
 
     #[derive(Default)]
     struct Shown(usize);

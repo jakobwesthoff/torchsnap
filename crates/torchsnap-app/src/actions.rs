@@ -2,11 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `app` actions: Quit, CloseWindow, Minimize, OpenSettings,
-//! OpenConsole, CheckForUpdates.
+//! The `app` actions: Quit, CloseWindow, Minimize, OpenLauncher,
+//! OpenSettings, ShowAbout, OpenConsole, CheckForUpdates, HideApp,
+//! HideOthers, ShowAll.
 //!
-//! They are global actions, so they work from any window and from the
-//! tray. The keys that trigger them are in `keymap`.
+//! They are global actions, so they work from any window, from the tray,
+//! from the menu bar and from the Dock menu. The keys that trigger them
+//! are in `keymap`.
 
 use gpui::{App, actions};
 
@@ -23,9 +25,21 @@ actions!(
         CloseWindow,
         /// Minimizes the active window.
         Minimize,
+        /// Shows the launcher, as a click on the Dock icon does.
+        OpenLauncher,
         OpenSettings,
+        /// Opens Settings on the General page, which has the About
+        /// section and the build line.
+        ShowAbout,
         OpenConsole,
         CheckForUpdates,
+        /// Hides the app. Acts only while the app shows in the Dock.
+        HideApp,
+        /// Hides the other apps. Acts only while the app shows in the Dock.
+        HideOthers,
+        /// Shows the apps `HideOthers` hid. Acts only while the app shows
+        /// in the Dock.
+        ShowAll,
     ]
 );
 
@@ -37,6 +51,36 @@ pub fn init(cx: &mut App) {
     // state. Running them after the dispatch finished lets it.
     cx.on_action(|_: &CloseWindow, cx| cx.defer(close_active_window));
     cx.on_action(|_: &Minimize, cx| cx.defer(minimize_active_window));
+    cx.on_action(|_: &OpenLauncher, cx| cx.defer(show_launcher));
+    cx.on_action(|_: &ShowAbout, cx| {
+        // `open` logs a failure itself.
+        torchsnap_core::best_effort::discard(
+            registry::open(
+                OpenRequest::Settings {
+                    section: Some("general".to_owned()),
+                },
+                cx,
+            ),
+            "open logs its own failure",
+        );
+    });
+    // The keys of these three stay bound while the menu bar is gone, so the
+    // handlers refuse instead.
+    cx.on_action(|_: &HideApp, cx| {
+        if crate::dock::menu_actions_enabled(cx) {
+            cx.hide();
+        }
+    });
+    cx.on_action(|_: &HideOthers, cx| {
+        if crate::dock::menu_actions_enabled(cx) {
+            cx.hide_other_apps();
+        }
+    });
+    cx.on_action(|_: &ShowAll, cx| {
+        if crate::dock::menu_actions_enabled(cx) {
+            cx.unhide_other_apps();
+        }
+    });
     cx.on_action(|_: &OpenSettings, cx| {
         // `open` logs a failure itself.
         torchsnap_core::best_effort::discard(
@@ -51,6 +95,14 @@ pub fn init(cx: &mut App) {
         );
     });
     cx.on_action(|_: &CheckForUpdates, cx| crate::update::check_for_updates(cx));
+}
+
+/// Shows the launcher when it is registered. A Dock click, the Dock menu
+/// and the menu bar all end here.
+pub fn show_launcher(cx: &mut App) {
+    if let Some(launcher) = registry::launcher_control(cx) {
+        (launcher.show)(cx);
+    }
 }
 
 /// Closes the active window through the registry, which asks its
@@ -153,9 +205,14 @@ mod tests {
                 &Quit as &dyn gpui::Action,
                 &CloseWindow,
                 &Minimize,
+                &OpenLauncher,
                 &OpenSettings,
+                &ShowAbout,
                 &OpenConsole,
                 &CheckForUpdates,
+                &HideApp,
+                &HideOthers,
+                &ShowAll,
             ] {
                 assert!(cx.is_action_available(action), "{}", action.name());
             }
@@ -179,6 +236,50 @@ mod tests {
                 OpenRequest::Settings { section: None },
                 OpenRequest::Console
             ]
+        );
+    }
+
+    thread_local! {
+        static LAUNCHER_SHOWS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[gpui::test]
+    fn the_open_launcher_action_shows_the_launcher(cx: &mut TestAppContext) {
+        LAUNCHER_SHOWS.set(0);
+        cx.update(|cx| {
+            fn nothing(_: &mut App) {}
+            registry::register_launcher_control(
+                registry::LauncherControl {
+                    show: |_| LAUNCHER_SHOWS.set(LAUNCHER_SHOWS.get() + 1),
+                    hide: nothing,
+                    toggle: nothing,
+                    dismiss: nothing,
+                    set_query: |_, _| {},
+                    status: |_| unreachable!("showing reads no status"),
+                    snapshot: |_| unreachable!("showing takes no snapshot"),
+                },
+                cx,
+            );
+            init(cx);
+            cx.dispatch_action(&OpenLauncher);
+        });
+        cx.run_until_parked();
+        assert_eq!(LAUNCHER_SHOWS.get(), 1);
+    }
+
+    #[gpui::test]
+    fn about_opens_settings_on_the_general_page(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            recording_openers(cx);
+            init(cx);
+            cx.dispatch_action(&ShowAbout);
+        });
+        cx.run_until_parked();
+        assert_eq!(
+            opened(),
+            [OpenRequest::Settings {
+                section: Some("general".to_owned())
+            }]
         );
     }
 
