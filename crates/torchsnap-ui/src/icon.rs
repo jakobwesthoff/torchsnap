@@ -120,6 +120,13 @@ impl Icon {
     }
 }
 
+impl Icon {
+    /// The font size of an emoji: the box's 80 % unless `list_box` fixed it.
+    fn emoji_font_size(&self) -> f32 {
+        self.emoji_size.unwrap_or(self.size * 0.8)
+    }
+}
+
 impl RenderOnce for Icon {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
@@ -129,6 +136,7 @@ impl RenderOnce for Icon {
             IconTone::Muted => palette.text_muted,
             IconTone::Accent => palette.accent,
         };
+        let emoji_font = self.emoji_font_size();
         let inner: AnyElement = match self.source {
             IconSource::Hero(path) => svg()
                 .path(path)
@@ -138,7 +146,7 @@ impl RenderOnce for Icon {
             // Emoji glyphs carry space above and below; at 80 % of the box
             // they fill it like the outline icons do.
             IconSource::Emoji(emoji) => div()
-                .text_size(px(self.emoji_size.unwrap_or(self.size * 0.8)))
+                .text_size(px(emoji_font))
                 .line_height(px(self.emoji_size.unwrap_or(self.size)))
                 .child(emoji)
                 .into_any_element(),

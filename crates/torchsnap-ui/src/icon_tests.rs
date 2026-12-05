@@ -80,3 +80,10 @@ fn a_heroicon_by_path_keeps_the_path_as_given() {
     };
     assert_eq!(path.as_ref(), "heroicons/power.svg");
 }
+
+#[test]
+fn an_emoji_is_drawn_at_80_percent_of_its_box_unless_the_list_box_fixes_it() {
+    assert_eq!(Icon::emoji("🧮").emoji_font_size(), 16.0);
+    assert_eq!(Icon::emoji("🧮").size(50.).emoji_font_size(), 40.0);
+    assert_eq!(Icon::emoji("🧮").list_box().emoji_font_size(), 24.0);
+}
