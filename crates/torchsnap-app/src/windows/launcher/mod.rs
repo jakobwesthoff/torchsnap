@@ -360,10 +360,14 @@ impl Launcher {
 
     /// Brings the window's mascot in line with the mascot settings: a
     /// setting changed while the window is open, or while it faded out and
-    /// came back.
-    pub(super) fn apply_mascot_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let next =
-            mascot_lifecycle::reconcile(self.mascot.as_ref(), mascot_lifecycle::launch_scale(), cx);
+    /// came back. `scale` is the scale of the screen the window is on.
+    pub(super) fn apply_mascot_settings(
+        &mut self,
+        scale: f64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let next = mascot_lifecycle::reconcile(self.mascot.as_ref(), scale, cx);
         self.set_mascot(next, window, cx);
     }
 

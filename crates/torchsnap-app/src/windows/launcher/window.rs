@@ -102,7 +102,9 @@ impl WindowSpec for Launcher {
     /// with its results; a dismissed launcher, whose query is gone, empties.
     /// The mascot stays unless the settings changed while the window faded.
     fn revive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.apply_mascot_settings(window, cx);
+        // The panel is placed on the screen under the cursor next, which
+        // is not necessarily the one the window faded out on.
+        self.apply_mascot_settings(mascot_lifecycle::launch_scale(), window, cx);
         match session::take_pending_query(cx) {
             Some(query) => {
                 if query != self.query {

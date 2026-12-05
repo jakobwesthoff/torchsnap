@@ -285,7 +285,7 @@ fn apply_settings(cx: &mut App) {
     };
     // The update fails only when the window is already gone.
     torchsnap_ui::released::ignore_released(handle.update(cx, |launcher, window, cx| {
-        launcher.apply_mascot_settings(window, cx)
+        launcher.apply_mascot_settings(f64::from(window.scale_factor()), window, cx)
     }));
 }
 

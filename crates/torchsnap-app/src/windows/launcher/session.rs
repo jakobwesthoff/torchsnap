@@ -547,14 +547,77 @@ mod tests {
     }
 
     /// Changes a mascot setting the way the settings window does.
-    fn set_mascot_mode(mode: &str, cx: &mut TestAppContext) {
+    fn set_mascot_setting(key: &str, value: serde_json::Value, cx: &mut TestAppContext) {
         cx.update(|cx| {
             let settings = session(cx).settings.clone();
-            settings.update(cx, |settings, cx| {
-                settings.set_raw("mascotMode", serde_json::json!(mode), cx)
-            });
+            settings.update(cx, |settings, cx| settings.set_raw(key, value, cx));
         });
         cx.run_until_parked();
+    }
+
+    fn set_mascot_mode(mode: &str, cx: &mut TestAppContext) {
+        set_mascot_setting("mascotMode", serde_json::json!(mode), cx);
+    }
+
+    fn shown_file_size(cx: &mut TestAppContext) -> u32 {
+        cx.update(|cx| prepared_mascot(cx).expect("a mascot is shown").file_size)
+    }
+
+    #[gpui::test]
+    fn a_launcher_that_opens_again_takes_the_file_for_the_screen_it_opens_on(
+        cx: &mut TestAppContext,
+    ) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        fake.state().screens[0].scale = 1.0;
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(shown_file_size(cx), 192, "192 points at a scale of 1");
+
+        // Shown again inside its fade-out, now on a screen of scale 2.
+        cx.update(hide);
+        fake.state().screens[0].scale = 2.0;
+        cx.update(show);
+        cx.run_until_parked();
+        assert_eq!(
+            shown_file_size(cx),
+            384,
+            "the revived window keeps the 1x file"
+        );
+
+        // And as a new window after the fade-out, back on the 1x screen.
+        cx.update(hide);
+        finish_fade(cx);
+        fake.state().screens[0].scale = 1.0;
+        cx.update(show);
+        cx.run_until_parked();
+        assert_eq!(shown_file_size(cx), 192);
+    }
+
+    #[gpui::test]
+    fn a_setting_changed_while_open_decodes_for_the_scale_of_the_window(cx: &mut TestAppContext) {
+        let fake = torchsnap_platform::fake::Fake::new();
+        fake.main_thread().install();
+        // The cursor is on a 1x screen while the open launcher is on a 2x
+        // one (the test window's scale).
+        fake.state().screens[0].scale = 1.0;
+        cx.update(|cx| {
+            install_with_mascots(cx);
+            show(cx);
+        });
+        cx.run_until_parked();
+        assert_eq!(shown_file_size(cx), 192);
+
+        set_mascot_setting("showNsfwMascots", serde_json::json!(true), cx);
+
+        assert_eq!(
+            shown_file_size(cx),
+            384,
+            "decoded for the screen under the cursor, not the window's"
+        );
     }
 
     #[gpui::test]
