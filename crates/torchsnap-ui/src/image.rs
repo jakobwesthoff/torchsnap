@@ -175,7 +175,9 @@ fn decode_bounded(
 
 /// Decodes a picture from outside the app to fit a box of `box_px`
 /// pixels, for content drawn in a box (an image in a pane, a grid cell). A
-/// picture smaller than the box keeps its size; the element scales it.
+/// raster picture smaller than the box keeps its size, and an SVG is
+/// rendered at most [`MAX_UNTRUSTED_RASTER_SIDE`] pixels on its longer
+/// side; the element scales either to the box.
 /// Runs on a background thread.
 ///
 /// A raster picture is scaled down by averaging the source pixels each
@@ -198,8 +200,9 @@ pub fn decode_box(
                 DecodeRefusal::Undecodable
             })?;
             let size = tree.size();
-            // A drawing scales without loss, so it is rendered at the box's
-            // size even when its own size is smaller.
+            // A drawing is rendered at the box's size even when its own
+            // size is smaller, up to the side `svg_policy`'s budgets are
+            // set for; the element scales a larger box up from there.
             let (width, height) = fitted_size(
                 (size.width().ceil() as u32, size.height().ceil() as u32),
                 box_px,
@@ -682,6 +685,15 @@ mod tests {
         let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="#102030"/></svg>"##;
         let result = decode_box(ImageFormat::Svg, svg, (64, 64), Fit::Contain);
         assert_eq!(box_size(result), (64, 32));
+    }
+
+    #[test]
+    fn a_drawing_in_a_box_above_512_pixels_is_rendered_at_most_512_on_its_longer_side() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="#102030"/></svg>"##;
+        for fit in [Fit::Contain, Fit::Cover] {
+            let result = decode_box(ImageFormat::Svg, svg, (1024, 1024), fit);
+            assert_eq!(box_size(result), (512, 256), "{fit:?}");
+        }
     }
 
     #[test]
