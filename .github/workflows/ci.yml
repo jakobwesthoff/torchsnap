@@ -4,7 +4,7 @@ name: CI
 # and on pull requests. It ends in `just bundle-smoke`, which assembles
 # an unsigned debug bundle and checks it. Releases are built, signed and
 # published from a developer machine, so this workflow needs no secrets.
-# `xplat` also checks that the crates without a UI toolkit compile on
+# `portable` also checks that the crates without a UI toolkit compile on
 # Linux and Windows.
 
 on:
@@ -68,9 +68,9 @@ jobs:
   # macOS-only dependency or an unguarded `std::os::unix` import fails
   # here. Each leg checks its own runner's target (Windows with MSVC, the
   # target a release would use), which needs no cross compiler, unlike
-  # one Ubuntu job checking both. `just check-xplat` does the same from
+  # one Ubuntu job checking both. `just check-portable` does the same from
   # one machine.
-  xplat:
+  portable:
     if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false

@@ -74,14 +74,14 @@ check: check-workspace check-wit check-gadgets
 # compiler is missing, and stays out of `fullcycle` for that reason.
 
 # Check that core and platform compile for Linux and Windows
-check-xplat:
+check-portable:
     #!/usr/bin/env bash
     set -euo pipefail
     targets="x86_64-unknown-linux-gnu x86_64-pc-windows-gnu"
     installed="$(rustup target list --installed)"
     for target in $targets; do
         if ! grep -qx "$target" <<<"$installed"; then
-            echo "check-xplat: skipped, run: rustup target add $target"
+            echo "check-portable: skipped, run: rustup target add $target"
             exit 0
         fi
     done
@@ -91,7 +91,7 @@ check-xplat:
         var="CC_${target//-/_}"
         if [ -z "${!var:-}" ]; then
             if ! command -v zig >/dev/null; then
-                echo "check-xplat: skipped, set $var to a C compiler for $target or install zig"
+                echo "check-portable: skipped, set $var to a C compiler for $target or install zig"
                 exit 0
             fi
             # zig takes its own `-target`, so the `--target` cc-rs adds is dropped.
@@ -113,7 +113,7 @@ check-xplat:
         fi
     done
     for target in $targets; do
-        echo "check-xplat: $target"
+        echo "check-portable: $target"
         RUSTFLAGS="-D warnings" cargo check -p torchsnap-core -p torchsnap-platform --target "$target"
     done
 

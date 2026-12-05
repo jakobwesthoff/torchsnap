@@ -200,7 +200,7 @@ class CiWorkflowTest(unittest.TestCase):
 
     def test_the_jobs_are_fullcycle_and_the_cross_platform_check(self):
         jobs = re.findall(r"^  ([a-z-]+):\n    (?:#.*\n    )*(?:if|runs-on|strategy)", self.source, re.MULTILINE)
-        self.assertEqual(jobs, ["fullcycle", "xplat"])
+        self.assertEqual(jobs, ["fullcycle", "portable"])
 
     def test_the_cross_platform_check_compiles_core_and_platform_on_linux_and_windows(self):
         self.assertRegex(self.source, r"os: \[ubuntu-latest, windows-latest\]")
