@@ -29,6 +29,7 @@ zip = { version = "9", default-features = false }
 # stays out of other targets' builds; `just check-portable` catches a
 # slip. `libc` is used by the macOS single-instance code only.
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 libc = "0.2"
 muda = "0.20.0"
 objc2 = "0.6"
@@ -50,4 +51,12 @@ unused_result_ok = "deny"
 # Needs the main thread, so it brings its own `main`.
 [[test]]
 name = "panel"
+harness = false
+
+# Every check posts the same notification to the process's one workspace
+# notification center, so a parallel run would deliver a post to another
+# check's observer and break the exact counts. Its own `main` runs them in
+# sequence.
+[[test]]
+name = "appearance"
 harness = false

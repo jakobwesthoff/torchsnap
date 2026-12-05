@@ -7540,6 +7540,7 @@ name = "torchsnap-platform"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "block2 0.6.2",
  "dirs 7.0.0",
  "global-hotkey",
  "image",

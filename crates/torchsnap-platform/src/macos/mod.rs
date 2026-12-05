@@ -39,7 +39,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         opener: Arc::new(opener::MacOpener),
         clipboard: Arc::new(clipboard::MacClipboard),
         login_item: Arc::new(login_item::MacLoginItem::for_current_process()),
-        appearance: Arc::new(appearance::MacAppearance),
+        appearance: Arc::new(appearance::MacAppearance::new()),
         resources: Arc::new(resources::MacResources::new()),
         single_instance: attached_single_instance(sinks, &unsupported),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),

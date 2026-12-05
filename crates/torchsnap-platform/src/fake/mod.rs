@@ -43,6 +43,15 @@ impl std::fmt::Debug for ErrorFactory {
     }
 }
 
+/// The callback `SystemAppearance::watch_reduce_motion` registered.
+pub struct ReduceMotionWatcher(pub Arc<dyn Fn() + Send + Sync>);
+
+impl std::fmt::Debug for ReduceMotionWatcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ReduceMotionWatcher")
+    }
+}
+
 /// What the fake answers, and what the app left in it.
 #[derive(Debug)]
 pub struct FakeState {
@@ -56,6 +65,8 @@ pub struct FakeState {
     pub clipboard: Option<String>,
     pub login_enabled: bool,
     pub reduce_motion: bool,
+    /// Called by `Fake::set_reduce_motion`.
+    pub reduce_motion_watcher: Option<ReduceMotionWatcher>,
     pub resource_dir: Option<PathBuf>,
     pub instance_role: InstanceRole,
     pub bundle_path: Option<PathBuf>,
@@ -102,6 +113,7 @@ impl Default for FakeState {
             clipboard: None,
             login_enabled: false,
             reduce_motion: false,
+            reduce_motion_watcher: None,
             resource_dir: None,
             instance_role: InstanceRole::Primary,
             bundle_path: None,

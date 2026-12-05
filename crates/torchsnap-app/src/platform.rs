@@ -35,6 +35,7 @@ pub fn init(cx: &mut App) {
     let press = handlers.clone();
     let main_thread = cx.try_global::<MainThread>().cloned();
     let launch_target = main_thread.clone();
+    let appearance_target = main_thread.clone();
     let sinks = PlatformSinks {
         on_hotkey: Arc::new(move |id| {
             press.press(id);
@@ -54,6 +55,9 @@ pub fn init(cx: &mut App) {
         }),
     };
     let (platform, mut main_thread) = build(&sinks);
+    // The start steps run `main_thread` before this one, so the queue is
+    // there.
+    watch_reduce_motion(&platform.appearance, appearance_target);
     // A refused flag stops the start in the next step, before anything
     // registers a hotkey.
     let test_instance = test_instance_from_env();
@@ -128,22 +132,50 @@ pub fn apply_reduce_motion(appearance: &dyn SystemAppearance, cx: &mut App) {
     Theme::set_reduce_motion(appearance.reduce_motion(), cx);
 }
 
+/// Keeps the theme's Reduce Motion in step with the system while the app
+/// runs. The platform only signals a change. The read happens in the job
+/// posted to the foreground, so it runs after the system has settled on
+/// the new value, and one such job runs right away to catch a change made
+/// since the theme step read the setting.
+pub fn watch_reduce_motion(
+    appearance: &Arc<dyn SystemAppearance>,
+    main_thread: Option<MainThread>,
+) {
+    let Some(main_thread) = main_thread else {
+        log::warn!("Reduce motion cannot be followed without the main thread queue");
+        return;
+    };
+    let read_on_the_foreground = {
+        let appearance = appearance.clone();
+        let main_thread = main_thread.clone();
+        move || {
+            let appearance = appearance.clone();
+            main_thread.post(move |cx| apply_reduce_motion(&*appearance, cx));
+        }
+    };
+    appearance.watch_reduce_motion(Arc::new(read_on_the_foreground.clone()));
+    read_on_the_foreground();
+}
+
 /// Reads Reduce Motion from the system and hands it to the theme. The
 /// start step of the theme runs before [`init`] builds the services, so
 /// this reads the system itself instead of going through `AppState`.
 ///
-/// The setting is re-read each time the launcher is shown: AppKit posts a
-/// notification when it changes, but this app listens to none, and the
-/// launcher panel is the window the user sees.
+/// A launcher shown by the hotkey reads it again. Later changes arrive
+/// through [`watch_reduce_motion`].
 pub fn sync_reduce_motion(cx: &mut App) {
     #[cfg(target_os = "macos")]
-    apply_reduce_motion(&torchsnap_platform::macos::appearance::MacAppearance, cx);
+    apply_reduce_motion(
+        &torchsnap_platform::macos::appearance::MacAppearance::new(),
+        cx,
+    );
     #[cfg(not(target_os = "macos"))]
     apply_reduce_motion(&*Platform::unsupported().appearance, cx);
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::bridge::main_thread::Recorder;
     use gpui::TestAppContext;
     use torchsnap_platform::HotkeyBinding;
     use torchsnap_platform::fake::Fake;
@@ -163,6 +195,52 @@ mod tests {
             fake.state().reduce_motion = false;
             apply_reduce_motion(&fake, cx);
             assert!(!Theme::of(cx).reduce_motion);
+        });
+    }
+
+    /// The fake as the platform's appearance service, and the queue the
+    /// watcher posts to, which the test drains itself.
+    fn watched(fake: &Fake) -> Recorder {
+        let appearance: Arc<dyn SystemAppearance> = Arc::new(fake.clone());
+        let (main_thread, recorder) = MainThread::recording();
+        watch_reduce_motion(&appearance, Some(main_thread));
+        recorder
+    }
+
+    #[gpui::test]
+    fn a_system_change_reaches_the_theme_through_the_main_thread_queue(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        let mut queue = watched(&fake);
+        cx.update(|cx| {
+            queue.run_pending(cx);
+            assert!(!Theme::of(cx).reduce_motion);
+        });
+
+        fake.set_reduce_motion(true);
+        cx.update(|cx| {
+            assert!(
+                !Theme::of(cx).reduce_motion,
+                "the theme changes on the foreground, not in the system's callback"
+            );
+            queue.run_pending(cx);
+            assert!(Theme::of(cx).reduce_motion);
+        });
+
+        fake.set_reduce_motion(false);
+        cx.update(|cx| {
+            queue.run_pending(cx);
+            assert!(!Theme::of(cx).reduce_motion);
+        });
+    }
+
+    #[gpui::test]
+    fn a_change_made_before_watching_is_picked_up_at_once(cx: &mut TestAppContext) {
+        let fake = Fake::new();
+        fake.state().reduce_motion = true;
+        let mut queue = watched(&fake);
+        cx.update(|cx| {
+            assert!(queue.run_pending(cx) > 0, "the first read is queued");
+            assert!(Theme::of(cx).reduce_motion);
         });
     }
 

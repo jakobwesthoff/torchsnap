@@ -19,7 +19,9 @@
 //! Events that start in the OS (a hotkey press, a tray click, a second
 //! launch) leave through the sinks in [`PlatformSinks`], given once at
 //! construction. A sink must be cheap and must not block: the app's sinks
-//! post to its main-thread queue.
+//! post to its main-thread queue. The one exception is a change of a
+//! system setting, which [`SystemAppearance::watch_reduce_motion`]
+//! registers on the service itself.
 
 #[cfg(test)]
 mod error_summary;
@@ -161,9 +163,20 @@ pub trait LoginItem: Send + Sync {
 
 /// System settings the theme and the components follow, other than the
 /// light or dark appearance, which GPUI reports per window.
+///
+/// A change of a setting does not leave through [`PlatformSinks`]: the
+/// service owns a registration the caller can replace, which is how the
+/// fake drives it in tests.
 pub trait SystemAppearance: Send + Sync {
     /// "Reduce motion" in the accessibility settings.
     fn reduce_motion(&self) -> bool;
+
+    /// Calls `on_change` each time the Reduce motion setting changes, from
+    /// whichever thread the system uses. The callback carries no value:
+    /// the receiver reads [`SystemAppearance::reduce_motion`] itself, when
+    /// it runs. Replaces the callback an earlier call registered. Like a
+    /// sink, the callback must be cheap and must not block.
+    fn watch_reduce_motion(&self, on_change: Arc<dyn Fn() + Send + Sync>);
 }
 
 /// Files the app ships next to its binary.
