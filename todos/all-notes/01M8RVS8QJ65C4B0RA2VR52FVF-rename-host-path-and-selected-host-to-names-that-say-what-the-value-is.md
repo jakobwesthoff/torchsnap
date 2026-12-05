@@ -16,3 +16,7 @@ All in `crates/torchsnap-app`: `host_path` about 17 times (the functions `ViewOw
 ## To do
 
 Choose one name for the value and its functions (for example "entry path": `entry_path`, `selected_entry_path`), rename them with their doc comments, and check that the `query_preview` work (`ViewOpen.dismissed_entry`) reads consistently with it. A pure rename, no behaviour change.
+
+## Decided (Jakob, asqr rounds 136 and 138, 2026-12-01)
+
+The value keys more than selectable entries (markdown nodes and overlays too: `views/owner.rs`), so "entry path" would mislead. The new names: `ui_tree_path` for the value and the functions (`ViewOwner::host_path`, `Keyboard::host_path`, the parameter of `Keyboard::render_path`), `selected_ui_tree_path` for `Launcher::selected_host`, with their doc comments and the test names that say "host path".

@@ -2,7 +2,6 @@
 title: "Show in the developer console which events a gadget took"
 kind: improvement
 component: gadget-host
-status: needs-discussion
 horizon: next
 origin: request
 tags: [logging, gpui-rewrite]
@@ -29,9 +28,10 @@ Jakob, 2026-12-01, looking at the developer console screenshots: the console sho
 - Per event: its kind and its identifying part (action command, settings action message, setting key, shortcut, schedule and timer id, request id), for example `events=completed #12, tick refresh, setting manual_token`.
 - Where: as a field of the existing `gadget.update` record (`crates/torchsnap-gadget-runtime/src/runtime/instance.rs`, around lines 730-760), not a record per event.
 - A `Completed` event names the start of its request (the operation number) when that number is at hand cheaply.
-- Redaction, Jakob's note: "da muss nichts geschwärzt werden es ist ne entwicklerkonsole. wenn man das nicht haben will schaltet man sie ab und auch im log muss nichts geschwärzt werden wenn man es nicht will schaltet man es ab". The action command is shown as written. Open (asked in round 138): whether this also removes the URL redaction the console and the log file apply to every text today (ADR 0087, `crates/torchsnap-console/src/file_text.rs`), and whether a changed setting's value is shown too. The log file cannot be switched off yet: todo "Let the user turn the log file off".
+- Redaction, Jakob's note: "da muss nichts geschwärzt werden es ist ne entwicklerkonsole. wenn man das nicht haben will schaltet man sie ab und auch im log muss nichts geschwärzt werden wenn man es nicht will schaltet man es ab". The action command is shown as written. Settled in round 138: the URL redaction that the console and the log file apply to every text today (ADR 0087, `redact_urls` in `crates/torchsnap-console/src/file_text.rs`: drops userinfo, query and fragment) goes entirely, in the console and in the log; escaping control characters and the length caps stay. A changed setting's value is shown with its key (`setting manual_token=…`). The log file cannot be switched off yet: todo "Let the user turn the log file off".
 
 ## Decisions
 
 - Jakob, 2026-12-01 (chat): create a todo and queue it for discussion.
 - 2026-12-01, Jakob, asqr round 134: kind plus identifying part as a field of `gadget.update`, link a completion to its start, nothing redacted in the developer console (details in round 138).
+- 2026-12-01, Jakob, asqr round 138: URL redaction gone entirely (console and log, ADR 0087 amended), setting values shown.
