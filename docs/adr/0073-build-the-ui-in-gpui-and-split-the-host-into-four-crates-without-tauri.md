@@ -76,9 +76,11 @@ no window. Only `adapters/` names core handle types such as
 GPUI's `remove_window`.
 
 `crates/torchsnap-app/tests/architecture.rs` checks the dependency table
-over `cargo metadata` and the module rules over the source text. Each
+over `cargo metadata` and the module rules over the source parsed with
+`syn`. Each
 GPUI crate has a `clippy.toml` with `disallowed-methods` (blocking
-process, sleep and channel calls), `disallowed-macros` (`println!`,
+process, sleep and channel calls, GPUI's `Window::remove_window` and
+`UserActivation::from_user_input`), `disallowed-macros` (`println!`,
 `eprintln!`, `dbg!`) and, in the app crate, `disallowed-types` for the
 core handle types; every exception is an `#[expect]` with a reason.
 `unwrap_used` is denied. `just lint-workspace` also fails on colour

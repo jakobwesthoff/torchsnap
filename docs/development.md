@@ -24,8 +24,10 @@ and `cargo torchsnap pack`).
 | `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge and the `torchsnap` binary. |
 
 `crates/torchsnap-app/tests/architecture.rs` fails when a rule below is
-broken. Each rule is a function over plain data with a planted violation
-in the same file, so you can see what it matches.
+broken. Each rule is a function over a parsed file (`syn`) or plain data
+with a planted violation in the same file, so you can see what it
+matches. The calls that only named places may make are clippy lints
+instead (`clippy.toml` of the crate).
 
 Dependencies, from `cargo metadata` for `aarch64-apple-darwin` (add a
 target to `SHIPPED_TARGETS` when another one ships). Only normal
