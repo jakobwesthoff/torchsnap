@@ -475,8 +475,12 @@ struct AfterLock {
 
 impl AfterLock {
     fn run(self, handle: &Handle) {
-        // Closures are dropped outside the lock, as `Cell::cancel` does.
-        drop(self.dropped);
+        // Cancelling drops a job's closure, whose captures may do anything
+        // on drop, submitting to this pool included, so it happens here and
+        // never under the lock.
+        for waiting in self.dropped {
+            waiting.control.cancel();
+        }
         for launch in self.launches {
             launch(handle);
         }
@@ -620,9 +624,6 @@ impl Scheduler {
         }
         if matches!(key, ShareKey::Source(DecodeSource::Gadget(_))) && !share.refused {
             share.refused = true;
-            for queued in &share.waiting {
-                queued.control.cancel();
-            }
             after.dropped.extend(share.waiting.drain(..));
         }
     }
@@ -781,6 +782,22 @@ impl ImagePool {
     #[cfg(test)]
     fn free_turns(&self) -> usize {
         self.scheduler.lock().free_turns
+    }
+
+    /// Hung jobs that gave their turn back, for tests of the shares.
+    #[cfg(test)]
+    fn replaced(&self) -> usize {
+        self.scheduler.lock().replaced
+    }
+
+    /// Whether a job of `source` holds a thread, for tests of the shares.
+    #[cfg(test)]
+    fn runs(&self, source: &DecodeSource) -> bool {
+        self.scheduler
+            .lock()
+            .shares
+            .get(&ShareKey::Source(source.clone()))
+            .is_some_and(|share| share.running.is_some())
     }
 
     /// Counts the running job of `source` as hung at once, for a waiter
@@ -1587,14 +1604,15 @@ mod tests {
         }
         // The last submit found the job before it hung; one more submit
         // finds the last one hung, with `MAX_HUNG` threads replaced.
-        let waiting = pool
-            .spawn_for(website("late.example"), || ())
-            .expect("room");
+        let late = website("late.example");
+        let waiting = pool.spawn_for(late.clone(), || ()).expect("room");
         assert_eq!(
-            pool.free_turns(),
-            0,
-            "the hung job past the limit gave its turn away"
+            pool.replaced(),
+            MAX_HUNG,
+            "the hung job past the limit was replaced too"
         );
+        assert!(!pool.runs(&late), "the late job took the hung job's turn");
+        assert_eq!(pool.free_turns(), 0);
 
         drop(gates);
         for job in jobs {
@@ -1662,10 +1680,13 @@ mod tests {
         let (entered, entered_at) = channel();
         let (gate, at) = channel();
         let hung = pool
-            .spawn_for(website("w.example"), entering(entered, at))
+            .spawn_for(website("w.example"), entering(entered.clone(), at))
             .expect("room");
         entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
-        let queued = pool.spawn_for(website("w.example"), || 2).expect("room");
+        let (queued_gate, queued_at) = channel();
+        let queued = pool
+            .spawn_for(website("w.example"), entering(entered, queued_at))
+            .expect("room");
 
         advance(&now, HUNG_AFTER + Duration::from_secs(1));
         finished(
@@ -1673,8 +1694,78 @@ mod tests {
                 .expect("room"),
         );
 
+        // The other website's job ran on the hung job's turn and gave it
+        // back; the queued job of the hung website did not take it.
+        assert_eq!(
+            pool.free_turns(),
+            1,
+            "the queued job runs beside the hung one"
+        );
+        assert!(!pool.runs(&website("other.example")));
+        assert!(
+            entered_at.try_recv().is_err(),
+            "the queued job started beside the hung one"
+        );
+
         drop(gate);
         finished(hung);
-        assert_eq!(finished(queued), 2);
+        entered_at
+            .recv_timeout(GATE_LIMIT)
+            .expect("the queued job starts once the hung one ended");
+        drop(queued_gate);
+        finished(queued);
+    }
+
+    /// Submits a job to `pool` when it is dropped and reports whether the
+    /// pool took it.
+    struct SubmitsOnDrop {
+        pool: &'static ImagePool,
+        submitted: Sender<bool>,
+    }
+
+    impl Drop for SubmitsOnDrop {
+        fn drop(&mut self) {
+            let taken = self.pool.spawn_for(website("drop.example"), || ()).is_ok();
+            crate::best_effort::discard(self.submitted.send(taken), "the test may be over");
+        }
+    }
+
+    #[test]
+    fn a_cancelled_jobs_closure_may_submit_to_the_pool_as_it_is_dropped() {
+        let (clock, now) = manual_clock();
+        let pool: &'static ImagePool = Box::leak(Box::new(ImagePool::new(1).with_clock(clock)));
+        let (entered, entered_at) = channel();
+        let (gate, at) = channel();
+        let hung = pool
+            .spawn_for(gadget("g"), entering(entered, at))
+            .expect("room");
+        entered_at.recv_timeout(GATE_LIMIT).expect("the job starts");
+        let (submitted, submitted_at) = channel();
+        let guard = SubmitsOnDrop { pool, submitted };
+        let queued = pool
+            .spawn_for(gadget("g"), move || drop(guard))
+            .expect("room");
+
+        // The next submit finds the gadget's job hung and cancels its
+        // queue. It runs on a thread of its own, so a deadlock fails the
+        // test at the timeout instead of hanging it.
+        advance(&now, HUNG_AFTER + Duration::from_secs(1));
+        std::thread::spawn(move || {
+            crate::best_effort::discard(
+                pool.spawn_for(gadget("other"), || ()),
+                "only the cancellation matters",
+            );
+        });
+
+        let taken = submitted_at
+            .recv_timeout(SHORT)
+            .expect("the dropped closure's submit returned");
+        assert!(
+            taken,
+            "the pool refused the submit from the dropped closure"
+        );
+        assert_eq!(ended_soon(queued), Some(Err(JobEnd::Cancelled)));
+        drop(gate);
+        finished(hung);
     }
 }
