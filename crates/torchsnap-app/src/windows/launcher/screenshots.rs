@@ -396,12 +396,15 @@ fn launcher_inline(
 // =========================================================
 
 /// Opens the view a scene's query names, the calculator's behind `=`, an
-/// emoji picker's behind `:`, a notes list behind `notes `, and the docs
-/// gallery's clipboard history and weather behind `clip ` and `weather `.
+/// emoji picker's behind `:` and a notes list behind `notes `, and the
+/// docs gallery's scenes behind their own prefixes.
 /// It keeps its sink for the scene to deliver the view's messages.
 #[derive(Default)]
 struct ViewFixtureBackend {
     sink: std::sync::Mutex<Option<crate::ports::launcher::ViewSink>>,
+    /// A query prefix that opens a view of its own, ahead of the gadgets'
+    /// above. The docs gallery opens each scene's view by its own prefix.
+    route_prefix: Option<&'static str>,
 }
 
 impl ViewFixtureBackend {
@@ -442,19 +445,18 @@ impl LauncherPort for ViewFixtureBackend {
     }
 
     fn route(&self, query: &str) -> crate::ports::launcher::Route {
-        let (gadget, view, prefix) = if query.starts_with('=') {
-            ("calculator", "calc", "=")
-        } else if query.starts_with(':') {
-            ("emoji-picker", "picker", ":")
-        } else if query.starts_with("notes ") {
-            ("notes", "list", "notes ")
-        } else if query.starts_with("clip ") {
-            ("clipboard", "history", "clip ")
-        } else if query.starts_with("weather ") {
-            ("weather", "now", "weather ")
-        } else {
-            return crate::ports::launcher::Route::Plain;
-        };
+        let (gadget, view, prefix) =
+            if let Some(prefix) = self.route_prefix.filter(|prefix| query.starts_with(prefix)) {
+                ("gallery", "scene", prefix)
+            } else if query.starts_with('=') {
+                ("calculator", "calc", "=")
+            } else if query.starts_with(':') {
+                ("emoji-picker", "picker", ":")
+            } else if query.starts_with("notes ") {
+                ("notes", "list", "notes ")
+            } else {
+                return crate::ports::launcher::Route::Plain;
+            };
         crate::ports::launcher::Route::View {
             gadget: gid(gadget),
             view: view.into(),

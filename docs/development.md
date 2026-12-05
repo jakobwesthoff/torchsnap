@@ -761,24 +761,31 @@ pixel as the reference.
 ## The docs gallery
 
 The UI kit reference of the docs site shows each building block in a
-picture of the launcher with a view that uses it: a clipboard history for
-`list_with_detail`, an emoji picker for `grid` and a weather view for
-`facts`. `just docs-gallery` renders them with the renderer of the
-visual tests, in light and dark, and writes `<name>-light.png` and
-`<name>-dark.png` into `TORCHSNAP_DOCS_GALLERY_DIR` (default
-`target/docs-gallery/`). A picture is the launcher card without the mascot
-and with transparent corners.
+picture of the launcher with a view that uses it. There is one picture
+per block, grouped as the reference's pages are (layout, text,
+collections, controls, facts) and named `<group>-<block>`, for example
+`collections-list-with-detail` or `controls-dialog`. `just docs-gallery`
+renders them with the renderer of the visual tests, in light and dark, and
+writes `<name>-light.png` and `<name>-dark.png` into
+`TORCHSNAP_DOCS_GALLERY_DIR` (default `target/docs-gallery/`). A picture
+shows the launcher as it appears on screen: the default Snappy standing on
+the card, the search field above and the footer below. The window's margin
+is cut off and everything outside the card and the figure is transparent.
 
 The gallery compares nothing and has no references, so a change of a
 scene's text fails no test. Its tests are `#[ignore]`d, which keeps them
 out of `just test` and `just test-visual`; the recipe runs them with
-`--run-ignored only`. The scenes are in
-`crates/torchsnap-app/src/windows/launcher/screenshots/docs_gallery.rs`.
-They build their trees with the kit's public builders, as a gadget author
-would, so a scene's code can stand as the example on the page. To add a
-picture, add a `GalleryScene` and an ignored test that calls `write`. The
-docs use pictures rendered on macOS, since Linux draws other glyphs and
-emoji.
+`--run-ignored only`. The mechanism is in
+`crates/torchsnap-app/src/windows/launcher/screenshots/docs_gallery.rs`
+and the scenes of each group in the folder of the same name. They build
+their trees with the kit's public builders, as a gadget author would, so a
+scene's code can stand as the example on the page. The small helpers at
+the top of `docs_gallery.rs` (`glyph`, `row`, `cell`, `stacked`) only
+shorten the primitives' struct literals and are not kit API. To add a
+picture, add a `GalleryScene`, a line in `gallery_tests!` and nothing
+else. A scene that shows placeholders calls `.loading()`, which takes the
+picture after the wait the host holds them back for. The docs use pictures
+rendered on macOS, since Linux draws other glyphs and emoji.
 
 ## Test executables and kache
 

@@ -11,14 +11,33 @@
 //! scene's text can fail a test. The tests are ignored, which keeps them
 //! out of `just test` and `just test-visual`; `just docs-gallery` runs
 //! them.
+//!
+//! A picture shows the launcher as it appears on screen: the default
+//! Snappy standing on the card, and the card with the search field above
+//! and the footer below. The scenes are grouped as the docs pages are, one
+//! file a group, and a picture is named `<group>-<block>`.
+
+mod collections;
+mod controls;
+mod facts;
+mod layout;
+mod text_blocks;
 
 use super::super::actions::{MoveSelection, ViewSelectionMove};
-use super::super::{CARD_WIDTH, SHADOW_PADDING};
+use super::super::mascot_data::{MascotData, ORIGINAL};
+use super::super::mascot_lifecycle::PreparedMascot;
+use super::super::{CARD_TOP_OFFSET, CARD_WIDTH, SHADOW_PADDING};
 use super::*;
+use crate::shared::launcher_parts::mascot::{self, MascotMode, MascotPlacement};
+use crate::test_support::mascot_set::dir_store;
 use crate::test_support::screenshots::{docs_gallery_dir, write_both};
 use std::cell::Cell;
 use std::rc::Rc;
 use torchsnap_ui::layout::Card;
+
+// =========================================================
+// What a scene is
+// =========================================================
 
 /// What the gallery shows of one building block.
 struct GalleryScene {
@@ -27,21 +46,170 @@ struct GalleryScene {
     /// What the user typed to reach the view. It stands in the search
     /// field of the picture.
     query: &'static str,
+    /// The part of the query that opens the view, as a gadget's prefix.
+    prefix: &'static str,
     /// The view as the gadget sends it.
     tree: fn() -> Tree,
     /// How the selection moves from where the launcher puts it when the
     /// view opens: a step and how often to take it.
     moves: &'static [(ViewSelectionMove, usize)],
+    /// The view's placeholders show: the picture is taken after the wait
+    /// the host holds them back for.
+    loading: bool,
 }
 
-/// The launcher showing `scene`'s view, cropped to the card without the
-/// headroom for the mascot.
+impl GalleryScene {
+    /// A scene whose view opens with its first stop selected.
+    const fn new(
+        name: &'static str,
+        query: &'static str,
+        prefix: &'static str,
+        tree: fn() -> Tree,
+    ) -> Self {
+        Self {
+            name,
+            query,
+            prefix,
+            tree,
+            moves: &[],
+            loading: false,
+        }
+    }
+
+    /// The scene with its placeholders showing.
+    const fn loading(self) -> Self {
+        Self {
+            loading: true,
+            ..self
+        }
+    }
+}
+
+/// Writes the pictures of `scene`, light and dark.
+fn write(scene: &GalleryScene) {
+    write_both(&docs_gallery_dir(), scene.name, |appearance| {
+        picture(appearance, scene)
+    });
+}
+
+// =========================================================
+// Helpers of the scenes
+// =========================================================
+
+// These shape the scenes' trees. A gadget author writes the same
+// primitives as struct literals; they are not kit API.
+
+/// An icon of the bundled set in `size` and `color`.
+fn glyph(name: &str, size: IconSize, color: Color) -> Tree {
+    Tree::from(IconProps {
+        icon: hero(name),
+        size,
+        color,
+        color_in: Default::default(),
+        label: None,
+    })
+}
+
+/// `children` side by side, `gap` points apart, centred on the cross axis.
+fn row(gap: f32, children: Vec<Tree>) -> Tree {
+    Tree::from(DivProps {
+        layout: Layout {
+            axis: Axis::Horizontal,
+            align: Align::Center,
+            gap: Space::Points(gap),
+            ..Layout::default()
+        },
+        children,
+        ..DivProps::default()
+    })
+}
+
+/// [`stack`] as a tree.
+fn stacked(gap: f32, children: Vec<Tree>) -> Tree {
+    Tree::from(stack(gap, children))
+}
+
+/// `child` in a cell `width` points wide, so the cells of several rows
+/// line up.
+fn cell(width: f32, child: Tree) -> Tree {
+    Tree::from(DivProps {
+        sizing: Sizing {
+            size: Dimensions {
+                width: Size::Points(width),
+                height: Size::Auto,
+            },
+            shrink: 0.0,
+            ..Sizing::default()
+        },
+        children: vec![child],
+        ..DivProps::default()
+    })
+}
+
+/// Padding of `x` points at the sides and `y` above and below.
+fn padding(x: f32, y: f32) -> Edges<f32> {
+    Edges {
+        top: y,
+        right: x,
+        bottom: y,
+        left: x,
+    }
+}
+
+/// `tree`, a `div`, taking the height its parent has left, so what it
+/// holds can stand at the bottom of the view.
+fn fill_height(mut tree: Tree) -> Tree {
+    if let Primitive::Div(div) = &mut tree {
+        div.sizing.grow = 1.0;
+        div.sizing.min.height = Size::Points(0.0);
+    }
+    tree
+}
+
+/// Unix seconds `minutes` before the moment of the rendering, plus half
+/// a minute so a relative text reads a whole number of minutes.
+fn minutes_ago(minutes: i64) -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("the clock is past 1970")
+        .as_secs() as i64;
+    now - minutes * 60 - 30
+}
+
+/// `tree` as the host passes a tree its check took, with its markdown
+/// parsed. The scenes' icons are bundled ones and emoji, which the
+/// renderer draws without a picture.
+fn checked_with_markdown(tree: Tree) -> Arc<ViewTree> {
+    Arc::new(ViewTree::from_checked(
+        tree,
+        |sources| ParsedMarkdown {
+            documents: sources
+                .iter()
+                .map(|(path, source)| (path.clone(), Arc::new(torchsnap_markdown::parse(source))))
+                .collect(),
+            links: HashMap::new(),
+        },
+        |_| HashMap::new(),
+    ))
+}
+
+// =========================================================
+// The picture of a scene
+// =========================================================
+
+/// The launcher showing `scene`'s view, as it appears on screen with the
+/// default Snappy on the card.
 fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
-    let backend = Arc::new(ViewFixtureBackend::default());
+    let backend = Arc::new(ViewFixtureBackend {
+        route_prefix: Some(scene.prefix),
+        ..ViewFixtureBackend::default()
+    });
     let in_setup = Arc::clone(&backend);
-    let (query, tree, moves) = (scene.query, scene.tree, scene.moves);
+    let (query, tree, moves, loading) = (scene.query, scene.tree, scene.moves, scene.loading);
     let radius = Rc::new(Cell::new(0.0));
     let radius_in_drive = Rc::clone(&radius);
+    let snappy = DefaultSnappy::load();
+    let shown = snappy.prepared.clone();
     let window = capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
         appearance,
@@ -60,7 +228,13 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                 .on_test_executor(),
             );
         },
-        |window: &mut Window, cx: &mut App| cx.new(|cx| Launcher::new(window, cx)),
+        move |window: &mut Window, cx: &mut App| {
+            cx.new(|cx| {
+                let mut launcher = Launcher::new(window, cx);
+                launcher.mascot = Some(shown);
+                launcher
+            })
+        },
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Launcher>| {
             handle
                 .update(cx, |launcher, window, cx| {
@@ -69,7 +243,12 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                 })
                 .expect("the window is open");
             cx.run_until_parked();
-            backend.deliver(scene_update(1, Some(checked(tree())), None, 0));
+            backend.deliver(scene_update(
+                1,
+                Some(checked_with_markdown(tree())),
+                None,
+                0,
+            ));
             // The keys take a grid's columns from a drawn frame.
             draw_frames(cx, handle, 3);
             for &(step, times) in moves {
@@ -82,47 +261,134 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                     draw_frames(cx, handle, 1);
                 }
             }
+            if loading {
+                // The placeholders start their wait in the first frame that
+                // draws them and show once it is over.
+                draw_frames(cx, handle, 2);
+                cx.advance_clock(torchsnap_ui::loading::LOADING_DELAY);
+            }
             cx.run_until_parked();
         },
     ));
-    card_only(window, radius.get())
+    card_with_snappy(window, radius.get(), &snappy)
 }
+
+// =========================================================
+// The default Snappy
+// =========================================================
 
 /// The scale of the test platform's window: pixels to a point.
 const SCALE: u32 = 2;
 
-/// The card of the launcher window `window`, without the mascot's headroom
-/// above it and the margin for the shadow around it, and with the corners
-/// outside its `radius` transparent. The test window is opaque black
-/// around the card, which would show as a dark frame on the docs page.
-fn card_only(window: RgbaImage, radius: f32) -> RgbaImage {
-    let left = SHADOW_PADDING as u32 * SCALE;
-    let top = super::super::CARD_TOP_OFFSET.round() as u32 * SCALE;
-    let width = CARD_WIDTH as u32 * SCALE;
-    let height = window.height() - top - left;
-    let mut card = image::imageops::crop_imm(&window, left, top, width, height).to_image();
+/// The plain Snappy as the launcher shows it in its centre mode, and its
+/// pixels, which tell the picture where the figure is.
+struct DefaultSnappy {
+    prepared: PreparedMascot,
+    placement: MascotPlacement,
+    /// The file the launcher decoded, at one pixel to a pixel of the
+    /// window.
+    pixels: RgbaImage,
+}
 
-    // A corner pixel's colour is the card's blended with the black behind
-    // it by the share the card covers. Dividing the share out gives the
-    // card's own colour back, so the transparent edge has no dark fringe.
-    let radius = radius * SCALE as f32;
+impl DefaultSnappy {
+    fn load() -> Self {
+        let store = dir_store();
+        let data = MascotData::load(&store).expect("the export's data files are readable");
+        let info = data.info(ORIGINAL).cloned();
+        let mode = MascotMode::Center;
+        let file_size = mascot::file_size_for(mode.size(), SCALE as f32);
+        let name = mascot::image_name(ORIGINAL, file_size);
+        let bytes = store.read(&name).expect("the export has the plain Snappy");
+        let pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
+            .expect("the plain Snappy decodes")
+            .into_rgba8();
+        let placement = mascot::place(mode, info.as_ref(), CARD_WIDTH);
+        let image = mascot::decode(&store, &name, false).expect("the plain Snappy decodes");
+        Self {
+            prepared: PreparedMascot {
+                mode,
+                variant: ORIGINAL.into(),
+                info,
+                image,
+                file_size,
+                random: false,
+            },
+            placement,
+            pixels,
+        }
+    }
+}
+
+/// The launcher card of `window` with Snappy on it, without the window's
+/// margin: the headroom above the figure's head, the room for the shadow
+/// and the sides. The test window is opaque black around the card, which
+/// would show as a dark frame on the docs page, so everything outside the
+/// card and the figure is transparent, the card's corners are rounded by
+/// `radius` and the figure's edges are blended with what lies behind the
+/// picture and not with black.
+fn card_with_snappy(window: RgbaImage, radius: f32, snappy: &DefaultSnappy) -> RgbaImage {
+    let left = SHADOW_PADDING as u32 * SCALE;
+    let top = CARD_TOP_OFFSET.round() as u32 * SCALE;
+    let width = CARD_WIDTH as u32 * SCALE;
+    let card_height = window.height() - top - left;
+    let card = round_corners(
+        image::imageops::crop_imm(&window, left, top, width, card_height).to_image(),
+        radius * SCALE as f32,
+    );
+
+    // Above the card the window is black and the figure is drawn over it,
+    // so a pixel there is the figure's colour times its alpha. The alpha
+    // is the decoded file's, which lies on the window's pixels one to one.
+    let origin_x = (snappy.placement.left * SCALE as f32).round() as i64;
+    let origin_y = ((CARD_TOP_OFFSET + snappy.placement.top) * SCALE as f32).round() as i64;
+    let mut headroom = RgbaImage::new(width, top);
+    let mut first_row = top;
+    for (x, y, pixel) in headroom.enumerate_pixels_mut() {
+        let source = (i64::from(x) - origin_x, i64::from(y) - origin_y);
+        let alpha = match (u32::try_from(source.0), u32::try_from(source.1)) {
+            (Ok(sx), Ok(sy)) if sx < snappy.pixels.width() && sy < snappy.pixels.height() => {
+                snappy.pixels.get_pixel(sx, sy)[3]
+            }
+            _ => 0,
+        };
+        if alpha == 0 {
+            continue;
+        }
+        let blended = window.get_pixel(left + x, y);
+        for channel in 0..3 {
+            let colour = f32::from(blended[channel]) * 255.0 / f32::from(alpha);
+            pixel.0[channel] = colour.min(255.0).round() as u8;
+        }
+        pixel.0[3] = alpha;
+        first_row = first_row.min(y);
+    }
+
+    let mut result = RgbaImage::new(width, card_height + top - first_row);
+    image::imageops::replace(
+        &mut result,
+        &image::imageops::crop_imm(&headroom, 0, first_row, width, top - first_row).to_image(),
+        0,
+        0,
+    );
+    image::imageops::replace(&mut result, &card, 0, i64::from(top - first_row));
+    result
+}
+
+/// `card` with the corners outside `radius` transparent. A corner pixel's
+/// colour is the card's blended with the black behind it by the share the
+/// card covers; dividing the share out gives the card's own colour back,
+/// so the transparent edge has no dark fringe.
+fn round_corners(mut card: RgbaImage, radius: f32) -> RgbaImage {
+    let (width, height) = (card.width() as f32, card.height() as f32);
     for (x, y, pixel) in card.enumerate_pixels_mut() {
         let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
-        let corner_x = if x < radius {
-            radius
-        } else {
-            width as f32 - radius
-        };
-        let corner_y = if y < radius {
-            radius
-        } else {
-            height as f32 - radius
-        };
         let in_corner_box =
-            (x < radius || x > width as f32 - radius) && (y < radius || y > height as f32 - radius);
+            (x < radius || x > width - radius) && (y < radius || y > height - radius);
         if !in_corner_box {
             continue;
         }
+        let corner_x = if x < radius { radius } else { width - radius };
+        let corner_y = if y < radius { radius } else { height - radius };
         let distance = (x - corner_x).hypot(y - corner_y);
         let covered = (radius - distance + 0.5).clamp(0.0, 1.0);
         if covered >= 1.0 {
@@ -137,408 +403,46 @@ fn card_only(window: RgbaImage, radius: f32) -> RgbaImage {
 }
 
 // =========================================================
-// List with detail: a clipboard history
-// =========================================================
-
-/// One clip of the history: what the list shows and what the detail adds.
-struct Clip {
-    key: &'static str,
-    icon: &'static str,
-    kind: &'static str,
-    age: &'static str,
-    text: &'static str,
-    source: &'static str,
-}
-
-const CLIPS: &[Clip] = &[
-    Clip {
-        key: "link",
-        icon: "link",
-        kind: "Link",
-        age: "1 minute ago",
-        text: "https://torchsnap.app/docs",
-        source: "Safari",
-    },
-    Clip {
-        key: "command",
-        icon: "code-bracket",
-        kind: "Command",
-        age: "3 minutes ago",
-        text: "cargo build --release",
-        source: "Terminal",
-    },
-    Clip {
-        key: "email",
-        icon: "envelope",
-        kind: "Email address",
-        age: "4 minutes ago",
-        text: "mia.keller@example.com",
-        source: "Contacts",
-    },
-    Clip {
-        key: "reply",
-        icon: "document-text",
-        kind: "Text",
-        age: "6 minutes ago",
-        text: "Re: Workshop on Friday\n\n\
-               Hi Mia, thanks for sending the draft over. I read it twice and it \
-               is close. Two things before we send it out: the second paragraph \
-               repeats the first, and the table on page three still shows the old \
-               figures.\n\n\
-               Can we go through it tomorrow at ten? Bring the numbers from the \
-               pilot, and I will bring the projector for the room. If ten does \
-               not work for you, anything before lunch is fine.",
-        source: "Mail",
-    },
-    Clip {
-        key: "address",
-        icon: "map-pin",
-        kind: "Address",
-        age: "12 minutes ago",
-        text: "Rosenthaler Straße 40\n10178 Berlin\nGermany",
-        source: "Maps",
-    },
-    Clip {
-        key: "shopping",
-        icon: "shopping-bag",
-        kind: "Note",
-        age: "25 minutes ago",
-        text: "Oat milk, eggs, basil",
-        source: "Notes",
-    },
-    Clip {
-        key: "colour",
-        icon: "swatch",
-        kind: "Colour",
-        age: "40 minutes ago",
-        text: "#E8590C",
-        source: "Figma",
-    },
-    Clip {
-        key: "phone",
-        icon: "phone",
-        kind: "Phone number",
-        age: "1 hour ago",
-        text: "+49 30 1234 5678",
-        source: "Messages",
-    },
-];
-
-/// The index of the reply in [`CLIPS`], which the scene selects.
-const REPLY: usize = 3;
-
-/// The clipboard history with the clip at `selected` open in the detail:
-/// its text in full, and under a divider its facts.
-fn clipboard_history(selected: usize) -> Tree {
-    let rows: Vec<Tree> = CLIPS
-        .iter()
-        .map(|clip| {
-            let first_line = clip.text.lines().next().unwrap_or_default();
-            list_entry(entry(
-                clip.key,
-                hero(clip.icon),
-                first_line,
-                &format!("{}, {}", clip.kind, clip.age),
-                Actions::new().primary("Copy", format!("copy {}", clip.key)),
-            ))
-        })
-        .collect();
-
-    let clip = &CLIPS[selected];
-    let fact = |label: &str, value: String| Fact {
-        label: line(label),
-        value: FactValue::Text(line(&value)),
-    };
-    let detail_facts = vec![
-        fact("Size", format!("{} characters", clip.text.chars().count())),
-        fact("Lines", clip.text.lines().count().to_string()),
-        fact("Source", clip.source.to_owned()),
-        fact("Copied", clip.age.to_owned()),
-    ];
-
-    let text_pane = scroll_area(
-        format!("detail-{}", clip.key),
-        vec![kit_column(Column {
-            padding: Edges {
-                top: DETAIL_PADDING,
-                right: DETAIL_PADDING,
-                left: DETAIL_PADDING,
-                bottom: DETAIL_PADDING,
-            },
-            ..Column::new(vec![text(
-                clip.text,
-                TextSize::Base,
-                Weight::Regular,
-                Color::Text,
-            )])
-        })],
-    )
-    .scrolled_by_search_field();
-    let facts_pane = kit_column(Column {
-        gap: 12.0,
-        padding: Edges {
-            top: 12.0,
-            right: DETAIL_PADDING,
-            left: DETAIL_PADDING,
-            bottom: DETAIL_PADDING,
-        },
-        ..Column::new(vec![
-            horizontal_divider(),
-            facts(detail_facts, FactsLayout::Cells, TextSize::Base),
-        ])
-    });
-    let mut detail = kit_column(Column::new(vec![text_pane, facts_pane]));
-    if let Primitive::Div(div) = &mut detail {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = Size::Points(0.0);
-    }
-
-    list_with_detail(ListWithDetail {
-        share: Share::TwoFifths,
-        ..ListWithDetail::new(List::new("history", line("Clipboard"), rows), Some(detail))
-    })
-}
-
-// =========================================================
-// Grid: an emoji picker
-// =========================================================
-
-/// Food emoji with their shortcodes, in the order the picker browses
-/// them: fruit, vegetables, baked goods, meals, sweets.
-const FOOD: &[(&str, &str)] = &[
-    ("🍇", "grapes"),
-    ("🍈", "melon"),
-    ("🍉", "watermelon"),
-    ("🍊", "tangerine"),
-    ("🍋", "lemon"),
-    ("🍌", "banana"),
-    ("🍍", "pineapple"),
-    ("🥭", "mango"),
-    ("🍎", "apple"),
-    ("🍏", "green_apple"),
-    ("🍐", "pear"),
-    ("🍑", "peach"),
-    ("🍒", "cherries"),
-    ("🍓", "strawberry"),
-    ("🫐", "blueberries"),
-    ("🥝", "kiwi_fruit"),
-    ("🍅", "tomato"),
-    ("🫒", "olive"),
-    ("🥥", "coconut"),
-    ("🥑", "avocado"),
-    ("🍆", "eggplant"),
-    ("🥔", "potato"),
-    ("🥕", "carrot"),
-    ("🌽", "corn"),
-    ("🫑", "bell_pepper"),
-    ("🥒", "cucumber"),
-    ("🥬", "leafy_green"),
-    ("🥦", "broccoli"),
-    ("🧄", "garlic"),
-    ("🧅", "onion"),
-    ("🍄", "mushroom"),
-    ("🥜", "peanuts"),
-    ("🍞", "bread"),
-    ("🥐", "croissant"),
-    ("🥖", "baguette_bread"),
-    ("🥨", "pretzel"),
-    ("🥯", "bagel"),
-    ("🥞", "pancakes"),
-    ("🧇", "waffle"),
-    ("🧀", "cheese"),
-    ("🍖", "meat_on_bone"),
-    ("🍗", "poultry_leg"),
-    ("🥩", "cut_of_meat"),
-    ("🥓", "bacon"),
-    ("🍔", "hamburger"),
-    ("🍟", "fries"),
-    ("🍕", "pizza"),
-    ("🌭", "hotdog"),
-    ("🥪", "sandwich"),
-    ("🌮", "taco"),
-    ("🌯", "burrito"),
-    ("🥙", "stuffed_flatbread"),
-    ("🍳", "fried_egg"),
-    ("🥗", "green_salad"),
-    ("🍿", "popcorn"),
-    ("🍦", "icecream"),
-    ("🍩", "doughnut"),
-    ("🍪", "cookie"),
-    ("🎂", "birthday"),
-    ("🧁", "cupcake"),
-];
-
-/// The emoji picker's view for `:food`, the strawberry selected.
-fn emoji_grid() -> Tree {
-    let cells: Vec<Tree> = FOOD
-        .iter()
-        .map(|(glyph, shortcode)| emoji_cell(glyph, shortcode))
-        .collect();
-    let grid = grid(Grid::new("emoji", line("Emoji"), 64.0, 1.0, cells));
-    let name = "strawberry".replace('_', " ");
-    column(
-        0.0,
-        vec![
-            grid_pane(grid),
-            emoji_caption(":strawberry:", Vec::new(), &name, Vec::new()),
-        ],
-    )
-}
-
-/// The index of the strawberry in [`FOOD`], which the scene selects.
-const STRAWBERRY: usize = 13;
-
-// =========================================================
-// Facts: the weather
-// =========================================================
-
-/// The weather of a city: the temperature large, the details as facts in
-/// cells and the next days as facts in rows, each part under its heading.
-fn weather() -> Tree {
-    let fact = |label: &str, value: &str| Fact {
-        label: line(label),
-        value: FactValue::Text(line(value)),
-    };
-    let heading = |title: &str| text(title, TextSize::Sm, Weight::Semibold, Color::TextSecondary);
-    let row = |gap: f32, children: Vec<Tree>| {
-        Tree::from(DivProps {
-            layout: Layout {
-                axis: Axis::Horizontal,
-                align: Align::Center,
-                gap: Space::Points(gap),
-                ..Layout::default()
-            },
-            children,
-            ..DivProps::default()
-        })
-    };
-    let sky = Tree::from(IconProps {
-        icon: Icon::Emoji("⛅".to_owned()),
-        size: IconSize::Xl,
-        color: Color::Text,
-        color_in: Default::default(),
-        label: None,
-    });
-    let now = row(
-        16.0,
-        vec![
-            sky,
-            text("19°", TextSize::ThreeXl, Weight::Semibold, Color::Text),
-            Tree::from(stack(
-                2.0,
-                vec![
-                    text("Partly cloudy", TextSize::Lg, Weight::Regular, Color::Text),
-                    text(
-                        "High 21°, low 14°",
-                        TextSize::Sm,
-                        Weight::Regular,
-                        Color::TextSecondary,
-                    ),
-                ],
-            )),
-        ],
-    );
-    let today = facts(
-        vec![
-            fact("Feels like", "17°"),
-            fact("Wind", "14 km/h NW"),
-            fact("Humidity", "62 %"),
-            fact("Pressure", "1018 hPa"),
-            fact("UV index", "3, moderate"),
-            fact("Visibility", "10 km"),
-            fact("Sunrise", "07:42"),
-            fact("Sunset", "17:31"),
-        ],
-        FactsLayout::Cells,
-        TextSize::Base,
-    );
-    let next_days = facts(
-        vec![
-            fact("Tomorrow", "Sunny, 21° / 13°"),
-            fact("Friday", "Light rain, 17° / 12°"),
-            fact("Saturday", "Cloudy, 16° / 11°"),
-            fact("Sunday", "Cloudy, 17° / 12°"),
-            fact("Monday", "Sunny, 20° / 13°"),
-        ],
-        FactsLayout::Rows,
-        TextSize::Base,
-    );
-    kit_column(Column {
-        gap: 16.0,
-        padding: Edges {
-            top: 20.0,
-            right: 24.0,
-            bottom: 20.0,
-            left: 24.0,
-        },
-        ..Column::new(vec![
-            stack_of(vec![
-                text(
-                    "Lisbon, Portugal",
-                    TextSize::Base,
-                    Weight::Medium,
-                    Color::TextSecondary,
-                ),
-                now,
-            ]),
-            horizontal_divider(),
-            stack_of(vec![heading("Today"), today]),
-            horizontal_divider(),
-            stack_of(vec![heading("Next days"), next_days]),
-        ])
-    })
-}
-
-/// `children` one above the other, 12 points apart.
-fn stack_of(children: Vec<Tree>) -> Tree {
-    Tree::from(stack(12.0, children))
-}
-
-// =========================================================
 // The scenes and their tests
 // =========================================================
 
-const CLIPBOARD_HISTORY: GalleryScene = GalleryScene {
-    name: "list-with-detail",
-    query: "clip ",
-    tree: || clipboard_history(REPLY),
-    moves: &[(ViewSelectionMove::Next, REPLY)],
-};
-
-const EMOJI_PICKER: GalleryScene = GalleryScene {
-    name: "grid",
-    query: ":food",
-    tree: emoji_grid,
-    moves: &[(ViewSelectionMove::Right, STRAWBERRY)],
-};
-
-const WEATHER: GalleryScene = GalleryScene {
-    name: "facts",
-    query: "weather lisbon",
-    tree: weather,
-    moves: &[],
-};
-
-fn write(scene: &GalleryScene) {
-    write_both(&docs_gallery_dir(), scene.name, |appearance| {
-        picture(appearance, scene)
-    });
+/// One ignored test per scene, so the recipe renders them in parallel
+/// processes.
+macro_rules! gallery_tests {
+    ($($test:ident => $scene:expr),+ $(,)?) => {
+        $(
+            #[test]
+            #[ignore = "writes the docs gallery pictures; `just docs-gallery` runs it"]
+            fn $test() {
+                write(&$scene);
+            }
+        )+
+    };
 }
 
-#[test]
-#[ignore = "writes the docs gallery pictures; `just docs-gallery` runs it"]
-fn docs_gallery_list_with_detail() {
-    write(&CLIPBOARD_HISTORY);
-}
-
-#[test]
-#[ignore = "writes the docs gallery pictures; `just docs-gallery` runs it"]
-fn docs_gallery_grid() {
-    write(&EMOJI_PICKER);
-}
-
-#[test]
-#[ignore = "writes the docs gallery pictures; `just docs-gallery` runs it"]
-fn docs_gallery_facts() {
-    write(&WEATHER);
+gallery_tests! {
+    docs_gallery_layout_column => layout::COLUMN,
+    docs_gallery_layout_group => layout::GROUP,
+    docs_gallery_layout_card => layout::CARD,
+    docs_gallery_layout_scroll_area => layout::SCROLL_AREA,
+    docs_gallery_layout_dividers => layout::DIVIDERS,
+    docs_gallery_text_text => text_blocks::TEXT,
+    docs_gallery_text_long_text => text_blocks::LONG_TEXT,
+    docs_gallery_text_code => text_blocks::CODE,
+    docs_gallery_text_markdown => text_blocks::MARKDOWN,
+    docs_gallery_text_time => text_blocks::TIME,
+    docs_gallery_collections_list => collections::LIST,
+    docs_gallery_collections_list_with_detail => collections::LIST_WITH_DETAIL,
+    docs_gallery_collections_grid => collections::GRID,
+    docs_gallery_collections_sections => collections::SECTIONS,
+    docs_gallery_collections_placeholders => collections::PLACEHOLDERS,
+    docs_gallery_collections_placeholders_detail => collections::PLACEHOLDERS_DETAIL,
+    docs_gallery_controls_button => controls::BUTTON,
+    docs_gallery_controls_badge => controls::BADGE,
+    docs_gallery_controls_progress => controls::PROGRESS,
+    docs_gallery_controls_spinner => controls::SPINNER,
+    docs_gallery_controls_empty_state => controls::EMPTY_STATE,
+    docs_gallery_controls_dialog => controls::DIALOG,
+    docs_gallery_controls_status_line => controls::STATUS_LINE,
+    docs_gallery_facts_weather => facts::WEATHER,
 }
