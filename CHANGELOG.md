@@ -98,8 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   titles, the hint line while a shortcut is recorded, the shortcut and
   launch at login error lines, the empty gadget list, the line beside
   the install file picker, the waiting line of the shortcut recorder, the
-  titles of the console's columns and the launcher's Escape key are read
-  too.
+  titles of the console's columns, the log file path of the Developer page,
+  the build line of General and the launcher's Escape key are read too.
 - Screen readers read a disabled control of the GPUI build as disabled:
   button, switch, checkbox, filter pill, segmented control, select,
   slider, drop zone, text field and the label of a settings row.

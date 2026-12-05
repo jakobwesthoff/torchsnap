@@ -11,12 +11,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, Context, Entity, Global, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, Styled as _, Subscription, Window, div, px,
+    AnyElement, App, Context, ElementId, Entity, Global, InteractiveElement as _, IntoElement,
+    ParentElement as _, Render, SharedString, Styled as _, Subscription, Text, Window, div, px,
 };
 use torchsnap_core::settings::keys::{
     ControlChannelEnabled, DevConsoleEnabled, FileLevel, LogFileLevel,
 };
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::{Button, ButtonVariant};
 use torchsnap_ui::controls::select::{Select, SelectOption};
 use torchsnap_ui::controls::switch::Switch;
@@ -145,6 +146,12 @@ impl Developer {
     }
 
     /// The line that names the log file.
+    /// The path text as a text node below the path line's element, so a
+    /// reader says it.
+    fn path_line(&self) -> Text {
+        a11y_text::text(&ElementId::from("developer-path"), "text", self.path_text())
+    }
+
     pub fn path_text(&self) -> String {
         self.services
             .host
@@ -234,7 +241,7 @@ impl Render for Developer {
             .py(px(8.))
             .text_size(px(12.))
             .text_color(palette.text_muted)
-            .child(self.path_text());
+            .child(self.path_line());
         let log = Section::new("developer-log")
             .title("Log file")
             .child(level_row)
@@ -282,9 +289,10 @@ mod tests {
     use std::cell::RefCell;
     use std::path::Path;
 
-    use gpui::{Modifiers, TestAppContext, VisualTestContext};
+    use gpui::{ElementId, Modifiers, TestAppContext, VisualTestContext};
     use serde_json::json;
     use torchsnap_platform::fake::Fake;
+    use torchsnap_ui::a11y::Role;
 
     use super::*;
     use crate::models::settings::QUIET_PERIOD;
@@ -517,6 +525,45 @@ mod tests {
             cx.update(|_, cx| rig.page.read(cx).path_text()),
             "Debug builds log to stderr and write no file."
         );
+    }
+
+    #[gpui::test]
+    fn the_path_line_is_a_label_node_that_carries_the_path(cx: &mut TestAppContext) {
+        use gpui::{Element, accesskit::Node};
+
+        let path = Path::new("/Users/x/Library/Logs/Torchsnap/torchsnap.log");
+        let (rig, cx) = rig(Some(path), &[], cx);
+        cx.update(|_, cx| {
+            let line = rig.page.read(cx).path_line();
+            assert_eq!(Element::a11y_role(&line), Some(Role::Label));
+            let mut node = Node::new(Role::Label);
+            Element::write_a11y_info(&line, &mut node);
+            assert_eq!(node.value(), Some(path.to_str().expect("a UTF-8 path")));
+            assert_eq!(
+                line.id(),
+                Some(&ElementId::from((
+                    ElementId::from("developer-path"),
+                    "text"
+                )))
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn the_path_line_without_a_log_file_is_a_label_node_with_the_note(cx: &mut TestAppContext) {
+        use gpui::{Element, accesskit::Node};
+
+        let (rig, cx) = rig(None, &[], cx);
+        cx.update(|_, cx| {
+            let line = rig.page.read(cx).path_line();
+            assert_eq!(Element::a11y_role(&line), Some(Role::Label));
+            let mut node = Node::new(Role::Label);
+            Element::write_a11y_info(&line, &mut node);
+            assert_eq!(
+                node.value(),
+                Some("Debug builds log to stderr and write no file.")
+            );
+        });
     }
 
     #[gpui::test]

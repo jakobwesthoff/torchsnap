@@ -1071,8 +1071,15 @@ mod tests {
 
     #[test]
     fn the_empty_line_is_a_text_node_below_the_page() {
+        use gpui::{Element, accesskit::Node};
+        use torchsnap_ui::a11y::Role;
+
         let line = empty_text();
         assert_eq!(line.text().as_ref(), "No gadgets registered.");
+        assert_eq!(Element::a11y_role(&line), Some(Role::Label));
+        let mut node = Node::new(Role::Label);
+        Element::write_a11y_info(&line, &mut node);
+        assert_eq!(node.value(), Some("No gadgets registered."));
         assert_eq!(
             line.id(),
             Some(&ElementId::from((ElementId::from("gadgets-page"), "empty")))

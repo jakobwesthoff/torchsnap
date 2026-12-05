@@ -20,9 +20,9 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, Global,
+    AnyElement, App, AppContext as _, Context, Div, ElementId, Entity, FocusHandle, Global,
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful, Styled as _,
-    Subscription, Window, div, px,
+    Subscription, Text, Window, div, px,
 };
 use torchsnap_core::control::host::BuildInfo;
 use torchsnap_core::settings::keys::{
@@ -260,6 +260,11 @@ impl General {
     }
 }
 
+/// The footer's build line as a text node below the line's element.
+fn build_line_text(line: String) -> Text {
+    a11y_text::text(&ElementId::from("general-build-line"), "text", line)
+}
+
 /// Wraps `element` so a test finds it under the debug selector `id`.
 fn selectable(id: &'static str, element: impl IntoElement) -> impl IntoElement {
     torchsnap_ui::layout::selectable(id, element)
@@ -439,9 +444,10 @@ impl Render for General {
             .children(self.build_line().map(|line| {
                 div()
                     .id("general-build-line")
+                    .debug_selector(|| "general-build-line".into())
                     .text_size(px(11.))
                     .text_color(palette.text_muted)
-                    .child(line)
+                    .child(build_line_text(line))
             }));
 
         div()
@@ -461,7 +467,7 @@ impl Render for General {
 mod tests {
     use std::cell::{Cell, RefCell};
 
-    use gpui::{Element, Modifiers, TestAppContext, VisualTestContext, accesskit::Node};
+    use gpui::{Element, ElementId, Modifiers, TestAppContext, VisualTestContext, accesskit::Node};
     use serde_json::json;
     use torchsnap_platform::fake::Fake;
 
@@ -1020,6 +1026,28 @@ mod tests {
         assert_eq!(
             cx.update(|_, cx| rig.page.read(cx).build_line()),
             Some("Build: v0.16.0 (abc1234)".to_owned())
+        );
+    }
+
+    #[gpui::test]
+    fn the_build_line_is_a_label_node_below_its_element(cx: &mut TestAppContext) {
+        let (rig, cx) = rig(Fake::new(), &[], cx);
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("general-build-line").is_some());
+        let line = cx
+            .update(|_, cx| rig.page.read(cx).build_line())
+            .expect("the host reports a build");
+        let node = build_line_text(line);
+        assert_eq!(Element::a11y_role(&node), Some(Role::Label));
+        let mut accessible = Node::new(Role::Label);
+        Element::write_a11y_info(&node, &mut accessible);
+        assert_eq!(accessible.value(), Some("Build: v0.16.0 (abc1234)"));
+        assert_eq!(
+            node.id(),
+            Some(&ElementId::from((
+                ElementId::from("general-build-line"),
+                "text"
+            )))
         );
     }
 
