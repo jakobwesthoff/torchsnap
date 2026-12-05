@@ -2281,6 +2281,54 @@ fn a_changed_stop_holds_enter_for_the_dwell_then_runs(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_changed_stop_holds_enter_through_a_later_tree_that_leaves_it_as_it_is(
+    cx: &mut TestAppContext,
+) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            2,
+            Some(fruit_view("5", &["apple"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(100));
+    // The inline the selection rests on reads as in the tree before.
+    port.deliver(
+        1,
+        view_update(
+            1,
+            3,
+            Some(fruit_view("5", &["apple", "banana"])),
+            Vec::new(),
+            None,
+            false,
+        ),
+    );
+    cx.run_until_parked();
+    port.calls();
+
+    cx.executor()
+        .advance_clock(CHANGE_DWELL - Duration::from_millis(101));
+    press(cx, "enter");
+    assert!(activations(&port.calls()).is_empty(), "held");
+    assert_eq!(
+        launcher.read_with(cx, |launcher, _| launcher.footer_text()),
+        Some(CHANGED_NOTICE.to_owned())
+    );
+
+    cx.executor().advance_clock(Duration::from_millis(1));
+    press(cx, "enter");
+    assert_eq!(activations(&port.calls()).len(), 1);
+}
+
+#[gpui::test]
 fn another_item_under_an_unmoved_selection_holds_enter(cx: &mut TestAppContext) {
     let port = calc();
     let (launcher, cx) = on_fruit_view(&port, &["apple", "banana", "cherry"], cx);

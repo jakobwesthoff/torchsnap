@@ -264,9 +264,10 @@ pub(super) struct OpenedView {
     rest: Option<Task<()>>,
     /// The tree the launcher painted last, by its version.
     painted: Option<(u64, Arc<ViewTree>)>,
-    /// The tree painted before it, which the dwell compares the selected
-    /// stop with.
-    painted_before: Option<Arc<ViewTree>>,
+    /// The selected stop as it read or ran otherwise in a painted tree
+    /// that did not answer the user, and when that tree arrived. A later
+    /// tree that leaves the stop as it is does not end the dwell.
+    selected_changed: Option<(StopKey, Instant)>,
     /// When an update last changed what the view shows, by a new tree or
     /// a `select`, and whether that update answered the user.
     last_change: Option<(Instant, bool)>,
@@ -761,7 +762,17 @@ impl OpenedView {
             return None;
         }
         let shown = (*version, Arc::clone(tree));
-        self.painted_before = self.painted.replace(shown).map(|(_, tree)| tree);
+        let before = self.painted.replace(shown).map(|(_, tree)| tree);
+        // The selected stop is compared with the tree painted just before:
+        // a change counts from the update that brought it, unless that
+        // update answered the user.
+        if let (Some(selected), Some(before), Some((_, painted)), Some((at, false))) =
+            (&self.selected, &before, &self.painted, self.last_change)
+            && view_stops::stop_fingerprint(selected, before)
+                != view_stops::stop_fingerprint(selected, painted)
+        {
+            self.selected_changed = Some((selected.clone(), at));
+        }
         Some(*version)
     }
 
@@ -769,30 +780,24 @@ impl OpenedView {
     /// shows may have changed under the user's key (R3's dwell). Only a
     /// change the user did not cause counts: an update that did not answer
     /// their input, less than [`CHANGE_DWELL`] ago, with no input of
-    /// theirs since. It holds when the selected stop reads or runs
-    /// otherwise than in the tree painted before, or when something other
-    /// than the user moved the selection. The first tree of a session has
-    /// nothing to compare with.
+    /// theirs since. It holds while the selected stop reads or runs
+    /// otherwise than before such an update, also through later trees that
+    /// leave it as it is, or when something other than the user moved the
+    /// selection. The first tree of a session has nothing to compare with.
     pub(super) fn in_dwell(&self, now: Instant) -> bool {
-        let Some((changed_at, answered)) = self.last_change else {
-            return false;
+        let recent = |at: Instant| {
+            now.saturating_duration_since(at) < CHANGE_DWELL
+                && !self.input_at.is_some_and(|input| input >= at)
         };
-        if answered || now.saturating_duration_since(changed_at) >= CHANGE_DWELL {
-            return false;
-        }
-        if self.input_at.is_some_and(|input| input >= changed_at) {
-            return false;
-        }
-        if self.host_moved {
-            return true;
-        }
-        let (Some(selected), Some((_, painted)), Some(before)) =
-            (&self.selected, &self.painted, &self.painted_before)
-        else {
-            return false;
-        };
-        view_stops::stop_fingerprint(selected, before)
-            != view_stops::stop_fingerprint(selected, painted)
+        let moved = self.host_moved
+            && self
+                .last_change
+                .is_some_and(|(at, answered)| !answered && recent(at));
+        let changed = self
+            .selected_changed
+            .as_ref()
+            .is_some_and(|(key, at)| self.selected.as_ref() == Some(key) && recent(*at));
+        moved || changed
     }
 
     pub(super) fn trouble_line(&self) -> Option<&str> {
@@ -1025,7 +1030,7 @@ impl Launcher {
             held_selection: None,
             rest: None,
             painted: None,
-            painted_before: None,
+            selected_changed: None,
             last_change: None,
             input_at: None,
             closed: false,
