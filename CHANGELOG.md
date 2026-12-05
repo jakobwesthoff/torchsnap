@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `answer_command`, `answer_metadata`, `elapse`). A native view's tasks
   need `Send` futures and are aborted at their next await.
 
+- A gadget can shrink its database with `db.vacuum()`, which the host
+  runs as SQLite's `VACUUM` under the call's time limit. A gadget's own
+  `VACUUM` stays refused.
 - Gadget views draw a titled group (`ui::group`) as a bordered section
   in the launcher, and a screen reader says the label of an icon that
   has one, also as a row's accessory.
@@ -226,8 +229,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A gadget's database may grow to 256 MiB, and its temporary tables to
   256 MiB more. A write past that fails with "database or disk is full"
   and can end the gadget's open transaction; the gadget stays on. A
-  database already larger keeps its data, takes no new pages and does not
-  shrink. Migrations may grow it 16 MiB past the bound, or past its size
+  database already larger keeps its data and takes no new pages; the
+  gadget's VACUUM can shrink it. Migrations may grow it 16 MiB past the bound, or past its size
   if that is larger, so a full database still takes an update that adds a
   table.
 - Settings > General has a "Show in Dock" switch, off by default. On,
@@ -599,7 +602,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For gadget authors: the gadget API is 0.10. A view names itself for
   people with `View::TITLE` (`view-info.title`), and a gadget's Settings
   page says "Opens the Calculator view" by it instead of the view's
-  internal name. Gadgets built for API 0.9 must be rebuilt.
+  internal name. A gadget's SQL handle gains `vacuum`. Gadgets built for
+  API 0.9 must be rebuilt.
 - For gadget authors: the gadget API is 0.9. The world gains the `ui`
   export, through which a gadget will describe and run its views, and the
   `ui-host` import; `define_gadget!` answers `ui` for a gadget without

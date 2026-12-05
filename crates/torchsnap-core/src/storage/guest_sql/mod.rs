@@ -416,6 +416,16 @@ impl GuestDatabase {
         })
     }
 
+    /// Runs SQLite's `VACUUM` for the gadget under `bounds`, as a statement
+    /// of the gadget runs (`torchsnap_gadget_sql::vacuum`).
+    pub fn vacuum(&self, bounds: StatementBounds) -> Result<(), GuestSqlError> {
+        self.run(bounds, move |conn, bounds, guest| {
+            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let vacuumed = torchsnap_gadget_sql::vacuum::vacuum(conn);
+            guard.report(vacuumed)
+        })
+    }
+
     /// Rolls back a transaction the gadget began with its own `BEGIN` and
     /// left open, and returns whether one was open. A database that was
     /// given up has nothing to roll back here: its worker closes the

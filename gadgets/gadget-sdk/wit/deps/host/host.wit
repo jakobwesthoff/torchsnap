@@ -116,6 +116,14 @@ interface sql-storage {
     /// row is a list of column values matching the SELECT's
     /// column order.
     query: func(sql: string, params: list<sql-value>) -> result<list<list<sql-value>>, string>;
+    /// Rebuild the database without the free pages that deleted
+    /// rows left, so the file shrinks. The host runs SQLite's
+    /// `VACUUM` under the call's time limit, the same as a
+    /// statement; call it from `update` or a task, not from
+    /// `search`. Fails inside an open transaction. Takes time and
+    /// temporary disk space in proportion to the database, and the
+    /// copy back into the file is a step no time limit stops.
+    vacuum: func() -> result<_, string>;
   }
 
   /// Obtain a connection handle to the gadget's database.

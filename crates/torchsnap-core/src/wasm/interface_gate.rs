@@ -602,15 +602,15 @@ mod tests {
     #[test]
     fn classify_reads_a_version_only_from_the_two_torchsnap_packages() {
         for name in [
-            "xtorchsnap:host/a@0.10.0",
+            "xtorchsnap:host/a@0.11.0",
             "xtorchsnap:gadget/a@0.1.0",
-            "other:torchsnap:host/a@0.10.0",
-            "foo/torchsnap:gadget/a@0.10.0",
-            "torchsnap:hosts/a@0.10.0",
-            "torchsnap:host2/a@0.10.0",
-            "Torchsnap:Gadget/a@0.10.0",
+            "other:torchsnap:host/a@0.11.0",
+            "foo/torchsnap:gadget/a@0.11.0",
+            "torchsnap:hosts/a@0.11.0",
+            "torchsnap:host2/a@0.11.0",
+            "Torchsnap:Gadget/a@0.11.0",
             "wasix:cli/stdout@0.2.9",
-            "torchsnap:gadget/a/b@0.10.0",
+            "torchsnap:gadget/a/b@0.11.0",
         ] {
             assert_eq!(classify(name), Import::Unknown(name.to_owned()), "{name}");
         }

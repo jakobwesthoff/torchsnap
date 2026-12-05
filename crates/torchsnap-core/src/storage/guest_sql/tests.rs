@@ -407,6 +407,84 @@ fn a_statement_stopped_within_its_grace_reports_nothing() {
 }
 
 // =========================================================
+// VACUUM
+// =========================================================
+
+/// `items` filled with `rows` names of 1 KiB, all of them deleted again
+/// but `kept`.
+fn items_with_free_pages(database: &GuestDatabase, rows: usize, kept: usize) {
+    run(
+        database,
+        &format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {rows}) \
+             INSERT INTO items (name) SELECT printf('%.*c', 1024, 'x') FROM n"
+        ),
+    )
+    .expect("fill");
+    run(database, &format!("DELETE FROM items WHERE id > {kept}")).expect("delete");
+}
+
+fn pragma(database: &GuestDatabase, name: &str) -> i64 {
+    match run(database, &format!("PRAGMA {name}"))
+        .expect("read the pragma")
+        .as_slice()
+    {
+        [row] => match row.as_slice() {
+            [SqlValue::Integer(value)] => *value,
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The file shrinks to the vacuumed pages, and the WAL is cut to nothing.
+#[test]
+fn a_gadgets_vacuum_shrinks_its_file() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    items_with_free_pages(&database, 4_000, 10);
+    let pages_before = pragma(&database, "page_count");
+
+    database
+        .vacuum(bounds_in(Duration::from_secs(10)))
+        .expect("the VACUUM runs");
+
+    let pages = pragma(&database, "page_count");
+    let page_size = pragma(&database, "page_size");
+    assert!(pages < pages_before, "{pages} of {pages_before}");
+    assert_eq!(pragma(&database, "freelist_count"), 0);
+    let file = std::fs::metadata(dir.path().join("storage.sqlite3")).expect("the file");
+    assert_eq!(
+        file.len(),
+        u64::try_from(pages * page_size).expect("positive")
+    );
+    let wal = std::fs::metadata(dir.path().join("storage.sqlite3-wal")).expect("the WAL");
+    assert_eq!(wal.len(), 0);
+    assert_eq!(count(&database), [[SqlValue::Integer(10)]]);
+}
+
+/// The progress handler stops the VACUUM while it copies the rows, and
+/// the database stays as it was.
+#[test]
+fn a_vacuum_past_its_deadline_stops_and_keeps_the_data() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_in(&dir);
+    items_with_free_pages(&database, 8_000, 4_000);
+
+    let stopped = database.vacuum(bounds_in(Duration::from_millis(1)));
+
+    match stopped {
+        Err(GuestSqlError::Failed(error)) => assert!(
+            format!("{error:#}").contains("ran past the call's time limit"),
+            "{error:#}"
+        ),
+        other => panic!("not stopped by its deadline: {other:?}"),
+    }
+    assert_eq!(count(&database), [[SqlValue::Integer(4_000)]]);
+    assert!(pragma(&database, "freelist_count") > 0);
+}
+
+// =========================================================
 // Opening
 // =========================================================
 

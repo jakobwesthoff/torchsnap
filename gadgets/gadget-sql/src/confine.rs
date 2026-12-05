@@ -10,8 +10,9 @@
 // `ATTACH` reads and writes any SQLite file the user can
 // access and creates new ones, and `VACUUM INTO` writes a copy
 // of the database to any path. Both open the other file
-// through an attach, which plain `VACUUM` uses as well, so
-// plain `VACUUM` is unavailable on these connections.
+// through an attach, which plain `VACUUM` uses as well, so a
+// gadget's own `VACUUM` fails too; the host runs one for it with
+// that one attach allowed (`vacuum.rs`).
 //
 // A few pragmas change SQLite state shared by every
 // connection in the process, the host's own stores included.

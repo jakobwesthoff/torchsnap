@@ -724,6 +724,15 @@ pub mod sql_storage {
             sized(&self.connection, || self.collect(sql, params))
         }
 
+        /// The host's VACUUM, with its rules (`torchsnap_gadget_sql::vacuum`).
+        pub fn vacuum(&self) -> Result<(), String> {
+            granted()?;
+            sized(&self.connection, || {
+                torchsnap_gadget_sql::vacuum::vacuum(&self.connection)
+                    .map_err(|e| format!("vacuum: {e:#}"))
+            })
+        }
+
         fn collect(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, String> {
             let mut statement = torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
                 .map_err(|e| failed("query", "prepare SQL query", &e))?;

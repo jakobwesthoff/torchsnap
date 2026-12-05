@@ -8,6 +8,8 @@ Accepted
 
 Amends [31. WASM plugin SQL storage API](0031-wasm-plugin-sql-storage-api.md) (gadget SQL no longer has full SQL access)
 
+Amended by [118. Bound what a gadget guest may use](0118-bound-what-a-gadget-guest-may-use.md)
+
 ## Context
 
 ADR 18 requires that gadgets cannot read or modify each other's data,

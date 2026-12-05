@@ -623,6 +623,36 @@ fn a_statement_that_names_an_alter_function_is_refused() {
     }
 }
 
+/// The host runs the VACUUM a gadget asks for; its own `VACUUM` stays
+/// refused.
+#[test]
+fn a_vacuum_drops_the_free_pages() {
+    fakes();
+    let db = sql_storage::connection();
+    db.execute("CREATE TABLE notes (body TEXT)", &[])
+        .expect("creates");
+    db.execute(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) \
+         INSERT INTO notes SELECT printf('%.*c', 1024, 'x') FROM n",
+        &[],
+    )
+    .expect("fills");
+    db.execute("DELETE FROM notes", &[]).expect("empties");
+    let free = |db: &sql_storage::SqlHandle| {
+        sql_storage::query_one(db, "PRAGMA freelist_count", &[])
+            .expect("reads")
+            .expect("one row")
+            .integer(0)
+    };
+    assert!(free(&db) > Some(0));
+
+    db.vacuum().expect("the host's VACUUM runs");
+
+    assert_eq!(free(&db), Some(0));
+    let refused = db.execute("VACUUM", &[]).expect_err("the gadget's own");
+    assert!(refused.contains("authorization denied"), "{refused}");
+}
+
 #[test]
 fn the_dbstat_table_is_refused() {
     fakes();

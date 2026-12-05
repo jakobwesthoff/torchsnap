@@ -359,6 +359,16 @@ pub fn authorize_guest(ctx: AuthContext<'_>) -> Authorization {
     }
 }
 
+/// The authorizer of the host's VACUUM of a gadget's database (`vacuum.rs`):
+/// the gadget's, with an attach of the empty name allowed, which is the
+/// transient database SQLite copies the database into.
+pub fn authorize_vacuum(ctx: AuthContext<'_>) -> Authorization {
+    if matches!(ctx.action, AuthAction::Attach { filename } if filename.is_empty()) {
+        return Authorization::Allow;
+    }
+    authorize_guest(ctx)
+}
+
 /// The authorizer of a gadget's migration files: the gadget's, without
 /// `BEGIN`, `COMMIT`, `END` and `ROLLBACK`. The host begins and commits the
 /// transaction the pending migrations run in (`migrate.rs`), and a

@@ -8,6 +8,10 @@ Accepted
 
 Amends [51. Install gadgets through a review queue with staged copies](0051-install-gadgets-through-a-review-queue-with-staged-copies.md)
 
+Amends [65. Confine SQL storage connections to their own
+database](0065-confine-sql-storage-connections-to-their-own-database.md)
+(a gadget's database can be vacuumed through the host)
+
 Amended by [119. Run a gadget's calls on a lane and cut a call when the user
 turns the gadget off](0119-run-a-gadgets-calls-on-a-lane-and-cut-a-call-when-the-user-turns-the-gadget-off.md)
 
@@ -240,6 +244,26 @@ with a NUL at its end, so SQLite parses it in place and counts the length
 per statement. The host runs a migration file statement by statement and
 looks at the deadline and the turn-off before each.
 
+A gadget's own `VACUUM` fails, since SQLite copies the database into a
+transient database it attaches with `ATTACH ''`. The gadget asks the host
+for one with `sql-handle.vacuum`: the host runs SQLite's `VACUUM` on the
+gadget's connection under the bounds of a statement of the call, with
+one attached database allowed and an authorizer that allows an attach of
+the empty name and otherwise asks the gadget's own; it runs the schema's
+`CREATE` statements again under a migration's size limits, and then
+truncates the WAL with a checkpoint. The attach limit, the size limits
+and the authorizer go back when the VACUUM ends, also when it fails.
+`VACUUM INTO`, a gadget's own `ATTACH` and the host's stores stay as [65.
+Confine SQL storage connections to their own
+database](0065-confine-sql-storage-connections-to-their-own-database.md)
+has them. The progress handler stops the VACUUM while it copies the rows;
+the copy back into the file, the commit and the checkpoints after it run
+on past the deadline, in time that grows with the database. Over a
+database of 256 MiB with half its rows deleted the VACUUM took 0.47
+seconds, 0.28 of them after the last look at the progress handler, and
+the file went from 257 MiB to 128 MiB (debug build, Apple M4 Pro); a
+database at the 256 MiB bound fits the call's limits with room to spare.
+
 Every allocation SQLite makes for a gadget's connection is counted against
 that connection, and the connection may hold at most 128 MiB. A block
 counts with what it takes of the heap, its header and the allocator's
@@ -274,7 +298,7 @@ the commit fails. Rows deleted from a plain table free pages for later
 writes. Deleting many rows of an FTS5 index at the bound fails, since FTS5
 writes each deletion as an entry of its own; `DROP TABLE` frees its pages.
 A database that grew past the bound before keeps its data and takes no new
-page, and it does not shrink, since plain `VACUUM` is unavailable. The
+page. The
 migrations of an open get 16 MiB of room past the bound, or past the file's
 size if it is larger, so a full or an oversized database still takes an
 update that adds a table; the bound afterwards keeps the pages they added,

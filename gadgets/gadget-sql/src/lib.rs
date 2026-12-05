@@ -6,8 +6,8 @@
 //! the SQL fake of the gadget SDK's `testing` feature: the confinement of
 //! every connection, the pragma and function allowlists of a gadget's
 //! connection, the replacements of the functions it may not call, the
-//! limits of its statements, the size bound of its database and the loop
-//! that runs its migrations. Both sides
+//! limits of its statements, the size bound of its database, the loop
+//! that runs its migrations and the VACUUM the host runs for it. Both sides
 //! call these functions on their own connection, so a gadget's tests meet
 //! the rules the host keeps.
 //!
@@ -22,6 +22,7 @@ pub mod overrides;
 pub mod policy;
 pub mod size;
 pub mod statement;
+pub mod vacuum;
 
 use anyhow::Context as _;
 use rusqlite::Connection;

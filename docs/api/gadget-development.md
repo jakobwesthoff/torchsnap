@@ -2330,6 +2330,16 @@ clauses (one `?` per element) before calling `query` / `execute`.
 Transactions are not currently exposed; raise the API gap if a
 gadget needs them.
 
+`db.vacuum()` asks the host to run SQLite's `VACUUM` on the gadget's
+database, which rebuilds the file without the free pages deleted rows
+left, so it shrinks. It runs under the call's time limit like a
+statement: call it from `update` or a task, not from `search`. It fails
+inside an open transaction ("cannot VACUUM from within a transaction"),
+and it takes time and temporary disk space in proportion to the
+database. Its last step, the copy back into the file, is one no time
+limit stops; a VACUUM still in it at the time limit is given up like a
+statement.
+
 A statement runs on the host for the gadget and counts as the call's
 own compute (see [Limits](#limits)). Its bounds:
 
@@ -2392,9 +2402,9 @@ keeps working.
   parameter or an expression.
 - `VACUUM INTO` fails, since it writes the copy through an
   attached database. Plain `VACUUM` attaches a temporary database
-  the same way and fails too: gadget databases cannot be
-  vacuumed. SQLite reuses the pages that deleted rows free for
-  later writes, but the file does not shrink.
+  the same way and fails too ("authorization denied"). SQLite reuses
+  the pages that deleted rows free for later writes; to shrink the
+  file, ask the host for a VACUUM with `db.vacuum()` (below).
 - `PRAGMA temp_store_directory`, `data_store_directory`,
   `soft_heap_limit` and `hard_heap_limit` fail with
   `not authorized`, reading as well as setting. They change

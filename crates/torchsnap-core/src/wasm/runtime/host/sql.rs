@@ -192,6 +192,22 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         }
     }
 
+    fn vacuum(&mut self, handle: Resource<SqlHandleEntry>) -> wasmtime::Result<Result<(), String>> {
+        let storage = match self.wasi_table.get(&handle) {
+            Ok(entry) => Arc::clone(&entry.storage),
+            Err(e) => {
+                return Ok(Err(
+                    self.refused("vacuum", format!("resolve SQL handle: {e}"))
+                ));
+            }
+        };
+        let statement = self.statement_bounds();
+        match storage.vacuum(statement.bounds.clone()) {
+            Ok(()) => Ok(Ok(())),
+            Err(error) => self.sql_failure("vacuum", &statement, error),
+        }
+    }
+
     fn drop(&mut self, handle: Resource<SqlHandleEntry>) -> wasmtime::Result<()> {
         let rep = handle.rep();
         self.sql_handle_reps.retain(|&r| r != rep);
@@ -348,6 +364,33 @@ mod tests {
                 other => panic!("unexpected row {other:?}"),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_gadgets_vacuum_runs_and_inside_a_transaction_gets_sqlites_text() {
+        let dir = tempfile::tempdir().expect("create temp dir");
+        let mut state = state_with_sql_storage(items_storage(&dir));
+        let rep = state.connection().expect("a handle").rep();
+        insert(&mut state, rep, "kept");
+
+        HostSqlHandle::vacuum(&mut state, handle(rep))
+            .expect("the call does not trap")
+            .expect("the VACUUM runs");
+        state
+            .execute_ok(handle(rep), "BEGIN".to_string(), vec![])
+            .expect("begin");
+        let refused = HostSqlHandle::vacuum(&mut state, handle(rep))
+            .expect("the call does not trap")
+            .expect_err("a transaction is open");
+
+        assert!(
+            refused.contains("cannot VACUUM from within a transaction"),
+            "{refused}"
+        );
+        state
+            .execute_ok(handle(rep), "ROLLBACK".to_string(), vec![])
+            .expect("roll back");
+        assert_eq!(names(&mut state, rep), ["kept"]);
     }
 
     fn attach_sql(dir: &tempfile::TempDir) -> String {
