@@ -262,3 +262,35 @@ fn an_empty_list_says_why() {
         Some("No record matches the filters (1 hidden)")
     );
 }
+
+// =========================================================
+// Keyboard
+// =========================================================
+
+#[gpui::test]
+fn every_console_binding_has_a_handler(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    let focus = handle
+        .read_with(visual, |window, _| window.focus.clone())
+        .expect("alive");
+    visual.update(|window, _| {
+        crate::shell::testing::assert_bindings_have_handlers(window, &focus, &bindings())
+    });
+}
+
+#[gpui::test]
+fn tab_walks_the_toolbar_in_order_and_the_rows_are_no_tab_stops(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (_, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+
+    let forward = crate::shell::testing::tab_order(visual, true);
+    // The level pills, Copy all, Clear, the sources select and the filter.
+    assert_eq!(forward.len(), LEVELS.len() + 4);
+    let mut backward = crate::shell::testing::tab_order(visual, false);
+    backward.reverse();
+    assert_eq!(forward, backward);
+}
