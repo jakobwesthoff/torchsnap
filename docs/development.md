@@ -1065,7 +1065,8 @@ A timing race can vanish under Allocations with "Record reference
 counts". The settings window's layer that stays alive after a close
 (todo
 `01M965Z8C9DBWMFZ3NVVR0F3T8-a-closed-settings-window-sometimes-keeps-its-metal-layer-and-up-to-52.md`)
-was left behind without the recorder, but not in 16 closes under it.
+stayed alive at the first close of a copy signed as above, but not once
+in 66 closes of the same copy under the recorder.
 
 ## Accessibility
 
