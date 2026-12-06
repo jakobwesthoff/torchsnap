@@ -1029,6 +1029,44 @@ To drive a running build by hand, start it with
 `TORCHSNAP_PROFILE_DIR` and `TORCHSNAP_TEST_INSTANCE` set and talk to the
 socket that `info.socket_path` reports.
 
+## Profiling with Instruments
+
+The bundle that `just bundle` builds is ad-hoc signed by the linker and
+carries no entitlements. Time Profiler attaches to a process signed like
+this, but Allocations does not: attached or launched, it stops with
+"Failed to attach to target process". Allocations needs a target signed with
+`com.apple.security.get-task-allow`. Sign a copy of the bundle with it:
+
+    /usr/libexec/PlistBuddy -c 'Add :com.apple.security.get-task-allow bool true' /tmp/get-task-allow.plist
+    ditto target/bundle/Torchsnap.app /tmp/Torchsnap-profile.app
+    codesign -s - -f --entitlements /tmp/get-task-allow.plist /tmp/Torchsnap-profile.app/Contents/MacOS/torchsnap
+
+Leave out `--options runtime`: under the hardened runtime, gadget code
+also needs the entitlements of `packaging/macos/Entitlements.plist`
+(ADR 0017). The copy is a snapshot, so sign it again after each `just
+bundle`.
+
+Start the copy as a test instance (see [Test
+instances](control-api.md#test-instances)) and attach Instruments to its
+pid; the process list also shows a Torchsnap in use, so pick by pid.
+Drive the instance over its control socket while Instruments records.
+
+Instruments asks for an administrator password on the screen
+(authorization right `com.apple.dt.instruments.process.analysis`) the
+first time a process records. Instruments.app keeps the authorization
+while it runs, so later recordings from the same app do not ask again;
+each `xcrun xctrace record` is a new process and asks again. Over ssh the
+dialog cannot appear, and `xctrace` fails with authorization error
+-60007. Instruments.app also needs Xcode's system components: when it
+shows "Install Required", click Install; `xcodebuild
+-checkFirstLaunchStatus` exits 0 once they are in place.
+
+A timing race can vanish under Allocations with "Record reference
+counts". The settings window's layer that stays alive after a close
+(todo
+`01M965Z8C9DBWMFZ3NVVR0F3T8-a-closed-settings-window-sometimes-keeps-its-metal-layer-and-up-to-52.md`)
+was left behind without the recorder, but not in 16 closes under it.
+
 ## Accessibility
 
 The goal is best effort (ADR 0038). The rules below are what the code

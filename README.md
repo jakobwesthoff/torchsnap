@@ -274,7 +274,10 @@ build the tests with full debug info anyway, set
 
 `just bundle` leaves `target/bundle/Torchsnap.app` unsigned. Signing is
 a separate step, so a local build stays attachable for lldb (ADR 0024),
-which cannot attach to a signed bundle.
+which cannot attach to a signed bundle. Instruments' Allocations needs a
+copy signed with `get-task-allow`; [Profiling with
+Instruments](docs/development.md#profiling-with-instruments) has the
+commands.
 
 `just sign-bundle` signs the bundle with the hardened runtime and the
 entitlements in `packaging/macos/Entitlements.plist`, which gadget code
