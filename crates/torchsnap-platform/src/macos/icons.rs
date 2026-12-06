@@ -18,6 +18,16 @@ pub struct MacIcons;
 impl Icons for MacIcons {
     /// The representation AppKit picks for `size` x `size` pixels.
     fn file_icon_png(&self, path: &Path, size: u32) -> PlatformResult<Vec<u8>> {
+        // Icon passes loop over every app and pane on a worker thread that
+        // has no run loop to drain its autorelease pool. Without a pool per
+        // icon, the images and bitmap objects AppKit autoreleases while
+        // drawing all stay alive until the thread ends.
+        objc2::rc::autoreleasepool(|_| Self::draw_png(path, size))
+    }
+}
+
+impl MacIcons {
+    fn draw_png(path: &Path, size: u32) -> PlatformResult<Vec<u8>> {
         const OPERATION: &str = "Icons::file_icon_png";
         let workspace = NSWorkspace::sharedWorkspace();
         let image = workspace.iconForFile(&NSString::from_str(&path.to_string_lossy()));
@@ -38,3 +48,7 @@ impl Icons for MacIcons {
         Ok(data.to_vec())
     }
 }
+
+#[cfg(test)]
+#[path = "icons_tests.rs"]
+mod tests;

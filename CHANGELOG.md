@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The first start no longer holds on to the memory of every app icon it
+  draws. Ten seconds after the first start Torchsnap uses about 30 MB
+  less than before.
+
 ## [0.17.0-beta.3] - 2026-12-05
 
 ### Added

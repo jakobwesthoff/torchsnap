@@ -26,10 +26,18 @@ impl Clipboard for MacClipboard {
     }
 
     fn has_type(&self, type_name: &str) -> PlatformResult<bool> {
-        let Some(types) = NSPasteboard::generalPasteboard().types() else {
-            return Ok(false);
-        };
-        let target = NSString::from_str(type_name);
-        Ok(types.iter().any(|offered| offered.isEqualToString(&target)))
+        // The clipboard watcher asks on every clipboard change, from a
+        // background thread without a run loop to drain its autorelease pool.
+        objc2::rc::autoreleasepool(|_| {
+            let Some(types) = NSPasteboard::generalPasteboard().types() else {
+                return Ok(false);
+            };
+            let target = NSString::from_str(type_name);
+            Ok(types.iter().any(|offered| offered.isEqualToString(&target)))
+        })
     }
 }
+
+#[cfg(test)]
+#[path = "clipboard_tests.rs"]
+mod tests;
