@@ -1,0 +1,52 @@
+---
+title: "A closed settings window sometimes keeps its Metal layer and up to 52 MB of graphics memory"
+kind: bug
+component: ui
+status: needs-discussion
+origin: review
+tags: [memory, rendering, macos]
+---
+# A closed settings window sometimes keeps its Metal layer and up to 52 MB of graphics memory
+
+After the settings window closes, the app often keeps one `CAMetalLayer` alive with 1 to 3 of its IOSurfaces (17.5, 35 or 52 MB), although our NSWindow, the GPUI view, the GPUI renderer and the drawables are gone. Left alone it stays for at least 10 minutes (630 s measured); opening another window frees it. Found and investigated on 2026-12-06 on the Mac (Apple M4 Pro, macOS 27.0.1, release bundles of `main` 84e764b6 and cce737ea); the cause is not found and there is no fix.
+
+## Measurement
+
+Test instance on a throw-away profile, warm start, `window.open {"id":"settings"}` over the control socket, 4 to 5 s, `window.close`, then the IOSurface total of `footprint -f bytes -p <pid>` every second.
+
+- Settings window: stuck in about 30 to 60 % of closes, in most runs at the first or second close (11 of 14 uninstrumented runs). The footprint stays 44 to 56 MB above a clean close.
+- Update window: 0 of 3 stuck, freed after 1 s. Launcher (`show`, `dismiss`): 8 of 8 freed within 1 s.
+- Welcome window: not affected; it refuses `window.close` (`{"closed":false}`) until its last page.
+- A clean close still ends 11 to 14 MB above the idle before the open (51 to 54 against 38 to 40 MB).
+
+## What is established
+
+- The stuck object is one `CAMetalLayer` with `retainCount` 1, without superlayer, delegate or sublayers; its `contents` is its `CAImageQueue`, which holds the IOSurfaces. No `CAMetalDrawable` is alive.
+- No heap object, static or stack holds a strong pointer to it: a scan of all writable memory found 14 words equal to its address, all back pointers (`CAMetalLayer._priv`, the CA layer impl), address copies in FramePacing.framework (`FPMTLMetricsMTLLayerTracking`, `FPCAMetalLayerState`, keyed by address), an os_log buffer and stale stack words. It is not in the main thread's autorelease pool (`_objc_autoreleasePoolPrint()`). The last owner is internal to Core Animation, and the CALayer reference count is in neither the isa word nor the impl block, so a watchpoint cannot follow it.
+- In a clean close the layer is freed by `-[CAMetalLayer dealloc]` from `CA::Transaction::commit()` in the main-thread run loop observer (`CA::Transaction::flush_as_runloop_observer`, AppKit `stepTransactionFlush`), found with a hardware watchpoint on the isa word.
+- It is a race on the main thread between the removal of the view (`-[NSView _finalize]` from GPUI `dealloc_view`, `CA::Layer::remove_from_superlayer`) and that commit: any slowdown of the close path hides it. A retain/release interposer (even without output) gave 0 stuck in 65 closes, lldb breakpoints on the removal functions and `CA::Transaction::commit` 0 in 40. Breakpoints off the close path (dealloc, `nextDrawable`, image queue callbacks) do not hide it.
+- A stuck layer is freed by opening a new window (the update window: within 4 s), and in 5 of 8 tries by an lldb attach with any expression on the main thread. It is not freed by showing the launcher, control calls, mouse moves, SIGSTOP/SIGCONT, or a dirty `CATransaction` begin/commit/flush evaluated from lldb.
+- All windows, the launcher included, leave through the same `remove_window` (`crates/torchsnap-app/src/windows/registry.rs:559` at 84e764b6). GPUI's `MacWindow::drop` (zed 2ef6b6b, `crates/gpui_macos/src/window.rs:1465`) calls `renderer.destroy()` (a no-op in `crates/gpui_apple/src/metal_renderer.rs:453`) and then `[window close]; [window autorelease]` in a foreground task.
+
+## Tried, without effect
+
+Each as a spike, 8 closes against the unmodified build (3 to 5 of 8 stuck): shrinking the drawable to 1x1 before removal (5 of 8), `orderOut` first (4 of 8), `CATransaction flush` after removal (3 of 8), posting an NSEvent after removal (2 of 8), no close animation (7 of 16), `removeFromSuperlayer` plus flush before `remove_window` (2 of 8), flush only (4 of 8). All within the noise.
+
+## Hypotheses (not proven)
+
+- A: a Core Animation-internal owner is queued for release by a transaction commit, but the commit that should drop it ran before the owner was queued, and later commits on a quiet main thread do not revisit it. Against it: a dirty commit from lldb did not free it.
+- B: the owner is the image queue's registration with the render server, released by an acknowledgement that does not come for a window that left the screen. For it: the launcher and the update window, which keep presenting frames while they fade, never stick. Against it: the drawable callback counts of a stuck and a good layer are alike.
+
+## Next steps
+
+1. Tear the settings window down the way the launcher's fade does (detach the layer while a frame is still being presented) and measure 16 closes against 16. A spike of this runs on 2026-12-06 (branch `mem-windows` in the Mac worktree `torchsnap-mem-windows`).
+2. Run Instruments (Allocations with "Record reference counts") on a test instance from a session at the Mac's screen: `xctrace` cannot start over ssh, even with Developer Mode on (authorization error -60007).
+3. Not proposed: opening and closing an invisible 1x1 window after each close. It would likely free the memory, but works around a cause nobody understands.
+
+## Material
+
+In the lead logbook `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/memory-2026-12-05/`: `notes-windows.md` and `notes-instruments.md` (every run with its commands and numbers), the raw data and scripts in `attribution-data/` (`windows-*.out`, `windows-spike.patch`, `instruments/` with the interposer `rtrace.c`, the lldb scripts, the run logs and `detach-variants.patch`) and `windows-scripts/`.
+
+## Relations
+
+- Relates to: [Draw the launcher with two Metal drawables instead of three](01M95CHXJVD083AGD9HVN8T1AS-draw-the-launcher-with-two-metal-drawables-instead-of-three.md)
