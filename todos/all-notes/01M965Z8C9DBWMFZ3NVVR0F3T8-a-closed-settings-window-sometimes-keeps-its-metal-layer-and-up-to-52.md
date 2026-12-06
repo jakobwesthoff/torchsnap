@@ -32,20 +32,22 @@ Test instance on a throw-away profile, warm start, `window.open {"id":"settings"
 
 Each as a spike, 8 closes against the unmodified build (3 to 5 of 8 stuck): shrinking the drawable to 1x1 before removal (5 of 8), `orderOut` first (4 of 8), `CATransaction flush` after removal (3 of 8), posting an NSEvent after removal (2 of 8), no close animation (7 of 16), `removeFromSuperlayer` plus flush before `remove_window` (2 of 8), flush only (4 of 8). All within the noise.
 
+Teardown like the launcher's (2026-12-06, warm instances, 8 closes per instance, order alternated; stuck means IOSurface above 0 at 12 s after the close). The launcher fades for 100 ms, presenting a frame about every 16 ms, and is removed from a timer; settings has no fade and is removed in the turn of the close (`registry::close`, `force_close`). Variants for the settings window, removed after a schedule: unchanged 9 of 32 stuck (4, 1, 2, 2 of 8), `window.refresh()` every 16 ms for 144 ms then removal 4 of 16, removal after 150 ms without frames 5 of 16, one refresh and removal 20 ms later 17 of 32 (7 and 5 of 8, then 2 and 3 of 8 in a repeat). No effect: the presented frames and the delay are not what keeps the launcher clean. The unchanged build swings from 1 to 4 of 8 between instances, so 8 closes cannot separate small effects. Many clean closes release the IOSurface only after 4 to 8 s, so a stuck close looks like the same release coming late or never.
+
 ## Hypotheses (not proven)
 
 - A: a Core Animation-internal owner is queued for release by a transaction commit, but the commit that should drop it ran before the owner was queued, and later commits on a quiet main thread do not revisit it. Against it: a dirty commit from lldb did not free it.
-- B: the owner is the image queue's registration with the render server, released by an acknowledgement that does not come for a window that left the screen. For it: the launcher and the update window, which keep presenting frames while they fade, never stick. Against it: the drawable callback counts of a stuck and a good layer are alike.
+- B: the owner is the image queue's registration with the render server, released by an acknowledgement that does not come for a window that left the screen. Against it: the drawable callback counts of a stuck and a good layer are alike, and presenting frames until the removal, as the launcher does, did not help.
 
 ## Next steps
 
-1. Tear the settings window down the way the launcher's fade does (detach the layer while a frame is still being presented) and measure 16 closes against 16. A spike of this runs on 2026-12-06 (branch `mem-windows` in the Mac worktree `torchsnap-mem-windows`).
+1. Open the settings window as a panel like the launcher (`WindowKind::PopUp`, `Presentation::Panel`) and measure at least 32 closes against 32. If it stops sticking, panel against window is the difference. Not built yet. The update window, also a normal window, was clean in 3 of 3, a small sample.
 2. Run Instruments (Allocations with "Record reference counts") on a test instance from a session at the Mac's screen: `xctrace` cannot start over ssh, even with Developer Mode on (authorization error -60007).
 3. Not proposed: opening and closing an invisible 1x1 window after each close. It would likely free the memory, but works around a cause nobody understands.
 
 ## Material
 
-In the lead logbook `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/memory-2026-12-05/`: `notes-windows.md` and `notes-instruments.md` (every run with its commands and numbers), the raw data and scripts in `attribution-data/` (`windows-*.out`, `windows-spike.patch`, `instruments/` with the interposer `rtrace.c`, the lldb scripts, the run logs and `detach-variants.patch`) and `windows-scripts/`.
+In the lead logbook `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/memory-2026-12-05/`: `notes-windows.md`, `notes-instruments.md` and `notes-teardown.md` (every run with its commands and numbers), the raw data and scripts in `attribution-data/` (`windows-*.out`, `windows-spike.patch`, `teardown-variants.patch`, `teardown/`, `instruments/` with the interposer `rtrace.c`, the lldb scripts, the run logs and `detach-variants.patch`) and `windows-scripts/`. The spike commits are on the Forgejo backup `private`, branches `mem-windows` (teardown variants) and `memopt`.
 
 ## Relations
 
