@@ -9,6 +9,8 @@ tags: [tooling, memory, performance]
 
 Cargo's own optimizer is the last stage that touches a gadget's `.wasm` before it is copied to the gadget root and zipped into the `.torchsnap`. Binaryen's `wasm-opt` typically recovers another 10 to 30 % of size on top of an LTO'd Cargo release, and in modern Binaryen releases it can see through the component wrapper, which Cargo cannot. This todo adds `wasm-opt` and `wasm-tools strip` as an opt-in post-process step in the gadget build pipeline. Binary size drives the RAM wasmtime needs per instance: it compiles the whole module on load and the native image is roughly 2 to 4 times the wasm size. Archive compression does not help there.
 
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+
 ## Context
 
 Gadget crates are built with the shared `[profile.release]` in `gadgets/Cargo.toml` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `panic = "abort"`, `strip = "debuginfo"`). The profile drops DWARF but keeps the `name` section and the `producers` and `target_features` custom sections. Nothing else post-processes the `.wasm` after Cargo.

@@ -16,6 +16,8 @@ picture per rim, size and scale for the whole app. What is left is the
 reviewer's proposal below, which is not decided. The names and line numbers below
 were brought up to the code on 2026-12-05.
 
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+
 ## Also found by Fable
 
 Found again in the review of 2026-11-29 (rendering). I would go one step further than `use_asset` and remove the work instead of moving it.

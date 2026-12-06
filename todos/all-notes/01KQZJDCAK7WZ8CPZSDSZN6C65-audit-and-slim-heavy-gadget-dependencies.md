@@ -2,11 +2,14 @@
 title: "Audit and slim heavy gadget dependencies"
 kind: improvement
 component: gadgets
+status: needs-discussion
 tags: [memory, performance]
 ---
 # Audit and slim heavy gadget dependencies
 
 The three largest gadgets are dominated by dependency code rather than their own logic. Cargo profile tuning and `wasm-opt` scale whatever code is present, but they cannot remove unused tables such as a regex Unicode table, so the biggest absolute wins are in dependency choice. The target is to bring calculator, emoji-picker and open-url under about 600 KB each.
+
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
 ## Problem
 

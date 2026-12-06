@@ -10,6 +10,8 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, rendering, simplificatio
 
 When a view call brings image bytes, the runtime's intake hashes every new buffer with blake3 and looks it up in a per-session index of weak pointers, so that the same picture sent under two different keys, or sent as a key and also named as a package file, is held once. Since a key now names one picture for a whole session and a resend is recognised by the key, the index serves only that double-send case. The launcher hashes the same bytes a second time for its decode cache.
 
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
+
 ## Finding
 
 `crates/torchsnap-gadget-runtime/src/view_images.rs` (read at `HEAD`):

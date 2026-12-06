@@ -2,12 +2,15 @@
 title: "Switch the wasmtime engine to the pooling allocator"
 kind: improvement
 component: gadget-host
+status: needs-discussion
 impact: low
 tags: [memory]
 ---
 # Switch the wasmtime engine to the pooling allocator
 
 The WASM runtime's default allocator gives every gadget instance its own linear memory, VMContext, trampolines and resource tables, and frees them back to the OS on disable. With seven or more gadgets, that per-instance overhead and heap fragmentation add up. Configuring wasmtime's pooling allocator would reuse instance slots and bound guest memory, but the payoff is smaller from the current idle baseline.
+
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
 ## Problem
 

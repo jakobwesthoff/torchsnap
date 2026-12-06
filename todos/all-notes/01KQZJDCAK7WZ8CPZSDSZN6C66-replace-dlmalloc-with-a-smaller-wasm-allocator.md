@@ -2,11 +2,14 @@
 title: "Replace `dlmalloc` with a smaller wasm allocator"
 kind: improvement
 component: gadget-sdk
+status: needs-discussion
 tags: [memory, performance]
 ---
 # Replace `dlmalloc` with a smaller wasm allocator
 
 Gadgets get Rust's default `dlmalloc` allocator on `wasm32-wasip2`, which adds code to every `.wasm` and a non-trivial initial linear-memory footprint that wasmtime maps for every instance. Gadgets make short-lived, small allocations, so a lighter allocator installed once in the gadget SDK would shrink both, and RAM scales with concurrent instances.
+
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
 ## Problem
 

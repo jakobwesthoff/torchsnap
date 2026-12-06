@@ -2,11 +2,14 @@
 title: "Nightly `build-std` + `panic_immediate_abort` for gadget builds"
 kind: improvement
 component: project
+status: needs-discussion
 tags: [memory, performance]
 ---
 # Nightly `build-std` + `panic_immediate_abort` for gadget builds
 
 Even with `panic = "abort"`, every `unwrap`, `expect`, slice index and overflow check pulls in panic formatting code that runs once, right before abort. Building `std` on nightly with `panic_immediate_abort` removes that code. It is the largest size lever left after `wasm-opt`, profile tuning and dependency slimming, but it needs a pinned nightly toolchain, so it stays last.
+
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
 ## Problem
 

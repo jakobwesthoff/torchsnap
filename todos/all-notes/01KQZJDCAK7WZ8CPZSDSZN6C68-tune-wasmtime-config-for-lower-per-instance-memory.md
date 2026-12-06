@@ -2,11 +2,14 @@
 title: "Tune wasmtime `Config` for lower per-instance memory"
 kind: improvement
 component: gadget-host
+status: needs-discussion
 tags: [memory, performance]
 ---
 # Tune wasmtime `Config` for lower per-instance memory
 
 Each running gadget instance uses RAM through wasmtime's linear-memory handling and its compiled-image caching, and several `Config` knobs control that. They are at their defaults in `WasmRuntime::new()`. Profiling them and tuning the ones that matter should lower steady-state and idle memory without slowing instantiation beyond a set budget.
+
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
 ## Problem
 

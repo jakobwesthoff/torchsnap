@@ -2,11 +2,14 @@
 title: "Tune the gadget Cargo release profile for size"
 kind: improvement
 component: project
+status: needs-discussion
 tags: [memory, performance]
 ---
 # Tune the gadget Cargo release profile for size
 
 Gadgets do not run hot loops during search, yet the shared release profile in `gadgets/Cargo.toml` still sets `opt-level = 3`, which optimises for speed. That grows the compiled native image that wasmtime keeps in RAM. Moving `opt-level` to a size-tuned value, keeping LTO, abort-on-panic and the debuginfo strip already in the profile, should cut the `.wasm` sizes. The earlier estimate was 20 to 40 percent for the whole profile change. The share that `opt-level` alone brings has not been measured.
+
+**An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
 ## Problem
 
