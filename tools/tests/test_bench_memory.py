@@ -7,7 +7,8 @@
 # touched the real profile, built with `just`, started a bundle through
 # `open` or signalled a process it did not start shows in the shim logs or
 # in the files below HOME. The 60 second scenario runs with shortened
-# sleeps, and `socat`, `memsnap` and `memsnap-report` are stubs.
+# sleeps, and `socat`, `memsnap` and `memsnap-report` are stubs. A run starts
+# the stand-in app twice on one profile, a cold and a warm phase.
 
 import json
 import os
@@ -28,20 +29,26 @@ TOOLS = pathlib.Path(__file__).resolve().parent.parent
 # Records how it was started in $FAKE_MARKER, then creates the socket
 # file where tools/test-instance-socket says it belongs. The stub `socat`
 # answers for it. $FAKE_MODE `exit` ends the process at once, `nobind`
-# never creates the socket.
+# never creates the socket, `exit-warm` ends every start after the first
+# at once. Every start also appends its record to "$FAKE_MARKER.log".
 FAKE_APP = textwrap.dedent("""\
     #!/usr/bin/env python3
     import json, os, socket, subprocess, sys, time
 
     mode = os.environ.get("FAKE_MODE", "serve")
+    record = {
+        "argv0": sys.argv[0],
+        "pid": os.getpid(),
+        "profile": os.environ.get("TORCHSNAP_PROFILE_DIR"),
+        "test_instance": os.environ.get("TORCHSNAP_TEST_INSTANCE"),
+    }
     with open(os.environ["FAKE_MARKER"], "w") as fh:
-        json.dump({
-            "argv0": sys.argv[0],
-            "pid": os.getpid(),
-            "profile": os.environ.get("TORCHSNAP_PROFILE_DIR"),
-            "test_instance": os.environ.get("TORCHSNAP_TEST_INSTANCE"),
-        }, fh)
-    if mode == "exit":
+        json.dump(record, fh)
+    with open(os.environ["FAKE_MARKER"] + ".log", "a") as fh:
+        fh.write(json.dumps(record) + "\\n")
+    with open(os.environ["FAKE_MARKER"] + ".log") as fh:
+        start_number = len(fh.readlines())
+    if mode == "exit" or (mode == "exit-warm" and start_number > 1):
         print("fake app refuses to start", file=sys.stderr)
         sys.exit(3)
     if mode == "nobind":
@@ -91,8 +98,10 @@ done
 echo '{"processes":[{"auxiliary":{"phys_footprint":104857600}}]}' >>"$out"
 """
 
+# Prints its arguments, so a test sees which description and which data
+# files each phase's report got.
 REPORT_STUB = """#!/bin/sh
-echo "stub report"
+echo "stub report $*"
 """
 
 
@@ -149,13 +158,15 @@ class BenchMemoryTest(unittest.TestCase):
         proc.wait()
 
     def _kill_fake_app(self):
-        if self.marker.exists():
+        for record in self.starts():
             try:
-                os.kill(json.loads(self.marker.read_text())["pid"], signal.SIGKILL)
-            except (ProcessLookupError, ValueError, KeyError):
+                os.kill(record["pid"], signal.SIGKILL)
+            except ProcessLookupError:
                 pass
 
-    def run_tool(self, app=None, mode="serve", extra=(), announce_bystander=False):
+    def run_tool(
+        self, app=None, mode="serve", extra=(), announce_bystander=False, report_file=True
+    ):
         env = {
             "PATH": f"{self.shims}:/usr/bin:/bin",
             "HOME": str(self.home),
@@ -172,7 +183,7 @@ class BenchMemoryTest(unittest.TestCase):
                 "-d", "test run",
                 "--skip-build",
                 "--app", str(app or self.app),
-                "--report-file", str(self.report),
+                *(["--report-file", str(self.report)] if report_file else []),
                 *extra,
             ],
             cwd=self.dir, env=env, capture_output=True, text=True, timeout=120, check=False,
@@ -180,6 +191,35 @@ class BenchMemoryTest(unittest.TestCase):
 
     def marked(self):
         return json.loads(self.marker.read_text())
+
+    def starts(self):
+        """One record per start of the stand-in app, in order."""
+        log = pathlib.Path(str(self.marker) + ".log")
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text().splitlines()]
+
+    def memsnap_calls(self):
+        """The memsnap calls as a list of (subcommand, option map)."""
+        calls = []
+        for line in (self.stubs / "memsnap.args").read_text().splitlines():
+            words = line.split(" ")
+            options = {}
+            index = 1
+            while index < len(words):
+                if words[index].startswith("-"):
+                    # Labels hold spaces: the value runs up to the next option.
+                    end = index + 1
+                    while end < len(words) and not (
+                        words[end].startswith("-") and len(words[end]) == 2
+                    ):
+                        end += 1
+                    options[words[index]] = " ".join(words[index + 1 : end])
+                    index = end
+                else:
+                    index += 1
+            calls.append((words[0], options))
+        return calls
 
     def socket_dir_of(self, profile):
         socket_path = subprocess.check_output(
@@ -200,8 +240,111 @@ class BenchMemoryTest(unittest.TestCase):
         self.assertEqual(started["test_instance"], "1")
         self.assertFalse(os.path.exists(started["profile"]), "profile not removed")
         self.assertFalse(os.path.exists(self.socket_dir_of(started["profile"])))
-        self.assertEqual(self.report.read_text().strip(), "stub report")
+        self.assertTrue(self.report.read_text().startswith("stub report"))
         self.assert_no_harm()
+
+    def test_a_run_starts_the_app_twice_on_the_same_profile(self):
+        result = self.run_tool()
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        cold, warm = self.starts()
+        self.assertEqual(cold["profile"], warm["profile"])
+        self.assertNotEqual(cold["pid"], warm["pid"])
+        self.assertEqual(warm["test_instance"], "1")
+        self.assertFalse(os.path.exists(warm["profile"]), "profile not removed")
+        for record in (cold, warm):
+            with self.assertRaises(ProcessLookupError):
+                os.kill(record["pid"], 0)
+        self.assert_no_harm()
+
+    def test_each_phase_measures_the_app_that_runs_in_it(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        cold, warm = self.starts()
+        by_phase = {"cold": set(), "warm": set()}
+        for _, options in self.memsnap_calls():
+            phase = "cold" if "-cold." in options["-o"] else "warm"
+            by_phase[phase].add(options["-p"])
+        self.assertEqual(by_phase["cold"], {str(cold["pid"])})
+        self.assertEqual(by_phase["warm"], {str(warm["pid"])})
+
+    def test_the_cold_phase_takes_the_idle_snapshots_and_the_warm_phase_the_scenario(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        cold_labels, warm_labels = [], []
+        for subcommand, options in self.memsnap_calls():
+            if subcommand == "snapshot":
+                target = cold_labels if "-cold." in options["-o"] else warm_labels
+                target.append(options["-l"])
+        self.assertEqual(cold_labels, ["cold idle at 10 s", "cold idle at 60 s"])
+        self.assertEqual(warm_labels[0], "app started (idle)")
+        self.assertIn("query: =12*7 (calculator)", warm_labels)
+        self.assertEqual(warm_labels[-1], "final idle")
+
+    def test_cold_data_is_taken_before_warm_data_and_every_phase_has_a_sampler(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        calls = self.memsnap_calls()
+        samplers = [options for subcommand, options in calls if subcommand == "sample"]
+        self.assertEqual(len(samplers), 2)
+        self.assertIn("-cold.", samplers[0]["-o"])
+        self.assertIn("-warm.", samplers[1]["-o"])
+        phases = ["cold" if "-cold." in options["-o"] else "warm" for _, options in calls]
+        self.assertEqual(phases, sorted(phases))
+
+    def test_the_json_outputs_are_named_per_phase(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        names = sorted(p.name for p in self.dir.glob("bench-memory-*"))
+        suffixes = sorted(n.split("-", 3)[3].split("-", 1)[1] for n in names)
+        self.assertEqual(
+            suffixes, ["cold.json", "cold.snapshots.jsonl", "warm.json", "warm.snapshots.jsonl"]
+        )
+
+    def test_the_report_shows_the_phases_separately_and_labelled_cold_first(self):
+        self.assertEqual(self.run_tool().returncode, 0)
+        cold_report, warm_report = [
+            block for block in self.report.read_text().split("stub report") if block.strip()
+        ]
+        self.assertIn("test run", cold_report)
+        self.assertIn("cold start", cold_report)
+        self.assertIn("-cold.json", cold_report)
+        self.assertNotIn("warm", cold_report)
+        self.assertIn("test run", warm_report)
+        self.assertIn("warm start", warm_report)
+        self.assertIn("-warm.snapshots.jsonl", warm_report)
+        self.assertNotIn("cold", warm_report)
+
+    def test_the_log_entry_names_both_phases(self):
+        result = self.run_tool(report_file=False)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        entry = (self.dir / "memory-benchmark.log").read_text()
+        self.assertIn("cold start", entry)
+        self.assertIn("warm start", entry)
+        self.assertLess(entry.index("cold start"), entry.index("warm start"))
+
+    def test_a_second_run_appends_to_the_log(self):
+        self.assertEqual(self.run_tool(report_file=False).returncode, 0)
+        self.assertEqual(self.run_tool(report_file=False).returncode, 0)
+        entry = (self.dir / "memory-benchmark.log").read_text()
+        self.assertEqual(entry.count("cold start"), 2)
+        self.assertEqual(entry.count("warm start"), 2)
+
+    def test_warm_start_that_exits_at_once_fails_with_its_output_and_cleans_up(self):
+        result = self.run_tool(mode="exit-warm")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("exited", result.stderr)
+        self.assertIn("fake app refuses to start", result.stderr)
+        cold, warm = self.starts()
+        self.assertFalse(os.path.exists(warm["profile"]))
+        with self.assertRaises(ProcessLookupError):
+            os.kill(cold["pid"], 0)
+        self.assertFalse(self.report.exists(), "a report was written for a failed run")
+        self.assert_no_harm()
+
+    def test_help_describes_the_cold_and_the_warm_phase(self):
+        result = subprocess.run(
+            [str(self.tools / "bench-memory"), "--help"],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("cold", result.stdout)
+        self.assertIn("warm", result.stdout)
 
     def test_the_app_it_started_is_stopped(self):
         self.assertEqual(self.run_tool().returncode, 0)
@@ -210,12 +353,12 @@ class BenchMemoryTest(unittest.TestCase):
 
     def test_memory_is_measured_over_the_process_tree_of_the_started_app(self):
         self.assertEqual(self.run_tool().returncode, 0)
-        pid = self.marked()["pid"]
-        calls = (self.stubs / "memsnap.args").read_text().splitlines()
+        pids = {str(record["pid"]) for record in self.starts()}
+        calls = self.memsnap_calls()
         self.assertTrue(calls)
-        for call in calls:
-            self.assertIn("-S tree", call)
-            self.assertIn(f"-p {pid}", call)
+        for _, options in calls:
+            self.assertEqual(options["-S"], "tree")
+            self.assertIn(options["-p"], pids)
 
     def test_a_running_torchsnap_is_no_reason_to_refuse_and_is_never_signalled(self):
         result = self.run_tool(announce_bystander=True)

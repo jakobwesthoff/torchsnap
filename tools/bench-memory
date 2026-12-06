@@ -12,13 +12,23 @@
 #    (TORCHSNAP_PROFILE_DIR and TORCHSNAP_TEST_INSTANCE, see
 #    docs/control-api.md, "Test instances")
 # 3. Waits for the control socket of that profile
-# 4. Starts continuous memory sampling in the background
-# 5. Runs a realistic usage scenario via the Control API,
-#    taking a discrete memory snapshot after each phase
-# 6. Stops sampling and the app, removes the profile
-# 7. Appends a combined report (overall stats + phase
-#    breakdown) to the benchmark log, or writes it to the
-#    file given by --report-file
+# 4. Cold phase, the first start on the fresh profile: samples
+#    the footprint for 62 s and takes a snapshot at 10 s and at
+#    60 s after the start. The first start fills the caches of
+#    the profile (icons, compiled gadgets), so it costs more
+#    memory than any later one.
+# 5. Stops the app and starts it again on the same profile
+# 6. Warm phase, the second start, which is what a user sees
+#    from the second start on: runs a realistic usage scenario
+#    via the Control API with continuous sampling, taking a
+#    discrete memory snapshot after each step
+# 7. Stops sampling and the app, removes the profile
+# 8. Appends a combined report to the benchmark log, or writes
+#    it to the file given by --report-file. The report has one
+#    section per phase (overall stats + snapshot breakdown),
+#    each labelled "cold start" or "warm start" in its
+#    description. The JSON data of a phase goes to files named
+#    bench-memory-<time>-cold.* and bench-memory-<time>-warm.*
 #
 # The instance runs next to a Torchsnap in use. The tool signals
 # only the process it started and writes nothing below the real
@@ -66,6 +76,12 @@ Run a full memory benchmark cycle (build → launch → measure → report).
 The app runs as a test instance on a throw-away profile, next to a
 Torchsnap in use. The tool signals only the process it started and
 writes nothing below the real profile.
+
+The app starts twice on the same profile. The cold phase is the first
+start (idle at 10 s and at 60 s), the warm phase the second start with
+the full scenario. The report shows both separately, labelled "cold
+start" and "warm start". The data files are named
+bench-memory-<time>-cold.* and bench-memory-<time>-warm.*.
 
 Options:
   -d, --description <TEXT>   Description for the log entry (required)
@@ -209,11 +225,21 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 # ---------------------------------------------------------
-# Snapshot helper — delegates to `memsnap snapshot`
+# Data files and snapshot helper
+#
+# Each phase has files of its own, so the report can show the phases
+# apart. `snap` delegates to `memsnap snapshot` and writes into the
+# files of the phase that runs.
 # ---------------------------------------------------------
 
-SAMPLES_FILE="bench-memory-$(date +%Y%m%d-%H%M%S).json"
-SNAPSHOTS_FILE="bench-memory-$(date +%Y%m%d-%H%M%S).snapshots.jsonl"
+RUN_STAMP="$(date +%Y%m%d-%H%M%S)"
+COLD_SAMPLES_FILE="bench-memory-$RUN_STAMP-cold.json"
+COLD_SNAPSHOTS_FILE="bench-memory-$RUN_STAMP-cold.snapshots.jsonl"
+WARM_SAMPLES_FILE="bench-memory-$RUN_STAMP-warm.json"
+WARM_SNAPSHOTS_FILE="bench-memory-$RUN_STAMP-warm.snapshots.jsonl"
+
+SAMPLES_FILE=""
+SNAPSHOTS_FILE=""
 
 snap() {
     "$SCRIPT_DIR/memsnap" snapshot -N "$PROCESS_NAME" -S "$MEMSNAP_SCOPE" \
@@ -244,12 +270,14 @@ else
 fi
 
 # =========================================================
-# Step 2: Start the app on a throw-away profile
+# Step 2: Create the throw-away profile
 #
-# A bundle is started through its executable: `open` passes no
-# environment, and the PID of the process is the one the tool owns.
+# One profile serves both phases: what the cold start writes into it
+# (icon cache, compiled gadgets) is what makes the second start warm.
 # =========================================================
 
+# A bundle is started through its executable: `open` passes no
+# environment, and the PID of the process is the one the tool owns.
 APP_EXECUTABLE="$APP_BUNDLE"
 if [[ -d "$APP_BUNDLE" && "$APP_BUNDLE" == *.app ]]; then
     APP_EXECUTABLE="$APP_BUNDLE/Contents/MacOS/$PROCESS_NAME"
@@ -262,75 +290,144 @@ echo '{"welcome.seen_revision": 999, "updates.automatic_checks": false}' \
     >"$PROFILE/data/app.torchsnap/settings.json"
 SOCK="$("$SCRIPT_DIR/test-instance-socket" "$PROFILE")"
 
-echo "Launching $PROCESS_NAME on a throw-away profile..."
-TORCHSNAP_PROFILE_DIR="$PROFILE" TORCHSNAP_TEST_INSTANCE=1 \
-    "$APP_EXECUTABLE" >"$PROFILE/app.log" 2>&1 &
-APP_PID=$!
-echo "$PROCESS_NAME PID: $APP_PID"
-
 # =========================================================
-# Step 3: Wait for the control socket
+# Start and stop helpers
 # =========================================================
 
-echo "Waiting for control socket..."
-CONTROL_READY=false
-# One poll takes 0.2 s.
-for _ in $(seq 1 "$(awk -v t="$START_TIMEOUT" 'BEGIN { print int(t * 5) + 1 }')"); do
-    if ! kill -0 "$APP_PID" 2>/dev/null; then
-        echo "Error: $PROCESS_NAME exited before the control socket answered. Its output:" >&2
-        cat "$PROFILE/app.log" >&2
+# Starts the app on the profile and waits for its control socket. SECONDS
+# counts from the start, so the cold phase can take its snapshots at
+# fixed ages of the process.
+start_app() {
+    local label="$1"
+    echo "Launching $PROCESS_NAME ($label) on the throw-away profile..."
+    # app.log of the cold start is replaced by the one of the warm start;
+    # a failed start prints the log of the phase it failed in.
+    TORCHSNAP_PROFILE_DIR="$PROFILE" TORCHSNAP_TEST_INSTANCE=1 \
+        "$APP_EXECUTABLE" >"$PROFILE/app.log" 2>&1 &
+    APP_PID=$!
+    SECONDS=0
+    echo "$PROCESS_NAME PID: $APP_PID"
+
+    echo "Waiting for control socket..."
+    local ready=false
+    # One poll takes 0.2 s.
+    for _ in $(seq 1 "$(awk -v t="$START_TIMEOUT" 'BEGIN { print int(t * 5) + 1 }')"); do
+        if ! kill -0 "$APP_PID" 2>/dev/null; then
+            echo "Error: $PROCESS_NAME exited before the control socket answered ($label). Its output:" >&2
+            cat "$PROFILE/app.log" >&2
+            exit 1
+        fi
+        if [[ -S "$SOCK" ]]; then
+            if echo '{"jsonrpc":"2.0","id":0,"method":"status"}' |
+                socat -T1 - UNIX-CONNECT:"$SOCK" &>/dev/null; then
+                ready=true
+                break
+            fi
+        fi
+        sleep 0.2
+    done
+
+    if [[ "$ready" != true ]]; then
+        echo "Error: Control API did not become ready within $START_TIMEOUT seconds ($label)." >&2
         exit 1
     fi
-    if [[ -S "$SOCK" ]]; then
-        if echo '{"jsonrpc":"2.0","id":0,"method":"status"}' |
-            socat -T1 - UNIX-CONNECT:"$SOCK" &>/dev/null; then
-            CONTROL_READY=true
-            break
-        fi
+    echo "Control API ready."
+}
+
+# Stops the app the tool started. The socket file stays behind after a
+# SIGTERM, and the next start would find it and look ready at once, so it
+# is removed here.
+stop_app() {
+    echo "Stopping $PROCESS_NAME..."
+    kill "$APP_PID" 2>/dev/null || true
+    wait "$APP_PID" 2>/dev/null || true
+    APP_PID=""
+    rm -f "$SOCK"
+}
+
+# Starts the background sampler for the app that runs.
+start_sampler() {
+    local duration="$1"
+    echo "Starting background sampler (${duration}s, 200ms interval)..."
+    "$SCRIPT_DIR/memsnap" sample \
+        -i 0.2 \
+        -d "$duration" \
+        -N "$PROCESS_NAME" \
+        -S "$MEMSNAP_SCOPE" \
+        -p "$APP_PID" \
+        -o "$SAMPLES_FILE" &
+    MEMSNAP_PID=$!
+    sleep 1
+}
+
+finish_sampler() {
+    echo "Waiting for sampler..."
+    wait "$MEMSNAP_PID" 2>/dev/null || true
+    MEMSNAP_PID=""
+}
+
+# Sleeps until the app is the given number of seconds old.
+sleep_until_age() {
+    local age="$1"
+    if ((SECONDS < age)); then
+        sleep "$((age - SECONDS))"
     fi
-    sleep 0.2
-done
-
-if [[ "$CONTROL_READY" != true ]]; then
-    echo "Error: Control API did not become ready within $START_TIMEOUT seconds." >&2
-    exit 1
-fi
-
-echo "Control API ready."
+}
 
 # =========================================================
-# Step 4: Start continuous sampler (background)
+# Step 3: Cold phase, the first start on the fresh profile
+#
+# Nothing is driven here: the point is what the app holds while it
+# idles after its first start, when it builds its caches.
 # =========================================================
 
 echo
 echo "=== Torchsnap Memory Benchmark ==="
 echo "  $DESCRIPTION"
 echo
+echo "--- Cold phase: first start on a fresh profile ---"
+echo
 
+SAMPLES_FILE="$COLD_SAMPLES_FILE"
+SNAPSHOTS_FILE="$COLD_SNAPSHOTS_FILE"
+COLD_IDLE_SHORT=10
+COLD_IDLE_LONG=60
+# Covers the long idle snapshot with a margin.
+COLD_DURATION=62
+
+start_app "cold"
+send "dismiss"
+start_sampler "$COLD_DURATION"
+
+sleep_until_age "$COLD_IDLE_SHORT"
+snap "cold idle at ${COLD_IDLE_SHORT} s"
+sleep_until_age "$COLD_IDLE_LONG"
+snap "cold idle at ${COLD_IDLE_LONG} s"
+
+finish_sampler
+stop_app
+
+# =========================================================
+# Step 4: Warm phase, the second start on the same profile
+#
+# Each step of the scenario ends with a discrete memory snapshot via
+# `memsnap snapshot`. The labels become rows in the report.
+# =========================================================
+
+echo
+echo "--- Warm phase: second start on the same profile ---"
+echo
+
+SAMPLES_FILE="$WARM_SAMPLES_FILE"
+SNAPSHOTS_FILE="$WARM_SNAPSHOTS_FILE"
+WARM_DURATION=55
+
+start_app "warm"
 # Ensure the launcher starts hidden
 send "dismiss"
 sleep 0.5
 
-SCENARIO_DURATION=55
-
-echo "Starting background sampler (${SCENARIO_DURATION}s, 200ms interval)..."
-"$SCRIPT_DIR/memsnap" sample \
-    -i 0.2 \
-    -d "$SCENARIO_DURATION" \
-    -N "$PROCESS_NAME" \
-    -S "$MEMSNAP_SCOPE" \
-    -p "$APP_PID" \
-    -o "$SAMPLES_FILE" &
-MEMSNAP_PID=$!
-sleep 1
-
-# =========================================================
-# Step 5: Run the test scenario
-#
-# Each phase ends with a discrete memory snapshot via
-# `memsnap snapshot`. The phase labels become rows in the
-# final report.
-# =========================================================
+start_sampler "$WARM_DURATION"
 
 echo "Running scenario..."
 echo
@@ -405,39 +502,45 @@ sleep 5
 snap "final idle"
 
 echo
-echo "Scenario complete. Waiting for sampler..."
+echo "Scenario complete."
 
 # =========================================================
-# Step 6: Collect results
+# Step 5: Collect results and stop the app
 # =========================================================
 
-wait "$MEMSNAP_PID" 2>/dev/null || true
-MEMSNAP_PID=""
+finish_sampler
+stop_app
 
 # =========================================================
-# Step 7: Stop the app
-# =========================================================
-
-echo "Stopping $PROCESS_NAME..."
-kill "$APP_PID" 2>/dev/null || true
-wait "$APP_PID" 2>/dev/null || true
-APP_PID=""
-
-# =========================================================
-# Step 8: Generate and append report
+# Step 6: Generate and append report
+#
+# One memsnap-report section per phase, each with the phase in its
+# description, so the log entry says which numbers are cold and which
+# are warm.
 # =========================================================
 
 echo
 
-REPORT_ARGS=(-d "$DESCRIPTION")
-if [[ -f "$SAMPLES_FILE" ]]; then
-    REPORT_ARGS+=(-s "$SAMPLES_FILE")
-fi
-if [[ -f "$SNAPSHOTS_FILE" ]]; then
-    REPORT_ARGS+=(-n "$SNAPSHOTS_FILE")
-fi
+phase_report() {
+    local label="$1" samples="$2" snapshots="$3"
+    local args=(-d "$DESCRIPTION, $label")
+    if [[ -f "$samples" ]]; then
+        args+=(-s "$samples")
+    fi
+    if [[ -f "$snapshots" ]]; then
+        args+=(-n "$snapshots")
+    fi
+    "$SCRIPT_DIR/memsnap-report" "${args[@]}"
+}
 
-REPORT=$("$SCRIPT_DIR/memsnap-report" "${REPORT_ARGS[@]}")
+# Separate assignments, so a failing report ends the run under `set -e`.
+COLD_REPORT="$(phase_report "cold start (first start on a fresh profile)" \
+    "$COLD_SAMPLES_FILE" "$COLD_SNAPSHOTS_FILE")"
+WARM_REPORT="$(phase_report "warm start (second start on the same profile)" \
+    "$WARM_SAMPLES_FILE" "$WARM_SNAPSHOTS_FILE")"
+REPORT="$COLD_REPORT
+
+$WARM_REPORT"
 echo "$REPORT"
 if [[ -n "$REPORT_FILE" ]]; then
     echo "$REPORT" >"$REPORT_FILE"
@@ -448,5 +551,5 @@ else
     echo
     echo "Report appended to: $LOG_FILE"
 fi
-echo "Continuous data: $SAMPLES_FILE"
-echo "Snapshot data: $SNAPSHOTS_FILE"
+echo "Continuous data: $COLD_SAMPLES_FILE, $WARM_SAMPLES_FILE"
+echo "Snapshot data: $COLD_SNAPSHOTS_FILE, $WARM_SNAPSHOTS_FILE"
