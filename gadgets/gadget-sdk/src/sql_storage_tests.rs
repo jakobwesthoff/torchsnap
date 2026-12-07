@@ -93,6 +93,27 @@ fn an_injected_busy_reaches_the_gadget_once() {
 }
 
 #[test]
+fn an_injected_failure_after_some_calls_lets_exactly_those_calls_pass() {
+    let fakes = crate::testing::fakes();
+    let db = connection();
+    fakes.fail_sql_after(2, SqlError::Busy);
+
+    assert_eq!(db.query("SELECT 1", &[]).expect("first passes").len(), 1);
+    assert_eq!(db.query("SELECT 1", &[]).expect("second passes").len(), 1);
+    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+    assert_eq!(db.query("SELECT 1", &[]).expect("works again").len(), 1);
+}
+
+#[test]
+fn an_injected_failure_after_no_calls_is_the_next_one() {
+    let fakes = crate::testing::fakes();
+    let db = connection();
+    fakes.fail_sql_after(0, SqlError::Busy);
+
+    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+}
+
+#[test]
 fn a_connection_the_host_refuses_comes_back_as_the_error_of_every_call() {
     let fakes = crate::testing::fakes();
     fakes.fail_connection(SqlError::Other("the gadget's database is not open".into()));

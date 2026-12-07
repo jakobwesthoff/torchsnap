@@ -935,7 +935,7 @@ pub mod sql_storage {
     fn injected() -> Result<(), SqlError> {
         let failure =
             state::with(|s| (!s.sql_failures.is_empty()).then(|| s.sql_failures.remove(0)));
-        failure.map_or(Ok(()), Err)
+        failure.flatten().map_or(Ok(()), Err)
     }
 
     /// What the host asks after a statement that changed the schema: whether

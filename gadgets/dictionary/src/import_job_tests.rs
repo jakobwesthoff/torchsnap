@@ -467,6 +467,51 @@ fn a_database_that_fails_mid_import_leaves_rows_a_new_import_removes() {
     assert_eq!(count("term"), 160);
 }
 
+/// A second import whose Finish chunk fails on a statement, run to its end.
+/// The switch has committed by then, so the new data is live.
+fn import_whose_finish_fails() -> TestGadget<Dictionary> {
+    let mut gadget = started();
+    import(&mut gadget, &numbered_list(10));
+    pick(&mut gadget, "again.txt", numbered_list(12).as_bytes());
+    // One chunk at a time until the switch has committed: the next chunk
+    // is the Finish phase.
+    for _ in 0..MANY_CHUNKS {
+        if active_generation().as_deref() == Some("2") {
+            break;
+        }
+        run_import(&mut gadget, 1);
+    }
+    assert_eq!(active_generation().as_deref(), Some("2"));
+    assert!(
+        count_of("entry", 1) > 0,
+        "the old generation waits for Finish"
+    );
+
+    // The chunk opens its transaction with a statement of its own, which
+    // passes; the first statement of the Finish phase fails.
+    testing::Fakes::current().fail_sql_after(1, SqlError::Other("disk on fire".to_owned()));
+    // Not `run_import`, whose own status read would take the failure.
+    drop(testing::elapse(&mut gadget, Duration::from_millis(50)));
+    run_import(&mut gadget, MANY_CHUNKS);
+    gadget
+}
+
+#[test]
+fn a_failure_while_finishing_removes_the_old_generation() {
+    let _gadget = import_whose_finish_fails();
+    for table in ["entry", "term", "word"] {
+        assert_eq!(count_of(table, 1), 0, "{table} of the old generation");
+    }
+}
+
+#[test]
+fn a_failure_while_finishing_keeps_the_new_data_and_records_no_failure() {
+    let _gadget = import_whose_finish_fails();
+    assert_eq!(active_generation().as_deref(), Some("2"));
+    assert_eq!(count_of("entry", 2), 12, "the new data stays installed");
+    assert_eq!(failure(), None, "the data is installed, so nothing failed");
+}
+
 // =========================================================
 // Acceptance
 // =========================================================

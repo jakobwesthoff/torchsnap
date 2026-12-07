@@ -241,7 +241,18 @@ impl Fakes {
     /// does for what a test cannot make SQLite do (`busy`, `full`). One call
     /// fails one `execute`, `query` or `vacuum`.
     pub fn fail_next_sql(&self, error: crate::sql_storage::SqlError) {
-        state::with(|s| s.sql_failures.push(error.into()));
+        self.fail_sql_after(0, error);
+    }
+
+    /// Let the next `passes` statements of the gadget through, then make
+    /// the one after fail with `error`. A job's chunk opens its
+    /// transaction with a statement of its own, so a test that wants a
+    /// statement inside the chunk to fail skips that one.
+    pub fn fail_sql_after(&self, passes: usize, error: crate::sql_storage::SqlError) {
+        state::with(|s| {
+            s.sql_failures.extend(std::iter::repeat_n(None, passes));
+            s.sql_failures.push(Some(error.into()));
+        });
     }
 
     // ---- time -----------------------------------------------

@@ -21,9 +21,10 @@
 //! 3. Switch: one chunk that makes the new generation the active one.
 //! 4. Finish: removes the old generation.
 //!
-//! A step that fails, or a cancel, runs [`ImportJob::clean_up`], which
-//! removes the rows above the active generation and records why. The old
-//! data stays live throughout.
+//! A step that fails, or a cancel, runs [`ImportJob::clean_up`]. Before the
+//! switch it removes the rows above the active generation and records why;
+//! the old data stays live throughout. From the switch on the new data is
+//! live, so it removes the old generation below it and records nothing.
 //!
 //! # The text
 //!
@@ -248,18 +249,28 @@ impl Job for ImportJob {
         Ok(step)
     }
 
-    /// Removes the rows above the active generation, which is what the
-    /// import wrote, and records why the import has no data.
+    /// Removes what the failed or stopped import leaves behind and records
+    /// why it has no data.
+    ///
+    /// Before the switch the import left rows above the active generation.
+    /// From the switch on the new data is live, so the leftovers are the
+    /// old generation below it, and the import did not fail as far as the
+    /// user can tell: nothing is recorded, the cause only goes to the log.
     fn clean_up(
-        _: &mut Checkpoint,
+        checkpoint: &mut Checkpoint,
         tx: &Tx<'_>,
         budget: &Budget,
         why: &EndReason,
     ) -> Result<Step, JobError> {
         LIVE.with_borrow_mut(|live| *live = None);
-        let active = stored_generation(tx)?;
+        let switched = checkpoint.phase == Phase::Finish;
+        let leftovers = if switched {
+            Leftovers::Below(checkpoint.generation)
+        } else {
+            Leftovers::Above(stored_generation(tx)?)
+        };
         loop {
-            if clean_up(tx, Leftovers::Above(active))? == 0 {
+            if clean_up(tx, leftovers)? == 0 {
                 break;
             }
             if budget.spent() {
@@ -269,6 +280,12 @@ impl Job for ImportJob {
                     detail: Some("Cleaning up".to_owned()),
                 }));
             }
+        }
+        if switched {
+            if let EndReason::Failed(reason) = why {
+                warn!("The dictionary import failed while removing the old data: {reason}");
+            }
+            return Ok(Step::Done);
         }
         match why {
             EndReason::Failed(reason) => record_failure(tx, reason)?,

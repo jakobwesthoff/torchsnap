@@ -203,8 +203,9 @@ pub(crate) struct State {
     /// The starts the test made fail, oldest first: each refuses the next
     /// start of its kind.
     pub refusals: Vec<(super::RequestKind, StartError)>,
-    /// The statements the test made fail, oldest first.
-    pub sql_failures: Vec<crate::torchsnap::host::sql_storage::SqlError>,
+    /// What the next statements do, oldest first: `Some` fails the
+    /// statement, `None` lets it pass.
+    pub sql_failures: Vec<Option<crate::torchsnap::host::sql_storage::SqlError>>,
     /// The failure of the next `connection()`, which the test asked for.
     pub connection_failure: Option<crate::torchsnap::host::sql_storage::SqlError>,
     /// The transaction the gadget holds as a resource, 0 for none.
