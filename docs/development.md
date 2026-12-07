@@ -907,8 +907,10 @@ Settings window in the framed variant only, light and dark
 `windows/settings/screenshots/docs_gallery.rs`: a `DocsWindow` names the
 section, the window's width, the gadgets that were installed and those that
 install on restart, the permission lists that show open, the settings the
-user changed, the statistics the gadgets answer and what the host's history
-and cache hold. A scene is a `DocsWindow` and a line in `site_windows!` in
+user changed, the statistics the gadgets answer, what a gadget's own settings view draws
+(`settings_view`, used for the dictionary's status view, scripted by
+`dictionary.rs` of the visual tests) and what the host's history and cache
+hold. A scene is a `DocsWindow` and a line in `site_windows!` in
 `docs_gallery_tests.rs`.
 
 - The window is as tall as its page. `fit` draws it at a height, reads how

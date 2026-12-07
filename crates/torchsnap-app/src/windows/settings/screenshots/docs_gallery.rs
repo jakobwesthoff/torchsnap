@@ -20,6 +20,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle};
 use gpui::{px, size};
@@ -109,6 +110,11 @@ pub(super) fn clipboard_stats(fake: &FakeGadgets) {
     );
 }
 
+/// The dictionary's status view with a word list installed.
+pub(super) fn dictionary_installed(gadgets: &FakeGadgets) {
+    super::dictionary::show_status(gadgets, super::dictionary::State::Installed);
+}
+
 /// The moment the maintenance model takes for now, in milliseconds.
 const NOW_MS: i64 = 1_796_000_000_000;
 
@@ -185,6 +191,8 @@ pub(super) struct DocsWindow {
     pub stored: fn() -> Vec<(&'static str, Value)>,
     /// What the gadgets' statistics items answer.
     pub gadget_stats: fn(&FakeGadgets),
+    /// What the open settings page's gadget view draws, once the page opened.
+    pub settings_view: fn(&FakeGadgets),
     /// What the host's own history and cache hold.
     pub history: fn(&MaintenanceStores),
     /// The gadget file whose review lies over the page, if one is open.
@@ -196,6 +204,8 @@ fn nothing_stored() -> Vec<(&'static str, Value)> {
 }
 
 fn no_gadget_stats(_: &FakeGadgets) {}
+
+fn no_settings_view(_: &FakeGadgets) {}
 
 fn no_history(_: &MaintenanceStores) {}
 
@@ -211,6 +221,7 @@ impl DocsWindow {
             open_permissions: &[],
             stored: nothing_stored,
             gadget_stats: no_gadget_stats,
+            settings_view: no_settings_view,
             history: no_history,
             review: None,
         }
@@ -244,6 +255,8 @@ fn render(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (Rgb
     let resources_path = resources.path().to_owned();
     let overflow = Rc::new(Cell::new(f32::NAN));
     let measured = Rc::clone(&overflow);
+    let fake_gadgets = FakeGadgets::new(described_gadgets(window.user_gadgets));
+    let script = fake_gadgets.clone();
 
     let image = capture(Scene::new(
         size(px(window.width), px(height)),
@@ -251,13 +264,15 @@ fn render(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (Rgb
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
-            install_world(window, resources_path, cx);
+            install_world(window, fake_gadgets, resources_path, cx);
         },
         move |win: &mut Window, cx: &mut App| {
             let gadgets = super::super::gadgets_model(cx);
             cx.new(|cx| Settings::new(Some(window.section.to_owned()), gadgets, win, cx))
         },
         move |cx: &mut HeadlessAppContext, handle: &WindowHandle<Settings>| {
+            cx.run_until_parked();
+            (window.settings_view)(&script);
             cx.run_until_parked();
             measured.set(page_overflow(cx, handle));
         },
@@ -266,12 +281,16 @@ fn render(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (Rgb
 }
 
 /// The app state over fakes holding what `window` describes.
-fn install_world(window: DocsWindow, resources: std::path::PathBuf, cx: &mut App) {
+fn install_world(
+    window: DocsWindow,
+    fake_gadgets: Arc<FakeGadgets>,
+    resources: std::path::PathBuf,
+    cx: &mut App,
+) {
     let stored = first_start_settings(window.user_gadgets)
         .into_iter()
         .chain((window.stored)());
     let settings = settings_model(FakeSettings::new(stored), cx);
-    let fake_gadgets = FakeGadgets::new(described_gadgets(window.user_gadgets));
     (window.gadget_stats)(&fake_gadgets);
     let brand_icon =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/zerotier/assets/icon.svg");

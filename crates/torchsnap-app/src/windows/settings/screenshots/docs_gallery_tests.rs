@@ -235,4 +235,8 @@ site_windows! {
         gadget_stats: clipboard_stats,
         ..DocsWindow::page("clipboard-manager")
     };
+    docs_gallery_site_settings_dictionary: "settings-dictionary" => DocsWindow {
+        settings_view: dictionary_installed,
+        ..DocsWindow::page("dictionary")
+    };
 }

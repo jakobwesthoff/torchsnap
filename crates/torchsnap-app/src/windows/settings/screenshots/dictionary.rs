@@ -35,7 +35,7 @@ use crate::test_support::repository_gadgets::manifest_of;
 
 /// What the page's status view shows.
 #[derive(Clone, Copy)]
-enum State {
+pub(super) enum State {
     /// No data installed.
     Empty,
     /// A word list is installed.
@@ -196,6 +196,31 @@ fn status_tree(state: State) -> Arc<ViewTree> {
     ))
 }
 
+/// Sends the status view of the open dictionary page its tree for `state`,
+/// as the gadget's view session would after it started.
+pub(super) fn show_status(gadgets: &FakeGadgets, state: State) {
+    let session = gadgets
+        .settings_view_session("status")
+        .expect("the page opened the view");
+    gadgets.send_to_settings_view(
+        "status",
+        ViewMessage::Update {
+            session: session.id,
+            version: 1,
+            tree: Some(status_tree(state)),
+            refused: None,
+            failed: None,
+            covered: 0,
+            effects: Vec::new(),
+            stamp: None,
+            gadget_initiated: false,
+            entry: UpdateEntry::OpenUser,
+            subscribes_selection: false,
+            images: ViewImages::default(),
+        },
+    );
+}
+
 fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage {
     let resources = tempfile::tempdir().expect("tempdir");
     std::fs::write(resources.path().join("ACKNOWLEDGEMENTS.txt"), "notices")
@@ -225,26 +250,7 @@ fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage 
         },
         move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
             cx.run_until_parked();
-            let session = script
-                .settings_view_session("status")
-                .expect("the page opened the view");
-            script.send_to_settings_view(
-                "status",
-                ViewMessage::Update {
-                    session: session.id,
-                    version: 1,
-                    tree: Some(status_tree(state)),
-                    refused: None,
-                    failed: None,
-                    covered: 0,
-                    effects: Vec::new(),
-                    stamp: None,
-                    gadget_initiated: false,
-                    entry: UpdateEntry::OpenUser,
-                    subscribes_selection: false,
-                    images: ViewImages::default(),
-                },
-            );
+            show_status(&script, state);
             cx.run_until_parked();
         },
     ))
