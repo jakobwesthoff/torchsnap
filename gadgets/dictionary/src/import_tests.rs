@@ -534,6 +534,44 @@ fn entry_ids_are_unique_across_generations() {
 }
 
 #[test]
+fn a_finished_or_failed_import_removes_the_progress_record() {
+    let db = database();
+    let progress = crate::status::Progress {
+        phase: crate::status::Phase::Import,
+        done: 1,
+        total: Some(2),
+    };
+    crate::status::write_progress(&db, &progress).expect("writes");
+    finished(import_all(&db, &word_list(&entry_lines(3))));
+    assert_eq!(
+        crate::status::read_status(&db).expect("reads").progress,
+        None
+    );
+
+    crate::status::write_progress(&db, &progress).expect("writes");
+    failed(import_all(&db, "not a word list\n"));
+    assert_eq!(
+        crate::status::read_status(&db).expect("reads").progress,
+        None
+    );
+}
+
+#[test]
+fn the_progress_names_the_lines_the_header_promises() {
+    let db = database();
+    let mut import = import_of(&word_list(&entry_lines(7)));
+    let mut expected = None;
+    loop {
+        match import.step(&db) {
+            Outcome::Working(progress) => expected = progress.expected_lines.or(expected),
+            Outcome::Finished(_) => break,
+            Outcome::Failed(error) => panic!("{error}"),
+        }
+    }
+    assert_eq!(expected, Some(7));
+}
+
+#[test]
 fn a_failed_second_import_keeps_the_first_generation_intact() {
     let db = database();
     finished(import_all(&db, &word_list(&entry_lines(10))));

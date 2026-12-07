@@ -410,3 +410,53 @@ fn a_part_without_text_on_both_sides_is_no_pair() {
     let detail = detail_text(&entry("a |  | b :: c |  | d"), 0, Side::German);
     assert_eq!(detail.forms.len() + detail.phrases.len(), 1);
 }
+
+// =========================================================
+// What the actions copy
+// =========================================================
+
+#[test]
+fn the_translation_is_the_first_synonym_of_the_other_side_with_its_to() {
+    let texts = copy_texts(&entry(LAUFEN), 0, Side::German);
+    assert_eq!(texts.translation, "to run");
+    let texts = copy_texts(&entry(LAUFEN), 0, Side::English);
+    assert_eq!(texts.translation, "laufen");
+}
+
+#[test]
+fn the_translation_has_no_markup_and_only_the_first_synonym() {
+    let line =
+        "Schloss {n} (Schließmechanismus) [arch.]; Burg {f} :: lock (locking mechanism); castle";
+    assert_eq!(
+        copy_texts(&entry(line), 0, Side::German).translation,
+        "lock"
+    );
+    assert_eq!(
+        copy_texts(&entry(line), 0, Side::English).translation,
+        "Schloss"
+    );
+}
+
+#[test]
+fn an_entry_with_the_same_word_on_both_sides_copies_that_word() {
+    let texts = copy_texts(&entry("Hotel {n} :: hotel"), 0, Side::German);
+    assert_eq!(texts.translation, "hotel");
+}
+
+#[test]
+fn the_pair_is_german_equals_english_as_shown() {
+    let texts = copy_texts(&entry(LAUFEN), 5, Side::English);
+    assert_eq!(texts.pair, "zum Bus laufen = to run for the bus");
+    let texts = copy_texts(
+        &entry("laufen {vi} (Software) :: to run (of software)"),
+        0,
+        Side::German,
+    );
+    assert_eq!(texts.pair, "laufen (Software) = to run (of software)");
+}
+
+#[test]
+fn a_part_that_does_not_exist_copies_nothing_but_the_separator() {
+    let texts = copy_texts(&entry("Haus :: house"), 4, Side::German);
+    assert_eq!(texts.translation, "");
+}

@@ -48,6 +48,7 @@ use crate::parser::{Header, LineError, LineSplitter, ParsedLine, collapse_whites
 use crate::rows::{inner_words, terms_of};
 use crate::source::is_too_large;
 use crate::sql::{Sql, SqlError, SqlValue, meta_get};
+use crate::status::PROGRESS_KEYS;
 
 // =========================================================
 // Tunables
@@ -222,6 +223,8 @@ pub enum Phase {
 pub struct Progress {
     pub phase: Phase,
     pub counts: Counts,
+    /// The lines the header promises, once the header is read.
+    pub expected_lines: Option<u64>,
 }
 
 /// An import that ended with data.
@@ -334,6 +337,7 @@ impl<C: Clock> Import<C> {
         Progress {
             phase: self.phase,
             counts: self.counts,
+            expected_lines: self.header.stats.map(|stats| stats.main),
         }
     }
 
@@ -688,11 +692,14 @@ impl<C: Clock> Import<C> {
         let written = self.timed(|| {
             db.execute(&sql, &params)?;
             db.execute(
-                "DELETE FROM meta WHERE key IN (?, ?, ?)",
+                "DELETE FROM meta WHERE key IN (?, ?, ?, ?, ?, ?)",
                 &[
                     SqlValue::Text(META_STATE.to_owned()),
                     SqlValue::Text(META_ATTEMPTS.to_owned()),
                     SqlValue::Text(META_FAILURE.to_owned()),
+                    SqlValue::Text(PROGRESS_KEYS[0].to_owned()),
+                    SqlValue::Text(PROGRESS_KEYS[1].to_owned()),
+                    SqlValue::Text(PROGRESS_KEYS[2].to_owned()),
                 ],
             )?;
             db.execute("COMMIT", &[])
@@ -760,10 +767,13 @@ impl<C: Clock> Import<C> {
                 ],
             )?;
             db.execute(
-                "DELETE FROM meta WHERE key IN (?, ?)",
+                "DELETE FROM meta WHERE key IN (?, ?, ?, ?, ?)",
                 &[
                     SqlValue::Text(META_STATE.to_owned()),
                     SqlValue::Text(META_ATTEMPTS.to_owned()),
+                    SqlValue::Text(PROGRESS_KEYS[0].to_owned()),
+                    SqlValue::Text(PROGRESS_KEYS[1].to_owned()),
+                    SqlValue::Text(PROGRESS_KEYS[2].to_owned()),
                 ],
             )
         });

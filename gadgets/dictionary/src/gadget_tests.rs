@@ -12,9 +12,9 @@ use flate2::write::GzEncoder;
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::testing;
 
+use crate::Dictionary;
 use crate::import::{META_ACTIVE_GEN, META_FAILURE};
 use crate::sql::meta_get;
-use crate::{Dictionary, Msg};
 
 const DATA_DIRECTORY: &str = "/data";
 const WORD_LIST: &str = "/data/files/word-list";
@@ -71,11 +71,6 @@ fn active_generation() -> Option<String> {
 }
 
 #[test]
-fn the_gadget_declares_the_prefix_the_launcher_routes() {
-    assert_eq!(Dictionary::PREFIXES, ["dict "]);
-}
-
-#[test]
 fn a_changed_data_file_imports_it_in_steps_between_sleeps() {
     let mut gadget = started();
     testing::Fakes::current().put_file(WORD_LIST, word_list(300).as_bytes());
@@ -96,27 +91,6 @@ fn a_gzip_archive_is_imported_like_the_plain_file() {
     set_data_file(&mut gadget, WORD_LIST);
     finish_import(&mut gadget);
     assert_eq!(active_generation().as_deref(), Some("1"));
-}
-
-#[test]
-fn a_query_behind_the_prefix_answers_from_the_imported_tables() {
-    let mut gadget = started();
-    testing::Fakes::current().put_file(WORD_LIST, word_list(30).as_bytes());
-    set_data_file(&mut gadget, WORD_LIST);
-    finish_import(&mut gadget);
-
-    let (response, _) = testing::query_with_prefix(&gadget, "dict ", "haus007");
-    let rows = response.rows();
-    assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].item.title_text(), "Haus007 {n}");
-    assert_eq!(rows[0].item.subtitle_text(), Some("house007"));
-}
-
-#[test]
-fn a_query_without_an_installed_dictionary_answers_nothing() {
-    let gadget = started();
-    let (response, _) = testing::query_with_prefix(&gadget, "dict ", "haus");
-    assert!(response.rows().is_empty());
 }
 
 #[test]
@@ -183,8 +157,6 @@ fn clearing_the_data_file_removes_the_data_and_the_dictionary_stops_answering() 
     set_data_file(&mut gadget, "");
     // The dictionary is not live from the first statement of the removal.
     assert_eq!(active_generation(), None);
-    let (response, _) = testing::query_with_prefix(&gadget, "dict ", "haus007");
-    assert!(response.rows().is_empty());
     finish_import(&mut gadget);
 
     let db = sql_storage::connection();
@@ -230,23 +202,4 @@ fn another_setting_starts_no_import() {
         },
     );
     assert!(testing::pending().is_empty());
-}
-
-#[test]
-fn the_copy_action_writes_the_text_and_dismisses() {
-    let mut gadget = started();
-    let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Copy("house".to_owned())));
-    assert_eq!(cmd.effects(), [Effect::Dismiss]);
-    assert_eq!(
-        testing::Fakes::current().clipboard_text().as_deref(),
-        Some("house")
-    );
-}
-
-#[test]
-fn a_failing_clipboard_shows_a_message() {
-    let mut gadget = started();
-    testing::Fakes::current().fail_clipboard(true);
-    let cmd = testing::update(&mut gadget, GadgetEvent::Msg(Msg::Copy("house".to_owned())));
-    assert!(matches!(cmd.effects().as_slice(), [Effect::ShowMessage(_)]));
 }

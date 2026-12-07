@@ -5,11 +5,10 @@
 //! The dictionary gadget: a German and English dictionary over the Ding
 //! word list.
 //!
-//! This is the data layer and the minimum of gadget around it that the
-//! import needs to be measured through the real runtime. A change of the
-//! `data-file` setting imports the file it names, in a task that works in
-//! short steps and sleeps between them, and a query behind `dict ` answers
-//! from the imported tables.
+//! The data lives in the gadget's database. A change of the `data-file`
+//! setting imports the file it names, in a task that works in short steps
+//! and sleeps between them, and tells the open views after each step. The
+//! launcher view behind `dict ` answers from the imported tables.
 
 use std::time::{Duration, Instant};
 
@@ -24,9 +23,15 @@ pub mod rows;
 pub mod search;
 pub mod source;
 pub mod sql;
+pub mod status;
+pub mod view;
+
+#[cfg(test)]
+mod test_support;
 
 use import::{Import, Outcome, SourceInfo, SystemClock};
-use sql::SqlValue;
+use status::{Phase, Progress, record_failure, write_progress};
+use view::{DictView, ViewMsg};
 
 /// The task that runs the import. One import runs at a time, and a new
 /// one under the same key replaces the old.
@@ -43,15 +48,10 @@ const DATA_FILE_KEY: &str = "data-file";
 /// gets to reach the gadget between two steps.
 const PAUSE_BETWEEN_STEPS: Duration = Duration::from_millis(50);
 
-/// How many hits one query shows.
-const SHOWN_HITS: usize = 20;
-
 pub struct Dictionary;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Msg {
-    /// Copy this text to the clipboard.
-    Copy(String),
     /// The import task ended.
     ImportEnded(ImportReport),
     /// The removal task ended.
@@ -90,8 +90,6 @@ pub struct ImportedCounts {
 impl Gadget for Dictionary {
     type Msg = Msg;
 
-    const PREFIXES: &'static [&'static str] = &["dict "];
-
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
         Ok((Dictionary, Cmd::none()))
     }
@@ -114,109 +112,19 @@ impl Gadget for Dictionary {
                     ]),
                 }
             }
-            GadgetEvent::Msg(Msg::Copy(text)) => match clipboard::write_text(&text) {
-                Ok(()) => Cmd::dismiss(),
-                Err(error) => Cmd::show_message(format!("copy to clipboard: {error}")),
-            },
             GadgetEvent::Msg(Msg::ImportEnded(report)) => {
                 info!("dictionary import ended: {report:?}");
+                notify::<DictView>(&ViewMsg::StatusChanged);
                 Cmd::none()
             }
             GadgetEvent::Msg(Msg::RemovalEnded(report)) => {
                 info!("dictionary removal ended: {report:?}");
+                notify::<DictView>(&ViewMsg::StatusChanged);
                 Cmd::none()
             }
             _ => Cmd::none(),
         }
     }
-
-    fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
-        let started = Instant::now();
-        let db = sql_storage::connection();
-        let result = match search::search(&db, request.query.trim(), search::MAX_HITS) {
-            Ok(result) => result,
-            Err(error) => {
-                warn!("dictionary search failed: {error}");
-                return (QueryResponse::nothing(), Cmd::none());
-            }
-        };
-        let searched = started.elapsed();
-        let rows = match shown_rows(&db, &result.hits) {
-            Ok(rows) => rows,
-            Err(error) => {
-                warn!("dictionary entries failed: {error}");
-                return (QueryResponse::nothing(), Cmd::none());
-            }
-        };
-        let trace: Vec<String> = result
-            .trace
-            .iter()
-            .map(|class| {
-                format!(
-                    "{:?}{}={}rows/{}us",
-                    class.class,
-                    if class.variant { "~" } else { "" },
-                    class.rows,
-                    class.time.as_micros()
-                )
-            })
-            .collect();
-        info!(
-            "dictionary search {:?}: {} hits, search {}us, with entries {}us, classes {}",
-            request.query,
-            result.hits.len(),
-            searched.as_micros(),
-            started.elapsed().as_micros(),
-            trace.join(" ")
-        );
-        (QueryResponse::results(rows), Cmd::none())
-    }
-}
-
-/// The rows of the first hits, with their parts as written in the file.
-/// A part is cut at ` | ` without looking at brackets, which is enough to
-/// measure; the view of the gadget parses the entry properly.
-fn shown_rows(db: &impl sql::Sql, hits: &[search::Hit]) -> Result<Vec<Scored<Msg>>, sql::SqlError> {
-    let shown = &hits[..hits.len().min(SHOWN_HITS)];
-    if shown.is_empty() {
-        return Ok(Vec::new());
-    }
-    let placeholders = vec!["?"; shown.len()].join(", ");
-    let params: Vec<SqlValue> = shown
-        .iter()
-        .map(|hit| SqlValue::Integer(hit.entry_id))
-        .collect();
-    let entries = db.query(
-        &format!("SELECT id, de, en FROM entry WHERE id IN ({placeholders})"),
-        &params,
-    )?;
-    let part_of = |text: &str, index: i64| -> String {
-        text.split(" | ")
-            .nth(usize::try_from(index).unwrap_or(0))
-            .unwrap_or_default()
-            .to_owned()
-    };
-    let mut rows = Vec::new();
-    for (rank, hit) in shown.iter().enumerate() {
-        let Some(entry) = entries
-            .iter()
-            .find(|row| matches!(row[0], SqlValue::Integer(id) if id == hit.entry_id))
-        else {
-            continue;
-        };
-        let (SqlValue::Text(german), SqlValue::Text(english)) = (&entry[1], &entry[2]) else {
-            continue;
-        };
-        let title = part_of(german, hit.part);
-        let subtitle = part_of(english, hit.part);
-        rows.push(
-            ui::item(format!("{}-{}", hit.entry_id, hit.part), title)
-                .subtitle(subtitle.as_str())
-                .primary("Copy", Msg::Copy(subtitle.clone()))
-                .scored(1000_u32.saturating_sub(rank as u32)),
-        );
-    }
-    Ok(rows)
 }
 
 /// The import as a task: reads the file, then steps and sleeps until the
@@ -235,9 +143,22 @@ async fn run_import(path: String) -> ImportReport {
             longest_step_ms: timings.longest_step.as_millis() as u64,
         }
     };
+    let db = sql_storage::connection();
+    announce(
+        &db,
+        &Progress {
+            phase: Phase::Import,
+            done: 0,
+            total: None,
+        },
+    );
     let bytes = match filesystem::read(&path) {
         Ok(bytes) => bytes,
-        Err(error) => return report(Err(format!("read {path}: {error}")), 0, None),
+        Err(error) => {
+            let reason = format!("The word list could not be read: {error}");
+            drop(record_failure(&db, &reason));
+            return report(Err(reason), 0, None);
+        }
     };
     let info = SourceInfo {
         name: path.rsplit('/').next().unwrap_or(&path).to_owned(),
@@ -245,12 +166,19 @@ async fn run_import(path: String) -> ImportReport {
         imported_at: time::now_unix_seconds(),
     };
     let mut import = Import::new(source::open(bytes), SystemClock::new(), info);
-    let db = sql_storage::connection();
     let mut steps = 0;
     loop {
         steps += 1;
         match import.step(&db) {
-            Outcome::Working(_) => {
+            Outcome::Working(progress) => {
+                announce(
+                    &db,
+                    &Progress {
+                        phase: Phase::Import,
+                        done: progress.counts.lines,
+                        total: progress.expected_lines,
+                    },
+                );
                 // A refused sleep only shortens the pause.
                 let _ = time::sleep(PAUSE_BETWEEN_STEPS).await;
             }
@@ -269,6 +197,13 @@ async fn run_import(path: String) -> ImportReport {
             }
         }
     }
+}
+
+/// Records how far the import is and tells the views to look. A progress
+/// that cannot be recorded only leaves the views one step behind.
+fn announce(db: &sql_storage::SqlHandle, progress: &Progress) {
+    drop(write_progress(db, progress));
+    notify::<DictView>(&ViewMsg::StatusChanged);
 }
 
 /// The removal as a task: the dictionary stops answering at once, then the
@@ -306,7 +241,7 @@ async fn run_removal() -> RemovalReport {
     }
 }
 
-define_gadget!(Dictionary);
+define_gadget!(Dictionary, views: [DictView]);
 
 #[cfg(test)]
 mod gadget_tests;

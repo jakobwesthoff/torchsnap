@@ -326,6 +326,34 @@ pub fn row_text(entry: &Entry, part: usize, side: Side, variant: bool, query: &Q
 }
 
 // =========================================================
+// What the actions copy
+// =========================================================
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopyTexts {
+    /// The first synonym of the other side, without markup and with its
+    /// `to`. An entry whose sides are the same word copies that word.
+    pub translation: String,
+    /// The part as shown on both sides: "German = English".
+    pub pair: String,
+}
+
+pub fn copy_texts(entry: &Entry, part: usize, side: Side) -> CopyTexts {
+    let empty = Part::default();
+    let other = entry.parts(side.other()).get(part).unwrap_or(&empty);
+    let german = entry.parts(Side::German).get(part).unwrap_or(&empty);
+    let english = entry.parts(Side::English).get(part).unwrap_or(&empty);
+    CopyTexts {
+        translation: other
+            .synonyms
+            .first()
+            .map(|synonym| synonym.plain.clone())
+            .unwrap_or_default(),
+        pair: format!("{} = {}", shown_text(german), shown_text(english)),
+    }
+}
+
+// =========================================================
 // The detail of an entry
 // =========================================================
 
