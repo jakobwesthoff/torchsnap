@@ -295,6 +295,20 @@ fn extracts_grammar_labels_and_comments() {
 }
 
 #[test]
+fn the_shown_text_keeps_comments_and_abbreviations_and_drops_the_rest() {
+    let line = parsed("Schloss {n} (Schließmechanismus) [arch.] <Schlos> /Schl./ :: x");
+    let synonym = &line.german[0].synonyms[0];
+    assert_eq!(synonym.shown, "Schloss (Schließmechanismus) /Schl./");
+    assert_eq!(synonym.plain, "Schloss");
+}
+
+#[test]
+fn the_shown_text_of_a_plain_synonym_is_the_synonym() {
+    let line = parsed("zum Bus laufen :: to run for the bus");
+    assert_eq!(line.german[0].synonyms[0].shown, "zum Bus laufen");
+}
+
+#[test]
 fn markup_in_the_middle_leaves_the_words_around_it() {
     let line = parsed("zum (Bus) laufen :: x");
     assert_eq!(line.german[0].synonyms[0].plain, "zum laufen");

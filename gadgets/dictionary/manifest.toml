@@ -5,7 +5,7 @@ description = "Look up German and English words in the Ding word list"
 version = "0.1.0"
 wasm = "dictionary_gadget.wasm"
 icon = "heroicons:book-open"
-api = "0.12"
+api = "0.13"
 
 [permissions]
 clipboard = true

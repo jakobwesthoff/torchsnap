@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
 
+pub mod display;
 pub mod fold;
 pub mod import;
 pub mod parser;

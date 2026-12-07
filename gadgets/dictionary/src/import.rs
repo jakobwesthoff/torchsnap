@@ -570,12 +570,12 @@ impl<C: Clock> Import<C> {
             SqlValue::Text(collapse_whitespace(english)),
         ]);
         for term in terms_of(parsed) {
-            let head = SqlValue::Integer(i64::from(term.is_head()));
+            let kind = SqlValue::Integer(term.kind());
             let part = SqlValue::Integer(term.part as i64);
             let language = SqlValue::Integer(term.language as i64);
             for (position, word) in inner_words(&term.key) {
                 self.pending.words.extend([
-                    head.clone(),
+                    kind.clone(),
                     SqlValue::Text(word.to_owned()),
                     part.clone(),
                     SqlValue::Integer(id),
@@ -585,12 +585,13 @@ impl<C: Clock> Import<C> {
                 self.counts.words += 1;
             }
             self.pending.terms.extend([
-                head,
+                kind,
                 SqlValue::Text(term.key),
                 part,
                 SqlValue::Integer(id),
                 language,
                 SqlValue::Integer(term.synonym as i64),
+                SqlValue::Integer(term.synonyms as i64),
                 SqlValue::Integer(term.flags),
             ]);
             self.counts.terms += 1;
@@ -834,7 +835,7 @@ impl EntryTable {
     const PARAMETERS: usize = 4;
 }
 impl TermTable {
-    const PARAMETERS: usize = 7;
+    const PARAMETERS: usize = 8;
 }
 impl WordTable {
     const PARAMETERS: usize = 6;
@@ -861,14 +862,14 @@ impl Templates {
             // here, so this only guards against a duplicate that would
             // otherwise fail an hour-long import at its last line.
             term: Template::new(
-                "INSERT OR IGNORE INTO term (gen, head, key, part, entry_id, lang, synonym, flags) VALUES "
+                "INSERT OR IGNORE INTO term (gen, kind, key, part, entry_id, lang, synonym, synonyms, flags) VALUES "
                     .to_owned(),
-                format!("({generation}, ?, ?, ?, ?, ?, ?, ?)"),
+                format!("({generation}, ?, ?, ?, ?, ?, ?, ?, ?)"),
                 TermTable::PARAMETERS,
                 TERM_ROWS_PER_STATEMENT,
             ),
             word: Template::new(
-                "INSERT OR IGNORE INTO word (gen, head, key, part, entry_id, lang, position) VALUES "
+                "INSERT OR IGNORE INTO word (gen, kind, key, part, entry_id, lang, position) VALUES "
                     .to_owned(),
                 format!("({generation}, ?, ?, ?, ?, ?, ?)"),
                 WordTable::PARAMETERS,
@@ -929,13 +930,13 @@ pub fn clean_up(db: &impl Sql, which: Leftovers) -> Result<u64, SqlError> {
     };
     let statements = [
         format!(
-            "DELETE FROM word WHERE (gen, head, key, part, entry_id, lang, position) IN \
-             (SELECT gen, head, key, part, entry_id, lang, position FROM word \
+            "DELETE FROM word WHERE (gen, kind, key, part, entry_id, lang, position) IN \
+             (SELECT gen, kind, key, part, entry_id, lang, position FROM word \
               WHERE gen {comparison} ? LIMIT {CLEAN_UP_ROWS})"
         ),
         format!(
-            "DELETE FROM term WHERE (gen, head, key, part, entry_id, lang) IN \
-             (SELECT gen, head, key, part, entry_id, lang FROM term \
+            "DELETE FROM term WHERE (gen, kind, key, part, entry_id, lang) IN \
+             (SELECT gen, kind, key, part, entry_id, lang FROM term \
               WHERE gen {comparison} ? LIMIT {CLEAN_UP_ROWS})"
         ),
         format!(

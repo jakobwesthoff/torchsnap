@@ -33,6 +33,11 @@ pub enum Language {
     English = 1,
 }
 
+/// The kinds of term, in the order the search wants them.
+pub const KIND_SENTENCE: i64 = 0;
+pub const KIND_PHRASE: i64 = 1;
+pub const KIND_HEADWORD: i64 = 2;
+
 /// One row of the term table, without its generation and entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TermRow {
@@ -41,13 +46,21 @@ pub struct TermRow {
     pub language: Language,
     /// The index of the synonym in its part.
     pub synonym: usize,
+    /// How many synonyms the part has.
+    pub synonyms: usize,
     pub flags: i64,
 }
 
 impl TermRow {
-    /// Terms of the first part of a line are its headword.
-    pub fn is_head(&self) -> bool {
-        self.part == 0
+    /// A sentence ranks below every phrase, a phrase below a headword.
+    pub fn kind(&self) -> i64 {
+        if self.flags & FLAG_SENTENCE != 0 {
+            KIND_SENTENCE
+        } else if self.part == 0 {
+            KIND_HEADWORD
+        } else {
+            KIND_PHRASE
+        }
     }
 }
 
@@ -73,6 +86,7 @@ fn terms_of_part(
     seen: &mut HashSet<(Language, usize, String)>,
     terms: &mut Vec<TermRow>,
 ) {
+    let synonyms = part.synonyms.len();
     let mut add = |text: &str, synonym: usize, flags: i64| {
         let Some(folded) = fold(text) else {
             return;
@@ -84,6 +98,7 @@ fn terms_of_part(
                 part: part_index,
                 language,
                 synonym,
+                synonyms,
                 flags,
             });
         }

@@ -260,13 +260,13 @@ fn stores_the_sides_of_an_entry_as_shown() {
 }
 
 #[test]
-fn stores_terms_by_key_with_their_head_part_language_and_flags() {
+fn stores_terms_by_key_with_their_kind_part_language_and_flags() {
     let db = database();
     let text = word_list(&["sich freuen {vr} | Fighten <Fiten> :: to be glad | fights".to_owned()]);
     finished(import_all(&db, &text));
     let rows = db
         .query(
-            "SELECT head, key, part, lang, synonym, flags FROM term ORDER BY lang, part, key",
+            "SELECT kind, key, part, lang, synonym, synonyms, flags FROM term ORDER BY lang, part, key",
             &[],
         )
         .expect("reads");
@@ -275,11 +275,51 @@ fn stores_terms_by_key_with_their_head_part_language_and_flags() {
     assert_eq!(
         rows,
         [
-            vec![int(1), text("freuen"), int(0), int(0), int(0), int(8)],
-            vec![int(0), text("fighten"), int(1), int(0), int(0), int(0)],
-            vec![int(0), text("fiten"), int(1), int(0), int(0), int(1)],
-            vec![int(1), text("be glad"), int(0), int(1), int(0), int(8)],
-            vec![int(0), text("fights"), int(1), int(1), int(0), int(0)],
+            vec![
+                int(2),
+                text("freuen"),
+                int(0),
+                int(0),
+                int(0),
+                int(1),
+                int(8)
+            ],
+            vec![
+                int(1),
+                text("fighten"),
+                int(1),
+                int(0),
+                int(0),
+                int(1),
+                int(0)
+            ],
+            vec![
+                int(1),
+                text("fiten"),
+                int(1),
+                int(0),
+                int(0),
+                int(1),
+                int(1)
+            ],
+            vec![
+                int(2),
+                text("be glad"),
+                int(0),
+                int(1),
+                int(0),
+                int(1),
+                int(8)
+            ],
+            vec![
+                int(1),
+                text("fights"),
+                int(1),
+                int(1),
+                int(0),
+                int(1),
+                int(0)
+            ],
         ]
     );
 }

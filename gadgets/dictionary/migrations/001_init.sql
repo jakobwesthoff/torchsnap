@@ -28,29 +28,33 @@ CREATE TABLE entry (
 CREATE INDEX entry_gen ON entry (gen);
 
 -- A searchable key of an entry. The primary key is the lookup: the exact
--- key and every key that starts with a query are one range of it, the
--- headwords (`head` = 1, the first part of the line) before the rest.
+-- key and every key that starts with a query are one range of it, within
+-- one kind of term. `kind` is 2 for a headword (the first part of the
+-- line), 1 for a form or phrase (a later part) and 0 for a sentence, the
+-- order in which the search wants them. `synonyms` is how many synonyms
+-- the part has, which breaks ties between exact hits.
 CREATE TABLE term (
     gen      INTEGER NOT NULL,
-    head     INTEGER NOT NULL,
+    kind     INTEGER NOT NULL,
     key      TEXT NOT NULL,
     part     INTEGER NOT NULL,
     entry_id INTEGER NOT NULL,
     lang     INTEGER NOT NULL,
     synonym  INTEGER NOT NULL,
+    synonyms INTEGER NOT NULL,
     flags    INTEGER NOT NULL,
-    PRIMARY KEY (gen, head, key, part, entry_id, lang)
+    PRIMARY KEY (gen, kind, key, part, entry_id, lang)
 ) WITHOUT ROWID;
 
 -- The words of a multi-word key after its first word, for a search that
--- types a word from the middle of a phrase.
+-- types a word from the middle of a phrase. `kind` is the term's.
 CREATE TABLE word (
     gen      INTEGER NOT NULL,
-    head     INTEGER NOT NULL,
+    kind     INTEGER NOT NULL,
     key      TEXT NOT NULL,
     part     INTEGER NOT NULL,
     entry_id INTEGER NOT NULL,
     lang     INTEGER NOT NULL,
     position INTEGER NOT NULL,
-    PRIMARY KEY (gen, head, key, part, entry_id, lang, position)
+    PRIMARY KEY (gen, kind, key, part, entry_id, lang, position)
 ) WITHOUT ROWID;

@@ -2,53 +2,82 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The search over the imported tables: a first cut of the classes of the
-//! plan, enough to measure their latency on the real word list.
+//! The search over the imported tables.
 //!
-//! The query is folded like a stored key. A hit is an entry's part, found
-//! by the class that matched first, and the classes run one after another
-//! until the limit is reached, so a query with many exact hits never pays
-//! for the prefix ranges behind them:
+//! The query is folded like a stored key. A hit is one part of one entry,
+//! found by the first class that matches it. The classes run one after
+//! another until the limit is reached, so a query with many exact hits
+//! never pays for the prefix ranges behind them:
 //!
 //! 1. the key of a headword (the first part of a line) equals the query
-//! 2. the key of a later part equals the query
+//! 2. the key of a form or phrase (a later part) equals the query
 //! 3. a headword key starts with the query
-//! 4. a later part's key starts with the query
+//! 4. a phrase key starts with the query
 //! 5. a word inside a headword key starts with the query
-//! 6. a word inside a later part's key starts with the query
+//! 6. a word inside a phrase key starts with the query
+//! 7. a sentence starts with the query
+//! 8. a word inside a sentence starts with the query
+//!
+//! Inside the exact classes the order is by tie-breaks: a hit that spells
+//! the query as typed comes first, then one that only matches the
+//! unfiltered fold ("sich freuen" for "sich freuen"), then the first
+//! synonym of its part before a later one, fewer synonyms before more, the
+//! shorter entry, and the line of the file. The prefix and word classes
+//! come in index order, which puts the shortest continuations first.
 //!
 //! A query that spells an umlaut as `ae`, `oe` or `ue` runs the classes a
-//! second time with the plain letter, below the direct hits.
+//! second time with the plain vowel, below the direct hits.
 //!
-//! Every read filters on the active generation, which one query reads
+//! Every read filters on the active generation, which one search reads
 //! before the first class.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use crate::fold::fold;
+use crate::fold::{fold, fold_unfiltered};
+use crate::parser::{collapse_whitespace, parse_side};
+use crate::rows::{KIND_HEADWORD, KIND_PHRASE, KIND_SENTENCE};
 use crate::sql::{Sql, SqlError, SqlValue, meta_get};
 
-/// The most hits a search returns.
+/// The most hits a view shows.
 pub const MAX_HITS: usize = 1000;
+
+/// How many hits a search looks for. One more than the view shows, so the
+/// view knows that there are more.
+pub const SEARCH_LIMIT: usize = MAX_HITS + 1;
+
+/// The most rows an exact class reads. It sorts what it reads, so a limit
+/// keeps a query like `a` cheap.
+const MAX_EXACT_ROWS: usize = 3000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
-    ExactHead,
-    ExactLater,
-    PrefixHead,
-    PrefixLater,
-    InnerWordHead,
-    InnerWordLater,
+    ExactHeadword,
+    ExactPhrase,
+    PrefixHeadword,
+    PrefixPhrase,
+    InnerWordHeadword,
+    InnerWordPhrase,
+    SentencePrefix,
+    SentenceInnerWord,
 }
 
-const CLASSES: [Class; 6] = [
-    Class::ExactHead,
-    Class::ExactLater,
-    Class::PrefixHead,
-    Class::PrefixLater,
-    Class::InnerWordHead,
-    Class::InnerWordLater,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Matching {
+    Exact,
+    Prefix,
+    InnerWord,
+}
+
+const CLASSES: [(Class, i64, Matching); 8] = [
+    (Class::ExactHeadword, KIND_HEADWORD, Matching::Exact),
+    (Class::ExactPhrase, KIND_PHRASE, Matching::Exact),
+    (Class::PrefixHeadword, KIND_HEADWORD, Matching::Prefix),
+    (Class::PrefixPhrase, KIND_PHRASE, Matching::Prefix),
+    (Class::InnerWordHeadword, KIND_HEADWORD, Matching::InnerWord),
+    (Class::InnerWordPhrase, KIND_PHRASE, Matching::InnerWord),
+    (Class::SentencePrefix, KIND_SENTENCE, Matching::Prefix),
+    (Class::SentenceInnerWord, KIND_SENTENCE, Matching::InnerWord),
 ];
 
 /// One part of one entry that matched.
@@ -60,6 +89,8 @@ pub struct Hit {
     /// matches on both sides is one hit with the German side.
     pub language: i64,
     pub class: Class,
+    /// The hit came from the second lookup with `ae`, `oe` and `ue` as the
+    /// plain vowels, so the folded query is not what its key holds.
     pub variant: bool,
 }
 
@@ -102,7 +133,7 @@ pub fn prefix_upper_bound(prefix: &str) -> Option<String> {
 /// The query with each `ae`, `oe` and `ue` written as the plain vowel, or
 /// `None` when it has none of them. One pass, so the `e` of a pair is not
 /// part of a second pair.
-fn umlaut_variant(key: &str) -> Option<String> {
+pub fn umlaut_variant(key: &str) -> Option<String> {
     let mut variant = String::with_capacity(key.len());
     let mut characters = key.chars().peekable();
     while let Some(character) = characters.next() {
@@ -112,6 +143,15 @@ fn umlaut_variant(key: &str) -> Option<String> {
         }
     }
     (variant != key).then_some(variant)
+}
+
+/// What the query looks like as typed, for the tie-breaks of the exact
+/// classes.
+struct Typed {
+    /// Lowercase, whitespace collapsed, nothing else changed.
+    lowercase: String,
+    /// The character layer of the fold alone.
+    unfiltered: String,
 }
 
 /// The hits for `query`, at most `limit`. Empty when no dictionary is
@@ -130,6 +170,10 @@ pub fn search(db: &impl Sql, query: &str, limit: usize) -> Result<SearchResult, 
         db,
         generation,
         limit,
+        typed: Typed {
+            lowercase: collapse_whitespace(query).to_lowercase(),
+            unfiltered: fold_unfiltered(query),
+        },
         seen: HashSet::new(),
         hits: Vec::new(),
     };
@@ -138,12 +182,16 @@ pub fn search(db: &impl Sql, query: &str, limit: usize) -> Result<SearchResult, 
         keys.push((variant, true));
     }
     for (key, variant) in keys {
-        for class in CLASSES {
+        for (class, kind, matching) in CLASSES {
             if lookup.hits.len() >= limit {
                 break;
             }
+            // The words of the word table are single words.
+            if matching == Matching::InnerWord && key.contains(' ') {
+                continue;
+            }
             let started = Instant::now();
-            let rows = lookup.run_class(class, &key, variant)?;
+            let rows = lookup.run_class(class, kind, matching, &key, variant)?;
             result.trace.push(ClassTrace {
                 class,
                 variant,
@@ -161,84 +209,170 @@ struct Lookup<'a, D: Sql> {
     db: &'a D,
     generation: i64,
     limit: usize,
+    typed: Typed,
     /// The parts that are hits already, so a later class skips them.
     seen: HashSet<(i64, i64)>,
     hits: Vec<Hit>,
 }
 
+/// A row of a class before it is a hit.
+struct Candidate {
+    entry_id: i64,
+    part: i64,
+    language: i64,
+    /// How well the spelling of the matched synonym is the query as typed:
+    /// 0 the same words, 1 the same after the character layer of the fold,
+    /// 2 neither.
+    spelling: u8,
+}
+
 impl<D: Sql> Lookup<'_, D> {
     /// Runs one class and adds its new hits. Returns the rows it read.
-    fn run_class(&mut self, class: Class, key: &str, variant: bool) -> Result<usize, SqlError> {
-        let head = i64::from(matches!(
-            class,
-            Class::ExactHead | Class::PrefixHead | Class::InnerWordHead
-        ));
-        let table = match class {
-            Class::InnerWordHead | Class::InnerWordLater => "word",
-            _ => "term",
-        };
-        let exact = matches!(class, Class::ExactHead | Class::ExactLater);
-        let order = if exact && table == "term" {
-            " ORDER BY synonym, entry_id"
-        } else {
-            ""
-        };
-        // Two hits of one part on both sides are one hit, so a few more rows
-        // than the room are read.
+    fn run_class(
+        &mut self,
+        class: Class,
+        kind: i64,
+        matching: Matching,
+        key: &str,
+        variant: bool,
+    ) -> Result<usize, SqlError> {
+        // Two hits of one part on both sides are one hit, so a few more
+        // rows than the room are read.
         let room = self.limit - self.hits.len();
-        let rows_wanted = (room * 2) as i64;
-        let mut params = vec![SqlValue::Integer(self.generation), SqlValue::Integer(head)];
-        let condition = if exact {
-            params.push(SqlValue::Text(key.to_owned()));
-            "key = ?".to_owned()
-        } else {
-            // A prefix that is not the last of its kind has an upper bound; the
-            // exact match of the key is class 1 or 2.
-            params.push(SqlValue::Text(key.to_owned()));
-            match prefix_upper_bound(key) {
-                Some(bound) => {
-                    params.push(SqlValue::Text(bound));
-                    if table == "term" {
-                        "key > ? AND key < ?".to_owned()
-                    } else {
-                        "key >= ? AND key < ?".to_owned()
-                    }
-                }
-                None => {
-                    if table == "term" {
-                        "key > ?".to_owned()
-                    } else {
-                        "key >= ?".to_owned()
-                    }
-                }
+        let rows_wanted = room * 2;
+        let candidates = match matching {
+            Matching::Exact => self.exact(kind, key, rows_wanted.min(MAX_EXACT_ROWS))?,
+            Matching::Prefix => {
+                self.range("term", kind, key, kind == KIND_SENTENCE, rows_wanted)?
             }
+            Matching::InnerWord => self.range("word", kind, key, true, rows_wanted)?,
         };
-        params.push(SqlValue::Integer(rows_wanted));
-        let sql = format!(
-            "SELECT entry_id, part, lang FROM {table} WHERE gen = ? AND head = ? AND {condition}{order} LIMIT ?"
-        );
-        let rows = self.db.query(&sql, &params)?;
-        let count = rows.len();
-        for row in rows {
-            let (SqlValue::Integer(entry_id), SqlValue::Integer(part), SqlValue::Integer(language)) =
-                (&row[0], &row[1], &row[2])
-            else {
-                continue;
-            };
+        let read = candidates.len();
+        for candidate in candidates {
             if self.hits.len() >= self.limit {
                 break;
             }
-            if self.seen.insert((*entry_id, *part)) {
+            if self.seen.insert((candidate.entry_id, candidate.part)) {
                 self.hits.push(Hit {
-                    entry_id: *entry_id,
-                    part: *part,
-                    language: *language,
+                    entry_id: candidate.entry_id,
+                    part: candidate.part,
+                    language: candidate.language,
                     class,
                     variant,
                 });
             }
         }
-        Ok(count)
+        Ok(read)
+    }
+
+    /// The terms whose key is `key`, ordered by the tie-breaks.
+    fn exact(&self, kind: i64, key: &str, rows: usize) -> Result<Vec<Candidate>, SqlError> {
+        let found = self.db.query(
+            "SELECT t.entry_id, t.part, t.lang, t.synonym, e.de, e.en \
+             FROM term t JOIN entry e ON e.id = t.entry_id \
+             WHERE t.gen = ? AND t.kind = ? AND t.key = ? \
+             ORDER BY (t.flags & 3), t.synonym, t.synonyms, \
+                      length(e.de) + length(e.en), e.line, t.lang \
+             LIMIT ?",
+            &[
+                SqlValue::Integer(self.generation),
+                SqlValue::Integer(kind),
+                SqlValue::Text(key.to_owned()),
+                SqlValue::Integer(rows as i64),
+            ],
+        )?;
+        let mut candidates: Vec<Candidate> = found
+            .iter()
+            .filter_map(|row| {
+                let (
+                    SqlValue::Integer(entry_id),
+                    SqlValue::Integer(part),
+                    SqlValue::Integer(language),
+                    SqlValue::Integer(synonym),
+                    SqlValue::Text(german),
+                    SqlValue::Text(english),
+                ) = (&row[0], &row[1], &row[2], &row[3], &row[4], &row[5])
+                else {
+                    return None;
+                };
+                let side = if *language == 0 { german } else { english };
+                Some(Candidate {
+                    entry_id: *entry_id,
+                    part: *part,
+                    language: *language,
+                    spelling: self.spelling(side, *part, *synonym),
+                })
+            })
+            .collect();
+        // Stable, so the order of the tie-breaks holds inside a level.
+        candidates.sort_by_key(|candidate| candidate.spelling);
+        Ok(candidates)
+    }
+
+    /// How the synonym spells the query as typed.
+    fn spelling(&self, side: &str, part: i64, synonym: i64) -> u8 {
+        let parts = parse_side(side);
+        let plain = usize::try_from(part)
+            .ok()
+            .and_then(|part| parts.get(part))
+            .zip(usize::try_from(synonym).ok())
+            .and_then(|(part, synonym)| part.synonyms.get(synonym))
+            .map(|synonym| synonym.plain.as_str());
+        match plain {
+            Some(plain) if plain.to_lowercase() == self.typed.lowercase => 0,
+            Some(plain) if fold_unfiltered(plain) == self.typed.unfiltered => 1,
+            _ => 2,
+        }
+    }
+
+    /// The rows of `table` whose key starts with `key`, in index order. The
+    /// key itself is left out of the term table's range, since the exact
+    /// classes took it, unless `with_key` asks for it.
+    fn range(
+        &self,
+        table: &str,
+        kind: i64,
+        key: &str,
+        with_key: bool,
+        rows: usize,
+    ) -> Result<Vec<Candidate>, SqlError> {
+        let lower = if with_key { ">=" } else { ">" };
+        let mut params = vec![
+            SqlValue::Integer(self.generation),
+            SqlValue::Integer(kind),
+            SqlValue::Text(key.to_owned()),
+        ];
+        let upper = match prefix_upper_bound(key) {
+            Some(bound) => {
+                params.push(SqlValue::Text(bound));
+                " AND key < ?"
+            }
+            None => "",
+        };
+        params.push(SqlValue::Integer(rows as i64));
+        let found = self.db.query(
+            &format!(
+                "SELECT entry_id, part, lang FROM {table} \
+                 WHERE gen = ? AND kind = ? AND key {lower} ?{upper} LIMIT ?"
+            ),
+            &params,
+        )?;
+        Ok(found
+            .iter()
+            .filter_map(|row| match (&row[0], &row[1], &row[2]) {
+                (
+                    SqlValue::Integer(entry_id),
+                    SqlValue::Integer(part),
+                    SqlValue::Integer(language),
+                ) => Some(Candidate {
+                    entry_id: *entry_id,
+                    part: *part,
+                    language: *language,
+                    spelling: 2,
+                }),
+                _ => None,
+            })
+            .collect())
     }
 }
 

@@ -152,6 +152,10 @@ pub struct Synonym {
     pub text: String,
     /// The words without any markup, which is what a key is made from.
     pub plain: String,
+    /// What a reader sees of the synonym: the grammar, the labels and the
+    /// alternative spellings are left out, the comments and abbreviations
+    /// stay, since those are part of what the entry says.
+    pub shown: String,
     /// The insides of the `{...}` groups.
     pub grammar: Vec<String>,
     /// The insides of the `[...]` groups.
@@ -232,7 +236,7 @@ pub fn collapse_whitespace(text: &str) -> String {
 }
 
 /// A side holds one part at least, also when it is empty.
-fn parse_side(side: &str) -> Vec<Part> {
+pub fn parse_side(side: &str) -> Vec<Part> {
     let side = collapse_whitespace(side);
     let spans = scan(&side);
     split_outside_markup(&side, &spans, is_part_separator)
@@ -271,10 +275,17 @@ fn parse_synonym(text: &str) -> Option<Synonym> {
         ..Synonym::default()
     };
     let mut plain = String::with_capacity(text.len());
+    let mut shown = String::with_capacity(text.len());
     let mut copied = 0;
     for span in &spans {
         plain.push_str(&text[copied..span.range.start]);
         plain.push(' ');
+        shown.push_str(&text[copied..span.range.start]);
+        shown.push(' ');
+        if matches!(span.kind, Markup::Comment | Markup::Abbreviation) {
+            shown.push_str(&text[span.range.clone()]);
+            shown.push(' ');
+        }
         copied = span.range.end;
         let inside = text[span.range.start + 1..span.range.end - 1].trim();
         if inside.is_empty() {
@@ -295,7 +306,9 @@ fn parse_synonym(text: &str) -> Option<Synonym> {
         }
     }
     plain.push_str(&text[copied..]);
+    shown.push_str(&text[copied..]);
     synonym.plain = collapse_whitespace(&plain);
+    synonym.shown = collapse_whitespace(&shown);
     Some(synonym)
 }
 

@@ -88,7 +88,7 @@ fn german_of(db: &SqlHandle, query: &str) -> Vec<String> {
 #[test]
 fn an_exact_headword_is_found() {
     let db = database_with(&["Haus {n} :: house"]);
-    assert_eq!(found(&db, "haus"), [(1, 0, Class::ExactHead)]);
+    assert_eq!(found(&db, "haus"), [(1, 0, Class::ExactHeadword)]);
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn an_exact_match_of_a_later_part_comes_after_the_headwords() {
     let db = database_with(&["Baum {m} | Haus {n} :: tree | house", "Haus {n} :: house"]);
     assert_eq!(
         found(&db, "haus"),
-        [(2, 0, Class::ExactHead), (1, 1, Class::ExactLater)]
+        [(2, 0, Class::ExactHeadword), (1, 1, Class::ExactPhrase)]
     );
 }
 
@@ -114,9 +114,9 @@ fn prefix_hits_follow_the_exact_hits_in_key_order() {
     assert_eq!(
         classes,
         [
-            (2, Class::ExactHead),
-            (3, Class::PrefixHead),
-            (1, Class::PrefixHead)
+            (2, Class::ExactHeadword),
+            (3, Class::PrefixHeadword),
+            (1, Class::PrefixHeadword)
         ]
     );
 }
@@ -129,7 +129,7 @@ fn a_prefix_of_a_later_part_ranks_below_one_of_a_headword() {
     ]);
     assert_eq!(
         found(&db, "haus"),
-        [(2, 0, Class::PrefixHead), (1, 1, Class::PrefixLater)]
+        [(2, 0, Class::PrefixHeadword), (1, 1, Class::PrefixPhrase)]
     );
 }
 
@@ -138,16 +138,16 @@ fn an_inner_word_of_a_phrase_is_found_after_the_prefix_hits() {
     let db = database_with(&["schnell laufen :: run fast", "Schnelligkeit {f} :: speed"]);
     let hits = found(&db, "schnell");
     // "schnell laufen" sorts before "schnelligkeit": a space comes first.
-    assert_eq!(hits[0], (1, 0, Class::PrefixHead));
-    assert_eq!(hits[1], (2, 0, Class::PrefixHead));
+    assert_eq!(hits[0], (1, 0, Class::PrefixHeadword));
+    assert_eq!(hits[1], (2, 0, Class::PrefixHeadword));
     let inner = found(&db, "fast");
-    assert_eq!(inner, [(1, 0, Class::InnerWordHead)]);
+    assert_eq!(inner, [(1, 0, Class::InnerWordHeadword)]);
 }
 
 #[test]
 fn an_inner_word_of_a_later_part_is_found_last() {
     let db = database_with(&["Baum {m} | Haus am See :: tree | house by the lake"]);
-    assert_eq!(found(&db, "see"), [(1, 1, Class::InnerWordLater)]);
+    assert_eq!(found(&db, "see"), [(1, 1, Class::InnerWordPhrase)]);
 }
 
 #[test]
@@ -263,7 +263,7 @@ fn a_query_without_ae_oe_ue_runs_no_second_lookup() {
     let db = database_with(&["Haus {n} :: house"]);
     let result = search(&db, "haus", MAX_HITS).expect("runs");
     assert!(result.trace.iter().all(|trace| !trace.variant));
-    assert_eq!(result.trace.len(), 6);
+    assert_eq!(result.trace.len(), 8);
 }
 
 #[test]
@@ -330,16 +330,16 @@ fn rows_of_another_generation_never_reach_a_result() {
     )
     .expect("inserts");
     db.execute(
-        "INSERT INTO term (gen, head, key, part, entry_id, lang, synonym, flags) VALUES (2, 1, 'haus', 0, 99, 0, 0, 0), (2, 1, 'hausdach', 0, 99, 0, 0, 0), (0, 1, 'haus', 0, 98, 0, 0, 0)",
+        "INSERT INTO term (gen, kind, key, part, entry_id, lang, synonym, synonyms, flags) VALUES (2, 2, 'haus', 0, 99, 0, 0, 1, 0), (2, 2, 'hausdach', 0, 99, 0, 0, 1, 0), (0, 2, 'haus', 0, 98, 0, 0, 1, 0)",
         &[],
     )
     .expect("inserts");
     db.execute(
-        "INSERT INTO word (gen, head, key, part, entry_id, lang, position) VALUES (2, 1, 'haus', 0, 99, 0, 1), (0, 1, 'haus', 0, 98, 0, 1)",
+        "INSERT INTO word (gen, kind, key, part, entry_id, lang, position) VALUES (2, 2, 'haus', 0, 99, 0, 1), (0, 2, 'haus', 0, 98, 0, 1)",
         &[],
     )
     .expect("inserts");
-    assert_eq!(found(&db, "haus"), [(1, 0, Class::ExactHead)]);
+    assert_eq!(found(&db, "haus"), [(1, 0, Class::ExactHeadword)]);
     assert!(found(&db, "hausdach").is_empty());
 }
 
@@ -379,4 +379,127 @@ fn a_prefix_ending_in_the_last_character_still_finds_its_keys() {
     let db = database_with(&["Haus {n} :: house"]);
     let hits = found(&db, "haus\u{10FFFF}");
     assert!(hits.is_empty(), "{hits:?}");
+}
+
+// =========================================================
+// Tie-breaks of the exact classes
+// =========================================================
+
+#[test]
+fn an_exact_hit_that_spells_the_query_as_typed_comes_before_one_that_only_folds_equal() {
+    let db = database_with(&["schön {adj} :: beautiful", "schon {adv} :: already"]);
+    let order = german_of(&db, "schon");
+    assert_eq!(order, ["schon {adv}", "schön {adj}"]);
+    let order = german_of(&db, "schön");
+    assert_eq!(order, ["schön {adj}", "schon {adv}"]);
+}
+
+#[test]
+fn the_exact_term_with_the_typed_prefix_words_comes_before_the_bare_verb() {
+    let db = database_with(&["freuen {vt} :: to please", "sich freuen {vr} :: to be glad"]);
+    let order = german_of(&db, "sich freuen");
+    assert_eq!(order, ["sich freuen {vr}", "freuen {vt}"]);
+    let order = german_of(&db, "freuen");
+    assert_eq!(order, ["freuen {vt}", "sich freuen {vr}"]);
+}
+
+#[test]
+fn a_part_with_fewer_synonyms_comes_before_one_with_more() {
+    let db = database_with(&[
+        "Bank {f}; Sitzbank {f}; Bankett {n} :: bench",
+        "Bank {f} :: bank",
+    ]);
+    assert_eq!(
+        german_of(&db, "bank"),
+        ["Bank {f}", "Bank {f}; Sitzbank {f}; Bankett {n}"]
+    );
+}
+
+#[test]
+fn the_shorter_entry_comes_before_the_longer_one() {
+    let db = database_with(&[
+        "Bank {f} (Geldinstitut, bei dem man ein Konto hat) :: bank",
+        "Bank {f} :: bench",
+    ]);
+    assert_eq!(
+        german_of(&db, "bank"),
+        [
+            "Bank {f}",
+            "Bank {f} (Geldinstitut, bei dem man ein Konto hat)"
+        ]
+    );
+}
+
+#[test]
+fn the_line_of_the_file_decides_when_everything_else_is_equal() {
+    let db = database_with(&["Bank {f} :: bank", "Bank {f} :: bench"]);
+    let ids: Vec<i64> = found(&db, "bank").iter().map(|hit| hit.0).collect();
+    assert_eq!(ids, [1, 2]);
+}
+
+#[test]
+fn an_alternative_spelling_ranks_below_a_term_of_the_same_class() {
+    let db = database_with(&["Fiten {n} :: x", "Fighten {n} <Fiten> :: y"]);
+    let ids: Vec<i64> = found(&db, "fiten").iter().map(|hit| hit.0).collect();
+    assert_eq!(ids, [1, 2]);
+}
+
+// =========================================================
+// Sentences
+// =========================================================
+
+#[test]
+fn a_sentence_comes_after_the_phrases_and_words_of_the_other_classes() {
+    let db = database_with(&[
+        "laufen | Er lief wie der Blitz. :: to run | He ran like lightning.",
+        "Laufen {n} | zum Laufen kommen :: running | to get going",
+    ]);
+    let hits = search(&db, "er lief", MAX_HITS).expect("runs").hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].class, Class::SentencePrefix);
+    let hits = search(&db, "blitz", MAX_HITS).expect("runs").hits;
+    assert_eq!(hits[0].class, Class::SentenceInnerWord);
+}
+
+#[test]
+fn a_word_of_a_sentence_ranks_below_a_phrase_with_the_word() {
+    let db = database_with(&[
+        "x | Er blitzt. :: y | He flashes.",
+        "Blitz {m} | der Blitz schlug ein :: lightning | the lightning struck",
+    ]);
+    let classes: Vec<Class> = search(&db, "blitz", MAX_HITS)
+        .expect("runs")
+        .hits
+        .iter()
+        .map(|hit| hit.class)
+        .collect();
+    assert_eq!(
+        classes,
+        [
+            Class::ExactHeadword,
+            Class::PrefixPhrase,
+            Class::SentenceInnerWord
+        ]
+    );
+}
+
+// =========================================================
+// Limit and the word table
+// =========================================================
+
+#[test]
+fn a_multi_word_query_looks_for_no_inner_words() {
+    let db = database_with(&["laufen schnell :: run fast"]);
+    let result = search(&db, "laufen schnell", MAX_HITS).expect("runs");
+    assert!(result.trace.iter().all(|trace| {
+        !matches!(
+            trace.class,
+            Class::InnerWordHeadword | Class::InnerWordPhrase | Class::SentenceInnerWord
+        )
+    }));
+}
+
+#[test]
+fn the_search_looks_for_one_hit_more_than_the_view_shows() {
+    assert_eq!(SEARCH_LIMIT, MAX_HITS + 1);
 }

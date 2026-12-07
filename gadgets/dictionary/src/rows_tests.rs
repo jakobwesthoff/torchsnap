@@ -38,10 +38,33 @@ fn the_synonym_index_counts_inside_the_part() {
 }
 
 #[test]
-fn only_the_first_part_is_a_head() {
-    let terms = terms("a | b :: c | d");
-    let heads: Vec<bool> = terms.iter().map(TermRow::is_head).collect();
-    assert_eq!(heads, [true, false, true, false]);
+fn a_term_is_a_headword_a_phrase_or_a_sentence() {
+    let terms = terms("a | b | Er lief. :: c | d | He ran.");
+    let kinds: Vec<i64> = terms.iter().map(TermRow::kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            KIND_HEADWORD,
+            KIND_PHRASE,
+            KIND_SENTENCE,
+            KIND_HEADWORD,
+            KIND_PHRASE,
+            KIND_SENTENCE
+        ]
+    );
+}
+
+#[test]
+fn a_sentence_in_the_first_part_is_still_a_sentence() {
+    let terms = terms("Hallo. :: Hello.");
+    assert_eq!(terms[0].kind(), KIND_SENTENCE);
+}
+
+#[test]
+fn a_term_knows_how_many_synonyms_its_part_has() {
+    let terms = terms("a; b; c | d :: x | y; z");
+    let counts: Vec<usize> = terms.iter().map(|term| term.synonyms).collect();
+    assert_eq!(counts, [3, 3, 3, 1, 1, 2, 2]);
 }
 
 #[test]
