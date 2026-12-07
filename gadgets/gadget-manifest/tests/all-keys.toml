@@ -47,6 +47,9 @@ local-network = ["http://nas.lan:8123"]
 read = ["${home}/.config/example/*"]
 pick = true
 
+[query]
+root = false
+
 [[permissions.command]]
 binary = "git"
 argv = [

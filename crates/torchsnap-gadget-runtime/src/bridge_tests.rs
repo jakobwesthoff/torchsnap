@@ -2383,6 +2383,18 @@ fn may_offer_inline_follows_the_inline_view_permission() {
     assert!(!Gadget::may_offer_inline(&plain));
 }
 
+#[test]
+fn a_gadget_answers_the_root_query_unless_its_manifest_leaves_it() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let plain = test_bridge("minimal-gadget", tmp.path()).expect("bridge");
+    let leaves = bridge_with_manifest_extra("[query]\nroot = false\n", tmp.path());
+    let stays = bridge_with_manifest_extra("[query]\nroot = true\n", tmp.path());
+
+    assert!(Gadget::answers_root_query(&plain), "a missing table asks");
+    assert!(Gadget::answers_root_query(&stays));
+    assert!(!Gadget::answers_root_query(&leaves));
+}
+
 /// Two searches of a gadget that may show an inline view, made in the
 /// orders `first` and `second`: `first` registers with the instance,
 /// then `second`, while the test holds the store, so both wait for it

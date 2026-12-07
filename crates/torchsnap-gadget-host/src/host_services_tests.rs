@@ -2307,6 +2307,99 @@ fn a_query_routed_to_a_view_calls_no_search() {
     assert_eq!(titles(&received), ["results row", "done"]);
 }
 
+/// A host with one running gadget `notes` that answers every search with
+/// a row, and the gadget.
+fn host_with_a_notes_gadget(gadget: MockGadget) -> (Fixture, Arc<MockGadget>) {
+    let mut fixture = fixture();
+    let gadget = Arc::new(
+        gadget.with_search_response(GadgetResponse::Results(vec![scored_entry("row", 100)])),
+    );
+    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    let context = fixture.context();
+    fixture.host.initialize_and_start(context);
+    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    (fixture, gadget)
+}
+
+#[test]
+fn the_root_search_asks_a_gadget_that_says_nothing_about_it() {
+    let (fixture, gadget) =
+        host_with_a_notes_gadget(MockGadget::new("notes").with_prefixes(&["n "]));
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(gadget.searches(), 1);
+    assert_eq!(titles(&received), ["results ", "results row", "done"]);
+}
+
+#[test]
+fn the_root_search_leaves_a_gadget_whose_manifest_says_root_false() {
+    let (fixture, gadget) = host_with_a_notes_gadget(
+        MockGadget::new("notes")
+            .with_prefixes(&["n "])
+            .leaving_the_root_search(),
+    );
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(
+        gadget.searches(),
+        0,
+        "no call for a keystroke without a prefix"
+    );
+    assert_eq!(titles(&received), ["results ", "done"]);
+}
+
+#[test]
+fn a_prefix_still_reaches_a_gadget_that_left_the_root_search() {
+    let (fixture, gadget) = host_with_a_notes_gadget(
+        MockGadget::new("notes")
+            .with_prefixes(&["n "])
+            .leaving_the_root_search(),
+    );
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("n milk", sink));
+
+    assert_eq!(gadget.searches(), 1);
+    assert_eq!(titles(&received), ["results row", "done"]);
+}
+
+#[test]
+fn a_gadget_that_left_the_root_search_does_not_hold_back_the_others() {
+    let mut fixture = fixture();
+    let quiet = Arc::new(
+        MockGadget::new("quiet")
+            .with_inline_permission()
+            .leaving_the_root_search()
+            .with_search_response(GadgetResponse::Results(vec![scored_entry("quiet", 100)])),
+    );
+    let loud = Arc::new(
+        MockGadget::new("loud")
+            .with_search_response(GadgetResponse::Results(vec![scored_entry("loud", 100)])),
+    );
+    fixture.add_gadget(Arc::clone(&quiet) as Arc<dyn Gadget>);
+    fixture.add_gadget(Arc::clone(&loud) as Arc<dyn Gadget>);
+    let context = fixture.context();
+    fixture.host.initialize_and_start(context);
+    for slot in &fixture.host.slots {
+        slot.running.store(true, Ordering::SeqCst);
+    }
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("milk", sink));
+
+    assert_eq!(quiet.searches(), 0);
+    assert_eq!(loud.searches(), 1);
+    assert!(titles(&received).contains(&"results loud".to_owned()));
+    assert!(
+        titles(&received).contains(&"done".to_owned()),
+        "the search ends although the left-out gadget may offer an inline view"
+    );
+}
+
 #[test]
 fn a_refresh_answers_the_prefix_search_again_and_sends_the_new_entries() {
     let (host, gadget, _, _sink, received, _arrived, _services) = refreshing_host("r:weather");

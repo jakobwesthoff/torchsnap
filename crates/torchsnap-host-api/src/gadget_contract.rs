@@ -194,6 +194,14 @@ pub trait Gadget: ErasedSearch {
         false
     }
 
+    /// Whether the root search, which runs without a prefix, asks the
+    /// gadget. A gadget that answers only through its prefixes and views
+    /// returns `false`, so the host leaves it out of every keystroke. The
+    /// default is `true`.
+    fn answers_root_query(&self) -> bool {
+        true
+    }
+
     /// Whether `disable()` does anything. The host waits for a gadget's
     /// `enable()` still in flight at quit so that `disable()` runs after
     /// it, and skips that wait for a gadget with nothing to disable.

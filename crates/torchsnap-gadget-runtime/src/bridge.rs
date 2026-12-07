@@ -1631,6 +1631,10 @@ impl Gadget for WasmGadgetBridge {
         self.inline_permitted()
     }
 
+    fn answers_root_query(&self) -> bool {
+        self.manifest.query.root
+    }
+
     fn view_sessions(&self) -> Option<Arc<dyn ViewSessions>> {
         self.slot.lane().map(|lane| lane as Arc<dyn ViewSessions>)
     }

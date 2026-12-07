@@ -2137,7 +2137,10 @@ impl GadgetHost {
         let mut inline_pending = 0usize;
 
         for slot in &self.slots {
-            if !slot.is_active() {
+            // A gadget that answers only through its prefixes and views
+            // takes no part in the search without a prefix: it gets no
+            // call, and nothing waits for it.
+            if !slot.is_active() || !slot.gadget.answers_root_query() {
                 continue;
             }
 

@@ -48,6 +48,9 @@ pub use storage::StorageDef;
 
 mod paths;
 
+pub mod query;
+pub use query::QueryDef;
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 
@@ -98,6 +101,10 @@ pub struct Manifest {
     /// or `[[permissions.command]]` arrays. Omitting `[permissions]`
     /// entirely means no capability is available (deny by default).
     pub permissions: Option<PermissionsDef>,
+
+    /// How the host asks the gadget for results, from `[query]`.
+    #[serde(default)]
+    pub query: QueryDef,
 
     /// The gadget's settings page from `[settings-page]` (ADR 15),
     /// checked against `[settings]` and `[shortcuts]` by `parse`.
@@ -496,6 +503,7 @@ impl Manifest {
             shortcuts: HashMap::new(),
             storage: None,
             permissions: None,
+            query: QueryDef::default(),
             settings_page: None,
             unknown_keys: Vec::new(),
         };
@@ -571,12 +579,13 @@ impl Manifest {
 /// The keys of the manifest's root that the host reads, as their TOML
 /// names. `settings-page` is read by the page parser and the rest by
 /// [`Manifest`].
-pub(crate) const ROOT_KEYS: [&str; 6] = [
+pub(crate) const ROOT_KEYS: [&str; 7] = [
     "gadget",
     "settings",
     "shortcuts",
     "storage",
     "permissions",
+    "query",
     "settings-page",
 ];
 

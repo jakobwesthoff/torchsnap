@@ -122,6 +122,7 @@ fn the_schema_lists_exactly_what_the_parser_reads() {
         ("permissions.opener", fields_of::<OpenerPermissionsDef>()),
         ("permissions.http", fields_of::<HttpPermissionsDef>()),
         ("permissions.filesystem", fields_of::<FsPermissionsDef>()),
+        ("query", fields_of::<crate::QueryDef>()),
         ("permissions.command[]", fields_of::<CommandPermissionDef>()),
     ];
     // The root is read by `Manifest` and, for the page, by the settings
@@ -161,6 +162,7 @@ fn every_table_of_the_schema_is_compared_with_a_type() {
         "permissions.opener",
         "permissions.http",
         "permissions.filesystem",
+        "query",
         "permissions.command[]",
     ]
     .into_iter()

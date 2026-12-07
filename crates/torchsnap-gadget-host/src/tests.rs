@@ -68,6 +68,7 @@ pub(super) struct MockGadget {
     catalog_entries: Vec<CatalogEntry>,
     search_response: Option<GadgetResponse>,
     may_offer_inline: bool,
+    answers_root_query: bool,
     execute_response: NativeOutcome,
     settings_page: Option<torchsnap_settings::page::SettingsPage>,
 }
@@ -83,6 +84,7 @@ impl MockGadget {
             catalog_entries: vec![],
             search_response: None,
             may_offer_inline: false,
+            answers_root_query: true,
             execute_response: NativeOutcome::none(),
             settings_page: None,
         }
@@ -131,6 +133,12 @@ impl MockGadget {
         self
     }
 
+    /// The manifest says `[query] root = false`.
+    pub(super) fn leaving_the_root_search(mut self) -> Self {
+        self.answers_root_query = false;
+        self
+    }
+
     pub(super) fn with_execute_response(mut self, response: NativeOutcome) -> Self {
         self.execute_response = response;
         self
@@ -144,6 +152,10 @@ impl Gadget for MockGadget {
 
     fn may_offer_inline(&self) -> bool {
         self.may_offer_inline
+    }
+
+    fn answers_root_query(&self) -> bool {
+        self.answers_root_query
     }
 
     fn search_prefixes(&self) -> Arc<[String]> {
