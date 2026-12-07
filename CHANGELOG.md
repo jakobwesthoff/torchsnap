@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0-beta.4] - 2026-12-07
+
 ### Added
 
 - The Dictionary gadget looks up German and English words in the Ding
@@ -2473,6 +2475,7 @@ self-updating. See [Known limitations](#known-limitations).
 - Settings, history, and gadgets cannot be exported or transferred between
   machines, and results cannot be pinned or favorited.
 
+[0.17.0-beta.4]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0-beta.4
 [0.17.0-beta.3]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0-beta.3
 [0.16.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.16.0
 [0.15.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.15.0

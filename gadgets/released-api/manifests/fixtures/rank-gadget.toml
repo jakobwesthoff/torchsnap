@@ -5,4 +5,4 @@ description = "Test-only fixture that ranks its search rows with the model crate
 version = "0.0.0"
 wasm = "rank_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.12"
+api = "0.13"

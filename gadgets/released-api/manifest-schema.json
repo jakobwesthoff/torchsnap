@@ -9,7 +9,14 @@
         "shortcuts": { "type": "map", "required": false },
         "storage": { "type": "table", "required": false },
         "permissions": { "type": "table", "required": false },
+        "query": { "type": "table", "required": false },
         "settings-page": { "type": "table", "required": false }
+      }
+    },
+    "query": {
+      "shape": "table",
+      "keys": {
+        "root": { "type": "boolean", "required": false }
       }
     },
     "gadget": {
@@ -81,7 +88,8 @@
     "permissions.filesystem": {
       "shape": "table",
       "keys": {
-        "read": { "type": "array of string", "required": true }
+        "read": { "type": "array of string", "required": false },
+        "pick": { "type": "boolean", "required": false }
       }
     },
     "permissions.command[]": {

@@ -8,7 +8,7 @@
 /// imports one without its grant is refused at load. `logging`, `platform`,
 /// `assets`, `requests`, `settings` and `frecency` are open to every
 /// gadget.
-package torchsnap:host@0.12.0;
+package torchsnap:host@0.13.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -146,11 +146,64 @@ interface sql-storage {
     other(string),
   }
 
+  /// Why a batch stopped, and where.
+  record batch-error {
+    /// The index of the row the batch stopped at. Absent when it stopped
+    /// before its first row (the statement is refused or does not
+    /// prepare) or when ending its own transaction failed: no row of the
+    /// batch stays then.
+    row: option<u32>,
+    error: sql-error,
+  }
+
+  /// When a transaction takes SQLite's write lock.
+  enum begin-mode {
+    /// With the first write.
+    deferred,
+    /// At once, so a lock another connection holds fails the begin and
+    /// not a later write.
+    immediate,
+  }
+
+  /// A transaction on the gadget's connection. It ends with `commit` or
+  /// `rollback`. A transaction that is dropped without either, because the
+  /// gadget let go of it or the task that held it was cancelled or
+  /// replaced, is rolled back by the host at once.
+  resource transaction {
+    /// Commits the transaction. A commit that fails leaves it open, so
+    /// the gadget can roll it back.
+    commit: func() -> result<_, sql-error>;
+    /// Rolls the transaction back.
+    rollback: func() -> result<_, sql-error>;
+  }
+
   resource sql-handle {
     /// Execute a statement that modifies data (INSERT,
     /// UPDATE, DELETE). Returns the number of rows
     /// affected.
     execute: func(sql: string, params: list<sql-value>) -> result<u64, sql-error>;
+    /// Runs the one statement `sql` once for each list of `rows`, prepared
+    /// once, and returns the rows it changed in all. The statement is an
+    /// INSERT, UPDATE, DELETE or REPLACE; any other, a SELECT, a `WITH`
+    /// and a transaction statement included, fails with `invalid-statement`.
+    ///
+    /// With no transaction open, the batch runs in one of its own and a
+    /// failing row undoes all of it. In an open transaction it joins it: a
+    /// failing row stops the batch, the rows before it stay in the
+    /// transaction, and the gadget decides whether to commit them.
+    ///
+    /// A batch runs under the call's time limit and its abort like a
+    /// statement, checked between two rows. The lists of `rows` count
+    /// against the hostcall fuel of this call (48 MiB): a call that
+    /// passes it traps. The SDK splits a larger batch into several calls.
+    execute-batch: func(sql: string, rows: list<list<sql-value>>) -> result<u64, batch-error>;
+    /// Begins a transaction on the gadget's connection. It fails with
+    /// `invalid-statement` while another is open, one begun by a `BEGIN`
+    /// statement included. While it is open, a `BEGIN`, `COMMIT`,
+    /// `END`, `ROLLBACK`, `SAVEPOINT` or `RELEASE` statement fails the same
+    /// way. A transaction left open when the instance ends is rolled back
+    /// then, as before.
+    begin: func(mode: begin-mode) -> result<transaction, sql-error>;
     /// Execute a SELECT and return all matching rows. Each
     /// row is a list of column values matching the SELECT's
     /// column order.
@@ -314,113 +367,6 @@ interface opener {
   reveal-path: func(path: string) -> result<_, opener-error>;
 }
 
-/// Read-only access to host filesystem paths declared in the gadget's
-/// manifest.
-///
-/// Gadgets declare an exact-or-glob allowlist under
-/// `[permissions.filesystem]` in `manifest.toml`. The host expands
-/// `${home}` / `${xdg-config}` / `${xdg-data}` substitutions (same
-/// vocabulary as `[[permissions.command]]` and `path_resolver::resolve`),
-/// canonicalizes the resulting patterns to resolve OS-level symlinks
-/// (`/var → /private/var` on macOS, etc.), compiles them into a
-/// `GlobSet`, and stores it on the per-gadget instance.
-///
-/// ```toml
-/// [permissions.filesystem]
-/// read = [
-///     "${xdg-config}/myapp/config.toml",
-///     "/var/lib/myapp/data/*.json",
-/// ]
-/// ```
-///
-/// Glob syntax: `*` matches a single path segment; `**` matches
-/// across segments. `?`, character classes, and brace alternation
-/// are intentionally not supported — a smaller surface area is
-/// easier to audit, and exact paths cover the common case.
-///
-/// At call time the host:
-/// 1. Rejects requested paths containing `..`, `.`, or `//` segments.
-/// 2. Canonicalizes the path via `std::fs::canonicalize`, which
-///    resolves symlinks all the way to the real target.
-/// 3. Matches the canonicalized real path against the manifest's
-///    canonicalized `GlobSet`. A match means "allowed"; anything
-///    else is `denied`.
-///
-/// The canonicalization step is what makes "follow symlinks" safe:
-/// a symlink located inside an allowed pattern that points outside
-/// the allow set is rejected because the resolved real path is no
-/// longer covered.
-///
-/// Each call blocks the guest until the host returns. WASM guests
-/// have no async runtime, and the host scheduler keeps other
-/// gadgets responsive while one gadget waits on a read.
-interface filesystem {
-  /// Error variants for `read`, `metadata` and the others of this
-  /// interface: one variant per semantic category, and `other` for what no
-  /// category names.
-  variant fs-error {
-    /// The request path validates and exists, but is not covered by
-    /// the gadget's manifest allowlist. Message is the request path
-    /// (post-canonicalization) for diagnostics.
-    denied(string),
-    /// The request path was syntactically rejected before I/O —
-    /// non-absolute, contained `..`/`.`/`//` segments, was empty,
-    /// or contained a NUL byte. Message includes the offending
-    /// path for diagnostics.
-    invalid-path(string),
-    /// The request path is well-formed but no such file exists.
-    not-found,
-    /// The file is in iCloud and not on this Mac. Only a view's call gets
-    /// this: any other call waits for the download. Read it in a task of
-    /// the gadget, which a view starts through `to_gadget`.
-    not-downloaded,
-    /// The file is longer than the host reads. The number is the limit in
-    /// bytes.
-    too-large(u64),
-    /// The path names something that is not a regular file: a directory,
-    /// a FIFO or a device.
-    not-a-file,
-    /// The host's filesystem layer reported an error while reading
-    /// (permission failure on the underlying file, I/O error,
-    /// canonicalization failure that wasn't `not-found`). Message
-    /// captures the OS-level diagnostic.
-    io(string),
-    /// A failure no case above names.
-    other(string),
-  }
-
-  /// Metadata about a file. `size-bytes` is the on-disk byte length;
-  /// `modified-unix-ms` is the modification time as Unix epoch
-  /// milliseconds; `is-symlink` reports whether the requested
-  /// path is itself a symlink — observed *before* symlink
-  /// resolution, so a gadget can tell when its allowlist let
-  /// it through a symlink rather than a real file.
-  record file-metadata {
-    size-bytes: u64,
-    modified-unix-ms: s64,
-    is-symlink: bool,
-  }
-
-  /// Read the full contents of `path`. Resolves symlinks; the real
-  /// target must also match the manifest allowlist. Gadgets that
-  /// need a string interpret the returned bytes themselves
-  /// (`String::from_utf8_lossy` etc.).
-  read: func(path: string) -> result<list<u8>, fs-error>;
-
-  /// Probe whether `path` is readable by this gadget. Returns
-  /// `true` when the path exists and is covered by the manifest
-  /// allowlist; `false` for *all* other reasons (path missing,
-  /// path denied, syntactically invalid, I/O error). The conflated
-  /// `false` is intentional — it lets a gadget walk a list of
-  /// candidate paths and pick the first usable one without
-  /// branching on error variants.
-  exists: func(path: string) -> bool;
-
-  /// Return metadata for `path`. Same allowlist gate as
-  /// `read`.
-  metadata: func(path: string) -> result<file-metadata, fs-error>;
-}
-
 /// Per-gadget asset access.
 ///
 /// Every WASM gadget can read files from inside its own `.torchsnap`
@@ -576,6 +522,175 @@ interface requests {
 
   /// Stop the work. No `completed` event follows. Unknown ids are ignored.
   cancel: func(request: request-id);
+}
+
+/// Read-only access to host filesystem paths declared in the gadget's
+/// manifest.
+///
+/// Gadgets declare an exact-or-glob allowlist under
+/// `[permissions.filesystem]` in `manifest.toml`. The host expands
+/// `${home}` / `${xdg-config}` / `${xdg-data}` substitutions (same
+/// vocabulary as `[[permissions.command]]` and `path_resolver::resolve`),
+/// canonicalizes the resulting patterns to resolve OS-level symlinks
+/// (`/var → /private/var` on macOS, etc.), compiles them into a
+/// `GlobSet`, and stores it on the per-gadget instance.
+///
+/// ```toml
+/// [permissions.filesystem]
+/// read = [
+///     "${xdg-config}/myapp/config.toml",
+///     "/var/lib/myapp/data/*.json",
+/// ]
+/// ```
+///
+/// Glob syntax: `*` matches a single path segment; `**` matches
+/// across segments. `?`, character classes, and brace alternation
+/// are intentionally not supported — a smaller surface area is
+/// easier to audit, and exact paths cover the common case.
+///
+/// At call time the host:
+/// 1. Rejects requested paths containing `..`, `.`, or `//` segments.
+/// 2. Canonicalizes the path via `std::fs::canonicalize`, which
+///    resolves symlinks all the way to the real target.
+/// 3. Matches the canonicalized real path against the manifest's
+///    canonicalized `GlobSet`. A match means "allowed"; anything
+///    else is `denied`.
+///
+/// The canonicalization step is what makes "follow symlinks" safe:
+/// a symlink located inside an allowed pattern that points outside
+/// the allow set is rejected because the resolved real path is no
+/// longer covered.
+///
+/// Each call blocks the guest until the host returns. WASM guests
+/// have no async runtime, and the host scheduler keeps other
+/// gadgets responsive while one gadget waits on a read.
+interface filesystem {
+  use requests.{request-id, start-error};
+
+  /// Error variants for `read`, `metadata` and the others of this
+  /// interface: one variant per semantic category, and `other` for what no
+  /// category names.
+  variant fs-error {
+    /// The request path validates and exists, but is not covered by
+    /// the gadget's manifest allowlist. Message is the request path
+    /// (post-canonicalization) for diagnostics.
+    denied(string),
+    /// The request path was syntactically rejected before I/O —
+    /// non-absolute, contained `..`/`.`/`//` segments, was empty,
+    /// or contained a NUL byte. Message includes the offending
+    /// path for diagnostics.
+    invalid-path(string),
+    /// The request path is well-formed but no such file exists.
+    not-found,
+    /// The file is in iCloud and not on this Mac. Only a view's call gets
+    /// this: any other call waits for the download. Read it in a task of
+    /// the gadget, which a view starts through `to_gadget`.
+    not-downloaded,
+    /// The file is longer than the host reads. The number is the limit in
+    /// bytes.
+    too-large(u64),
+    /// The path names something that is not a regular file: a directory,
+    /// a FIFO or a device.
+    not-a-file,
+    /// The host's filesystem layer reported an error while reading
+    /// (permission failure on the underlying file, I/O error,
+    /// canonicalization failure that wasn't `not-found`). Message
+    /// captures the OS-level diagnostic.
+    io(string),
+    /// A failure no case above names.
+    other(string),
+  }
+
+  /// Metadata about a file. `size-bytes` is the on-disk byte length;
+  /// `modified-unix-ms` is the modification time as Unix epoch
+  /// milliseconds; `is-symlink` reports whether the requested
+  /// path is itself a symlink — observed *before* symlink
+  /// resolution, so a gadget can tell when its allowlist let
+  /// it through a symlink rather than a real file.
+  record file-metadata {
+    size-bytes: u64,
+    modified-unix-ms: s64,
+    is-symlink: bool,
+  }
+
+  /// An open regular file. It reads the file that was opened: a rename
+  /// over its path does not change what it reads. It closes when the
+  /// gadget drops it and when the instance ends. A gadget holds at most 8
+  /// at a time.
+  resource file-reader {
+    /// The length of the file when it was opened.
+    size-bytes: func() -> u64;
+    /// The modification time of the file when it was opened, as Unix
+    /// epoch milliseconds.
+    modified-unix-ms: func() -> s64;
+    /// Up to `max-bytes` bytes from `offset`. Shorter only at the end of
+    /// the file, and empty at or past it. A `max-bytes` over 16 MiB fails
+    /// with `too-large`, which carries that limit. The bytes are those of
+    /// the opened file as they are now: a write to it since the open shows.
+    read-at: func(offset: u64, max-bytes: u32) -> result<list<u8>, fs-error>;
+  }
+
+  /// A file the user chose in the system's file panel, opened for reading.
+  /// The reader is for exactly that file; it grants nothing else and lives
+  /// as long as any other reader.
+  record picked-file {
+    /// The name of the file, without its directory.
+    name: string,
+    reader: file-reader,
+  }
+
+  /// Why a pick gave no file. A panel the user cancelled is not an error:
+  /// `take-pick-file` answers `ok(none)`.
+  variant pick-error {
+    /// The user chose a file whose last extension is none of those the
+    /// gadget asked for. The string is a sentence for the user, such as
+    /// `notes.pdf is not a .txt or .gz file`.
+    wrong-extension(string),
+    /// No panel could be shown, or the chosen file cannot be opened: it is
+    /// gone, not a regular file, or the gadget holds 8 readers already.
+    other(string),
+  }
+
+  /// Read the full contents of `path`. Resolves symlinks; the real
+  /// target must also match the manifest allowlist. Gadgets that
+  /// need a string interpret the returned bytes themselves
+  /// (`String::from_utf8_lossy` etc.).
+  read: func(path: string) -> result<list<u8>, fs-error>;
+
+  /// Probe whether `path` is readable by this gadget. Returns
+  /// `true` when the path exists and is covered by the manifest
+  /// allowlist; `false` for *all* other reasons (path missing,
+  /// path denied, syntactically invalid, I/O error). The conflated
+  /// `false` is intentional — it lets a gadget walk a list of
+  /// candidate paths and pick the first usable one without
+  /// branching on error variants.
+  exists: func(path: string) -> bool;
+
+  /// Return metadata for `path`. Same allowlist gate as
+  /// `read`.
+  metadata: func(path: string) -> result<file-metadata, fs-error>;
+
+  /// Open the file at `path` for reading in parts. The allowlist, the
+  /// canonical match, the refusal to follow a symlink and the rule that
+  /// the path names a regular file are those of `read`; the file's length
+  /// is no limit. Fails with `other` while 8 readers are open.
+  open-read: func(path: string) -> result<file-reader, fs-error>;
+
+  /// Open the system's file panel for one file. Needs
+  /// `[permissions.filesystem] pick = true`, else `start-error.denied`. The
+  /// panel lists all files; the host checks the last extension of the
+  /// choice against `extensions` (lowercase, without a dot, compared without
+  /// regard to case; an empty list takes any file), so `de-en.txt.gz` has
+  /// `gz`. While a panel of the gadget is open, another start answers
+  /// `start-error.busy`, also when the gadget dropped its request: the host
+  /// cannot close a panel, so it stays on screen until the user answers it.
+  /// The gadget's other calls run while the panel waits.
+  start-pick-file: func(extensions: list<string>) -> result<request-id, start-error>;
+
+  /// The outcome of a pick whose `completed` event arrived: `ok(none)` when
+  /// the user cancelled. `none` when the host holds none: already taken, or
+  /// the call that delivered the event has returned.
+  take-pick-file: func(request: request-id) -> option<result<option<picked-file>, pick-error>>;
 }
 
 /// Shared host service that fetches, caches, and serves per-domain

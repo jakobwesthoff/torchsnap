@@ -1,0 +1,63 @@
+[gadget]
+id = "dictionary"
+name = "Dictionary"
+description = "Look up German and English words in the Ding word list"
+version = "0.1.0"
+wasm = "dictionary_gadget.wasm"
+icon = "heroicons:book-open"
+api = "0.13"
+
+[permissions]
+clipboard = true
+
+[permissions.filesystem]
+pick = true
+
+[permissions.http]
+origins = ["https://ftp.tu-chemnitz.de"]
+
+[query]
+root = false
+
+[storage.sql]
+max-size = "512 MiB"
+migrations = [
+    "migrations/001_init.sql",
+]
+
+[[settings-page.section]]
+title = "Dictionary data"
+[[settings-page.section.item]]
+type = "note"
+text = "The word list comes from Ding at TU Chemnitz. Download it here, or download the file yourself and import it."
+link = { label = "Download page (TU Chemnitz)", url = "https://ftp.tu-chemnitz.de/pub/Local/urz/ding/de-en-devel/" }
+[[settings-page.section.item]]
+type = "action"
+id = "download"
+label = "Download word list"
+description = "Fetches the current Ding word list from TU Chemnitz and replaces the installed one."
+button = "Download"
+[[settings-page.section.item]]
+type = "action"
+id = "import"
+label = "Import word list file"
+description = "Reads a de-en.txt file or its .gz archive that you downloaded. Importing replaces the installed word list."
+button = "Import…"
+[[settings-page.section.item]]
+type = "view"
+view = "status"
+[[settings-page.section.item]]
+type = "action"
+id = "remove"
+label = "Remove the dictionary data"
+description = "Deletes the imported word list. The file you imported stays where it is."
+button = "Remove"
+style = "destructive"
+confirm = "Remove the imported dictionary?"
+
+[[settings-page.section]]
+title = "About the data"
+[[settings-page.section.item]]
+type = "note"
+text = "Ding by Frank Richter, TU Chemnitz, GPL 2 or later"
+link = { label = "Ding project page", url = "https://dict.zero-g.net/" }
