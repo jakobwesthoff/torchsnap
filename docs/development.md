@@ -871,6 +871,12 @@ of the process is replaced, by the gadget's `Edge`:
 | `gadget-awake` | Awake | `Edge::Amphetamine`: Amphetamine's bundle below a made-up filesystem root and an `osascript` that answers "running, no session". Awake looks for a backend on macOS only, so the scene is skipped elsewhere (`skipped/gadget-awake.txt`); the icon of Amphetamine comes from the Mac's application lookup. |
 | `gadget-zerotier` | ZeroTier | `ZeroTierService`, a server on a free port that answers `/status` and `/network` with one made-up network. `Edge::LocalService` gives the gadget an HTTP capability built from its manifest that sends requests for the granted `localhost:9993` to that port, so the scene renders while a real ZeroTier holds 9993. The gadget gets a made-up token through its `manual_token` setting. |
 
+The Dictionary's launcher picture needs imported data, which no scene
+installs. `gadget-dictionary` is a `GalleryScene` over the tree that the
+launcher screenshot tests draw for `dict laufen`
+(`screenshots/dictionary.rs`, which mirrors the gadget's view). It runs no
+gadget and lands in the gallery directory itself.
+
 `just docs-gallery` stages the bundled gadgets (`just stage-bundled-gadgets`)
 and packs ZeroTier (`just build-gadget zerotier`) first. A scene whose
 gadget has no build fails and names the command; it never skips, since a

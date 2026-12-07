@@ -898,3 +898,27 @@ fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
         );
     }
 }
+
+// =========================================================
+// The Dictionary's picture
+// =========================================================
+
+#[test]
+fn the_dictionary_scene_is_a_view_the_host_accepts() {
+    let tree = (GADGET_DICTIONARY.tree)();
+
+    let checked = checked_with_markdown(&tree);
+
+    assert!(checked.is_ok(), "{:?}", checked.err());
+}
+
+#[test]
+fn the_dictionary_scene_types_the_prefix_of_the_gadget_and_its_query() {
+    assert_eq!(GADGET_DICTIONARY.name, "gadget-dictionary");
+    assert_eq!(GADGET_DICTIONARY.query, "dict laufen");
+    assert!(
+        GADGET_DICTIONARY
+            .query
+            .starts_with(GADGET_DICTIONARY.prefix)
+    );
+}

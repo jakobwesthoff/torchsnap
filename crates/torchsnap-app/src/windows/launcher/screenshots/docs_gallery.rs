@@ -602,6 +602,14 @@ macro_rules! site_tests {
     };
 }
 
+/// The Dictionary's view for `dict laufen`, written beside the pictures of
+/// the other gadgets' views. The tree is the one the launcher scenes of
+/// `dictionary.rs` draw, which mirror the gadget's `DictView`.
+const GADGET_DICTIONARY: GalleryScene =
+    GalleryScene::new("gadget-dictionary", "dict laufen", "dict ", || {
+        super::dictionary::tree(super::dictionary::DictScene::Laufen)
+    });
+
 site_tests! {
     docs_gallery_site_launcher => rows::LAUNCHER,
     docs_gallery_site_mascot_cosplay => rows::MASCOT_COSPLAY,
@@ -638,6 +646,7 @@ view_site_tests! {
 }
 
 gallery_tests! {
+    docs_gallery_gadget_dictionary => GADGET_DICTIONARY,
     docs_gallery_primitives_div => primitives::DIV,
     docs_gallery_primitives_div_grid => primitives::DIV_GRID,
     docs_gallery_primitives_icon => primitives::ICON,
