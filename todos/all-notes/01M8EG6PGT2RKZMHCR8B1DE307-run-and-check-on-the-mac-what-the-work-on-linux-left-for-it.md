@@ -99,6 +99,12 @@ What remains:
   bundle, pick a file with the system file panel on a gadget's page
   (the panel shows all files; the host checks the extension after the
   pick), and check Remove.
+- The dictionary gadget (2026-12-07, built and tested on Linux only):
+  record the macOS references of its 28 scenes,
+  `launcher-view-dictionary-*` and `settings-dictionary-*` in light and
+  dark, and look at them. In a bundle, download the word list from its
+  settings page, import a picked `.gz`, and type `dict laufen` while an
+  import runs.
 
 ## Done when
 
