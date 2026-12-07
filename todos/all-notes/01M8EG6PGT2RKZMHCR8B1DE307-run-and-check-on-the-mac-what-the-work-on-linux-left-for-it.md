@@ -91,14 +91,6 @@ What remains:
   In a bundle, check that a left click on the menu bar icon toggles the
   launcher, a right click opens the menu, a menu item reaches the app, and
   the icon is tinted in a light and a dark menu bar.
-- `filesystem::pick_file` from an accessory app (ADR 0066): the
-  dictionary's download, Import…, the file panel (all files listed, a `.pdf`
-  refused with "<name> is not a .txt or .gz file", Cancel, no second panel,
-  the launcher answering while the panel is open) and `dict` searches during
-  an import were checked on 2026-12-07 on a copy of the bundle that ran as a
-  regular app (`LSUIElement` removed, its own bundle id), since computer use
-  cannot target an accessory app. Left: in the real bundle, press Import…
-  and check that the panel comes to the front and takes focus.
 
 ## Done when
 
