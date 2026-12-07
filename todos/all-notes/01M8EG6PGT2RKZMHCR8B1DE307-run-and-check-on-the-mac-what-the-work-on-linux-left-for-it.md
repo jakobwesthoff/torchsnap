@@ -98,13 +98,10 @@ What remains:
   file" in the status), Cancel changes nothing, and the launcher still
   answers while the panel is open. A second press of Import… while the panel
   is open does not open another.
-- The dictionary gadget (2026-12-07, built and tested on Linux only):
-  record the macOS references of its 28 scenes,
-  `launcher-view-dictionary-*` and `settings-dictionary-*` in light and
-  dark, and look at them (the settings scenes show the Download and Import…
-  actions). In a bundle, download the word list from its settings page,
-  import a picked `.gz` with Import…, and type `dict laufen` while an import
-  runs.
+- The dictionary gadget (2026-12-07, built and tested on Linux only; its
+  macOS references are recorded): in a bundle, download the word list from
+  its settings page, import a picked `.gz` with Import…, and type
+  `dict laufen` while an import runs.
 
 ## Done when
 
