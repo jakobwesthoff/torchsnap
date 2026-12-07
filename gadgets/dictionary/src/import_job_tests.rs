@@ -21,6 +21,17 @@ use crate::test_support::*;
 
 const MANY_CHUNKS: usize = 100_000;
 
+/// Lets the sleeps of the tasks pass until nothing waits any more.
+fn finish_tasks(gadget: &mut TestGadget<Dictionary>) {
+    for _ in 0..MANY_CHUNKS {
+        if testing::pending().is_empty() {
+            return;
+        }
+        drop(testing::elapse(gadget, Duration::from_millis(50)));
+    }
+    panic!("the tasks do not end");
+}
+
 fn gzip(text: &str) -> Vec<u8> {
     let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
     encoder
@@ -320,6 +331,35 @@ fn a_second_import_writes_the_next_generation_and_removes_the_first() {
     assert_eq!(count_of("entry", 2), 12);
     assert_eq!(count("entry"), 12);
     assert_eq!(count("term"), 48);
+}
+
+/// The pages the database holds free.
+fn free_pages() -> i64 {
+    match sql_storage::connection()
+        .query("SELECT freelist_count FROM pragma_freelist_count", &[])
+        .expect("the free pages read")[0][0]
+    {
+        SqlValue::Integer(pages) => pages,
+        ref other => panic!("not a count: {other:?}"),
+    }
+}
+
+#[test]
+fn a_re_import_gives_the_pages_of_the_old_generation_back_to_the_file() {
+    let mut gadget = started();
+    import(&mut gadget, &numbered_list(300));
+    pick(&mut gadget, "again.txt", numbered_list(300).as_bytes(), 2);
+    run_import(&mut gadget, MANY_CHUNKS);
+    finish_tasks(&mut gadget);
+    assert_eq!(free_pages(), 0);
+}
+
+#[test]
+fn the_first_import_leaves_the_file_alone() {
+    let mut gadget = started();
+    import(&mut gadget, &numbered_list(300));
+    finish_tasks(&mut gadget);
+    assert!(testing::pending().is_empty());
 }
 
 #[test]

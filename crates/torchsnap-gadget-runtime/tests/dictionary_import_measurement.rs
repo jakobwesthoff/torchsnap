@@ -8,8 +8,10 @@
 //!
 //! The test is ignored by default. It needs
 //!
-//! - `TORCHSNAP_DING_FILE`: the path of `de-en.txt.gz` (the gadget reads
-//!   a whole file at most 16 MiB long, which the plain 28 MB file exceeds),
+//! - `TORCHSNAP_DING_FILE`: the path of `de-en.txt` or `de-en.txt.gz`. The
+//!   test copies it to where the host keeps the copy of a picked file,
+//!   writes the `data-file` record the host writes, and the gadget reads
+//!   it through `filesystem::open_read`,
 //! - a release build of the gadget: `cargo build --release -p
 //!   dictionary-gadget` in `gadgets/`.
 //!
@@ -18,19 +20,32 @@
 //! dictionary_import_measurement -- --ignored --nocapture`. It prints
 //! what it measured; nothing is asserted but that the import ends with
 //! the data of the header and a search finds an entry.
+//!
+//! The launcher's view is open during the imports, as the launcher has it
+//! open while the user types behind the prefix: every keystroke is a
+//! `Query` event of the session and its latency is the time to the next
+//! `Update` message. The gadget's import job runs as a task of the gadget
+//! and ends with a log line, which the test waits for.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
-use torchsnap_caps::{CapRequest, ClipboardCap, FilesystemCap, ProvisionedCaps, SqlStorageCap};
+use torchsnap_caps::{
+    CapRequest, ClipboardCap, FilesystemCap, HttpCap, PathResolverCap, ProvisionedCaps,
+    SqlStorageCap,
+};
 use torchsnap_console::Collector;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_source::source::{DirectorySource, GadgetSource};
-use torchsnap_host_api::gadget_contract::{ErasedSearch, Gadget};
+use torchsnap_host_api::gadget_contract::Gadget;
+use torchsnap_host_api::views::{
+    CollectionExcerpt, OpenView, SessionId, UiEvent, ViewMessage, ViewSessions,
+};
+use torchsnap_settings::{Durability, FileSettingsStore, GadgetSettings, SettingsStore};
 
 // =========================================================
 // The gadget under test
@@ -89,6 +104,7 @@ fn provision(
     source: &Arc<dyn GadgetSource + Send + Sync>,
     data: &Path,
     gadget_data: &Path,
+    store: &Arc<dyn SettingsStore>,
 ) -> Arc<ProvisionedCaps> {
     let mut caps = ProvisionedCaps {
         opener: None,
@@ -132,7 +148,31 @@ fn provision(
             CapRequest::Clipboard => {
                 caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));
             }
-            // The settings and the other interfaces the gadget does not call.
+            // No origin is permitted: the measurement imports a file and
+            // never downloads.
+            CapRequest::Http { .. } => {
+                caps.http = Some(Arc::new(HttpCap::new(Vec::new())));
+            }
+            // The gadget names the copy of the picked file with it.
+            CapRequest::PathResolver => {
+                let paths = GadgetPaths {
+                    platform: Arc::new(PlatformPaths {
+                        home: data.join("home"),
+                        xdg_config: data.join("xdg-config"),
+                        xdg_data: data.join("xdg-data"),
+                    }),
+                    gadget_data: gadget_data.to_path_buf(),
+                    gadget_archive: PathBuf::new(),
+                };
+                caps.path_resolver = Some(Arc::new(PathResolverCap::new(Arc::new(paths))));
+            }
+            CapRequest::Settings => {
+                caps.settings = Some(Arc::new(GadgetSettings::new(
+                    Arc::clone(store),
+                    &torchsnap_gadget_manifest::test_support::gid("dictionary"),
+                )));
+            }
+            // The other interfaces the gadget does not call.
             _ => {}
         }
     }
@@ -187,11 +227,132 @@ impl Latencies {
     }
 }
 
+/// The launcher's view of the gadget, open the way the launcher keeps it
+/// while the user types behind the prefix.
+struct Typing {
+    sessions: Arc<dyn ViewSessions>,
+    session: SessionId,
+    messages: tokio::sync::mpsc::UnboundedReceiver<ViewMessage>,
+}
+
+impl Typing {
+    fn open(bridge: &WasmGadgetBridge) -> Self {
+        let sessions = Gadget::view_sessions(bridge).expect("an enabled gadget has sessions");
+        let (sink, messages) = tokio::sync::mpsc::unbounded_channel();
+        let session = sessions
+            .open(
+                OpenView {
+                    view: "dictionary".to_owned(),
+                    surface: Default::default(),
+                    argument: None,
+                    query: String::new(),
+                    stamp: None,
+                    rebuild: false,
+                    remembered: None,
+                },
+                sink,
+            )
+            .expect("the view opens");
+        let mut typing = Self {
+            sessions,
+            session,
+            messages,
+        };
+        typing.next_update();
+        typing
+    }
+
+    /// The next update of the session, whatever caused it.
+    fn next_update(&mut self) -> ViewMessage {
+        torchsnap_base::runtime::block_on(async {
+            tokio::time::timeout(Duration::from_secs(120), async {
+                loop {
+                    let message = self.messages.recv().await.expect("the session stays open");
+                    if matches!(message, ViewMessage::Update { .. }) {
+                        return message;
+                    }
+                }
+            })
+            .await
+            .expect("an update comes")
+        })
+    }
+
+    /// One keystroke the way the launcher handles it: the query becomes
+    /// `text`, and once the update covers it the launcher wants the first
+    /// rows of the list, which the gadget builds in a call of their own.
+    /// Returns the time until the rows came, or until the update when the
+    /// session held the rows already.
+    fn type_query(&mut self, text: &str) -> Duration {
+        let (searched, _) = self.type_and_see(text);
+        let wanted = Instant::now();
+        self.sessions.want_excerpt(
+            self.session,
+            CollectionExcerpt {
+                key_path: "hits".to_owned(),
+                start: 0,
+                count: 20,
+                selected: None,
+                visible: 0..20,
+            },
+        );
+        match self.update_within(Duration::from_millis(100)) {
+            Some(_) => searched + wanted.elapsed(),
+            None => searched,
+        }
+    }
+
+    /// The next update, if one comes within `limit`.
+    fn update_within(&mut self, limit: Duration) -> Option<ViewMessage> {
+        torchsnap_base::runtime::block_on(async {
+            tokio::time::timeout(limit, async {
+                loop {
+                    let message = self.messages.recv().await.expect("the session stays open");
+                    if matches!(message, ViewMessage::Update { .. }) {
+                        return message;
+                    }
+                }
+            })
+            .await
+            .ok()
+        })
+    }
+
+    /// The update that covers a keystroke, and the time to it.
+    fn type_and_see(&mut self, text: &str) -> (Duration, ViewMessage) {
+        let call = Instant::now();
+        let seq = self
+            .sessions
+            .send(self.session, UiEvent::Query(text.to_owned()), None)
+            .expect("the session is open");
+        loop {
+            let message = self.next_update();
+            let ViewMessage::Update { covered, .. } = &message else {
+                unreachable!("next_update returns updates");
+            };
+            if *covered >= seq {
+                return (call.elapsed(), message);
+            }
+        }
+    }
+}
+
 struct Measurement<'a> {
     bridge: &'a WasmGadgetBridge,
     collector: &'a Collector,
     database: &'a Path,
+    store: &'a Arc<dyn SettingsStore>,
 }
+
+/// The log lines that end an import and a removal.
+const IMPORT_ENDS: [&str; 2] = [
+    "The dictionary import finished",
+    "The dictionary import ended without data",
+];
+const REMOVAL_ENDS: [&str; 2] = [
+    "The dictionary data was removed",
+    "Removing the dictionary data failed",
+];
 
 impl Measurement<'_> {
     /// The messages of the gadget's records that start with `prefix`.
@@ -204,25 +365,36 @@ impl Measurement<'_> {
             .collect()
     }
 
-    /// Waits until the gadget logged `count` messages that start with
-    /// `ended`, calling it the way the launcher does meanwhile: a search
-    /// behind the prefix and a settings action, every 25 ms. Returns the
-    /// elapsed time, the latencies of the two calls and the largest store
-    /// seen.
-    fn wait_for(&self, ended: &str, count: usize) -> (Duration, Latencies, Latencies, u64) {
+    fn count_of(&self, prefixes: &[&str]) -> usize {
+        prefixes
+            .iter()
+            .map(|prefix| self.messages(prefix).len())
+            .sum()
+    }
+
+    /// Waits until the gadget logged `count` of the `ends` lines, typing
+    /// the way a user does meanwhile (a keystroke every 25 ms, with the
+    /// text growing and shrinking) and sending a settings action every
+    /// fourth round. Returns the elapsed time, the latencies of the two
+    /// calls and the largest store seen.
+    fn wait_for(
+        &self,
+        typing: &mut Typing,
+        ends: &[&str],
+        count: usize,
+    ) -> (Duration, Latencies, Latencies, u64) {
         let started = Instant::now();
-        let (mut searches, mut actions) = (Latencies::default(), Latencies::default());
+        let (mut keystrokes, mut actions) = (Latencies::default(), Latencies::default());
         let mut peak = 0;
-        let mut round = 0_u64;
-        while self.messages(ended).len() < count {
+        let mut round = 0_usize;
+        let texts = ["h", "ha", "hau", "haus", "hau", "ha"];
+        while self.count_of(ends) < count {
             assert!(
                 started.elapsed() < Duration::from_secs(900),
-                "{ended} did not come within 15 minutes"
+                "{ends:?} did not come within 15 minutes"
             );
             std::thread::sleep(Duration::from_millis(25));
-            let call = Instant::now();
-            let _ = ErasedSearch::search(self.bridge, "haus", Some("dict "));
-            searches.add(call.elapsed());
+            keystrokes.add(typing.type_query(texts[round % texts.len()]));
             if round.is_multiple_of(4) {
                 let call = Instant::now();
                 drop(Gadget::settings_action(self.bridge, "probe"));
@@ -231,44 +403,55 @@ impl Measurement<'_> {
             round += 1;
             peak = peak.max(store_bytes(self.database));
         }
-        (started.elapsed(), searches, actions, peak)
+        (started.elapsed(), keystrokes, actions, peak)
     }
 
-    fn set_data_file(&self, value: &str) {
-        Gadget::setting_changed(self.bridge, "data-file", serde_json::json!(value));
+    /// What the host does when the user picks a file: the copy is in
+    /// place, the setting holds the record, the gadget hears the change.
+    fn pick(&self, name: &str, size: u64, picked_at: i64) {
+        let record = serde_json::json!({"name": name, "size": size, "picked_at": picked_at});
+        self.store
+            .set("gadgets.dictionary.data-file", record.clone());
+        Gadget::setting_changed(self.bridge, "data-file", record);
     }
 
-    /// One search the way the launcher asks, timed from outside, with the
-    /// gadget's own record of it.
-    fn search(&self, query: &str) -> (Duration, Option<String>) {
-        let before = self.messages("dictionary search").len();
-        let call = Instant::now();
-        let _ = ErasedSearch::search(self.bridge, query, Some("dict "));
-        let elapsed = call.elapsed();
-        let records = self.messages("dictionary search");
-        (elapsed, records.get(before).cloned())
+    fn remove_file(&self) {
+        let record = serde_json::json!("");
+        self.store
+            .set("gadgets.dictionary.data-file", record.clone());
+        Gadget::setting_changed(self.bridge, "data-file", record);
     }
 }
 
+fn mib(bytes: u64) -> f64 {
+    bytes as f64 / 1_048_576.0
+}
+
 #[test]
-#[ignore = "needs TORCHSNAP_DING_FILE (the .gz) and a release build of the dictionary gadget"]
+#[ignore = "needs TORCHSNAP_DING_FILE and a release build of the dictionary gadget"]
 fn measure_a_full_import_of_the_real_word_list() {
-    let file = std::env::var("TORCHSNAP_DING_FILE").expect("TORCHSNAP_DING_FILE names the .gz");
-    assert!(
-        file.ends_with(".gz"),
-        "the gadget reads a whole file of at most 16 MiB, so name the .gz, not {file}"
-    );
+    let file = std::env::var("TORCHSNAP_DING_FILE").expect("TORCHSNAP_DING_FILE names the file");
     let _runtime = torchsnap_base::runtime::handle().enter();
     let data = tempfile::tempdir().expect("a data directory is made");
     let gadget_data = data.path().join("gadget-home").join("dictionary");
     let files = gadget_data.join("files");
     std::fs::create_dir_all(&files).expect("the files directory is made");
-    let word_list = files.join("de-en.txt.gz");
-    std::fs::copy(&file, &word_list).expect("the word list copies");
+    let copy = files.join("data-file");
+    std::fs::copy(&file, &copy).expect("the word list copies");
+    let size = std::fs::metadata(&copy).expect("the copy exists").len();
+    let name = Path::new(&file)
+        .file_name()
+        .expect("the file has a name")
+        .to_string_lossy()
+        .into_owned();
 
     let source_directory = tempfile::tempdir().expect("a source directory is made");
     let source = built_dictionary(source_directory.path());
-    let caps = provision(&source, data.path(), &gadget_data);
+    let store: Arc<dyn SettingsStore> = Arc::new(
+        FileSettingsStore::open(data.path().join("settings.json"), Durability::Synced)
+            .expect("settings open"),
+    );
+    let caps = provision(&source, data.path(), &gadget_data, &store);
     let collector = Collector::new(true);
     let manifest = source.manifest().clone();
     let compile_cache = compile_cache(&source);
@@ -289,77 +472,113 @@ fn measure_a_full_import_of_the_real_word_list() {
         bridge: &bridge,
         collector: &collector,
         database: &database,
+        store: &store,
     };
+    let mut typing = Typing::open(&bridge);
 
     // ---- first import ---------------------------------------
-    let path = word_list.to_string_lossy().into_owned();
-    measurement.set_data_file(&path);
-    let (wall, searches, actions, peak) = measurement.wait_for("dictionary import ended", 1);
-    let first = measurement.messages("dictionary import ended")[0].clone();
+    measurement.pick(&name, size, 1);
+    let (wall, keystrokes, actions, peak) = measurement.wait_for(&mut typing, &IMPORT_ENDS, 1);
     let steady = store_bytes(&database);
-    println!("== first import\nwall {wall:?}\n{first}");
-    println!("searches during it: {}", searches.describe());
+    println!("== first import\nwall {wall:?}");
+    for line in measurement.messages("The dictionary import took") {
+        println!("{line}");
+    }
+    println!("keystrokes during it: {}", keystrokes.describe());
     println!("settings actions during it: {}", actions.describe());
     println!(
         "store: {:.1} MiB after, {:.1} MiB at the peak",
-        steady as f64 / 1_048_576.0,
-        peak as f64 / 1_048_576.0
+        mib(steady),
+        mib(peak)
     );
-    assert!(first.contains("Ok("), "the import failed: {first}");
+    assert_eq!(
+        measurement.messages("The dictionary import finished").len(),
+        1,
+        "the import failed: {:?}",
+        measurement.messages("The dictionary import ended")
+    );
 
-    // ---- searches on the imported data ----------------------
-    println!("== searches on the imported data (end to end, then the gadget's own record)");
+    // ---- keystrokes on the imported data --------------------
+    println!("== keystrokes on the imported data (the whole round trip through the view)");
     for query in ["s", "a", "sc", "be", "sch", "ein", "run", "laufen"] {
-        let mut times = Vec::new();
-        let mut record = None;
-        for _ in 0..7 {
-            let (elapsed, logged) = measurement.search(query);
-            times.push(elapsed);
-            record = logged.or(record);
-        }
+        let mut times: Vec<Duration> = (0..7).map(|_| typing.type_query(query)).collect();
         times.sort();
         println!(
-            "{query:>8}: min {:?}, median {:?}, max {:?}\n          {}",
+            "{query:>8}: min {:?}, median {:?}, max {:?}",
             times[0],
             times[times.len() / 2],
             times[times.len() - 1],
-            record.unwrap_or_default()
         );
     }
-    let (_, found) = measurement.search("laufen");
+
+    // A new session shows the hits of the data in its first tree.
+    typing.sessions.close(typing.session);
+    let mut typing = Typing::open(&bridge);
+    let (_, shown) = typing.type_and_see("laufen");
     assert!(
-        found.is_some_and(|record| !record.contains(": 0 hits")),
-        "a search finds an entry"
+        format!("{shown:?}").contains("to run"),
+        "a view opened after the import shows the hits of laufen"
     );
 
     // ---- re-import over the existing data -------------------
-    let before = measurement.messages("dictionary import ended").len();
-    measurement.set_data_file(&path);
-    let (wall, searches, actions, peak) =
-        measurement.wait_for("dictionary import ended", before + 1);
-    let second = measurement.messages("dictionary import ended")[before].clone();
+    let before = measurement.count_of(&IMPORT_ENDS);
+    measurement.pick(&name, size, 2);
+    let (wall, keystrokes, actions, peak) =
+        measurement.wait_for(&mut typing, &IMPORT_ENDS, before + 1);
     let after = store_bytes(&database);
-    println!("== re-import over existing data\nwall {wall:?}\n{second}");
+    println!("== re-import over existing data\nwall {wall:?}");
+    for line in measurement
+        .messages("The dictionary import took")
+        .iter()
+        .skip(1)
+    {
+        println!("{line}");
+    }
     println!(
-        "searches during it (the old data answers): {}",
-        searches.describe()
+        "keystrokes during it (the old data answers while the card shows): {}",
+        keystrokes.describe()
     );
     println!("settings actions during it: {}", actions.describe());
     println!(
         "store: {:.1} MiB after, {:.1} MiB at the peak",
-        after as f64 / 1_048_576.0,
-        peak as f64 / 1_048_576.0
+        mib(after),
+        mib(peak)
     );
-    assert!(second.contains("Ok("), "the re-import failed: {second}");
+    assert_eq!(
+        measurement.messages("The dictionary import finished").len(),
+        2,
+        "the re-import failed"
+    );
 
-    // ---- removal and vacuum ---------------------------------
-    measurement.set_data_file("");
-    let (wall, _, _, _) = measurement.wait_for("dictionary removal ended", 1);
-    let removal = measurement.messages("dictionary removal ended")[0].clone();
+    // ---- vacuum after the re-import -------------------------
+    // The gadget cannot vacuum inside a job transaction, so the time is
+    // taken on the database file itself with the gadget stopped, which
+    // is the longest a VACUUM of the full store runs.
+    typing.sessions.close(typing.session);
+    Gadget::disable(&bridge);
+    let before_vacuum = store_bytes(&database);
+    let connection = rusqlite::Connection::open(&database).expect("the database opens");
+    let started = Instant::now();
+    connection.execute_batch("VACUUM").expect("the vacuum runs");
     println!(
-        "== removal\nwall {wall:?}\n{removal}\nstore after the vacuum: {:.1} MiB",
-        store_bytes(&database) as f64 / 1_048_576.0
+        "== vacuum after the re-import\n{:?}, store {:.1} MiB before, {:.1} MiB after",
+        started.elapsed(),
+        mib(before_vacuum),
+        mib(store_bytes(&database))
     );
+    drop(connection);
 
+    // ---- removal and its vacuum -----------------------------
+    Gadget::enable(&bridge).expect("the gadget enables again");
+    let mut typing = Typing::open(&bridge);
+    measurement.remove_file();
+    let (wall, _, _, _) = measurement.wait_for(&mut typing, &REMOVAL_ENDS, 1);
+    println!(
+        "== removal\nwall {wall:?}\nstore after the vacuum: {:.1} MiB",
+        mib(store_bytes(&database))
+    );
+    for line in measurement.messages("The dictionary removal in detail") {
+        println!("{line}");
+    }
     Gadget::disable(&bridge);
 }

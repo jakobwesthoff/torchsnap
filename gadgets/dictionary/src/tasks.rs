@@ -16,6 +16,7 @@ use torchsnap_gadget_sdk::prelude::*;
 use crate::import::{self, SourceInfo};
 use crate::import_job::{ImportJob, keep_download};
 use crate::settings_view::{StatusMsg, StatusView};
+use crate::sql::meta_get;
 use crate::view::{DictView, ViewMsg};
 
 /// The key of the `file` item of the settings page.
@@ -122,4 +123,23 @@ pub async fn removal_task() -> RemovalReport {
         rows_ms,
         vacuum_ms: vacuumed.elapsed().as_millis() as u64,
     }
+}
+
+/// Whether the import that just ended replaced an earlier one. Its rows
+/// left free pages in the file, which the first import does not.
+pub fn replaced_a_generation() -> bool {
+    meta_get(&sql_storage::connection(), import::META_ACTIVE_GEN)
+        .ok()
+        .flatten()
+        .and_then(|generation| generation.parse::<i64>().ok())
+        .is_some_and(|generation| generation > 1)
+}
+
+/// Gives the free pages of the old generation back to the file, in a call
+/// of its own: a `VACUUM` of the full store took about half a second, which
+/// a keystroke would wait for, and it cannot run inside a job's chunk.
+pub fn vacuum_task() -> Result<(), String> {
+    sql_storage::connection()
+        .vacuum()
+        .map_err(|error| error.to_string())
 }

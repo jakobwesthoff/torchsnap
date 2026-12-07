@@ -38,7 +38,8 @@ use import_job::{Checkpoint, ImportJob, options};
 use settings_view::StatusView;
 use status::{ImportSource, read_status, record_failure, set_downloading, write_source};
 use tasks::{
-    DATA_FILE_KEY, RemovalReport, download_task, picked_file_info, removal_task, tell_views,
+    DATA_FILE_KEY, RemovalReport, download_task, picked_file_info, removal_task,
+    replaced_a_generation, tell_views, vacuum_task,
 };
 use view::DictView;
 
@@ -47,6 +48,7 @@ const DOWNLOAD_TASK: &str = "download";
 
 /// The task that removes the data.
 const REMOVAL_TASK: &str = "removal";
+const VACUUM_TASK: &str = "vacuum";
 
 pub struct Dictionary;
 
@@ -58,6 +60,8 @@ pub enum Msg {
     Downloaded(Result<u64, String>),
     /// The removal task ended.
     RemovalEnded(RemovalReport),
+    /// The file shrank after a re-import, or why it did not.
+    Vacuumed(Result<(), String>),
     /// Import again from where the last import took its text.
     Retry,
 }
@@ -121,7 +125,7 @@ impl Gadget for Dictionary {
                 Cmd::none()
             }
             GadgetEvent::Msg(Msg::ImportEnded(outcome)) => {
-                match outcome {
+                match &outcome {
                     JobOutcome::Done => info!("The dictionary import finished"),
                     JobOutcome::Ended(reason) => {
                         warn!("The dictionary import ended without data: {reason:?}");
@@ -129,6 +133,17 @@ impl Gadget for Dictionary {
                     _ => {}
                 }
                 tell_views();
+                if matches!(outcome, JobOutcome::Done) && replaced_a_generation() {
+                    Cmd::task(VACUUM_TASK, async { Msg::Vacuumed(vacuum_task()) })
+                } else {
+                    Cmd::none()
+                }
+            }
+            GadgetEvent::Msg(Msg::Vacuumed(result)) => {
+                match result {
+                    Ok(()) => debug!("The dictionary file shrank after the re-import"),
+                    Err(reason) => warn!("Shrinking the dictionary file failed: {reason}"),
+                }
                 Cmd::none()
             }
             GadgetEvent::Msg(Msg::RemovalEnded(report)) => {
