@@ -70,6 +70,9 @@ pub enum FilesystemCapError {
         "the file is in iCloud and not downloaded; read it in a task of the gadget, which a view starts through to_gadget"
     )]
     Dataless,
+    /// The gadget holds as many open readers as it may.
+    #[error("{limit} files are open for reading already; close one first")]
+    TooManyOpen { limit: usize },
 }
 
 // =========================================================
@@ -83,6 +86,61 @@ pub struct FileMetadata {
     pub size: u64,
     pub modified_unix_ms: i64,
     pub is_symlink: bool,
+}
+
+// =========================================================
+// OpenedFile
+// =========================================================
+
+/// The most readers a gadget holds open at a time.
+pub const MAX_OPEN_READERS: usize = 8;
+
+/// A regular file a gadget opened for reading in parts. It holds the file
+/// itself, so a rename over its path changes nothing it reads. The place it
+/// takes of the gadget's [`MAX_OPEN_READERS`] is free again when it drops.
+#[derive(Debug)]
+pub struct OpenedFile {
+    file: std::fs::File,
+    size: u64,
+    modified_unix_ms: i64,
+    _place: OpenPlace,
+}
+
+/// One of the places for open readers, given back on drop.
+#[derive(Debug)]
+struct OpenPlace(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Drop for OpenPlace {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl OpenedFile {
+    /// The length of the file when it was opened.
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    /// The modification time of the file when it was opened.
+    pub fn modified_unix_ms(&self) -> i64 {
+        self.modified_unix_ms
+    }
+
+    /// Up to `max_bytes` from `offset`, which a read of the whole file
+    /// would not take either when it passes the read cap: the same limit
+    /// applies to one part. Fewer bytes only at the end of the file.
+    pub fn read_at(&self, offset: u64, max_bytes: u32) -> Result<Vec<u8>, FilesystemCapError> {
+        if u64::from(max_bytes) > MAX_FILE_READ_BYTES {
+            return Err(FilesystemCapError::TooLarge {
+                limit: MAX_FILE_READ_BYTES,
+            });
+        }
+        let max = usize::try_from(max_bytes).expect("a read is at most the cap, which fits");
+        tokio::task::block_in_place(|| {
+            fs_read::read_range(&self.file, offset, max).map_err(FilesystemCapError::Io)
+        })
+    }
 }
 
 // =========================================================
@@ -147,16 +205,25 @@ impl DiskLocation for BelowRoot {
 
 pub struct FilesystemCap {
     allowlist: FsAllowlist,
+    /// How many readers of this cap are open.
+    open_readers: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl FilesystemCap {
+    fn with(allowlist: FsAllowlist) -> Self {
+        Self {
+            allowlist,
+            open_readers: std::sync::Arc::default(),
+        }
+    }
+
     /// Compile manifest `[permissions.filesystem] read = [...]`
     /// patterns into a capability. Each pattern is substituted
     /// via the resolver, canonicalized, and compiled into a
     /// `GlobSet`.
     pub fn new(patterns: &[String], resolver: &impl PathResolver) -> anyhow::Result<Self> {
         let allowlist = compile_fs_patterns(patterns, resolver)?;
-        Ok(Self { allowlist })
+        Ok(Self::with(allowlist))
     }
 
     /// Like [`FilesystemCap::new`], with the whole filesystem moved below
@@ -200,7 +267,7 @@ impl FilesystemCap {
             anyhow::bail!("the pattern \"{outside}\" lies outside the test root \"{text}\"");
         }
         allowlist.location = Box::new(BelowRoot(root));
-        Ok(Self { allowlist })
+        Ok(Self::with(allowlist))
     }
 
     /// Read the contents of `path` if it passes validation
@@ -225,6 +292,55 @@ impl FilesystemCap {
                 },
             )
         })
+    }
+
+    /// Open the regular file at `path` for reads in parts, under the checks
+    /// of [`FilesystemCap::read_file`] except its size cap. The gadget
+    /// holds at most [`MAX_OPEN_READERS`] of them.
+    pub fn open_reader(
+        &self,
+        path: &str,
+        refuse_dataless: bool,
+    ) -> Result<OpenedFile, FilesystemCapError> {
+        tokio::task::block_in_place(|| {
+            let canonical = resolve_request(&self.allowlist, path)?;
+            let place = self.take_open_place()?;
+            let (file, size) = fs_read::open_for_reading(&canonical, refuse_dataless).map_err(
+                |error| match error {
+                    FileReadError::NotRegular => FilesystemCapError::NotAFile,
+                    FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge { limit },
+                    FileReadError::Dataless => FilesystemCapError::Dataless,
+                    FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        FilesystemCapError::NotFound
+                    }
+                    FileReadError::Io(e) => FilesystemCapError::Io(e),
+                },
+            )?;
+            let modified_unix_ms = file
+                .metadata()
+                .and_then(|metadata| metadata.modified())
+                .map_or(0, unix_ms);
+            Ok(OpenedFile {
+                file,
+                size,
+                modified_unix_ms,
+                _place: place,
+            })
+        })
+    }
+
+    fn take_open_place(&self) -> Result<OpenPlace, FilesystemCapError> {
+        use std::sync::atomic::Ordering;
+        let taken = self.open_readers.fetch_add(1, Ordering::SeqCst);
+        // The place is owned from here, so a refusal gives it back.
+        let place = OpenPlace(std::sync::Arc::clone(&self.open_readers));
+        if taken >= MAX_OPEN_READERS {
+            drop(place);
+            return Err(FilesystemCapError::TooManyOpen {
+                limit: MAX_OPEN_READERS,
+            });
+        }
+        Ok(place)
     }
 
     /// Check whether `path` exists and is permitted by the

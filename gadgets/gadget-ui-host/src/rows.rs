@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Checks the rows of a search response and of a published catalog, which
-//! stay data records in gadget API 0.12: the trees of views, inline views
+//! stay data records in gadget API 0.13: the trees of views, inline views
 //! and stats are trees of primitives (`primitive_check`).
 //!
 //! The decoder (`decode`) has refused what the types cannot hold, among

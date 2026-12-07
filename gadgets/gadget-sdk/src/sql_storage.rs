@@ -17,9 +17,12 @@
 //!   `vec![SqlValue::from("x"), SqlValue::from(42_i64)]` works
 //!   without hand-written `Text(..)` / `Integer(..)` calls.
 //!
-//! Higher-level patterns (`derive(FromRow)`,
-//! `transaction(|tx| …)`, named bind parameters) are left for
-//! a future iteration once gadget authors actually motivate
+//! - `SqlHandle::execute_batch` runs one statement for many rows in one
+//!   host call, and `SqlHandle::begin` starts a [`Transaction`] that the
+//!   host rolls back when it is dropped.
+//!
+//! Higher-level patterns (`derive(FromRow)`, named bind parameters) are
+//! left for a future iteration once gadget authors actually motivate
 //! them.
 
 use crate::imports::sql_storage as host;
@@ -143,6 +146,58 @@ impl SqlHandle {
             .map_err(Into::into)
     }
 
+    /// Run the one statement `sql`, an INSERT, UPDATE, DELETE or REPLACE,
+    /// once for each of `rows` and return the rows it changed in all. The
+    /// host prepares it once and runs it under the call's time limit, which
+    /// is far faster than one [`SqlHandle::execute`] per row.
+    ///
+    /// With no transaction open, the whole batch is atomic: a failing row
+    /// undoes the rows before it, and the error names the failing row by
+    /// its index in `rows`. A batch too large for one host call is split
+    /// into several, inside a transaction of the SDK's own so it stays
+    /// atomic. In a transaction of the gadget's, with [`Transaction`] or its
+    /// own `BEGIN`, the rows before a failing one stay in that transaction
+    /// for the gadget to keep or roll back.
+    pub fn execute_batch(&self, sql: &str, rows: &[Vec<SqlValue>]) -> Result<u64, BatchError> {
+        let host = self.open().map_err(BatchError::before_any_row)?;
+        if rows.len() < 2 || split_by_cost(rows, BATCH_CALL_BYTES).len() < 2 {
+            return run_calls(host, sql, rows);
+        }
+        // Several calls: one transaction makes them one batch. When one is
+        // open already, the batch joins it, which is the rule of a batch in
+        // a transaction.
+        let transaction = match host.begin(wit::BeginMode::Immediate) {
+            Ok(transaction) => Some(transaction),
+            Err(wit::SqlError::InvalidStatement(_)) => None,
+            Err(error) => return Err(BatchError::before_any_row(error.into())),
+        };
+        let changed = run_calls(host, sql, rows)?;
+        if let Some(transaction) = transaction {
+            transaction
+                .commit()
+                .map_err(|error| BatchError::before_any_row(error.into()))?;
+        }
+        Ok(changed)
+    }
+
+    /// Begin a transaction. It fails with [`SqlError::InvalidStatement`]
+    /// while another is open, one that the gadget began with a `BEGIN`
+    /// statement included. While the transaction is open, a `BEGIN`,
+    /// `COMMIT`, `END`, `ROLLBACK`, `SAVEPOINT` or `RELEASE` statement on
+    /// the handle fails the same way.
+    ///
+    /// The host rolls the transaction back when it is dropped without a
+    /// [`Transaction::commit`], also when the task that holds it is
+    /// cancelled, so `?` on an error leaves nothing open.
+    pub fn begin(&self, mode: BeginMode) -> Result<Transaction<'_>, SqlError> {
+        let host = self.open()?;
+        let inner = host.begin(mode.into())?;
+        Ok(Transaction {
+            handle: self,
+            inner,
+        })
+    }
+
     /// Rebuild the database without the free pages that deleted rows left,
     /// so the file shrinks. Run it from `update` or a task, not from
     /// `query.answer`; it fails inside an open transaction.
@@ -151,8 +206,188 @@ impl SqlHandle {
     }
 }
 
+/// When a transaction takes SQLite's write lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BeginMode {
+    /// With the first write.
+    Deferred,
+    /// At once, so a lock that another connection holds fails the begin and
+    /// not a later write.
+    Immediate,
+}
+
+impl From<BeginMode> for wit::BeginMode {
+    fn from(mode: BeginMode) -> Self {
+        match mode {
+            BeginMode::Deferred => Self::Deferred,
+            BeginMode::Immediate => Self::Immediate,
+        }
+    }
+}
+
+/// A transaction on the gadget's connection, from [`SqlHandle::begin`].
+/// Its statements are those of the handle, which it borrows. End it with
+/// [`Transaction::commit`] or [`Transaction::rollback`]; dropping it does
+/// the second.
+pub struct Transaction<'handle> {
+    handle: &'handle SqlHandle,
+    inner: host::Transaction,
+}
+
+impl Transaction<'_> {
+    /// [`SqlHandle::execute`], inside the transaction. A failing statement
+    /// leaves the transaction open.
+    pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
+        self.handle.execute(sql, params)
+    }
+
+    /// [`SqlHandle::query`], inside the transaction.
+    pub fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
+        self.handle.query(sql, params)
+    }
+
+    /// [`SqlHandle::execute_batch`], inside the transaction: it joins it
+    /// and never ends it. A failing row stops the batch and the rows before
+    /// it stay for the gadget to keep or roll back.
+    pub fn execute_batch(&self, sql: &str, rows: &[Vec<SqlValue>]) -> Result<u64, BatchError> {
+        let host = self.handle.open().map_err(BatchError::before_any_row)?;
+        run_calls(host, sql, rows)
+    }
+
+    /// Commit the transaction. A commit that fails ends the transaction as
+    /// a drop does: the host rolls it back.
+    pub fn commit(self) -> Result<(), SqlError> {
+        self.inner.commit().map_err(Into::into)
+    }
+
+    /// Roll the transaction back.
+    pub fn rollback(self) -> Result<(), SqlError> {
+        self.inner.rollback().map_err(Into::into)
+    }
+}
+
 fn to_host(params: &[SqlValue]) -> Vec<wit::SqlValue> {
     params.iter().cloned().map(Into::into).collect()
+}
+
+// =========================================================
+// Batches
+// =========================================================
+
+/// Why a batch stopped, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchError {
+    /// The index in the whole list of the row the batch stopped at. `None`
+    /// when it stopped before its first row (the statement is refused or
+    /// does not prepare) or when ending its own transaction failed: no row
+    /// of the batch stays then.
+    pub row: Option<usize>,
+    /// What went wrong.
+    pub error: SqlError,
+}
+
+impl std::fmt::Display for BatchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.row {
+            Some(row) => write!(f, "row {row} of the batch: {}", self.error),
+            None => write!(f, "{}", self.error),
+        }
+    }
+}
+
+impl std::error::Error for BatchError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+impl BatchError {
+    fn before_any_row(error: SqlError) -> Self {
+        Self { row: None, error }
+    }
+
+    /// The failure of a call that ran rows from `first` of the whole list.
+    fn of_call(failure: wit::BatchError, first: usize) -> Self {
+        Self {
+            row: failure.row.map(|row| first + row as usize),
+            error: failure.error.into(),
+        }
+    }
+}
+
+/// What the host's call may take of the lifted rows of one call. The host
+/// stops a guest whose call passes 48 MiB of lifted data (ADR 0045), so a
+/// batch is split well below that.
+const BATCH_CALL_BYTES: usize = 8 * 1024 * 1024;
+
+/// What a row takes in the host call beyond its values: the entry in the
+/// outer list, which holds the inner list's pointer and length.
+const ROW_COST: usize = 8;
+
+/// What each value takes in the inner list, whatever its class.
+const VALUE_COST: usize = 16;
+
+/// The bytes the host lifts for `row`: its values, plus the text or the
+/// blob behind each.
+fn row_cost(row: &[SqlValue]) -> usize {
+    ROW_COST
+        + row
+            .iter()
+            .map(|value| {
+                VALUE_COST
+                    + match value {
+                        SqlValue::Text(text) => text.len(),
+                        SqlValue::Blob(bytes) => bytes.len(),
+                        SqlValue::Null | SqlValue::Integer(_) | SqlValue::Real(_) => 0,
+                    }
+            })
+            .sum::<usize>()
+}
+
+/// `rows` cut into runs, in order, of at most `budget` bytes of
+/// [`row_cost`]. A row over the budget alone is a run of its own.
+fn split_by_cost(rows: &[Vec<SqlValue>], budget: usize) -> Vec<&[Vec<SqlValue>]> {
+    let mut calls = Vec::new();
+    let mut start = 0;
+    let mut used = 0;
+    for (at, row) in rows.iter().enumerate() {
+        let cost = row_cost(row);
+        if at > start && used + cost > budget {
+            calls.push(&rows[start..at]);
+            start = at;
+            used = 0;
+        }
+        used += cost;
+    }
+    if start < rows.len() {
+        calls.push(&rows[start..]);
+    }
+    calls
+}
+
+fn rows_to_host(rows: &[Vec<SqlValue>]) -> Vec<Vec<wit::SqlValue>> {
+    rows.iter().map(|row| to_host(row)).collect()
+}
+
+/// Runs `rows` in the calls [`split_by_cost`] makes of them, as part of
+/// whatever transaction is open on `handle`. A failure names the row by its
+/// index in all of `rows`.
+fn run_calls(host: &host::SqlHandle, sql: &str, rows: &[Vec<SqlValue>]) -> Result<u64, BatchError> {
+    let mut changed = 0u64;
+    let mut first = 0;
+    // A batch with no rows is still one call, which checks the statement.
+    let calls = if rows.is_empty() {
+        vec![rows]
+    } else {
+        split_by_cost(rows, BATCH_CALL_BYTES)
+    };
+    for call in calls {
+        changed += host
+            .execute_batch(sql, &rows_to_host(call))
+            .map_err(|failure| BatchError::of_call(failure, first))?;
+        first += call.len();
+    }
+    Ok(changed)
 }
 
 // =========================================================

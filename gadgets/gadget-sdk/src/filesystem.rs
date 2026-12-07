@@ -96,6 +96,45 @@ pub fn metadata(path: &str) -> Result<FileMetadata, FsError> {
         .map_err(Into::into)
 }
 
+/// An open file, read in parts: a file that the whole-file [`read`] refuses
+/// as too large can be read this way. It holds the file itself, so a rename
+/// over its path does not change what it reads. It closes when it drops and
+/// when the instance ends, and a gadget holds at most 8 at a time.
+pub struct FileReader {
+    inner: crate::imports::filesystem::FileReader,
+}
+
+impl FileReader {
+    /// The length of the file when it was opened.
+    pub fn size_bytes(&self) -> u64 {
+        self.inner.size_bytes()
+    }
+
+    /// The modification time of the file when it was opened, as Unix epoch
+    /// milliseconds. With the size, it tells a gadget that a file is not the
+    /// one it read before.
+    pub fn modified_unix_ms(&self) -> i64 {
+        self.inner.modified_unix_ms()
+    }
+
+    /// Up to `max_bytes` bytes from `offset`. Fewer only at the end of the
+    /// file, and none at or past it. A `max_bytes` over 16 MiB fails with
+    /// [`FsError::TooLarge`], which carries that limit.
+    pub fn read_at(&self, offset: u64, max_bytes: u32) -> Result<Vec<u8>, FsError> {
+        self.inner.read_at(offset, max_bytes).map_err(Into::into)
+    }
+}
+
+/// Open the file at `path` for reading in parts. The allowlist, the
+/// canonical match, the refusal to follow a symlink and the rule that the
+/// path names a regular file are those of [`read`]; the file's length is no
+/// limit. Fails with [`FsError::Other`] while 8 readers are open.
+pub fn open_read(path: &str) -> Result<FileReader, FsError> {
+    crate::imports::filesystem::open_read(path)
+        .map(|inner| FileReader { inner })
+        .map_err(Into::into)
+}
+
 #[cfg(test)]
 #[path = "filesystem_tests.rs"]
 mod tests;

@@ -14,7 +14,7 @@ test-support = ["dep:tempfile"]
 
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
-torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest" }
+torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest" }
 anyhow = "1"
 globset = "0.4.18"
 regex = "1.12.3"
@@ -23,9 +23,9 @@ thiserror = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
+torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 tempfile = "3.27.0"
-torchsnap-gadget-sql = { version = "0.12.0", path = "../../gadgets/gadget-sql" }
+torchsnap-gadget-sql = { version = "0.13.0", path = "../../gadgets/gadget-sql" }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 
 [target."cfg(unix)".dev-dependencies]

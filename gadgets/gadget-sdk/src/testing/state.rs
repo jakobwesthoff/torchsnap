@@ -132,6 +132,10 @@ pub(crate) struct State {
     pub frecency_enabled: bool,
     pub frecency_items: Vec<FrecencyItem>,
     pub files: HashMap<String, Vec<u8>>,
+    /// The modification times a test gave its files, as Unix milliseconds.
+    pub file_times: HashMap<String, i64>,
+    /// How many readers the gadget holds open.
+    pub open_readers: usize,
     pub assets: HashMap<String, Vec<u8>>,
     pub assets_read: Vec<String>,
     pub os: Os,
@@ -166,6 +170,12 @@ pub(crate) struct State {
     pub sql_failures: Vec<crate::torchsnap::host::sql_storage::SqlError>,
     /// The failure of the next `connection()`, which the test asked for.
     pub connection_failure: Option<crate::torchsnap::host::sql_storage::SqlError>,
+    /// The transaction the gadget holds as a resource, 0 for none.
+    pub sql_transaction: u64,
+    /// The last number handed to a transaction.
+    pub sql_last_transaction: u64,
+    /// How many rows each `execute-batch` call carried, oldest first.
+    pub sql_batch_calls: Vec<usize>,
 }
 
 impl Default for State {
@@ -181,6 +191,8 @@ impl Default for State {
             frecency_enabled: true,
             frecency_items: Vec::new(),
             files: HashMap::new(),
+            file_times: HashMap::new(),
+            open_readers: 0,
             assets: HashMap::new(),
             assets_read: Vec::new(),
             os: Os::Macos,
@@ -200,6 +212,9 @@ impl Default for State {
             refusals: Vec::new(),
             sql_failures: Vec::new(),
             connection_failure: None,
+            sql_transaction: 0,
+            sql_last_transaction: 0,
+            sql_batch_calls: Vec::new(),
         }
     }
 }

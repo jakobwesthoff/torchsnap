@@ -14,6 +14,8 @@ Amended by [55. Run an FTS5 rebuild in a gadget call under the call's time limit
 
 Amended by [60. Count a gadget call's time limit in wall time and give a gadget one teardown time](0060-count-a-gadget-call-s-time-limit-in-wall-time-and-give-a-gadget-one-teardown-time.md)
 
+Amended by [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies

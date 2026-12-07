@@ -78,7 +78,15 @@ pub fn open_regular_file(canonical: &Path) -> Result<(std::fs::File, u64), FileR
 }
 
 /// [`open_regular_file`], refusing a dataless file before the open when
-/// `refuse_dataless`, since opening one starts its download.
+/// `refuse_dataless`, since opening one starts its download. The handle is
+/// for reads in parts ([`read_range`]).
+pub fn open_for_reading(
+    canonical: &Path,
+    refuse_dataless: bool,
+) -> Result<(std::fs::File, u64), FileReadError> {
+    open_checked(canonical, refuse_dataless)
+}
+
 fn open_checked(
     canonical: &Path,
     refuse_dataless: bool,
@@ -178,6 +186,38 @@ pub fn regular_length(file: &std::fs::File) -> Result<u64, FileReadError> {
         return Err(FileReadError::NotRegular);
     }
     Ok(opened.len())
+}
+
+/// Up to `max` bytes of `file` from `offset`, fewer only where the file
+/// ends, and none at or past its end. The read does not move the file's
+/// position, so a handle serves reads in any order. The buffer is
+/// reserved for what the file holds past `offset`, not for `max`.
+pub fn read_range(file: &std::fs::File, offset: u64, max: usize) -> std::io::Result<Vec<u8>> {
+    let left = file.metadata()?.len().saturating_sub(offset);
+    let wanted = usize::try_from(left).map_or(max, |left| left.min(max));
+    let mut bytes = vec![0u8; wanted];
+    let mut filled = 0;
+    while filled < wanted {
+        // A file shorter than its length said, because it was cut after the
+        // look, ends the read there.
+        let read = read_at(file, offset + filled as u64, &mut bytes[filled..])?;
+        if read == 0 {
+            break;
+        }
+        filled += read;
+    }
+    bytes.truncate(filled);
+    Ok(bytes)
+}
+
+#[cfg(unix)]
+fn read_at(file: &std::fs::File, offset: u64, buffer: &mut [u8]) -> std::io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, offset)
+}
+
+#[cfg(windows)]
+fn read_at(file: &std::fs::File, offset: u64, buffer: &mut [u8]) -> std::io::Result<usize> {
+    std::os::windows::fs::FileExt::seek_read(file, buffer, offset)
 }
 
 /// Read the regular file at the canonical path `canonical`, refusing more

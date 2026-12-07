@@ -127,3 +127,102 @@ fn a_read_of_exactly_the_cap_succeeds_and_one_more_byte_is_refused() {
         "{error:?}"
     );
 }
+
+// ─── Reading a range of an open file ──────────────────────
+
+fn ten_bytes() -> (tempfile::TempDir, std::fs::File) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("digits.txt");
+    std::fs::write(&path, b"0123456789").expect("write");
+    let file = std::fs::File::open(&path).expect("open");
+    (dir, file)
+}
+
+#[test]
+fn a_range_in_the_middle_of_a_file_reads_exactly_its_bytes() {
+    let (_dir, file) = ten_bytes();
+
+    assert_eq!(read_range(&file, 3, 4).expect("reads"), b"3456");
+}
+
+#[test]
+fn a_range_that_reaches_past_the_end_is_cut_there() {
+    let (_dir, file) = ten_bytes();
+
+    assert_eq!(read_range(&file, 7, 100).expect("reads"), b"789");
+}
+
+#[test]
+fn a_range_at_or_past_the_end_is_empty() {
+    let (_dir, file) = ten_bytes();
+
+    assert_eq!(read_range(&file, 10, 4).expect("reads"), b"");
+    assert_eq!(read_range(&file, 11, 4).expect("reads"), b"");
+    assert_eq!(read_range(&file, u64::MAX, 4).expect("reads"), b"");
+}
+
+#[test]
+fn a_range_of_no_bytes_is_empty() {
+    let (_dir, file) = ten_bytes();
+
+    assert_eq!(read_range(&file, 2, 0).expect("reads"), b"");
+}
+
+#[test]
+fn reads_in_any_order_do_not_disturb_each_other() {
+    let (_dir, file) = ten_bytes();
+
+    assert_eq!(read_range(&file, 8, 2).expect("reads"), b"89");
+    assert_eq!(read_range(&file, 0, 2).expect("reads"), b"01");
+    assert_eq!(read_range(&file, 8, 2).expect("reads"), b"89");
+}
+
+#[test]
+fn a_range_does_not_reserve_what_the_file_cannot_give() {
+    let (_dir, file) = ten_bytes();
+
+    let bytes = read_range(&file, 0, u32::MAX as usize).expect("reads");
+
+    assert_eq!(bytes, b"0123456789");
+    assert!(bytes.capacity() < 1024 * 1024, "{}", bytes.capacity());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_open_file_keeps_its_content_when_a_new_file_is_renamed_over_its_path() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("list.txt");
+    std::fs::write(&path, b"old content").expect("write");
+    let canonical = path.canonicalize().expect("canonical");
+    let (file, length) = open_for_reading(&canonical, false).expect("opens");
+    let replacement = dir.path().join("list.txt.new");
+    std::fs::write(&replacement, b"new").expect("write");
+
+    std::fs::rename(&replacement, &path).expect("rename over");
+
+    assert_eq!(length, 11);
+    assert_eq!(read_range(&file, 0, 100).expect("reads"), b"old content");
+}
+
+#[test]
+fn opening_for_reading_refuses_what_is_no_regular_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let canonical = dir.path().canonicalize().expect("canonical");
+
+    let error = open_for_reading(&canonical, false).expect_err("a directory is no file");
+
+    assert!(matches!(error, FileReadError::NotRegular), "{error:?}");
+}
+
+#[test]
+fn opening_for_reading_reports_a_missing_file_as_io_not_found() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let canonical = dir.path().canonicalize().expect("canonical");
+
+    let error = open_for_reading(&canonical.join("gone.txt"), false).expect_err("no such file");
+
+    assert!(
+        matches!(&error, FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "{error:?}"
+    );
+}

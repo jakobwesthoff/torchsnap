@@ -211,7 +211,7 @@ mod planted {
         assert!(test_support_violations("planted", manifest).is_empty());
     }
 
-    const SDK_MANIFEST: &str = "[dependencies]\ntorchsnap-gadget-ui-host = { version = \"0.12.0\", path = \"../gadget-ui-host\", optional = true }\n\n[features]\ntesting = [\"dep:torchsnap-gadget-ui-host\"]\n";
+    const SDK_MANIFEST: &str = "[dependencies]\ntorchsnap-gadget-ui-host = { version = \"0.13.0\", path = \"../gadget-ui-host\", optional = true }\n\n[features]\ntesting = [\"dep:torchsnap-gadget-ui-host\"]\n";
 
     #[test]
     fn a_gadget_naming_the_host_side_in_any_table_is_caught() {

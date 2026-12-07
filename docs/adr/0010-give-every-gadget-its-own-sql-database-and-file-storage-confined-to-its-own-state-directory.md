@@ -10,6 +10,8 @@ Amended by [17. Compile gadgets with Winch into a file-backed cache and instanti
 
 Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
+Amended by [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
+
 ## Context
 
 Gadgets need persistent storage. A history needs filtered, sorted and

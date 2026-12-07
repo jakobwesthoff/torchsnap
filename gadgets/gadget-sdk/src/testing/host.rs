@@ -570,8 +570,71 @@ pub mod filesystem {
     pub fn metadata(path: &str) -> Result<FileMetadata, FsError> {
         resolve(path).map(|bytes| FileMetadata {
             size_bytes: bytes.len() as u64,
-            modified_unix_ms: 0,
+            modified_unix_ms: modified(path),
             is_symlink: false,
+        })
+    }
+
+    /// The modification time a test gave the file, 0 when it gave none.
+    fn modified(path: &str) -> i64 {
+        state::with(|s| s.file_times.get(path).copied().unwrap_or(0))
+    }
+
+    /// The most readers a gadget holds open at a time.
+    const MAX_OPEN_READERS: usize = 8;
+
+    /// An open file as it was when it was opened: a later `put_file` over
+    /// its path does not change it, as a rename over a real path does not.
+    pub struct FileReader {
+        bytes: Vec<u8>,
+        modified_unix_ms: i64,
+    }
+
+    impl Drop for FileReader {
+        fn drop(&mut self) {
+            state::with(|s| s.open_readers = s.open_readers.saturating_sub(1));
+        }
+    }
+
+    impl FileReader {
+        pub fn size_bytes(&self) -> u64 {
+            self.bytes.len() as u64
+        }
+
+        pub fn modified_unix_ms(&self) -> i64 {
+            self.modified_unix_ms
+        }
+
+        pub fn read_at(&self, offset: u64, max_bytes: u32) -> Result<Vec<u8>, FsError> {
+            let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+            if u64::from(max_bytes) > cap {
+                return Err(FsError::TooLarge(cap));
+            }
+            let start = usize::try_from(offset)
+                .unwrap_or(usize::MAX)
+                .min(self.bytes.len());
+            let end = start
+                .saturating_add(max_bytes as usize)
+                .min(self.bytes.len());
+            Ok(self.bytes[start..end].to_vec())
+        }
+    }
+
+    /// The host's checks of `read` and no cap on the length; at most
+    /// [`MAX_OPEN_READERS`] readers are open at a time.
+    pub fn open_read(path: &str) -> Result<FileReader, FsError> {
+        let bytes = resolve(path)?;
+        state::with(|s| {
+            if s.open_readers >= MAX_OPEN_READERS {
+                return Err(FsError::Other(format!(
+                    "{MAX_OPEN_READERS} files are open for reading already; close one first"
+                )));
+            }
+            s.open_readers += 1;
+            Ok(FileReader {
+                bytes,
+                modified_unix_ms: s.file_times.get(path).copied().unwrap_or(0),
+            })
         })
     }
 }
@@ -677,7 +740,7 @@ pub mod website_metadata {
 }
 
 pub mod sql_storage {
-    pub use crate::torchsnap::host::sql_storage::{SqlError, SqlValue};
+    pub use crate::torchsnap::host::sql_storage::{BatchError, BeginMode, SqlError, SqlValue};
 
     use std::rc::Rc;
 
@@ -690,6 +753,13 @@ pub mod sql_storage {
     /// reaches the gadget's one database on the host.
     pub struct SqlHandle {
         connection: Rc<rusqlite::Connection>,
+    }
+
+    /// A transaction of the gadget, which the fake rolls back when it is
+    /// dropped as the host does.
+    pub struct Transaction {
+        connection: Rc<rusqlite::Connection>,
+        id: u64,
     }
 
     fn to_sqlite(value: &SqlValue) -> Value {
@@ -799,11 +869,37 @@ pub mod sql_storage {
         result
     }
 
+    /// The refusal of a statement the host does not run while the gadget
+    /// holds a transaction, or of a call that names a transaction that has
+    /// ended.
+    fn invalid(message: &str) -> SqlError {
+        SqlError::InvalidStatement(message.to_owned())
+    }
+
+    /// Fails a statement that begins, ends or nests a transaction while the
+    /// gadget holds one as a resource (`torchsnap_gadget_sql::batch`).
+    fn refuse_while_a_transaction_is_open(call: &str, sql: &str) -> Result<(), SqlError> {
+        if state::with(|s| s.sql_transaction) == 0 {
+            return Ok(());
+        }
+        torchsnap_gadget_sql::batch::refuse_transaction_control(sql)
+            .map_err(|e| failed(call, "run SQL statement", &e))
+    }
+
+    /// Forgets the transaction of the gadget when SQLite ended it itself,
+    /// as the host's worker does after every statement.
+    fn settle(connection: &rusqlite::Connection) {
+        if connection.is_autocommit() {
+            state::with(|s| s.sql_transaction = 0);
+        }
+    }
+
     impl SqlHandle {
         pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
             granted()?;
             injected()?;
-            sized(&self.connection, || {
+            refuse_while_a_transaction_is_open("execute", sql)?;
+            let executed = sized(&self.connection, || {
                 torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
                     .and_then(|mut statement| {
                         statement.execute(rusqlite::params_from_iter(params.iter().map(to_sqlite)))
@@ -811,6 +907,65 @@ pub mod sql_storage {
                     .map(|changed| changed as u64)
                     .map_err(|e| failed("execute", "execute SQL statement", &e))
                     .and_then(|changed| after_a_statement(&self.connection).map(|()| changed))
+            });
+            settle(&self.connection);
+            executed
+        }
+
+        /// The host's batch, run by the code the host runs
+        /// (`torchsnap_gadget_sql::batch`). The fake has no deadline to look at
+        /// between two rows, and records how many rows the call carried.
+        pub fn execute_batch(&self, sql: &str, rows: &[Vec<SqlValue>]) -> Result<u64, BatchError> {
+            let before_any_row = |error| BatchError { row: None, error };
+            granted().map_err(before_any_row)?;
+            injected().map_err(before_any_row)?;
+            state::with(|s| s.sql_batch_calls.push(rows.len()));
+            let ran = sized(&self.connection, || {
+                torchsnap_gadget_sql::batch::execute_batch(
+                    &self.connection,
+                    sql,
+                    rows.iter()
+                        .map(|row| rusqlite::params_from_iter(row.iter().map(to_sqlite))),
+                    || Ok(()),
+                )
+            });
+            settle(&self.connection);
+            ran.map_err(|failure| BatchError {
+                row: failure
+                    .row
+                    .map(|row| u32::try_from(row).unwrap_or(u32::MAX)),
+                error: failed_chain(
+                    "execute-batch",
+                    "run batch statement",
+                    failure.error.as_ref(),
+                ),
+            })
+        }
+
+        /// A transaction on the connection, refused while one is open.
+        pub fn begin(&self, mode: BeginMode) -> Result<Transaction, SqlError> {
+            granted()?;
+            injected()?;
+            if !self.connection.is_autocommit() {
+                return Err(invalid(
+                    "a transaction is already open: end it before beginning another",
+                ));
+            }
+            let begin = match mode {
+                BeginMode::Deferred => "BEGIN DEFERRED",
+                BeginMode::Immediate => "BEGIN IMMEDIATE",
+            };
+            self.connection
+                .execute_batch(begin)
+                .map_err(|e| failed("begin", "begin the transaction", &e))?;
+            let id = state::with(|s| {
+                s.sql_last_transaction += 1;
+                s.sql_transaction = s.sql_last_transaction;
+                s.sql_transaction
+            });
+            Ok(Transaction {
+                connection: Rc::clone(&self.connection),
+                id,
             })
         }
 
@@ -821,7 +976,10 @@ pub mod sql_storage {
         ) -> Result<Vec<Vec<SqlValue>>, SqlError> {
             granted()?;
             injected()?;
-            sized(&self.connection, || self.collect(sql, params))
+            refuse_while_a_transaction_is_open("query", sql)?;
+            let queried = sized(&self.connection, || self.collect(sql, params));
+            settle(&self.connection);
+            queried
         }
 
         /// The host's VACUUM, with its rules (`torchsnap_gadget_sql::vacuum`).
@@ -884,6 +1042,58 @@ pub mod sql_storage {
             }
             after_a_statement(&self.connection)?;
             Ok(collected)
+        }
+    }
+
+    /// [`failed`] for a failure that the shared code of the gadget SQL crate
+    /// gives, with SQLite's error somewhere in its chain.
+    fn failed_chain(call: &str, step: &str, error: &(dyn std::error::Error + 'static)) -> SqlError {
+        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
+        let message = cap_text(format!("{call}: {step}: {error}"), MAX_TEXT_BYTES);
+        match classify(error) {
+            SqlFailure::Full => SqlError::Full,
+            SqlFailure::TooLarge => SqlError::TooLarge,
+            SqlFailure::Busy => SqlError::Busy,
+            SqlFailure::Constraint(_) => SqlError::Constraint(message),
+            SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
+            SqlFailure::Other(_) => SqlError::Other(message),
+        }
+    }
+
+    impl Transaction {
+        pub fn commit(&self) -> Result<(), SqlError> {
+            self.end("COMMIT")
+        }
+
+        pub fn rollback(&self) -> Result<(), SqlError> {
+            self.end("ROLLBACK")
+        }
+
+        fn end(&self, statement: &str) -> Result<(), SqlError> {
+            granted()?;
+            injected()?;
+            if state::with(|s| s.sql_transaction) != self.id {
+                return Err(invalid("the transaction has ended"));
+            }
+            let ended = self
+                .connection
+                .execute_batch(statement)
+                .map_err(|e| failed(&statement.to_lowercase(), "end the transaction", &e));
+            settle(&self.connection);
+            ended
+        }
+    }
+
+    impl Drop for Transaction {
+        fn drop(&mut self) {
+            if state::with(|s| s.sql_transaction) != self.id {
+                return;
+            }
+            // A rollback that fails leaves SQLite's own end of the
+            // transaction to `settle`.
+            match self.connection.execute_batch("ROLLBACK") {
+                Ok(()) | Err(_) => settle(&self.connection),
+            }
         }
     }
 

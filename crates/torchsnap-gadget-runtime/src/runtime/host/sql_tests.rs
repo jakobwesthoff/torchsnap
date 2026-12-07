@@ -834,3 +834,257 @@ fn a_vacuum_of_a_handle_the_table_does_not_know_is_refused_and_recorded() {
     assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(records[0].message, format!("vacuum failed: {refused}"));
 }
+
+// =========================================================
+// Batches and transactions
+// =========================================================
+
+use bindings::torchsnap::host::sql_storage::{BeginMode, HostTransaction};
+
+fn rows_of(names: &[&str]) -> Vec<Vec<Wit>> {
+    names
+        .iter()
+        .map(|name| vec![Wit::Text((*name).to_owned())])
+        .collect()
+}
+
+const INSERT_NAME: &str = "INSERT INTO items (name) VALUES (?)";
+
+fn begin(state: &mut GadgetState, rep: u32) -> Resource<TransactionEntry> {
+    HostSqlHandle::begin(state, handle(rep), BeginMode::Immediate)
+        .expect("the call does not trap")
+        .expect("the transaction begins")
+}
+
+fn transaction(rep: u32) -> Resource<TransactionEntry> {
+    Resource::new_borrow(rep)
+}
+
+#[test]
+fn a_batch_inserts_every_row_and_reports_how_many_changed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+
+    let changed = HostSqlHandle::execute_batch(
+        &mut state,
+        handle(rep),
+        INSERT_NAME.into(),
+        rows_of(&["a", "b", "c"]),
+    )
+    .expect("the call does not trap")
+    .expect("the batch runs");
+
+    assert_eq!(changed, 3);
+    assert_eq!(names(&mut state, rep), ["a", "b", "c"]);
+}
+
+#[test]
+fn a_failing_row_reaches_the_gadget_with_its_index_and_the_error() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+
+    let failure = HostSqlHandle::execute_batch(
+        &mut state,
+        handle(rep),
+        INSERT_NAME.into(),
+        vec![
+            vec![Wit::Text("a".into())],
+            vec![Wit::Null],
+            vec![Wit::Text("c".into())],
+        ],
+    )
+    .expect("the call does not trap")
+    .expect_err("a name may not be null");
+
+    assert_eq!(failure.row, Some(1));
+    assert!(
+        matches!(&failure.error, SqlError::Constraint(text) if text.contains("NOT NULL")),
+        "{failure:?}"
+    );
+    assert_eq!(
+        names(&mut state, rep),
+        Vec::<String>::new(),
+        "the batch is undone"
+    );
+}
+
+#[test]
+fn a_statement_a_batch_does_not_run_is_an_invalid_statement_without_a_row() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+
+    let failure = HostSqlHandle::execute_batch(
+        &mut state,
+        handle(rep),
+        "SELECT name FROM items WHERE name = ?".into(),
+        rows_of(&["a"]),
+    )
+    .expect("the call does not trap")
+    .expect_err("a select is no batch statement");
+
+    assert_eq!(failure.row, None);
+    assert!(
+        matches!(failure.error, SqlError::InvalidStatement(_)),
+        "{failure:?}"
+    );
+}
+
+#[test]
+fn a_batch_failure_is_recorded_with_the_text_the_gadget_gets() {
+    use super::super::test_support::{OP, failures};
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let collector = torchsnap_console::Collector::new(true);
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    state.console = collector.log().for_gadget("test-gadget");
+    state.current_op = Some(OP);
+    let rep = open_handle(&mut state).rep();
+
+    let failure = HostSqlHandle::execute_batch(&mut state, handle(rep), "SELECT 1".into(), vec![])
+        .expect("the call does not trap")
+        .expect_err("a select is no batch statement");
+
+    let records = failures(&collector, "gadget.cap.sql");
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records[0].message,
+        format!("execute-batch failed: {}", text_of(failure.error))
+    );
+    assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
+}
+
+#[test]
+fn a_batch_past_its_call_limit_traps_the_call_like_a_statement_given_up() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    in_a_call_of(&mut state, std::time::Duration::from_millis(1));
+    std::thread::sleep(std::time::Duration::from_millis(400));
+
+    let trap =
+        HostSqlHandle::execute_batch(&mut state, handle(rep), INSERT_NAME.into(), rows_of(&["a"]))
+            .map(|_| ())
+            .expect_err("a batch given up ends the call with a trap");
+
+    assert_eq!(
+        trap.downcast_ref::<wasmtime::Trap>(),
+        Some(&wasmtime::Trap::Interrupt)
+    );
+}
+
+#[test]
+fn a_transaction_commits_the_rows_of_its_batches() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+
+    let held = begin(&mut state, rep).rep();
+    HostSqlHandle::execute_batch(
+        &mut state,
+        handle(rep),
+        INSERT_NAME.into(),
+        rows_of(&["a", "b"]),
+    )
+    .expect("no trap")
+    .expect("the batch joins the transaction");
+    HostTransaction::commit(&mut state, transaction(held))
+        .expect("no trap")
+        .expect("commits");
+
+    assert_eq!(names(&mut state, rep), ["a", "b"]);
+}
+
+#[test]
+fn a_transaction_rolls_back_on_request() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+
+    let held = begin(&mut state, rep).rep();
+    insert(&mut state, rep, "a");
+    HostTransaction::rollback(&mut state, transaction(held))
+        .expect("no trap")
+        .expect("rolls back");
+
+    assert_eq!(names(&mut state, rep), Vec::<String>::new());
+}
+
+#[test]
+fn dropping_a_transaction_rolls_it_back_at_once_and_forgets_its_rep() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    let held = begin(&mut state, rep);
+    insert(&mut state, rep, "a");
+    assert_eq!(state.transaction_reps, [held.rep()]);
+
+    HostTransaction::drop(&mut state, held).expect("drops");
+
+    assert!(state.transaction_reps.is_empty());
+    assert_eq!(names(&mut state, rep), Vec::<String>::new());
+    // A transaction of the gadget's own begins: nothing is left open.
+    state
+        .execute_ok(handle(rep), "BEGIN".into(), vec![])
+        .expect("nothing is open");
+}
+
+#[test]
+fn a_second_begin_while_one_is_open_is_an_invalid_statement() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    let _first = begin(&mut state, rep);
+
+    let second = HostSqlHandle::begin(&mut state, handle(rep), BeginMode::Deferred)
+        .expect("the call does not trap");
+
+    assert!(matches!(second, Err(SqlError::InvalidStatement(_))));
+    assert_eq!(
+        state.transaction_reps.len(),
+        1,
+        "the refused begin pushed nothing"
+    );
+}
+
+#[test]
+fn transaction_statements_are_invalid_while_a_transaction_is_open() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    let _held = begin(&mut state, rep);
+
+    for sql in ["BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT a", "RELEASE a"] {
+        let refused = state.execute_ok(handle(rep), sql.into(), vec![]);
+        assert!(refused.is_err(), "{sql} ran");
+        let refused = state.query_ok(handle(rep), sql.into(), vec![]);
+        assert!(refused.is_err(), "{sql} ran as a query");
+    }
+}
+
+#[test]
+fn the_end_of_the_instance_rolls_back_a_transaction_the_gadget_still_holds() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    let held = begin(&mut state, rep).rep();
+    insert(&mut state, rep, "a");
+
+    state.drain_transactions();
+
+    assert!(state.transaction_reps.is_empty());
+    assert!(
+        state
+            .wasi_table
+            .get::<TransactionEntry>(&transaction(held))
+            .is_err(),
+        "the entry is gone from the table"
+    );
+    let storage = state.sql_storage.clone().expect("the storage is still set");
+    assert!(
+        !storage.rollback_open_transaction().expect("runs"),
+        "the drain already rolled it back"
+    );
+}

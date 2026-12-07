@@ -1,6 +1,6 @@
 [package]
 name = "torchsnap-gadget-manifest"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false

@@ -165,6 +165,15 @@ impl Fakes {
         state::with(|s| s.files.insert(path.to_owned(), bytes.to_vec()));
     }
 
+    /// A file the gadget may read, with the modification time `modified_unix_ms`
+    /// that its metadata and its readers report.
+    pub fn put_file_modified(&self, path: &str, bytes: &[u8], modified_unix_ms: i64) {
+        state::with(|s| {
+            s.files.insert(path.to_owned(), bytes.to_vec());
+            s.file_times.insert(path.to_owned(), modified_unix_ms);
+        });
+    }
+
     /// A file of the gadget's own asset directory.
     pub fn put_asset(&self, path: &str, bytes: &[u8]) {
         state::with(|s| s.assets.insert(path.to_owned(), bytes.to_vec()));
@@ -215,6 +224,12 @@ impl Fakes {
     /// comes back all the same, and every call on it fails with `error`.
     pub fn fail_connection(&self, error: crate::sql_storage::SqlError) {
         state::with(|s| s.connection_failure = Some(error.into()));
+    }
+
+    /// How many rows each `execute-batch` host call carried, oldest first:
+    /// a batch the SDK split into several calls shows as several numbers.
+    pub fn sql_batch_calls(&self) -> Vec<usize> {
+        state::with(|s| s.sql_batch_calls.clone())
     }
 
     /// Make the next statement of the gadget fail with `error`, as the host

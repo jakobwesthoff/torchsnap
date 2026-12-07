@@ -6,7 +6,7 @@ The host (the `torchsnap-core` crate) loads them at runtime, mediates
 every capability they reach for, and streams their search results to
 the launcher.
 
-The WIT is two packages, both at 0.12.0 (ADR 0026). `torchsnap:host`
+The WIT is two packages, both at 0.13.0 (ADR 0026). `torchsnap:host`
 (`wit/deps/host/host.wit`) holds the services a gadget imports and uses
 no gadget type. `torchsnap:gadget` holds the gadget's exports and the
 types they share. Until the packages reach 1.0.0, each change to a
@@ -15,8 +15,8 @@ gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
 with it (ADR 0026). `HOST_GADGET_API` (`gadgets/gadget-manifest/src/api.rs`)
 holds the version of each package the host registers, and
 `GADGET_PACKAGE_API` is the `major.minor` that a manifest's `api` names,
-`"0.12"`. The Rust SDK crate `torchsnap-gadget-sdk` and the model crate
-`torchsnap-gadget-ui` carry the same version, 0.12.0 (ADR 0026).
+`"0.13"`. The Rust SDK crate `torchsnap-gadget-sdk` and the model crate
+`torchsnap-gadget-ui` carry the same version, 0.13.0 (ADR 0026).
 
 A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
@@ -63,20 +63,20 @@ From `torchsnap-gadget.wit`:
 
 ```
 world gadget {
-  import torchsnap:host/logging@0.12.0;
-  import torchsnap:host/clipboard@0.12.0;
-  import torchsnap:host/sql-storage@0.12.0;
-  import torchsnap:host/frecency@0.12.0;
-  import torchsnap:host/settings@0.12.0;
-  import torchsnap:host/opener@0.12.0;
-  import torchsnap:host/requests@0.12.0;
-  import torchsnap:host/http@0.12.0;
-  import torchsnap:host/filesystem@0.12.0;
-  import torchsnap:host/assets@0.12.0;
-  import torchsnap:host/command@0.12.0;
-  import torchsnap:host/platform@0.12.0;
-  import torchsnap:host/path-resolver@0.12.0;
-  import torchsnap:host/website-metadata@0.12.0;
+  import torchsnap:host/logging@0.13.0;
+  import torchsnap:host/clipboard@0.13.0;
+  import torchsnap:host/sql-storage@0.13.0;
+  import torchsnap:host/frecency@0.13.0;
+  import torchsnap:host/settings@0.13.0;
+  import torchsnap:host/opener@0.13.0;
+  import torchsnap:host/requests@0.13.0;
+  import torchsnap:host/http@0.13.0;
+  import torchsnap:host/filesystem@0.13.0;
+  import torchsnap:host/assets@0.13.0;
+  import torchsnap:host/command@0.13.0;
+  import torchsnap:host/platform@0.13.0;
+  import torchsnap:host/path-resolver@0.13.0;
+  import torchsnap:host/website-metadata@0.13.0;
   import tree;             // type-only
   import ui-types;         // type-only
   import catalog;          // publish (the gadget's always-on entries)

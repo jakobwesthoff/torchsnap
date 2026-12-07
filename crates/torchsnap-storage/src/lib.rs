@@ -18,8 +18,8 @@ mod sql_storage;
 pub use file_storage::{FileStorage, StorageKey};
 pub use guest_sql::LONG_SQL_TIMEOUT;
 pub use guest_sql::{
-    DatabaseLimits, GivenUpChange, GivenUpWorkers, GuestDatabase, GuestSqlError,
-    MAX_GADGET_MEMORY_BYTES, SqlMemoryBound,
+    BatchError, DatabaseLimits, GivenUpChange, GivenUpWorkers, GuestDatabase, GuestSqlError,
+    MAX_GADGET_MEMORY_BYTES, SqlMemoryBound, TransactionId, TransactionMode,
 };
 // TODO(re-export): add `SqlRow` here when callers outside this module need direct row access.
 pub use sql_storage::RowTooLarge;

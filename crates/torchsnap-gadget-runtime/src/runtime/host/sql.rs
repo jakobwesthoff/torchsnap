@@ -22,10 +22,11 @@ use wasmtime::component::Resource;
 use wasmtime::error::Context as _;
 
 use crate::bindings;
-use crate::bindings::torchsnap::host::sql_storage::SqlError;
+use crate::bindings::torchsnap::host::sql_storage::{BatchError, BeginMode, SqlError};
 use torchsnap_gadget_ui::limits::MAX_SQL_RESULT_BYTES;
 use torchsnap_storage::{
     GuestDatabase, GuestSqlError, SqlMemoryBound, SqlValue as HostSqlValue, StatementBounds,
+    TransactionId, TransactionMode,
 };
 
 use super::super::GadgetState;
@@ -49,6 +50,12 @@ pub enum SqlConfig {
 /// Internal entry stored in the wasmtime `ResourceTable`.
 pub struct SqlHandleEntry {
     storage: Arc<GuestDatabase>,
+}
+
+/// A transaction of the gadget in the wasmtime `ResourceTable`.
+pub struct TransactionEntry {
+    storage: Arc<GuestDatabase>,
+    id: TransactionId,
 }
 
 impl bindings::torchsnap::host::sql_storage::Host for GadgetState {
@@ -129,6 +136,45 @@ impl GadgetState {
                     torchsnap_gadget_sql::failure::MAX_TEXT_BYTES,
                 ),
             ))),
+        }
+    }
+
+    /// Lets go of the transactions the guest still holds, which rolls back
+    /// the open one. The instance's end calls it before it closes the
+    /// connection, which the entries hold a reference to.
+    pub(crate) fn drain_transactions(&mut self) {
+        for rep in std::mem::take(&mut self.transaction_reps) {
+            let resource: Resource<TransactionEntry> = Resource::new_own(rep);
+            let Ok(entry) = self.wasi_table.delete(resource) else {
+                continue;
+            };
+            if self.roll_back_dropped(&entry) {
+                torchsnap_console::record!(
+                    self.console,
+                    Warn,
+                    "gadget.cap.sql";
+                    "Rolled back the SQL transaction the gadget left open"
+                );
+            }
+        }
+    }
+
+    /// Rolls back the transaction of `entry` if the gadget let go of it
+    /// without ending it, and returns whether one was open. A gadget that
+    /// leaves a scope with `?` drops its transaction, which is how it
+    /// abandons one, so a rollback here is no failure. One that cannot be
+    /// done is recorded.
+    fn roll_back_dropped(&self, entry: &TransactionEntry) -> bool {
+        match entry.storage.end_dropped(entry.id) {
+            Ok(was_open) => was_open,
+            Err(error) => {
+                self.log_cap_error(
+                    "gadget.cap.sql",
+                    "transaction",
+                    &format!("could not roll back a dropped transaction: {error}"),
+                );
+                false
+            }
         }
     }
 
@@ -219,6 +265,76 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         }
     }
 
+    fn execute_batch(
+        &mut self,
+        handle: Resource<SqlHandleEntry>,
+        sql: String,
+        rows: Vec<Vec<bindings::torchsnap::host::sql_storage::SqlValue>>,
+    ) -> wasmtime::Result<Result<u64, BatchError>> {
+        let storage = match self.wasi_table.get(&handle) {
+            Ok(entry) => Arc::clone(&entry.storage),
+            Err(e) => {
+                let error = self.refused("execute-batch", format!("resolve SQL handle: {e}"));
+                return Ok(Err(BatchError { row: None, error }));
+            }
+        };
+        let native_rows: Vec<Vec<HostSqlValue>> = rows
+            .into_iter()
+            .map(|row| row.into_iter().map(Into::into).collect())
+            .collect();
+        let bounds = self.statement_bounds();
+        match storage.execute_batch(sql, native_rows, bounds) {
+            Ok(changed) => Ok(Ok(changed as u64)),
+            Err(failure) => {
+                let row = failure.row.and_then(|row| u32::try_from(row).ok());
+                Ok(self
+                    .sql_failure::<u64>("execute-batch", failure.error)?
+                    .map_err(|error| BatchError { row, error }))
+            }
+        }
+    }
+
+    fn begin(
+        &mut self,
+        handle: Resource<SqlHandleEntry>,
+        mode: BeginMode,
+    ) -> wasmtime::Result<Result<Resource<TransactionEntry>, SqlError>> {
+        let storage = match self.wasi_table.get(&handle) {
+            Ok(entry) => Arc::clone(&entry.storage),
+            Err(e) => {
+                return Ok(Err(
+                    self.refused("begin", format!("resolve SQL handle: {e}"))
+                ));
+            }
+        };
+        let mode = match mode {
+            BeginMode::Deferred => TransactionMode::Deferred,
+            BeginMode::Immediate => TransactionMode::Immediate,
+        };
+        let id = match storage.begin(mode, self.statement_bounds()) {
+            Ok(id) => id,
+            Err(error) => return self.sql_failure("begin", error),
+        };
+        let entry = TransactionEntry { storage, id };
+        // A full table ends the call, as for a handle. The transaction
+        // the host began is then rolled back with the entry.
+        let pushed = self.wasi_table.push(entry);
+        let held = match pushed {
+            Ok(held) => held,
+            Err(error) => {
+                if let Some(storage) = self.sql_storage.as_ref() {
+                    self.roll_back_dropped(&TransactionEntry {
+                        storage: Arc::clone(storage),
+                        id,
+                    });
+                }
+                return Err(error).context("open a transaction");
+            }
+        };
+        self.transaction_reps.push(held.rep());
+        Ok(Ok(held))
+    }
+
     fn vacuum(
         &mut self,
         handle: Resource<SqlHandleEntry>,
@@ -242,6 +358,52 @@ impl bindings::torchsnap::host::sql_storage::HostSqlHandle for GadgetState {
         let rep = handle.rep();
         self.sql_handle_reps.retain(|&r| r != rep);
         self.wasi_table.delete(handle)?;
+        Ok(())
+    }
+}
+
+impl bindings::torchsnap::host::sql_storage::HostTransaction for GadgetState {
+    fn commit(
+        &mut self,
+        transaction: Resource<TransactionEntry>,
+    ) -> wasmtime::Result<Result<(), SqlError>> {
+        let (storage, id) = match self.wasi_table.get(&transaction) {
+            Ok(entry) => (Arc::clone(&entry.storage), entry.id),
+            Err(e) => {
+                return Ok(Err(
+                    self.refused("commit", format!("resolve transaction: {e}"))
+                ));
+            }
+        };
+        match storage.commit(id, self.statement_bounds()) {
+            Ok(()) => Ok(Ok(())),
+            Err(error) => self.sql_failure("commit", error),
+        }
+    }
+
+    fn rollback(
+        &mut self,
+        transaction: Resource<TransactionEntry>,
+    ) -> wasmtime::Result<Result<(), SqlError>> {
+        let (storage, id) = match self.wasi_table.get(&transaction) {
+            Ok(entry) => (Arc::clone(&entry.storage), entry.id),
+            Err(e) => {
+                return Ok(Err(
+                    self.refused("rollback", format!("resolve transaction: {e}"))
+                ));
+            }
+        };
+        match storage.rollback(id, self.statement_bounds()) {
+            Ok(()) => Ok(Ok(())),
+            Err(error) => self.sql_failure("rollback", error),
+        }
+    }
+
+    fn drop(&mut self, transaction: Resource<TransactionEntry>) -> wasmtime::Result<()> {
+        let rep = transaction.rep();
+        self.transaction_reps.retain(|&held| held != rep);
+        let entry = self.wasi_table.delete(transaction)?;
+        self.roll_back_dropped(&entry);
         Ok(())
     }
 }

@@ -7,7 +7,8 @@
 //! every connection, the pragma and function allowlists of a gadget's
 //! connection, the replacements of the functions it may not call, the
 //! limits of its statements, the size bound of its database, the loop
-//! that runs its migrations and the VACUUM the host runs for it. Both sides
+//! that runs its migrations, the VACUUM the host runs for it and the batch
+//! of one statement over many rows with its transaction rules. Both sides
 //! call these functions on their own connection, so a gadget's tests meet
 //! the rules the host keeps.
 //!
@@ -15,6 +16,7 @@
 //! dependencies are for native targets only (`Cargo.toml`).
 #![cfg(not(target_family = "wasm"))]
 
+pub mod batch;
 pub mod confine;
 pub mod failure;
 pub mod internal_index;

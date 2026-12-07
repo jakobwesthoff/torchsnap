@@ -15,7 +15,7 @@ fn manifest(version: &str) -> Manifest {
             version = "{version}"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.12"
+            api = "0.13"
             "#
     ))
     .expect("test manifest parses")

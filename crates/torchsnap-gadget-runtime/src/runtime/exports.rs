@@ -27,7 +27,7 @@ use super::state::GadgetState;
 /// The version in the names of the gadget package's exports. It is the
 /// package version in `gadget-sdk/wit/torchsnap-gadget.wit`.
 const GADGET_PACKAGE: &str = "torchsnap:gadget";
-const WIT_VERSION: &str = "0.12.0";
+const WIT_VERSION: &str = "0.13.0";
 
 /// The typed guests of one component.
 pub(crate) struct GadgetExports {

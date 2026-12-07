@@ -5,7 +5,7 @@ description = "Test-only fixture exercising the opener and path-resolver host in
 version = "0.0.0"
 wasm = "opener_http_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.12"
+api = "0.13"
 
 [permissions.opener]
 schemes = ["https"]

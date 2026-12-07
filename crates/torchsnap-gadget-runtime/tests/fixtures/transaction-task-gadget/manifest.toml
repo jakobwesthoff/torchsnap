@@ -1,0 +1,13 @@
+[gadget]
+id = "transaction-task-gadget"
+name = "Transaction Task Test Gadget"
+description = "Test-only fixture whose tasks hold an SQL transaction across a sleep"
+version = "0.0.0"
+wasm = "transaction_task_gadget.wasm"
+icon = "heroicons:circle-stack"
+api = "0.13"
+
+[permissions]
+
+[storage.sql]
+migrations = ["migrations/001_init.sql"]

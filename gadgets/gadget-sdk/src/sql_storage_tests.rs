@@ -133,3 +133,416 @@ fn a_connection_that_could_not_open_fails_every_call_with_its_error() {
     );
     assert_eq!(handle.vacuum(), expected.map(|_: u64| ()));
 }
+
+// =========================================================
+// Batches
+// =========================================================
+
+fn items() -> SqlHandle {
+    crate::testing::fakes();
+    items_in(connection())
+}
+
+fn items_in(db: SqlHandle) -> SqlHandle {
+    db.execute(
+        "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, payload BLOB)",
+        &[],
+    )
+    .expect("creates");
+    db
+}
+
+fn named(names: &[&str]) -> Vec<Vec<SqlValue>> {
+    names
+        .iter()
+        .map(|name| vec![SqlValue::from(*name)])
+        .collect()
+}
+
+fn count(db: &SqlHandle) -> i64 {
+    db.query("SELECT count(*) FROM items", &[])
+        .expect("counts")
+        .first()
+        .and_then(|row| row.first())
+        .and_then(|value| match value {
+            SqlValue::Integer(count) => Some(*count),
+            _ => None,
+        })
+        .expect("a count")
+}
+
+const INSERT_NAME: &str = "INSERT INTO items (name) VALUES (?)";
+
+#[test]
+fn a_batch_inserts_every_row_and_counts_the_changes() {
+    let db = items();
+
+    let changed = db
+        .execute_batch(INSERT_NAME, &named(&["a", "b", "c"]))
+        .expect("the batch runs");
+
+    assert_eq!(changed, 3);
+    assert_eq!(count(&db), 3);
+}
+
+#[test]
+fn a_failing_row_names_its_index_and_undoes_the_batch() {
+    let db = items();
+
+    let failure = db
+        .execute_batch(INSERT_NAME, &named(&["a", "b", "a", "d"]))
+        .expect_err("the third row repeats a name");
+
+    assert_eq!(failure.row, Some(2));
+    assert!(
+        matches!(failure.error, SqlError::Constraint(_)),
+        "{failure:?}"
+    );
+    assert_eq!(count(&db), 0);
+}
+
+#[test]
+fn a_statement_a_batch_does_not_run_fails_before_any_row() {
+    let db = items();
+
+    for sql in [
+        "SELECT ?",
+        "BEGIN",
+        "CREATE TABLE x (a)",
+        "WITH t AS (SELECT 1) INSERT INTO items (name) SELECT 'a'",
+    ] {
+        let failure = db.execute_batch(sql, &named(&["a"])).expect_err(sql);
+        assert_eq!(failure.row, None, "{sql}");
+        assert!(
+            matches!(failure.error, SqlError::InvalidStatement(_)),
+            "{sql}: {failure:?}"
+        );
+    }
+}
+
+#[test]
+fn a_batch_without_rows_changes_nothing() {
+    let db = items();
+
+    assert_eq!(db.execute_batch(INSERT_NAME, &[]).expect("runs"), 0);
+}
+
+#[test]
+fn a_batch_in_a_transaction_keeps_its_earlier_rows_for_the_gadget_to_decide() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+
+    let failure = transaction
+        .execute_batch(INSERT_NAME, &named(&["a", "b", "a"]))
+        .expect_err("the third row repeats a name");
+
+    assert_eq!(failure.row, Some(2));
+    transaction.commit().expect("the gadget keeps the two rows");
+    assert_eq!(count(&db), 2);
+}
+
+// =========================================================
+// Splitting a batch
+// =========================================================
+
+fn blob_rows(count: usize, bytes: usize) -> Vec<Vec<SqlValue>> {
+    (0..count)
+        .map(|index| {
+            vec![
+                SqlValue::from(format!("row {index}")),
+                SqlValue::from(vec![0u8; bytes]),
+            ]
+        })
+        .collect()
+}
+
+const INSERT_BLOB: &str = "INSERT INTO items (name, payload) VALUES (?, ?)";
+
+#[test]
+fn the_cost_of_a_row_counts_its_values_and_the_bytes_behind_them() {
+    let row = vec![
+        SqlValue::Null,
+        SqlValue::Integer(1),
+        SqlValue::Real(1.0),
+        SqlValue::Text("abcd".into()),
+        SqlValue::Blob(vec![0; 10]),
+    ];
+
+    let cost = row_cost(&row);
+
+    assert_eq!(cost, ROW_COST + 5 * VALUE_COST + 4 + 10);
+}
+
+#[test]
+fn rows_that_fit_the_budget_stay_in_one_call() {
+    let rows = blob_rows(4, 100);
+
+    let calls = split_by_cost(&rows, 4 * row_cost(&rows[0]));
+
+    assert_eq!(calls.iter().map(|call| call.len()).collect::<Vec<_>>(), [4]);
+}
+
+#[test]
+fn rows_past_the_budget_are_split_in_order_and_each_call_fits() {
+    let rows = blob_rows(10, 100);
+    let budget = 3 * row_cost(&rows[0]);
+
+    let calls = split_by_cost(&rows, budget);
+
+    assert_eq!(
+        calls.iter().map(|call| call.len()).collect::<Vec<_>>(),
+        [3, 3, 3, 1]
+    );
+    let flat: Vec<_> = calls.iter().flat_map(|call| call.iter()).collect();
+    assert_eq!(
+        flat,
+        rows.iter().collect::<Vec<_>>(),
+        "no row lost or reordered"
+    );
+}
+
+#[test]
+fn a_row_larger_than_the_budget_goes_alone() {
+    let mut rows = blob_rows(1, 10);
+    rows.extend(blob_rows(1, 5_000));
+    rows.extend(blob_rows(1, 10));
+
+    let calls = split_by_cost(&rows, 1_000);
+
+    assert_eq!(
+        calls.iter().map(|call| call.len()).collect::<Vec<_>>(),
+        [1, 1, 1]
+    );
+}
+
+#[test]
+fn no_rows_make_no_calls() {
+    assert!(split_by_cost(&[], 1_000).is_empty());
+}
+
+#[test]
+fn a_batch_past_the_budget_runs_as_several_calls_in_one_transaction() {
+    let fakes = crate::testing::fakes();
+    let db = items_in(connection());
+    // Five rows of 3 MiB: 15 MiB, two or three calls at 8 MiB each.
+    let rows = blob_rows(5, 3 * 1024 * 1024);
+
+    let changed = db
+        .execute_batch(INSERT_BLOB, &rows)
+        .expect("the batch runs");
+
+    assert_eq!(changed, 5);
+    assert_eq!(count(&db), 5);
+    let calls = fakes.sql_batch_calls();
+    assert!(calls.len() > 1, "{calls:?}");
+    assert_eq!(calls.iter().sum::<usize>(), 5);
+    assert!(
+        db.execute("BEGIN", &[]).is_ok(),
+        "the SDK's own transaction is over"
+    );
+}
+
+#[test]
+fn a_failing_row_of_a_later_call_is_named_by_its_index_in_the_whole_batch_and_undoes_all() {
+    let db = items();
+    let mut rows = blob_rows(5, 3 * 1024 * 1024);
+    // The fourth row repeats the name of the first.
+    rows[3][0] = SqlValue::from("row 0");
+
+    let failure = db
+        .execute_batch(INSERT_BLOB, &rows)
+        .expect_err("the fourth row repeats a name");
+
+    assert_eq!(failure.row, Some(3));
+    assert!(
+        matches!(failure.error, SqlError::Constraint(_)),
+        "{failure:?}"
+    );
+    assert_eq!(count(&db), 0, "the calls before it are undone with it");
+}
+
+#[test]
+fn a_split_batch_joins_a_transaction_the_gadget_already_holds() {
+    let db = items();
+    db.execute("BEGIN", &[])
+        .expect("a transaction of the gadget's own");
+    let rows = blob_rows(5, 3 * 1024 * 1024);
+
+    let changed = db
+        .execute_batch(INSERT_BLOB, &rows)
+        .expect("the batch runs");
+
+    assert_eq!(changed, 5);
+    db.execute("ROLLBACK", &[]).expect("the gadget decides");
+    assert_eq!(count(&db), 0);
+}
+
+#[test]
+fn a_split_batch_in_a_transaction_resource_joins_it_and_does_not_end_it() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Deferred).expect("begins");
+    let rows = blob_rows(5, 3 * 1024 * 1024);
+
+    transaction
+        .execute_batch(INSERT_BLOB, &rows)
+        .expect("the batch runs");
+
+    transaction.rollback().expect("the gadget decides");
+    assert_eq!(count(&db), 0);
+}
+
+// =========================================================
+// Transactions
+// =========================================================
+
+#[test]
+fn a_committed_transaction_keeps_its_statements() {
+    let db = items();
+
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("runs");
+    let seen = transaction
+        .query("SELECT count(*) FROM items", &[])
+        .expect("reads");
+    transaction.commit().expect("commits");
+
+    assert_eq!(seen, [[SqlValue::Integer(1)]]);
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn a_rolled_back_transaction_keeps_nothing() {
+    let db = items();
+
+    let transaction = db.begin(BeginMode::Deferred).expect("begins");
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("runs");
+    transaction.rollback().expect("rolls back");
+
+    assert_eq!(count(&db), 0);
+}
+
+#[test]
+fn a_transaction_dropped_without_an_end_is_rolled_back() {
+    let db = items();
+
+    {
+        let transaction = db.begin(BeginMode::Immediate).expect("begins");
+        transaction
+            .execute(INSERT_NAME, &[SqlValue::from("a")])
+            .expect("runs");
+    }
+
+    assert_eq!(count(&db), 0);
+    db.execute("BEGIN", &[]).expect("nothing is left open");
+}
+
+#[test]
+fn a_function_that_leaves_with_an_error_rolls_its_transaction_back() {
+    fn import(db: &SqlHandle) -> Result<(), SqlError> {
+        let transaction = db.begin(BeginMode::Immediate)?;
+        transaction.execute(INSERT_NAME, &[SqlValue::from("a")])?;
+        transaction.execute(INSERT_NAME, &[SqlValue::from("a")])?;
+        transaction.commit()
+    }
+    let db = items();
+
+    assert!(import(&db).is_err());
+
+    assert_eq!(count(&db), 0);
+}
+
+#[test]
+fn a_second_transaction_fails_while_one_is_open_and_after_a_begin_of_the_gadget() {
+    let db = items();
+    let first = db.begin(BeginMode::Immediate).expect("begins");
+    assert!(matches!(
+        db.begin(BeginMode::Immediate),
+        Err(SqlError::InvalidStatement(_))
+    ));
+    first.rollback().expect("ends");
+
+    db.execute("BEGIN", &[]).expect("the gadget's own");
+    assert!(matches!(
+        db.begin(BeginMode::Deferred),
+        Err(SqlError::InvalidStatement(_))
+    ));
+}
+
+#[test]
+fn transaction_statements_fail_while_a_transaction_is_open() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+
+    for sql in ["BEGIN", "COMMIT", "ROLLBACK", "SAVEPOINT a", "RELEASE a"] {
+        assert!(
+            matches!(db.execute(sql, &[]), Err(SqlError::InvalidStatement(_))),
+            "{sql}"
+        );
+        assert!(
+            matches!(db.query(sql, &[]), Err(SqlError::InvalidStatement(_))),
+            "{sql} as a query"
+        );
+    }
+
+    transaction.commit().expect("ends");
+    db.execute("BEGIN", &[]).expect("allowed again");
+}
+
+#[test]
+fn a_failing_statement_leaves_the_transaction_open_for_the_gadget_to_end() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("runs");
+
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect_err("repeats a name");
+    transaction
+        .commit()
+        .expect("the first row is still there to keep");
+
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn a_connection_that_could_not_open_fails_begin_and_batch_with_its_error() {
+    let handle = SqlHandle {
+        inner: Err(SqlError::Other("the gadget's database is not open".into())),
+    };
+    let expected = SqlError::Other("the gadget's database is not open".into());
+
+    assert_eq!(
+        handle.begin(BeginMode::Immediate).err(),
+        Some(expected.clone())
+    );
+    let failure = handle
+        .execute_batch(INSERT_NAME, &named(&["a"]))
+        .expect_err("fails");
+    assert_eq!(failure.row, None);
+    assert_eq!(failure.error, expected);
+}
+
+#[test]
+fn a_batch_error_reads_with_its_row_and_its_cause() {
+    let with_row = BatchError {
+        row: Some(7),
+        error: SqlError::Busy,
+    };
+    let without = BatchError {
+        row: None,
+        error: SqlError::Busy,
+    };
+
+    assert_eq!(
+        with_row.to_string(),
+        "row 7 of the batch: the database is busy"
+    );
+    assert_eq!(without.to_string(), "the database is busy");
+    assert!(std::error::Error::source(&with_row).is_some());
+}

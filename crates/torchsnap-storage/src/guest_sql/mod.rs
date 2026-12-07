@@ -117,6 +117,12 @@ pub enum GuestSqlError {
 #[error("the gadget's memory budget refused an allocation")]
 struct BudgetRefused;
 
+/// The refusal of a call that the host does not run for the gadget, which
+/// reads to the gadget as `invalid-statement`.
+fn refusal(message: &str) -> rusqlite::Error {
+    torchsnap_gadget_sql::batch::invalid_statement(message.to_owned())
+}
+
 /// The bound a gadget's statement hit when it needed more of SQLite's
 /// memory than its connection may hold. The call that ran it traps with
 /// this error, and the gadget is turned off.
@@ -154,6 +160,49 @@ impl GuestSqlError {
         }
     }
 }
+
+// =========================================================
+// Batches and the transaction a gadget holds
+// =========================================================
+
+/// A batch that did not run to its end.
+#[derive(Debug)]
+pub struct BatchError {
+    /// The row the batch stopped at, or `None` when it stopped before the
+    /// first row or failed to end its own transaction.
+    pub row: Option<usize>,
+    pub error: GuestSqlError,
+}
+
+/// Marks the failure of a batch with the row it stopped at, so the row
+/// travels through the worker's `anyhow` answer.
+#[derive(Debug)]
+struct StoppedAtRow(Option<usize>);
+
+impl std::fmt::Display for StoppedAtRow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(row) => write!(f, "batch row {row}"),
+            None => f.write_str("batch"),
+        }
+    }
+}
+
+impl std::error::Error for StoppedAtRow {}
+
+/// How a transaction of the gadget begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransactionMode {
+    /// SQLite takes its write lock with the first write.
+    Deferred,
+    /// SQLite takes its write lock at once.
+    Immediate,
+}
+
+/// Names one transaction that a gadget holds, so a handle of a transaction
+/// that ended cannot end the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransactionId(u64);
 
 // =========================================================
 // Given-up workers
@@ -255,6 +304,11 @@ struct Shared {
     /// Set from the worker once the connection is open, so a caller that
     /// gives the migrations up can interrupt them.
     interrupt: Mutex<Option<rusqlite::InterruptHandle>>,
+    /// The transaction the gadget holds as a resource, 0 for none. The
+    /// worker clears it when SQLite ended the transaction itself.
+    transaction: std::sync::atomic::AtomicU64,
+    /// The last number handed to a transaction.
+    last_transaction: std::sync::atomic::AtomicU64,
 }
 
 impl Shared {
@@ -349,6 +403,8 @@ impl GuestDatabase {
             given_up,
             given_up_at: OnceLock::new(),
             interrupt: Mutex::new(None),
+            transaction: std::sync::atomic::AtomicU64::new(0),
+            last_transaction: std::sync::atomic::AtomicU64::new(0),
         });
         let (jobs, job_queue) = mpsc::channel::<Job>();
         let (exit_signal, exited) = mpsc::channel::<()>();
@@ -427,11 +483,129 @@ impl GuestDatabase {
         params: Vec<SqlValue>,
         bounds: StatementBounds,
     ) -> Result<usize, GuestSqlError> {
+        self.refuse_while_transaction_is_open(&sql)?;
         self.run(bounds, move |conn, bounds, guest| {
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let executed = execute_looking(conn, &sql, &params, guest.clock.schema_look());
             guard.report(executed)
         })
+    }
+
+    /// Runs `sql`, one INSERT, UPDATE, DELETE or REPLACE statement, once for
+    /// each of `rows`, prepared once, and returns the rows it changed. See
+    /// [`torchsnap_gadget_sql::batch::execute_batch`] for what a failing
+    /// row leaves behind. The batch looks at its bounds between two rows.
+    pub fn execute_batch(
+        &self,
+        sql: String,
+        rows: Vec<Vec<SqlValue>>,
+        bounds: StatementBounds,
+    ) -> Result<usize, BatchError> {
+        let ran = self.run(bounds, move |conn, bounds, guest| {
+            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let ran = torchsnap_gadget_sql::batch::execute_batch(
+                conn,
+                &sql,
+                rows.iter()
+                    .map(|row| rusqlite::params_from_iter(row.iter())),
+                || guard.stop_if_out(),
+            );
+            guard
+                .report(ran.map_err(|failure| failure.error.context(StoppedAtRow(failure.row))))
+                .map(|changed| usize::try_from(changed).unwrap_or(usize::MAX))
+        });
+        ran.map_err(|error| {
+            let row = match &error {
+                GuestSqlError::Failed(error) => error
+                    .downcast_ref::<StoppedAtRow>()
+                    .and_then(|stopped| stopped.0),
+                _ => None,
+            };
+            BatchError { row, error }
+        })
+    }
+
+    /// Begins a transaction that the gadget holds as a resource. It fails
+    /// while any transaction is open, the gadget's own `BEGIN` included.
+    pub fn begin(
+        &self,
+        mode: TransactionMode,
+        bounds: StatementBounds,
+    ) -> Result<TransactionId, GuestSqlError> {
+        let id = self.shared.last_transaction.fetch_add(1, Ordering::SeqCst) + 1;
+        let shared = Arc::clone(&self.shared);
+        self.run(bounds, move |conn, bounds, guest| {
+            if !conn.is_autocommit() {
+                return Err(anyhow::Error::new(refusal(
+                    "a transaction is already open: end it before beginning another",
+                )));
+            }
+            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let began = conn.execute_batch(match mode {
+                TransactionMode::Deferred => "BEGIN DEFERRED",
+                TransactionMode::Immediate => "BEGIN IMMEDIATE",
+            });
+            guard.report(began.context("begin the transaction"))?;
+            shared.transaction.store(id, Ordering::SeqCst);
+            Ok(TransactionId(id))
+        })
+    }
+
+    /// Commits the transaction `id`. A commit that fails leaves the
+    /// transaction open for the gadget to roll back.
+    pub fn commit(
+        &self,
+        transaction: TransactionId,
+        bounds: StatementBounds,
+    ) -> Result<(), GuestSqlError> {
+        self.end_transaction(transaction, "COMMIT", bounds)
+    }
+
+    /// Rolls the transaction `id` back.
+    pub fn rollback(
+        &self,
+        transaction: TransactionId,
+        bounds: StatementBounds,
+    ) -> Result<(), GuestSqlError> {
+        self.end_transaction(transaction, "ROLLBACK", bounds)
+    }
+
+    fn end_transaction(
+        &self,
+        transaction: TransactionId,
+        statement: &'static str,
+        bounds: StatementBounds,
+    ) -> Result<(), GuestSqlError> {
+        let shared = Arc::clone(&self.shared);
+        self.run(bounds, move |conn, bounds, guest| {
+            if shared.transaction.load(Ordering::SeqCst) != transaction.0 {
+                return Err(anyhow::Error::new(refusal("the transaction has ended")));
+            }
+            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+            let ended = conn.execute_batch(statement);
+            guard.report(ended.with_context(|| format!("{statement} the transaction")))
+        })
+    }
+
+    /// Rolls the transaction `id` back because the gadget let go of its
+    /// handle without ending it, and returns whether it was still open. A
+    /// transaction that ended, or a database that was given up, has nothing
+    /// to roll back.
+    pub fn end_dropped(&self, transaction: TransactionId) -> Result<bool, GuestSqlError> {
+        if self.shared.transaction.load(Ordering::SeqCst) != transaction.0 {
+            return Ok(false);
+        }
+        self.rollback_open_transaction()
+    }
+
+    /// Refuses a statement that begins, ends or nests a transaction while
+    /// the gadget holds one as a resource.
+    fn refuse_while_transaction_is_open(&self, sql: &str) -> Result<(), GuestSqlError> {
+        if self.shared.transaction.load(Ordering::SeqCst) == 0 {
+            return Ok(());
+        }
+        torchsnap_gadget_sql::batch::refuse_transaction_control(sql)
+            .map_err(|error| GuestSqlError::Failed(anyhow::Error::new(error)))
     }
 
     /// Runs a query and returns its rows.
@@ -441,6 +615,7 @@ impl GuestDatabase {
         params: Vec<SqlValue>,
         bounds: StatementBounds,
     ) -> Result<Vec<Vec<SqlValue>>, GuestSqlError> {
+        self.refuse_while_transaction_is_open(&sql)?;
         self.run(bounds, move |conn, bounds, guest| {
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let queried = query_map_looking(
@@ -535,12 +710,18 @@ impl GuestDatabase {
         let job_cut = Arc::clone(&cut);
         let job_bounds = bounds.clone();
         let owner = Arc::clone(&self.owner);
+        let shared = Arc::clone(&self.shared);
         let job: Job = Box::new(move |conn: &mut Connection, clock: &Arc<ClockSlot>| {
             let guest = GuestStatement {
                 cut: &job_cut,
                 clock,
             };
             let result = charged(&owner, || work(conn, &job_bounds, guest));
+            // SQLite ends a transaction itself after some failures (a full
+            // disk, an interrupt), which leaves no transaction to hold.
+            if conn.is_autocommit() {
+                shared.transaction.store(0, Ordering::SeqCst);
+            }
             torchsnap_base::best_effort::discard(
                 reply.send(result),
                 "the caller gave the statement up",
@@ -930,6 +1111,10 @@ fn serve(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "batch_tests.rs"]
+mod batch;
 
 /// The tests of the function replacements of `torchsnap_gadget_sql` on a
 /// gadget's connection.

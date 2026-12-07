@@ -74,7 +74,8 @@ mod session_request_tests;
 
 pub use cached_component::{CachedComponent, compile_cache_dir};
 pub use engine::WasmRuntime;
-pub use host::sql::{SqlConfig, SqlHandleEntry};
+pub use host::fs::FileReaderEntry;
+pub use host::sql::{SqlConfig, SqlHandleEntry, TransactionEntry};
 pub use instance::WasmGadgetInstance;
 pub use state::GadgetState;
 

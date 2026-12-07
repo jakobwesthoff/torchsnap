@@ -2819,7 +2819,7 @@ description = "broken wasm"
 version = "0.0.0"
 wasm = "bad.wasm"
 icon = "heroicons:x-mark"
-api = "0.12"
+api = "0.13"
 "#,
     )
     .expect("write manifest");
@@ -2868,7 +2868,7 @@ description = "missing migration"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.12"
+api = "0.13"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -2913,7 +2913,7 @@ description = "a bound"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.12"
+api = "0.13"
 
 [storage.sql]
 migrations = []
@@ -5412,7 +5412,7 @@ description = "gadget with sql config"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.12"
+api = "0.13"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -5663,6 +5663,148 @@ fn an_instance_that_closed_its_transactions_ends_without_a_warning() {
     );
     bridge.disable();
 
+    assert!(
+        !collector
+            .records()
+            .iter()
+            .any(|record| record.target == "gadget.cap.sql"),
+        "{:#?}",
+        collector.records()
+    );
+}
+
+// ---- a transaction a task holds -----------
+
+/// The transaction task fixture over a database of its own in `app_data`,
+/// enabled, and the collector of its records.
+fn transaction_task_bridge(
+    app_data: &std::path::Path,
+) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("transaction-task-gadget");
+    let migration = std::fs::read_to_string(fixture_path.join("migrations/001_init.sql"))
+        .expect("read the migration");
+    let source: Arc<dyn GadgetSource + Send + Sync> =
+        Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
+    let caps = test_caps_with_sql(Some(Arc::new(torchsnap_caps::SqlStorageCap::new(
+        app_data.join("storage.sqlite3"),
+        vec![migration],
+        std::time::Duration::from_secs(10),
+    ))));
+    let (context, collector) = collecting_console();
+    let compile_cache = shared_compile_cache(&source);
+    let bridge = WasmGadgetBridge::new(
+        source.manifest().clone(),
+        test_runtime(),
+        context,
+        source,
+        app_data,
+        compile_cache,
+        caps,
+    )
+    .expect("bridge construction");
+    bridge.enable().expect("the fixture enables");
+    (bridge, collector)
+}
+
+/// Whether a connection of the test's own can start a write transaction
+/// now, as another process could: the gadget holds the database's one
+/// writer while its transaction is open. Also the committed rows of
+/// `items`.
+fn writer_is_free(app_data: &std::path::Path) -> (bool, i64) {
+    let connection = torchsnap_storage::raw_connection(&app_data.join("storage.sqlite3"));
+    connection
+        .busy_timeout(std::time::Duration::ZERO)
+        .expect("no waiting for the lock");
+    let free = connection.execute_batch("BEGIN IMMEDIATE").is_ok();
+    if free {
+        connection
+            .execute_batch("ROLLBACK")
+            .expect("the probe ends its own transaction");
+    }
+    let rows = connection
+        .query_row("SELECT count(*) FROM items", [], |row| row.get(0))
+        .expect("count the committed rows");
+    (free, rows)
+}
+
+#[test]
+fn a_task_that_holds_a_transaction_across_a_sleep_keeps_the_writer_until_it_ends() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = transaction_task_bridge(tmp.path());
+
+    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+
+    assert_eq!(writer_is_free(tmp.path()), (false, 0));
+    bridge.disable();
+}
+
+#[test]
+fn a_cancelled_task_leaves_no_open_transaction() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = transaction_task_bridge(tmp.path());
+    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+    assert!(
+        !writer_is_free(tmp.path()).0,
+        "the task holds its transaction"
+    );
+
+    Gadget::settings_action(&bridge, "cancel").expect("the task is cancelled");
+
+    assert_eq!(
+        writer_is_free(tmp.path()),
+        (true, 0),
+        "the drop rolled the row back at once"
+    );
+    bridge.disable();
+}
+
+#[test]
+fn a_replaced_task_leaves_no_open_transaction() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = transaction_task_bridge(tmp.path());
+    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+    assert!(
+        !writer_is_free(tmp.path()).0,
+        "the task holds its transaction"
+    );
+
+    Gadget::settings_action(&bridge, "replace").expect("the task is replaced");
+
+    assert_eq!(writer_is_free(tmp.path()), (true, 0));
+    bridge.disable();
+}
+
+#[test]
+fn a_cancelled_task_that_began_with_a_begin_statement_leaves_it_open_until_the_instance_ends() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = transaction_task_bridge(tmp.path());
+    Gadget::settings_action(&bridge, "hold-begin-statement").expect("the task starts");
+
+    Gadget::settings_action(&bridge, "cancel").expect("the task is cancelled");
+    assert!(
+        !writer_is_free(tmp.path()).0,
+        "the host cannot tie a `BEGIN` statement to the task"
+    );
+    bridge.disable();
+
+    assert_eq!(writer_is_free(tmp.path()), (true, 0));
+}
+
+#[test]
+fn the_end_of_the_instance_ends_the_task_and_with_it_the_transaction_it_holds() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, collector) = transaction_task_bridge(tmp.path());
+    Gadget::settings_action(&bridge, "hold").expect("the task starts");
+    assert!(
+        !writer_is_free(tmp.path()).0,
+        "the task holds its transaction"
+    );
+
+    bridge.disable();
+
+    assert_eq!(writer_is_free(tmp.path()), (true, 0));
+    // The disable ends the task first, which drops the transaction and
+    // rolls it back; nothing is left for the end of the instance to warn of.
     assert!(
         !collector
             .records()
@@ -5977,7 +6119,7 @@ description = "gadget with sql config"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.12"
+api = "0.13"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]

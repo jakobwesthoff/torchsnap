@@ -13,7 +13,7 @@ torchsnap-caps = { path = "../torchsnap-caps" }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-host-api = { path = "../torchsnap-host-api" }
 torchsnap-network = { path = "../torchsnap-network" }
-torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest" }
+torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest" }
 anyhow = "1"
 log = { version = "0.4.35", features = ["kv"] }
 plist = "1.8.0"
@@ -26,7 +26,7 @@ url = "2"
 libc = "0.2.186"
 
 [dev-dependencies]
-torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
+torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 torchsnap-settings = { path = "../torchsnap-settings", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }

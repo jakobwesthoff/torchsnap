@@ -8,7 +8,7 @@
 /// imports one without its grant is refused at load. `logging`, `platform`,
 /// `assets`, `requests`, `settings` and `frecency` are open to every
 /// gadget.
-package torchsnap:host@0.12.0;
+package torchsnap:host@0.13.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -146,11 +146,64 @@ interface sql-storage {
     other(string),
   }
 
+  /// Why a batch stopped, and where.
+  record batch-error {
+    /// The index of the row the batch stopped at. Absent when it stopped
+    /// before its first row (the statement is refused or does not
+    /// prepare) or when ending its own transaction failed: no row of the
+    /// batch stays then.
+    row: option<u32>,
+    error: sql-error,
+  }
+
+  /// When a transaction takes SQLite's write lock.
+  enum begin-mode {
+    /// With the first write.
+    deferred,
+    /// At once, so a lock another connection holds fails the begin and
+    /// not a later write.
+    immediate,
+  }
+
+  /// A transaction on the gadget's connection. It ends with `commit` or
+  /// `rollback`. A transaction that is dropped without either, because the
+  /// gadget let go of it or the task that held it was cancelled or
+  /// replaced, is rolled back by the host at once.
+  resource transaction {
+    /// Commits the transaction. A commit that fails leaves it open, so
+    /// the gadget can roll it back.
+    commit: func() -> result<_, sql-error>;
+    /// Rolls the transaction back.
+    rollback: func() -> result<_, sql-error>;
+  }
+
   resource sql-handle {
     /// Execute a statement that modifies data (INSERT,
     /// UPDATE, DELETE). Returns the number of rows
     /// affected.
     execute: func(sql: string, params: list<sql-value>) -> result<u64, sql-error>;
+    /// Runs the one statement `sql` once for each list of `rows`, prepared
+    /// once, and returns the rows it changed in all. The statement is an
+    /// INSERT, UPDATE, DELETE or REPLACE; any other, a SELECT, a `WITH`
+    /// and a transaction statement included, fails with `invalid-statement`.
+    ///
+    /// With no transaction open, the batch runs in one of its own and a
+    /// failing row undoes all of it. In an open transaction it joins it: a
+    /// failing row stops the batch, the rows before it stay in the
+    /// transaction, and the gadget decides whether to commit them.
+    ///
+    /// A batch runs under the call's time limit and its abort like a
+    /// statement, checked between two rows. The lists of `rows` count
+    /// against the hostcall fuel of this call (48 MiB): a call that
+    /// passes it traps. The SDK splits a larger batch into several calls.
+    execute-batch: func(sql: string, rows: list<list<sql-value>>) -> result<u64, batch-error>;
+    /// Begins a transaction on the gadget's connection. It fails with
+    /// `invalid-statement` while another is open, one begun by a `BEGIN`
+    /// statement included. While it is open, a `BEGIN`, `COMMIT`,
+    /// `END`, `ROLLBACK`, `SAVEPOINT` or `RELEASE` statement fails the same
+    /// way. A transaction left open when the instance ends is rolled back
+    /// then, as before.
+    begin: func(mode: begin-mode) -> result<transaction, sql-error>;
     /// Execute a SELECT and return all matching rows. Each
     /// row is a list of column values matching the SELECT's
     /// column order.
@@ -401,6 +454,23 @@ interface filesystem {
     is-symlink: bool,
   }
 
+  /// An open regular file. It reads the file that was opened: a rename
+  /// over its path does not change what it reads. It closes when the
+  /// gadget drops it and when the instance ends. A gadget holds at most 8
+  /// at a time.
+  resource file-reader {
+    /// The length of the file when it was opened.
+    size-bytes: func() -> u64;
+    /// The modification time of the file when it was opened, as Unix
+    /// epoch milliseconds.
+    modified-unix-ms: func() -> s64;
+    /// Up to `max-bytes` bytes from `offset`. Shorter only at the end of
+    /// the file, and empty at or past it. A `max-bytes` over 16 MiB fails
+    /// with `too-large`, which carries that limit. The bytes are those of
+    /// the opened file as they are now: a write to it since the open shows.
+    read-at: func(offset: u64, max-bytes: u32) -> result<list<u8>, fs-error>;
+  }
+
   /// Read the full contents of `path`. Resolves symlinks; the real
   /// target must also match the manifest allowlist. Gadgets that
   /// need a string interpret the returned bytes themselves
@@ -419,6 +489,12 @@ interface filesystem {
   /// Return metadata for `path`. Same allowlist gate as
   /// `read`.
   metadata: func(path: string) -> result<file-metadata, fs-error>;
+
+  /// Open the file at `path` for reading in parts. The allowlist, the
+  /// canonical match, the refusal to follow a symlink and the rule that
+  /// the path names a regular file are those of `read`; the file's length
+  /// is no limit. Fails with `other` while 8 readers are open.
+  open-read: func(path: string) -> result<file-reader, fs-error>;
 }
 
 /// Per-gadget asset access.

@@ -115,13 +115,15 @@ impl<T: Into<SqlValue>> From<Option<T>> for SqlValue {
 /// statement with a conversion error instead of taking the thread down.
 impl rusqlite::types::ToSql for SqlValue {
     fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
-        use rusqlite::types::{ToSqlOutput, Value};
+        use rusqlite::types::{ToSqlOutput, Value, ValueRef};
         match self {
             SqlValue::Null => Ok(ToSqlOutput::Owned(Value::Null)),
             SqlValue::Integer(i) => Ok(ToSqlOutput::Owned(Value::Integer(*i))),
             SqlValue::Real(f) => Ok(ToSqlOutput::Owned(Value::Real(*f))),
-            SqlValue::Text(s) => Ok(ToSqlOutput::Owned(Value::Text(s.clone()))),
-            SqlValue::Blob(b) => Ok(ToSqlOutput::Owned(Value::Blob(b.clone()))),
+            // Bound by reference: a batch binds every value of every row,
+            // and a copy of each text and blob is most of its cost.
+            SqlValue::Text(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
+            SqlValue::Blob(b) => Ok(ToSqlOutput::Borrowed(ValueRef::Blob(b))),
             SqlValue::List(_) => Err(rusqlite::Error::ToSqlConversionFailure(
                 "List values must be expanded before binding".into(),
             )),
@@ -998,6 +1000,27 @@ impl<'conn> BoundsGuard<'conn> {
 
     pub(super) fn report<T>(&self, result: Result<T>) -> Result<T> {
         self.installed.report(result)
+    }
+
+    /// Fails when the statement's deadline has passed, or its abort or cut
+    /// is set. SQLite looks at those only inside a statement, so a caller
+    /// that runs several statements under one guard asks between them, and
+    /// [`BoundsGuard::report`] then names the bound as it does for a
+    /// statement.
+    pub(super) fn stop_if_out(&self) -> Result<()> {
+        let Some(clock) = self
+            .installed
+            .clock
+            .as_ref()
+            .and_then(|slot| slot.current())
+        else {
+            return Ok(());
+        };
+        if clock.ran_out() {
+            clock.mark_interrupted();
+            anyhow::bail!("interrupted between two statements");
+        }
+        Ok(())
     }
 }
 

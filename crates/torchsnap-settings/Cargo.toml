@@ -14,7 +14,7 @@ test-support = []
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-console = { path = "../torchsnap-console" }
-torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest" }
+torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest" }
 anyhow = "1"
 chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
 log = { version = "0.4.35", features = ["kv"] }
@@ -25,7 +25,7 @@ thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 
 [dev-dependencies]
-torchsnap-gadget-manifest = { version = "0.12.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
+torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 
 

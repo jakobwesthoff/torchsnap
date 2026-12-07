@@ -231,3 +231,161 @@ fn a_filesystem_error_reaches_the_guest_in_its_own_case() {
         Wit::NotDownloaded
     ));
 }
+
+// ─── Readers ──────────────────────────────────────────────
+
+use bindings::torchsnap::host::filesystem::HostFileReader;
+
+/// A state whose gadget may read the one file `words.txt` below a new
+/// directory, which holds `10` digits.
+fn state_with_a_file(collector: &Collector) -> (GadgetState, tempfile::TempDir, String) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let file = tmp
+        .path()
+        .canonicalize()
+        .expect("canonical")
+        .join("words.txt");
+    std::fs::write(&file, b"0123456789").expect("write");
+    let path = file.to_str().expect("utf-8 path").to_owned();
+    let mut state = state_with_console(collector);
+    let pattern = path.clone();
+    edit_caps(&mut state, |caps| {
+        caps.filesystem = Some(std::sync::Arc::new(
+            FilesystemCap::new(&[pattern], &ParseTimeResolver).expect("compiles"),
+        ));
+    });
+    (state, tmp, path)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_answers_its_size_its_time_and_a_range() {
+    let collector = Collector::new(true);
+    let (mut state, _tmp, path) = state_with_a_file(&collector);
+
+    let reader = state
+        .open_read(path)
+        .expect("no trap")
+        .expect("the file opens");
+
+    assert_eq!(state.size_bytes(Resource::new_borrow(reader.rep())), 10);
+    assert!(state.modified_unix_ms(Resource::new_borrow(reader.rep())) > 0);
+    let bytes = state.read_at(Resource::new_borrow(reader.rep()), 3, 4);
+    assert_eq!(bytes.expect("reads"), b"3456");
+    let bytes = state.read_at(Resource::new_borrow(reader.rep()), 10, 4);
+    assert_eq!(bytes.expect("reads"), b"", "the end is empty");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_asked_for_more_than_the_cap_gets_too_large() {
+    let collector = Collector::new(true);
+    let (mut state, _tmp, path) = state_with_a_file(&collector);
+    let reader = state.open_read(path).expect("no trap").expect("opens");
+
+    let error = state
+        .read_at(Resource::new_borrow(reader.rep()), 0, u32::MAX)
+        .expect_err("too many bytes");
+
+    assert!(
+        matches!(error, Wit::TooLarge(limit) if limit == torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES),
+        "{error:?}"
+    );
+    assert_eq!(failures(&collector, "gadget.cap.filesystem").len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gadget_without_the_capability_cannot_open_a_reader() {
+    let collector = Collector::new(true);
+    let mut state = state_with_console(&collector);
+
+    let error = state
+        .open_read("/x".into())
+        .expect("no trap")
+        .expect_err("no capability");
+
+    assert!(
+        matches!(&error, Wit::Denied(path) if path == "/x"),
+        "{error:?}"
+    );
+    let records = failures(&collector, "gadget.cap.filesystem");
+    assert_eq!(
+        records[0].message,
+        "open_read failed: the gadget has no filesystem permission"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_path_outside_the_allowlist_cannot_be_opened() {
+    let collector = Collector::new(true);
+    let (mut state, tmp, _path) = state_with_a_file(&collector);
+    let other = tmp
+        .path()
+        .canonicalize()
+        .expect("canonical")
+        .join("other.txt");
+    std::fs::write(&other, b"x").expect("write");
+
+    let error = state
+        .open_read(other.to_str().expect("utf-8 path").into())
+        .expect("no trap")
+        .expect_err("not on the list");
+
+    assert!(matches!(error, Wit::Denied(_)), "{error:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ninth_open_reader_is_refused_and_a_dropped_one_frees_a_place() {
+    let collector = Collector::new(true);
+    let (mut state, _tmp, path) = state_with_a_file(&collector);
+    let mut readers = Vec::new();
+    for _ in 0..8 {
+        readers.push(
+            state
+                .open_read(path.clone())
+                .expect("no trap")
+                .expect("a place is free"),
+        );
+    }
+
+    let ninth = state.open_read(path.clone()).expect("no trap");
+
+    assert!(
+        matches!(&ninth, Err(Wit::Other(text)) if text.contains("8 files are open")),
+        "{:?}",
+        ninth.as_ref().err()
+    );
+    state
+        .drop(readers.pop().expect("one is open"))
+        .expect("drops");
+    state
+        .open_read(path)
+        .expect("no trap")
+        .expect("the dropped reader's place is free");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_the_instance_closes_every_reader() {
+    let collector = Collector::new(true);
+    let (mut state, _tmp, path) = state_with_a_file(&collector);
+    let reader = state.open_read(path).expect("no trap").expect("opens");
+    assert_eq!(state.file_reader_reps, [reader.rep()]);
+
+    state.drain_file_readers();
+
+    assert!(state.file_reader_reps.is_empty());
+    assert!(
+        state
+            .wasi_table
+            .get::<FileReaderEntry>(&Resource::new_borrow(reader.rep()))
+            .is_err()
+    );
+}
+
+#[test]
+fn too_many_open_readers_read_as_an_other_failure_with_the_limit() {
+    let wit = Wit::from(FilesystemCapError::TooManyOpen { limit: 8 });
+
+    assert!(
+        matches!(&wit, Wit::Other(text) if text.contains("8 files")),
+        "{wit:?}"
+    );
+}

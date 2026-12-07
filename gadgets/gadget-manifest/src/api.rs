@@ -40,14 +40,14 @@ impl PackageApi {
 pub const GADGET_PACKAGE_API: PackageApi = PackageApi {
     package: "torchsnap:gadget",
     major: 0,
-    minor: 12,
+    minor: 13,
 };
 
 /// The package of the host services a gadget imports.
 pub const HOST_PACKAGE_API: PackageApi = PackageApi {
     package: "torchsnap:host",
     major: 0,
-    minor: 12,
+    minor: 13,
 };
 
 /// The gadget API of this host: the version of each WIT package it

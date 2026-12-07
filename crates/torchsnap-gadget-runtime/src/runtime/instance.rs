@@ -290,6 +290,12 @@ impl WasmGadgetInstance {
                 );
             }
 
+            // The readers close here: the places of the gadget's open readers
+            // are the cap's, which the next instance uses too. The
+            // transactions go before the connection: their entries hold it.
+            state.drain_file_readers();
+            state.drain_transactions();
+
             // The store lock is held, so no call of this instance runs, and
             // the guest reaches its database only from inside a call. A
             // transaction still open here was begun by a call that trapped

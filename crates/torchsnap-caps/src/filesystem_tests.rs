@@ -946,3 +946,177 @@ async fn a_refusal_reaches_the_guest_as_its_own_case_without_the_path() {
         other => panic!("expected not-a-file and too-large, got {other:?}"),
     }
 }
+
+// ─── Readers that keep a file open ────────────────────────
+
+fn open(cap: &FilesystemCap, path: &Path) -> Result<OpenedFile, FilesystemCapError> {
+    cap.open_reader(path.to_str().expect("utf-8 path"), false)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_gives_the_size_the_time_and_any_range_of_its_file() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let file = dir.join("words.dat");
+    std::fs::write(&file, b"0123456789").expect("write");
+
+    let reader = open(&cap, &file).expect("opens");
+
+    assert_eq!(reader.size(), 10);
+    let now = torchsnap_base::time::now_unix_ms();
+    assert!((now - 60_000..=now + 60_000).contains(&reader.modified_unix_ms()));
+    assert_eq!(reader.read_at(2, 3).expect("reads"), b"234");
+    assert_eq!(reader.read_at(8, 100).expect("reads"), b"89");
+    assert_eq!(reader.read_at(10, 4).expect("reads"), b"");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_asked_for_more_than_a_read_may_return_is_refused_with_the_limit() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let file = dir.join("words.dat");
+    std::fs::write(&file, b"abc").expect("write");
+    let reader = open(&cap, &file).expect("opens");
+    let most = u32::try_from(MAX_FILE_READ_BYTES).expect("the cap fits a u32");
+
+    assert_eq!(reader.read_at(0, most).expect("exactly the cap"), b"abc");
+    let refused = reader.read_at(0, most + 1);
+
+    assert!(
+        matches!(refused, Err(FilesystemCapError::TooLarge { limit }) if limit == MAX_FILE_READ_BYTES),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_longer_than_a_whole_read_may_be_opened_and_read_in_parts() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let file = dir.join("big.dat");
+    std::fs::File::create(&file)
+        .expect("create")
+        .set_len(MAX_FILE_READ_BYTES + 1)
+        .expect("extend");
+
+    let reader = open(&cap, &file).expect("a file past the whole-read cap opens");
+
+    assert_eq!(reader.size(), MAX_FILE_READ_BYTES + 1);
+    assert_eq!(reader.read_at(MAX_FILE_READ_BYTES, 10).expect("reads"), [0]);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_keeps_reading_the_file_it_opened_after_a_rename_over_its_path() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let file = dir.join("words.dat");
+    std::fs::write(&file, b"first version").expect("write");
+    let reader = open(&cap, &file).expect("opens");
+    let replacement = dir.join("words.dat.new");
+    std::fs::write(&replacement, b"second").expect("write");
+
+    std::fs::rename(&replacement, &file).expect("rename over");
+
+    assert_eq!(reader.size(), 13);
+    assert_eq!(reader.read_at(0, 100).expect("reads"), b"first version");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn opening_follows_the_rules_of_a_whole_read() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let folder = dir.join("folder.dat");
+    std::fs::create_dir(&folder).expect("mkdir");
+    std::fs::write(tmp.path().join("outside.txt"), b"x").expect("write");
+
+    assert!(matches!(
+        open(&cap, &folder),
+        Err(FilesystemCapError::NotAFile)
+    ));
+    assert!(matches!(
+        open(&cap, &dir.join("missing.dat")),
+        Err(FilesystemCapError::NotFound)
+    ));
+    assert!(matches!(
+        open(&cap, &tmp.path().join("outside.txt")),
+        Err(FilesystemCapError::Denied(_))
+    ));
+    assert!(matches!(
+        cap.open_reader("relative.dat", false),
+        Err(FilesystemCapError::InvalidPath(_))
+    ));
+    assert!(matches!(
+        cap.open_reader(&format!("{}/../x.dat", dir.display()), false),
+        Err(FilesystemCapError::InvalidPath(_))
+    ));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_symlink_that_leaves_the_allowlist_is_refused_when_opening() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let outside = tmp.path().join("secret.txt");
+    std::fs::write(&outside, b"secret").expect("write");
+    symlink(&outside, dir.join("link.dat")).expect("symlink");
+
+    let refused = open(&cap, &dir.join("link.dat"));
+
+    assert!(
+        matches!(refused, Err(FilesystemCapError::Denied(_))),
+        "{refused:?}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fifo_is_refused_when_opening_without_blocking() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let fifo = dir.join("pipe.dat");
+    make_fifo(&fifo);
+
+    let result = answers_within(move || open(&cap, &fifo).map(|_| ()));
+
+    assert!(
+        matches!(result, Err(FilesystemCapError::NotAFile)),
+        "{result:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn at_most_eight_readers_are_open_at_a_time_and_a_closed_one_frees_its_place() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let file = dir.join("words.dat");
+    std::fs::write(&file, b"x").expect("write");
+
+    let mut open_readers: Vec<_> = (0..MAX_OPEN_READERS)
+        .map(|_| open(&cap, &file).expect("a place is free"))
+        .collect();
+    let ninth = open(&cap, &file);
+
+    assert!(
+        matches!(ninth, Err(FilesystemCapError::TooManyOpen { limit }) if limit == MAX_OPEN_READERS),
+        "{ninth:?}"
+    );
+    drop(open_readers.pop());
+    open(&cap, &file).expect("the closed reader's place is free again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_open_takes_no_place() {
+    let tmp = TempDir::new().expect("tempdir");
+    let (cap, dir) = cap_for_dat_files(&tmp);
+    let file = dir.join("words.dat");
+    std::fs::write(&file, b"x").expect("write");
+
+    for _ in 0..MAX_OPEN_READERS * 2 {
+        open(&cap, &dir.join("missing.dat")).expect_err("no such file");
+    }
+
+    let held: Vec<_> = (0..MAX_OPEN_READERS)
+        .map(|_| open(&cap, &file).expect("every place is still free"))
+        .collect();
+    assert_eq!(held.len(), MAX_OPEN_READERS);
+}

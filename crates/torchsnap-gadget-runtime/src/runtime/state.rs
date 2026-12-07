@@ -59,6 +59,12 @@ pub struct GadgetState {
     /// resource lifecycle, not a capability concern. Drained
     /// during `clear_caps()`.
     pub(crate) sql_handle_reps: Vec<u32>,
+    /// The reps of the file readers the guest holds open, drained with the
+    /// SQL handles when the instance ends.
+    pub(crate) file_reader_reps: Vec<u32>,
+    /// The reps of the transactions the guest holds, drained before the
+    /// connection is closed.
+    pub(crate) transaction_reps: Vec<u32>,
     /// Charges the store's memory and table growth against its budget.
     pub(crate) limiter: GuestLimiter,
     /// How much of its time the running guest call has used.
@@ -111,6 +117,8 @@ impl GadgetState {
             gadget_source: None,
             sql_storage: None,
             sql_handle_reps: Vec::new(),
+            file_reader_reps: Vec::new(),
+            transaction_reps: Vec::new(),
             limiter: GuestLimiter::new(limits),
             budget: CallBudget::new(limits.tick),
             requests: None,

@@ -54,3 +54,110 @@ fn the_calls_reach_the_fakes_and_the_metadata_is_the_sdks() {
     assert!(!metadata.is_symlink);
     assert!(matches!(read("/tree/none"), Err(FsError::NotFound)));
 }
+
+// =========================================================
+// Readers
+// =========================================================
+
+fn reader_of(path: &str, bytes: &[u8]) -> FileReader {
+    let fakes = crate::testing::fakes();
+    fakes.put_file(path, bytes);
+    open_read(path).expect("opens")
+}
+
+#[test]
+fn a_reader_gives_its_size_its_time_and_any_range() {
+    let fakes = crate::testing::fakes();
+    fakes.put_file_modified("/tree/words", b"0123456789", 1_700_000_000_123);
+
+    let reader = open_read("/tree/words").expect("opens");
+
+    assert_eq!(reader.size_bytes(), 10);
+    assert_eq!(reader.modified_unix_ms(), 1_700_000_000_123);
+    assert_eq!(reader.read_at(2, 3).expect("reads"), b"234");
+    assert_eq!(reader.read_at(8, 100).expect("reads"), b"89");
+    assert_eq!(reader.read_at(10, 4).expect("reads"), b"");
+    assert_eq!(reader.read_at(u64::MAX, 4).expect("reads"), b"");
+}
+
+#[test]
+fn the_metadata_of_a_file_carries_the_time_a_test_gave_it() {
+    let fakes = crate::testing::fakes();
+    fakes.put_file_modified("/tree/words", b"abc", 42);
+
+    assert_eq!(
+        metadata("/tree/words").expect("measured").modified_unix_ms,
+        42
+    );
+}
+
+#[test]
+fn a_reader_keeps_the_file_it_opened_when_the_path_gets_other_content() {
+    let fakes = crate::testing::fakes();
+    fakes.put_file("/tree/words", b"first");
+    let reader = open_read("/tree/words").expect("opens");
+
+    fakes.put_file("/tree/words", b"second version");
+
+    assert_eq!(reader.size_bytes(), 5);
+    assert_eq!(reader.read_at(0, 100).expect("reads"), b"first");
+    assert_eq!(open_read("/tree/words").expect("opens").size_bytes(), 14);
+}
+
+#[test]
+fn a_read_of_more_than_the_cap_is_refused_with_the_cap() {
+    let reader = reader_of("/tree/words", b"abc");
+    let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+    let most = u32::try_from(cap).expect("the cap fits a u32");
+
+    assert_eq!(reader.read_at(0, most).expect("exactly the cap"), b"abc");
+    assert_eq!(reader.read_at(0, most + 1), Err(FsError::TooLarge(cap)));
+}
+
+#[test]
+fn a_file_longer_than_a_whole_read_may_be_opened() {
+    let fakes = crate::testing::fakes();
+    let cap = torchsnap_gadget_ui::limits::MAX_FILE_READ_BYTES;
+    fakes.put_file(
+        "/tree/big",
+        &vec![0u8; usize::try_from(cap).expect("fits") + 1],
+    );
+
+    assert!(matches!(read("/tree/big"), Err(FsError::TooLarge(_))));
+    assert_eq!(open_read("/tree/big").expect("opens").size_bytes(), cap + 1);
+}
+
+#[test]
+fn opening_follows_the_rules_of_a_read() {
+    let fakes = crate::testing::fakes();
+    fakes.put_file("/tree/words", b"x");
+
+    assert!(matches!(open_read("/tree/none"), Err(FsError::NotFound)));
+    assert!(matches!(
+        open_read("relative"),
+        Err(FsError::InvalidPath(_))
+    ));
+    assert!(matches!(
+        open_read("/tree/../words"),
+        Err(FsError::InvalidPath(_))
+    ));
+}
+
+#[test]
+fn at_most_eight_readers_are_open_and_a_dropped_one_frees_its_place() {
+    let fakes = crate::testing::fakes();
+    fakes.put_file("/tree/words", b"x");
+
+    let mut held: Vec<_> = (0..8)
+        .map(|_| open_read("/tree/words").expect("a place is free"))
+        .collect();
+    let ninth = open_read("/tree/words");
+
+    assert!(
+        matches!(&ninth, Err(FsError::Other(text)) if text.contains("8 files")),
+        "{:?}",
+        ninth.err()
+    );
+    drop(held.pop());
+    open_read("/tree/words").expect("the dropped reader's place is free");
+}

@@ -14,7 +14,8 @@ tests therefore meet the rules the host keeps.
 gadget may not call, installs the authorizer with the pragma and function
 allowlists, and limits the depth of triggers. The other modules hold the
 parts: `limits`, `size`, `migrate` (the loop that runs a gadget's
-migrations), `vacuum` and `statement`.
+migrations), `vacuum`, `statement` and `batch` (a statement run for many
+rows, and the statements refused while a transaction resource is open).
 
 The crate is empty on WebAssembly: no gadget links SQLite, and its
 dependencies are for native targets only.
