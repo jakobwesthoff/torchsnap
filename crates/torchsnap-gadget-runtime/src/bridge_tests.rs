@@ -5830,12 +5830,21 @@ fn the_end_of_the_instance_ends_the_task_and_with_it_the_transaction_it_holds() 
 /// What a test sees of the job fixture's `fill` job from a connection of
 /// its own: the rows written and the phase of its status row, `None` before
 /// the first chunk committed.
+///
+/// Both reads share one read transaction. Outside it each statement reads
+/// its own snapshot, so a chunk that commits between them pairs the count
+/// before it with the phase after it: a finished job then seems to have
+/// lost the rows of its last chunk.
 fn fill_state(app_data: &std::path::Path) -> (i64, Option<String>) {
     let connection = torchsnap_storage::raw_connection(&app_data.join("storage.sqlite3"));
-    let numbers = connection
+    let snapshot = connection
+        .unchecked_transaction()
+        .expect("begin a read transaction");
+    let numbers = snapshot
         .query_row("SELECT count(*) FROM numbers", [], |row| row.get(0))
         .expect("count the rows of the job");
-    let phase = connection
+    // Before the first chunk committed there is no status table yet.
+    let phase = snapshot
         .query_row(
             "SELECT phase FROM _torchsnap_jobs WHERE key = 'fill'",
             [],
