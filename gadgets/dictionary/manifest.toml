@@ -17,7 +17,7 @@ read = ["${gadget-data}/files/*"]
 data-file = ""
 
 [storage.sql]
-max-size = "2 GiB"
+max-size = "512 MiB"
 migrations = [
     "migrations/001_init.sql",
 ]
