@@ -394,7 +394,6 @@ fn result_row(entry: &Entry, hit: &Hit, query: &Query) -> ui::Primitive<ViewMsg>
     actions = actions.open_settings(Action::labeled("Open Settings", ViewMsg::OpenSettings));
 
     ui::list_entry(ui::ListEntry {
-        size: ui::EntrySize::Double,
         subtitle: Some(ui::Subtitle::Text(subtitle)),
         accessories,
         actions,
@@ -454,22 +453,19 @@ fn rows_of(
     for hit in &hits[in_hits] {
         match entries.iter().find(|entry| entry.id == hit.entry_id) {
             Some(entry) => rows.push(result_row(entry, hit, query)),
-            // The row stands for a hit whose entry is gone, which only a
+            // The row stands for a hit whose entry is gone, which only an
             // import that replaced the data in between causes.
             None => rows.push(ui::list_entry(ui::ListEntry::new(hit_key(hit), "…"))),
         }
     }
     if overflow && range.end > hits.len() {
-        rows.push(ui::list_entry(ui::ListEntry {
-            size: ui::EntrySize::Double,
-            ..ui::ListEntry::new(
-                "more",
-                format!(
-                    "{}+ entries, type more",
-                    crate::status::thousands(MAX_HITS as u64)
-                ),
-            )
-        }));
+        rows.push(ui::list_entry(ui::ListEntry::new(
+            "more",
+            format!(
+                "{}+ entries, type more",
+                crate::status::thousands(MAX_HITS as u64)
+            ),
+        )));
     }
     rows
 }
@@ -486,10 +482,7 @@ fn results_with_detail(
     );
     let total = hits.len() + usize::from(overflow);
     let rows = ui::RowSource::new(total, move |range| rows_of(&hits, overflow, &query, range));
-    let list = ui::List {
-        size: ui::EntrySize::Double,
-        ..ui::List::new("hits", "Entries", rows)
-    };
+    let list = ui::List::new("hits", "Entries", rows);
     let detail = shown.map(|shown| detail_tree(&shown.key, &shown.text, installed));
     ui::list_with_detail(ui::ListWithDetail {
         share: ui::Share::TwoFifths,

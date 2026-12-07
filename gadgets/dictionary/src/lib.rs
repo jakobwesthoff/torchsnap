@@ -86,12 +86,24 @@ impl Gadget for Dictionary {
                 start_import(source)
             }
             GadgetEvent::Msg(Msg::ImportEnded(report)) => {
-                info!("dictionary import ended: {report:?}");
+                match &report.result {
+                    Ok(counts) => info!(
+                        "The dictionary import finished: {} entries in {} s",
+                        counts.parts,
+                        report.wall_ms / 1000
+                    ),
+                    Err(reason) => warn!("The dictionary import failed: {reason}"),
+                }
+                debug!("The dictionary import in detail: {report:?}");
                 tell_views();
                 Cmd::none()
             }
             GadgetEvent::Msg(Msg::RemovalEnded(report)) => {
-                info!("dictionary removal ended: {report:?}");
+                match &report.result {
+                    Ok(()) => info!("The dictionary data was removed"),
+                    Err(reason) => warn!("Removing the dictionary data failed: {reason}"),
+                }
+                debug!("The dictionary removal in detail: {report:?}");
                 tell_views();
                 Cmd::none()
             }

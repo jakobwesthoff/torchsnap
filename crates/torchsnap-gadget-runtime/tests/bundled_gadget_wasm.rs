@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The bundled gadgets (calculator, emoji-picker, bangs, open-url and
-//! awake) as built `.wasm`, loaded through the host's bridge.
+//! The bundled gadgets (calculator, emoji-picker, bangs, open-url, awake
+//! and dictionary) as built `.wasm`, loaded through the host's bridge.
 //! `bundled_gadget_pages.rs` only reads their manifests; these tests also
 //! run the component. The settings tests ask what the settings page asks
 //! (`Gadget::stats` and `Gadget::settings_action` with the item's name),
@@ -42,8 +42,8 @@ use torchsnap_gadget_manifest::test_support::gid;
 
 use torchsnap_base::paths::ParseTimeResolver;
 use torchsnap_caps::{
-    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, ProvisionedCaps,
-    SqlStorageCap, WebsiteMetadataCap,
+    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, PathResolverCap,
+    ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
 };
 use torchsnap_console::Collector;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
@@ -291,6 +291,19 @@ fn provision(
                         .expect("an empty allowlist compiles"),
                 ));
             }
+            // The dictionary names the copy of a picked file with it.
+            CapRequest::PathResolver => {
+                let paths = torchsnap_base::paths::GadgetPaths {
+                    platform: Arc::new(torchsnap_base::paths::PlatformPaths {
+                        home: data.join("home"),
+                        xdg_config: data.join("xdg-config"),
+                        xdg_data: data.join("xdg-data"),
+                    }),
+                    gadget_data: data.join("gadget-home").join(id),
+                    gadget_archive: PathBuf::new(),
+                };
+                caps.path_resolver = Some(Arc::new(PathResolverCap::new(Arc::new(paths))));
+            }
             // Awake imports `command`, which the gate refuses without a
             // cap. A cap without a rule refuses every command, so the test
             // never runs the real `osascript`.
@@ -517,6 +530,40 @@ fn the_bangs_component_carries_the_page_its_manifest_declares() {
     });
 }
 
+// =========================================================
+// Dictionary
+// =========================================================
+
+#[test]
+fn the_dictionary_component_carries_the_page_its_manifest_declares() {
+    with_enabled_gadget("dictionary", |bridge| {
+        let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
+        assert_eq!(page, declared_page("dictionary"));
+        assert_eq!(
+            section_titles(&page),
+            [Some("Dictionary data"), Some("About the data")]
+        );
+    });
+}
+
+#[test]
+fn the_dictionary_opens_its_view_behind_dict_and_one_for_its_settings_page() {
+    with_enabled_gadget("dictionary", |bridge| {
+        let views = Gadget::views(bridge);
+        let prefixes: Vec<Option<&str>> = views.iter().map(|view| view.prefix.as_deref()).collect();
+        assert_eq!(prefixes, [Some("dict "), None]);
+        assert!(Gadget::search_prefixes(bridge).is_empty());
+    });
+}
+
+#[test]
+fn the_dictionary_answers_no_search() {
+    with_enabled_gadget("dictionary", |bridge| {
+        assert!(ErasedSearch::search(bridge, "haus", Some("dict ")).is_none());
+        assert!(ErasedSearch::search(bridge, "haus", None).is_none());
+    });
+}
+
 #[test]
 fn the_bangs_stats_answer_in_rows_of_label_and_value() {
     with_enabled_gadget("bangs", |bridge| {
@@ -562,7 +609,16 @@ use torchsnap_host_api::gadget_contract::ErasedSearch;
 
 /// The bundled gadgets whose search this file pins. A gadget added to
 /// `gadgets/bundled.toml` fails the guard below until it gets pins here.
-const SEARCH_PINNED: &[&str] = &["calculator", "emoji-picker", "bangs", "open-url", "awake"];
+/// The dictionary has a view and no search, so its pin is that it answers
+/// none ([`the_dictionary_answers_no_search`]).
+const SEARCH_PINNED: &[&str] = &[
+    "calculator",
+    "emoji-picker",
+    "bangs",
+    "open-url",
+    "awake",
+    "dictionary",
+];
 
 /// `gadgets/bundled.toml`: the ids of the bundled gadgets and the search
 /// prefixes the host reserves for each of them.

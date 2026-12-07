@@ -25,7 +25,14 @@ use crate::test_support::ids::gid;
 
 /// The gadgets that ship inside the app's bundle, as `gadgets/bundled.toml`
 /// lists them.
-pub const BUNDLED: [&str; 5] = ["calculator", "emoji-picker", "bangs", "open-url", "awake"];
+pub const BUNDLED: [&str; 6] = [
+    "calculator",
+    "emoji-picker",
+    "bangs",
+    "open-url",
+    "awake",
+    "dictionary",
+];
 
 /// The manifest of the gadget `id` under `gadgets/`.
 pub fn manifest_of(id: &str) -> Manifest {

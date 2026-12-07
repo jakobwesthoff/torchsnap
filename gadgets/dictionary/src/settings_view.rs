@@ -171,11 +171,15 @@ fn failure(reason: &str) -> Vec<ui::Primitive<StatusMsg>> {
             Weight::Regular,
             Color::Danger(Step::of(11)),
         ),
-        ui::button(ui::Button::new(
-            "retry",
-            "Retry",
-            Actions::new().primary("Retry", StatusMsg::Retry),
-        )),
+        // In a row, the button keeps the width of its label.
+        flex_row(
+            0.0,
+            vec![ui::button(ui::Button::new(
+                "retry",
+                "Retry",
+                Actions::new().primary("Retry", StatusMsg::Retry),
+            ))],
+        ),
     ]
 }
 

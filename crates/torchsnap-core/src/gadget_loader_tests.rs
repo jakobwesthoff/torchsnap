@@ -178,12 +178,16 @@ fn the_embedded_bundled_list_has_the_prefixes_of_the_bundled_gadgets() {
         bundled.prefixes.get("emoji-picker").map(Vec::as_slice),
         Some(&[":".to_owned()][..])
     );
+    assert_eq!(
+        bundled.prefixes.get("dictionary").map(Vec::as_slice),
+        Some(&["dict ".to_owned()][..])
+    );
     for id in bundled.prefixes.keys() {
         assert!(bundled.gadgets.contains(id), "{id} is not a bundled gadget");
     }
     let mut all = bundled.all_prefixes().to_vec();
     all.sort();
-    assert_eq!(all, [":", "="]);
+    assert_eq!(all, [":", "=", "dict "]);
 }
 
 #[test]

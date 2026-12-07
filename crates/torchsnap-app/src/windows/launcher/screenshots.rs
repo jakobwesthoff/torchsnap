@@ -5,6 +5,7 @@
 //! Screenshots of the launcher in both appearances, compared with the
 //! references in `tests/references/`.
 
+mod dictionary;
 mod docs_gallery;
 
 use std::collections::HashMap;
@@ -453,6 +454,8 @@ impl LauncherPort for ViewFixtureBackend {
                 ("calculator", "calc", "=")
             } else if query.starts_with(':') {
                 ("emoji-picker", "picker", ":")
+            } else if query.starts_with("dict ") {
+                ("dictionary", "dictionary", "dict ")
             } else if query.starts_with("notes ") {
                 ("notes", "list", "notes ")
             } else {
@@ -554,6 +557,8 @@ enum ViewScene {
     /// The picture of [`ViewScene::ListWithDetailImage`] without the bytes
     /// the session never sent: the still placeholder in its box.
     ListWithDetailImageFailed,
+    /// A state or layout of the dictionary gadget's view.
+    Dictionary(dictionary::DictScene),
 }
 
 /// The query that opens the view `scene` shows.
@@ -563,6 +568,7 @@ fn scene_query(scene: ViewScene) -> &'static str {
         ViewScene::Grid | ViewScene::GridFull | ViewScene::GridFullEnd => ":sea",
         ViewScene::CalcHint => "=",
         ViewScene::CalcError => "=s",
+        ViewScene::Dictionary(scene) => scene.query(),
         ViewScene::Sections
         | ViewScene::Empty
         | ViewScene::Confirm
@@ -1110,6 +1116,7 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
         }),
         ViewScene::CalcHint => calculator_hint(),
         ViewScene::CalcError => calculator_error(),
+        ViewScene::Dictionary(scene) => dictionary::tree(scene),
         ViewScene::ListWithDetailText
         | ViewScene::ListWithDetailWrapped
         | ViewScene::ListWithDetailImage
@@ -1394,6 +1401,12 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
                 | ViewScene::ListWithDetailText
                 | ViewScene::ListWithDetailWrapped => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                }
+                ViewScene::Dictionary(_) => {
+                    backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
+                    // The footer names the selected actionable once frames
+                    // have drawn it.
+                    draw_frames(cx, handle, 3);
                 }
                 ViewScene::ListWithDetailImageFailed => {
                     backend.deliver(scene_update(1, Some(scene_tree(scene)), None, 0));
@@ -2351,6 +2364,78 @@ fn launcher_view_list_with_detail_wrapped() {
 fn launcher_view_list_with_detail_image() {
     check_both("launcher-view-list-with-detail-image", |appearance| {
         launcher_view(appearance, ViewScene::ListWithDetailImage)
+    });
+}
+
+// The dictionary gadget's launcher view.
+
+#[test]
+fn launcher_view_dictionary_not_installed() {
+    check_both("launcher-view-dictionary-not-installed", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::NotInstalled),
+        )
+    });
+}
+
+#[test]
+fn launcher_view_dictionary_import_failed() {
+    check_both("launcher-view-dictionary-import-failed", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::ImportFailed),
+        )
+    });
+}
+
+#[test]
+fn launcher_view_dictionary_hint() {
+    check_both("launcher-view-dictionary-hint", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::Hint),
+        )
+    });
+}
+
+#[test]
+fn launcher_view_dictionary_no_hit() {
+    check_both("launcher-view-dictionary-no-hit", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::NoHit),
+        )
+    });
+}
+
+#[test]
+fn launcher_view_dictionary_laufen() {
+    check_both("launcher-view-dictionary-laufen", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::Laufen),
+        )
+    });
+}
+
+#[test]
+fn launcher_view_dictionary_run() {
+    check_both("launcher-view-dictionary-run", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::Run),
+        )
+    });
+}
+
+#[test]
+fn launcher_view_dictionary_more_hits() {
+    check_both("launcher-view-dictionary-more-hits", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::MoreHits),
+        )
     });
 }
 

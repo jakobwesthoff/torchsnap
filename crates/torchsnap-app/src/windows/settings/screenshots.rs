@@ -871,6 +871,9 @@ fn settings_install_review_command_limits() {
 }
 
 #[cfg(test)]
+mod dictionary;
+
+#[cfg(test)]
 mod docs_gallery;
 
 #[cfg(test)]
