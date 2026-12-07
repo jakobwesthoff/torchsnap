@@ -99,35 +99,20 @@ fn every_query_of_the_latency_check_answers_in_under_twenty_milliseconds() {
     use std::time::{Duration, Instant};
 
     use torchsnap_gadget_sdk::sql_storage;
-    use torchsnap_gadget_sdk::testing;
 
     use crate::display::{Entry, Query, Side, row_text};
-    use crate::import::{Import, Outcome, SourceInfo, SystemClock};
     use crate::search::{SEARCH_LIMIT, search};
     use crate::sql::SqlValue;
+    use crate::test_support::{pick, run_import, started};
 
     let path = std::env::var("TORCHSNAP_DING_FILE").expect("TORCHSNAP_DING_FILE names the file");
-    testing::fakes()
-        .load_manifest(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
-        .expect("the manifest loads");
+    let mut gadget = started();
+    let bytes = std::fs::read(path).expect("the file reads");
+    let began = Instant::now();
+    pick(&mut gadget, "de-en.txt", &bytes, 1);
+    run_import(&mut gadget, 1_000_000);
     let db = sql_storage::connection();
-    let mut import = Import::new(
-        source::open(std::fs::read(path).expect("the file reads")),
-        SystemClock::new(),
-        SourceInfo {
-            name: "de-en".to_owned(),
-            size: 0,
-            imported_at: 0,
-        },
-    );
-    let started = Instant::now();
-    loop {
-        match import.step(&db) {
-            Outcome::Working(_) => {}
-            Outcome::Finished(_) => break,
-            Outcome::Failed(error) => panic!("{error}"),
-        }
-    }
+    let started = began;
     eprintln!("imported in {:?}", started.elapsed());
 
     let mut slowest = Duration::ZERO;

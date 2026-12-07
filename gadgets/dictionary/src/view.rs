@@ -17,6 +17,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::jobs::{self, JobStatus};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, Sizing, TextProps};
 use torchsnap_gadget_sdk::ui::tokens::{
@@ -32,7 +33,7 @@ use crate::parser::collapse_whitespace;
 use crate::parts::{accent, centred_text, flex_row, icon, inset, padding, scale_of, stack, text};
 use crate::search::{Hit, MAX_HITS, SEARCH_LIMIT, search};
 use crate::sql::{Sql, SqlValue};
-use crate::status::{Installed, Progress, Status, read_status};
+use crate::status::{Activity, Installed, Status, read_status};
 
 // =========================================================
 // The model
@@ -114,8 +115,10 @@ impl View for DictView {
     }
 
     fn view(&self) -> ui::Primitive<ViewMsg> {
-        if let Some(progress) = &self.status.progress {
-            return importing(progress);
+        match &self.status.activity {
+            Activity::Idle => {}
+            Activity::Downloading => return downloading(),
+            Activity::Importing(job) => return importing(job),
         }
         let Some(installed) = &self.status.installed else {
             return match &self.status.failure {
@@ -157,7 +160,7 @@ impl DictView {
         self.shown = None;
         if self.query.is_empty()
             || self.status.installed.is_none()
-            || self.status.progress.is_some()
+            || self.status.activity != Activity::Idle
         {
             return;
         }
@@ -275,23 +278,44 @@ fn import_failed(reason: &str) -> ui::Primitive<ViewMsg> {
     })
 }
 
-/// The import of the word list, with the progress its task recorded.
-fn importing(progress: &Progress) -> ui::Primitive<ViewMsg> {
-    let bar = ui::progress(None, progress.fraction());
-    let mut children = vec![
-        icon("language", IconSize::Lg, Color::Text),
-        text(
-            "Importing the dictionary",
-            TextSize::Base,
-            Weight::Semibold,
-            Color::Text,
-        ),
-        bar,
-    ];
-    if let Some(line) = progress.line() {
-        children.push(centred_text(&line, TextSize::Sm, Color::TextSecondary));
-    }
-    let mut body = stack(10.0, children);
+/// The import of the word list: the progress card of the job under the
+/// title.
+fn importing(job: &JobStatus) -> ui::Primitive<ViewMsg> {
+    let mut body = stack(
+        10.0,
+        vec![
+            icon("language", IconSize::Lg, Color::Text),
+            text(
+                "Importing the dictionary",
+                TextSize::Base,
+                Weight::Semibold,
+                Color::Text,
+            ),
+            // The card's Retry button shows only for a failed job, which
+            // this screen does not show.
+            jobs::progress_card(job, ViewMsg::StatusChanged),
+        ],
+    );
+    body.layout.align = Align::Center;
+    body.layout.padding = padding(40.0, 24.0);
+    ui::Primitive::from(body)
+}
+
+/// The download: one request that reports no bytes, so the bar slides.
+fn downloading() -> ui::Primitive<ViewMsg> {
+    let mut body = stack(
+        10.0,
+        vec![
+            icon("language", IconSize::Lg, Color::Text),
+            text(
+                "Downloading the word list",
+                TextSize::Base,
+                Weight::Semibold,
+                Color::Text,
+            ),
+            ui::progress(None, None),
+        ],
+    );
     body.layout.align = Align::Center;
     body.layout.padding = padding(40.0, 24.0);
     ui::Primitive::from(body)

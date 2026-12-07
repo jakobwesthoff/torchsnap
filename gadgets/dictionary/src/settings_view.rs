@@ -11,11 +11,12 @@
 //! look again after each step.
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::jobs::{self, JobStatus};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::ui::tokens::{Color, IconSize, Step, TextSize, Weight};
 
-use crate::parts::{centred_text, flex_row, icon, stack, text};
-use crate::status::{Installed, Progress, Status, read_status, size_label, store_bytes};
+use crate::parts::{flex_row, icon, stack, text};
+use crate::status::{Activity, Installed, Status, read_status, size_label, store_bytes};
 use crate::{Dictionary, Msg};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,8 +61,8 @@ impl View for StatusView {
 
     fn view(&self) -> ui::Primitive<StatusMsg> {
         let mut parts = Vec::new();
-        if let Some(progress) = &self.status.progress {
-            parts.extend(importing(progress));
+        if self.status.activity != Activity::Idle {
+            parts.extend(running(&self.status.activity));
         } else if let Some(installed) = &self.status.installed {
             parts.extend(installed_facts(installed, self.store_bytes));
         } else {
@@ -72,7 +73,7 @@ impl View for StatusView {
                 Color::TextSecondary,
             ));
         }
-        if self.status.progress.is_none()
+        if self.status.activity == Activity::Idle
             && let Some(reason) = &self.status.failure
         {
             parts.extend(failure(reason));
@@ -95,24 +96,29 @@ impl StatusView {
     }
 }
 
-fn importing(progress: &Progress) -> Vec<ui::Primitive<StatusMsg>> {
-    let mut parts = vec![flex_row(
-        8.0,
-        vec![
-            ui::spinner(),
-            text(
-                "Importing the dictionary…",
-                TextSize::Base,
-                Weight::Semibold,
-                Color::Text,
-            ),
-        ],
-    )];
-    parts.push(ui::progress(None, progress.fraction()));
-    if let Some(line) = progress.line() {
-        parts.push(centred_text(&line, TextSize::Sm, Color::TextSecondary));
-    }
-    parts
+/// A download shows a bar that slides, an import the card of its job.
+fn running(activity: &Activity) -> Vec<ui::Primitive<StatusMsg>> {
+    let (title, bar) = match activity {
+        Activity::Downloading => ("Downloading the word list…", ui::progress(None, None)),
+        Activity::Importing(job) => ("Importing the dictionary…", card(job)),
+        Activity::Idle => return Vec::new(),
+    };
+    vec![
+        flex_row(
+            8.0,
+            vec![
+                ui::spinner(),
+                text(title, TextSize::Base, Weight::Semibold, Color::Text),
+            ],
+        ),
+        bar,
+    ]
+}
+
+/// The progress card of the import job. The card has a Retry button for a
+/// failed job, which this view shows in its own way.
+fn card(job: &JobStatus) -> ui::Primitive<StatusMsg> {
+    jobs::progress_card(job, StatusMsg::Retry)
 }
 
 fn installed_facts(installed: &Installed, store: u64) -> Vec<ui::Primitive<StatusMsg>> {

@@ -10,9 +10,6 @@ use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
 use torchsnap_gadget_sdk::testing;
 
 use super::*;
-use crate::import::{Import, Outcome, SourceInfo, SystemClock};
-use crate::parser::parse_line;
-use crate::source;
 
 fn database_with(lines: &[&str]) -> SqlHandle {
     let fakes = testing::fakes();
@@ -25,31 +22,7 @@ fn database_with(lines: &[&str]) -> SqlHandle {
 }
 
 fn import(db: &SqlHandle, lines: &[&str]) {
-    let parts: usize = lines
-        .iter()
-        .map(|line| parse_line(line).expect("the test line parses").part_count())
-        .sum();
-    let text = format!(
-        "# Version: v\n# License: l\n# Stats: {parts} entries ({} main + 0 additional)\n{}\n",
-        lines.len(),
-        lines.join("\n")
-    );
-    let mut import = Import::new(
-        source::open(text.into_bytes()),
-        SystemClock::new(),
-        SourceInfo {
-            name: "test".to_owned(),
-            size: 0,
-            imported_at: 0,
-        },
-    );
-    loop {
-        match import.step(db) {
-            Outcome::Working(_) => {}
-            Outcome::Finished(_) => return,
-            Outcome::Failed(error) => panic!("{error}"),
-        }
-    }
+    crate::test_support::import_into(db, lines);
 }
 
 fn found(db: &SqlHandle, query: &str) -> Vec<(i64, i64, Class)> {

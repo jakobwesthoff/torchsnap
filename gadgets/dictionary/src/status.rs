@@ -4,29 +4,31 @@
 
 //! What the dictionary is: not installed, installed, importing, or failed.
 //!
-//! The facts live in the `meta` table, so every view and the import task
-//! read the same record. The import writes the progress there after each
-//! step, and the views read it when they are told to look again.
+//! The facts live in the `meta` table, and the progress of an import in
+//! the status row of its job (`jobs::status`), so every view reads the same
+//! record when it is told to look again.
 
 use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::jobs::{self, JobStatus, Phase};
 
 use crate::import::{
     META_ACTIVE_GEN, META_ENTRIES, META_FAILURE, META_FILE_NAME, META_FILE_SIZE, META_HEADWORDS,
     META_IMPORTED_AT, META_LICENSE, META_VERSION,
 };
+use crate::import_job::ImportJob;
 use crate::sql::{Sql, SqlError, SqlValue};
 
 /// Where the last import took its text from, for a retry.
 pub const META_SOURCE: &str = "import_source";
-pub const META_PROGRESS_PHASE: &str = "progress_phase";
-pub const META_PROGRESS_DONE: &str = "progress_done";
-pub const META_PROGRESS_TOTAL: &str = "progress_total";
 
-/// The keys of the progress record, which the switch of an import removes.
-pub const PROGRESS_KEYS: [&str; 3] = [META_PROGRESS_PHASE, META_PROGRESS_DONE, META_PROGRESS_TOTAL];
+/// Set while the word list downloads, which is the part of an import that
+/// no job covers.
+pub const META_DOWNLOADING: &str = "downloading";
 
 /// Where an import takes its text from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ImportSource {
     /// The file the user picked on the settings page.
     File,
@@ -34,45 +36,26 @@ pub enum ImportSource {
     Download,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Phase {
+/// What the gadget is doing with the word list.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Activity {
+    #[default]
+    Idle,
     /// One HTTP request, which reports no bytes while it runs.
-    Download,
-    /// Lines parsed so far out of the lines the header promises.
-    Import,
+    Downloading,
+    /// The import job runs or cleans up after itself.
+    Importing(JobStatus),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Progress {
-    pub phase: Phase,
-    pub done: u64,
-    /// What `done` counts up to, when that is known.
-    pub total: Option<u64>,
-}
-
-impl Progress {
-    /// How far the import is, from 0 to 1. A download has no fraction.
-    pub fn fraction(&self) -> Option<f32> {
-        match (self.phase, self.total) {
-            (Phase::Import, Some(total)) if total > 0 => {
-                Some((self.done as f32 / total as f32).min(1.0))
-            }
-            _ => None,
-        }
-    }
-
-    /// The line under the progress bar, such as "120,000 of 205,088
-    /// entries".
-    pub fn line(&self) -> Option<String> {
-        match (self.phase, self.total) {
-            (Phase::Import, Some(total)) => Some(format!(
-                "{} of {} entries",
-                thousands(self.done.min(total)),
-                thousands(total)
-            )),
-            (Phase::Import, None) => Some(format!("{} entries read", thousands(self.done))),
-            (Phase::Download, _) => None,
-        }
+/// "120,000 of 205,088 entries", the line the import's progress shows.
+pub fn entries_line(done: u64, total: Option<u64>) -> String {
+    match total {
+        Some(total) => format!(
+            "{} of {} entries",
+            thousands(done.min(total)),
+            thousands(total)
+        ),
+        None => format!("{} entries read", thousands(done)),
     }
 }
 
@@ -128,8 +111,8 @@ impl Installed {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Status {
     pub installed: Option<Installed>,
-    /// An import is running.
-    pub progress: Option<Progress>,
+    /// What the gadget is doing: nothing, downloading or importing.
+    pub activity: Activity,
     /// Why the last import failed, until one succeeds.
     pub failure: Option<String>,
     /// Where the last import took its text from.
@@ -161,18 +144,19 @@ pub fn read_status(db: &impl Sql) -> Result<Status, SqlError> {
             .and_then(|value| value.parse().ok())
             .unwrap_or(0),
     });
-    let progress = facts.get(META_PROGRESS_PHASE).map(|phase| Progress {
-        phase: if *phase == "download" {
-            Phase::Download
-        } else {
-            Phase::Import
-        },
-        done: number(META_PROGRESS_DONE).unwrap_or(0),
-        total: number(META_PROGRESS_TOTAL),
-    });
+    let activity = if facts.contains_key(META_DOWNLOADING) {
+        Activity::Downloading
+    } else {
+        match jobs::status::<ImportJob>() {
+            Some(job) if matches!(job.phase, Phase::Running | Phase::CleaningUp(_)) => {
+                Activity::Importing(job)
+            }
+            _ => Activity::Idle,
+        }
+    };
     Ok(Status {
         installed,
-        progress,
+        activity,
         failure: text(META_FAILURE),
         source: match facts.get(META_SOURCE) {
             Some(&"file") => Some(ImportSource::File),
@@ -180,6 +164,34 @@ pub fn read_status(db: &impl Sql) -> Result<Status, SqlError> {
             _ => None,
         },
     })
+}
+
+/// Marks the download as running or over.
+pub fn set_downloading(db: &impl Sql, downloading: bool) -> Result<(), SqlError> {
+    if downloading {
+        db.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES (?, 'yes')",
+            &[SqlValue::Text(META_DOWNLOADING.to_owned())],
+        )
+    } else {
+        db.execute(
+            "DELETE FROM meta WHERE key = ?",
+            &[SqlValue::Text(META_DOWNLOADING.to_owned())],
+        )
+    }
+    .map(drop)
+}
+
+/// Records why an import ended without data.
+pub fn record_failure(db: &impl Sql, reason: &str) -> Result<(), SqlError> {
+    db.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+        &[
+            SqlValue::Text(META_FAILURE.to_owned()),
+            SqlValue::Text(reason.to_owned()),
+        ],
+    )
+    .map(drop)
 }
 
 /// Records where the import that starts now takes its text from.
@@ -220,52 +232,6 @@ pub fn size_label(bytes: u64) -> String {
         b if b >= MB => format!("{} MB", (b + MB / 2) / MB),
         b => format!("{} KB", (b + KB / 2) / KB),
     }
-}
-
-/// Records how far the import is, for the views to read.
-pub fn write_progress(db: &impl Sql, progress: &Progress) -> Result<(), SqlError> {
-    let phase = match progress.phase {
-        Phase::Download => "download",
-        Phase::Import => "import",
-    };
-    // A missing total is written as an empty text, which reads as none.
-    let total = progress
-        .total
-        .map(|total| total.to_string())
-        .unwrap_or_default();
-    db.execute(
-        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?), (?, ?), (?, ?)",
-        &[
-            SqlValue::Text(META_PROGRESS_PHASE.to_owned()),
-            SqlValue::Text(phase.to_owned()),
-            SqlValue::Text(META_PROGRESS_DONE.to_owned()),
-            SqlValue::Text(progress.done.to_string()),
-            SqlValue::Text(META_PROGRESS_TOTAL.to_owned()),
-            SqlValue::Text(total),
-        ],
-    )
-    .map(drop)
-}
-
-/// Records why an import ended without data, and that it is over.
-pub fn record_failure(db: &impl Sql, reason: &str) -> Result<(), SqlError> {
-    db.execute(
-        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
-        &[
-            SqlValue::Text(META_FAILURE.to_owned()),
-            SqlValue::Text(reason.to_owned()),
-        ],
-    )?;
-    clear_progress(db)
-}
-
-/// Removes the progress record: no import is running.
-pub fn clear_progress(db: &impl Sql) -> Result<(), SqlError> {
-    db.execute(
-        "DELETE FROM meta WHERE key IN (?, ?, ?)",
-        &PROGRESS_KEYS.map(|key| SqlValue::Text(key.to_owned())),
-    )
-    .map(drop)
 }
 
 #[cfg(test)]

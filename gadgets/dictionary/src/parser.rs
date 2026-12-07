@@ -26,6 +26,8 @@
 use std::fmt;
 use std::ops::Range;
 
+use serde::{Deserialize, Serialize};
+
 // =========================================================
 // Lines out of a stream of bytes
 // =========================================================
@@ -96,7 +98,7 @@ fn decode(bytes: &[u8]) -> Result<String, InvalidUtf8> {
 // =========================================================
 
 /// What the `# Stats:` line promises about the file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stats {
     /// How many parts each side of the file holds in all.
     pub entries: u64,
@@ -105,7 +107,7 @@ pub struct Stats {
 }
 
 /// The facts the comment lines at the top of the file carry.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Header {
     pub version: Option<String>,
     pub license: Option<String>,

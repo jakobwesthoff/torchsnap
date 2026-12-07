@@ -8,6 +8,7 @@ use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
 use torchsnap_gadget_sdk::testing;
 
 use super::*;
+use crate::import::META_FAILURE;
 
 fn database() -> SqlHandle {
     testing::fakes()
@@ -118,110 +119,31 @@ fn the_failure_of_the_last_import_is_part_of_the_status() {
 }
 
 // =========================================================
-// Progress
+// Activity
 // =========================================================
 
 #[test]
-fn progress_is_written_and_read_back() {
+fn a_download_is_an_activity_of_its_own() {
     let db = database();
-    let progress = Progress {
-        phase: Phase::Import,
-        done: 120_000,
-        total: Some(205_088),
-    };
-    write_progress(&db, &progress).expect("writes");
-    assert_eq!(read_status(&db).expect("reads").progress, Some(progress));
-}
-
-#[test]
-fn a_download_has_a_phase_and_no_total() {
-    let db = database();
-    let progress = Progress {
-        phase: Phase::Download,
-        done: 0,
-        total: None,
-    };
-    write_progress(&db, &progress).expect("writes");
-    assert_eq!(read_status(&db).expect("reads").progress, Some(progress));
-}
-
-#[test]
-fn writing_progress_again_replaces_it_and_drops_a_total_that_is_gone() {
-    let db = database();
-    write_progress(
-        &db,
-        &Progress {
-            phase: Phase::Import,
-            done: 5,
-            total: Some(10),
-        },
-    )
-    .expect("writes");
-    let later = Progress {
-        phase: Phase::Download,
-        done: 0,
-        total: None,
-    };
-    write_progress(&db, &later).expect("writes");
-    assert_eq!(read_status(&db).expect("reads").progress, Some(later));
-}
-
-#[test]
-fn clearing_the_progress_ends_the_import_in_the_status() {
-    let db = database();
-    write_progress(
-        &db,
-        &Progress {
-            phase: Phase::Import,
-            done: 5,
-            total: Some(10),
-        },
-    )
-    .expect("writes");
-    clear_progress(&db).expect("clears");
-    assert_eq!(read_status(&db).expect("reads").progress, None);
-}
-
-#[test]
-fn the_fraction_is_the_share_of_lines_and_never_more_than_one() {
-    let progress = |done, total| Progress {
-        phase: Phase::Import,
-        done,
-        total,
-    };
-    assert_eq!(progress(50, Some(200)).fraction(), Some(0.25));
-    assert_eq!(progress(300, Some(200)).fraction(), Some(1.0));
-    assert_eq!(progress(5, None).fraction(), None);
-    assert_eq!(progress(5, Some(0)).fraction(), None);
-}
-
-#[test]
-fn a_download_has_no_fraction_and_no_line() {
-    let progress = Progress {
-        phase: Phase::Download,
-        done: 0,
-        total: None,
-    };
-    assert_eq!(progress.fraction(), None);
-    assert_eq!(progress.line(), None);
+    assert_eq!(read_status(&db).expect("reads").activity, Activity::Idle);
+    set_downloading(&db, true).expect("writes");
+    assert_eq!(
+        read_status(&db).expect("reads").activity,
+        Activity::Downloading
+    );
+    set_downloading(&db, false).expect("writes");
+    assert_eq!(read_status(&db).expect("reads").activity, Activity::Idle);
 }
 
 #[test]
 fn the_line_counts_the_entries_with_thousands_separators() {
-    let progress = Progress {
-        phase: Phase::Import,
-        done: 120_000,
-        total: Some(205_088),
-    };
     assert_eq!(
-        progress.line().as_deref(),
-        Some("120,000 of 205,088 entries")
+        entries_line(120_000, Some(205_088)),
+        "120,000 of 205,088 entries"
     );
-    let unknown = Progress {
-        total: None,
-        ..progress
-    };
-    assert_eq!(unknown.line().as_deref(), Some("120,000 entries read"));
+    assert_eq!(entries_line(5, Some(5)), "5 of 5 entries");
+    assert_eq!(entries_line(300, Some(200)), "200 of 200 entries");
+    assert_eq!(entries_line(120_000, None), "120,000 entries read");
 }
 
 #[test]

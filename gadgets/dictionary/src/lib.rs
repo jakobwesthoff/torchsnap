@@ -11,12 +11,14 @@
 //! launcher view behind `dict ` answers from the imported tables.
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::jobs::{self, JobOutcome, Resume};
 use torchsnap_gadget_sdk::prelude::*;
 
 pub mod display;
 pub mod file_source;
 pub mod fold;
 pub mod import;
+pub mod import_job;
 pub mod parser;
 pub mod parts;
 pub mod rows;
@@ -31,14 +33,17 @@ pub mod view;
 #[cfg(test)]
 mod test_support;
 
+use import::SourceInfo;
+use import_job::{Checkpoint, ImportJob, options};
 use settings_view::StatusView;
-use status::{ImportSource, read_status};
-use tasks::{DATA_FILE_KEY, ImportReport, RemovalReport, import_task, removal_task, tell_views};
+use status::{ImportSource, read_status, record_failure, set_downloading, write_source};
+use tasks::{
+    DATA_FILE_KEY, RemovalReport, download_task, picked_file_info, removal_task, tell_views,
+};
 use view::DictView;
 
-/// The task that runs the import. One import runs at a time, and a new
-/// one under the same key replaces the old.
-const IMPORT_TASK: &str = "import";
+/// The task of the download.
+const DOWNLOAD_TASK: &str = "download";
 
 /// The task that removes the data.
 const REMOVAL_TASK: &str = "removal";
@@ -47,8 +52,10 @@ pub struct Dictionary;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Msg {
-    /// The import task ended.
-    ImportEnded(ImportReport),
+    /// The import job ended.
+    ImportEnded(JobOutcome),
+    /// The download ended, with the length of the archive it kept.
+    Downloaded(Result<u64, String>),
     /// The removal task ended.
     RemovalEnded(RemovalReport),
     /// Import again from where the last import took its text.
@@ -59,7 +66,11 @@ impl Gadget for Dictionary {
     type Msg = Msg;
 
     fn start(_ctx: StartContext) -> Result<(Self, Cmd<Msg>), String> {
-        Ok((Dictionary, Cmd::none()))
+        // A download that was cut by the stop of the gadget has no task any
+        // more. An import that was cut goes on from its last chunk, once.
+        drop(set_downloading(&sql_storage::connection(), false));
+        let resumed = jobs::resume::<ImportJob, Msg>(Resume::retry_once(), options());
+        Ok((Dictionary, resumed))
     }
 
     fn update(&mut self, event: GadgetEvent<Msg>) -> Cmd<Msg> {
@@ -69,12 +80,12 @@ impl Gadget for Dictionary {
             GadgetEvent::SettingChanged { key, value } if key == DATA_FILE_KEY => {
                 match value.as_str() {
                     Some("") => remove(),
-                    None if value.is_object() => start_import(ImportSource::File),
+                    None if value.is_object() => start_file_import(),
                     _ => Cmd::none(),
                 }
             }
             GadgetEvent::SettingsAction(action) => match action.as_str() {
-                "download" => start_import(ImportSource::Download),
+                "download" => start_download(),
                 "remove" => remove(),
                 other => Cmd::show_message(format!("unknown settings action: {other}")),
             },
@@ -83,18 +94,40 @@ impl Gadget for Dictionary {
                     .ok()
                     .and_then(|status| status.source)
                     .unwrap_or(ImportSource::File);
-                start_import(source)
-            }
-            GadgetEvent::Msg(Msg::ImportEnded(report)) => {
-                match &report.result {
-                    Ok(counts) => info!(
-                        "The dictionary import finished: {} entries in {} s",
-                        counts.parts,
-                        report.wall_ms / 1000
-                    ),
-                    Err(reason) => warn!("The dictionary import failed: {reason}"),
+                match source {
+                    ImportSource::File => start_file_import(),
+                    ImportSource::Download => start_download(),
                 }
-                debug!("The dictionary import in detail: {report:?}");
+            }
+            GadgetEvent::Msg(Msg::Downloaded(Ok(size))) => {
+                let db = sql_storage::connection();
+                drop(set_downloading(&db, false));
+                let info = SourceInfo {
+                    name: "de-en.txt.gz".to_owned(),
+                    size,
+                    imported_at: time::now_unix_seconds(),
+                };
+                jobs::start::<ImportJob, Msg>(
+                    Checkpoint::new(ImportSource::Download, info),
+                    options(),
+                )
+            }
+            GadgetEvent::Msg(Msg::Downloaded(Err(reason))) => {
+                warn!("The dictionary download failed: {reason}");
+                let db = sql_storage::connection();
+                drop(set_downloading(&db, false));
+                drop(record_failure(&db, &reason));
+                tell_views();
+                Cmd::none()
+            }
+            GadgetEvent::Msg(Msg::ImportEnded(outcome)) => {
+                match outcome {
+                    JobOutcome::Done => info!("The dictionary import finished"),
+                    JobOutcome::Ended(reason) => {
+                        warn!("The dictionary import ended without data: {reason:?}");
+                    }
+                    _ => {}
+                }
                 tell_views();
                 Cmd::none()
             }
@@ -112,16 +145,44 @@ impl Gadget for Dictionary {
     }
 }
 
-fn start_import(from: ImportSource) -> Cmd<Msg> {
-    Cmd::task(IMPORT_TASK, async move {
-        Msg::ImportEnded(import_task(from).await)
+/// Imports the file the user picked. A job starts from the gadget, not from
+/// a view, since a view's tasks end with its session.
+fn start_file_import() -> Cmd<Msg> {
+    let db = sql_storage::connection();
+    // A pick replaces a download that still runs.
+    drop(set_downloading(&db, false));
+    let info = match picked_file_info() {
+        Ok(info) => info,
+        Err(reason) => {
+            drop(record_failure(&db, &reason));
+            tell_views();
+            return Cmd::cancel(DOWNLOAD_TASK);
+        }
+    };
+    drop(write_source(&db, ImportSource::File));
+    Cmd::batch([
+        Cmd::cancel(DOWNLOAD_TASK),
+        jobs::start::<ImportJob, Msg>(Checkpoint::new(ImportSource::File, info), options()),
+    ])
+}
+
+/// Downloads the word list. The import job starts when the archive is here.
+fn start_download() -> Cmd<Msg> {
+    let db = sql_storage::connection();
+    drop(write_source(&db, ImportSource::Download));
+    drop(set_downloading(&db, true));
+    tell_views();
+    Cmd::task(DOWNLOAD_TASK, async {
+        Msg::Downloaded(download_task().await)
     })
 }
 
-/// Stops a running import and removes the data.
+/// Stops a running import and a download, and removes the data.
 fn remove() -> Cmd<Msg> {
+    drop(set_downloading(&sql_storage::connection(), false));
     Cmd::batch([
-        Cmd::cancel(IMPORT_TASK),
+        jobs::cancel::<ImportJob, Msg>(),
+        Cmd::cancel(DOWNLOAD_TASK),
         Cmd::task(REMOVAL_TASK, async {
             Msg::RemovalEnded(removal_task().await)
         }),

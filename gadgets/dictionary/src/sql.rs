@@ -31,6 +31,24 @@ impl Sql for SqlHandle {
     }
 }
 
+/// A chunk of a job runs inside its transaction, which has no vacuum: the
+/// file shrinks in a call of its own.
+impl Sql for torchsnap_gadget_sdk::jobs::Tx<'_> {
+    fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
+        torchsnap_gadget_sdk::jobs::Tx::execute(self, sql, params)
+    }
+
+    fn query(&self, sql: &str, params: &[SqlValue]) -> Result<Vec<Vec<SqlValue>>, SqlError> {
+        torchsnap_gadget_sdk::jobs::Tx::query(self, sql, params)
+    }
+
+    fn vacuum(&self) -> Result<(), SqlError> {
+        Err(SqlError::InvalidStatement(
+            "a vacuum cannot run inside a transaction".to_owned(),
+        ))
+    }
+}
+
 /// The text of the first column of the first row, if any.
 pub fn first_text(rows: &[Vec<SqlValue>]) -> Option<&str> {
     match rows.first()?.first()? {

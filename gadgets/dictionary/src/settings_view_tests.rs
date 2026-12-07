@@ -8,7 +8,7 @@ use torchsnap_gadget_sdk::testing::{self, TestSession};
 use torchsnap_gadget_sdk::{OpenRequest, Surface};
 
 use super::*;
-use crate::status::{ImportSource, Phase, record_failure, write_progress, write_source};
+use crate::status::{ImportSource, record_failure, set_downloading, write_source};
 use crate::test_support::*;
 
 fn open(gadget: &testing::TestGadget<Dictionary>) -> TestSession<StatusView> {
@@ -59,54 +59,34 @@ fn the_entries_are_written_with_thousands_separators() {
 
 #[test]
 fn a_running_import_shows_the_progress_and_the_count() {
-    let gadget = started();
-    write_progress(
-        &sql_storage::connection(),
-        &Progress {
-            phase: Phase::Import,
-            done: 120_000,
-            total: Some(205_088),
-        },
-    )
-    .expect("writes");
+    let mut gadget = started();
+    testing::Fakes::current().clock_step(std::time::Duration::from_millis(150));
+    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes(), 1);
+    run_import(&mut gadget, 3);
     let session = open(&gadget);
     let texts = texts_of(&session);
     assert!(texts.contains("Importing the dictionary…"), "{texts}");
-    assert!(texts.contains("120,000 of 205,088 entries"), "{texts}");
+    assert!(texts.contains("of 1,200 entries"), "{texts}");
 }
 
 #[test]
 fn a_download_shows_the_progress_without_a_count() {
     let gadget = started();
-    write_progress(
-        &sql_storage::connection(),
-        &Progress {
-            phase: Phase::Download,
-            done: 0,
-            total: None,
-        },
-    )
-    .expect("writes");
+    set_downloading(&sql_storage::connection(), true).expect("writes");
     let session = open(&gadget);
     let texts = texts_of(&session);
-    assert!(texts.contains("Importing the dictionary…"), "{texts}");
+    assert!(texts.contains("Downloading the word list…"), "{texts}");
     assert!(!texts.contains("entries"), "{texts}");
 }
 
 #[test]
 fn a_running_import_hides_the_installed_facts_and_the_old_failure() {
-    let gadget = started();
+    let mut gadget = started();
     import_lines(&[LAUFEN]);
     record_failure(&sql_storage::connection(), "an old failure").expect("records");
-    write_progress(
-        &sql_storage::connection(),
-        &Progress {
-            phase: Phase::Import,
-            done: 1,
-            total: Some(2),
-        },
-    )
-    .expect("writes");
+    testing::Fakes::current().clock_step(std::time::Duration::from_millis(150));
+    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes(), 1);
+    run_import(&mut gadget, 2);
     let session = open(&gadget);
     let texts = texts_of(&session);
     assert!(!texts.contains("Headwords"), "{texts}");
