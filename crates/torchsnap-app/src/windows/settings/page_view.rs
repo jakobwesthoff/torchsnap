@@ -32,8 +32,8 @@ use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPa
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
-    Button, ConfirmButton, FieldFrame, SegmentOption, SegmentedControl, Select, SelectOption,
-    Slider,
+    Button, ConfirmButton, FieldFrame, LinkButton, SegmentOption, SegmentedControl, Select,
+    SelectOption, Slider,
 };
 use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::row::Row;
@@ -902,13 +902,11 @@ impl PageView {
                 if let Some(link) = link {
                     let url = link.url.clone();
                     let open = self.open_link.clone();
-                    let button = Button::new(self.element_id(pos, "link"), link.label.clone())
-                        .kind(ButtonKind::Quiet)
-                        .small()
+                    let link = LinkButton::new(self.element_id(pos, "link"), link.label.clone())
                         .on_click(move |_, cx| open(&url, cx));
                     note = note.child(selected_as(
                         format!("note-link-{}-{}", pos.0, pos.1),
-                        button,
+                        link,
                     ));
                 }
                 vec![note.into_any_element()]
