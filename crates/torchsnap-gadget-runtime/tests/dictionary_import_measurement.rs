@@ -385,24 +385,47 @@ impl Measurement<'_> {
     ) -> (Duration, Latencies, Latencies, u64) {
         let started = Instant::now();
         let (mut keystrokes, mut actions) = (Latencies::default(), Latencies::default());
-        let mut peak = 0;
         let mut round = 0_usize;
         let texts = ["h", "ha", "hau", "haus", "hau", "ha"];
-        while self.count_of(ends) < count {
-            assert!(
-                started.elapsed() < Duration::from_secs(900),
-                "{ends:?} did not come within 15 minutes"
-            );
-            std::thread::sleep(Duration::from_millis(25));
-            keystrokes.add(typing.type_query(texts[round % texts.len()]));
-            if round.is_multiple_of(4) {
-                let call = Instant::now();
-                drop(Gadget::settings_action(self.bridge, "probe"));
-                actions.add(call.elapsed());
+        let finished = std::sync::atomic::AtomicBool::new(false);
+        // A keystroke waits for the gadget's lane, so a loop that types
+        // cannot watch the files while the gadget vacuums. The watcher
+        // has its own thread.
+        let peak = std::thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                let (mut peak, mut traced) = (0, 0);
+                while !finished.load(std::sync::atomic::Ordering::Relaxed) {
+                    let size = store_bytes(self.database);
+                    peak = peak.max(size);
+                    if size.abs_diff(traced) >= 8 * 1_048_576 {
+                        traced = size;
+                        println!(
+                            "-- store at {:?}: {}",
+                            started.elapsed(),
+                            store_files(self.database)
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                peak
+            });
+            while self.count_of(ends) < count {
+                assert!(
+                    started.elapsed() < Duration::from_secs(900),
+                    "{ends:?} did not come within 15 minutes"
+                );
+                std::thread::sleep(Duration::from_millis(25));
+                keystrokes.add(typing.type_query(texts[round % texts.len()]));
+                if round.is_multiple_of(4) {
+                    let call = Instant::now();
+                    drop(Gadget::settings_action(self.bridge, "probe"));
+                    actions.add(call.elapsed());
+                }
+                round += 1;
             }
-            round += 1;
-            peak = peak.max(store_bytes(self.database));
-        }
+            finished.store(true, std::sync::atomic::Ordering::Relaxed);
+            watcher.join().expect("the watcher ends")
+        });
         (started.elapsed(), keystrokes, actions, peak)
     }
 
@@ -425,6 +448,78 @@ impl Measurement<'_> {
 
 fn mib(bytes: u64) -> f64 {
     bytes as f64 / 1_048_576.0
+}
+
+/// The files of the database with their sizes, such as
+/// `storage.sqlite3 96.1 MiB, storage.sqlite3-wal 0.0 MiB`.
+fn store_files(database: &Path) -> String {
+    let directory = database.parent().expect("the database has a directory");
+    let stem = database
+        .file_name()
+        .expect("the database has a name")
+        .to_string_lossy()
+        .into_owned();
+    let mut files: Vec<String> = std::fs::read_dir(directory)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(&stem))
+        .filter_map(|entry| {
+            let length = entry.metadata().ok()?.len();
+            Some(format!(
+                "{} {:.1} MiB",
+                entry.file_name().to_string_lossy(),
+                mib(length)
+            ))
+        })
+        .collect();
+    files.sort();
+    files.join(", ")
+}
+
+/// What the database holds at one moment: the rows of every generation in
+/// each table, the free pages and the size of the files. The connection
+/// opens only once the gadget opened its stores, so the storage's memory
+/// bound is installed already.
+fn snapshot(database: &Path, label: &str) {
+    let connection =
+        rusqlite::Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .expect("the database opens for reading");
+    let pragma = |name: &str| -> i64 {
+        connection
+            .query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))
+            .expect("the pragma reads")
+    };
+    let mut generations = String::new();
+    for table in ["entry", "term", "word"] {
+        let mut statement = connection
+            .prepare(&format!(
+                "SELECT gen, COUNT(*) FROM {table} GROUP BY gen ORDER BY gen"
+            ))
+            .expect("the count prepares");
+        let counts: Vec<String> = statement
+            .query_map([], |row| {
+                Ok(format!(
+                    "gen {}: {}",
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, i64>(1)?
+                ))
+            })
+            .expect("the count runs")
+            .map(|count| count.expect("a count reads"))
+            .collect();
+        generations.push_str(&format!("\n  {table}: [{}]", counts.join(", ")));
+    }
+    let page_size = pragma("page_size") as u64;
+    println!(
+        "-- snapshot {label}: files {:.1} MiB ({}), page_count {} ({:.1} MiB), freelist {} ({:.1} MiB){generations}",
+        mib(store_bytes(database)),
+        store_files(database),
+        pragma("page_count"),
+        mib(pragma("page_count") as u64 * page_size),
+        pragma("freelist_count"),
+        mib(pragma("freelist_count") as u64 * page_size),
+    );
 }
 
 #[test]
@@ -480,6 +575,7 @@ fn measure_a_full_import_of_the_real_word_list() {
     measurement.pick(&name, size, 1);
     let (wall, keystrokes, actions, peak) = measurement.wait_for(&mut typing, &IMPORT_ENDS, 1);
     let steady = store_bytes(&database);
+    snapshot(&database, "after the first import");
     println!("== first import\nwall {wall:?}");
     for line in measurement.messages("The dictionary import took") {
         println!("{line}");
@@ -526,6 +622,7 @@ fn measure_a_full_import_of_the_real_word_list() {
     let (wall, keystrokes, actions, peak) =
         measurement.wait_for(&mut typing, &IMPORT_ENDS, before + 1);
     let after = store_bytes(&database);
+    snapshot(&database, "right after the re-import's end line");
     println!("== re-import over existing data\nwall {wall:?}");
     for line in measurement
         .messages("The dictionary import took")
@@ -550,23 +647,24 @@ fn measure_a_full_import_of_the_real_word_list() {
         "the re-import failed"
     );
 
-    // ---- vacuum after the re-import -------------------------
-    // The gadget cannot vacuum inside a job transaction, so the time is
-    // taken on the database file itself with the gadget stopped, which
-    // is the longest a VACUUM of the full store runs.
+    // ---- the gadget's own vacuum after the re-import --------
+    // The gadget vacuums in a task of its own once the import ended; the
+    // size is read after that task logged.
+    let waited = Instant::now();
+    while measurement.count_of(&["The dictionary file shrank", "Shrinking the dictionary"]) == 0 {
+        assert!(
+            waited.elapsed() < Duration::from_secs(60),
+            "the gadget's vacuum did not end"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    println!(
+        "== the gadget's vacuum ended {:?} after the import's end line",
+        waited.elapsed()
+    );
+    snapshot(&database, "after the gadget's vacuum");
     typing.sessions.close(typing.session);
     Gadget::disable(&bridge);
-    let before_vacuum = store_bytes(&database);
-    let connection = rusqlite::Connection::open(&database).expect("the database opens");
-    let started = Instant::now();
-    connection.execute_batch("VACUUM").expect("the vacuum runs");
-    println!(
-        "== vacuum after the re-import\n{:?}, store {:.1} MiB before, {:.1} MiB after",
-        started.elapsed(),
-        mib(before_vacuum),
-        mib(store_bytes(&database))
-    );
-    drop(connection);
 
     // ---- removal and its vacuum -----------------------------
     Gadget::enable(&bridge).expect("the gadget enables again");

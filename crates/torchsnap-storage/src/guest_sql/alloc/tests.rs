@@ -591,13 +591,17 @@ fn every_connection_opens_through_the_storage() {
 
     found.sort();
     // The memory test opens SQLite without the bound on purpose, in a
-    // process of its own. The bundled gadget test opens the gadget's and
-    // the host's databases only after it enabled the gadget, which opened
-    // its stores through the storage and so installed the bound.
+    // process of its own. The bundled gadget test and the dictionary
+    // measurement open the gadget's and the host's databases only after
+    // they enabled the gadget, which opened its stores through the storage
+    // and so installed the bound.
     assert_eq!(
         found,
         [
             std::path::PathBuf::from("torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs"),
+            std::path::PathBuf::from(
+                "torchsnap-gadget-runtime/tests/dictionary_import_measurement.rs"
+            ),
             std::path::PathBuf::from("torchsnap-storage/src/sql_storage.rs"),
             std::path::PathBuf::from("torchsnap-storage/tests/sql_gadget_memory.rs"),
         ],
