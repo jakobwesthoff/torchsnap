@@ -195,3 +195,31 @@ fn sizes_are_written_for_people() {
     assert_eq!(size_label(113_900_000), "114 MB");
     assert_eq!(size_label(9_100_000_000), "9.1 GB");
 }
+
+#[test]
+fn a_failed_status_write_is_logged_as_a_warning_with_its_cause() {
+    let fakes = testing::fakes();
+    fakes.take_logs();
+
+    log_failure(
+        "clear the download flag",
+        Err(SqlError::Other("disk on fire".to_owned())),
+    );
+
+    let records = fakes.take_logs();
+    assert_eq!(records.len(), 1);
+    assert!(matches!(
+        records[0].level,
+        torchsnap_gadget_sdk::logging::Level::Warn
+    ));
+    assert!(records[0].message.contains("clear the download flag"));
+    assert!(records[0].message.contains("disk on fire"));
+}
+
+#[test]
+fn a_status_write_that_worked_logs_nothing() {
+    let fakes = testing::fakes();
+    fakes.take_logs();
+    log_failure("clear the download flag", Ok(()));
+    assert!(fakes.take_logs().is_empty());
+}

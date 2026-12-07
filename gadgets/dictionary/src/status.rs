@@ -210,6 +210,15 @@ pub fn write_source(db: &impl Sql, source: ImportSource) -> Result<(), SqlError>
     .map(drop)
 }
 
+/// Logs a status write that failed. The user cannot act on it and the next
+/// write corrects the flag, so the gadget goes on, but a stale flag has a
+/// cause somebody may look for.
+pub fn log_failure(what: &str, result: Result<(), SqlError>) {
+    if let Err(error) = result {
+        torchsnap_gadget_sdk::warn!("The dictionary could not {what}: {error:?}");
+    }
+}
+
 /// The size of the gadget's database in bytes, the pages SQLite holds.
 pub fn store_bytes(db: &impl Sql) -> Result<u64, SqlError> {
     let rows = db.query(

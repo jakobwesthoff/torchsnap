@@ -15,6 +15,7 @@ use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::testing::{self, TestGadget};
 
 use crate::Dictionary;
+use crate::sql::SqlError;
 use crate::status::{Activity, ImportSource, read_status};
 use crate::tasks::DOWNLOAD_URL;
 use crate::test_support::*;
@@ -332,6 +333,24 @@ fn the_download_action_asks_the_server_for_the_archive() {
     settings_action(&mut gadget, "download");
     assert_eq!(testing::Fakes::current().http_urls(), [DOWNLOAD_URL]);
     assert_eq!(status().activity, Activity::Downloading);
+}
+
+#[test]
+fn a_status_write_that_fails_leaves_a_warning_in_the_log() {
+    let mut gadget = started();
+    testing::Fakes::current().take_logs();
+    // The first statement of the download action records its source.
+    testing::Fakes::current().fail_next_sql(SqlError::Other("disk on fire".to_owned()));
+
+    settings_action(&mut gadget, "download");
+
+    let logs = testing::Fakes::current().take_logs();
+    assert!(
+        logs.iter()
+            .any(|record| record.message.contains("disk on fire")
+                && record.message.contains("where the import takes its text")),
+        "{logs:?}"
+    );
 }
 
 #[test]
