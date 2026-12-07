@@ -1,0 +1,31 @@
+[gadget]
+id = "dictionary"
+name = "Dictionary"
+description = "Look up German and English words in the Ding word list"
+version = "0.1.0"
+wasm = "dictionary_gadget.wasm"
+icon = "heroicons:book-open"
+api = "0.12"
+
+[permissions]
+clipboard = true
+
+[permissions.filesystem]
+read = ["${gadget-data}/files/*"]
+
+[settings]
+data-file = ""
+
+[storage.sql]
+max-size = "2 GiB"
+migrations = [
+    "migrations/001_init.sql",
+]
+
+[[settings-page.section]]
+title = "Dictionary data"
+[[settings-page.section.item]]
+type = "text"
+key = "data-file"
+label = "Word list path"
+description = "The de-en.txt word list of Ding or its .gz archive, as a path the gadget may read."

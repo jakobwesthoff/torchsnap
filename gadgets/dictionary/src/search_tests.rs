@@ -1,0 +1,382 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The word lists here are written for the tests in Ding's format.
+
+use std::path::Path;
+
+use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
+use torchsnap_gadget_sdk::testing;
+
+use super::*;
+use crate::import::{Import, Outcome, SourceInfo, SystemClock};
+use crate::parser::parse_line;
+use crate::source;
+
+fn database_with(lines: &[&str]) -> SqlHandle {
+    let fakes = testing::fakes();
+    fakes
+        .load_manifest(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .expect("the manifest loads");
+    let db = sql_storage::connection();
+    import(&db, lines);
+    db
+}
+
+fn import(db: &SqlHandle, lines: &[&str]) {
+    let parts: usize = lines
+        .iter()
+        .map(|line| parse_line(line).expect("the test line parses").part_count())
+        .sum();
+    let text = format!(
+        "# Version: v\n# License: l\n# Stats: {parts} entries ({} main + 0 additional)\n{}\n",
+        lines.len(),
+        lines.join("\n")
+    );
+    let mut import = Import::new(
+        source::open(text.into_bytes()),
+        SystemClock::new(),
+        SourceInfo {
+            name: "test".to_owned(),
+            size: 0,
+            imported_at: 0,
+        },
+    );
+    loop {
+        match import.step(db) {
+            Outcome::Working(_) => {}
+            Outcome::Finished(_) => return,
+            Outcome::Failed(error) => panic!("{error}"),
+        }
+    }
+}
+
+fn found(db: &SqlHandle, query: &str) -> Vec<(i64, i64, Class)> {
+    search(db, query, MAX_HITS)
+        .expect("the search runs")
+        .hits
+        .into_iter()
+        .map(|hit| (hit.entry_id, hit.part, hit.class))
+        .collect()
+}
+
+fn entry_of(db: &SqlHandle, id: i64) -> String {
+    let rows = db
+        .query(
+            "SELECT de FROM entry WHERE id = ?",
+            &[SqlValue::Integer(id)],
+        )
+        .expect("reads");
+    match &rows[0][0] {
+        SqlValue::Text(text) => text.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn german_of(db: &SqlHandle, query: &str) -> Vec<String> {
+    found(db, query)
+        .into_iter()
+        .map(|(id, _, _)| entry_of(db, id))
+        .collect()
+}
+
+// =========================================================
+// Classes
+// =========================================================
+
+#[test]
+fn an_exact_headword_is_found() {
+    let db = database_with(&["Haus {n} :: house"]);
+    assert_eq!(found(&db, "haus"), [(1, 0, Class::ExactHead)]);
+}
+
+#[test]
+fn an_exact_match_of_a_later_part_comes_after_the_headwords() {
+    let db = database_with(&["Baum {m} | Haus {n} :: tree | house", "Haus {n} :: house"]);
+    assert_eq!(
+        found(&db, "haus"),
+        [(2, 0, Class::ExactHead), (1, 1, Class::ExactLater)]
+    );
+}
+
+#[test]
+fn prefix_hits_follow_the_exact_hits_in_key_order() {
+    let db = database_with(&[
+        "Hausbau {m} :: building a house",
+        "Haus {n} :: house",
+        "Hausarzt {m} :: family doctor",
+    ]);
+    let classes: Vec<(i64, Class)> = found(&db, "haus")
+        .into_iter()
+        .map(|(id, _, class)| (id, class))
+        .collect();
+    assert_eq!(
+        classes,
+        [
+            (2, Class::ExactHead),
+            (3, Class::PrefixHead),
+            (1, Class::PrefixHead)
+        ]
+    );
+}
+
+#[test]
+fn a_prefix_of_a_later_part_ranks_below_one_of_a_headword() {
+    let db = database_with(&[
+        "Baum {m} | Hausmeister {m} :: tree | caretaker",
+        "Hausarzt {m} :: family doctor",
+    ]);
+    assert_eq!(
+        found(&db, "haus"),
+        [(2, 0, Class::PrefixHead), (1, 1, Class::PrefixLater)]
+    );
+}
+
+#[test]
+fn an_inner_word_of_a_phrase_is_found_after_the_prefix_hits() {
+    let db = database_with(&["schnell laufen :: run fast", "Schnelligkeit {f} :: speed"]);
+    let hits = found(&db, "schnell");
+    // "schnell laufen" sorts before "schnelligkeit": a space comes first.
+    assert_eq!(hits[0], (1, 0, Class::PrefixHead));
+    assert_eq!(hits[1], (2, 0, Class::PrefixHead));
+    let inner = found(&db, "fast");
+    assert_eq!(inner, [(1, 0, Class::InnerWordHead)]);
+}
+
+#[test]
+fn an_inner_word_of_a_later_part_is_found_last() {
+    let db = database_with(&["Baum {m} | Haus am See :: tree | house by the lake"]);
+    assert_eq!(found(&db, "see"), [(1, 1, Class::InnerWordLater)]);
+}
+
+#[test]
+fn the_english_side_is_searched_too() {
+    let db = database_with(&["Haus {n} :: house"]);
+    let hits = search(&db, "house", MAX_HITS).expect("runs").hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].language, 1);
+}
+
+#[test]
+fn a_part_that_matches_on_both_sides_is_one_hit_with_the_german_side() {
+    let db = database_with(&["Hotel {n} :: hotel"]);
+    let hits = search(&db, "hotel", MAX_HITS).expect("runs").hits;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].language, 0);
+}
+
+#[test]
+fn a_part_found_by_two_classes_is_one_hit() {
+    let db = database_with(&["Haus {n}; Hausboot {n} :: house; houseboat"]);
+    assert_eq!(found(&db, "haus").len(), 1);
+}
+
+#[test]
+fn the_first_synonym_of_a_part_ranks_before_a_later_one() {
+    let db = database_with(&["Bank {f}; Haus {n} :: bank", "Haus {n}; Bank {f} :: house"]);
+    let order = german_of(&db, "bank");
+    assert_eq!(order[0], "Bank {f}; Haus {n}");
+}
+
+// =========================================================
+// Folding
+// =========================================================
+
+#[test]
+fn a_query_with_ss_finds_a_sharp_s() {
+    let db = database_with(&["Straße {f} :: street"]);
+    assert_eq!(found(&db, "strasse").len(), 1);
+    assert_eq!(found(&db, "STRAßE").len(), 1);
+}
+
+#[test]
+fn a_query_without_umlauts_finds_the_umlaut() {
+    let db = database_with(&["Käse {m} :: cheese"]);
+    assert_eq!(found(&db, "kase").len(), 1);
+    assert_eq!(found(&db, "Käse").len(), 1);
+}
+
+#[test]
+fn a_verb_is_found_by_its_bare_form_in_both_languages() {
+    let db = database_with(&["jdn./etw. abholen {vt} :: to collect sb./sth."]);
+    assert_eq!(found(&db, "abholen").len(), 1);
+    assert_eq!(found(&db, "collect").len(), 1);
+    assert_eq!(found(&db, "to collect").len(), 1);
+    assert_eq!(found(&db, "jdn. abholen").len(), 1);
+}
+
+#[test]
+fn a_reflexive_verb_is_found_by_the_verb() {
+    let db = database_with(&["sich freuen {vr} :: to be glad"]);
+    assert_eq!(found(&db, "freuen").len(), 1);
+    assert_eq!(found(&db, "sich freuen").len(), 1);
+}
+
+#[test]
+fn an_alternative_spelling_finds_the_entry() {
+    let db = database_with(&["Fighten {n} <Fiten> :: x"]);
+    assert_eq!(found(&db, "fiten").len(), 1);
+}
+
+#[test]
+fn an_abbreviation_finds_the_entry() {
+    let db = database_with(&["Qualitätsmanagement {n} /QM/ :: quality management /QM/"]);
+    assert_eq!(found(&db, "qm").len(), 1);
+}
+
+#[test]
+fn a_symbol_is_found() {
+    let db = database_with(&["/:-)/ :: smiley"]);
+    assert_eq!(found(&db, ":-)").len(), 1);
+}
+
+// =========================================================
+// ae, oe, ue
+// =========================================================
+
+#[test]
+fn ue_finds_the_umlaut_below_the_direct_hits() {
+    let db = database_with(&["Müller {m} :: miller", "Mueller {m} :: a name"]);
+    let hits = search(&db, "mueller", MAX_HITS).expect("runs").hits;
+    let order: Vec<(i64, bool)> = hits.iter().map(|hit| (hit.entry_id, hit.variant)).collect();
+    assert_eq!(order, [(2, false), (1, true)]);
+}
+
+#[test]
+fn oe_and_ae_find_their_umlauts() {
+    let db = database_with(&["schön {adj} :: beautiful", "Bär {m} :: bear"]);
+    assert_eq!(found(&db, "schoen").len(), 1);
+    assert_eq!(found(&db, "baer").len(), 1);
+}
+
+#[test]
+fn a_word_with_a_real_ue_is_found_directly_first() {
+    let db = database_with(&["Feuer {n} :: fire", "Fürsorge {f} :: care"]);
+    let hits = search(&db, "feuer", MAX_HITS).expect("runs").hits;
+    assert_eq!(hits[0].entry_id, 1);
+    assert!(!hits[0].variant);
+}
+
+#[test]
+fn a_query_without_ae_oe_ue_runs_no_second_lookup() {
+    let db = database_with(&["Haus {n} :: house"]);
+    let result = search(&db, "haus", MAX_HITS).expect("runs");
+    assert!(result.trace.iter().all(|trace| !trace.variant));
+    assert_eq!(result.trace.len(), 6);
+}
+
+#[test]
+fn the_umlaut_variant_is_built_from_every_pair() {
+    assert_eq!(umlaut_variant("mueller"), Some("muller".to_owned()));
+    assert_eq!(umlaut_variant("schoen"), Some("schon".to_owned()));
+    assert_eq!(umlaut_variant("aerger"), Some("arger".to_owned()));
+    assert_eq!(umlaut_variant("aee"), Some("ae".to_owned()));
+    assert_eq!(umlaut_variant("haus"), None);
+}
+
+// =========================================================
+// Limits, states and generations
+// =========================================================
+
+#[test]
+fn the_limit_cuts_the_hits_and_the_classes_stop_early() {
+    let lines: Vec<String> = (0..50)
+        .map(|n| format!("Haus{n:02} {{n}} :: house{n:02}"))
+        .collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let db = database_with(&refs);
+    let result = search(&db, "haus", 10).expect("runs");
+    assert_eq!(result.hits.len(), 10);
+    // The prefix class filled the room, so no class after it ran.
+    assert!(result.trace.len() <= 3, "{:?}", result.trace);
+}
+
+#[test]
+fn a_search_without_an_installed_dictionary_has_no_hits() {
+    let fakes = testing::fakes();
+    fakes
+        .load_manifest(Path::new(env!("CARGO_MANIFEST_DIR")))
+        .expect("loads");
+    let db = sql_storage::connection();
+    assert!(search(&db, "haus", MAX_HITS).expect("runs").hits.is_empty());
+}
+
+#[test]
+fn a_query_with_nothing_to_look_up_has_no_hits() {
+    let db = database_with(&["Haus {n} :: house"]);
+    for query in ["", "   ", "…", "etw."] {
+        assert!(
+            search(&db, query, MAX_HITS).expect("runs").hits.is_empty(),
+            "{query:?}"
+        );
+    }
+}
+
+#[test]
+fn a_query_that_matches_nothing_has_no_hits() {
+    let db = database_with(&["Haus {n} :: house"]);
+    assert!(found(&db, "zzzz").is_empty());
+}
+
+#[test]
+fn rows_of_another_generation_never_reach_a_result() {
+    let db = database_with(&["Haus {n} :: house"]);
+    // A second import that is cut off leaves its rows above the active
+    // generation: the same word, plus one only it has.
+    db.execute(
+        "INSERT INTO entry (id, gen, line, de, en) VALUES (99, 2, 4, 'Haus {n}', 'house'), (98, 0, 4, 'Alt', 'old')",
+        &[],
+    )
+    .expect("inserts");
+    db.execute(
+        "INSERT INTO term (gen, head, key, part, entry_id, lang, synonym, flags) VALUES (2, 1, 'haus', 0, 99, 0, 0, 0), (2, 1, 'hausdach', 0, 99, 0, 0, 0), (0, 1, 'haus', 0, 98, 0, 0, 0)",
+        &[],
+    )
+    .expect("inserts");
+    db.execute(
+        "INSERT INTO word (gen, head, key, part, entry_id, lang, position) VALUES (2, 1, 'haus', 0, 99, 0, 1), (0, 1, 'haus', 0, 98, 0, 1)",
+        &[],
+    )
+    .expect("inserts");
+    assert_eq!(found(&db, "haus"), [(1, 0, Class::ExactHead)]);
+    assert!(found(&db, "hausdach").is_empty());
+}
+
+// =========================================================
+// Prefix bound
+// =========================================================
+
+#[test]
+fn the_upper_bound_raises_the_last_character() {
+    assert_eq!(prefix_upper_bound("haus"), Some("haut".to_owned()));
+    assert_eq!(prefix_upper_bound("a"), Some("b".to_owned()));
+    assert_eq!(prefix_upper_bound("ä"), Some("å".to_owned()));
+    assert_eq!(prefix_upper_bound(""), None);
+}
+
+#[test]
+fn the_upper_bound_skips_the_surrogates() {
+    assert_eq!(prefix_upper_bound("\u{D7FF}"), Some("\u{E000}".to_owned()));
+}
+
+#[test]
+fn a_last_character_that_cannot_be_raised_is_dropped_from_the_bound() {
+    assert_eq!(prefix_upper_bound("a\u{10FFFF}"), Some("b".to_owned()));
+    assert_eq!(
+        prefix_upper_bound("a\u{10FFFF}\u{10FFFF}"),
+        Some("b".to_owned())
+    );
+}
+
+#[test]
+fn a_prefix_of_nothing_but_the_last_character_has_no_upper_bound() {
+    assert_eq!(prefix_upper_bound("\u{10FFFF}"), None);
+}
+
+#[test]
+fn a_prefix_ending_in_the_last_character_still_finds_its_keys() {
+    let db = database_with(&["Haus {n} :: house"]);
+    let hits = found(&db, "haus\u{10FFFF}");
+    assert!(hits.is_empty(), "{hits:?}");
+}
