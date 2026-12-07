@@ -7,9 +7,9 @@
 
 use std::io::Read;
 
-use crate::parser::{Header, LineSplitter, parse_line};
-use crate::rows::terms_of;
-use crate::source;
+use crate::input::parser::{Header, LineSplitter, parse_line};
+use crate::input::rows::terms_of;
+use crate::input::source;
 
 #[test]
 #[ignore = "needs TORCHSNAP_DING_FILE"]
@@ -50,7 +50,7 @@ fn the_real_file_parses_as_its_header_promises() {
                     for term in terms_of(&parsed) {
                         terms += 1;
                         empty_keys += u64::from(term.key.is_empty());
-                        words += crate::rows::inner_words(&term.key).count() as u64;
+                        words += crate::input::rows::inner_words(&term.key).count() as u64;
                     }
                 }
                 Err(error) => {
@@ -100,7 +100,7 @@ fn every_query_of_the_latency_check_answers_in_under_twenty_milliseconds() {
 
     use torchsnap_gadget_sdk::sql_storage;
 
-    use crate::display::{Entry, Query, Side, row_text};
+    use crate::search::display::{Entry, Query, Side, row_text};
     use crate::search::{SEARCH_LIMIT, search};
     use crate::sql::SqlValue;
     use crate::test_support::{pick, run_import, started};

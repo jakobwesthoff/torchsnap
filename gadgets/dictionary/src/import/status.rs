@@ -13,11 +13,11 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::jobs::{self, JobStatus, Phase};
 
+use crate::import::import_job::ImportJob;
 use crate::import::{
     META_ACTIVE_GEN, META_ENTRIES, META_FAILURE, META_FILE_NAME, META_FILE_SIZE, META_HEADWORDS,
     META_IMPORTED_AT, META_LICENSE, META_VERSION,
 };
-use crate::import_job::ImportJob;
 use crate::sql::{Sql, SqlError, SqlValue};
 
 /// Where the last import took its text from, for a retry.

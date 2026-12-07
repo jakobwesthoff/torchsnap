@@ -26,14 +26,16 @@ use torchsnap_gadget_sdk::ui::tokens::{
 use torchsnap_gadget_sdk::ui::{Block, Dimensions, Edges, Size, Space};
 
 use crate::Dictionary;
-use crate::display::{
+use crate::import::status::{Activity, Installed, Status, read_status};
+use crate::input::parser::collapse_whitespace;
+use crate::search::display::{
     DetailText, Entry, PairText, Query, RowText, Side, copy_texts, detail_text, row_text,
 };
-use crate::parser::collapse_whitespace;
-use crate::parts::{accent, centred_text, flex_row, icon, inset, padding, scale_of, stack, text};
 use crate::search::{Hit, MAX_HITS, SEARCH_LIMIT, search};
 use crate::sql::{Sql, SqlValue};
-use crate::status::{Activity, Installed, Status, read_status};
+use crate::ui::parts::{
+    accent, centred_text, flex_row, icon, inset, padding, scale_of, stack, text,
+};
 
 // =========================================================
 // The model
@@ -364,7 +366,7 @@ fn data_status(installed: &Installed) -> String {
     format!(
         "Ding · {} · {} entries",
         installed.version_label(),
-        crate::status::thousands(installed.entries)
+        crate::import::status::thousands(installed.entries)
     )
 }
 
@@ -487,7 +489,7 @@ fn rows_of(
             "more",
             format!(
                 "{}+ entries, type more",
-                crate::status::thousands(MAX_HITS as u64)
+                crate::import::status::thousands(MAX_HITS as u64)
             ),
         )));
     }
@@ -672,7 +674,10 @@ fn detail_tree(key: &str, detail: &DetailText, installed: &Installed) -> ui::Pri
     }
     if detail.more > 0 {
         parts.push(text(
-            &format!("and {} more", crate::status::thousands(detail.more as u64)),
+            &format!(
+                "and {} more",
+                crate::import::status::thousands(detail.more as u64)
+            ),
             TextSize::Sm,
             Weight::Regular,
             Color::TextMuted,

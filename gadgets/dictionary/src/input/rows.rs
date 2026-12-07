@@ -13,8 +13,8 @@
 
 use std::collections::HashSet;
 
-use crate::fold::fold;
-use crate::parser::{ParsedLine, Part};
+use crate::input::fold::fold;
+use crate::input::parser::{ParsedLine, Part};
 
 /// The term is an alternative spelling of the synonym it belongs to.
 pub const FLAG_ALTERNATIVE: i64 = 1;

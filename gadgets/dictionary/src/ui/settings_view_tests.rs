@@ -8,7 +8,7 @@ use torchsnap_gadget_sdk::testing::{self, TestSession};
 use torchsnap_gadget_sdk::{OpenRequest, Surface};
 
 use super::*;
-use crate::status::{ImportSource, record_failure, set_downloading, write_source};
+use crate::import::status::{ImportSource, record_failure, set_downloading, write_source};
 use crate::test_support::*;
 
 fn open(gadget: &testing::TestGadget<Dictionary>) -> TestSession<StatusView> {
@@ -126,7 +126,7 @@ fn retry_starts_the_import_again_from_its_source() {
     drop(session.run_slot("retry", torchsnap_gadget_sdk::Slot::Primary));
     assert_eq!(
         testing::Fakes::current().http_urls(),
-        [crate::tasks::DOWNLOAD_URL]
+        [crate::import::tasks::DOWNLOAD_URL]
     );
 }
 

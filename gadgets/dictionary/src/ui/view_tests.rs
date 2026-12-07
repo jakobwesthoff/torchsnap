@@ -8,7 +8,7 @@ use torchsnap_gadget_sdk::testing::{self, TestSession};
 use torchsnap_gadget_sdk::{Effect, OpenRequest, Slot};
 
 use super::*;
-use crate::status::set_downloading;
+use crate::import::status::set_downloading;
 use crate::test_support::*;
 
 fn open(gadget: &testing::TestGadget<Dictionary>, query: &str) -> TestSession<DictView> {
@@ -83,7 +83,7 @@ fn a_download_shows_the_title_without_a_count() {
 #[test]
 fn a_failed_import_shows_the_reason_and_asks_for_the_settings() {
     let gadget = started();
-    crate::status::record_failure(
+    crate::import::status::record_failure(
         &sql_storage::connection(),
         "The word list is incomplete: cut off",
     )
@@ -110,7 +110,8 @@ fn an_empty_query_shows_the_hint_and_the_data_status() {
 #[test]
 fn the_hint_names_the_last_failure_while_old_data_is_live() {
     let (_gadget, mut session) = installed_view("");
-    crate::status::record_failure(&sql_storage::connection(), "the file changed").expect("records");
+    crate::import::status::record_failure(&sql_storage::connection(), "the file changed")
+        .expect("records");
     drop(session.notify(&ViewMsg::StatusChanged));
     let texts = texts_of(&session);
     assert!(

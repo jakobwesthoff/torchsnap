@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The dictionary gadget's launcher view (`gadgets/dictionary/src/view.rs`),
+//! The dictionary gadget's launcher view (`gadgets/dictionary/src/ui/view.rs`),
 //! drawn from the kit's components and real lines of the Ding word list,
 //! version 2026-12-03.
 //!

@@ -49,7 +49,7 @@ fn import(gadget: &mut TestGadget<Dictionary>, text: &str) {
 /// The host stops the instance: what it holds in memory is gone, and the
 /// gadget starts again.
 fn stop_the_instance(gadget: &mut TestGadget<Dictionary>) {
-    crate::import_job::forget_live();
+    crate::import::import_job::forget_live();
     testing::restart(gadget).expect("the gadget restarts");
 }
 
@@ -681,7 +681,7 @@ fn a_download_cut_during_its_import_ends_with_a_reason_that_asks_for_a_new_downl
     ));
     drop(testing::answer_http(
         &mut gadget,
-        crate::tasks::DOWNLOAD_URL,
+        crate::import::tasks::DOWNLOAD_URL,
         testing::http_ok(gzip(&numbered_list(1800))),
     ));
     run_import(&mut gadget, 2);

@@ -12,8 +12,8 @@
 
 use std::ops::Range;
 
-use crate::fold::fold_mapped;
-use crate::parser::{ParsedLine, Part, Synonym, parse_line};
+use crate::input::fold::fold_mapped;
+use crate::input::parser::{ParsedLine, Part, Synonym, parse_line};
 use crate::search::umlaut_variant;
 
 // =========================================================
@@ -205,7 +205,7 @@ pub struct Query {
 impl Query {
     /// `None` when the query has nothing to look up.
     pub fn new(typed: &str) -> Option<Self> {
-        let folded = crate::fold::fold(typed)?;
+        let folded = crate::input::fold::fold(typed)?;
         let variant = umlaut_variant(&folded.key);
         Some(Self {
             direct: folded.key,

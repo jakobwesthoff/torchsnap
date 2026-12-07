@@ -15,9 +15,9 @@ use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::testing::{self, TestGadget};
 
 use crate::Dictionary;
+use crate::import::status::{Activity, ImportSource, read_status};
+use crate::import::tasks::DOWNLOAD_URL;
 use crate::sql::SqlError;
-use crate::status::{Activity, ImportSource, read_status};
-use crate::tasks::DOWNLOAD_URL;
 use crate::test_support::*;
 use torchsnap_gadget_sdk::filesystem::PickError;
 
@@ -57,7 +57,7 @@ fn download_answers(gadget: &mut TestGadget<Dictionary>, body: Vec<u8>) {
     ));
 }
 
-fn status() -> crate::status::Status {
+fn status() -> crate::import::status::Status {
     read_status(&sql_storage::connection()).expect("reads")
 }
 

@@ -14,11 +14,11 @@ use torchsnap_gadget_sdk::http::{self, Request};
 use torchsnap_gadget_sdk::jobs::{self, Phase};
 use torchsnap_gadget_sdk::prelude::*;
 
+use crate::import::import_job::{ImportJob, keep_download, keep_picked};
 use crate::import::{self, SourceInfo};
-use crate::import_job::{ImportJob, keep_download, keep_picked};
-use crate::settings_view::{StatusMsg, StatusView};
 use crate::sql::meta_get;
-use crate::view::{DictView, ViewMsg};
+use crate::ui::settings_view::{StatusMsg, StatusView};
+use crate::ui::view::{DictView, ViewMsg};
 
 /// The word list at TU Chemnitz: the gzip archive, 9 MB, which fits the
 /// 16 MiB a response may have.

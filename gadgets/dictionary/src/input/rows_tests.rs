@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::parser::parse_line;
+use crate::input::parser::parse_line;
 
 fn terms(line: &str) -> Vec<TermRow> {
     terms_of(&parse_line(line).expect("the line is well formed"))

@@ -12,7 +12,7 @@ use torchsnap_gadget_sdk::ui::tokens::{
 };
 use torchsnap_gadget_sdk::ui::{Block, Edges, Space};
 
-use crate::display::BadgeScale;
+use crate::search::display::BadgeScale;
 
 pub fn accent() -> Color {
     Color::Accent(Step::of(11))

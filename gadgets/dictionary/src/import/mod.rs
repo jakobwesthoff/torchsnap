@@ -15,10 +15,14 @@
 //! after a switch, and [`clean_up`] removes them in chunks that each fit a
 //! step of the job.
 
+pub mod import_job;
+pub mod status;
+pub mod tasks;
+
 use serde::{Deserialize, Serialize};
 
-use crate::parser::{Header, LineError, ParsedLine, collapse_whitespace, parse_line};
-use crate::rows::{inner_words, terms_of};
+use crate::input::parser::{Header, LineError, ParsedLine, collapse_whitespace, parse_line};
+use crate::input::rows::{inner_words, terms_of};
 use crate::sql::{Sql, SqlError, SqlValue};
 
 // =========================================================

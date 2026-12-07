@@ -33,12 +33,14 @@
 //! Every read filters on the active generation, which one search reads
 //! before the first class.
 
+pub mod display;
+
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use crate::fold::{fold, fold_unfiltered};
-use crate::parser::{collapse_whitespace, parse_side};
-use crate::rows::TermKind;
+use crate::input::fold::{fold, fold_unfiltered};
+use crate::input::parser::{collapse_whitespace, parse_side};
+use crate::input::rows::TermKind;
 use crate::sql::{Sql, SqlError, SqlValue, meta_get};
 
 /// The most hits a view shows.

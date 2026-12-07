@@ -47,18 +47,18 @@ use torchsnap_gadget_sdk::jobs::{
 use torchsnap_gadget_sdk::prelude::*;
 
 use crate::Msg;
-use crate::file_source::FileSource;
+use crate::import::status::{ImportSource, headwords_line, record_failure};
 use crate::import::{
     BATCH_TERM_ROWS, ImportError, Leftovers, META_ACTIVE_GEN, META_ENTRIES, META_FAILURE,
     META_FILE_NAME, META_FILE_SIZE, META_HEADWORDS, META_IMPORTED_AT, META_LICENSE, META_VERSION,
     Parsing, Pending, SourceInfo, Statements, clean_up,
 };
-use crate::parser::LineSplitter;
-use crate::settings_view::{StatusMsg, StatusView};
-use crate::source::{self, is_too_large};
+use crate::input::file_source::FileSource;
+use crate::input::parser::LineSplitter;
+use crate::input::source::{self, is_too_large};
 use crate::sql::{Sql, SqlError, SqlValue, meta_get};
-use crate::status::{ImportSource, headwords_line, record_failure};
-use crate::view::{DictView, ViewMsg};
+use crate::ui::settings_view::{StatusMsg, StatusView};
+use crate::ui::view::{DictView, ViewMsg};
 
 /// How many bytes one read of the text brings in.
 const READ_CHUNK: usize = 64 * 1024;

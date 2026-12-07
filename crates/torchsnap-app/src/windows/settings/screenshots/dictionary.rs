@@ -5,7 +5,7 @@
 //! The settings page of the dictionary gadget. The page is the one
 //! `gadgets/dictionary/manifest.toml` declares, and the status view is
 //! drawn from the kit's components the way `StatusView` of
-//! `gadgets/dictionary/src/settings_view.rs` draws it: each function names
+//! `gadgets/dictionary/src/ui/settings_view.rs` draws it: each function names
 //! the gadget function it follows.
 
 use std::sync::Arc;

@@ -9,11 +9,11 @@ use torchsnap_gadget_sdk::sql_storage::{self, SqlHandle};
 use torchsnap_gadget_sdk::testing::{self, TestGadget};
 
 use crate::Dictionary;
+use crate::import::import_job::{Checkpoint, ImportJob, facts_of};
+use crate::import::status::ImportSource;
 use crate::import::{Leftovers, META_ACTIVE_GEN, Pending, SourceInfo, Statements, clean_up};
-use crate::import_job::{Checkpoint, ImportJob, facts_of};
-use crate::parser::parse_line;
+use crate::input::parser::parse_line;
 use crate::sql::{SqlValue, meta_get};
-use crate::status::ImportSource;
 
 pub const LAUFEN: &str = "laufen {vi} | laufend | gelaufen | er/sie läuft | zu laufen anfangen; zu rennen beginnen | zum Bus laufen | Er lief wie der Blitz. :: to run {ran; run} | running | run | he/she runs | to break into a run; to start running | to run for the bus | He ran like lightning.";
 pub const SCHLOSS_LOCK: &str =

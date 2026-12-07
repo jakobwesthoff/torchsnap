@@ -15,36 +15,26 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::jobs::{self, JobOutcome, Resume};
 use torchsnap_gadget_sdk::prelude::*;
 
-pub mod display;
-pub mod file_source;
-pub mod fold;
 pub mod import;
-pub mod import_job;
-pub mod parser;
-pub mod parts;
-pub mod rows;
+pub mod input;
 pub mod search;
-pub mod settings_view;
-pub mod source;
 pub mod sql;
-pub mod status;
-pub mod tasks;
-pub mod view;
+pub mod ui;
 
 #[cfg(test)]
 mod test_support;
 
 use import::SourceInfo;
-use import_job::{Checkpoint, ImportJob, options};
-use settings_view::StatusView;
-use status::{
+use import::import_job::{Checkpoint, ImportJob, options};
+use import::status::{
     ImportSource, log_failure, read_status, record_failure, set_downloading, write_source,
 };
-use tasks::{
+use import::tasks::{
     RemovalReport, download_task, pick_task, removal_task, replaced_a_generation, tell_views,
     vacuum_task,
 };
-use view::DictView;
+use ui::settings_view::StatusView;
+use ui::view::DictView;
 
 /// The task of the download.
 const DOWNLOAD_TASK: &str = "download";

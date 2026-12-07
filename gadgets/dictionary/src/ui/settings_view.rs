@@ -15,8 +15,8 @@ use torchsnap_gadget_sdk::jobs::{self, JobStatus};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::ui::tokens::{Color, IconSize, Step, TextSize, Weight};
 
-use crate::parts::{flex_row, icon, stack, text};
-use crate::status::{Activity, Installed, Status, read_status, size_label, store_bytes};
+use crate::import::status::{Activity, Installed, Status, read_status, size_label, store_bytes};
+use crate::ui::parts::{flex_row, icon, stack, text};
 use crate::{Dictionary, Msg};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -129,11 +129,11 @@ fn installed_facts(installed: &Installed, store: u64) -> Vec<ui::Primitive<Statu
     let mut facts = vec![
         fact(
             "Entries",
-            ui::FactValue::Text(crate::status::thousands(installed.entries).into()),
+            ui::FactValue::Text(crate::import::status::thousands(installed.entries).into()),
         ),
         fact(
             "Headwords",
-            ui::FactValue::Text(crate::status::thousands(installed.headwords).into()),
+            ui::FactValue::Text(crate::import::status::thousands(installed.headwords).into()),
         ),
         fact(
             "Imported",
