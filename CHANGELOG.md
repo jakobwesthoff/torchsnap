@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cancelled or replaced.
 - Gadgets can read a file in parts, at any offset, which also takes files
   larger than the 16 MiB a whole read allows (`open_read`).
+- The gadget SDK has a job helper for long work (`jobs`). A job runs in
+  chunks of a time slice with a pause between them, commits a checkpoint
+  with each chunk, can be cancelled with a clean-up, continues after the
+  gadget was turned off and shows its progress in the gadget's own views.
 
 ### Changed
 

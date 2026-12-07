@@ -1936,6 +1936,128 @@ note and a clear followed by a report leaves the report. bangs reports a
 failed "Refresh bang database" and clears it when a later refresh
 succeeds.
 
+### Long work in chunks: jobs
+
+Work that takes longer than a call may, such as filling a table from a
+large file, runs as a **job**: a task that does a small chunk, pauses so
+that a keystroke is answered, and goes on (ADR 0068). The SDK's `jobs`
+module writes that loop once. A job is a type with two plain functions.
+A step is not `async`, so it cannot hold a transaction across an await.
+
+```rust
+use torchsnap_gadget_sdk::jobs::{self, Budget, Job, JobError, JobOptions, Progress, Step, Tx};
+
+#[derive(Serialize, Deserialize)]
+struct Cursor {
+    next: i64,
+    last: i64,
+}
+
+struct Numbering;
+
+impl Job for Numbering {
+    const KEY: &'static str = "numbering";
+    type Checkpoint = Cursor;
+
+    fn step(cursor: &mut Cursor, tx: &Tx<'_>, budget: &Budget) -> Result<Step, JobError> {
+        while !budget.spent() && cursor.next <= cursor.last {
+            tx.execute("INSERT INTO numbers (n) VALUES (?1)", &[cursor.next.into()])?;
+            cursor.next += 1;
+        }
+        if cursor.next > cursor.last {
+            return Ok(Step::Done);
+        }
+        Ok(Step::More(Progress {
+            done: cursor.next as u64,
+            total: Some(cursor.last as u64),
+            detail: Some(format!("{} numbers", cursor.next)),
+        }))
+    }
+
+    fn clean_up(cursor: &mut Cursor, tx: &Tx<'_>, _: &Budget, _why: &jobs::EndReason)
+        -> Result<Step, JobError>
+    {
+        tx.execute("DELETE FROM numbers WHERE n < ?1", &[cursor.next.into()])?;
+        Ok(Step::Done)
+    }
+}
+
+// In `update`, from a gadget-scope event:
+//   jobs::start::<Numbering, Msg>(Cursor { next: 1, last: 1_000_000 }, options())
+```
+
+**One chunk.** The driver begins a transaction (`immediate`), calls
+`step` with it, writes the checkpoint and the status row into the same
+transaction, commits, tells the views and sleeps for the pause. A
+step that returns an error, or a chunk that fails to commit, rolls back as
+a whole. `clean_up` then runs in chunks of its own until it returns
+`Step::Done`, and it gets the checkpoint of the last committed chunk, not
+the half changed one the step left. A job with nothing to undo leaves
+`clean_up` out.
+
+**Keep each unit small.** `Budget::spent()` is the only way a step knows it
+should stop, and the driver cannot interrupt a statement or a decode that
+runs. A step ends one unit of work after its slice, so a unit of 80 ms
+makes a chunk of 180 ms. Measure the longest step with real data. The
+slice defaults to 100 ms and the pause to 50 ms (`JobOptions::slice`,
+`JobOptions::pause`). A call from a view waits for the chunk that runs,
+so the slice is what the job adds to a keystroke.
+
+**Starting, cancelling, resuming.**
+
+- `jobs::start::<J, M>(checkpoint, options)` returns a `Cmd` for the
+  gadget's `start` or `update`. The first chunk runs in that call. A view's
+  tasks end with its session, so start a job from the gadget, never from a
+  view. A start first undoes what an earlier run of the job left, with
+  `EndReason::Cancelled`, so it also replaces a run that goes on.
+- `jobs::cancel::<J, M>()` asks the job to stop. The driver reads the
+  request before its next chunk, at most one pause later, and runs
+  `clean_up` to its end. This differs from `Cmd::cancel(J::KEY)`, which
+  drops the task and runs no clean-up.
+- `jobs::resume::<J, M>(Resume::retry_once(), options)` goes in the gadget's
+  `start`. It continues a job that a stop of the gadget cut, from the last
+  committed chunk. When the gadget stopped again at the same checkpoint
+  more often than the policy allows (`Resume::retries(n)`), the job is
+  cleaned up as `EndReason::Interrupted { attempts }`. A resume that
+  commits a chunk starts the count again, so a crash that comes back
+  after each restart ends the job instead of looping.
+- `JobOptions::on_end(Msg::JobEnded)` delivers a `JobOutcome` to `update`
+  when the job has ended, and `JobOptions::notify_view::<MyView>(|| ViewMsg::Refresh)`
+  notifies every open session of the view after each chunk. Without
+  `on_end`, a failure is a warn record naming the job's key.
+
+**Showing it.** `jobs::status::<J>()` reads the job's status row for a view:
+the phase (`Running`, `CleaningUp`, `Done` or `Ended` with its reason),
+the progress of the last committed chunk, the attempts and the times.
+`jobs::progress_card(&status, Msg::Retry)` builds a column from the kit's
+`progress` (filled to `done` of `total` when the total is known, sliding
+when it is not), a line with the `detail` and, for a failed or interrupted
+job, the reason and a Retry button that sends the message you gave. The
+button is an actionable, so show the card in a view or on the settings
+page, not in an inline view, whose content is display-only.
+
+**The status table.** The first chunk creates `_torchsnap_jobs` in the
+gadget's database with `CREATE TABLE IF NOT EXISTS`, with one row for each
+job key that holds the checkpoint as JSON and the status. The prefix
+`_torchsnap_` belongs to the SDK. A gadget that starts jobs needs
+`[storage.sql]`. Without a database the job ends as failed with the
+database's error and nothing resumes. A change to the shape of a
+checkpoint that an old value does not satisfy ends an interrupted job as
+failed when the gadget starts.
+
+**Testing.** The job's step is a plain function, so a test calls it
+with a `Budget` and the SQL fake, and the tests of a gadget run the whole
+loop:
+
+- `Fakes::clock_step(Duration::from_millis(10))` moves the monotonic clock
+  (`time::Instant`) with each reading, so a slice of 100 ms allows a known
+  number of units. `Fakes::advance_clock(duration)` moves it by hand, and
+  `elapse` moves it along with the test's clock.
+- `testing::run_job::<Gadget, Job>(&mut gadget, max_chunks)` lets the
+  pause run out chunk by chunk and returns how many chunks ran.
+- `testing::restart(&mut gadget)` stops the gadget between two chunks and
+  starts it again, which calls the gadget's `resume`.
+
 ---
 
 ## Timers
