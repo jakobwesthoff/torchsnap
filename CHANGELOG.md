@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Dictionary gadget looks up German and English words in the Ding
+  word list of TU Chemnitz. Type `dict` and a word to see the matching
+  entries with their forms, phrases and examples, and copy a translation
+  with Enter. The word list is not part of the app: download it or import
+  a file you have in the gadget's settings. The import runs in the
+  background, and a newer list replaces the old one only when it is ready.
 - A gadget's settings page can ask for a file. The `file` item shows the
   name of the chosen file with a "Choose File…" button and a Remove
   button, checks the extension of the pick, copies the file into the
