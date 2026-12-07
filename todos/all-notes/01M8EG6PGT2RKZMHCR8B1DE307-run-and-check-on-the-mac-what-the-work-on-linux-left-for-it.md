@@ -91,6 +91,14 @@ What remains:
   In a bundle, check that a left click on the menu bar icon toggles the
   launcher, a right click opens the menu, a menu item reaches the app, and
   the icon is tinted in a light and a dark menu bar.
+- The `file` item of gadget settings pages (ADR 0066, 2026-12-07, built
+  and tested on Linux only): record the macOS references of its four
+  scenes, `settings-file-item-{no-file,chosen,copying,wrong-extension}`
+  in light and dark (only `tests/references/linux/` has them, so the
+  Mac's screenshot tests fail until then), and look at them. In a
+  bundle, pick a file with the system file panel on a gadget's page
+  (the panel shows all files; the host checks the extension after the
+  pick), and check Remove.
 
 ## Done when
 
