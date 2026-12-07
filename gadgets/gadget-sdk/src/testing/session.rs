@@ -313,6 +313,15 @@ where
         Driven::answer_metadata(self, pick, outcome)
     }
 
+    /// The user answers the file panel `pick` names among the session's.
+    pub fn answer_pick(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<Option<super::ChosenFile>, crate::filesystem::PickError>,
+    ) -> Cmd<V::Msg> {
+        Driven::answer_pick(self, pick, outcome)
+    }
+
     /// Let `duration` pass on the test's clock: every sleep of the view or
     /// of the gadget scope that runs out within it finishes, earliest
     /// first, and its task runs. Sleeps are judged as the host judges them:

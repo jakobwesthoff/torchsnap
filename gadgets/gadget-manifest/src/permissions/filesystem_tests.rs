@@ -25,13 +25,70 @@ fn fs_pattern_with_substitution_token_passes_metachar_check() {
 }
 
 #[test]
-fn fs_pattern_rejects_empty_read_list() {
+fn fs_section_with_an_empty_read_list_and_no_pick_grants_nothing() {
     let err = Manifest::parse(&minimal(
         r#"[permissions.filesystem]
                read = []"#,
     ))
     .unwrap_err();
-    assert!(err.to_string().contains("empty `read` list"));
+    assert!(err.to_string().contains("grants nothing"));
+}
+
+#[test]
+fn fs_section_with_pick_false_alone_grants_nothing() {
+    let err = Manifest::parse(&minimal(
+        r#"[permissions.filesystem]
+               pick = false"#,
+    ))
+    .unwrap_err();
+    assert!(err.to_string().contains("grants nothing"));
+}
+
+#[test]
+fn fs_pick_alone_is_a_grant() {
+    let m = Manifest::parse(&minimal(
+        r#"[permissions.filesystem]
+               pick = true"#,
+    ))
+    .expect("pick alone parses");
+    let fs = m.permissions.unwrap().filesystem.unwrap();
+    assert!(fs.pick);
+    assert!(fs.read.is_empty());
+}
+
+#[test]
+fn fs_pick_beside_read_patterns_keeps_both() {
+    let m = Manifest::parse(&minimal(
+        r#"[permissions.filesystem]
+               read = ["/etc/hosts"]
+               pick = true"#,
+    ))
+    .expect("both parse");
+    let fs = m.permissions.unwrap().filesystem.unwrap();
+    assert!(fs.pick);
+    assert_eq!(fs.read, ["/etc/hosts"]);
+}
+
+#[test]
+fn fs_read_without_pick_does_not_pick() {
+    let m = Manifest::parse(&minimal(
+        r#"[permissions.filesystem]
+               read = ["/etc/hosts"]"#,
+    ))
+    .expect("parses");
+    assert!(!m.permissions.unwrap().filesystem.unwrap().pick);
+}
+
+#[test]
+fn fs_section_rejects_an_unknown_key() {
+    assert!(
+        Manifest::parse(&minimal(
+            r#"[permissions.filesystem]
+               pick = true
+               write = true"#,
+        ))
+        .is_err()
+    );
 }
 
 #[test]

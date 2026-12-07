@@ -1391,6 +1391,11 @@ impl GadgetHost {
                         .expect("GadgetPaths built when Filesystem requested");
                     let fs_cap = FilesystemCap::new(&permissions.read, paths)
                         .context("compile filesystem patterns")?;
+                    let fs_cap = if permissions.pick {
+                        fs_cap.with_file_picker(Arc::clone(&ctx.services))
+                    } else {
+                        fs_cap
+                    };
                     caps.filesystem = Some(Arc::new(fs_cap));
                 }
                 CapRequest::Command { permissions } => {

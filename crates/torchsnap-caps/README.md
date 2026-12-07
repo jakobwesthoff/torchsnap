@@ -25,7 +25,12 @@ where the manifest names their paths.
 
 `FilesystemCap` expands the `${...}` substitution variables of its patterns,
 compiles them into a glob set and matches the canonical path of a request, so
-a symlink that leads out of the allowed locations is refused. `CommandCap`
+a symlink that leads out of the allowed locations is refused. With
+`with_file_picker` the cap also lets a gadget ask the user for one file
+(`start_pick`): the host's file panel opens through `HostServices::pick_file`,
+the extension of the choice is checked, and the gadget gets a reader for
+exactly that file. One panel per gadget stays marked as open until the user
+answers it, whether or not the gadget still waits. `CommandCap`
 matches the requested binary and argument list against the compiled rules of
 the manifest (`torchsnap-gadget-source`'s `argv_matcher`), runs the process
 with a minimal environment and enforces its timeout and output cap. The

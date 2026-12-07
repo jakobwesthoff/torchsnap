@@ -478,11 +478,11 @@ fn fs(read: &str) -> String {
 }
 
 #[test]
-fn filesystem_with_an_empty_read_list() {
+fn filesystem_that_grants_nothing() {
     assert_eq!(
         rejected(&fs("")),
-        "`[permissions.filesystem]` declared with an empty `read` list \u{2014} either add at \
-         least one path pattern or remove the section"
+        "`[permissions.filesystem]` grants nothing: add a `read` pattern, set `pick = true` or \
+         remove the section"
     );
 }
 
@@ -702,7 +702,7 @@ mod typed {
         let error = error_of(&fs(""));
 
         let located = permission(&error);
-        assert!(matches!(located, PermissionError::EmptyReadList));
+        assert!(matches!(located, PermissionError::NothingGranted));
         assert!(std::error::Error::source(located).is_none());
     }
 }

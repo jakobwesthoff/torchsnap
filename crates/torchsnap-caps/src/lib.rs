@@ -26,6 +26,7 @@ use torchsnap_gadget_manifest::permissions::{
 
 mod clipboard;
 mod command;
+mod file_pick;
 mod filesystem;
 mod frecency;
 mod http;
@@ -38,6 +39,7 @@ mod website_metadata;
 
 pub use clipboard::*;
 pub use command::*;
+pub use file_pick::{PickCapError, PickOutcome, PickedFile};
 pub use filesystem::*;
 pub use frecency::*;
 pub use http::*;

@@ -26,11 +26,12 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::gadgets::UserStamp;
 use torchsnap_core::wasm::manifest::GadgetId;
 
+use gpui::PathPromptOptions;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_core::app_dirs::AppDirs;
 use torchsnap_core::host::OpenLimit as HostOpenLimit;
-use torchsnap_core::host::{HostError, HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_core::host::{HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration};
 use torchsnap_platform::{
     HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
 };
@@ -200,6 +201,36 @@ impl HostServices for GpuiHostServices {
             .map_err(|error| HostError::Clipboard(error.into()))
     }
 
+    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
+        let (answer, panel) = tokio::sync::oneshot::channel();
+        let prompt = prompt.to_owned();
+        // The panel belongs to the foreground. The task that waits for its
+        // answer runs there too and hands the answer to the caller's
+        // channel, which may be gone by then.
+        self.main_thread.post(move |cx| {
+            let chosen = cx.prompt_for_paths(PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(prompt.into()),
+            });
+            cx.spawn(async move |_| {
+                let outcome = match chosen.await {
+                    Ok(Ok(chosen)) => Ok(chosen.and_then(|paths| paths.into_iter().next())),
+                    Ok(Err(error)) => Err(HostError::PickFile(error.into())),
+                    Err(_) => Err(HostError::PickFile(
+                        "the panel closed without an answer".into(),
+                    )),
+                };
+                torchsnap_core::best_effort::discard(
+                    answer.send(outcome),
+                    "the gadget may have stopped waiting",
+                );
+            })
+            .detach();
+        });
+        panel
+    }
     fn quit(&self) {
         self.main_thread.post(crate::app_state::quit);
     }

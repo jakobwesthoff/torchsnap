@@ -39,7 +39,9 @@ use torchsnap_core::error::SharedError;
 use torchsnap_core::frecency::FrecencyStore;
 use torchsnap_core::gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::host::{HostError, HostEvent, HostServices, OpenLimit, ShortcutRegistration};
+use torchsnap_core::host::{
+    HostError, HostEvent, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
+};
 use torchsnap_core::icons::IconCache;
 use torchsnap_core::network::website_metadata::WebsiteMetadataService;
 use torchsnap_core::platform::app_discovery::{AppDiscovery, AppDiscoveryError, DiscoveredApp};
@@ -150,6 +152,16 @@ impl HostServices for HeadlessServices {
         Err(HostError::Clipboard(
             "a headless launcher has no clipboard".into(),
         ))
+    }
+    fn pick_file(&self, _prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
+        let (answer, panel) = tokio::sync::oneshot::channel();
+        // The receiver is held here, so the send cannot fail.
+        answer
+            .send(Err(HostError::PickFile(
+                "a headless launcher has no file panel".into(),
+            )))
+            .expect("the receiver is still here");
+        panel
     }
     fn quit(&self) {
         std::process::exit(0);

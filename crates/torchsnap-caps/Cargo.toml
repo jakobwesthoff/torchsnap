@@ -38,6 +38,7 @@ libc = "0.2.186"
 
 [dev-dependencies]
 torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
+torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-network = { path = "../torchsnap-network", features = ["test-support"] }
 tokio = { version = "1.50.0", features = ["macros", "rt", "test-util"] }

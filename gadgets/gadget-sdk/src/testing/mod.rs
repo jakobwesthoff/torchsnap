@@ -30,7 +30,7 @@
 //! A task that awaits `http::fetch`, `command::run(..).output()`,
 //! `website_metadata::lookup` or `time::sleep` leaves a request
 //! pending. [`pending`] lists them, and [`answer_http`],
-//! [`answer_command`], [`answer_metadata`] and [`elapse`] say how the
+//! [`answer_command`], [`answer_metadata`], [`answer_pick`] and [`elapse`] say how the
 //! host answers: the task wakes, its message reaches `update`, and the
 //! effects come back. [`tick`] fires a timer the gadget subscribed to.
 
@@ -39,6 +39,7 @@ use std::path::Path;
 use torchsnap_gadget_ui::wire::TreeJson;
 
 use crate::command::{CommandError, CommandResult};
+use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse, Request as HttpRequest};
 use crate::website_metadata::{Metadata, WebsiteMetadataError};
 
@@ -57,6 +58,8 @@ mod manifest;
 mod manifest_tests;
 #[cfg(test)]
 mod never_tests;
+#[cfg(test)]
+mod pick_tests;
 mod session;
 #[cfg(test)]
 mod session_task_tests;
@@ -73,7 +76,7 @@ pub use driver::*;
 pub use jobs::run_job;
 pub use session::{TestSession, open};
 use state::Held;
-pub use state::{LogRecord, Opened, StartedRequest};
+pub use state::{ChosenFile, LogRecord, Opened, StartedRequest};
 pub use torchsnap_gadget_ui_host::model::{Caps, validate_results};
 pub use torchsnap_gadget_ui_host::{FromWire, Root, index};
 
@@ -303,6 +306,32 @@ impl Fakes {
             id,
             Held::Metadata(outcome.map(Into::into).map_err(Into::into)),
         );
+    }
+
+    /// The user answered the file panel of request `id`: they chose a file,
+    /// cancelled (`Ok(None)`), or the host failed the pick. A file whose
+    /// last extension is none of those the gadget asked for reaches it as
+    /// the host's `wrong-extension` refusal. The panel is closed from here
+    /// on, so the gadget may ask again.
+    pub fn finish_pick(&self, id: u64, outcome: Result<Option<ChosenFile>, PickError>) {
+        let outcome = outcome.map_err(Into::into).and_then(|chosen| match chosen {
+            Some(chosen) => host::filesystem::checked_pick(id, chosen).map(Some),
+            None => Ok(None),
+        });
+        state::with(|s| s.pick_panel_open = false);
+        self.hold(id, Held::Pick(outcome));
+    }
+
+    /// The user closed the file panel of a pick the gadget gave up
+    /// waiting for. The host cannot close it itself, so a new pick is
+    /// refused as busy until this.
+    pub fn close_pick_panel(&self) {
+        state::with(|s| s.pick_panel_open = false);
+    }
+
+    /// Whether a file panel of the gadget is on screen.
+    pub fn pick_panel_is_open(&self) -> bool {
+        state::with(|s| s.pick_panel_open)
     }
 
     /// The timer of request `id` ran out.

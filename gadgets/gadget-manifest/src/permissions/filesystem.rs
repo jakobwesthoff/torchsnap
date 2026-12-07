@@ -22,7 +22,18 @@ use crate::vars::{ParseTimeResolver, PathResolver, is_windows_drive_path};
 /// via `PathResolver`) and the glob metacharacters `*`
 /// (single segment) and `**` (multi-segment).
 ///
-/// An empty `read` list is a manifest authoring error.
+/// `pick = true` lets the gadget ask the user for one file through the
+/// system's file panel. The gadget gets a reader for exactly that file and
+/// nothing else: it needs no `read` pattern, so a gadget may declare
+/// `pick` alone.
+///
+/// ```toml
+/// [permissions.filesystem]
+/// pick = true
+/// ```
+///
+/// A section that grants neither a `read` pattern nor `pick` is a
+/// manifest authoring error.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FsPermissionsDef {
@@ -30,15 +41,19 @@ pub struct FsPermissionsDef {
     /// preserved verbatim — substitution and glob compilation
     /// happen at bridge construction, when a `PathResolver`
     /// is available.
+    #[serde(default)]
     pub read: Vec<String>,
+    /// Whether the gadget may ask the user for a file (`filesystem::pick_file`).
+    #[serde(default)]
+    pub pick: bool,
 }
 
 impl FsPermissionsDef {
     /// Reject an empty read list and validate each pattern for
     /// traversal attempts and unknown substitution variables.
     pub(super) fn validate(self) -> Result<Self, PermissionError> {
-        if self.read.is_empty() {
-            return Err(PermissionError::EmptyReadList);
+        if self.read.is_empty() && !self.pick {
+            return Err(PermissionError::NothingGranted);
         }
         for (index, pattern) in self.read.iter().enumerate() {
             validate_fs_pattern(pattern, index)?;

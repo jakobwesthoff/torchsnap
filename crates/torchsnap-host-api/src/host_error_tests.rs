@@ -37,6 +37,7 @@ fn an_os_action_names_itself_and_keeps_the_cause_findable() {
             HostError::Clipboard(Box::new(denied())),
             "write to the clipboard",
         ),
+        (HostError::PickFile(Box::new(denied())), "ask for a file"),
     ];
 
     for (error, words) in cases {

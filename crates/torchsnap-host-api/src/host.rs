@@ -43,6 +43,8 @@ pub enum HostError {
     RevealPath(#[source] Cause),
     #[error("write to the clipboard")]
     Clipboard(#[source] Cause),
+    #[error("ask for a file")]
+    PickFile(#[source] Cause),
     /// The host could not carry out a shortcut registration. The
     /// outcome is unknown: the host may or may not have applied the
     /// registrations.
@@ -60,6 +62,7 @@ impl HostError {
             | Self::OpenPath(source)
             | Self::RevealPath(source)
             | Self::Clipboard(source)
+            | Self::PickFile(source)
             | Self::Shortcuts(source) => source,
         }
     }
@@ -74,6 +77,10 @@ impl HostError {
         }
     }
 }
+
+/// What the file panel answered: the chosen path, `None` for a cancel, or
+/// why no panel could be shown.
+pub type PickedPath = Result<Option<PathBuf>, HostError>;
 
 /// An event the host announces to its UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +162,14 @@ pub trait HostServices: Send + Sync + 'static {
     fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
     fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
     fn write_clipboard(&self, text: &str) -> Result<(), HostError>;
+
+    /// Opens the system's file panel for one file and answers with the
+    /// path the user chose, or `None` when the user cancelled. `prompt` is
+    /// the caption of the panel's confirm button. The panel lists all
+    /// files and cannot be closed from here: a receiver dropped before the
+    /// user answers leaves the panel on screen and its answer is
+    /// discarded.
+    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath>;
 
     // -------------------------------------------------------
     // Windows and the launcher

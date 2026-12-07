@@ -4,6 +4,7 @@
 
 use bindings::torchsnap::host::filesystem::{FsError as Wit, Host};
 
+use super::super::super::requests::{RequestAccess, RequestOwner, RequestTable};
 use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
 use torchsnap_base::paths::ParseTimeResolver;
@@ -388,4 +389,337 @@ fn too_many_open_readers_read_as_an_other_failure_with_the_limit() {
         matches!(&wit, Wit::Other(text) if text.contains("8 files")),
         "{wit:?}"
     );
+}
+
+// =========================================================
+// Picking a file
+// =========================================================
+
+mod pick {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+
+    use super::*;
+    use bindings::torchsnap::host::filesystem::PickError;
+    use bindings::torchsnap::host::requests::StartError;
+    use torchsnap_host_api::host::testing::{PickBehaviour, RecordingHost};
+
+    use crate::runtime::clock::FakeClock;
+
+    /// A state that may start and take requests, whose gadget may pick a
+    /// file (and read none) through a host that answers the panel as
+    /// `script` says.
+    fn state_that_picks(
+        collector: &Collector,
+        script: impl IntoIterator<Item = PickBehaviour>,
+        pick: bool,
+    ) -> (
+        GadgetState,
+        Arc<RecordingHost>,
+        std::sync::mpsc::Receiver<()>,
+    ) {
+        let tmp = std::env::temp_dir();
+        let host = Arc::new(RecordingHost::rooted_at(&tmp));
+        host.pick_script
+            .lock()
+            .expect("not poisoned")
+            .extend(script);
+        let (ready, completions) = std::sync::mpsc::channel();
+        let ready = std::sync::Mutex::new(ready);
+        let mut state = state_with_console(collector);
+        state.request_access = RequestAccess {
+            start: true,
+            take: true,
+            cancel: true,
+        };
+        state.current_owner = Some(RequestOwner::Gadget);
+        state.requests = Some(Arc::new(RequestTable::new(
+            Arc::new(AtomicU64::new(0)),
+            FakeClock::new(),
+            move |_| {
+                ready
+                    .lock()
+                    .expect("never poisoned")
+                    .send(())
+                    .expect("the test listens");
+            },
+        )));
+        let cap = FilesystemCap::new(&[], &ParseTimeResolver).expect("no patterns compile");
+        let cap = if pick {
+            cap.with_file_picker(host.clone())
+        } else {
+            cap
+        };
+        edit_caps(&mut state, |caps| caps.filesystem = Some(Arc::new(cap)));
+        (state, host, completions)
+    }
+
+    fn wait_for(completions: &std::sync::mpsc::Receiver<()>) {
+        completions
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the pick completes");
+    }
+
+    fn file(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = dir.path().canonicalize().expect("canonical").join(name);
+        std::fs::write(&path, bytes).expect("write");
+        path
+    }
+
+    fn txt_gz() -> Vec<String> {
+        vec!["txt".into(), "gz".into()]
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chosen_file_arrives_as_a_reader_of_exactly_that_file() {
+        let collector = Collector::new(true);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = file(&dir, "de-en.txt", b"0123456789");
+        let (mut state, _host, completions) =
+            state_that_picks(&collector, [PickBehaviour::Choose(path)], true);
+
+        let id = state.start_pick_file(txt_gz()).expect("starts");
+        wait_for(&completions);
+        let picked = state
+            .take_pick_file(id)
+            .expect("no trap")
+            .expect("the outcome is ready")
+            .expect("a good pick")
+            .expect("a file");
+
+        assert_eq!(picked.name, "de-en.txt");
+        assert_eq!(
+            state.size_bytes(Resource::new_borrow(picked.reader.rep())),
+            10
+        );
+        let part = state
+            .read_at(Resource::new_borrow(picked.reader.rep()), 2, 3)
+            .expect("reads");
+        assert_eq!(part, b"234");
+        assert_eq!(state.file_reader_reps, [picked.reader.rep()]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_end_of_the_instance_closes_a_picked_reader() {
+        let collector = Collector::new(true);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = file(&dir, "a.txt", b"x");
+        let (mut state, _host, completions) =
+            state_that_picks(&collector, [PickBehaviour::Choose(path)], true);
+        let id = state.start_pick_file(txt_gz()).expect("starts");
+        wait_for(&completions);
+        let picked = state
+            .take_pick_file(id)
+            .expect("no trap")
+            .expect("ready")
+            .expect("good")
+            .expect("a file");
+
+        state.drain_file_readers();
+
+        assert!(state.file_reader_reps.is_empty());
+        assert!(
+            state
+                .wasi_table
+                .get::<FileReaderEntry>(&Resource::new_borrow(picked.reader.rep()))
+                .is_err()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cancelled_panel_is_ok_none() {
+        let collector = Collector::new(true);
+        let (mut state, _host, completions) =
+            state_that_picks(&collector, [PickBehaviour::Cancel], true);
+
+        let id = state.start_pick_file(txt_gz()).expect("starts");
+        wait_for(&completions);
+
+        assert!(matches!(
+            state.take_pick_file(id).expect("no trap"),
+            Some(Ok(None))
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_wrong_extension_arrives_as_the_users_sentence_and_is_recorded() {
+        let collector = Collector::new(true);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = file(&dir, "notes.pdf", b"x");
+        let (mut state, _host, completions) =
+            state_that_picks(&collector, [PickBehaviour::Choose(path)], true);
+
+        let id = state.start_pick_file(txt_gz()).expect("starts");
+        wait_for(&completions);
+        let outcome = state.take_pick_file(id).expect("no trap").expect("ready");
+
+        assert!(
+            matches!(&outcome, Err(PickError::WrongExtension(text))
+                if text == "notes.pdf is not a .txt or .gz file"),
+            "{outcome:?}"
+        );
+        let records = failures(&collector, "gadget.cap.filesystem");
+        assert_eq!(records.len(), 1);
+        assert!(
+            records[0].message.starts_with("pick_file failed"),
+            "{records:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_panel_that_could_not_be_shown_arrives_as_other() {
+        let collector = Collector::new(true);
+        let (mut state, _host, completions) =
+            state_that_picks(&collector, [PickBehaviour::Fail("no display".into())], true);
+
+        let id = state.start_pick_file(txt_gz()).expect("starts");
+        wait_for(&completions);
+        let outcome = state.take_pick_file(id).expect("no trap").expect("ready");
+
+        assert!(
+            matches!(&outcome, Err(PickError::Other(text)) if text == "the file panel failed: no display"),
+            "{outcome:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_chosen_directory_arrives_as_other() {
+        let collector = Collector::new(true);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let folder = dir
+            .path()
+            .canonicalize()
+            .expect("canonical")
+            .join("folder.txt");
+        std::fs::create_dir(&folder).expect("mkdir");
+        let (mut state, _host, completions) =
+            state_that_picks(&collector, [PickBehaviour::Choose(folder)], true);
+
+        let id = state.start_pick_file(txt_gz()).expect("starts");
+        wait_for(&completions);
+        let outcome = state.take_pick_file(id).expect("no trap").expect("ready");
+
+        assert!(matches!(&outcome, Err(PickError::Other(_))), "{outcome:?}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_gadget_without_the_pick_grant_is_denied_and_no_panel_opens() {
+        let collector = Collector::new(true);
+        let (mut state, host, _completions) = state_that_picks(&collector, [], false);
+
+        let error = state.start_pick_file(txt_gz()).expect_err("no grant");
+
+        assert!(
+            matches!(&error, StartError::Denied(text) if text.contains("pick")),
+            "{error:?}"
+        );
+        assert!(host.calls().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_gadget_with_no_filesystem_capability_is_denied() {
+        let collector = Collector::new(true);
+        let (mut state, host, _completions) = state_that_picks(&collector, [], false);
+        edit_caps(&mut state, |caps| caps.filesystem = None);
+
+        let error = state.start_pick_file(txt_gz()).expect_err("no capability");
+
+        assert!(matches!(error, StartError::Denied(_)), "{error:?}");
+        assert!(host.calls().is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pick_outside_a_call_that_may_start_requests_is_refused() {
+        let collector = Collector::new(true);
+        let (mut state, host, _completions) =
+            state_that_picks(&collector, [PickBehaviour::Cancel], true);
+        state.request_access = RequestAccess::NONE;
+
+        let error = state.start_pick_file(txt_gz()).expect_err("not in a call");
+
+        assert!(matches!(error, StartError::NotInCall), "{error:?}");
+        assert!(host.calls().is_empty(), "no panel opened");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_second_pick_is_busy_while_the_panel_is_open() {
+        let collector = Collector::new(true);
+        let (mut state, host, _completions) =
+            state_that_picks(&collector, [PickBehaviour::Hold], true);
+        state.start_pick_file(txt_gz()).expect("the first opens");
+
+        let error = state
+            .start_pick_file(txt_gz())
+            .expect_err("a panel is open");
+
+        assert!(
+            matches!(&error, StartError::Busy(text) if text == "a file panel is open already"),
+            "{error:?}"
+        );
+        assert_eq!(host.calls().len(), 1, "no second panel opened");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pick_the_gadget_cancelled_keeps_the_panel_open_until_the_user_answers() {
+        use bindings::torchsnap::host::requests::Host as RequestsHost;
+        let collector = Collector::new(true);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = file(&dir, "a.txt", b"x");
+        let (mut state, host, completions) = state_that_picks(
+            &collector,
+            [PickBehaviour::Hold, PickBehaviour::Choose(path)],
+            true,
+        );
+        let id = state.start_pick_file(txt_gz()).expect("the first opens");
+
+        RequestsHost::cancel(&mut state, id);
+        let error = state
+            .start_pick_file(txt_gz())
+            .expect_err("the panel is still up");
+        assert!(matches!(error, StartError::Busy(_)), "{error:?}");
+
+        // The user closes the stale panel; its answer is thrown away.
+        let stale = host.held_panels.lock().expect("not poisoned").remove(0);
+        stale.send(Ok(None)).expect("the cap still listens");
+        let second = loop {
+            match state.start_pick_file(txt_gz()) {
+                Ok(second) => break second,
+                Err(StartError::Busy(_)) => tokio::task::yield_now().await,
+                Err(other) => panic!("{other:?}"),
+            }
+        };
+        wait_for(&completions);
+        assert!(
+            state
+                .take_pick_file(second)
+                .expect("no trap")
+                .expect("ready")
+                .expect("good")
+                .is_some()
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn taking_an_outcome_that_is_not_there_answers_none() {
+        let collector = Collector::new(true);
+        let (mut state, _host, _completions) = state_that_picks(&collector, [], true);
+
+        assert!(state.take_pick_file(99).expect("no trap").is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_pick_outcome_is_not_taken_by_another_kind_of_take() {
+        let collector = Collector::new(true);
+        let (mut state, _host, completions) =
+            state_that_picks(&collector, [PickBehaviour::Cancel], true);
+        let id = state.start_pick_file(txt_gz()).expect("starts");
+        wait_for(&completions);
+
+        // `take` of the http interface asks for an http outcome.
+        let taken = bindings::torchsnap::host::http::Host::take(&mut state, id);
+
+        assert!(taken.is_none());
+        assert!(state.take_pick_file(id).expect("no trap").is_some());
+    }
 }

@@ -506,7 +506,9 @@ pub mod requests {
 pub mod filesystem {
     pub use crate::torchsnap::host::filesystem::*;
 
-    use super::state;
+    use super::super::state::{ChosenFile, Held, StartedRequest};
+    use super::{RequestKind, requests, state};
+    use crate::torchsnap::host::requests::{RequestId, StartError};
 
     /// What the host says for a path outside the grant. The message names
     /// no path, since the one a gadget asked for can come from what a
@@ -630,6 +632,116 @@ pub mod filesystem {
                 .min(self.bytes.len());
             Ok(self.bytes[start..end].to_vec())
         }
+    }
+
+    // ---- the file the user picks ------------------------
+
+    /// The text of the host's refusal of a file whose extension the gadget
+    /// did not ask for, such as `notes.pdf is not a .txt or .gz file`.
+    fn wrong_extension(name: &str, asked: &[String]) -> String {
+        let dotted: Vec<String> = asked
+            .iter()
+            .map(|extension| format!(".{}", extension.trim_start_matches('.')))
+            .collect();
+        let wanted = match dotted.as_slice() {
+            [] => "a file".to_owned(),
+            [only] => format!("a {only} file"),
+            [rest @ .., last] => format!("a {} or {last} file", rest.join(", ")),
+        };
+        format!("{name} is not {wanted}")
+    }
+
+    /// The host's check of the choice against the extensions the pick
+    /// asked for: the last extension counts, whatever its case, and an
+    /// empty list takes any file.
+    pub(in crate::testing) fn checked_pick(
+        id: RequestId,
+        chosen: ChosenFile,
+    ) -> Result<ChosenFile, PickError> {
+        let asked = state::with(|s| {
+            s.requests
+                .started
+                .iter()
+                .find_map(|(started, request)| match request {
+                    StartedRequest::Pick(asked) if *started == id => Some(asked.clone()),
+                    _ => None,
+                })
+                .unwrap_or_default()
+        });
+        let extension = std::path::Path::new(&chosen.name)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str);
+        let fits = asked.is_empty()
+            || extension.is_some_and(|extension| {
+                asked.iter().any(|listed| {
+                    listed
+                        .trim_start_matches('.')
+                        .eq_ignore_ascii_case(extension)
+                })
+            });
+        if fits {
+            Ok(chosen)
+        } else {
+            Err(PickError::WrongExtension(wrong_extension(
+                &chosen.name,
+                &asked,
+            )))
+        }
+    }
+
+    /// A picked file as the host opens it: it takes one of the gadget's
+    /// readers and shows the file as it was when the user chose it.
+    pub struct PickedFile {
+        pub name: String,
+        pub reader: FileReader,
+    }
+
+    /// Start a pick, as the host does when the manifest sets `pick`. The
+    /// panel counts as open from here until the test answers it, also
+    /// when the gadget stops waiting.
+    pub fn start_pick_file(extensions: &[String]) -> Result<RequestId, StartError> {
+        if super::limited(|p| !p.pick) == Some(true) {
+            return Err(StartError::Denied(
+                "the manifest of the gadget does not set permissions.filesystem pick".to_owned(),
+            ));
+        }
+        super::injected_refusal(RequestKind::Pick)?;
+        let open = state::with(|s| std::mem::replace(&mut s.pick_panel_open, true));
+        if open {
+            return Err(StartError::Busy("a file panel is open already".to_owned()));
+        }
+        Ok(requests::mint(StartedRequest::Pick(extensions.to_vec())))
+    }
+
+    pub fn take_pick_file(request: RequestId) -> Option<Result<Option<PickedFile>, PickError>> {
+        let held = state::with(|s| match s.requests.held.get(&request) {
+            Some(Held::Pick(_)) => s.requests.held.remove(&request),
+            _ => None,
+        });
+        let Some(Held::Pick(outcome)) = held else {
+            return None;
+        };
+        Some(outcome.and_then(|chosen| {
+            let Some(chosen) = chosen else {
+                return Ok(None);
+            };
+            state::with(|s| {
+                if s.open_readers >= MAX_OPEN_READERS {
+                    return Err(PickError::Other(format!(
+                        "the chosen file cannot be opened: {MAX_OPEN_READERS} files are open \
+                         for reading already; close one first"
+                    )));
+                }
+                s.open_readers += 1;
+                Ok(Some(PickedFile {
+                    name: chosen.name,
+                    reader: FileReader {
+                        bytes: chosen.bytes,
+                        modified_unix_ms: chosen.modified_unix_ms,
+                    },
+                }))
+            })
+        }))
     }
 
     /// The host's checks of `read` and no cap on the length; at most

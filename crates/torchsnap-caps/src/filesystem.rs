@@ -27,7 +27,10 @@
 // =========================================================
 
 use std::borrow::Cow;
+
 use std::path::{Path, PathBuf};
+
+use crate::file_pick::FilePicker;
 
 use anyhow::Context as _;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
@@ -205,6 +208,8 @@ impl DiskLocation for BelowRoot {
 
 pub struct FilesystemCap {
     allowlist: FsAllowlist,
+    /// The panel of the gadget's `pick`, when the manifest sets it.
+    pub(crate) picker: Option<FilePicker>,
     /// How many readers of this cap are open.
     open_readers: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
@@ -213,8 +218,20 @@ impl FilesystemCap {
     fn with(allowlist: FsAllowlist) -> Self {
         Self {
             allowlist,
+            picker: None,
             open_readers: std::sync::Arc::default(),
         }
+    }
+
+    /// Lets the gadget ask the user for a file through `services`
+    /// (`[permissions.filesystem] pick = true`).
+    #[must_use]
+    pub fn with_file_picker(
+        mut self,
+        services: std::sync::Arc<dyn torchsnap_host_api::host::HostServices>,
+    ) -> Self {
+        self.picker = Some(FilePicker::new(services));
+        self
     }
 
     /// Compile manifest `[permissions.filesystem] read = [...]`
@@ -304,28 +321,54 @@ impl FilesystemCap {
     ) -> Result<OpenedFile, FilesystemCapError> {
         tokio::task::block_in_place(|| {
             let canonical = resolve_request(&self.allowlist, path)?;
-            let place = self.take_open_place()?;
-            let (file, size) = fs_read::open_for_reading(&canonical, refuse_dataless).map_err(
-                |error| match error {
-                    FileReadError::NotRegular => FilesystemCapError::NotAFile,
-                    FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge { limit },
-                    FileReadError::Dataless => FilesystemCapError::Dataless,
-                    FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        FilesystemCapError::NotFound
-                    }
-                    FileReadError::Io(e) => FilesystemCapError::Io(e),
-                },
-            )?;
-            let modified_unix_ms = file
-                .metadata()
-                .and_then(|metadata| metadata.modified())
-                .map_or(0, unix_ms);
-            Ok(OpenedFile {
-                file,
-                size,
-                modified_unix_ms,
-                _place: place,
-            })
+            self.open_canonical(&canonical, refuse_dataless)
+        })
+    }
+
+    /// Open the file the user picked in the system's file panel. The
+    /// allowlist does not apply: the user's choice is the grant, and it
+    /// covers this one file. The path is resolved first, since a pick may
+    /// lead through a symlink (`~/Downloads` on a linked volume) and the
+    /// open refuses to follow one. The rule that the path names a regular
+    /// file and the gadget's limit of open readers are those of
+    /// [`FilesystemCap::open_reader`].
+    pub fn open_picked(&self, chosen: &Path) -> Result<OpenedFile, FilesystemCapError> {
+        tokio::task::block_in_place(|| {
+            let canonical = std::fs::canonicalize(chosen).map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => FilesystemCapError::NotFound,
+                _ => FilesystemCapError::Io(error),
+            })?;
+            self.open_canonical(&canonical, false)
+        })
+    }
+
+    /// Opens `canonical` and takes one of the gadget's places for open
+    /// readers. The caller has resolved the path.
+    fn open_canonical(
+        &self,
+        canonical: &Path,
+        refuse_dataless: bool,
+    ) -> Result<OpenedFile, FilesystemCapError> {
+        let place = self.take_open_place()?;
+        let (file, size) =
+            fs_read::open_for_reading(canonical, refuse_dataless).map_err(|error| match error {
+                FileReadError::NotRegular => FilesystemCapError::NotAFile,
+                FileReadError::TooLarge { limit } => FilesystemCapError::TooLarge { limit },
+                FileReadError::Dataless => FilesystemCapError::Dataless,
+                FileReadError::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    FilesystemCapError::NotFound
+                }
+                FileReadError::Io(e) => FilesystemCapError::Io(e),
+            })?;
+        let modified_unix_ms = file
+            .metadata()
+            .and_then(|metadata| metadata.modified())
+            .map_or(0, unix_ms);
+        Ok(OpenedFile {
+            file,
+            size,
+            modified_unix_ms,
+            _place: place,
         })
     }
 

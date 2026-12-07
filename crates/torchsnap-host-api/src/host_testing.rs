@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use super::*;
@@ -35,6 +36,25 @@ pub struct RecordingHost {
     pub register_calls: std::sync::atomic::AtomicUsize,
     /// What `interaction_stamp` answers.
     pub stamp: Mutex<Option<UserStamp>>,
+    /// What the next `pick_file` calls do, first to last. An empty script
+    /// answers with a cancel.
+    pub pick_script: Mutex<VecDeque<PickBehaviour>>,
+    /// The panels `PickBehaviour::Hold` left open, oldest first: answering
+    /// one is the user's choice in the panel.
+    pub held_panels: Mutex<Vec<tokio::sync::oneshot::Sender<PickedPath>>>,
+}
+
+/// What one `pick_file` call does.
+pub enum PickBehaviour {
+    /// The user chooses this file.
+    Choose(PathBuf),
+    /// The user cancels the panel.
+    Cancel,
+    /// No panel can be shown, for this reason.
+    Fail(String),
+    /// The panel stays open until the test answers it through
+    /// `RecordingHost::held_panels`.
+    Hold,
 }
 
 pub type RegisterScript = Arc<dyn Fn(usize) -> RegisterBehaviour + Send + Sync>;
@@ -66,6 +86,8 @@ impl RecordingHost {
             register_script: Mutex::default(),
             register_calls: std::sync::atomic::AtomicUsize::new(0),
             stamp: Mutex::default(),
+            pick_script: Mutex::default(),
+            held_panels: Mutex::default(),
         }
     }
 
@@ -145,6 +167,27 @@ impl HostServices for RecordingHost {
             .expect("not poisoned")
             .push(text.to_string());
         Ok(())
+    }
+    fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {
+        self.record(format!("pick_file {prompt}"));
+        let (answer, panel) = tokio::sync::oneshot::channel();
+        let behaviour = self
+            .pick_script
+            .lock()
+            .expect("not poisoned")
+            .pop_front()
+            .unwrap_or(PickBehaviour::Cancel);
+        let sent = match behaviour {
+            PickBehaviour::Choose(path) => answer.send(Ok(Some(path))),
+            PickBehaviour::Cancel => answer.send(Ok(None)),
+            PickBehaviour::Fail(message) => answer.send(Err(HostError::PickFile(message.into()))),
+            PickBehaviour::Hold => {
+                self.held_panels.lock().expect("not poisoned").push(answer);
+                Ok(())
+            }
+        };
+        debug_assert!(sent.is_ok(), "the receiver is still here");
+        panel
     }
     fn quit(&self) {
         self.record("quit");

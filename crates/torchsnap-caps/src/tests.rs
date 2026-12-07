@@ -85,6 +85,7 @@ fn cap_request_filesystem_variant() {
     let req = CapRequest::Filesystem {
         permissions: FsPermissionsDef {
             read: vec!["${home}/*.txt".into()],
+            pick: false,
         },
     };
     match req {

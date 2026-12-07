@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::{LazyLock, Mutex};
-use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
+use torchsnap_gadget_manifest::permissions::{FsPermissionsDef, OpenerPermissionsDef};
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 
 use super::tests::{MockGadget, scored_entry};
@@ -13,7 +13,7 @@ use torchsnap_host_api::commands::types::{
     Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
 use torchsnap_host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
-use torchsnap_host_api::host::testing::RecordingHost;
+use torchsnap_host_api::host::testing::{PickBehaviour, RecordingHost};
 use torchsnap_settings::notifier::SettingsNotifier;
 use torchsnap_settings::{Durability, FileSettingsStore};
 
@@ -514,6 +514,71 @@ fn a_clipboard_failure_carries_the_services_message() {
         .expect_err("the services refuse");
 
     assert!(error.guest_message().contains("pasteboard busy"), "{error}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_filesystem_cap_shows_the_file_panel_of_the_services_when_pick_is_granted() {
+    let fixture = fixture();
+    fixture
+        .services
+        .pick_script
+        .lock()
+        .expect("not poisoned")
+        .push_back(PickBehaviour::Cancel);
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("importer"),
+        &[CapRequest::Filesystem {
+            permissions: FsPermissionsDef {
+                read: Vec::new(),
+                pick: true,
+            },
+        }],
+        &fixture.context(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    let picked = caps
+        .filesystem
+        .as_ref()
+        .expect("filesystem cap")
+        .start_pick(vec!["txt".to_owned()])
+        .expect("the panel opens")
+        .await
+        .expect("delivered")
+        .expect("no error");
+
+    assert!(picked.is_none(), "the user cancelled");
+    assert_eq!(fixture.services.calls(), ["pick_file Choose"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_filesystem_cap_of_a_gadget_without_pick_shows_no_panel() {
+    let fixture = fixture();
+    let caps = GadgetHost::build_provisioned_caps(
+        &gid("reader"),
+        &[CapRequest::Filesystem {
+            permissions: FsPermissionsDef {
+                read: vec!["${home}/*.txt".to_owned()],
+                pick: false,
+            },
+        }],
+        &fixture.context(),
+        None,
+        &Collector::new(false).log(),
+    )
+    .expect("caps");
+
+    let refused = caps
+        .filesystem
+        .as_ref()
+        .expect("filesystem cap")
+        .start_pick(vec!["txt".to_owned()])
+        .expect_err("no pick grant");
+
+    assert!(matches!(refused, torchsnap_caps::PickCapError::Denied));
+    assert!(fixture.services.calls().is_empty());
 }
 
 #[test]

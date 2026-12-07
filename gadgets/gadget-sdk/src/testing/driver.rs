@@ -28,9 +28,10 @@ use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::{Cmd, Effect, QueryResponse, Sub};
 use torchsnap_gadget_ui_host::model::Caps;
 
-use super::state::{self, StartedRequest};
+use super::state::{self, ChosenFile, StartedRequest};
 use super::{Fakes, answer, manifest};
 use crate::command::{CommandError, CommandResult};
+use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse};
 use crate::runtime::{self, Dropped, Entry};
 use crate::views::GadgetViews;
@@ -368,6 +369,7 @@ pub enum RequestKind {
     Command,
     Metadata,
     Sleep,
+    Pick,
 }
 
 impl fmt::Display for RequestKind {
@@ -377,6 +379,7 @@ impl fmt::Display for RequestKind {
             RequestKind::Command => "command",
             RequestKind::Metadata => "website-metadata",
             RequestKind::Sleep => "sleep",
+            RequestKind::Pick => "pick-file",
         })
     }
 }
@@ -433,6 +436,7 @@ pub(super) fn pending_of(session: Option<u64>) -> Vec<PendingRequest> {
                     }
                     StartedRequest::Metadata(domain) => (RequestKind::Metadata, domain.clone()),
                     StartedRequest::Sleep(ms) => (RequestKind::Sleep, format!("{ms} ms")),
+                    StartedRequest::Pick(extensions) => (RequestKind::Pick, extensions.join(", ")),
                 };
                 PendingRequest {
                     id: *id,
@@ -559,6 +563,18 @@ pub(super) trait Driven {
         self.answered(id)
     }
 
+    /// The user answers the file panel `pick` names: a chosen file, `None`
+    /// for a cancel, or the host's failure.
+    fn answer_pick(
+        &mut self,
+        pick: impl RequestPick,
+        outcome: Result<Option<ChosenFile>, PickError>,
+    ) -> Cmd<Self::Msg> {
+        let id = pick_pending_of(self.session(), RequestKind::Pick, &pick);
+        Fakes::current().finish_pick(id, outcome);
+        self.answered(id)
+    }
+
     /// Let `duration` pass on the test's clock: every sleep that runs out
     /// within it finishes, earliest first, and its task runs.
     fn elapse(&mut self, duration: Duration) -> Cmd<Self::Msg> {
@@ -618,6 +634,16 @@ pub fn answer_metadata<G: Gadget>(
     outcome: Result<Metadata, WebsiteMetadataError>,
 ) -> Cmd<G::Msg> {
     Driven::answer_metadata(gadget, pick, outcome)
+}
+
+/// The user answers the file panel `pick` names: they chose a file,
+/// cancelled (`Ok(None)`), or the host failed the pick.
+pub fn answer_pick<G: Gadget>(
+    gadget: &mut TestGadget<G>,
+    pick: impl RequestPick,
+    outcome: Result<Option<ChosenFile>, PickError>,
+) -> Cmd<G::Msg> {
+    Driven::answer_pick(gadget, pick, outcome)
 }
 
 /// Let `duration` pass on the test's clock: every sleep that runs out

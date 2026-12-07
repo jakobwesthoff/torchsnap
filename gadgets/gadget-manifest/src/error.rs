@@ -323,10 +323,10 @@ pub enum PermissionError {
 
     // ----- `[permissions.filesystem]` ---------------------------------
     #[error(
-        "`[permissions.filesystem]` declared with an empty `read` list \u{2014} either add at \
-         least one path pattern or remove the section"
+        "`[permissions.filesystem]` grants nothing: add a `read` pattern, set `pick = true` or \
+         remove the section"
     )]
-    EmptyReadList,
+    NothingGranted,
     #[error(
         "`[permissions.filesystem]` read[{index}]: empty pattern; remove the entry or supply a \
          real path"

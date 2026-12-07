@@ -66,6 +66,19 @@ pub(crate) enum Kind {
     Command,
     Metadata,
     Sleep,
+    /// The user's answer in the system's file panel.
+    Pick,
+}
+
+impl Kind {
+    /// Whether the request runs against the shared limit of network
+    /// requests. A sleep and a pick wait for a clock or a person and use
+    /// no network, so they neither take a permit nor count against the
+    /// limit; each is bounded in its own way (`MAX_SLEEPS`, one panel per
+    /// gadget).
+    fn is_network(self) -> bool {
+        !matches!(self, Self::Sleep | Self::Pick)
+    }
 }
 
 /// What a finished request holds until the gadget takes it.
@@ -75,6 +88,8 @@ pub(crate) enum Outcome {
     Command(Result<CommandResult, CommandError>),
     Metadata(Result<LookupResult, WebsiteMetadataError>),
     Slept,
+    /// The file the user chose, opened, `None` when they cancelled.
+    Pick(Result<Option<torchsnap_caps::PickedFile>, torchsnap_caps::PickCapError>),
 }
 
 /// How the table ends a request the gadget cancels.
@@ -320,11 +335,11 @@ impl RequestTable {
                     kind,
                     owner,
                     stamp,
-                    // A sleep needs no permit, so it runs from the start.
-                    stage: if kind == Kind::Sleep {
-                        Stage::Running
-                    } else {
+                    // A request without a permit runs from the start.
+                    stage: if kind.is_network() {
                         Stage::Queued
+                    } else {
+                        Stage::Running
                     },
                     cancel,
                     stop: Some(stop),
@@ -496,7 +511,7 @@ impl State {
         let network = self
             .entries
             .values()
-            .filter(|entry| entry.kind != Kind::Sleep)
+            .filter(|entry| entry.kind.is_network())
             .count();
         match kind {
             Kind::Sleep if sleeps >= MAX_SLEEPS => Err(StartRefusal::TooManySleeps),
@@ -553,15 +568,15 @@ async fn run(
     ends_by_drop: bool,
     mut cancelled: watch::Receiver<bool>,
 ) {
-    let permit = if kind == Kind::Sleep {
-        None
-    } else {
+    let permit = if kind.is_network() {
         tokio::select! {
             permit = Arc::clone(&shared.permits).acquire_owned() => {
                 Some(permit.expect("the semaphore is never closed"))
             }
             _ = cancelled.wait_for(|cancelled| *cancelled) => return,
         }
+    } else {
+        None
     };
     // A cancel that landed together with the permit has removed the entry:
     // the work never begins.
@@ -613,7 +628,7 @@ impl Shared {
             let owner = entry.owner;
             let stamp = entry
                 .stamp
-                .filter(|stamp| kind != Kind::Sleep && stamp.is_alive(self.clock.now()));
+                .filter(|stamp| kind.is_network() && stamp.is_alive(self.clock.now()));
 
             let mut outcome = outcome;
             let mut bytes = outcome.held_bytes();
@@ -645,7 +660,11 @@ impl Outcome {
             Self::Command(Err(CommandError::OutputTooLarge((stdout, stderr)))) => {
                 stdout.len() + stderr.len()
             }
-            Self::Http(Err(_)) | Self::Command(Err(_)) | Self::Metadata(_) | Self::Slept => 0,
+            Self::Http(Err(_))
+            | Self::Command(Err(_))
+            | Self::Metadata(_)
+            | Self::Slept
+            | Self::Pick(_) => 0,
         }
     }
 
@@ -658,7 +677,7 @@ impl Outcome {
         match self {
             Self::Http(_) => Self::Http(Err(HttpError::Other(message))),
             Self::Command(_) => Self::Command(Err(CommandError::SpawnFailed(message))),
-            other @ (Self::Metadata(_) | Self::Slept) => other,
+            other @ (Self::Metadata(_) | Self::Slept | Self::Pick(_)) => other,
         }
     }
 }

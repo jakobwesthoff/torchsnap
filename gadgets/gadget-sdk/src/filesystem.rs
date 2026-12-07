@@ -3,8 +3,22 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Read-only access to the files the manifest's `[permissions.filesystem]`
-//! allows.
+//! allows, and the file the user picks for the gadget.
+//!
+//! `read` lists paths the gadget may read. `pick = true` lets the gadget
+//! ask the user for one file with [`pick_file`], which resolves to a
+//! [`FileReader`] for exactly that file:
+//!
+//! ```ignore
+//! use torchsnap_gadget_sdk::filesystem;
+//!
+//! if let Some(picked) = filesystem::pick_file(&["txt", "gz"]).await? {
+//!     let head = picked.reader.read_at(0, 4096)?;
+//!     debug!(name = picked.name.as_str(), size = picked.size; "file picked");
+//! }
+//! ```
 
+use crate::executor::{RequestError, awaited, settled};
 use crate::torchsnap::host::filesystem as wit;
 
 wit_error! {
@@ -51,6 +65,24 @@ wit_error! {
         /// The filesystem layer failed. The text is its diagnostic.
         Io(why: String) => "io error: {why}",
         /// A failure no case above names.
+        Other(why: String) => "{why}",
+    }
+}
+
+wit_error! {
+    mirrors wit::PickError;
+    /// Why a pick gave no file. A cancelled panel is no error: the pick
+    /// resolves to `None`.
+    ///
+    /// A later host may name another reason, so a gadget's `match` needs an
+    /// arm for the rest.
+    #[non_exhaustive]
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum PickError {
+        /// The user chose a file the gadget did not ask for. The text is a
+        /// sentence to show, such as `notes.pdf is not a .txt or .gz file`.
+        WrongExtension(why: String) => "{why}",
+        /// No panel could be shown, or the chosen file cannot be opened.
         Other(why: String) => "{why}",
     }
 }
@@ -133,6 +165,56 @@ pub fn open_read(path: &str) -> Result<FileReader, FsError> {
     crate::imports::filesystem::open_read(path)
         .map(|inner| FileReader { inner })
         .map_err(Into::into)
+}
+
+/// The file the user chose in the system's file panel.
+#[non_exhaustive]
+pub struct PickedFile {
+    /// The name of the file without its directory.
+    pub name: String,
+    /// The length of the file when it was opened.
+    pub size: u64,
+    /// A reader for exactly this file. It grants nothing else and lives as
+    /// long as any other [`FileReader`].
+    pub reader: FileReader,
+}
+
+impl From<crate::imports::filesystem::PickedFile> for PickedFile {
+    fn from(picked: crate::imports::filesystem::PickedFile) -> Self {
+        let reader = FileReader {
+            inner: picked.reader,
+        };
+        Self {
+            name: picked.name,
+            size: reader.size_bytes(),
+            reader,
+        }
+    }
+}
+
+/// Ask the user for a file and wait for the answer, inside a task
+/// (`Cmd::task`, `Cmd::run`). The system's file panel lists all files, so
+/// the host checks the last extension of the choice against `extensions`
+/// (lowercase, without a dot, compared without regard to case: `de-en.txt.gz`
+/// has `gz`) and answers [`PickError::WrongExtension`] for another one. An
+/// empty list takes any file.
+///
+/// Resolves to `None` when the user cancels the panel. The gadget's other
+/// calls run while the panel is open. Needs `[permissions.filesystem]
+/// pick = true`.
+///
+/// One panel is open at a time: a second pick while the first panel is on
+/// screen is [`RequestError::Rejected`] holding
+/// [`StartError::Busy`](crate::StartError::Busy). That holds when the
+/// gadget dropped the first request, since the host cannot close a panel:
+/// the panel stays until the user answers it.
+pub async fn pick_file(extensions: &[&str]) -> Result<Option<PickedFile>, RequestError<PickError>> {
+    let extensions: Vec<String> = extensions
+        .iter()
+        .map(|&extension| extension.to_owned())
+        .collect();
+    let started = crate::imports::filesystem::start_pick_file(&extensions);
+    settled(awaited::<Result<Option<PickedFile>, PickError>>(started).await)
 }
 
 #[cfg(test)]

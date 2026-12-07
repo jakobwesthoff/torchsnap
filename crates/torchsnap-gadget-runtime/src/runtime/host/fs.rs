@@ -15,9 +15,11 @@ use wasmtime::component::Resource;
 use wasmtime::error::Context as _;
 
 use crate::bindings;
-use torchsnap_caps::{FileMetadata, FilesystemCapError, OpenedFile};
+use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
+use torchsnap_caps::{FileMetadata, FilesystemCapError, OpenedFile, PickCapError};
 
 use super::super::GadgetState;
+use super::super::requests::{Kind, Outcome, Stop, Work};
 
 // =========================================================
 // From impls: Cap → WIT (outputs + errors)
@@ -194,7 +196,77 @@ impl bindings::torchsnap::host::filesystem::Host for GadgetState {
         self.file_reader_reps.push(reader.rep());
         Ok(Ok(reader))
     }
+
+    fn start_pick_file(&mut self, extensions: Vec<String>) -> Result<RequestId, StartError> {
+        let (table, owner) = self.table_for_start()?;
+        let Some(filesystem) = self.caps().filesystem.clone() else {
+            self.log_cap_error(PICK_TARGET, "start_pick_file", &NO_PERMISSION);
+            return Err(StartError::Denied(NO_PERMISSION.to_owned()));
+        };
+        let started = filesystem.start_pick(extensions);
+        let delivered = self
+            .logged(PICK_TARGET, "start_pick_file", started)
+            .map_err(|error| match error {
+                PickCapError::Denied => StartError::Denied(error.guest_message()),
+                PickCapError::PanelOpen => StartError::Busy(error.guest_message()),
+                _ => StartError::Other(error.guest_message()),
+            })?;
+        // The cap's own task holds the sender, so the panel stays marked as
+        // open if this request is cancelled and the receiver dropped.
+        let work = Work::new(
+            Kind::Pick,
+            async move { Outcome::Pick(delivered.await.unwrap_or(Err(PickCapError::PanelLost))) },
+            Stop::Drop,
+        );
+        self.start_request(&table, work, owner)
+    }
+
+    fn take_pick_file(
+        &mut self,
+        request: RequestId,
+    ) -> wasmtime::Result<
+        Option<
+            Result<
+                Option<bindings::torchsnap::host::filesystem::PickedFile>,
+                bindings::torchsnap::host::filesystem::PickError,
+            >,
+        >,
+    > {
+        use bindings::torchsnap::host::filesystem::{PickError, PickedFile};
+        let Some(table) = self.table_for_take().cloned() else {
+            return Ok(None);
+        };
+        let Some(Outcome::Pick(outcome)) = table.take(request, Kind::Pick) else {
+            return Ok(None);
+        };
+        let picked = match outcome {
+            Ok(None) => return Ok(Some(Ok(None))),
+            Ok(Some(picked)) => picked,
+            Err(error) => {
+                self.log_cap_error(PICK_TARGET, "pick_file", &error);
+                return Ok(Some(Err(match error {
+                    PickCapError::WrongExtension { .. } => {
+                        PickError::WrongExtension(error.guest_message())
+                    }
+                    _ => PickError::Other(error.guest_message()),
+                })));
+            }
+        };
+        // The resource table may be full: the gadget's call ends, as for
+        // `open-read`.
+        let reader = self
+            .wasi_table
+            .push(FileReaderEntry { file: picked.file })
+            .context("take a picked file")?;
+        self.file_reader_reps.push(reader.rep());
+        Ok(Some(Ok(Some(PickedFile {
+            name: picked.name,
+            reader,
+        }))))
+    }
 }
+
+const PICK_TARGET: &str = "gadget.cap.filesystem";
 
 #[cfg(test)]
 #[path = "fs_tests.rs"]

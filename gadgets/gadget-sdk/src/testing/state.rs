@@ -19,6 +19,7 @@ use crate::command::CommandOptions;
 use crate::http::Request as HttpRequest;
 use crate::logging::{Field, Level};
 use crate::torchsnap::host::command::{CommandError, CommandResult};
+use crate::torchsnap::host::filesystem::PickError;
 use crate::torchsnap::host::frecency::FrecencyItem;
 use crate::torchsnap::host::http::{HttpError, HttpResponse};
 use crate::torchsnap::host::platform::{Arch, Os};
@@ -54,6 +55,8 @@ pub(crate) struct Permissions {
     pub http: Option<Vec<String>>,
     /// The patterns of `[permissions.filesystem] read`.
     pub filesystem: Option<Vec<String>>,
+    /// Whether `[permissions.filesystem]` sets `pick`.
+    pub pick: bool,
     /// Whether any `[[permissions.command]]` rule exists.
     pub command: bool,
     pub clipboard: bool,
@@ -85,6 +88,8 @@ pub enum StartedRequest {
     },
     Metadata(String),
     Sleep(u32),
+    /// A file pick, with the extensions the gadget asked for.
+    Pick(Vec<String>),
 }
 
 /// The outcome the host holds for a finished request.
@@ -94,6 +99,30 @@ pub(crate) enum Held {
     Command(Result<CommandResult, CommandError>),
     Metadata(Result<LookupResult, WebsiteMetadataError>),
     Sleep,
+    Pick(Result<Option<ChosenFile>, PickError>),
+}
+
+/// A file the test lets the user choose in the file panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChosenFile {
+    /// The name of the file, which the host checks against the extensions
+    /// the gadget asked for.
+    pub name: String,
+    /// What the file holds.
+    pub bytes: Vec<u8>,
+    /// The modification time of the file, as Unix milliseconds.
+    pub modified_unix_ms: i64,
+}
+
+impl ChosenFile {
+    /// A file with a modification time of 0.
+    pub fn new(name: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        Self {
+            name: name.into(),
+            bytes: bytes.into(),
+            modified_unix_ms: 0,
+        }
+    }
 }
 
 /// What the `requests` fake remembers.
@@ -141,6 +170,9 @@ pub(crate) struct State {
     pub file_times: HashMap<String, i64>,
     /// How many readers the gadget holds open.
     pub open_readers: usize,
+    /// Whether the gadget's file panel is open: from the start of a pick
+    /// until the test answers it, whether or not the gadget still waits.
+    pub pick_panel_open: bool,
     pub assets: HashMap<String, Vec<u8>>,
     pub assets_read: Vec<String>,
     pub os: Os,
@@ -198,6 +230,7 @@ impl Default for State {
             files: HashMap::new(),
             file_times: HashMap::new(),
             open_readers: 0,
+            pick_panel_open: false,
             assets: HashMap::new(),
             assets_read: Vec::new(),
             os: Os::Macos,

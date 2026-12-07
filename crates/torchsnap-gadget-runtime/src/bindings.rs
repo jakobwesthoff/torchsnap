@@ -54,6 +54,8 @@ wasmtime::component::bindgen!({
         // The resource table may be full, which ends the call as it does
         // for a SQL handle.
         "torchsnap:host/filesystem.open-read": trappable,
+        // Taking a pick puts its reader in the same table.
+        "torchsnap:host/filesystem.take-pick-file": trappable,
     },
 });
 

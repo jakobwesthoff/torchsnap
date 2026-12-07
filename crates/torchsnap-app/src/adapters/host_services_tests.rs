@@ -677,3 +677,67 @@ fn emit_reaches_the_models_broadcast() {
     services.emit(HostEvent::GadgetStatusChanged);
     assert_eq!(events.try_recv(), Ok(HostEvent::GadgetStatusChanged));
 }
+
+// =========================================================
+// The file panel
+// =========================================================
+
+/// Asks for a file and lets the foreground show the panel, which the test
+/// platform queues for the test to answer.
+fn ask_for_a_file(
+    cx: &mut TestAppContext,
+) -> tokio::sync::oneshot::Receiver<torchsnap_core::host::PickedPath> {
+    let (main_thread, mut recorder) = MainThread::recording();
+    let (services, _received) = services(&Fake::new(), main_thread);
+    let panel = services.pick_file("Choose");
+    assert_eq!(recorder.received(), 0, "nothing runs on the calling thread");
+    assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
+    panel
+}
+
+#[gpui::test]
+fn the_file_panel_asks_for_one_file_and_no_folder(cx: &mut TestAppContext) {
+    let _panel = ask_for_a_file(cx);
+
+    assert!(cx.did_prompt_for_paths());
+    let mut asked = None;
+    cx.simulate_path_prompt_response(|options| {
+        asked = Some((options.files, options.directories, options.multiple));
+        None
+    });
+    assert_eq!(asked, Some((true, false, false)));
+}
+
+#[gpui::test]
+fn the_path_the_user_chose_reaches_the_caller(cx: &mut TestAppContext) {
+    let mut panel = ask_for_a_file(cx);
+
+    cx.simulate_path_prompt_response(|_| Some(vec!["/home/jane/de-en.txt".into()]));
+    cx.run_until_parked();
+
+    let answer = panel.try_recv().expect("the answer arrived");
+    assert_eq!(
+        answer.expect("no error"),
+        Some(std::path::PathBuf::from("/home/jane/de-en.txt"))
+    );
+}
+
+#[gpui::test]
+fn a_cancelled_panel_reaches_the_caller_as_no_path(cx: &mut TestAppContext) {
+    let mut panel = ask_for_a_file(cx);
+
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+
+    let answer = panel.try_recv().expect("the answer arrived");
+    assert_eq!(answer.expect("a cancel is no error"), None);
+}
+
+#[gpui::test]
+fn a_caller_that_stopped_waiting_leaves_the_answer_to_nobody(cx: &mut TestAppContext) {
+    let panel = ask_for_a_file(cx);
+    drop(panel);
+
+    cx.simulate_path_prompt_response(|_| Some(vec!["/home/jane/late.txt".into()]));
+    cx.run_until_parked();
+}

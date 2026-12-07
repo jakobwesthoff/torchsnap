@@ -83,6 +83,7 @@ fn seed_permissions(manifest: &Manifest) {
             }),
             http: declared.http.as_ref().map(|http| http.origins.clone()),
             filesystem: declared.filesystem.as_ref().map(|fs| fs.read.clone()),
+            pick: declared.filesystem.as_ref().is_some_and(|fs| fs.pick),
             command: !declared.command.is_empty(),
             clipboard: declared.clipboard,
             sql_storage,

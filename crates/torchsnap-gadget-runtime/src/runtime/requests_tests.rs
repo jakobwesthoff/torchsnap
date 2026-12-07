@@ -1303,3 +1303,121 @@ async fn is_done_looks_without_marking_the_delivery() {
     h.table.take(id, Kind::Metadata).expect("taken");
     assert!(!h.table.is_done(id));
 }
+
+// ─── picks ───────────────────────────────────────────
+
+fn cancelled_pick() -> Outcome {
+    Outcome::Pick(Ok(None))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_takes_no_network_permit_and_runs_while_the_network_is_full() {
+    let h = harness();
+    let mut probes = Vec::new();
+    for _ in 0..MAX_RUNNING_NETWORK_REQUESTS {
+        let (work, probe) = gated(Kind::Http, Stop::Drop);
+        h.table
+            .start(work, None, RequestOwner::Gadget)
+            .expect("starts");
+        probes.push(probe);
+    }
+    for probe in &probes {
+        probe.wait_started();
+    }
+    assert_eq!(h.table.free_permits(), 0, "the network is full");
+
+    let (work, pick) = gated(Kind::Pick, Stop::Drop);
+    h.table
+        .start(work, None, RequestOwner::Gadget)
+        .expect("a pick is no network request");
+
+    pick.wait_started();
+    assert_eq!(h.table.free_permits(), 0, "the pick took none");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_waiting_pick_does_not_count_against_the_network_limit() {
+    let h = harness();
+    let (work, _pick) = gated(Kind::Pick, Stop::Drop);
+    h.table
+        .start(work, None, RequestOwner::Gadget)
+        .expect("starts");
+    let mut probes = Vec::new();
+
+    for n in 1..=MAX_RUNNING_NETWORK_REQUESTS + MAX_WAITING_NETWORK_REQUESTS {
+        let (work, probe) = gated(Kind::Http, Stop::Drop);
+        h.table
+            .start(work, None, RequestOwner::Gadget)
+            .unwrap_or_else(|e| panic!("request {n} is refused: {e}"));
+        probes.push(probe);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_pick_is_taken_once_and_only_as_a_pick() {
+    let h = harness();
+    let id = hold(&h, immediate(Kind::Pick, cancelled_pick()));
+
+    assert!(
+        h.table.take(id, Kind::Http).is_none(),
+        "not an http request"
+    );
+    assert!(matches!(
+        h.table.take(id, Kind::Pick),
+        Some(Outcome::Pick(Ok(None)))
+    ));
+    assert!(h.table.take(id, Kind::Pick).is_none(), "taken once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_pick_holds_no_bytes_against_the_cap() {
+    let h = harness();
+    let first = hold(&h, immediate(Kind::Http, body_of(30 << 20)));
+
+    let pick = hold(&h, immediate(Kind::Pick, cancelled_pick()));
+
+    assert!(matches!(
+        h.table.take(pick, Kind::Pick),
+        Some(Outcome::Pick(Ok(None)))
+    ));
+    assert!(h.table.take(first, Kind::Http).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pick_completion_carries_no_stamp_since_a_person_took_the_time() {
+    let h = harness();
+    let stamp = stamp_at(&h.clock, 7);
+    let id = h
+        .table
+        .start(
+            immediate(Kind::Pick, cancelled_pick()),
+            Some(stamp),
+            RequestOwner::Gadget,
+        )
+        .expect("starts");
+
+    assert_eq!(
+        next(&h.completions),
+        Completion {
+            id,
+            owner: RequestOwner::Gadget,
+            stamp: None
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cancelling_a_waiting_pick_ends_its_work_and_frees_the_entry() {
+    let h = harness();
+    let (work, pick) = gated(Kind::Pick, Stop::Drop);
+    let id = h
+        .table
+        .start(work, None, RequestOwner::Gadget)
+        .expect("starts");
+    pick.wait_started();
+
+    h.table.cancel(id);
+
+    pick.wait_ended();
+    assert_eq!(h.table.open_requests(), 0);
+}
