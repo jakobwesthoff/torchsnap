@@ -38,6 +38,14 @@ API, with a message that names `Gadget::PREFIXES`. A component without
 `query` claims no prefix, since `query.describe` is where prefixes are
 reported.
 
+**A gadget can leave the search without a prefix.** The manifest table
+`[query]` has the key `root`. A gadget with `root = false` answers only
+through its prefixes and views, so the host's fan-out for a query without a
+prefix does not call it and does not wait for it, and a query with one of its
+prefixes still reaches it. A missing table or key means `root = true`: the
+host asks the gadget on every keystroke. The key is part of the gadget API
+0.13.
+
 **The bundled prefixes are a table.** `gadgets/bundled.toml` lists the
 prefixes of each bundled gadget in a `[prefixes]` table, which core
 compiles in. The host reserves them whether or not a bundled gadget runs,
@@ -52,4 +60,6 @@ bundled gadget describes.
 
 - A third-party gadget that claims a prefix under a bundled one runs its
   start before it is refused.
+- A gadget that sets `root = false` never shows results for a query typed
+  without its prefix, whatever its `query` would answer.
 - A new bundled gadget with prefixes needs its entry in the table.

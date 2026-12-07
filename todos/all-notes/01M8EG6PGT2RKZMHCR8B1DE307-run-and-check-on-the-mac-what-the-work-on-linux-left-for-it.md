@@ -91,20 +91,20 @@ What remains:
   In a bundle, check that a left click on the menu bar icon toggles the
   launcher, a right click opens the menu, a menu item reaches the app, and
   the icon is tinted in a light and a dark menu bar.
-- The `file` item of gadget settings pages (ADR 0066, 2026-12-07, built
-  and tested on Linux only): record the macOS references of its four
-  scenes, `settings-file-item-{no-file,chosen,copying,wrong-extension}`
-  in light and dark (only `tests/references/linux/` has them, so the
-  Mac's screenshot tests fail until then), and look at them. In a
-  bundle, pick a file with the system file panel on a gadget's page
-  (the panel shows all files; the host checks the extension after the
-  pick), and check Remove.
+- `filesystem::pick_file` (ADR 0066, 2026-12-07, built and tested on Linux
+  only): in a bundle, press Import… on the dictionary's settings page and
+  check the system file panel: it shows all files and the host checks the
+  extension after the pick (a `.pdf` shows "<name> is not a .txt or .gz
+  file" in the status), Cancel changes nothing, and the launcher still
+  answers while the panel is open. A second press of Import… while the panel
+  is open does not open another.
 - The dictionary gadget (2026-12-07, built and tested on Linux only):
   record the macOS references of its 28 scenes,
   `launcher-view-dictionary-*` and `settings-dictionary-*` in light and
-  dark, and look at them. In a bundle, download the word list from its
-  settings page, import a picked `.gz`, and type `dict laufen` while an
-  import runs.
+  dark, and look at them (the settings scenes show the Download and Import…
+  actions). In a bundle, download the word list from its settings page,
+  import a picked `.gz` with Import…, and type `dict laufen` while an import
+  runs.
 
 ## Done when
 

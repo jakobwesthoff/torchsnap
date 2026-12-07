@@ -15,10 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with Enter. The word list is not part of the app: download it or import
   a file you have in the gadget's settings. The import runs in the
   background, and a newer list replaces the old one only when it is ready.
-- A gadget's settings page can ask for a file. The `file` item shows the
-  name of the chosen file with a "Choose File…" button and a Remove
-  button, checks the extension of the pick, copies the file into the
-  gadget's data folder and tells the gadget.
+- A gadget can ask the user for a file (`filesystem::pick_file`, with
+  `[permissions.filesystem] pick = true`). The host opens the system's file
+  panel, checks the extension of the pick and gives the gadget a reader for
+  exactly that file, without copying it. The gadget keeps running while the
+  panel is open.
+- A gadget that answers only through its prefixes and views can leave the
+  search without a prefix with `[query] root = false` in its manifest, so
+  the launcher does not ask it on every keystroke.
 - Gadgets can run one INSERT, UPDATE, DELETE or REPLACE statement for many
   rows in one call (`execute_batch`), and hold a transaction that the host
   rolls back when the gadget drops it, also when the task that held it is

@@ -16,8 +16,9 @@ wins.
 The gadget API is at version 0.13: both packages, the SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` are
 `0.13.0` (ADR 0026), and a manifest declares `api = "0.13"`. The cut from
-0.12 added the `file` item of the settings page, batch statements and
-transactions in `sql-storage` and file readers in `filesystem`. A gadget
+0.12 added `pick_file`, which asks the user for a file, the manifest table
+`[query]` with `root = false`, batch statements and transactions in
+`sql-storage` and file readers in `filesystem`. A gadget
 built for 0.12 does not load: set `api = "0.13"` and build it again against
 the 0.13 SDK with `cargo torchsnap build`. It needs no other change, as 0.13
 only adds. Until the
@@ -588,6 +589,20 @@ with the prefixes of its views.
 The app compiles the table in and reserves those prefixes before any
 gadget runs, whether or not the bundled gadget is switched on (see
 [Shipping with the app](#shipping-with-the-app)).
+
+A gadget that answers only through its prefixes and views can leave the
+search without a prefix. With
+
+```toml
+[query]
+root = false
+```
+
+in the manifest the host does not call the gadget's `query` for the
+keystrokes typed without a prefix, so a gadget with a database behind a
+view is not woken up by every letter of every other search. The prefixes and
+the gadget's views work as before. A manifest without `[query]`, or without
+`root`, means `root = true`: the host asks the gadget on every keystroke.
 
 A prefix follows these rules. The host checks them on the described
 list when the gadget starts. A prefix that breaks one keeps the gadget
@@ -2145,7 +2160,6 @@ and `action` also take `enabled-when`:
 | `view` | `view` (the name of one of the gadget's views), `label` (a heading row above the view, none when omitted) |
 | `action` | `label`, `description`, `id`, `button` (the caption of the button, "Run" when omitted), `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
 | `note` | `text`, `link = { label, url }` (`http` or `https`) |
-| `file` | `key`, `label`, `description`, `button` (the caption of the button, "Choose File…" when omitted), `extensions` (the extensions a pick may have) |
 
 `enabled-when` is one table or an array of tables. Each table has a
 `key` and exactly one of `is` and `is-not`, with a boolean, number or
@@ -2193,11 +2207,6 @@ section and the item, for example `section 2 "History", item 1 (slider
 - `note`: `text` is not empty. A `link` has a label that is not empty and
   an `http` or `https` URL with a host. The host draws the link in the
   accent colour, underlined and with an icon that leaves the window.
-- `file`: the key is declared in `[settings]` with the empty string as its
-  default, which stands for no file, and is letters, digits, hyphens and
-  underscores that do not start with a dot, since the copy of the file is
-  named after it. `extensions` lists at least one extension of lowercase
-  letters and digits without a dot, none twice.
 - `stats` and `action`: `id` is not empty and uses lowercase letters,
   digits and hyphens between them, as the ids of shortcuts
   and views do, and no id is used twice on the page, whether by two
@@ -2206,59 +2215,6 @@ section and the item, for example `section 2 "History", item 1 (slider
   twice on one page. The manifest cannot know the gadget's views, so the
   page checks the name when it opens the view (see Views on the page),
   and the SDK's test harness checks it when a test starts the gadget.
-
-#### Asking for a file
-
-A `file` item lets the user pick a file for the gadget:
-
-```toml
-[settings]
-data-file = ""
-
-[[settings-page.section.item]]
-type = "file"
-key = "data-file"
-label = "Dictionary file"
-description = "The word list, as .txt or .gz."
-button = "Choose File…"
-extensions = ["txt", "gz"]
-
-[permissions.filesystem]
-read = ["${gadget-data}/files/*"]
-```
-
-The row shows the name of the chosen file, or "No file chosen", with the
-button and, once a file is chosen, a Remove button. The button opens the
-system's file panel for one file. The page checks the last extension of the
-pick against `extensions`, whatever its case (`de-en.txt.gz` has `gz`). A
-pick that does not fit shows a message under the row and changes nothing.
-
-A pick that fits is copied to `${gadget-data}/files/<key>` while the row
-says "Copying…". The copy is written beside its place and renamed into it,
-so a copy that fails, a full disk for one, keeps the old copy and the old
-setting and shows a message. Only then does the host write the setting: a
-record `{ name, size, picked_at }` with the name the file had, the length of
-the copy in bytes and the time of the pick in Unix milliseconds. The time
-moves on with each pick, so a file picked again is a change of the setting.
-Remove writes the empty string and deletes the copy.
-
-The gadget hears of a pick or a removal as a `GadgetEvent::SettingChanged`
-of the key, and reads the copy under the static grant above. The SDK reads
-the record and names the place of the copy:
-
-```rust
-use torchsnap_gadget_sdk::filesystem;
-use torchsnap_gadget_sdk::settings;
-
-if let Some(picked) = settings::picked_file("data-file") {
-    let path = settings::picked_file_path("data-file")?;
-    let file = filesystem::open_read(&path)?;   // any size, read in parts
-    info!(name = picked.name.as_str(), size = file.size_bytes(); "file picked");
-}
-```
-
-Only the host writes the key: the gadget API has no call that writes a
-setting, and no other item may use the key. The row takes no dropped file.
 
 #### Statistics and actions
 
@@ -2535,7 +2491,7 @@ holds the effects the start asked for.
 | `tick(&mut gadget, key)` | Fires the timer `key`. |
 | `with_gadget(&mut gadget, \|g\| ..)` | Reads or changes the gadget's value. |
 | `pending()` | The requests the gadget waits on, oldest first, each with its kind and target (URL, binary, domain, or the time of a sleep). |
-| `answer_http`, `answer_command`, `answer_metadata` | Answer a pending request, picked by its position among those of its kind or by its target, and run what that wakes. `http_ok(body)` builds a `200` response. |
+| `answer_http`, `answer_command`, `answer_metadata`, `answer_pick` | Answer a pending request, picked by its position among those of its kind or by its target, and run what that wakes. `http_ok(body)` builds a `200` response. `answer_pick(gadget, pick, Ok(Some(ChosenFile::new(name, bytes))))` plays the user in the file panel, `Ok(None)` is a cancel. The fake checks the extension as the host does, holds the one open panel (`Fakes::close_pick_panel` closes a panel the gadget gave up on) and refuses a pick without `pick = true`. |
 | `elapse(&mut gadget, duration)` | Moves the test's clock from sleep to sleep, so a chain of sleeps that fits ends within one call. |
 
 A driver returns no tasks: a test sees them through `pending()` and
@@ -2580,7 +2536,7 @@ that caused it.
 | `scroll_to(key_path, start, count)` | Asks the list or grid at `key_path` for `count` items from `start`, as the launcher does when the user scrolls near the edge of what it holds. |
 | `tick(key)`, `notify(&message)`, `setting(key, value)` | Fire a timer, deliver a `notify`, change a setting. |
 | `pending()` | The requests the view's tasks started that nothing answered or cancelled, oldest first. `testing::pending()` lists only the gadget scope's. |
-| `answer_http(pick, outcome)`, `answer_command`, `answer_metadata` | Answer a pending request of the session and run what that wakes. The answer is judged as the answer to a request a user event started when one did, and as a call without a stamp when a timer or a notify did. |
+| `answer_http(pick, outcome)`, `answer_command`, `answer_metadata`, `answer_pick` | Answer a pending request of the session and run what that wakes. The answer is judged as the answer to a request a user event started when one did, and as a call without a stamp when a timer or a notify did. |
 | `elapse(duration)` | Moves the test's clock from sleep to sleep, finishing those of the session and of the gadget scope in time order, judged without a stamp: a `dismiss` after a sleep fails the test. |
 | `run_woken()` | The call the host makes for a session whose tasks another owner woke, with no events. Does nothing when none is ready. |
 | `close()` | Ends the session. |
@@ -2859,7 +2815,7 @@ services the gadget's code calls:
 | `path-resolver` | `path-resolver = true` |
 | `website-metadata` | `website-metadata = true` |
 | `opener` | `[permissions.opener]` |
-| `filesystem` | `[permissions.filesystem]` |
+| `filesystem` | `[permissions.filesystem]` with `read` patterns, `pick = true`, or both |
 | HTTP requests | `[permissions.http]` |
 | Command requests | `[[permissions.command]]` |
 | `AppIcon` icons | `app-icons = true` |
@@ -2900,6 +2856,7 @@ read = [
     "${xdg-config}/myapp/config.toml",
     "/var/lib/myapp/data/*.json",
 ]
+pick = true                          # for filesystem::pick_file
 
 [[permissions.command]]
 binary = "git"
@@ -3481,7 +3438,7 @@ can reach.
 ### `filesystem`
 
 Read-only filesystem access through a manifest-declared
-allowlist:
+allowlist, and the file the user picks:
 
 ```toml
 [permissions.filesystem]
@@ -3489,19 +3446,24 @@ read = [
     "${xdg-config}/myapp/config.toml",
     "/var/lib/myapp/data/*.json",
 ]
+pick = true
 ```
+
+`read` and `pick` are independent. A section needs at least one of them: a
+gadget that only asks for files declares `pick = true` and no `read`.
 
 Glob syntax: `*` matches a single path segment, `**` matches
 across segments. `?`, character classes, and brace alternation
 are intentionally not supported.
 
-Four operations:
+Five operations:
 
 ```rust
 filesystem::read(path) -> Result<Vec<u8>, FsError>
 filesystem::exists(path) -> bool               // false on any failure
 filesystem::metadata(path) -> Result<FileMetadata, FsError>
 filesystem::open_read(path) -> Result<FileReader, FsError>
+filesystem::pick_file(extensions).await -> Result<Option<PickedFile>, RequestError<PickError>>
 ```
 
 The host canonicalizes the requested path (resolving symlinks
@@ -3533,6 +3495,51 @@ and the length of the file is no limit. The `FileReader` has
 file it opened, so a rename over the path does not change what it reads. A
 gadget holds at most 8 readers (a ninth `open_read` is `FsError::Other`);
 a reader closes when it is dropped and when the instance ends.
+
+#### Asking the user for a file
+
+`pick_file` opens the system's file panel and waits for the user, inside a
+task (`Cmd::task`, `Cmd::run`). It needs `[permissions.filesystem]
+pick = true`. It resolves to a `PickedFile { name, size, reader }`, with
+`reader` a `FileReader` for exactly the file the user chose, or to `None`
+when the user cancels:
+
+```rust
+use torchsnap_gadget_sdk::filesystem::{self, PickError};
+
+Cmd::task("pick", async {
+    match filesystem::pick_file(&["txt", "gz"]).await {
+        Ok(Some(picked)) => Msg::Picked(picked.name, picked.reader),
+        Ok(None) => Msg::Cancelled,
+        Err(RequestError::Failed(PickError::WrongExtension(sentence))) => Msg::Refused(sentence),
+        Err(other) => Msg::Failed(other.to_string()),
+    }
+})
+```
+
+- The panel lists all files, so the host checks the choice: the last
+  extension of the name must be one of `extensions` (lowercase, without a
+  dot, compared without regard to case), so `de-en.txt.gz` has `gz`. Another
+  file is `PickError::WrongExtension` with a sentence for the user, such as
+  `notes.pdf is not a .txt or .gz file`. An empty list takes any file.
+- The reader reads that one file and nothing else, at any size and in
+  parts, as `open_read` does, and it counts toward the gadget's 8 readers.
+  The host fixes its size and modification time at the open. It closes when
+  it is dropped and when the instance ends, so a gadget that has to go on
+  after a restart asks again.
+- The gadget's other calls (views, settings actions, searches) run while the
+  panel is open, as they do during an HTTP request.
+- One panel is open at a time. A second `pick_file` while a panel of the
+  gadget is on screen is `RequestError::Rejected` holding
+  `StartError::Busy`. That holds when the gadget dropped the request of the
+  first: the host cannot close a native panel, so it stays on screen and the
+  gadget is busy until the user answers or closes it, and the answer is then
+  discarded.
+- `PickError::Other` says that no panel could be shown or that the chosen
+  file cannot be opened (it is gone, is no regular file, or the gadget holds
+  8 readers). A gadget without the permission gets `StartError::Denied`.
+- The panel opens when the gadget asks, so ask in answer to something the
+  user did, such as a settings action.
 
 ### `assets`
 
