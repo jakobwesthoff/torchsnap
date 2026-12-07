@@ -117,6 +117,11 @@ pub(crate) struct Requests {
     pub clock_ms: u64,
     /// When each sleep runs out on that clock.
     pub due: HashMap<u64, u64>,
+    /// What the monotonic clock reads beyond `clock_ms`: the time a test
+    /// moved it by and the steps its readings took.
+    pub monotonic_extra: std::time::Duration,
+    /// How far each reading of the monotonic clock moves it.
+    pub monotonic_step: std::time::Duration,
 }
 
 pub(crate) struct State {

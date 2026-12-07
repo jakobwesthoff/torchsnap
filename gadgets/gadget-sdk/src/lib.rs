@@ -75,6 +75,7 @@ pub mod filesystem;
 pub mod frecency;
 mod gadget;
 pub mod http;
+pub mod jobs;
 pub mod logging;
 pub mod opener;
 pub mod path_resolver;

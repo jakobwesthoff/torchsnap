@@ -50,3 +50,67 @@ fn a_time_after_the_epoch_reads_as_its_milliseconds() {
 fn a_time_before_the_epoch_reads_as_zero() {
     assert_eq!(unix_ms(UNIX_EPOCH - Duration::from_secs(1)), 0);
 }
+
+// =========================================================
+// The monotonic clock
+// =========================================================
+
+#[test]
+fn the_monotonic_clock_never_reads_earlier_than_before() {
+    let first = Instant::now();
+    let second = Instant::now();
+
+    assert!(second >= first);
+    assert!(second.duration_since(first) < Duration::from_secs(5));
+}
+
+#[test]
+fn elapsed_time_is_measured_from_the_instant() {
+    let fakes = crate::testing::fakes();
+    let started = Instant::now();
+
+    fakes.advance_clock(Duration::from_millis(250));
+
+    assert_eq!(started.elapsed(), Duration::from_millis(250));
+}
+
+#[test]
+fn an_earlier_instant_gives_a_zero_duration_instead_of_a_panic() {
+    let fakes = crate::testing::fakes();
+    let earlier = Instant::now();
+    fakes.advance_clock(Duration::from_millis(10));
+    let later = Instant::now();
+
+    assert_eq!(earlier.duration_since(later), Duration::ZERO);
+}
+
+#[test]
+fn an_instant_plus_a_duration_lies_that_far_later() {
+    let fakes = crate::testing::fakes();
+    let start = Instant::now();
+    let deadline = start + Duration::from_millis(100);
+
+    assert_eq!(deadline.duration_since(start), Duration::from_millis(100));
+    fakes.advance_clock(Duration::from_millis(100));
+    assert!(Instant::now() >= deadline);
+}
+
+#[test]
+fn a_clock_step_advances_the_fake_clock_with_every_reading() {
+    let fakes = crate::testing::fakes();
+    fakes.clock_step(Duration::from_millis(30));
+
+    let first = Instant::now();
+    let second = Instant::now();
+    let third = Instant::now();
+
+    assert_eq!(second.duration_since(first), Duration::from_millis(30));
+    assert_eq!(third.duration_since(second), Duration::from_millis(30));
+}
+
+#[test]
+fn a_fresh_fake_clock_stands_still_between_readings() {
+    let _fakes = crate::testing::fakes();
+
+    assert_eq!(Instant::now(), Instant::now());
+}

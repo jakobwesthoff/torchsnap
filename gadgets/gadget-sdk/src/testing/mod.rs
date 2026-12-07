@@ -51,6 +51,7 @@ mod harness_tests;
 pub(crate) mod host;
 #[cfg(test)]
 mod inline_tests;
+mod jobs;
 mod manifest;
 #[cfg(test)]
 mod manifest_tests;
@@ -69,6 +70,7 @@ mod view_name_tests;
 
 pub use answer::{Validated, dump, facts_of, texts, validate};
 pub use driver::*;
+pub use jobs::run_job;
 pub use session::{TestSession, open};
 use state::Held;
 pub use state::{LogRecord, Opened, StartedRequest};
@@ -237,6 +239,22 @@ impl Fakes {
     /// fails one `execute`, `query` or `vacuum`.
     pub fn fail_next_sql(&self, error: crate::sql_storage::SqlError) {
         state::with(|s| s.sql_failures.push(error.into()));
+    }
+
+    // ---- time -----------------------------------------------
+
+    /// Move the monotonic clock of [`crate::time::Instant`] on by
+    /// `duration`.
+    pub fn advance_clock(&self, duration: std::time::Duration) {
+        state::with(|s| s.requests.monotonic_extra += duration);
+    }
+
+    /// Make each reading of the monotonic clock move it on by `step`, so a
+    /// step of a job that checks its budget in a loop uses up its slice
+    /// after a known number of checks. `Duration::ZERO` stops the clock
+    /// between readings again.
+    pub fn clock_step(&self, step: std::time::Duration) {
+        state::with(|s| s.requests.monotonic_step = step);
     }
 
     // ---- requests -----------------------------------------

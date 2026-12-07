@@ -8,6 +8,7 @@
 //! set before 1970 reads as 0.
 
 use std::convert::Infallible;
+use std::ops::Add;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::executor::{RequestError, Slept, awaited, settled};
@@ -30,6 +31,58 @@ pub fn now_unix_ms() -> i64 {
 /// The current time in seconds since the Unix epoch.
 pub fn now_unix_seconds() -> i64 {
     now_unix_ms() / 1000
+}
+
+// =========================================================
+// The monotonic clock
+// =========================================================
+
+/// A point on a clock that only moves forward, for measuring how long
+/// work took. The wall clock of [`now_unix_ms`] can be set back, so a
+/// deadline measured on it can fail to arrive. Under the `testing` feature
+/// the clock is the fake one: it stands still until the test moves it
+/// (`Fakes::advance_clock`, `Fakes::clock_step`, `elapse`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Instant(Duration);
+
+impl Instant {
+    /// The clock's reading now.
+    pub fn now() -> Self {
+        Self(monotonic_reading())
+    }
+
+    /// The time from `earlier` to this instant, zero when `earlier` is
+    /// the later one.
+    pub fn duration_since(&self, earlier: Instant) -> Duration {
+        self.0.saturating_sub(earlier.0)
+    }
+
+    /// The time from this instant to now.
+    pub fn elapsed(&self) -> Duration {
+        Instant::now().duration_since(*self)
+    }
+}
+
+impl Add<Duration> for Instant {
+    type Output = Instant;
+
+    fn add(self, duration: Duration) -> Instant {
+        Instant(self.0.saturating_add(duration))
+    }
+}
+
+/// The time since the clock's first reading. A component has one thread,
+/// so a plain `static` origin does not need a lock.
+#[cfg(not(feature = "testing"))]
+fn monotonic_reading() -> Duration {
+    use std::sync::OnceLock;
+    static ORIGIN: OnceLock<std::time::Instant> = OnceLock::new();
+    ORIGIN.get_or_init(std::time::Instant::now).elapsed()
+}
+
+#[cfg(feature = "testing")]
+fn monotonic_reading() -> Duration {
+    crate::testing::host::monotonic_reading()
 }
 
 /// `time` in whole milliseconds since the Unix epoch: 0 before the epoch

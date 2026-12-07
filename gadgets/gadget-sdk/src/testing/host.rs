@@ -127,6 +127,18 @@ fn glob_matches(pattern: &str, path: &str) -> bool {
 
 /// The `catalog` import of the gadget package: the tree is kept as the
 /// host lifts it.
+/// What the monotonic clock reads: the test's clock of `elapse` plus what
+/// the test added. A step makes each reading move the clock on, so a
+/// piece of work that reads it in a loop appears to take time.
+pub fn monotonic_reading() -> std::time::Duration {
+    state::with(|s| {
+        let now =
+            std::time::Duration::from_millis(s.requests.clock_ms) + s.requests.monotonic_extra;
+        s.requests.monotonic_extra += s.requests.monotonic_step;
+        now
+    })
+}
+
 pub mod catalog {
     use super::state;
     use crate::torchsnap::gadget::catalog::PublishOutcome;

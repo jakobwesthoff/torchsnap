@@ -432,7 +432,7 @@ fn a_public_item_that_names_none_is_left_alone() {
 /// The sources of the modules that show items to a gadget, by the file
 /// under `src`: not the generated bindings and not the modules the macros
 /// alone reach.
-const SOURCES: [(&str, &str); 26] = [
+const SOURCES: [(&str, &str); 30] = [
     ("assets.rs", include_str!("assets.rs")),
     ("cache.rs", include_str!("cache.rs")),
     ("catalog.rs", include_str!("catalog.rs")),
@@ -445,6 +445,10 @@ const SOURCES: [(&str, &str); 26] = [
     ("frecency.rs", include_str!("frecency.rs")),
     ("gadget.rs", include_str!("gadget.rs")),
     ("http.rs", include_str!("http.rs")),
+    ("jobs/card.rs", include_str!("jobs/card.rs")),
+    ("jobs/driver.rs", include_str!("jobs/driver.rs")),
+    ("jobs/mod.rs", include_str!("jobs/mod.rs")),
+    ("jobs/store.rs", include_str!("jobs/store.rs")),
     ("logging.rs", include_str!("logging.rs")),
     ("opener.rs", include_str!("opener.rs")),
     ("path_resolver.rs", include_str!("path_resolver.rs")),
@@ -462,9 +466,10 @@ const SOURCES: [(&str, &str); 26] = [
 ];
 
 /// The modules of the `testing` feature that are public.
-const TESTING_SOURCES: [(&str, &str); 6] = [
+const TESTING_SOURCES: [(&str, &str); 7] = [
     ("testing/answer.rs", include_str!("testing/answer.rs")),
     ("testing/driver.rs", include_str!("testing/driver.rs")),
+    ("testing/jobs.rs", include_str!("testing/jobs.rs")),
     ("testing/manifest.rs", include_str!("testing/manifest.rs")),
     ("testing/mod.rs", include_str!("testing/mod.rs")),
     ("testing/session.rs", include_str!("testing/session.rs")),
