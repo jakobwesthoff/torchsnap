@@ -265,6 +265,101 @@ fn the_limit_cuts_the_hits_and_the_classes_stop_early() {
     assert!(result.trace.len() <= 3, "{:?}", result.trace);
 }
 
+/// Lines whose two synonyms have neighbouring keys (`tel07a`, `tel07b`) on
+/// both sides, so four adjacent rows of a prefix range are one hit.
+fn lines_of_many_rows_per_hit(entries: usize) -> Vec<String> {
+    (0..entries)
+        .map(|n| format!("Tel{n:02}a; Tel{n:02}b :: tel{n:02}a; tel{n:02}b"))
+        .collect()
+}
+
+#[test]
+fn a_prefix_class_whose_first_read_is_mostly_duplicates_reads_on_until_its_room_is_full() {
+    let lines = lines_of_many_rows_per_hit(50);
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let db = database_with(&refs);
+
+    let result = search(&db, "tel", 10).expect("runs");
+
+    // The first read of twenty rows holds five hits.
+    let ids: Vec<i64> = result.hits.iter().map(|hit| hit.entry_id).collect();
+    assert_eq!(ids, (1..=10).collect::<Vec<_>>());
+    assert!(
+        result
+            .hits
+            .iter()
+            .all(|hit| hit.class == Class::PrefixHeadword)
+    );
+}
+
+#[test]
+fn a_prefix_class_that_runs_dry_gives_all_the_hits_it_has() {
+    let lines = lines_of_many_rows_per_hit(7);
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let db = database_with(&refs);
+
+    let ids: Vec<i64> = search(&db, "tel", 10)
+        .expect("runs")
+        .hits
+        .iter()
+        .map(|hit| hit.entry_id)
+        .collect();
+
+    assert_eq!(ids, (1..=7).collect::<Vec<_>>());
+}
+
+#[test]
+fn an_inner_word_class_whose_first_read_is_mostly_duplicates_reads_on_until_its_room_is_full() {
+    let lines: Vec<String> = (0..50)
+        .map(|n| format!("Alt Tel{n:02}a; Alt Tel{n:02}b :: old tel{n:02}a; old tel{n:02}b"))
+        .collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let db = database_with(&refs);
+
+    let result = search(&db, "tel", 10).expect("runs");
+
+    // A word of a phrase: the first read of twenty rows holds five hits.
+    assert_eq!(result.hits.len(), 10);
+    assert!(
+        result
+            .hits
+            .iter()
+            .all(|hit| hit.class == Class::InnerWordHeadword),
+        "{:?}",
+        result.hits
+    );
+}
+
+#[test]
+fn rows_with_one_key_are_not_skipped_where_a_read_ends() {
+    // Every entry has the same two keys, so a read ends inside a run of
+    // rows with one key, and the next read has to go on from the row after.
+    let lines: Vec<String> = (0..30)
+        .map(|_| "Tela; Telb | Tela; Telb :: tela; telb | tela; telb".to_owned())
+        .collect();
+    let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+    let db = database_with(&refs);
+
+    let result = search(&db, "tel", 40).expect("runs");
+
+    let mut parts: Vec<(i64, i64)> = result
+        .hits
+        .iter()
+        .map(|hit| (hit.entry_id, hit.part))
+        .collect();
+    let before = parts.len();
+    parts.sort_unstable();
+    parts.dedup();
+    assert_eq!(parts.len(), before, "no hit twice");
+    assert_eq!(before, 40);
+    let headwords = result
+        .hits
+        .iter()
+        .filter(|hit| hit.class == Class::PrefixHeadword)
+        .count();
+    assert_eq!(headwords, 30, "every headword is found before the phrases");
+}
+
 #[test]
 fn a_search_without_an_installed_dictionary_has_no_hits() {
     let fakes = testing::fakes();

@@ -23,7 +23,9 @@
 //! unfiltered fold ("sich freuen" for "sich freuen"), then the first
 //! synonym of its part before a later one, fewer synonyms before more, the
 //! shorter entry, and the line of the file. The prefix and word classes
-//! come in index order, which puts the shortest continuations first.
+//! come in key order, so `abandon` comes before `abc` for the query `ab`.
+//! A class that finds mostly parts it has found before reads on until its
+//! room is full or its range is used up.
 //!
 //! A query that spells an umlaut as `ae`, `oe` or `ue` runs the classes a
 //! second time with the plain vowel, below the direct hits.
@@ -236,30 +238,56 @@ impl<D: Sql> Lookup<'_, D> {
         key: &str,
         variant: bool,
     ) -> Result<usize, SqlError> {
-        // Two hits of one part on both sides are one hit, so a few more
-        // rows than the room are read.
-        let room = self.limit - self.hits.len();
-        let rows_wanted = room * 2;
-        let candidates = match matching {
-            Matching::Exact => self.exact(kind, key, rows_wanted.min(MAX_EXACT_ROWS))?,
-            Matching::Prefix => {
-                self.range("term", kind, key, kind == KIND_SENTENCE, rows_wanted)?
-            }
-            Matching::InnerWord => self.range("word", kind, key, true, rows_wanted)?,
-        };
-        let read = candidates.len();
-        for candidate in candidates {
-            if self.hits.len() >= self.limit {
+        let mut read = 0;
+        let mut after = None;
+        loop {
+            let room = self.limit - self.hits.len();
+            if room == 0 {
                 break;
             }
-            if self.seen.insert((candidate.entry_id, candidate.part)) {
-                self.hits.push(Hit {
-                    entry_id: candidate.entry_id,
-                    part: candidate.part,
-                    language: candidate.language,
-                    class,
-                    variant,
-                });
+            // Two hits of one part on both sides are one hit, so a few more
+            // rows than the room are read.
+            let rows_wanted = room * 2;
+            let (candidates, last) = match matching {
+                // The exact classes sort what they read, so they read once.
+                Matching::Exact => {
+                    let candidates = self.exact(kind, key, rows_wanted.min(MAX_EXACT_ROWS))?;
+                    (candidates, None)
+                }
+                Matching::Prefix => self.range(
+                    "term",
+                    kind,
+                    key,
+                    kind == KIND_SENTENCE,
+                    after.as_ref(),
+                    rows_wanted,
+                )?,
+                Matching::InnerWord => {
+                    self.range("word", kind, key, true, after.as_ref(), rows_wanted)?
+                }
+            };
+            let batch = candidates.len();
+            read += batch;
+            for candidate in candidates {
+                if self.hits.len() >= self.limit {
+                    break;
+                }
+                if self.seen.insert((candidate.entry_id, candidate.part)) {
+                    self.hits.push(Hit {
+                        entry_id: candidate.entry_id,
+                        part: candidate.part,
+                        language: candidate.language,
+                        class,
+                        variant,
+                    });
+                }
+            }
+            // Rows that were duplicates of earlier hits leave room, so a
+            // range with rows left is read on from the last row read. A
+            // short read, or an exact class, is the end.
+            after = last;
+            if after.is_none() || batch < rows_wanted {
+                break;
             }
         }
         Ok(read)
@@ -325,17 +353,19 @@ impl<D: Sql> Lookup<'_, D> {
         }
     }
 
-    /// The rows of `table` whose key starts with `key`, in index order. The
-    /// key itself is left out of the term table's range, since the exact
-    /// classes took it, unless `with_key` asks for it.
+    /// The rows of `table` whose key starts with `key`, in index order, and
+    /// the position of the last one. The key itself is left out of the term
+    /// table's range, since the exact classes took it, unless `with_key`
+    /// asks for it. A read goes on after the row `after` names.
     fn range(
         &self,
         table: &str,
         kind: i64,
         key: &str,
         with_key: bool,
+        after: Option<&RangePosition>,
         rows: usize,
-    ) -> Result<Vec<Candidate>, SqlError> {
+    ) -> Result<(Vec<Candidate>, Option<RangePosition>), SqlError> {
         let lower = if with_key { ">=" } else { ">" };
         let mut params = vec![
             SqlValue::Integer(self.generation),
@@ -349,15 +379,31 @@ impl<D: Sql> Lookup<'_, D> {
             }
             None => "",
         };
+        // The primary key of both tables starts with these columns, and the
+        // word table's last column only tells apart the places of one word
+        // in one key, which are one hit.
+        let resume = match after {
+            Some(position) => {
+                params.extend([
+                    SqlValue::Text(position.key.clone()),
+                    SqlValue::Integer(position.part),
+                    SqlValue::Integer(position.entry_id),
+                    SqlValue::Integer(position.language),
+                ]);
+                " AND (key, part, entry_id, lang) > (?, ?, ?, ?)"
+            }
+            None => "",
+        };
         params.push(SqlValue::Integer(rows as i64));
         let found = self.db.query(
             &format!(
-                "SELECT entry_id, part, lang FROM {table} \
-                 WHERE gen = ? AND kind = ? AND key {lower} ?{upper} LIMIT ?"
+                "SELECT entry_id, part, lang, key FROM {table} \
+                 WHERE gen = ? AND kind = ? AND key {lower} ?{upper}{resume} \
+                 ORDER BY key, part, entry_id, lang LIMIT ?"
             ),
             &params,
         )?;
-        Ok(found
+        let candidates = found
             .iter()
             .filter_map(|row| match (&row[0], &row[1], &row[2]) {
                 (
@@ -372,8 +418,34 @@ impl<D: Sql> Lookup<'_, D> {
                 }),
                 _ => None,
             })
-            .collect())
+            .collect();
+        let last = found
+            .last()
+            .and_then(|row| match (&row[0], &row[1], &row[2], &row[3]) {
+                (
+                    SqlValue::Integer(entry_id),
+                    SqlValue::Integer(part),
+                    SqlValue::Integer(language),
+                    SqlValue::Text(key),
+                ) => Some(RangePosition {
+                    key: key.clone(),
+                    part: *part,
+                    entry_id: *entry_id,
+                    language: *language,
+                }),
+                _ => None,
+            });
+        Ok((candidates, last))
     }
+}
+
+/// Where a read of a range ended: the primary key of its last row, without
+/// the columns of the generation and kind that the range fixes.
+struct RangePosition {
+    key: String,
+    part: i64,
+    entry_id: i64,
+    language: i64,
 }
 
 #[cfg(test)]
