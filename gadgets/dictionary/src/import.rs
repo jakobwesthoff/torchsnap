@@ -132,8 +132,6 @@ pub struct Counts {
     pub lines: u64,
     /// Parts of one side over all lines: the entries of the status.
     pub parts: u64,
-    pub terms: u64,
-    pub words: u64,
     pub malformed: u64,
 }
 
@@ -231,7 +229,6 @@ impl Parsing {
                     language.clone(),
                     SqlValue::Integer(position as i64),
                 ]);
-                self.counts.words += 1;
             }
             pending.terms.push(vec![
                 kind,
@@ -243,7 +240,6 @@ impl Parsing {
                 SqlValue::Integer(term.synonyms as i64),
                 SqlValue::Integer(term.flags),
             ]);
-            self.counts.terms += 1;
         }
     }
 
@@ -402,9 +398,4 @@ pub fn clean_up(db: &impl Sql, which: Leftovers) -> Result<u64, SqlError> {
 /// no reader sees a half-removed generation.
 pub fn deactivate(db: &impl Sql) -> Result<(), SqlError> {
     db.execute("DELETE FROM meta", &[]).map(drop)
-}
-
-/// The reason of the last failed import, if one is recorded.
-pub fn last_failure(db: &impl Sql) -> Result<Option<String>, SqlError> {
-    crate::sql::meta_get(db, META_FAILURE)
 }

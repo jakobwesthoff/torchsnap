@@ -144,7 +144,7 @@ fn stores_terms_by_key_with_their_kind_part_language_and_flags() {
                 int(0),
                 int(0),
                 int(1),
-                int(8)
+                int(0)
             ],
             vec![
                 int(1),
@@ -171,7 +171,7 @@ fn stores_terms_by_key_with_their_kind_part_language_and_flags() {
                 int(1),
                 int(0),
                 int(1),
-                int(8)
+                int(0)
             ],
             vec![
                 int(1),

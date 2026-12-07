@@ -22,9 +22,7 @@ pub const FLAG_ALTERNATIVE: i64 = 1;
 pub const FLAG_ABBREVIATION: i64 = 2;
 /// The synonym is a sentence: it ends in `.`, `!` or `?`.
 pub const FLAG_SENTENCE: i64 = 4;
-/// The key differs from the unfiltered fold of the text, so the search
-/// recomputes the unfiltered form to rank a hit on the full wording.
-pub const FLAG_FILTERED: i64 = 8;
+// Bit 8 is unused and stays free.
 
 /// The side of the line a term comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -91,7 +89,6 @@ fn terms_of_part(
         let Some(folded) = fold(text) else {
             return;
         };
-        let flags = flags | if folded.filtered { FLAG_FILTERED } else { 0 };
         if seen.insert((language, part_index, folded.key.clone())) {
             terms.push(TermRow {
                 key: folded.key,

@@ -109,11 +109,11 @@ fn a_sentence_is_flagged_by_its_final_mark() {
 }
 
 #[test]
-fn a_filtered_key_is_flagged() {
+fn a_filtered_key_carries_no_flag_of_its_own() {
     let terms = terms("sich freuen | freuen :: to be glad | glad");
     assert_eq!(terms[0].key, "freuen");
-    assert_eq!(terms[0].flags & FLAG_FILTERED, FLAG_FILTERED);
-    assert_eq!(terms[1].flags & FLAG_FILTERED, 0);
+    assert_eq!(terms[0].flags, 0);
+    assert_eq!(terms[1].flags, 0);
     assert_eq!(terms[2].key, "be glad");
 }
 

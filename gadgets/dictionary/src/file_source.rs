@@ -33,10 +33,6 @@ impl FileSource {
             used: 0,
         }
     }
-
-    pub fn size_bytes(&self) -> u64 {
-        self.reader.size_bytes()
-    }
 }
 
 impl Read for FileSource {

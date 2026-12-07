@@ -231,14 +231,6 @@ impl Folded {
     }
 }
 
-/// The range in UTF-16 code units that the byte `range` of `text` covers.
-/// The UI's highlights count in UTF-16 units.
-pub fn utf16_range(text: &str, range: Range<usize>) -> Range<usize> {
-    let units = |part: &str| part.encode_utf16().count();
-    let start = units(&text[..range.start]);
-    start..start + units(&text[range])
-}
-
 #[cfg(test)]
 #[path = "fold_tests.rs"]
 mod tests;

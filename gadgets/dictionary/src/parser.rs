@@ -83,6 +83,7 @@ impl LineSplitter {
     }
 
     /// How many bytes wait for a line break.
+    #[cfg(test)]
     pub fn buffered(&self) -> usize {
         self.buffer.len() - self.consumed
     }

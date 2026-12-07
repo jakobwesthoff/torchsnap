@@ -293,15 +293,6 @@ fn highlights_after_collapsed_whitespace() {
 }
 
 #[test]
-fn counts_highlights_in_utf16_units() {
-    let text = "😀 Käse";
-    let start = text.find('K').expect("has a K");
-    assert_eq!(utf16_range(text, start..text.len()), 3..7);
-    assert_eq!(utf16_range("abc", 1..2), 1..2);
-    assert_eq!(utf16_range("Käse", 0..3), 0..2);
-}
-
-#[test]
 #[should_panic(expected = "inside the key")]
 fn a_range_outside_the_key_is_a_bug() {
     let folded = fold_mapped("abc").expect("folds");

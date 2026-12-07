@@ -20,7 +20,6 @@ fn source_over(bytes: &[u8]) -> FileSource {
 fn reads_a_file_in_the_parts_the_caller_asks_for() {
     let text: Vec<u8> = (0..200_000_u32).map(|n| (n % 251) as u8).collect();
     let mut source = source_over(&text);
-    assert_eq!(source.size_bytes(), text.len() as u64);
     let mut read = Vec::new();
     let mut buffer = vec![0_u8; 4096];
     loop {
