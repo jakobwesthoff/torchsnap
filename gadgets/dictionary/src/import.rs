@@ -217,7 +217,7 @@ impl Parsing {
             SqlValue::Text(collapse_whitespace(english)),
         ]);
         for term in terms_of(parsed) {
-            let kind = SqlValue::Integer(term.kind());
+            let kind = SqlValue::Integer(i64::from(term.kind()));
             let part = SqlValue::Integer(term.part as i64);
             let language = SqlValue::Integer(term.language as i64);
             for (position, word) in inner_words(&term.key) {

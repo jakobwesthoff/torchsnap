@@ -31,10 +31,20 @@ pub enum Language {
     English = 1,
 }
 
-/// The kinds of term, in the order the search wants them.
-pub const KIND_SENTENCE: i64 = 0;
-pub const KIND_PHRASE: i64 = 1;
-pub const KIND_HEADWORD: i64 = 2;
+/// The kinds of term, in the order the search wants them. The `kind`
+/// column of the tables stores the number of the kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TermKind {
+    Sentence = 0,
+    Phrase = 1,
+    Headword = 2,
+}
+
+impl From<TermKind> for i64 {
+    fn from(kind: TermKind) -> Self {
+        kind as i64
+    }
+}
 
 /// One row of the term table, without its generation and entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,13 +61,13 @@ pub struct TermRow {
 
 impl TermRow {
     /// A sentence ranks below every phrase, a phrase below a headword.
-    pub fn kind(&self) -> i64 {
+    pub fn kind(&self) -> TermKind {
         if self.flags & FLAG_SENTENCE != 0 {
-            KIND_SENTENCE
+            TermKind::Sentence
         } else if self.part == 0 {
-            KIND_HEADWORD
+            TermKind::Headword
         } else {
-            KIND_PHRASE
+            TermKind::Phrase
         }
     }
 }

@@ -38,7 +38,7 @@ use std::time::{Duration, Instant};
 
 use crate::fold::{fold, fold_unfiltered};
 use crate::parser::{collapse_whitespace, parse_side};
-use crate::rows::{KIND_HEADWORD, KIND_PHRASE, KIND_SENTENCE};
+use crate::rows::TermKind;
 use crate::sql::{Sql, SqlError, SqlValue, meta_get};
 
 /// The most hits a view shows.
@@ -71,15 +71,27 @@ enum Matching {
     InnerWord,
 }
 
-const CLASSES: [(Class, i64, Matching); 8] = [
-    (Class::ExactHeadword, KIND_HEADWORD, Matching::Exact),
-    (Class::ExactPhrase, KIND_PHRASE, Matching::Exact),
-    (Class::PrefixHeadword, KIND_HEADWORD, Matching::Prefix),
-    (Class::PrefixPhrase, KIND_PHRASE, Matching::Prefix),
-    (Class::InnerWordHeadword, KIND_HEADWORD, Matching::InnerWord),
-    (Class::InnerWordPhrase, KIND_PHRASE, Matching::InnerWord),
-    (Class::SentencePrefix, KIND_SENTENCE, Matching::Prefix),
-    (Class::SentenceInnerWord, KIND_SENTENCE, Matching::InnerWord),
+const CLASSES: [(Class, TermKind, Matching); 8] = [
+    (Class::ExactHeadword, TermKind::Headword, Matching::Exact),
+    (Class::ExactPhrase, TermKind::Phrase, Matching::Exact),
+    (Class::PrefixHeadword, TermKind::Headword, Matching::Prefix),
+    (Class::PrefixPhrase, TermKind::Phrase, Matching::Prefix),
+    (
+        Class::InnerWordHeadword,
+        TermKind::Headword,
+        Matching::InnerWord,
+    ),
+    (
+        Class::InnerWordPhrase,
+        TermKind::Phrase,
+        Matching::InnerWord,
+    ),
+    (Class::SentencePrefix, TermKind::Sentence, Matching::Prefix),
+    (
+        Class::SentenceInnerWord,
+        TermKind::Sentence,
+        Matching::InnerWord,
+    ),
 ];
 
 /// One part of one entry that matched.
@@ -233,7 +245,7 @@ impl<D: Sql> Lookup<'_, D> {
     fn run_class(
         &mut self,
         class: Class,
-        kind: i64,
+        kind: TermKind,
         matching: Matching,
         key: &str,
         variant: bool,
@@ -258,7 +270,7 @@ impl<D: Sql> Lookup<'_, D> {
                     "term",
                     kind,
                     key,
-                    kind == KIND_SENTENCE,
+                    kind == TermKind::Sentence,
                     after.as_ref(),
                     rows_wanted,
                 )?,
@@ -294,7 +306,7 @@ impl<D: Sql> Lookup<'_, D> {
     }
 
     /// The terms whose key is `key`, ordered by the tie-breaks.
-    fn exact(&self, kind: i64, key: &str, rows: usize) -> Result<Vec<Candidate>, SqlError> {
+    fn exact(&self, kind: TermKind, key: &str, rows: usize) -> Result<Vec<Candidate>, SqlError> {
         let found = self.db.query(
             "SELECT t.entry_id, t.part, t.lang, t.synonym, e.de, e.en \
              FROM term t JOIN entry e ON e.id = t.entry_id \
@@ -304,7 +316,7 @@ impl<D: Sql> Lookup<'_, D> {
              LIMIT ?",
             &[
                 SqlValue::Integer(self.generation),
-                SqlValue::Integer(kind),
+                SqlValue::Integer(i64::from(kind)),
                 SqlValue::Text(key.to_owned()),
                 SqlValue::Integer(rows as i64),
             ],
@@ -360,7 +372,7 @@ impl<D: Sql> Lookup<'_, D> {
     fn range(
         &self,
         table: &str,
-        kind: i64,
+        kind: TermKind,
         key: &str,
         with_key: bool,
         after: Option<&RangePosition>,
@@ -369,7 +381,7 @@ impl<D: Sql> Lookup<'_, D> {
         let lower = if with_key { ">=" } else { ">" };
         let mut params = vec![
             SqlValue::Integer(self.generation),
-            SqlValue::Integer(kind),
+            SqlValue::Integer(i64::from(kind)),
             SqlValue::Text(key.to_owned()),
         ];
         let upper = match prefix_upper_bound(key) {

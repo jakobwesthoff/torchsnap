@@ -40,24 +40,31 @@ fn the_synonym_index_counts_inside_the_part() {
 #[test]
 fn a_term_is_a_headword_a_phrase_or_a_sentence() {
     let terms = terms("a | b | Er lief. :: c | d | He ran.");
-    let kinds: Vec<i64> = terms.iter().map(TermRow::kind).collect();
+    let kinds: Vec<TermKind> = terms.iter().map(TermRow::kind).collect();
     assert_eq!(
         kinds,
         [
-            KIND_HEADWORD,
-            KIND_PHRASE,
-            KIND_SENTENCE,
-            KIND_HEADWORD,
-            KIND_PHRASE,
-            KIND_SENTENCE
+            TermKind::Headword,
+            TermKind::Phrase,
+            TermKind::Sentence,
+            TermKind::Headword,
+            TermKind::Phrase,
+            TermKind::Sentence
         ]
     );
 }
 
 #[test]
+fn the_kinds_are_stored_as_their_numbers_in_the_order_the_search_wants_them() {
+    assert_eq!(i64::from(TermKind::Sentence), 0);
+    assert_eq!(i64::from(TermKind::Phrase), 1);
+    assert_eq!(i64::from(TermKind::Headword), 2);
+}
+
+#[test]
 fn a_sentence_in_the_first_part_is_still_a_sentence() {
     let terms = terms("Hallo. :: Hello.");
-    assert_eq!(terms[0].kind(), KIND_SENTENCE);
+    assert_eq!(terms[0].kind(), TermKind::Sentence);
 }
 
 #[test]

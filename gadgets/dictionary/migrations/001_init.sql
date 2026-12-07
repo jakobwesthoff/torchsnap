@@ -47,7 +47,9 @@ CREATE TABLE term (
 ) WITHOUT ROWID;
 
 -- The words of a multi-word key after its first word, for a search that
--- types a word from the middle of a phrase. `kind` is the term's.
+-- types a word from the middle of a phrase. `kind` is the term's: 2 for a
+-- headword (the first part of the line), 1 for a form or phrase (a later
+-- part) and 0 for a sentence.
 CREATE TABLE word (
     gen      INTEGER NOT NULL,
     kind     INTEGER NOT NULL,
