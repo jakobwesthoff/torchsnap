@@ -91,17 +91,14 @@ What remains:
   In a bundle, check that a left click on the menu bar icon toggles the
   launcher, a right click opens the menu, a menu item reaches the app, and
   the icon is tinted in a light and a dark menu bar.
-- `filesystem::pick_file` (ADR 0066, 2026-12-07, built and tested on Linux
-  only): in a bundle, press Import… on the dictionary's settings page and
-  check the system file panel: it shows all files and the host checks the
-  extension after the pick (a `.pdf` shows "<name> is not a .txt or .gz
-  file" in the status), Cancel changes nothing, and the launcher still
-  answers while the panel is open. A second press of Import… while the panel
-  is open does not open another.
-- The dictionary gadget (2026-12-07, built and tested on Linux only; its
-  macOS references are recorded): in a bundle, download the word list from
-  its settings page, import a picked `.gz` with Import…, and type
-  `dict laufen` while an import runs.
+- `filesystem::pick_file` from an accessory app (ADR 0066): the
+  dictionary's download, Import…, the file panel (all files listed, a `.pdf`
+  refused with "<name> is not a .txt or .gz file", Cancel, no second panel,
+  the launcher answering while the panel is open) and `dict` searches during
+  an import were checked on 2026-12-07 on a copy of the bundle that ran as a
+  regular app (`LSUIElement` removed, its own bundle id), since computer use
+  cannot target an accessory app. Left: in the real bundle, press Import…
+  and check that the panel comes to the front and takes focus.
 
 ## Done when
 
