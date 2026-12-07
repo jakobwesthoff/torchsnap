@@ -70,19 +70,44 @@ pub fn open(bytes: Vec<u8>) -> Box<dyn Read> {
 
 /// Like [`open`] with a cap of `limit` bytes.
 pub fn open_capped(bytes: Vec<u8>, limit: u64) -> Box<dyn Read> {
+    open_reader_capped(Cursor::new(bytes), limit).expect("a cursor over bytes cannot fail to read")
+}
+
+/// The text of `reader`, which gives plain text or gzip, capped at
+/// [`MAX_TEXT_BYTES`]. Fails when the first read does.
+pub fn open_reader(reader: impl Read + 'static) -> io::Result<Box<dyn Read>> {
+    open_reader_capped(reader, MAX_TEXT_BYTES)
+}
+
+/// Like [`open_reader`] with a cap of `limit` bytes.
+pub fn open_reader_capped(
+    mut reader: impl Read + 'static,
+    limit: u64,
+) -> io::Result<Box<dyn Read>> {
     const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
-    let compressed = bytes.starts_with(&GZIP_MAGIC);
-    let cursor = Cursor::new(bytes);
+    // A reader may give a byte at a time, so the magic bytes are read until
+    // there are two or the text ends, and put back in front of the rest.
+    let mut head = [0_u8; 2];
+    let mut filled = 0;
+    while filled < head.len() {
+        let read = reader.read(&mut head[filled..])?;
+        if read == 0 {
+            break;
+        }
+        filled += read;
+    }
+    let compressed = head[..filled] == GZIP_MAGIC;
+    let whole = Cursor::new(head[..filled].to_vec()).chain(reader);
     let inner: Box<dyn Read> = if compressed {
-        Box::new(MultiGzDecoder::new(cursor))
+        Box::new(MultiGzDecoder::new(whole))
     } else {
-        Box::new(cursor)
+        Box::new(whole)
     };
-    Box::new(Capped {
+    Ok(Box::new(Capped {
         inner,
         limit,
         remaining: limit,
-    })
+    }))
 }
 
 #[cfg(test)]

@@ -9,9 +9,13 @@ api = "0.13"
 
 [permissions]
 clipboard = true
+path-resolver = true
 
 [permissions.filesystem]
 read = ["${gadget-data}/files/*"]
+
+[permissions.http]
+origins = ["https://ftp.tu-chemnitz.de"]
 
 [settings]
 data-file = ""
@@ -25,7 +29,37 @@ migrations = [
 [[settings-page.section]]
 title = "Dictionary data"
 [[settings-page.section.item]]
-type = "text"
+type = "note"
+text = "The word list comes from Ding at TU Chemnitz. Download it here, or download the file yourself and import it below. The gadget keeps its own copy."
+link = { label = "Download page (TU Chemnitz)", url = "https://ftp.tu-chemnitz.de/pub/Local/urz/ding/de-en-devel/" }
+[[settings-page.section.item]]
+type = "action"
+id = "download"
+label = "Download word list"
+description = "Fetches the current Ding word list from TU Chemnitz."
+button = "Download"
+[[settings-page.section.item]]
+type = "file"
 key = "data-file"
-label = "Word list path"
-description = "The de-en.txt word list of Ding or its .gz archive, as a path the gadget may read."
+label = "Dictionary file"
+description = "The de-en.txt word list of Ding, or its .gz archive."
+button = "Import…"
+extensions = ["txt", "gz"]
+[[settings-page.section.item]]
+type = "view"
+view = "status"
+[[settings-page.section.item]]
+type = "action"
+id = "remove"
+label = "Remove the dictionary data"
+description = "Deletes the imported word list. The file you chose stays where it is."
+button = "Remove"
+style = "destructive"
+confirm = "Remove the imported dictionary?"
+
+[[settings-page.section]]
+title = "About the data"
+[[settings-page.section.item]]
+type = "note"
+text = "Ding by Frank Richter, TU Chemnitz, GPL 2 or later"
+link = { label = "Ding project page", url = "https://dict.zero-g.net/" }

@@ -232,3 +232,44 @@ fn thousands_separators_group_by_three_from_the_right() {
     assert_eq!(thousands(414_846), "414,846");
     assert_eq!(thousands(1_234_567), "1,234,567");
 }
+
+// =========================================================
+// Source, store size
+// =========================================================
+
+#[test]
+fn the_source_of_the_last_import_is_remembered() {
+    let db = database();
+    assert_eq!(read_status(&db).expect("reads").source, None);
+    write_source(&db, ImportSource::Download).expect("writes");
+    assert_eq!(
+        read_status(&db).expect("reads").source,
+        Some(ImportSource::Download)
+    );
+    write_source(&db, ImportSource::File).expect("writes");
+    assert_eq!(
+        read_status(&db).expect("reads").source,
+        Some(ImportSource::File)
+    );
+}
+
+#[test]
+fn the_store_size_is_the_pages_the_database_holds() {
+    let db = database();
+    let empty = store_bytes(&db).expect("reads");
+    assert!(empty > 0);
+    for n in 0..400 {
+        set(&db, &format!("key{n}"), &"x".repeat(200));
+    }
+    assert!(store_bytes(&db).expect("reads") > empty);
+}
+
+#[test]
+fn sizes_are_written_for_people() {
+    assert_eq!(size_label(0), "0 KB");
+    assert_eq!(size_label(340_400), "340 KB");
+    assert_eq!(size_label(1_000_000), "1 MB");
+    assert_eq!(size_label(61_400_000), "61 MB");
+    assert_eq!(size_label(113_900_000), "114 MB");
+    assert_eq!(size_label(9_100_000_000), "9.1 GB");
+}

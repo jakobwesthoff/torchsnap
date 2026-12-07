@@ -16,12 +16,23 @@ use crate::import::{
 };
 use crate::sql::{Sql, SqlError, SqlValue};
 
+/// Where the last import took its text from, for a retry.
+pub const META_SOURCE: &str = "import_source";
 pub const META_PROGRESS_PHASE: &str = "progress_phase";
 pub const META_PROGRESS_DONE: &str = "progress_done";
 pub const META_PROGRESS_TOTAL: &str = "progress_total";
 
 /// The keys of the progress record, which the switch of an import removes.
 pub const PROGRESS_KEYS: [&str; 3] = [META_PROGRESS_PHASE, META_PROGRESS_DONE, META_PROGRESS_TOTAL];
+
+/// Where an import takes its text from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImportSource {
+    /// The file the user picked on the settings page.
+    File,
+    /// The word list at TU Chemnitz.
+    Download,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -121,6 +132,8 @@ pub struct Status {
     pub progress: Option<Progress>,
     /// Why the last import failed, until one succeeds.
     pub failure: Option<String>,
+    /// Where the last import took its text from.
+    pub source: Option<ImportSource>,
 }
 
 /// The whole record, in one query.
@@ -161,7 +174,52 @@ pub fn read_status(db: &impl Sql) -> Result<Status, SqlError> {
         installed,
         progress,
         failure: text(META_FAILURE),
+        source: match facts.get(META_SOURCE) {
+            Some(&"file") => Some(ImportSource::File),
+            Some(&"download") => Some(ImportSource::Download),
+            _ => None,
+        },
     })
+}
+
+/// Records where the import that starts now takes its text from.
+pub fn write_source(db: &impl Sql, source: ImportSource) -> Result<(), SqlError> {
+    let name = match source {
+        ImportSource::File => "file",
+        ImportSource::Download => "download",
+    };
+    db.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+        &[
+            SqlValue::Text(META_SOURCE.to_owned()),
+            SqlValue::Text(name.to_owned()),
+        ],
+    )
+    .map(drop)
+}
+
+/// The size of the gadget's database in bytes, the pages SQLite holds.
+pub fn store_bytes(db: &impl Sql) -> Result<u64, SqlError> {
+    let rows = db.query(
+        "SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()",
+        &[],
+    )?;
+    Ok(match rows.first().and_then(|row| row.first()) {
+        Some(SqlValue::Integer(bytes)) => u64::try_from(*bytes).unwrap_or(0),
+        _ => 0,
+    })
+}
+
+/// A size for people: "61 MB", "9.1 GB", "340 KB".
+pub fn size_label(bytes: u64) -> String {
+    const KB: u64 = 1000;
+    const MB: u64 = 1000 * KB;
+    const GB: u64 = 1000 * MB;
+    match bytes {
+        b if b >= GB => format!("{:.1} GB", b as f64 / GB as f64),
+        b if b >= MB => format!("{} MB", (b + MB / 2) / MB),
+        b => format!("{} KB", (b + KB / 2) / KB),
+    }
 }
 
 /// Records how far the import is, for the views to read.

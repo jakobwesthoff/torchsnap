@@ -18,18 +18,18 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_sdk::prelude::*;
-use torchsnap_gadget_sdk::ui::primitives::{DivProps, IconProps, Layout, Sizing, TextProps};
+use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, Sizing, TextProps};
 use torchsnap_gadget_sdk::ui::tokens::{
-    Align, Axis, Color, Family, IconSize, Justify, Scale, Step, TextAlign, TextSize, Weight,
+    Align, Axis, Color, Family, IconSize, Justify, TextSize, Weight,
 };
 use torchsnap_gadget_sdk::ui::{Block, Dimensions, Edges, Size, Space};
 
 use crate::Dictionary;
 use crate::display::{
-    BadgeScale, DetailText, Entry, PairText, Query, RowText, Side, copy_texts, detail_text,
-    row_text,
+    DetailText, Entry, PairText, Query, RowText, Side, copy_texts, detail_text, row_text,
 };
 use crate::parser::collapse_whitespace;
+use crate::parts::{accent, centred_text, flex_row, icon, inset, padding, scale_of, stack, text};
 use crate::search::{Hit, MAX_HITS, SEARCH_LIMIT, search};
 use crate::sql::{Sql, SqlValue};
 use crate::status::{Installed, Progress, Status, read_status};
@@ -247,98 +247,6 @@ fn load_entries(db: &impl Sql, ids: &[i64]) -> Result<Vec<Entry>, crate::sql::Sq
 }
 
 // =========================================================
-// Building blocks
-// =========================================================
-
-fn accent() -> Color {
-    Color::Accent(Step::of(11))
-}
-
-fn text(content: &str, size: TextSize, weight: Weight, color: Color) -> ui::Primitive<ViewMsg> {
-    ui::Primitive::from(TextProps {
-        text: Block::sanitized(content),
-        size,
-        weight,
-        color,
-        ..TextProps::default()
-    })
-}
-
-fn centred_text(content: &str, size: TextSize, color: Color) -> ui::Primitive<ViewMsg> {
-    ui::Primitive::from(TextProps {
-        text: Block::sanitized(content),
-        size,
-        color,
-        align: TextAlign::Center,
-        ..TextProps::default()
-    })
-}
-
-fn padding(x: f32, y: f32) -> Edges<Space> {
-    Edges {
-        top: Space::Points(y),
-        right: Space::Points(x),
-        bottom: Space::Points(y),
-        left: Space::Points(x),
-    }
-}
-
-fn stack(gap: f32, children: Vec<ui::Primitive<ViewMsg>>) -> DivProps<ui::Primitive<ViewMsg>> {
-    DivProps {
-        layout: Layout {
-            axis: Axis::Vertical,
-            gap: Space::Points(gap),
-            ..Layout::default()
-        },
-        children,
-        ..DivProps::default()
-    }
-}
-
-fn flex_row(gap: f32, children: Vec<ui::Primitive<ViewMsg>>) -> ui::Primitive<ViewMsg> {
-    ui::Primitive::from(DivProps {
-        layout: Layout {
-            axis: Axis::Horizontal,
-            align: Align::Center,
-            gap: Space::Points(gap),
-            wrap: true,
-            ..Layout::default()
-        },
-        children,
-        ..DivProps::default()
-    })
-}
-
-fn inset(x: f32, y: f32, child: ui::Primitive<ViewMsg>) -> ui::Primitive<ViewMsg> {
-    ui::Primitive::from(DivProps {
-        layout: Layout {
-            padding: padding(x, y),
-            ..Layout::default()
-        },
-        children: vec![child],
-        ..DivProps::default()
-    })
-}
-
-fn icon(name: &str, size: IconSize) -> ui::Primitive<ViewMsg> {
-    ui::Primitive::from(IconProps {
-        icon: Icon::HeroIcon(name.to_owned()),
-        size,
-        color: Color::Text,
-        color_in: Default::default(),
-        label: None,
-    })
-}
-
-fn scale_of(scale: BadgeScale) -> Scale {
-    match scale {
-        BadgeScale::Neutral => Scale::Neutral,
-        BadgeScale::Subject => Scale::Info,
-        BadgeScale::Register => Scale::Warning,
-    }
-}
-
-// =========================================================
 // States without results
 // =========================================================
 
@@ -371,7 +279,7 @@ fn import_failed(reason: &str) -> ui::Primitive<ViewMsg> {
 fn importing(progress: &Progress) -> ui::Primitive<ViewMsg> {
     let bar = ui::progress(None, progress.fraction());
     let mut children = vec![
-        icon("language", IconSize::Lg),
+        icon("language", IconSize::Lg, Color::Text),
         text(
             "Importing the dictionary",
             TextSize::Base,
@@ -402,7 +310,7 @@ fn quiet_state(
             justify: Justify::Center,
             ..Layout::default()
         },
-        children: vec![icon(icon_name, IconSize::Lg)],
+        children: vec![icon(icon_name, IconSize::Lg, Color::Text)],
         ..DivProps::default()
     };
     icon_box.sizing.size = Dimensions {

@@ -94,3 +94,54 @@ fn a_corrupt_archive_fails_without_being_too_large() {
 fn another_io_error_is_not_too_large() {
     assert!(!is_too_large(&io::Error::other("something else")));
 }
+
+#[test]
+fn a_reader_of_plain_text_is_passed_through() {
+    let text = "Käse :: cheese\n".repeat(100).into_bytes();
+    let reader = open_reader(Cursor::new(text.clone())).expect("opens");
+    assert_eq!(read_all(reader).expect("reads"), text);
+}
+
+#[test]
+fn a_reader_of_gzip_is_decoded() {
+    let text = "Käse :: cheese\n".repeat(5000).into_bytes();
+    let reader = open_reader(Cursor::new(gzip(&text))).expect("opens");
+    assert_eq!(read_all(reader).expect("reads"), text);
+}
+
+/// Gives one byte at a time, as a slow source may.
+struct Dripping(Cursor<Vec<u8>>);
+
+impl Read for Dripping {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let wanted = 1.min(buffer.len());
+        self.0.read(&mut buffer[..wanted])
+    }
+}
+
+#[test]
+fn a_reader_that_gives_a_byte_at_a_time_is_still_decoded() {
+    let text = "a line\n".repeat(200).into_bytes();
+    let reader = open_reader(Dripping(Cursor::new(gzip(&text)))).expect("opens");
+    assert_eq!(read_all(reader).expect("reads"), text);
+}
+
+struct Failing;
+
+impl Read for Failing {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        Err(io::Error::other("the disk went away"))
+    }
+}
+
+#[test]
+fn a_reader_that_fails_at_the_first_read_fails_to_open() {
+    assert!(open_reader(Failing).is_err());
+}
+
+#[test]
+fn a_reader_of_an_over_long_text_fails_too_large() {
+    let reader = open_reader_capped(Cursor::new(vec![b'a'; 1001]), 1000).expect("opens");
+    let error = read_all(reader).expect_err("too long");
+    assert!(is_too_large(&error), "{error}");
+}
