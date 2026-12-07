@@ -341,7 +341,26 @@ fn the_marked_tabgroup_is_active_and_else_the_first_group_or_list() {
         Some(1),
         "a lone button does not take the field's keys"
     );
-    assert_eq!(active_stop(&stops(&entry("settings"))), None);
+}
+
+#[test]
+fn a_lone_actionable_is_the_active_stop_only_when_nothing_else_is_chosen_in() {
+    assert_eq!(
+        active_stop(&stops(&entry("settings"))),
+        Some(0),
+        "the only stop"
+    );
+    let above_code = stops(&div(None, vec![entry("settings"), reading("code")]));
+    assert_eq!(
+        active_stop(&above_code),
+        Some(0),
+        "nobody chooses a line of the code"
+    );
+    let second_button = stops(&div(None, vec![entry("a"), entry("b")]));
+    assert_eq!(active_stop(&second_button), Some(0), "the first one");
+    let below_a_list = stops(&div(None, vec![entry("settings"), list("history")]));
+    assert_eq!(active_stop(&below_a_list), Some(1), "the list wins");
+    assert_eq!(active_stop(&[]), None, "no stop, no active one");
 }
 
 #[test]

@@ -5358,6 +5358,55 @@ fn the_footer_says_where_the_focused_link_goes(cx: &mut TestAppContext) {
     );
 }
 
+/// The view of a gadget that has nothing to list: an empty state that
+/// runs `actions`, which is the view's only stop.
+fn lone_empty_state_view(actions: Actions<String>) -> Arc<ViewTree> {
+    use torchsnap_ui_kit::components::{EmptyState, empty_state};
+
+    checked(column(vec![empty_state(EmptyState {
+        actions: Some(("retry".into(), actions)),
+        ..EmptyState::new(Line::sanitized("Nothing here"))
+    })]))
+}
+
+#[gpui::test]
+fn the_footer_names_the_actions_of_a_views_lone_empty_state(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let actions = Actions::new()
+        .primary("Retry", "retry".to_owned())
+        .secondary("Report", "report".to_owned());
+    port.deliver(
+        1,
+        update(1, 1, Some(lone_empty_state_view(actions)), None, None, 0),
+    );
+    settle(cx);
+
+    assert_eq!(footer_primary(&launcher, cx).as_deref(), Some("Retry"));
+}
+
+#[gpui::test]
+fn a_views_lone_empty_state_without_actions_names_none(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(
+            1,
+            1,
+            Some(lone_empty_state_view(Actions::new())),
+            None,
+            None,
+            0,
+        ),
+    );
+    settle(cx);
+
+    assert_eq!(footer_primary(&launcher, cx), None);
+}
+
 #[gpui::test]
 fn a_focused_link_keeps_focus_when_the_next_tree_holds_it_again(cx: &mut TestAppContext) {
     let (port, launcher, cx) = on_link_view(cx);

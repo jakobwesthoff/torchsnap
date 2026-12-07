@@ -27,9 +27,12 @@ pub type Documents<'d> = &'d dyn Fn(&str, &text::Block) -> Option<Arc<Document>>
 
 /// The stop that takes the search field's keys: the first tabgroup, list
 /// or grid marked `active`, or else the first tabgroup, list or grid in
-/// tree order. A lone actionable never does, so a button above a list
-/// leaves the field's arrows to the list, and neither does a list of lines
-/// to read, such as code, in which nobody chooses a line.
+/// tree order. A lone actionable does not while any of those exists, so a
+/// button above a list leaves the field's arrows to the list, and neither
+/// does a list of lines to read, such as code, in which nobody chooses a
+/// line. With nothing else to choose in, the first lone actionable does,
+/// so the footer names the actions of a view that is only an empty state
+/// with actions.
 pub fn active_stop(stops: &[Stop]) -> Option<usize> {
     let marked = stops.iter().position(|stop| {
         matches!(
@@ -42,15 +45,17 @@ pub fn active_stop(stops: &[Stop]) -> Option<usize> {
                 })
         )
     });
-    marked.or_else(|| {
-        stops.iter().position(|stop| {
-            matches!(
-                stop,
-                Stop::Group(Group { tabgroup: true, .. })
-                    | Stop::Collection(Collection { reading: false, .. })
-            )
+    marked
+        .or_else(|| {
+            stops.iter().position(|stop| {
+                matches!(
+                    stop,
+                    Stop::Group(Group { tabgroup: true, .. })
+                        | Stop::Collection(Collection { reading: false, .. })
+                )
+            })
         })
-    })
+        .or_else(|| stops.iter().position(|stop| matches!(stop, Stop::Group(_))))
 }
 
 /// The links of a markdown document, in the reading order its view gives
