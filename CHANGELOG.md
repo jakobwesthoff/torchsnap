@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A gadget's settings page can ask for a file. The `file` item shows the
+  name of the chosen file with a "Choose File…" button and a Remove
+  button, checks the extension of the pick, copies the file into the
+  gadget's data folder and tells the gadget.
+- Gadgets can run one INSERT, UPDATE, DELETE or REPLACE statement for many
+  rows in one call (`execute_batch`), and hold a transaction that the host
+  rolls back when the gadget drops it, also when the task that held it is
+  cancelled or replaced.
+- Gadgets can read a file in parts, at any offset, which also takes files
+  larger than the 16 MiB a whole read allows (`open_read`).
+
+### Changed
+
+- The gadget API is 0.13. Gadgets built for 0.12 do not load until they
+  are built again with `api = "0.13"` and the 0.13 SDK.
+- The link of a note on a gadget's settings page is drawn as a link, in the
+  accent colour, underlined and with an icon that leaves the window.
+
 ### Fixed
 
 - The launcher footer names the actions of a gadget's empty state when

@@ -13,9 +13,14 @@ gadget exports and the types the exports share (ADR 0026). The Rust SDK
 types in front of them. When this guide and the WIT disagree, the WIT
 wins.
 
-The gadget API is at version 0.12: both packages, the SDK crate
+The gadget API is at version 0.13: both packages, the SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` are
-`0.12.0` (ADR 0026), and a manifest declares `api = "0.12"`. Until the
+`0.13.0` (ADR 0026), and a manifest declares `api = "0.13"`. The cut from
+0.12 added the `file` item of the settings page, batch statements and
+transactions in `sql-storage` and file readers in `filesystem`. A gadget
+built for 0.12 does not load: set `api = "0.13"` and build it again against
+the 0.13 SDK with `cargo torchsnap build`. It needs no other change, as 0.13
+only adds. Until the
 packages reach 1.0.0, every change to a package's WIT takes its next
 minor, and a gadget built against the previous minor no longer loads:
 rebuild it against the current SDK with `cargo torchsnap build` (ADR 0026).
@@ -2018,6 +2023,7 @@ and `action` also take `enabled-when`:
 | `view` | `view` (the name of one of the gadget's views), `label` (a heading row above the view, none when omitted) |
 | `action` | `label`, `description`, `id`, `button` (the caption of the button, "Run" when omitted), `style` (`normal` or `destructive`), `confirm` (a question asked before the action runs) |
 | `note` | `text`, `link = { label, url }` (`http` or `https`) |
+| `file` | `key`, `label`, `description`, `button` (the caption of the button, "Choose File…" when omitted), `extensions` (the extensions a pick may have) |
 
 `enabled-when` is one table or an array of tables. Each table has a
 `key` and exactly one of `is` and `is-not`, with a boolean, number or
@@ -2063,7 +2069,13 @@ section and the item, for example `section 2 "History", item 1 (slider
   string, and its type is the type of the key's default. An array holds at
   least one table.
 - `note`: `text` is not empty. A `link` has a label that is not empty and
-  an `http` or `https` URL with a host.
+  an `http` or `https` URL with a host. The host draws the link in the
+  accent colour, underlined and with an icon that leaves the window.
+- `file`: the key is declared in `[settings]` with the empty string as its
+  default, which stands for no file, and is letters, digits, hyphens and
+  underscores that do not start with a dot, since the copy of the file is
+  named after it. `extensions` lists at least one extension of lowercase
+  letters and digits without a dot, none twice.
 - `stats` and `action`: `id` is not empty and uses lowercase letters,
   digits and hyphens between them, as the ids of shortcuts
   and views do, and no id is used twice on the page, whether by two
@@ -2072,6 +2084,59 @@ section and the item, for example `section 2 "History", item 1 (slider
   twice on one page. The manifest cannot know the gadget's views, so the
   page checks the name when it opens the view (see Views on the page),
   and the SDK's test harness checks it when a test starts the gadget.
+
+#### Asking for a file
+
+A `file` item lets the user pick a file for the gadget:
+
+```toml
+[settings]
+data-file = ""
+
+[[settings-page.section.item]]
+type = "file"
+key = "data-file"
+label = "Dictionary file"
+description = "The word list, as .txt or .gz."
+button = "Choose File…"
+extensions = ["txt", "gz"]
+
+[permissions.filesystem]
+read = ["${gadget-data}/files/*"]
+```
+
+The row shows the name of the chosen file, or "No file chosen", with the
+button and, once a file is chosen, a Remove button. The button opens the
+system's file panel for one file. The page checks the last extension of the
+pick against `extensions`, whatever its case (`de-en.txt.gz` has `gz`). A
+pick that does not fit shows a message under the row and changes nothing.
+
+A pick that fits is copied to `${gadget-data}/files/<key>` while the row
+says "Copying…". The copy is written beside its place and renamed into it,
+so a copy that fails, a full disk for one, keeps the old copy and the old
+setting and shows a message. Only then does the host write the setting: a
+record `{ name, size, picked_at }` with the name the file had, the length of
+the copy in bytes and the time of the pick in Unix milliseconds. The time
+moves on with each pick, so a file picked again is a change of the setting.
+Remove writes the empty string and deletes the copy.
+
+The gadget hears of a pick or a removal as a `GadgetEvent::SettingChanged`
+of the key, and reads the copy under the static grant above. The SDK reads
+the record and names the place of the copy:
+
+```rust
+use torchsnap_gadget_sdk::filesystem;
+use torchsnap_gadget_sdk::settings;
+
+if let Some(picked) = settings::picked_file("data-file") {
+    let path = settings::picked_file_path("data-file")?;
+    let file = filesystem::open_read(&path)?;   // any size, read in parts
+    info!(name = picked.name.as_str(), size = file.size_bytes(); "file picked");
+}
+```
+
+Only the host writes the key: the gadget API has no call that writes a
+setting, and no other item may use the key. The row takes no dropped file.
 
 #### Statistics and actions
 
@@ -2521,7 +2586,7 @@ description = "Short one-liner"
 version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.12"                 # required; written by `cargo torchsnap build`
+api         = "0.13"                 # required; written by `cargo torchsnap build`
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -2537,7 +2602,7 @@ Install an updated version of the gadget.", and the install review
 refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
-the versions: "built for gadget API 0.11, this Torchsnap needs 0.12,
+the versions: "built for gadget API 0.12, this Torchsnap needs 0.13,
 rebuild the gadget against the current SDK". A manifest without `api`
 does not load and says so (ADR 0056). A component that declares the
 host's `api` but imports another version of an interface fails to link
@@ -2910,7 +2975,44 @@ for row in &rows {
 The WIT `sql-value` variant deliberately omits the host's
 internal `List` variant: gadgets build their own `IN (?, ?, ?)`
 clauses (one `?` per element) before calling `query` / `execute`.
-The interface has no function for transactions.
+Several rows at once and transactions have calls of their own (below).
+
+`INSERT`, `UPDATE`, `DELETE` and `REPLACE` for many rows go through
+`db.execute_batch(sql, &rows)`: the host prepares the statement once and
+runs it for each row in one call, which is far faster than one `execute`
+per row. A statement of another kind (a `SELECT`, a `WITH`, a transaction
+statement) fails with `InvalidStatement` before any row runs. With no
+transaction open, the batch runs in one of its own and a failing row undoes
+all of it. The error is a `BatchError { row, error }`, where `row` is the
+index of the failing row in your list (`None` when the batch stopped before
+its first row). A batch checks the time limit between two rows, like a
+statement does. The SDK splits a batch whose rows pass 8 MiB into several
+host calls, as the host stops a call whose arguments pass 48 MiB, and keeps
+it atomic with a transaction of its own.
+
+`db.begin(BeginMode::Immediate)` (or `Deferred`) returns a `Transaction`
+that runs the statements of the handle (`execute`, `query`,
+`execute_batch`) and ends with `commit()` or `rollback()`. Dropping it
+without either rolls it back in the host at once, which is what a task that
+is cancelled or replaced does too, and what `?` on an error does:
+
+```rust
+fn import(db: &SqlHandle, rows: &[Vec<SqlValue>]) -> Result<(), SqlError> {
+    let tx = db.begin(BeginMode::Immediate)?;
+    tx.execute_batch("INSERT INTO words (term, translation) VALUES (?, ?)", rows)
+        .map_err(|failure| failure.error)?;
+    tx.execute("UPDATE import SET done = done + 1", &[])?;
+    tx.commit()
+}
+```
+
+In a transaction, a batch that fails stops at its row and leaves the rows
+before it in the transaction for you to keep or roll back. A `begin` while a
+transaction is open, one begun with a `BEGIN` statement included, and a
+`BEGIN`, `COMMIT`, `END`, `ROLLBACK`, `SAVEPOINT` or `RELEASE` statement
+while a `Transaction` is open, fail with `InvalidStatement`. A transaction
+you begin with a `BEGIN` statement is not tied to a task and stays open
+until the instance ends, where the host rolls it back as before.
 
 `db.vacuum()` asks the host to run SQLite's `VACUUM` on the gadget's
 database, which rebuilds the file without the free pages deleted rows
@@ -3271,12 +3373,13 @@ Glob syntax: `*` matches a single path segment, `**` matches
 across segments. `?`, character classes, and brace alternation
 are intentionally not supported.
 
-Three operations:
+Four operations:
 
 ```rust
 filesystem::read(path) -> Result<Vec<u8>, FsError>
 filesystem::exists(path) -> bool               // false on any failure
 filesystem::metadata(path) -> Result<FileMetadata, FsError>
+filesystem::open_read(path) -> Result<FileReader, FsError>
 ```
 
 The host canonicalizes the requested path (resolving symlinks
@@ -3297,6 +3400,17 @@ byte), `NotFound` and `Other`, and the type can grow, so a `match` ends
 in a `_` arm. `metadata` returns `size_bytes`, `modified_unix_ms` (an `i64`
 of Unix milliseconds) and `is_symlink`, which is read before the symlink is
 resolved.
+
+`open_read` opens a regular file for reading in parts, under the checks of
+`read` (the allowlist, the canonical match, no symlink in any component),
+and the length of the file is no limit. The `FileReader` has
+`size_bytes()` and `modified_unix_ms()` as they were at the open and
+`read_at(offset, max_bytes)`, which returns up to `max_bytes` bytes from
+`offset`: fewer only at the end of the file, none at or past it. A
+`max_bytes` over 16 MiB is `FsError::TooLarge(16 MiB)`. The reader holds the
+file it opened, so a rename over the path does not change what it reads. A
+gadget holds at most 8 readers (a ninth `open_read` is `FsError::Other`);
+a reader closes when it is dropped and when the instance ends.
 
 ### `assets`
 
@@ -3672,7 +3786,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.12"
+api = "0.13"
 
 [permissions]
 clipboard = true
