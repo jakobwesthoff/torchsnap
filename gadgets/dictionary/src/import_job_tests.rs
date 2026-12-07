@@ -262,7 +262,7 @@ fn a_list_without_a_stats_line_imports_without_that_check() {
 fn a_chunk_ends_when_the_slice_is_used_and_commits_what_it_wrote() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(2400).as_bytes(), 1);
 
     let mut chunks = 0;
     let mut saw_partial = false;
@@ -272,7 +272,7 @@ fn a_chunk_ends_when_the_slice_is_used_and_commits_what_it_wrote() {
         let status = job_status().expect("the job has a status");
         if status.progress.done > 0 && matches!(status.phase, JobPhase::Running) {
             let written = count("entry");
-            if written > 0 && written < 1200 {
+            if written > 0 && written < 2400 {
                 saw_partial = true;
                 assert_eq!(
                     active_generation(),
@@ -284,24 +284,24 @@ fn a_chunk_ends_when_the_slice_is_used_and_commits_what_it_wrote() {
     }
     assert!(saw_partial);
     assert!(chunks > 5, "the import took {chunks} chunks");
-    assert_eq!(count_of("entry", 1), 1200);
+    assert_eq!(count_of("entry", 1), 2400);
 }
 
 #[test]
 fn the_status_reports_the_lines_read_of_the_lines_the_header_promises() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(2400).as_bytes(), 1);
     run_import(&mut gadget, 4);
     let progress = job_status().expect("status").progress;
-    assert_eq!(progress.total, Some(1200));
+    assert_eq!(progress.total, Some(2400));
     assert!(
-        progress.done > 0 && progress.done < 1200,
+        progress.done > 0 && progress.done < 2400,
         "{}",
         progress.done
     );
     let detail = progress.detail.expect("a detail line");
-    assert!(detail.ends_with("of 1,200 entries"), "{detail}");
+    assert!(detail.ends_with("of 2,400 entries"), "{detail}");
 }
 
 #[test]
@@ -367,13 +367,13 @@ fn the_first_generation_stays_live_until_the_switch() {
     let mut gadget = started();
     import(&mut gadget, &numbered_list(10));
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "again.txt", numbered_list(900).as_bytes(), 2);
+    pick(&mut gadget, "again.txt", numbered_list(1800).as_bytes(), 2);
     while !is_done() {
         run_import(&mut gadget, 1);
         let status = job_status().expect("status");
         if matches!(status.phase, JobPhase::Running)
             && count_of("entry", 2) > 0
-            && count_of("entry", 2) < 900
+            && count_of("entry", 2) < 1800
         {
             assert_eq!(active_generation().as_deref(), Some("1"));
             assert_eq!(count_of("entry", 1), 10);
@@ -448,7 +448,7 @@ fn a_failed_import_removes_the_rows_it_wrote() {
 fn a_database_that_fails_mid_import_leaves_rows_a_new_import_removes() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(900).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
     run_import(&mut gadget, 2);
     assert!(count("entry") > 0);
 
@@ -601,17 +601,17 @@ fn a_truncated_archive_fails_with_a_read_error() {
 fn a_gadget_that_stops_mid_import_resumes_from_the_last_chunk() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(900).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
     run_import(&mut gadget, 2);
     let before = count("entry");
-    assert!(before > 0 && before < 900, "{before} entries");
+    assert!(before > 0 && before < 1800, "{before} entries");
 
     stop_the_instance(&mut gadget);
     run_import(&mut gadget, MANY_CHUNKS);
 
     assert!(is_done());
-    assert_eq!(count_of("entry", 1), 900);
-    assert_eq!(count_of("term", 1), 3600);
+    assert_eq!(count_of("entry", 1), 1800);
+    assert_eq!(count_of("term", 1), 7200);
     let ids = sql_storage::connection()
         .query(
             "SELECT COUNT(DISTINCT id), MIN(id), MAX(id) FROM entry",
@@ -621,9 +621,9 @@ fn a_gadget_that_stops_mid_import_resumes_from_the_last_chunk() {
     assert_eq!(
         ids,
         [vec![
-            SqlValue::Integer(900),
+            SqlValue::Integer(1800),
             SqlValue::Integer(1),
-            SqlValue::Integer(900)
+            SqlValue::Integer(1800)
         ]]
     );
 }
@@ -632,7 +632,7 @@ fn a_gadget_that_stops_mid_import_resumes_from_the_last_chunk() {
 fn an_import_the_gadget_stopped_in_too_often_is_given_up_and_cleaned() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(900).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
     run_import(&mut gadget, 2);
     assert!(count("entry") > 0);
 
@@ -669,7 +669,7 @@ fn a_download_cut_during_its_import_ends_with_a_reason_that_asks_for_a_new_downl
     drop(testing::answer_http(
         &mut gadget,
         crate::tasks::DOWNLOAD_URL,
-        testing::http_ok(gzip(&numbered_list(900))),
+        testing::http_ok(gzip(&numbered_list(1800))),
     ));
     run_import(&mut gadget, 2);
     assert!(count("entry") > 0);
@@ -688,7 +688,7 @@ fn a_download_cut_during_its_import_ends_with_a_reason_that_asks_for_a_new_downl
 fn a_cancelled_import_removes_its_rows_and_records_nothing() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(900).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
     run_import(&mut gadget, 2);
     assert!(count("entry") > 0);
 
@@ -708,13 +708,39 @@ fn a_cancelled_import_removes_its_rows_and_records_nothing() {
 fn an_import_that_replaces_a_running_one_reads_its_own_text() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "big.txt", numbered_list(900).as_bytes(), 1);
+    pick(&mut gadget, "big.txt", numbered_list(1800).as_bytes(), 1);
     run_import(&mut gadget, 3);
     testing::Fakes::current().clock_step(Duration::ZERO);
     pick(&mut gadget, "small.txt", numbered_list(20).as_bytes(), 2);
     run_import(&mut gadget, MANY_CHUNKS);
     assert_eq!(count("entry"), 20);
     assert_eq!(active_generation().as_deref(), Some("1"));
+}
+
+// =========================================================
+// The size of a unit of work
+// =========================================================
+
+/// Every `execute_batch` call has a fixed cost, so a step writes few and
+/// large batches. In the measurement through the real runtime, 500 term
+/// rows per batch took 63 s for the first import, 1,000 took 51 s and
+/// 2,000 took 42 s, while the longest step stayed between 125 and 146 ms.
+#[test]
+fn a_step_writes_batches_of_two_thousand_term_rows() {
+    let mut gadget = started();
+    pick(&mut gadget, "de-en.txt", numbered_list(2000).as_bytes(), 1);
+    run_import(&mut gadget, MANY_CHUNKS);
+
+    let largest = testing::Fakes::current()
+        .sql_batch_calls()
+        .into_iter()
+        .max()
+        .expect("the import wrote batches");
+    // A batch ends with the line that filled it, which adds a few rows.
+    assert!(
+        (2000..2050).contains(&largest),
+        "the largest batch has {largest} rows"
+    );
 }
 
 // =========================================================

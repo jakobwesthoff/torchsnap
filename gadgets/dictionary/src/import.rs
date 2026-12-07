@@ -26,8 +26,10 @@ use crate::sql::{Sql, SqlError, SqlValue};
 // =========================================================
 
 /// How many term rows wait before the batch is written. A batch is the
-/// unit of work of a step, which checks its budget after each.
-pub const BATCH_TERM_ROWS: usize = 1000;
+/// unit of work of a step, which checks its budget after each. Each
+/// `execute_batch` call has a fixed cost, so smaller batches slow the
+/// import down while the longest step stays the same.
+pub const BATCH_TERM_ROWS: usize = 2000;
 
 /// How many rows one delete of a clean-up chunk removes at most.
 pub const CLEAN_UP_ROWS: i64 = 5000;

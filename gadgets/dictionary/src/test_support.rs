@@ -170,6 +170,17 @@ pub fn count_of(table: &str, generation: i64) -> i64 {
     }
 }
 
+/// How many pages of the database file are free.
+pub fn free_pages() -> i64 {
+    match sql_storage::connection()
+        .query("SELECT freelist_count FROM pragma_freelist_count()", &[])
+        .expect("reads the free pages")[0][0]
+    {
+        SqlValue::Integer(count) => count,
+        ref other => panic!("not a count: {other:?}"),
+    }
+}
+
 /// The active generation, if a dictionary is installed.
 pub fn active_generation() -> Option<String> {
     meta_get(&sql_storage::connection(), META_ACTIVE_GEN).expect("meta reads")

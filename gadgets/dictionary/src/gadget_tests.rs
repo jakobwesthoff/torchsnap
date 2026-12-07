@@ -178,6 +178,33 @@ fn another_setting_starts_no_import() {
 }
 
 // =========================================================
+// A re-import
+// =========================================================
+
+#[test]
+fn a_re_import_leaves_no_old_rows_and_no_free_pages() {
+    let mut gadget = started();
+    pick(&mut gadget, "de-en.txt", numbered_list(400).as_bytes(), 1);
+    finish_tasks(&mut gadget);
+    assert_eq!(active_generation().as_deref(), Some("1"));
+    let first_rows = count("term");
+
+    pick(&mut gadget, "de-en.txt", numbered_list(400).as_bytes(), 2);
+    finish_tasks(&mut gadget);
+
+    assert_eq!(active_generation().as_deref(), Some("2"));
+    for table in ["entry", "term", "word"] {
+        assert_eq!(count_of(table, 1), 0, "{table} of the old generation");
+    }
+    assert_eq!(count("term"), first_rows);
+    assert_eq!(
+        free_pages(),
+        0,
+        "the vacuum after the re-import gave the pages of the old generation back"
+    );
+}
+
+// =========================================================
 // Removal
 // =========================================================
 
