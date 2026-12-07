@@ -301,7 +301,7 @@ fn the_status_reports_the_lines_read_of_the_lines_the_header_promises() {
         progress.done
     );
     let detail = progress.detail.expect("a detail line");
-    assert!(detail.ends_with("of 2,400 entries"), "{detail}");
+    assert!(detail.ends_with("of 2,400 headwords"), "{detail}");
 }
 
 #[test]

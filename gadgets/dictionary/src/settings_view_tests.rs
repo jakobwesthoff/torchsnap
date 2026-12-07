@@ -66,7 +66,7 @@ fn a_running_import_shows_the_progress_and_the_count() {
     let session = open(&gadget);
     let texts = texts_of(&session);
     assert!(texts.contains("Importing the dictionary…"), "{texts}");
-    assert!(texts.contains("of 1,200 entries"), "{texts}");
+    assert!(texts.contains("of 1,200 headwords"), "{texts}");
 }
 
 #[test]

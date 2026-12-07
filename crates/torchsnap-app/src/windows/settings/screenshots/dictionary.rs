@@ -126,7 +126,7 @@ fn running(state: State) -> Vec<Primitive<String>> {
                 },
                 children: vec![
                     progress(None, Some(120_000.0 / 205_088.0)),
-                    status_line(Line::sanitized("120,000 of 205,088 entries")),
+                    status_line(Line::sanitized("120,000 of 205,088 headwords")),
                 ],
                 ..DivProps::default()
             }),

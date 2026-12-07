@@ -47,15 +47,15 @@ pub enum Activity {
     Importing(JobStatus),
 }
 
-/// "120,000 of 205,088 entries", the line the import's progress shows.
-pub fn entries_line(done: u64, total: Option<u64>) -> String {
+/// "120,000 of 205,088 headwords", the line the import's progress shows.
+pub fn headwords_line(done: u64, total: Option<u64>) -> String {
     match total {
         Some(total) => format!(
-            "{} of {} entries",
+            "{} of {} headwords",
             thousands(done.min(total)),
             thousands(total)
         ),
-        None => format!("{} entries read", thousands(done)),
+        None => format!("{} headwords read", thousands(done)),
     }
 }
 

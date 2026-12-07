@@ -136,14 +136,14 @@ fn a_download_is_an_activity_of_its_own() {
 }
 
 #[test]
-fn the_line_counts_the_entries_with_thousands_separators() {
+fn the_line_counts_the_headwords_with_thousands_separators() {
     assert_eq!(
-        entries_line(120_000, Some(205_088)),
-        "120,000 of 205,088 entries"
+        headwords_line(120_000, Some(205_088)),
+        "120,000 of 205,088 headwords"
     );
-    assert_eq!(entries_line(5, Some(5)), "5 of 5 entries");
-    assert_eq!(entries_line(300, Some(200)), "200 of 200 entries");
-    assert_eq!(entries_line(120_000, None), "120,000 entries read");
+    assert_eq!(headwords_line(5, Some(5)), "5 of 5 headwords");
+    assert_eq!(headwords_line(300, Some(200)), "200 of 200 headwords");
+    assert_eq!(headwords_line(120_000, None), "120,000 headwords read");
 }
 
 #[test]

@@ -671,7 +671,7 @@ fn importing() -> Tree {
                 Weight::Semibold,
                 Color::Text,
             ),
-            progress_card(120_000, 205_088, "120,000 of 205,088 entries"),
+            progress_card(120_000, 205_088, "120,000 of 205,088 headwords"),
         ],
     );
     body.layout.align = Align::Center;

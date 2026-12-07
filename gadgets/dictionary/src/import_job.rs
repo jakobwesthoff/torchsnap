@@ -56,7 +56,7 @@ use crate::parser::LineSplitter;
 use crate::settings_view::{StatusMsg, StatusView};
 use crate::source::{self, is_too_large};
 use crate::sql::{Sql, SqlError, SqlValue, meta_get};
-use crate::status::{ImportSource, entries_line, record_failure};
+use crate::status::{ImportSource, headwords_line, record_failure};
 use crate::tasks::DATA_FILE_KEY;
 use crate::view::{DictView, ViewMsg};
 
@@ -297,7 +297,7 @@ fn progress(checkpoint: &Checkpoint, detail: Option<String>) -> Step {
     Step::More(Progress {
         done: parsing.counts.lines,
         total,
-        detail: detail.or_else(|| Some(entries_line(parsing.counts.lines, total))),
+        detail: detail.or_else(|| Some(headwords_line(parsing.counts.lines, total))),
     })
 }
 

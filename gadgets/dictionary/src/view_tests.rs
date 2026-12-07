@@ -66,7 +66,7 @@ fn a_running_import_shows_its_progress_and_no_results() {
     drop(session.notify(&ViewMsg::StatusChanged));
     let texts = texts_of(&session);
     assert!(texts.contains("Importing the dictionary"), "{texts}");
-    assert!(texts.contains("of 1,200 entries"), "{texts}");
+    assert!(texts.contains("of 1,200 headwords"), "{texts}");
     assert!(session.item_keys().is_empty());
 }
 
