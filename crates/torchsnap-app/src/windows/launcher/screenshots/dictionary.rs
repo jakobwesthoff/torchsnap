@@ -21,6 +21,10 @@ use torchsnap_ui_kit::tokens::Family;
 #[derive(Clone, Copy)]
 pub(super) enum DictScene {
     NotInstalled,
+    /// The import job runs: the progress card under the title.
+    Importing,
+    /// The download runs: a bar that slides.
+    Downloading,
     ImportFailed,
     Hint,
     NoHit,
@@ -54,6 +58,8 @@ impl DictScene {
 pub(super) fn tree(scene: DictScene) -> Tree {
     match scene {
         DictScene::NotInstalled => not_installed(),
+        DictScene::Importing => importing(),
+        DictScene::Downloading => downloading(),
         DictScene::ImportFailed => import_failed(),
         DictScene::Hint => hint(),
         DictScene::NoHit => no_hit(),
@@ -632,6 +638,72 @@ fn not_installed() -> Tree {
         actions: Some(open_settings()),
         ..EmptyState::new(line("No dictionary installed"))
     })
+}
+
+/// The card `jobs::progress_card` of the SDK builds for a running job: the
+/// kit's progress bar filled to `done` of `total`, and the line of the
+/// job's detail.
+fn progress_card(done: u64, total: u64, detail: &str) -> Tree {
+    kit_column(Column {
+        gap: 8.0,
+        ..Column::new(vec![
+            torchsnap_ui_kit::components::progress(None, Some(done as f32 / total as f32)),
+            torchsnap_ui_kit::components::status_line(line(detail)),
+        ])
+    })
+}
+
+/// `importing` of the gadget's view: the title over the card of the job.
+fn importing() -> Tree {
+    let mut body = stack(
+        10.0,
+        vec![
+            Tree::from(IconProps {
+                icon: hero("language"),
+                size: IconSize::Lg,
+                color: Color::Text,
+                color_in: Default::default(),
+                label: None,
+            }),
+            text(
+                "Importing the dictionary",
+                TextSize::Base,
+                Weight::Semibold,
+                Color::Text,
+            ),
+            progress_card(120_000, 205_088, "120,000 of 205,088 entries"),
+        ],
+    );
+    body.layout.align = Align::Center;
+    body.layout.padding = padded(40.0, 24.0);
+    Tree::from(body)
+}
+
+/// `downloading` of the gadget's view: one request that reports no bytes,
+/// so the bar slides.
+fn downloading() -> Tree {
+    let mut body = stack(
+        10.0,
+        vec![
+            Tree::from(IconProps {
+                icon: hero("language"),
+                size: IconSize::Lg,
+                color: Color::Text,
+                color_in: Default::default(),
+                label: None,
+            }),
+            text(
+                "Downloading the word list",
+                TextSize::Base,
+                Weight::Semibold,
+                Color::Text,
+            ),
+            torchsnap_ui_kit::components::progress(None, None),
+        ],
+    );
+    body.layout.align = Align::Center;
+    body.layout.padding = padded(40.0, 24.0);
+    Tree::from(body)
 }
 
 /// `import_failed` of the gadget's view: the reason the status recorded.

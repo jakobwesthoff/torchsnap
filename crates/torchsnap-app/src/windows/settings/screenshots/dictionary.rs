@@ -41,6 +41,10 @@ enum State {
     Empty,
     /// A file is chosen and its data is installed.
     Installed,
+    /// A file is chosen and the import job runs.
+    Importing,
+    /// The word list downloads.
+    Downloading,
     /// A file is chosen and the last import of it failed.
     Failed,
 }
@@ -106,6 +110,37 @@ fn installed_facts() -> Vec<Primitive<String>> {
     ]
 }
 
+/// `running` of the gadget's status view: the spinner and the title over
+/// the card `jobs::progress_card` builds, or over the bar of a download.
+fn running(state: State) -> Vec<Primitive<String>> {
+    use torchsnap_ui_kit::components::{progress, spinner, status_line};
+    let (title, bar) = match state {
+        State::Downloading => ("Downloading the word list…", progress(None, None)),
+        _ => (
+            "Importing the dictionary…",
+            Primitive::from(DivProps {
+                layout: Layout {
+                    axis: Axis::Vertical,
+                    gap: Space::Points(8.0),
+                    ..Layout::default()
+                },
+                children: vec![
+                    progress(None, Some(120_000.0 / 205_088.0)),
+                    status_line(Line::sanitized("120,000 of 205,088 entries")),
+                ],
+                ..DivProps::default()
+            }),
+        ),
+    };
+    vec![
+        row(vec![
+            spinner(),
+            text(title, TextSize::Base, Weight::Semibold, Color::Text),
+        ]),
+        bar,
+    ]
+}
+
 /// `failure` of the gadget's status view: the reason and the Retry button.
 fn failure() -> Vec<Primitive<String>> {
     vec![
@@ -134,6 +169,7 @@ fn status_tree(state: State) -> Arc<ViewTree> {
             Color::TextSecondary,
         )],
         State::Installed => installed_facts(),
+        State::Importing | State::Downloading => running(state),
         State::Failed => {
             let mut parts = vec![text(
                 "No dictionary installed",
@@ -177,8 +213,8 @@ fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage 
     let gadgets = FakeGadgets::new(described);
     let script = gadgets.clone();
     let stored = match state {
-        State::Empty => Vec::new(),
-        State::Installed | State::Failed => vec![(
+        State::Empty | State::Downloading => Vec::new(),
+        State::Installed | State::Failed | State::Importing => vec![(
             "gadgets.dictionary.data-file",
             json!({ "name": "de-en.txt.gz", "size": 9_147_781, "picked_at": 1_765_100_000_000_i64 }),
         )],
@@ -233,6 +269,20 @@ fn settings_dictionary_empty() {
 fn settings_dictionary_installed() {
     check_both("settings-dictionary-installed", |appearance| {
         settings_dictionary(appearance, State::Installed)
+    });
+}
+
+#[test]
+fn settings_dictionary_importing() {
+    check_both("settings-dictionary-importing", |appearance| {
+        settings_dictionary(appearance, State::Importing)
+    });
+}
+
+#[test]
+fn settings_dictionary_downloading() {
+    check_both("settings-dictionary-downloading", |appearance| {
+        settings_dictionary(appearance, State::Downloading)
     });
 }
 

@@ -2380,6 +2380,26 @@ fn launcher_view_dictionary_not_installed() {
 }
 
 #[test]
+fn launcher_view_dictionary_importing() {
+    check_both("launcher-view-dictionary-importing", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::Importing),
+        )
+    });
+}
+
+#[test]
+fn launcher_view_dictionary_downloading() {
+    check_both("launcher-view-dictionary-downloading", |appearance| {
+        launcher_view(
+            appearance,
+            ViewScene::Dictionary(dictionary::DictScene::Downloading),
+        )
+    });
+}
+
+#[test]
 fn launcher_view_dictionary_import_failed() {
     check_both("launcher-view-dictionary-import-failed", |appearance| {
         launcher_view(
