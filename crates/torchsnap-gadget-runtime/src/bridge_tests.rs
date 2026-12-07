@@ -5680,7 +5680,17 @@ fn an_instance_that_closed_its_transactions_ends_without_a_warning() {
 fn transaction_task_bridge(
     app_data: &std::path::Path,
 ) -> (WasmGadgetBridge, torchsnap_console::Collector) {
-    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("transaction-task-gadget");
+    sql_fixture_bridge("transaction-task-gadget", app_data)
+}
+
+/// The fixture `fixture`, which has a `[storage.sql]` table of one
+/// migration, over a database of its own in `app_data`, enabled, and the
+/// collector of its records.
+fn sql_fixture_bridge(
+    fixture: &str,
+    app_data: &std::path::Path,
+) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+    let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
     let migration = std::fs::read_to_string(fixture_path.join("migrations/001_init.sql"))
         .expect("read the migration");
     let source: Arc<dyn GadgetSource + Send + Sync> =
@@ -5813,6 +5823,123 @@ fn the_end_of_the_instance_ends_the_task_and_with_it_the_transaction_it_holds() 
         "{:#?}",
         collector.records()
     );
+}
+
+// ---- a job of the SDK -----------
+
+/// What a test sees of the job fixture's `fill` job from a connection of
+/// its own: the rows written and the phase of its status row, `None` before
+/// the first chunk committed.
+fn fill_state(app_data: &std::path::Path) -> (i64, Option<String>) {
+    let connection = torchsnap_storage::raw_connection(&app_data.join("storage.sqlite3"));
+    let numbers = connection
+        .query_row("SELECT count(*) FROM numbers", [], |row| row.get(0))
+        .expect("count the rows of the job");
+    let phase = connection
+        .query_row(
+            "SELECT phase FROM _torchsnap_jobs WHERE key = 'fill'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    (numbers, phase)
+}
+
+/// Poll `probe` until it returns `Some`, for at most `limit`.
+fn wait_for<T>(limit: std::time::Duration, mut probe: impl FnMut() -> Option<T>) -> T {
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        if let Some(found) = probe() {
+            return found;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "nothing happened within {limit:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The rows the fixture's job writes in all.
+const FILL_TOTAL: i64 = 60_000;
+
+#[test]
+fn a_lane_call_during_a_job_waits_for_one_slice_and_the_pause_at_most() {
+    // The job's slice is 100 ms and its pause 50 ms, and a call that
+    // arrives during a chunk waits for that chunk. The margin stands for a
+    // host under load, which the debug build of this test is.
+    let bound = std::time::Duration::from_millis(100 + 50 + 250);
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
+    Gadget::settings_action(&bridge, "start").expect("the job starts");
+
+    let mut longest = std::time::Duration::ZERO;
+    let mut pings_during_the_job = 0;
+    let (numbers, phase) = wait_for(std::time::Duration::from_secs(60), || {
+        let began = std::time::Instant::now();
+        Gadget::settings_action(&bridge, "ping").expect("the ping runs");
+        longest = longest.max(began.elapsed());
+        let state = fill_state(tmp.path());
+        pings_during_the_job += usize::from(state.1.as_deref() == Some("running"));
+        (state.1.as_deref() == Some("done")).then_some(state)
+    });
+
+    assert_eq!((numbers, phase.as_deref()), (FILL_TOTAL, Some("done")));
+    assert!(
+        pings_during_the_job >= 3,
+        "the job ran in several chunks while the pings came: {pings_during_the_job}"
+    );
+    assert!(
+        longest <= bound,
+        "a ping waited {longest:?}, more than {bound:?}"
+    );
+    bridge.disable();
+}
+
+#[test]
+fn a_cancelled_job_cleans_up_what_it_wrote() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
+    Gadget::settings_action(&bridge, "start").expect("the job starts");
+    assert_eq!(fill_state(tmp.path()).1.as_deref(), Some("running"));
+
+    Gadget::settings_action(&bridge, "cancel").expect("the cancel reaches the job");
+
+    let (numbers, phase) = wait_for(std::time::Duration::from_secs(30), || {
+        let state = fill_state(tmp.path());
+        (state.1.as_deref() == Some("ended")).then_some(state)
+    });
+    assert_eq!((numbers, phase.as_deref()), (0, Some("ended")));
+    bridge.disable();
+}
+
+#[test]
+fn a_job_the_gadget_was_turned_off_in_continues_when_it_is_turned_on() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = sql_fixture_bridge("job-gadget", tmp.path());
+    Gadget::settings_action(&bridge, "start").expect("the job starts");
+    let before = wait_for(std::time::Duration::from_secs(30), || {
+        let (numbers, _) = fill_state(tmp.path());
+        (numbers > 0).then_some(numbers)
+    });
+    assert!(before < FILL_TOTAL, "the job is still running");
+
+    bridge.disable();
+    let (kept, phase) = fill_state(tmp.path());
+    assert_eq!(phase.as_deref(), Some("running"), "the row says it was cut");
+    assert!(kept >= before && kept < FILL_TOTAL, "{kept} rows are kept");
+    bridge.enable().expect("the fixture enables again");
+
+    let (numbers, phase) = wait_for(std::time::Duration::from_secs(60), || {
+        let state = fill_state(tmp.path());
+        (state.1.as_deref() == Some("done")).then_some(state)
+    });
+    assert_eq!(
+        (numbers, phase.as_deref()),
+        (FILL_TOTAL, Some("done")),
+        "the resume neither lost nor doubled a row"
+    );
+    bridge.disable();
 }
 
 // ---- the database opens with the instance -----------
