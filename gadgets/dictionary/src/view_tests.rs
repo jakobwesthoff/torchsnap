@@ -61,7 +61,7 @@ fn enter_on_the_empty_state_opens_the_settings() {
 fn a_running_import_shows_its_progress_and_no_results() {
     let (mut gadget, mut session) = installed_view("laufen");
     testing::Fakes::current().clock_step(std::time::Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes());
     run_import(&mut gadget, 3);
     drop(session.notify(&ViewMsg::StatusChanged));
     let texts = texts_of(&session);

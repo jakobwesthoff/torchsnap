@@ -28,18 +28,18 @@
 //! # The text
 //!
 //! A checkpoint cannot hold an open file or a decoder, so the text of the
-//! running import lives in memory, outside the checkpoint. After a stop of
-//! the gadget the checkpoint says how many lines were used up, and the
-//! resumed job opens the text again and skips that many lines before it
-//! goes on. A download is only in memory, so a job that was cut during its
-//! import cannot resume it and ends with a reason that asks for a new
-//! download.
+//! running import lives in memory, outside the checkpoint. A download is only
+//! in memory, and the reader of a picked file closes with the instance, so
+//! after a stop of the gadget the text is gone. A job that was cut during
+//! its import ends with a reason that asks for a new download or a new
+//! import of the file, and the old data stays.
 
 use std::cell::RefCell;
 use std::io::Read;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::filesystem::FileReader;
 use torchsnap_gadget_sdk::jobs::{
     Budget, EndReason, Job, JobError, JobOptions, Progress, Step, Tx,
 };
@@ -57,15 +57,10 @@ use crate::settings_view::{StatusMsg, StatusView};
 use crate::source::{self, is_too_large};
 use crate::sql::{Sql, SqlError, SqlValue, meta_get};
 use crate::status::{ImportSource, headwords_line, record_failure};
-use crate::tasks::DATA_FILE_KEY;
 use crate::view::{DictView, ViewMsg};
 
 /// How many bytes one read of the text brings in.
 const READ_CHUNK: usize = 64 * 1024;
-
-/// How many skipped lines pass between two looks at the budget. A skip is
-/// cheap, so a look at the clock for every line would cost more.
-const SKIPS_BETWEEN_LOOKS: u64 = 2000;
 
 pub struct ImportJob;
 
@@ -123,9 +118,6 @@ struct Live {
     text: Box<dyn Read>,
     splitter: LineSplitter,
     used_up: bool,
-    /// Lines of a resumed import that are used up already and are read
-    /// again without being turned into rows.
-    skip: u64,
     started: Instant,
     steps: u64,
     longest_step: Duration,
@@ -134,6 +126,7 @@ struct Live {
 thread_local! {
     static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
     static DOWNLOADED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+    static PICKED: RefCell<Option<FileReader>> = const { RefCell::new(None) };
 }
 
 /// What the end of the gadget's instance does to the text in memory: it
@@ -142,6 +135,7 @@ thread_local! {
 pub fn forget_live() {
     LIVE.with_borrow_mut(|live| *live = None);
     DOWNLOADED.with_borrow_mut(|bytes| *bytes = None);
+    PICKED.with_borrow_mut(|reader| *reader = None);
 }
 
 /// Hands the downloaded archive to the import that follows. It stays in
@@ -150,17 +144,22 @@ pub fn keep_download(bytes: Vec<u8>) {
     DOWNLOADED.with_borrow_mut(|slot| *slot = Some(bytes));
 }
 
+/// Hands the reader of the picked file to the import that follows. It stays
+/// in memory only, and a newer pick replaces it.
+pub fn keep_picked(reader: FileReader) {
+    PICKED.with_borrow_mut(|slot| *slot = Some(reader));
+}
+
 /// Opens the text of the checkpoint's source.
 fn open_text(checkpoint: &Checkpoint) -> Result<Box<dyn Read>, ImportError> {
     match checkpoint.source {
         ImportSource::File => {
-            let path = settings::picked_file_path(DATA_FILE_KEY).map_err(|error| {
-                ImportError::Read(format!("the chosen file cannot be found: {error}"))
+            let reader = PICKED.with_borrow_mut(Option::take).ok_or_else(|| {
+                ImportError::SourceGone(
+                    "The import was interrupted. Import the file again.".to_owned(),
+                )
             })?;
-            let file = FileSource::open(&path).map_err(|error| {
-                ImportError::Read(format!("the chosen file cannot be opened: {error}"))
-            })?;
-            source::open_reader(file).map_err(|error| {
+            source::open_reader(FileSource::new(reader)).map_err(|error| {
                 ImportError::Read(format!("the chosen file cannot be read: {error}"))
             })
         }
@@ -184,7 +183,6 @@ impl Live {
             text: open_text(checkpoint)?,
             splitter: LineSplitter::new(),
             used_up: false,
-            skip: checkpoint.parsing.line_number,
             started: Instant::now(),
             steps: 0,
             longest_step: Duration::ZERO,
@@ -335,22 +333,6 @@ fn import(checkpoint: &mut Checkpoint, tx: &Tx<'_>, budget: &Budget) -> Result<S
             *slot = Some(Live::open(checkpoint)?);
         }
         let live = slot.as_mut().expect("the text was opened above");
-
-        // A resumed import reads again what it used up, without rows.
-        while live.skip > 0 {
-            let burst = live.skip.min(SKIPS_BETWEEN_LOOKS);
-            for _ in 0..burst {
-                if live.next_line()?.is_none() {
-                    return Err(ImportError::Incomplete(
-                        "the file is shorter than it was when the import began".to_owned(),
-                    ));
-                }
-            }
-            live.skip -= burst;
-            if live.skip > 0 && budget.spent() {
-                return Ok(progress(checkpoint, Some("Resuming the import".to_owned())));
-            }
-        }
 
         let statements = Statements::new(checkpoint.generation);
         loop {

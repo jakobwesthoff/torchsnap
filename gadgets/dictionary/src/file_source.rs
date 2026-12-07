@@ -11,7 +11,7 @@
 
 use std::io::{self, Read};
 
-use torchsnap_gadget_sdk::filesystem::{self, FsError};
+use torchsnap_gadget_sdk::filesystem;
 
 /// How much one call of the host brings in. The importer reads in parts of
 /// 64 KiB, so this keeps the calls to a sixteenth.
@@ -25,13 +25,13 @@ pub struct FileSource {
 }
 
 impl FileSource {
-    pub fn open(path: &str) -> Result<Self, FsError> {
-        Ok(Self {
-            reader: filesystem::open_read(path)?,
+    pub fn new(reader: filesystem::FileReader) -> Self {
+        Self {
+            reader,
             offset: 0,
             chunk: Vec::new(),
             used: 0,
-        })
+        }
     }
 
     pub fn size_bytes(&self) -> u64 {

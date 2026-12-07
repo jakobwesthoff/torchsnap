@@ -10,7 +10,6 @@
 //! `setting-changed` event of `gadget-events.update`. Stats and actions are asked of the gadget through
 //! the gadgets model, by the name of their item.
 
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -24,7 +23,7 @@ use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
-use crate::ports::gadgets::{GadgetsPort, PickedFile};
+use crate::ports::gadgets::GadgetsPort;
 use crate::windows::settings::page_view::{ActionOutcome, PageSource, PageView, StatsTree};
 
 pub struct GadgetSource {
@@ -72,21 +71,6 @@ impl PageSource for GadgetSource {
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>> {
         let answer = self.gadgets.read(cx).settings_action(&self.id, action, cx);
         cx.spawn(async move |_| outcome_of_settings_action(answer.await?))
-    }
-
-    fn store_file(
-        &self,
-        key: &str,
-        from: PathBuf,
-        cx: &mut App,
-    ) -> Task<Result<PickedFile, PortError>> {
-        self.gadgets
-            .read(cx)
-            .store_picked_file(&self.id, key, from, cx)
-    }
-
-    fn remove_file(&self, key: &str, cx: &mut App) -> Task<Result<(), PortError>> {
-        self.gadgets.read(cx).remove_picked_file(&self.id, key, cx)
     }
 
     fn views(&self, cx: &App) -> Option<(GadgetId, Arc<dyn GadgetsPort>)> {

@@ -85,48 +85,32 @@ pub fn import_into(db: &SqlHandle, lines: &[&str]) {
     while clean_up(db, Leftovers::Below(checkpoint.generation)).expect("old rows go") > 0 {}
 }
 
-/// The gadget on fresh fakes, with the word lists of its manifest's grant.
+/// The gadget on fresh fakes, with the grants of its manifest.
 pub fn started() -> TestGadget<Dictionary> {
-    testing::start_with::<Dictionary>(|fakes| fakes.set_path_variable("gadget-data", "/data"))
-        .expect("the gadget starts")
+    testing::start::<Dictionary>().expect("the gadget starts")
 }
 
 // =========================================================
 // The gadget and its job
 // =========================================================
 
-/// Where the host keeps the copy of the file the user picked.
-pub const PICKED_COPY: &str = "/data/files/data-file";
-
-/// What the host does when the user picks `bytes` in the file item: it
-/// copies the file and writes the record.
-pub fn pick(gadget: &mut TestGadget<Dictionary>, name: &str, bytes: &[u8], picked_at: i64) {
-    testing::Fakes::current().put_file(PICKED_COPY, bytes);
-    let record = serde_json::json!({
-        "name": name,
-        "size": bytes.len(),
-        "picked_at": picked_at,
-    });
-    testing::Fakes::current().set_setting("data-file", &record.to_string());
-    drop(testing::update(
+/// What the user does on the settings page: presses Import and chooses
+/// `bytes` under `name` in the file panel. The import job starts with the
+/// choice.
+pub fn pick(gadget: &mut TestGadget<Dictionary>, name: &str, bytes: &[u8]) {
+    press_import(gadget);
+    drop(testing::answer_pick(
         gadget,
-        torchsnap_gadget_sdk::GadgetEvent::SettingChanged {
-            key: "data-file".to_owned(),
-            value: record,
-        },
+        0,
+        Ok(Some(testing::ChosenFile::new(name, bytes))),
     ));
 }
 
-/// What the host does when the user removes the file: the setting is the
-/// empty string.
-pub fn remove_file(gadget: &mut TestGadget<Dictionary>) {
-    testing::Fakes::current().set_setting("data-file", "\"\"");
+/// The user presses Import…, which opens the file panel.
+pub fn press_import(gadget: &mut TestGadget<Dictionary>) {
     drop(testing::update(
         gadget,
-        torchsnap_gadget_sdk::GadgetEvent::SettingChanged {
-            key: "data-file".to_owned(),
-            value: serde_json::Value::String(String::new()),
-        },
+        torchsnap_gadget_sdk::GadgetEvent::SettingsAction("import".to_owned()),
     ));
 }
 

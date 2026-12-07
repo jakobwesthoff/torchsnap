@@ -67,6 +67,9 @@ pub enum ImportError {
     },
     /// The bytes could not be read.
     Read(String),
+    /// The text the import was to read is no longer there: the gadget
+    /// stopped meanwhile. The message tells the user what to do.
+    SourceGone(String),
     /// The database has no room left.
     Full,
     /// The database refused a statement.
@@ -87,6 +90,7 @@ impl std::fmt::Display for ImportError {
                 "{malformed} of {total} lines are no entries, so this is not a Ding word list. The first: {first}"
             ),
             Self::Read(why) => write!(f, "The word list could not be read: {why}"),
+            Self::SourceGone(message) => f.write_str(message),
             Self::Full => write!(f, "The dictionary store is full"),
             Self::Database(why) => write!(f, "The dictionary store refused a statement: {why}"),
         }

@@ -61,7 +61,7 @@ fn the_entries_are_written_with_thousands_separators() {
 fn a_running_import_shows_the_progress_and_the_count() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(std::time::Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes());
     run_import(&mut gadget, 3);
     let session = open(&gadget);
     let texts = texts_of(&session);
@@ -85,7 +85,7 @@ fn a_running_import_hides_the_installed_facts_and_the_old_failure() {
     import_lines(&[LAUFEN]);
     record_failure(&sql_storage::connection(), "an old failure").expect("records");
     testing::Fakes::current().clock_step(std::time::Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes());
     run_import(&mut gadget, 2);
     let session = open(&gadget);
     let texts = texts_of(&session);

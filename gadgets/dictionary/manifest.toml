@@ -9,16 +9,15 @@ api = "0.13"
 
 [permissions]
 clipboard = true
-path-resolver = true
 
 [permissions.filesystem]
-read = ["${gadget-data}/files/*"]
+pick = true
 
 [permissions.http]
 origins = ["https://ftp.tu-chemnitz.de"]
 
-[settings]
-data-file = ""
+[query]
+root = false
 
 [storage.sql]
 max-size = "512 MiB"
@@ -30,21 +29,20 @@ migrations = [
 title = "Dictionary data"
 [[settings-page.section.item]]
 type = "note"
-text = "The word list comes from Ding at TU Chemnitz. Download it here, or download the file yourself and import it below. The gadget keeps its own copy."
+text = "The word list comes from Ding at TU Chemnitz. Download it here, or download the file yourself and import it."
 link = { label = "Download page (TU Chemnitz)", url = "https://ftp.tu-chemnitz.de/pub/Local/urz/ding/de-en-devel/" }
 [[settings-page.section.item]]
 type = "action"
 id = "download"
 label = "Download word list"
-description = "Fetches the current Ding word list from TU Chemnitz."
+description = "Fetches the current Ding word list from TU Chemnitz and replaces the installed one."
 button = "Download"
 [[settings-page.section.item]]
-type = "file"
-key = "data-file"
-label = "Dictionary file"
-description = "The de-en.txt word list of Ding, or its .gz archive."
+type = "action"
+id = "import"
+label = "Import word list file"
+description = "Reads a de-en.txt file or its .gz archive that you downloaded. Importing replaces the installed word list."
 button = "Import…"
-extensions = ["txt", "gz"]
 [[settings-page.section.item]]
 type = "view"
 view = "status"
@@ -52,7 +50,7 @@ view = "status"
 type = "action"
 id = "remove"
 label = "Remove the dictionary data"
-description = "Deletes the imported word list. The file you chose stays where it is."
+description = "Deletes the imported word list. The file you imported stays where it is."
 button = "Remove"
 style = "destructive"
 confirm = "Remove the imported dictionary?"

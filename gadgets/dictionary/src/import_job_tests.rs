@@ -42,7 +42,7 @@ fn gzip(text: &str) -> Vec<u8> {
 
 /// Picks `text` and runs the import to its end.
 fn import(gadget: &mut TestGadget<Dictionary>, text: &str) {
-    pick(gadget, "de-en.txt", text.as_bytes(), 1);
+    pick(gadget, "de-en.txt", text.as_bytes());
     run_import(gadget, MANY_CHUNKS);
 }
 
@@ -83,7 +83,7 @@ fn imports_a_word_list_into_a_first_generation() {
 #[test]
 fn records_the_facts_of_the_import_in_meta() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(5).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(5).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     let meta = |key| meta_get(&sql_storage::connection(), key).expect("meta reads");
     assert_eq!(meta(META_ACTIVE_GEN).as_deref(), Some("1"));
@@ -217,7 +217,7 @@ fn a_gzip_archive_imports_like_the_plain_text() {
     let plain_counts = (count("entry"), count("term"), count("word"));
 
     let mut archived = started();
-    pick(&mut archived, "de-en.txt.gz", &gzip(&text), 1);
+    pick(&mut archived, "de-en.txt.gz", &gzip(&text));
     run_import(&mut archived, MANY_CHUNKS);
     assert_eq!((count("entry"), count("term"), count("word")), plain_counts);
 }
@@ -262,7 +262,7 @@ fn a_list_without_a_stats_line_imports_without_that_check() {
 fn a_chunk_ends_when_the_slice_is_used_and_commits_what_it_wrote() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(2400).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(2400).as_bytes());
 
     let mut chunks = 0;
     let mut saw_partial = false;
@@ -291,7 +291,7 @@ fn a_chunk_ends_when_the_slice_is_used_and_commits_what_it_wrote() {
 fn the_status_reports_the_lines_read_of_the_lines_the_header_promises() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(2400).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(2400).as_bytes());
     run_import(&mut gadget, 4);
     let progress = job_status().expect("status").progress;
     assert_eq!(progress.total, Some(2400));
@@ -321,7 +321,7 @@ fn a_finished_import_has_done_all_its_work() {
 fn a_second_import_writes_the_next_generation_and_removes_the_first() {
     let mut gadget = started();
     import(&mut gadget, &numbered_list(10));
-    pick(&mut gadget, "again.txt", numbered_list(12).as_bytes(), 2);
+    pick(&mut gadget, "again.txt", numbered_list(12).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
 
     assert_eq!(active_generation().as_deref(), Some("2"));
@@ -348,7 +348,7 @@ fn free_pages() -> i64 {
 fn a_re_import_gives_the_pages_of_the_old_generation_back_to_the_file() {
     let mut gadget = started();
     import(&mut gadget, &numbered_list(300));
-    pick(&mut gadget, "again.txt", numbered_list(300).as_bytes(), 2);
+    pick(&mut gadget, "again.txt", numbered_list(300).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     finish_tasks(&mut gadget);
     assert_eq!(free_pages(), 0);
@@ -367,7 +367,7 @@ fn the_first_generation_stays_live_until_the_switch() {
     let mut gadget = started();
     import(&mut gadget, &numbered_list(10));
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "again.txt", numbered_list(1800).as_bytes(), 2);
+    pick(&mut gadget, "again.txt", numbered_list(1800).as_bytes());
     while !is_done() {
         run_import(&mut gadget, 1);
         let status = job_status().expect("status");
@@ -393,7 +393,7 @@ fn entry_ids_are_unique_across_generations() {
         ref other => panic!("{other:?}"),
     };
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "again.txt", numbered_list(5).as_bytes(), 2);
+    pick(&mut gadget, "again.txt", numbered_list(5).as_bytes());
     run_import(&mut gadget, 2);
     let rows = sql_storage::connection()
         .query("SELECT MIN(id) FROM entry WHERE gen = 2", &[])
@@ -414,7 +414,6 @@ fn a_failed_second_import_keeps_the_first_generation_intact() {
         &mut gadget,
         "bad.txt",
         b"# Version: v\n# License: l\nnot an entry\n",
-        2,
     );
     run_import(&mut gadget, MANY_CHUNKS);
 
@@ -448,7 +447,7 @@ fn a_failed_import_removes_the_rows_it_wrote() {
 fn a_database_that_fails_mid_import_leaves_rows_a_new_import_removes() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes());
     run_import(&mut gadget, 2);
     assert!(count("entry") > 0);
 
@@ -462,7 +461,7 @@ fn a_database_that_fails_mid_import_leaves_rows_a_new_import_removes() {
     assert!(count("entry") > 0);
 
     testing::Fakes::current().clock_step(Duration::ZERO);
-    pick(&mut gadget, "de-en.txt", numbered_list(40).as_bytes(), 2);
+    pick(&mut gadget, "de-en.txt", numbered_list(40).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     assert_eq!(count("entry"), 40);
     assert_eq!(count("term"), 160);
@@ -513,7 +512,7 @@ fn an_empty_file_is_refused() {
 fn a_binary_file_is_refused() {
     let mut gadget = started();
     let bytes: Vec<u8> = (0..5000_u32).map(|n| (n % 251) as u8).collect();
-    pick(&mut gadget, "de-en.txt", &bytes, 1);
+    pick(&mut gadget, "de-en.txt", &bytes);
     run_import(&mut gadget, MANY_CHUNKS);
     assert!(matches!(ended_with(job_status()), EndReason::Failed(_)));
     assert_eq!(count("entry"), 0);
@@ -556,7 +555,7 @@ fn a_line_of_invalid_utf8_is_malformed() {
         bytes.extend_from_slice(format!("Wort{n} :: word{n}\n").as_bytes());
     }
     bytes.extend_from_slice(b"Ker\xFFl :: x\n");
-    pick(&mut gadget, "de-en.txt", &bytes, 1);
+    pick(&mut gadget, "de-en.txt", &bytes);
     run_import(&mut gadget, MANY_CHUNKS);
     assert_eq!(count("entry"), 299);
 }
@@ -584,7 +583,7 @@ fn a_truncated_archive_fails_with_a_read_error() {
     let mut gadget = started();
     let mut archive = gzip(&numbered_list(500));
     archive.truncate(archive.len() / 2);
-    pick(&mut gadget, "de-en.txt.gz", &archive, 1);
+    pick(&mut gadget, "de-en.txt.gz", &archive);
     run_import(&mut gadget, MANY_CHUNKS);
     let EndReason::Failed(reason) = ended_with(job_status()) else {
         panic!("the import failed");
@@ -594,45 +593,14 @@ fn a_truncated_archive_fails_with_a_read_error() {
 }
 
 // =========================================================
-// Stopping and resuming
+// Stopping the gadget during an import
 // =========================================================
-
-#[test]
-fn a_gadget_that_stops_mid_import_resumes_from_the_last_chunk() {
-    let mut gadget = started();
-    testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
-    run_import(&mut gadget, 2);
-    let before = count("entry");
-    assert!(before > 0 && before < 1800, "{before} entries");
-
-    stop_the_instance(&mut gadget);
-    run_import(&mut gadget, MANY_CHUNKS);
-
-    assert!(is_done());
-    assert_eq!(count_of("entry", 1), 1800);
-    assert_eq!(count_of("term", 1), 7200);
-    let ids = sql_storage::connection()
-        .query(
-            "SELECT COUNT(DISTINCT id), MIN(id), MAX(id) FROM entry",
-            &[],
-        )
-        .expect("reads");
-    assert_eq!(
-        ids,
-        [vec![
-            SqlValue::Integer(1800),
-            SqlValue::Integer(1),
-            SqlValue::Integer(1800)
-        ]]
-    );
-}
 
 #[test]
 fn an_import_the_gadget_stopped_in_too_often_is_given_up_and_cleaned() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes());
     run_import(&mut gadget, 2);
     assert!(count("entry") > 0);
 
@@ -685,10 +653,48 @@ fn a_download_cut_during_its_import_ends_with_a_reason_that_asks_for_a_new_downl
 }
 
 #[test]
+fn a_file_import_cut_during_its_import_ends_with_a_reason_that_asks_for_the_file_again() {
+    let mut gadget = started();
+    testing::Fakes::current().clock_step(Duration::from_millis(150));
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes());
+    run_import(&mut gadget, 2);
+    assert!(count("entry") > 0);
+
+    stop_the_instance(&mut gadget);
+    run_import(&mut gadget, MANY_CHUNKS);
+
+    let EndReason::Failed(reason) = ended_with(job_status()) else {
+        panic!("the resumed import failed");
+    };
+    assert_eq!(reason, "The import was interrupted. Import the file again.");
+    assert_eq!(count("entry"), 0);
+    assert_eq!(
+        failure().as_deref(),
+        Some("The import was interrupted. Import the file again.")
+    );
+}
+
+#[test]
+fn a_replacing_file_import_cut_during_its_import_keeps_the_old_data() {
+    let mut gadget = started();
+    import(&mut gadget, &numbered_list(10));
+    let before = (count("entry"), count("term"), count("word"));
+    testing::Fakes::current().clock_step(Duration::from_millis(150));
+    pick(&mut gadget, "again.txt", numbered_list(1800).as_bytes());
+    run_import(&mut gadget, 2);
+
+    stop_the_instance(&mut gadget);
+    run_import(&mut gadget, MANY_CHUNKS);
+
+    assert_eq!((count("entry"), count("term"), count("word")), before);
+    assert_eq!(active_generation().as_deref(), Some("1"));
+}
+
+#[test]
 fn a_cancelled_import_removes_its_rows_and_records_nothing() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(1800).as_bytes());
     run_import(&mut gadget, 2);
     assert!(count("entry") > 0);
 
@@ -708,10 +714,10 @@ fn a_cancelled_import_removes_its_rows_and_records_nothing() {
 fn an_import_that_replaces_a_running_one_reads_its_own_text() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "big.txt", numbered_list(1800).as_bytes(), 1);
+    pick(&mut gadget, "big.txt", numbered_list(1800).as_bytes());
     run_import(&mut gadget, 3);
     testing::Fakes::current().clock_step(Duration::ZERO);
-    pick(&mut gadget, "small.txt", numbered_list(20).as_bytes(), 2);
+    pick(&mut gadget, "small.txt", numbered_list(20).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     assert_eq!(count("entry"), 20);
     assert_eq!(active_generation().as_deref(), Some("1"));
@@ -728,7 +734,7 @@ fn an_import_that_replaces_a_running_one_reads_its_own_text() {
 #[test]
 fn a_step_writes_batches_of_two_thousand_term_rows() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(2000).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(2000).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
 
     let largest = testing::Fakes::current()

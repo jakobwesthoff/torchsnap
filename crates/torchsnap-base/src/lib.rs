@@ -14,7 +14,6 @@
 pub mod app_dirs;
 pub mod best_effort;
 pub mod error;
-pub mod file_copy;
 pub mod fs_read;
 pub mod panics;
 pub mod paths;

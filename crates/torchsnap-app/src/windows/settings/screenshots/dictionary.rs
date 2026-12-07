@@ -14,7 +14,6 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use serde_json::json;
 use torchsnap_core::gadget_source::source::GadgetSourceKind;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
@@ -37,15 +36,15 @@ use crate::test_support::repository_gadgets::manifest_of;
 /// What the page's status view shows.
 #[derive(Clone, Copy)]
 enum State {
-    /// No data, no file.
+    /// No data installed.
     Empty,
-    /// A file is chosen and its data is installed.
+    /// A word list is installed.
     Installed,
-    /// A file is chosen and the import job runs.
+    /// The import job runs.
     Importing,
     /// The word list downloads.
     Downloading,
-    /// A file is chosen and the last import of it failed.
+    /// The last import failed.
     Failed,
 }
 
@@ -212,20 +211,13 @@ fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage 
     });
     let gadgets = FakeGadgets::new(described);
     let script = gadgets.clone();
-    let stored = match state {
-        State::Empty | State::Downloading => Vec::new(),
-        State::Installed | State::Failed | State::Importing => vec![(
-            "gadgets.dictionary.data-file",
-            json!({ "name": "de-en.txt.gz", "size": 9_147_781, "picked_at": 1_765_100_000_000_i64 }),
-        )],
-    };
     capture(Scene::new(
         size(px(WINDOW_SIZE.0), px(WINDOW_SIZE.1 + 300.0)),
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
             cx.bind_keys(bindings());
-            install_fixture(&resources_path, FakeSettings::new(stored), gadgets, cx);
+            install_fixture(&resources_path, FakeSettings::new(Vec::new()), gadgets, cx);
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = crate::windows::settings::gadgets_model(cx);

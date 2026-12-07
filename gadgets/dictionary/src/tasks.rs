@@ -9,18 +9,16 @@
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use torchsnap_gadget_sdk::filesystem::{self, PickError};
 use torchsnap_gadget_sdk::http::{self, Request};
 use torchsnap_gadget_sdk::jobs::{self, Phase};
 use torchsnap_gadget_sdk::prelude::*;
 
 use crate::import::{self, SourceInfo};
-use crate::import_job::{ImportJob, keep_download};
+use crate::import_job::{ImportJob, keep_download, keep_picked};
 use crate::settings_view::{StatusMsg, StatusView};
 use crate::sql::meta_get;
 use crate::view::{DictView, ViewMsg};
-
-/// The key of the `file` item of the settings page.
-pub const DATA_FILE_KEY: &str = "data-file";
 
 /// The word list at TU Chemnitz: the gzip archive, 9 MB, which fits the
 /// 16 MiB a response may have.
@@ -51,14 +49,38 @@ pub fn tell_views() {
     notify::<StatusView>(&StatusMsg::StatusChanged);
 }
 
-/// What the picked file is, for the record of the import.
-pub fn picked_file_info() -> Result<SourceInfo, String> {
-    let picked = settings::picked_file(DATA_FILE_KEY).ok_or("No file is chosen")?;
-    Ok(SourceInfo {
+/// The extensions the file panel may deliver: the plain word list and its
+/// gzip archive.
+const IMPORT_EXTENSIONS: [&str; 2] = ["txt", "gz"];
+
+/// Asks the user for a word list file and keeps its reader for the import
+/// that follows. `None` when the user cancels. The error is a sentence for
+/// the status of the settings page.
+pub async fn pick_task() -> Result<Option<SourceInfo>, String> {
+    let picked = match filesystem::pick_file(&IMPORT_EXTENSIONS).await {
+        Ok(Some(picked)) => picked,
+        Ok(None) => return Ok(None),
+        Err(error) => return Err(pick_failure(&error)),
+    };
+    let info = SourceInfo {
         name: picked.name,
         size: picked.size,
         imported_at: time::now_unix_seconds(),
-    })
+    };
+    keep_picked(picked.reader);
+    Ok(Some(info))
+}
+
+/// What the status says when the pick gave no file.
+fn pick_failure(error: &RequestError<PickError>) -> String {
+    match error {
+        RequestError::Failed(PickError::WrongExtension(sentence)) => sentence.clone(),
+        RequestError::Failed(other) => format!("The file cannot be imported: {other}"),
+        RequestError::Rejected(StartError::Busy(_)) => {
+            "The file panel is open already. Choose the file there.".to_owned()
+        }
+        other => format!("The file panel could not be opened: {other}"),
+    }
 }
 
 /// The download: fetches the archive and keeps its bytes in memory for the

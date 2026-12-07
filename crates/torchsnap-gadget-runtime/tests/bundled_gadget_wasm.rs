@@ -291,7 +291,7 @@ fn provision(
                         .expect("an empty allowlist compiles"),
                 ));
             }
-            // The dictionary names the copy of a picked file with it.
+            // Zerotier names its authtoken path with it.
             CapRequest::PathResolver => {
                 let paths = torchsnap_base::paths::GadgetPaths {
                     platform: Arc::new(torchsnap_base::paths::PlatformPaths {
@@ -561,6 +561,16 @@ fn the_dictionary_answers_no_search() {
     with_enabled_gadget("dictionary", |bridge| {
         assert!(ErasedSearch::search(bridge, "haus", Some("dict ")).is_none());
         assert!(ErasedSearch::search(bridge, "haus", None).is_none());
+    });
+}
+
+#[test]
+fn the_dictionary_leaves_the_root_search_and_the_calculator_stays_in_it() {
+    with_enabled_gadget("dictionary", |bridge| {
+        assert!(!Gadget::answers_root_query(bridge));
+    });
+    with_enabled_gadget("calculator", |bridge| {
+        assert!(Gadget::answers_root_query(bridge));
     });
 }
 

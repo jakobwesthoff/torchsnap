@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use torchsnap_gadget_sdk::jobs::{EndReason, Phase as JobPhase};
 use torchsnap_gadget_sdk::prelude::*;
 use torchsnap_gadget_sdk::testing::{self, TestGadget};
 
@@ -19,6 +18,7 @@ use crate::Dictionary;
 use crate::status::{Activity, ImportSource, read_status};
 use crate::tasks::DOWNLOAD_URL;
 use crate::test_support::*;
+use torchsnap_gadget_sdk::filesystem::PickError;
 
 const MANY_CHUNKS: usize = 100_000;
 
@@ -60,13 +60,6 @@ fn status() -> crate::status::Status {
     read_status(&sql_storage::connection()).expect("reads")
 }
 
-fn ended_with_failure() -> String {
-    match job_status().expect("the job has a status").phase {
-        JobPhase::Ended(EndReason::Failed(reason)) => reason,
-        other => panic!("the job did not fail: {other:?}"),
-    }
-}
-
 // =========================================================
 // A picked file
 // =========================================================
@@ -74,7 +67,7 @@ fn ended_with_failure() -> String {
 #[test]
 fn picking_a_file_starts_the_import_and_its_first_chunk_runs_at_once() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(300).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(300).as_bytes());
     // The task ran to its first sleep and nothing is live yet.
     assert_eq!(testing::pending().len(), 1);
     assert_eq!(active_generation(), None);
@@ -103,37 +96,19 @@ fn a_plain_file_longer_than_the_whole_file_read_imports() {
         entries.join("\n")
     );
     assert!(text.len() > 16 * 1024 * 1024);
-    pick(&mut gadget, "de-en.txt", text.as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", text.as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     assert_eq!(active_generation().as_deref(), Some("1"));
     assert_eq!(count("entry"), lines as i64);
 }
 
 #[test]
-fn a_pick_whose_copy_is_gone_records_why_nothing_was_imported() {
-    let mut gadget = started();
-    let record = serde_json::json!({"name": "de-en.txt", "size": 10, "picked_at": 1});
-    testing::Fakes::current().set_setting("data-file", &record.to_string());
-    drop(testing::update(
-        &mut gadget,
-        GadgetEvent::SettingChanged {
-            key: "data-file".to_owned(),
-            value: record,
-        },
-    ));
-    run_import(&mut gadget, MANY_CHUNKS);
-    assert_eq!(active_generation(), None);
-    assert!(ended_with_failure().contains("cannot be opened"));
-    assert!(failure().expect("recorded").contains("cannot be opened"));
-}
-
-#[test]
 fn a_file_that_is_no_word_list_keeps_the_old_data_and_records_the_failure() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(10).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(10).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
 
-    pick(&mut gadget, "other.txt", b"just some text\n", 2);
+    pick(&mut gadget, "other.txt", b"just some text\n");
     run_import(&mut gadget, MANY_CHUNKS);
 
     assert_eq!(active_generation().as_deref(), Some("1"));
@@ -145,36 +120,141 @@ fn a_file_that_is_no_word_list_keeps_the_old_data_and_records_the_failure() {
 }
 
 #[test]
-fn a_setting_that_is_no_pick_starts_no_import() {
+fn the_import_action_opens_the_file_panel_for_txt_and_gz_and_starts_no_job() {
     let mut gadget = started();
-    for value in [
-        serde_json::json!(5),
-        serde_json::json!("de-en.txt"),
-        serde_json::json!(null),
-    ] {
-        drop(testing::update(
-            &mut gadget,
-            GadgetEvent::SettingChanged {
-                key: "data-file".to_owned(),
-                value,
-            },
-        ));
-    }
+
+    press_import(&mut gadget);
+
+    let waiting = testing::pending();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].kind, testing::RequestKind::Pick);
+    assert_eq!(waiting[0].target, "txt, gz");
+    assert_eq!(job_status(), None, "nothing is imported before a choice");
+    assert_eq!(status().activity, Activity::Idle);
+}
+
+#[test]
+fn the_size_of_the_chosen_file_is_the_size_the_record_of_the_import_keeps() {
+    let mut gadget = started();
+    let text = numbered_list(30);
+    pick(&mut gadget, "words.txt", text.as_bytes());
+    run_import(&mut gadget, MANY_CHUNKS);
+
+    let installed = status().installed.expect("installed");
+    assert_eq!(installed.file_name, "words.txt");
+    assert_eq!(installed.file_size, text.len() as u64);
+}
+
+#[test]
+fn a_cancelled_panel_changes_nothing() {
+    let mut gadget = started();
+    pick(&mut gadget, "de-en.txt", numbered_list(10).as_bytes());
+    run_import(&mut gadget, MANY_CHUNKS);
+    let before = (active_generation(), count("entry"), failure());
+
+    press_import(&mut gadget);
+    drop(testing::answer_pick(&mut gadget, 0, Ok(None)));
+
+    assert_eq!((active_generation(), count("entry"), failure()), before);
     assert!(testing::pending().is_empty());
+    assert_eq!(status().activity, Activity::Idle);
+}
+
+#[test]
+fn a_cancelled_panel_does_not_cancel_a_running_download() {
+    let mut gadget = started();
+    settings_action(&mut gadget, "download");
+
+    press_import(&mut gadget);
+    drop(testing::answer_pick(&mut gadget, 0, Ok(None)));
+
+    assert_eq!(status().activity, Activity::Downloading);
+    assert_eq!(testing::pending().len(), 1, "the download still waits");
+}
+
+#[test]
+fn a_file_of_another_kind_records_the_hosts_sentence_and_keeps_the_old_data() {
+    let mut gadget = started();
+    pick(&mut gadget, "de-en.txt", numbered_list(10).as_bytes());
+    run_import(&mut gadget, MANY_CHUNKS);
+
+    press_import(&mut gadget);
+    drop(testing::answer_pick(
+        &mut gadget,
+        0,
+        Ok(Some(testing::ChosenFile::new("notes.pdf", "x"))),
+    ));
+
+    assert_eq!(
+        failure().as_deref(),
+        Some("notes.pdf is not a .txt or .gz file")
+    );
+    assert_eq!(active_generation().as_deref(), Some("1"));
+    assert_eq!(count("entry"), 10);
+}
+
+#[test]
+fn a_panel_that_fails_records_why_no_file_came() {
+    let mut gadget = started();
+
+    press_import(&mut gadget);
+    drop(testing::answer_pick(
+        &mut gadget,
+        0,
+        Err(PickError::Other("no display".to_owned())),
+    ));
+
+    assert_eq!(
+        failure().as_deref(),
+        Some("The file cannot be imported: no display")
+    );
     assert_eq!(job_status(), None);
 }
 
 #[test]
-fn another_setting_starts_no_import() {
+fn a_second_press_while_the_panel_is_open_waits_for_the_first_panel() {
     let mut gadget = started();
-    drop(testing::update(
+    press_import(&mut gadget);
+
+    press_import(&mut gadget);
+
+    assert_eq!(testing::pending().len(), 1, "one panel, one listener");
+    assert_eq!(failure(), None);
+    drop(testing::answer_pick(
         &mut gadget,
-        GadgetEvent::SettingChanged {
-            key: "other".to_owned(),
-            value: serde_json::json!({"name": "x", "size": 1, "picked_at": 1}),
-        },
+        0,
+        Ok(Some(testing::ChosenFile::new(
+            "de-en.txt",
+            numbered_list(8).as_bytes(),
+        ))),
     ));
-    assert!(testing::pending().is_empty());
+    run_import(&mut gadget, MANY_CHUNKS);
+    assert_eq!(count("entry"), 8, "the choice in the first panel counts");
+}
+
+#[test]
+fn the_panel_can_open_again_once_the_user_answered() {
+    let mut gadget = started();
+    press_import(&mut gadget);
+    drop(testing::answer_pick(&mut gadget, 0, Ok(None)));
+
+    press_import(&mut gadget);
+
+    assert_eq!(testing::pending().len(), 1);
+}
+
+#[test]
+fn a_panel_still_open_after_the_gadget_restarted_says_to_choose_the_file_there() {
+    let mut gadget = started();
+    press_import(&mut gadget);
+    testing::restart(&mut gadget).expect("the gadget restarts");
+
+    press_import(&mut gadget);
+
+    assert_eq!(
+        failure().as_deref(),
+        Some("The file panel is open already. Choose the file there.")
+    );
 }
 
 // =========================================================
@@ -184,12 +264,12 @@ fn another_setting_starts_no_import() {
 #[test]
 fn a_re_import_leaves_no_old_rows_and_no_free_pages() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(400).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(400).as_bytes());
     finish_tasks(&mut gadget);
     assert_eq!(active_generation().as_deref(), Some("1"));
     let first_rows = count("term");
 
-    pick(&mut gadget, "de-en.txt", numbered_list(400).as_bytes(), 2);
+    pick(&mut gadget, "de-en.txt", numbered_list(400).as_bytes());
     finish_tasks(&mut gadget);
 
     assert_eq!(active_generation().as_deref(), Some("2"));
@@ -209,24 +289,9 @@ fn a_re_import_leaves_no_old_rows_and_no_free_pages() {
 // =========================================================
 
 #[test]
-fn removing_the_file_removes_the_data() {
+fn the_remove_action_removes_the_data() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(120).as_bytes(), 1);
-    run_import(&mut gadget, MANY_CHUNKS);
-    assert_eq!(active_generation().as_deref(), Some("1"));
-
-    remove_file(&mut gadget);
-    finish_tasks(&mut gadget);
-    assert_eq!(active_generation(), None);
-    for table in ["entry", "term", "word", "meta"] {
-        assert_eq!(count(table), 0, "{table}");
-    }
-}
-
-#[test]
-fn the_remove_action_removes_the_data_too() {
-    let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(30).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(30).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     settings_action(&mut gadget, "remove");
     finish_tasks(&mut gadget);
@@ -236,7 +301,7 @@ fn the_remove_action_removes_the_data_too() {
 #[test]
 fn removing_from_an_empty_dictionary_removes_nothing_and_ends() {
     let mut gadget = started();
-    remove_file(&mut gadget);
+    settings_action(&mut gadget, "remove");
     finish_tasks(&mut gadget);
     assert_eq!(active_generation(), None);
 }
@@ -245,12 +310,12 @@ fn removing_from_an_empty_dictionary_removes_nothing_and_ends() {
 fn removing_stops_a_running_import_and_waits_for_its_clean_up() {
     let mut gadget = started();
     testing::Fakes::current().clock_step(Duration::from_millis(150));
-    pick(&mut gadget, "big.txt", numbered_list(2000).as_bytes(), 1);
+    pick(&mut gadget, "big.txt", numbered_list(2000).as_bytes());
     run_import(&mut gadget, 3);
     assert!(count("entry") > 0);
 
     testing::Fakes::current().clock_step(Duration::ZERO);
-    remove_file(&mut gadget);
+    settings_action(&mut gadget, "remove");
     finish_tasks(&mut gadget);
     assert_eq!(active_generation(), None);
     assert_eq!(count("entry"), 0);
@@ -328,7 +393,7 @@ fn a_connection_that_fails_fails_the_download_with_the_reason() {
 #[test]
 fn a_download_that_is_no_word_list_keeps_the_old_data() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", numbered_list(10).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(10).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     settings_action(&mut gadget, "download");
     download_answers(&mut gadget, b"<html>not found</html>".to_vec());
@@ -345,7 +410,7 @@ fn a_download_that_is_no_word_list_keeps_the_old_data() {
 fn picking_a_file_during_the_download_replaces_it() {
     let mut gadget = started();
     settings_action(&mut gadget, "download");
-    pick(&mut gadget, "de-en.txt", numbered_list(15).as_bytes(), 1);
+    pick(&mut gadget, "de-en.txt", numbered_list(15).as_bytes());
     run_import(&mut gadget, MANY_CHUNKS);
     finish_tasks(&mut gadget);
     assert_eq!(count("entry"), 15);
@@ -382,15 +447,22 @@ fn a_retry_after_a_failed_download_downloads_again() {
 }
 
 #[test]
-fn a_retry_after_a_failed_file_import_reads_the_file_again() {
+fn a_retry_after_a_failed_file_import_opens_the_file_panel_again() {
     let mut gadget = started();
-    pick(&mut gadget, "de-en.txt", b"not a word list\n", 1);
+    pick(&mut gadget, "de-en.txt", b"not a word list\n");
     run_import(&mut gadget, MANY_CHUNKS);
     assert!(failure().is_some());
-    testing::Fakes::current().put_file(PICKED_COPY, numbered_list(12).as_bytes());
     drop(testing::update(
         &mut gadget,
         GadgetEvent::Msg(crate::Msg::Retry),
+    ));
+    drop(testing::answer_pick(
+        &mut gadget,
+        0,
+        Ok(Some(testing::ChosenFile::new(
+            "de-en.txt",
+            numbered_list(12).as_bytes(),
+        ))),
     ));
     run_import(&mut gadget, MANY_CHUNKS);
     assert_eq!(count("entry"), 12);
@@ -398,13 +470,14 @@ fn a_retry_after_a_failed_file_import_reads_the_file_again() {
 }
 
 #[test]
-fn a_retry_without_a_chosen_file_records_why_nothing_happened() {
+fn a_retry_without_an_earlier_import_opens_the_file_panel() {
     let mut gadget = started();
     drop(testing::update(
         &mut gadget,
         GadgetEvent::Msg(crate::Msg::Retry),
     ));
-    assert_eq!(failure().as_deref(), Some("No file is chosen"));
+    assert_eq!(testing::pending().len(), 1);
+    assert_eq!(testing::pending()[0].kind, testing::RequestKind::Pick);
 }
 
 #[test]

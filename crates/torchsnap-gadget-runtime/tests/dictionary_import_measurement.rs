@@ -9,9 +9,8 @@
 //! The test is ignored by default. It needs
 //!
 //! - `TORCHSNAP_DING_FILE`: the path of `de-en.txt` or `de-en.txt.gz`. The
-//!   test copies it to where the host keeps the copy of a picked file,
-//!   writes the `data-file` record the host writes, and the gadget reads
-//!   it through `filesystem::open_read`,
+//!   test answers the file panel of the gadget's Import action with it,
+//!   and the gadget reads it through the reader the host opens for it,
 //! - a release build of the gadget: `cargo build --release -p
 //!   dictionary-gadget` in `gadgets/`.
 //!
@@ -33,8 +32,7 @@ use std::time::{Duration, Instant};
 
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_caps::{
-    CapRequest, ClipboardCap, FilesystemCap, HttpCap, PathResolverCap, ProvisionedCaps,
-    SqlStorageCap,
+    CapRequest, ClipboardCap, FilesystemCap, HttpCap, ProvisionedCaps, SqlStorageCap,
 };
 use torchsnap_console::Collector;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
@@ -42,6 +40,7 @@ use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_source::source::{DirectorySource, GadgetSource};
 use torchsnap_host_api::gadget_contract::Gadget;
+use torchsnap_host_api::host::testing::{PickBehaviour, RecordingHost};
 use torchsnap_host_api::views::{
     CollectionExcerpt, OpenView, SessionId, UiEvent, ViewMessage, ViewSessions,
 };
@@ -98,13 +97,14 @@ fn compile_cache(source: &Arc<dyn GadgetSource + Send + Sync>) -> PathBuf {
 }
 
 /// What the host provisions for the gadget's manifest: its SQL database
-/// with the manifest's size bound, the files under its data directory,
-/// and a clipboard that goes nowhere.
+/// with the manifest's size bound, the file panel of `panel` and a
+/// clipboard that goes nowhere.
 fn provision(
     source: &Arc<dyn GadgetSource + Send + Sync>,
     data: &Path,
     gadget_data: &Path,
     store: &Arc<dyn SettingsStore>,
+    panel: &Arc<RecordingHost>,
 ) -> Arc<ProvisionedCaps> {
     let mut caps = ProvisionedCaps {
         opener: None,
@@ -140,10 +140,13 @@ fn provision(
                     gadget_data: gadget_data.to_path_buf(),
                     gadget_archive: PathBuf::new(),
                 };
-                caps.filesystem = Some(Arc::new(
-                    FilesystemCap::new(&permissions.read, &paths)
-                        .expect("the filesystem patterns compile"),
-                ));
+                let filesystem = FilesystemCap::new(&permissions.read, &paths)
+                    .expect("the filesystem patterns compile");
+                caps.filesystem = Some(Arc::new(if permissions.pick {
+                    filesystem.with_file_picker(panel.clone())
+                } else {
+                    filesystem
+                }));
             }
             CapRequest::Clipboard => {
                 caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));
@@ -152,19 +155,6 @@ fn provision(
             // never downloads.
             CapRequest::Http { .. } => {
                 caps.http = Some(Arc::new(HttpCap::new(Vec::new())));
-            }
-            // The gadget names the copy of the picked file with it.
-            CapRequest::PathResolver => {
-                let paths = GadgetPaths {
-                    platform: Arc::new(PlatformPaths {
-                        home: data.join("home"),
-                        xdg_config: data.join("xdg-config"),
-                        xdg_data: data.join("xdg-data"),
-                    }),
-                    gadget_data: gadget_data.to_path_buf(),
-                    gadget_archive: PathBuf::new(),
-                };
-                caps.path_resolver = Some(Arc::new(PathResolverCap::new(Arc::new(paths))));
             }
             CapRequest::Settings => {
                 caps.settings = Some(Arc::new(GadgetSettings::new(
@@ -341,7 +331,6 @@ struct Measurement<'a> {
     bridge: &'a WasmGadgetBridge,
     collector: &'a Collector,
     database: &'a Path,
-    store: &'a Arc<dyn SettingsStore>,
 }
 
 /// The log lines that end an import and a removal.
@@ -429,20 +418,14 @@ impl Measurement<'_> {
         (started.elapsed(), keystrokes, actions, peak)
     }
 
-    /// What the host does when the user picks a file: the copy is in
-    /// place, the setting holds the record, the gadget hears the change.
-    fn pick(&self, name: &str, size: u64, picked_at: i64) {
-        let record = serde_json::json!({"name": name, "size": size, "picked_at": picked_at});
-        self.store
-            .set("gadgets.dictionary.data-file", record.clone());
-        Gadget::setting_changed(self.bridge, "data-file", record);
+    /// The user presses Import…: the panel of the host answers with the
+    /// file the test scripted.
+    fn pick(&self) {
+        drop(Gadget::settings_action(self.bridge, "import"));
     }
 
-    fn remove_file(&self) {
-        let record = serde_json::json!("");
-        self.store
-            .set("gadgets.dictionary.data-file", record.clone());
-        Gadget::setting_changed(self.bridge, "data-file", record);
+    fn remove(&self) {
+        drop(Gadget::settings_action(self.bridge, "remove"));
     }
 }
 
@@ -529,16 +512,13 @@ fn measure_a_full_import_of_the_real_word_list() {
     let _runtime = torchsnap_base::runtime::handle().enter();
     let data = tempfile::tempdir().expect("a data directory is made");
     let gadget_data = data.path().join("gadget-home").join("dictionary");
-    let files = gadget_data.join("files");
-    std::fs::create_dir_all(&files).expect("the files directory is made");
-    let copy = files.join("data-file");
-    std::fs::copy(&file, &copy).expect("the word list copies");
-    let size = std::fs::metadata(&copy).expect("the copy exists").len();
-    let name = Path::new(&file)
-        .file_name()
-        .expect("the file has a name")
-        .to_string_lossy()
-        .into_owned();
+    let panel = Arc::new(RecordingHost::rooted_at(data.path()));
+    // Each import of the measurement is one choice of the user.
+    panel
+        .pick_script
+        .lock()
+        .expect("not poisoned")
+        .extend((0..2).map(|_| PickBehaviour::Choose(PathBuf::from(&file))));
 
     let source_directory = tempfile::tempdir().expect("a source directory is made");
     let source = built_dictionary(source_directory.path());
@@ -546,7 +526,7 @@ fn measure_a_full_import_of_the_real_word_list() {
         FileSettingsStore::open(data.path().join("settings.json"), Durability::Synced)
             .expect("settings open"),
     );
-    let caps = provision(&source, data.path(), &gadget_data, &store);
+    let caps = provision(&source, data.path(), &gadget_data, &store, &panel);
     let collector = Collector::new(true);
     let manifest = source.manifest().clone();
     let compile_cache = compile_cache(&source);
@@ -567,12 +547,11 @@ fn measure_a_full_import_of_the_real_word_list() {
         bridge: &bridge,
         collector: &collector,
         database: &database,
-        store: &store,
     };
     let mut typing = Typing::open(&bridge);
 
     // ---- first import ---------------------------------------
-    measurement.pick(&name, size, 1);
+    measurement.pick();
     let (wall, keystrokes, actions, peak) = measurement.wait_for(&mut typing, &IMPORT_ENDS, 1);
     let steady = store_bytes(&database);
     snapshot(&database, "after the first import");
@@ -618,7 +597,7 @@ fn measure_a_full_import_of_the_real_word_list() {
 
     // ---- re-import over the existing data -------------------
     let before = measurement.count_of(&IMPORT_ENDS);
-    measurement.pick(&name, size, 2);
+    measurement.pick();
     let (wall, keystrokes, actions, peak) =
         measurement.wait_for(&mut typing, &IMPORT_ENDS, before + 1);
     let after = store_bytes(&database);
@@ -669,7 +648,7 @@ fn measure_a_full_import_of_the_real_word_list() {
     // ---- removal and its vacuum -----------------------------
     Gadget::enable(&bridge).expect("the gadget enables again");
     let mut typing = Typing::open(&bridge);
-    measurement.remove_file();
+    measurement.remove();
     let (wall, _, _, _) = measurement.wait_for(&mut typing, &REMOVAL_ENDS, 1);
     println!(
         "== removal\nwall {wall:?}\nstore after the vacuum: {:.1} MiB",

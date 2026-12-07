@@ -109,7 +109,7 @@ fn every_query_of_the_latency_check_answers_in_under_twenty_milliseconds() {
     let mut gadget = started();
     let bytes = std::fs::read(path).expect("the file reads");
     let began = Instant::now();
-    pick(&mut gadget, "de-en.txt", &bytes, 1);
+    pick(&mut gadget, "de-en.txt", &bytes);
     run_import(&mut gadget, 1_000_000);
     let db = sql_storage::connection();
     let started = began;

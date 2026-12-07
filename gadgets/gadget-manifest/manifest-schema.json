@@ -133,7 +133,7 @@
   },
   "settings-items": {
     "description": "An item of `[[settings-page.section.item]]` is a table with a `type`; the other keys depend on it.",
-    "type": ["toggle", "slider", "number", "text", "choice", "shortcut", "stats", "view", "action", "note", "file"],
+    "type": ["toggle", "slider", "number", "text", "choice", "shortcut", "stats", "view", "action", "note"],
     "keys": {
       "toggle": {
         "key": { "type": "string", "required": true },
@@ -200,13 +200,6 @@
       "note": {
         "text": { "type": "string", "required": true },
         "link": { "type": "table", "required": false }
-      },
-      "file": {
-        "key": { "type": "string", "required": true },
-        "label": { "type": "string", "required": true },
-        "description": { "type": "string", "required": false },
-        "button": { "type": "string", "required": false },
-        "extensions": { "type": "array of string", "required": true }
       }
     },
     "tables": {

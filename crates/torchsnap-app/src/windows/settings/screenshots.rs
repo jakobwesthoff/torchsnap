@@ -878,6 +878,3 @@ mod docs_gallery;
 
 #[cfg(test)]
 mod docs_review;
-
-#[cfg(test)]
-mod file_item;

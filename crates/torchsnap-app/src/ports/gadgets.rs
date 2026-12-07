@@ -9,7 +9,6 @@
 //! the host reacts to that key.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use torchsnap_core::wasm::manifest::GadgetId;
 use torchsnap_ui_kit::Slot;
 
@@ -55,18 +54,6 @@ pub enum GadgetIconRef {
     Iconify(&'static str),
     /// What a WASM gadget's manifest names.
     Manifest(GadgetIcon),
-}
-
-/// A file the user picked for a gadget's `file` item, as the host keeps
-/// it: a copy in the gadget's data folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PickedFile {
-    /// The name the file had where the user picked it.
-    pub name: String,
-    /// The length of the copy in bytes.
-    pub size: u64,
-    /// When the copy was made, in Unix milliseconds.
-    pub picked_at: i64,
 }
 
 /// Something about the gadgets changed in the host.
@@ -131,25 +118,6 @@ pub trait GadgetsPort: Send + Sync + 'static {
         id: &GadgetId,
         item: &str,
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>>;
-
-    /// Copies the file at `from`, which the user picked for the `file` item
-    /// with the settings key `key`, to `${gadget-data}/files/<key>` of the
-    /// gadget `id`. The copy is made in one rename, so a failure keeps the
-    /// copy that was there. Blocks while the file is copied.
-    fn store_picked_file(
-        &self,
-        id: &GadgetId,
-        key: &str,
-        from: PathBuf,
-    ) -> BoxFuture<'static, Result<PickedFile, PortError>>;
-
-    /// Deletes the copy of the `file` item `key` of the gadget `id`. A copy
-    /// that is not there counts as deleted.
-    fn remove_picked_file(
-        &self,
-        id: &GadgetId,
-        key: &str,
-    ) -> BoxFuture<'static, Result<(), PortError>>;
 
     // The calls of a `view` item of a gadget's settings page. Each changes
     // the host's session table and returns at once, as the launcher's

@@ -17,7 +17,6 @@ volume = 5
 retention = 30
 greeting = "Hello"
 theme = "light"
-data-file = ""
 
 [shortcuts.open-history]
 label = "Open history"
@@ -154,14 +153,6 @@ style = "destructive"
 button = "Clear"
 confirm = "Delete everything?"
 enabled-when = { key = "enabled", is = true }
-
-[[settings-page.section.item]]
-type = "file"
-key = "data-file"
-label = "Data file"
-description = "A word list"
-button = "Choose File…"
-extensions = ["txt", "gz"]
 
 [[settings-page.section.item]]
 type = "note"

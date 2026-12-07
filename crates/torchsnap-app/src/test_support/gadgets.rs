@@ -31,7 +31,7 @@ use crate::views::activation::UserActivation;
 use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
 
 use crate::ports::gadgets::{
-    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, PickedFile, StatsTree,
+    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
 };
 use crate::test_support::gate::Gate;
 use crate::test_support::ids::gid;
@@ -67,9 +67,6 @@ struct State {
     stats: BTreeMap<String, VecDeque<Reply<StatsTree>>>,
     /// What `settings_action` answers per `<id> <item>`, first scripted first.
     actions: BTreeMap<String, VecDeque<Reply<SettingsActionReply>>>,
-    /// What `store_picked_file` answers per `<id> <key>`, first scripted
-    /// first. Without one it answers a file named after the pick.
-    picked_files: BTreeMap<String, VecDeque<Reply<PickedFile>>>,
     subscribers: Vec<mpsc::UnboundedSender<GadgetsChange>>,
     /// The settings view sessions that are open, with the sink each sends
     /// its messages to.
@@ -306,15 +303,6 @@ impl FakeGadgets {
         sender
     }
 
-    /// What the next `store_picked_file` of `key` of `id` answers.
-    pub fn script_picked_file(&self, id: &str, key: &str, answer: Result<PickedFile, PortError>) {
-        self.lock()
-            .picked_files
-            .entry(format!("{id} {key}"))
-            .or_default()
-            .push_back(Reply::Ready(answer));
-    }
-
     /// What the next `settings_action` of `item` of `id` answers; later
     /// ones answer no message.
     pub fn script_action(
@@ -539,42 +527,6 @@ impl GadgetsPort for FakeGadgets {
             .get_mut(&format!("{id} {item}"))
             .and_then(VecDeque::pop_front);
         answered(reply, SettingsActionReply::default()).boxed()
-    }
-
-    fn store_picked_file(
-        &self,
-        id: &GadgetId,
-        key: &str,
-        from: std::path::PathBuf,
-    ) -> BoxFuture<'static, Result<PickedFile, PortError>> {
-        let mut state = self.lock();
-        state
-            .calls
-            .push(format!("store_picked_file {id} {key} {}", from.display()));
-        let reply = state
-            .picked_files
-            .get_mut(&format!("{id} {key}"))
-            .and_then(VecDeque::pop_front);
-        let named = PickedFile {
-            name: from
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            size: 0,
-            picked_at: 1,
-        };
-        answered(reply, named).boxed()
-    }
-
-    fn remove_picked_file(
-        &self,
-        id: &GadgetId,
-        key: &str,
-    ) -> BoxFuture<'static, Result<(), PortError>> {
-        self.lock()
-            .calls
-            .push(format!("remove_picked_file {id} {key}"));
-        async { Ok(()) }.boxed()
     }
 
     fn open_settings_view(

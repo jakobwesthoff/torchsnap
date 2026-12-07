@@ -19,7 +19,6 @@
 //! `get` returns `None` for both "unset" and "present but
 //! failed to parse into `T`".
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::imports::settings as settings_host;
@@ -47,38 +46,3 @@ pub fn get_or<T: DeserializeOwned>(key: &str, default: T) -> T {
 pub fn get_or_else<T: DeserializeOwned>(key: &str, f: impl FnOnce() -> T) -> T {
     get(key).unwrap_or_else(f)
 }
-
-// =========================================================
-// The file a `file` settings item holds
-// =========================================================
-
-/// What a `file` item of the settings page stores once the user picked a
-/// file: the host copied it into the gadget's data folder.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct PickedFile {
-    /// The name the file had where the user picked it.
-    pub name: String,
-    /// The length of the copy in bytes.
-    pub size: u64,
-    /// When the copy was made, in Unix milliseconds. Every pick has a
-    /// value of its own, so a file picked again is a change of the setting.
-    pub picked_at: i64,
-}
-
-/// The file the `file` item with the settings key `key` holds, or `None`
-/// while no file is chosen. Read it with [`picked_file_path`], under a
-/// `[permissions.filesystem] read` entry for the copies of the gadget.
-pub fn picked_file(key: &str) -> Option<PickedFile> {
-    get(key)
-}
-
-/// Where the host keeps the copy of the file of the `file` item `key`:
-/// `${gadget-data}/files/<key>`. The manifest's `read` list names the
-/// copies as `${gadget-data}/files/*`.
-pub fn picked_file_path(key: &str) -> Result<String, crate::path_resolver::ResolveError> {
-    crate::path_resolver::resolve(&format!("${{gadget-data}}/files/{key}"))
-}
-
-#[cfg(test)]
-#[path = "settings_tests.rs"]
-mod tests;

@@ -5,11 +5,8 @@
 //! `GadgetsPort` over core's `GadgetHost` and the WASM source registry.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use torchsnap_ui_kit::Slot;
-
-use anyhow::Context as _;
 
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
@@ -28,7 +25,7 @@ use crate::adapters::launcher::forward_view_messages;
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::PortError;
 use crate::ports::gadgets::{
-    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, PickedFile, StatsTree,
+    GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
 };
 use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
 use crate::shared::gadget_icon;
@@ -51,9 +48,6 @@ pub struct CoreGadgets {
     registry: GadgetSourceRegistry,
     /// The host's events, as `HostServices::emit` sends them.
     events: broadcast::Sender<HostEvent>,
-    /// `gadget-home` of the app data directory: each gadget's `${gadget-data}`
-    /// is a folder in it.
-    gadget_home: PathBuf,
 }
 
 impl CoreGadgets {
@@ -61,29 +55,12 @@ impl CoreGadgets {
         host: Arc<GadgetHost>,
         registry: GadgetSourceRegistry,
         events: broadcast::Sender<HostEvent>,
-        app_data_dir: &Path,
     ) -> Self {
         Self {
             host,
             registry,
             events,
-            gadget_home: app_data_dir.join("gadget-home"),
         }
-    }
-
-    /// Where the copy of a `file` item's file lives:
-    /// `${gadget-data}/files/<key>`. A key that is no plain name would
-    /// leave the folder, so it has no place.
-    fn picked_file_path(&self, id: &GadgetId, key: &str) -> Result<PathBuf, PortError> {
-        let plain = !key.is_empty()
-            && !key.starts_with('.')
-            && key
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
-        if !plain {
-            return Err(PortError::new(format!("\"{key}\" is no name for a file")));
-        }
-        Ok(self.gadget_home.join(id.as_str()).join("files").join(key))
     }
 }
 
@@ -248,47 +225,6 @@ impl GadgetsPort for CoreGadgets {
         let host = self.host.clone();
         let (id, item) = (id.clone(), item.to_owned());
         let job = torchsnap_core::runtime::spawn_blocking(move || host.settings_action(&id, &item));
-        answer_of(job).boxed()
-    }
-
-    fn store_picked_file(
-        &self,
-        id: &GadgetId,
-        key: &str,
-        from: PathBuf,
-    ) -> BoxFuture<'static, Result<PickedFile, PortError>> {
-        let to = match self.picked_file_path(id, key) {
-            Ok(to) => to,
-            Err(error) => return async move { Err(error) }.boxed(),
-        };
-        let name = from
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let job = torchsnap_core::runtime::spawn_blocking(move || {
-            let size = torchsnap_core::file_copy::copy_atomically(&from, &to)
-                .context("copy the file into the gadget's data")?;
-            Ok::<_, anyhow::Error>(PickedFile {
-                name,
-                size,
-                picked_at: torchsnap_core::time::now_unix_ms(),
-            })
-        });
-        answer_of(job).boxed()
-    }
-
-    fn remove_picked_file(
-        &self,
-        id: &GadgetId,
-        key: &str,
-    ) -> BoxFuture<'static, Result<(), PortError>> {
-        let to = match self.picked_file_path(id, key) {
-            Ok(to) => to,
-            Err(error) => return async move { Err(error) }.boxed(),
-        };
-        let job = torchsnap_core::runtime::spawn_blocking(move || {
-            torchsnap_core::file_copy::remove_copy(&to).context("delete the copy of the file")
-        });
         answer_of(job).boxed()
     }
 

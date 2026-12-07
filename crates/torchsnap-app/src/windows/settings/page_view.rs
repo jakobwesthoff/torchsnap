@@ -13,7 +13,6 @@
 //! a message), so leaving the page cancels them.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,10 +47,8 @@ use crate::app_state::AppState;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::ports::PortError;
 use crate::ports::gadgets::GadgetsPort;
-use crate::ports::gadgets::PickedFile;
 pub use crate::ports::gadgets::StatsTree;
 
-mod file_item;
 mod values;
 mod view_item;
 
@@ -112,23 +109,6 @@ pub trait PageSource {
     fn stats(&self, source: &str, cx: &mut App) -> Task<Result<StatsTree, PortError>>;
 
     fn run(&self, action: &str, cx: &mut App) -> Task<Result<ActionOutcome, PortError>>;
-
-    /// Copies the file the user picked for the `file` item `key` to where
-    /// the page's owner keeps it, off the main thread, and answers what was
-    /// kept. Only gadget pages have `file` items.
-    fn store_file(
-        &self,
-        _key: &str,
-        _from: PathBuf,
-        _cx: &mut App,
-    ) -> Task<Result<PickedFile, PortError>> {
-        Task::ready(Err(PortError::new("this page cannot keep files")))
-    }
-
-    /// Deletes the copy `store_file` made for `key`.
-    fn remove_file(&self, _key: &str, _cx: &mut App) -> Task<Result<(), PortError>> {
-        Task::ready(Err(PortError::new("this page cannot keep files")))
-    }
 
     /// The port a `view` item opens its session through. Host pages have
     /// no gadget views, so theirs is `None`.
@@ -193,8 +173,6 @@ pub struct PageView {
     actions: HashMap<Pos, ActionState>,
     /// The sessions of the page's `view` items.
     views: HashMap<Pos, view_item::ViewBlock>,
-    /// What the page knows of its `file` items' picks.
-    files: HashMap<Pos, file_item::FileBlock>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -319,7 +297,6 @@ impl PageView {
             stats: HashMap::new(),
             actions: HashMap::new(),
             views: HashMap::new(),
-            files: HashMap::new(),
             _subscriptions: subscriptions,
         };
         view.load_missing_stats(cx);
@@ -909,8 +886,6 @@ impl PageView {
                 }
                 elements
             }
-
-            Item::File { .. } => self.file_elements(pos, item, off, weak, cx),
 
             Item::Note { text, link } => {
                 let mut note = v_flex()

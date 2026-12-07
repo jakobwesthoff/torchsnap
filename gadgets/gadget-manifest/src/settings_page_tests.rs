@@ -653,106 +653,16 @@ fn a_view_name_outside_the_rule_is_rejected_by_the_manifest() {
 }
 
 // =====================================================
-// File items
+// The removed `file` item
 // =====================================================
 
-const DICTIONARY_FILE: &str = r#"
-type = "file"
-key = "data-file"
-label = "Dictionary file"
-description = "The word list of Ding, or its .gz archive."
-button = "Choose File…"
-extensions = ["txt", "gz"]
-"#;
-
 #[test]
-fn a_file_item_parses_with_all_its_fields() {
-    let page = page(&format!(
-        "[settings]\ndata-file = \"\"\n[[settings-page.section]]\n[[settings-page.section.item]]\n{DICTIONARY_FILE}"
-    ));
-
+fn the_file_item_is_gone_and_a_gadget_asks_for_files_by_pick_file() {
     assert_eq!(
-        page.sections[0].items,
-        [Item::File {
-            key: "data-file".into(),
-            label: "Dictionary file".into(),
-            description: Some("The word list of Ding, or its .gz archive.".into()),
-            button: Some("Choose File…".into()),
-            extensions: vec!["txt".into(), "gz".into()],
-        }]
-    );
-}
-
-#[test]
-fn a_file_item_needs_only_a_key_a_label_and_its_extensions() {
-    let page = page(
-        "[settings]\ndata-file = \"\"\n[[settings-page.section]]\n[[settings-page.section.item]]\n\
-         type = \"file\"\nkey = \"data-file\"\nlabel = \"File\"\nextensions = [\"txt\"]",
-    );
-
-    assert_eq!(
-        page.sections[0].items,
-        [Item::File {
-            key: "data-file".into(),
-            label: "File".into(),
-            description: None,
-            button: None,
-            extensions: vec!["txt".into()],
-        }]
-    );
-}
-
-#[test]
-fn a_file_item_without_its_extensions_or_key_is_rejected() {
-    let error = item_rejection(
-        "data-file = \"\"",
-        "type = \"file\"\nkey = \"data-file\"\nlabel = \"File\"",
-    );
-    assert!(error.contains("missing field `extensions`"), "{error}");
-
-    let error = item_rejection(
-        "data-file = \"\"",
-        "type = \"file\"\nlabel = \"File\"\nextensions = [\"txt\"]",
-    );
-    assert!(error.contains("missing field `key`"), "{error}");
-}
-
-#[test]
-fn a_file_item_takes_no_other_field() {
-    for extra in [
-        "enabled-when = { key = \"data-file\", is = \"\" }",
-        "multiple = true",
-        "drop = true",
-    ] {
-        let error = item_rejection(
+        item_rejection(
             "data-file = \"\"",
-            &format!(
-                "type = \"file\"\nkey = \"data-file\"\nlabel = \"File\"\nextensions = [\"txt\"]\n{extra}"
-            ),
-        );
-        assert!(error.contains("unknown field"), "{extra}: {error}");
-    }
-}
-
-#[test]
-fn the_manifest_names_the_item_and_the_rule_a_file_item_breaks() {
-    let error = item_rejection(
-        "data-file = \"words.txt\"",
-        "type = \"file\"\nkey = \"data-file\"\nlabel = \"File\"\nextensions = [\"txt\"]",
-    );
-    assert_eq!(
-        error,
-        "invalid settings page: section 1 \"Main\", item 1 (file \"data-file\"): default \
-         \"words.txt\" of key \"data-file\" must be an empty string, which stands for no file"
-    );
-
-    let error = item_rejection(
-        "data-file = \"\"",
-        "type = \"file\"\nkey = \"data-file\"\nlabel = \"File\"\nextensions = [\".txt\"]",
-    );
-    assert_eq!(
-        error,
-        "invalid settings page: section 1 \"Main\", item 1 (file \"data-file\"): extension \
-         \".txt\" must be lowercase letters and digits without a dot"
+            "type = \"file\"\nkey = \"data-file\"\nlabel = \"File\"\nextensions = [\"txt\"]",
+        ),
+        "invalid settings page: section 1 \"Main\", item 1: unknown item type \"file\""
     );
 }
