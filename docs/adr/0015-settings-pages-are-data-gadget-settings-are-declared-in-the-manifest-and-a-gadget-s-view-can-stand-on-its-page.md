@@ -10,6 +10,8 @@ Amends [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gad
 
 Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
+Amended by [66. Gadgets can ask the user for a file on their settings page](0066-gadgets-can-ask-the-user-for-a-file-on-their-settings-page.md)
+
 ## Context
 
 A gadget's settings page used to be a React component that the settings

@@ -26,7 +26,7 @@ use crate::bridge::pump;
 use crate::models::decode_job::{DECODE_RETRY_DELAY, DECODE_TIMEOUT, Decoded, within};
 use crate::models::settings::{SettingChanged, SettingsModel};
 use crate::ports::PortError;
-use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort, StatsTree};
+use crate::ports::gadgets::{GadgetDescription, GadgetsChange, GadgetsPort, PickedFile, StatsTree};
 use crate::shared::gadget_icon;
 
 /// How long "Retrying..." shows at least, so a retry that returns at once
@@ -182,6 +182,32 @@ impl GadgetsModel {
         cx: &App,
     ) -> Task<Result<SettingsActionReply, PortError>> {
         within_the_timeout(self.port.settings_action(id, item), cx)
+    }
+
+    /// Copies the file the user picked for the `file` item `key` of the
+    /// gadget `id` into its data folder. No time limit, since a copy takes
+    /// as long as the file is large. Dropping the task abandons the answer;
+    /// a copy that was running still ends, in one rename or not at all.
+    pub fn store_picked_file(
+        &self,
+        id: &GadgetId,
+        key: &str,
+        from: std::path::PathBuf,
+        cx: &App,
+    ) -> Task<Result<PickedFile, PortError>> {
+        let copying = self.port.store_picked_file(id, key, from);
+        cx.background_executor().spawn(copying)
+    }
+
+    /// Deletes the copy of the `file` item `key` of the gadget `id`.
+    pub fn remove_picked_file(
+        &self,
+        id: &GadgetId,
+        key: &str,
+        cx: &App,
+    ) -> Task<Result<(), PortError>> {
+        let removing = self.port.remove_picked_file(id, key);
+        cx.background_executor().spawn(removing)
     }
 
     /// The image file of the gadget's icon, decoded at `pixel_size`

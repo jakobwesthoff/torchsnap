@@ -6,8 +6,10 @@
 //! value of any type, and what a typed draft turns into. No GPUI here, so
 //! the rules get plain unit tests.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use torchsnap_core::settings::page::{ChoiceOption, Condition};
+
+use crate::ports::gadgets::PickedFile;
 
 /// A toggle's state. Anything but a boolean reads as off.
 pub fn read_toggle(stored: Option<&Value>) -> bool {
@@ -109,6 +111,45 @@ pub fn parse_number(
         Some(whole) if integer => Value::from(whole),
         _ => Value::from(number),
     })
+}
+
+/// The name of the file a `file` item shows: the `name` of the record the
+/// host stored for a pick. The empty string, which stands for no file, and
+/// any other value read as no file.
+pub fn read_file_name(stored: Option<&Value>) -> Option<&str> {
+    stored?
+        .get("name")?
+        .as_str()
+        .filter(|name| !name.is_empty())
+}
+
+/// The record a pick is stored as. Its time moves past the one of the
+/// record that is stored, so a file picked again changes the value, and the
+/// gadget that watches the key hears of it, also when the clock has not
+/// moved or went back.
+pub fn pick_record(picked: &PickedFile, current: Option<&Value>) -> Value {
+    let before = current
+        .and_then(|record| record.get("picked_at"))
+        .and_then(Value::as_i64);
+    let picked_at = match before {
+        Some(before) if picked.picked_at <= before => before.saturating_add(1),
+        _ => picked.picked_at,
+    };
+    json!({ "name": picked.name, "size": picked.size, "picked_at": picked_at })
+}
+
+/// The extensions of a `file` item as a person lists them: `.txt`,
+/// `.txt or .gz`, `.txt, .gz or .zip`.
+pub fn extension_list(extensions: &[String]) -> String {
+    let dotted: Vec<String> = extensions
+        .iter()
+        .map(|extension| format!(".{extension}"))
+        .collect();
+    match dotted.as_slice() {
+        [] => String::new(),
+        [only] => only.clone(),
+        [front @ .., last] => format!("{} or {last}", front.join(", ")),
+    }
 }
 
 /// Whether every condition holds for the values `lookup` returns.

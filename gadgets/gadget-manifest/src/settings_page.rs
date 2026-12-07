@@ -189,6 +189,16 @@ struct RawNote {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RawFile {
+    key: String,
+    label: String,
+    description: Option<String>,
+    button: Option<String>,
+    extensions: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct RawLink {
     label: String,
     url: String,
@@ -411,6 +421,16 @@ fn build_item(
                 }),
             }
         }
+        "file" => {
+            let raw: RawFile = fields(table).map_err(fail)?;
+            Item::File {
+                key: raw.key,
+                label: raw.label,
+                description: raw.description,
+                button: raw.button,
+                extensions: raw.extensions,
+            }
+        }
         // An unknown type rejects the whole manifest instead of
         // dropping the item (ADR 15): a host refuses a gadget that uses
         // an item type added in a later version.
@@ -548,6 +568,7 @@ pub(crate) fn probe_raw_types(probe: &mut impl Probe) {
     probe.probe::<RawView>("settings-items.view");
     probe.probe::<RawAction>("settings-items.action");
     probe.probe::<RawNote>("settings-items.note");
+    probe.probe::<RawFile>("settings-items.file");
     probe.probe::<RawFormat>("settings-items.slider.format");
     probe.probe::<RawOption>("settings-items.choice.options[]");
     probe.probe::<RawLink>("settings-items.note.link");

@@ -137,6 +137,23 @@ pub enum Item {
         text: String,
         link: Option<Link>,
     },
+    /// A file the user picks with the system's file panel. The host
+    /// copies it into the gadget's data directory and writes the setting
+    /// `key`: the empty string while no file is chosen (the key's default,
+    /// which the manifest must declare so), then a record of the pick. No
+    /// other item and no gadget writes that key.
+    File {
+        key: String,
+        label: String,
+        description: Option<String>,
+        /// The caption of the button. The host shows "Choose File…" without
+        /// one.
+        button: Option<String>,
+        /// The extensions a pick may have, lowercase and without a dot. The
+        /// last extension of the file's name counts, so `words.txt.gz` has
+        /// `gz`.
+        extensions: Vec<String>,
+    },
 }
 
 /// A test on the current value of a settings key. An item with
@@ -203,6 +220,7 @@ impl Item {
             Item::Action { .. } => "action",
             Item::View { .. } => "view",
             Item::Note { .. } => "note",
+            Item::File { .. } => "file",
         }
     }
 
@@ -214,11 +232,29 @@ impl Item {
             | Item::Number { key, .. }
             | Item::Text { key, .. }
             | Item::Choice { key, .. }
-            | Item::Shortcut { key, .. } => Some(key),
+            | Item::Shortcut { key, .. }
+            | Item::File { key, .. } => Some(key),
             Item::Stats { .. } | Item::Action { .. } | Item::View { .. } | Item::Note { .. } => {
                 None
             }
         }
+    }
+
+    /// Whether a `file` item takes a file of this name: the last extension
+    /// of the name is one the item lists, whatever its case. A name with no
+    /// extension, and any other kind of item, take none.
+    pub fn accepts_file_name(&self, name: &str) -> bool {
+        let Item::File { extensions, .. } = self else {
+            return false;
+        };
+        std::path::Path::new(name)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|extension| {
+                extensions
+                    .iter()
+                    .any(|listed| listed.eq_ignore_ascii_case(extension))
+            })
     }
 
     pub fn enabled_when(&self) -> &[Condition] {
@@ -229,9 +265,11 @@ impl Item {
             | Item::Text { enabled_when, .. }
             | Item::Choice { enabled_when, .. }
             | Item::Action { enabled_when, .. } => enabled_when,
-            Item::Shortcut { .. } | Item::Stats { .. } | Item::View { .. } | Item::Note { .. } => {
-                &[]
-            }
+            Item::Shortcut { .. }
+            | Item::Stats { .. }
+            | Item::View { .. }
+            | Item::Note { .. }
+            | Item::File { .. } => &[],
         }
     }
 
@@ -652,6 +690,37 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), PageP
             conditions(enabled_when, namespace)
         }
 
+        Item::File {
+            key,
+            label,
+            description,
+            button,
+            extensions,
+        } => {
+            texts(label, description.as_deref())?;
+            if let Some(button) = button {
+                non_empty(Field::Button, button)?;
+            }
+            // The host names the copy of the file after the key.
+            let plain = !key.starts_with('.')
+                && !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_');
+            if !plain {
+                return Err(PageProblem::BadFileKey { key: key.clone() });
+            }
+            let default = declared(namespace, key)?;
+            if default.as_str() != Some("") {
+                return Err(wrong_default(
+                    key,
+                    default,
+                    "an empty string, which stands for no file",
+                ));
+            }
+            file_extensions(extensions)
+        }
+
         Item::Note { text, link } => {
             non_empty(Field::Text, text)?;
             if let Some(link) = link {
@@ -666,6 +735,32 @@ fn validate_item(item: &Item, namespace: &dyn PageNamespace) -> Result<(), PageP
 // ---------------------------------------------------------
 // Rules shared by several item types
 // ---------------------------------------------------------
+
+/// The extensions of a file item: at least one, each lowercase letters
+/// and digits, none twice.
+fn file_extensions(extensions: &[String]) -> Result<(), PageProblem> {
+    if extensions.is_empty() {
+        return Err(PageProblem::NoExtensions);
+    }
+    let mut seen = BTreeSet::new();
+    for extension in extensions {
+        let fits = !extension.is_empty()
+            && extension
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
+        if !fits {
+            return Err(PageProblem::BadExtension {
+                extension: extension.clone(),
+            });
+        }
+        if !seen.insert(extension.as_str()) {
+            return Err(PageProblem::DuplicateExtension {
+                extension: extension.clone(),
+            });
+        }
+    }
+    Ok(())
+}
 
 fn non_empty(field: Field, value: &str) -> Result<(), PageProblem> {
     if value.trim().is_empty() {

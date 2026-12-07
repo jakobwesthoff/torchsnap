@@ -150,3 +150,85 @@ fn a_missing_value_fails_is_and_passes_is_not() {
         |_| None
     ));
 }
+
+// =========================================================
+// File items
+// =========================================================
+
+fn picked(name: &str, size: u64, picked_at: i64) -> PickedFile {
+    PickedFile {
+        name: name.to_owned(),
+        size,
+        picked_at,
+    }
+}
+
+#[test]
+fn a_file_item_shows_the_name_of_the_stored_record_and_no_file_otherwise() {
+    let record = json!({ "name": "de-en.txt", "size": 12, "picked_at": 5 });
+
+    assert_eq!(read_file_name(Some(&record)), Some("de-en.txt"));
+    for stored in [
+        None,
+        Some(json!("")),
+        Some(json!("de-en.txt")),
+        Some(json!(7)),
+        Some(json!({ "size": 12 })),
+        Some(json!({ "name": 3 })),
+        Some(json!({ "name": "" })),
+    ] {
+        assert_eq!(read_file_name(stored.as_ref()), None, "{stored:?}");
+    }
+}
+
+#[test]
+fn a_pick_stores_its_name_size_and_time() {
+    let record = pick_record(&picked("de-en.txt", 28_167_170, 1_700_000_000_123), None);
+
+    assert_eq!(
+        record,
+        json!({ "name": "de-en.txt", "size": 28_167_170, "picked_at": 1_700_000_000_123_i64 })
+    );
+}
+
+#[test]
+fn the_same_file_picked_again_still_changes_the_stored_value() {
+    let first = pick_record(&picked("de-en.txt", 10, 500), None);
+
+    let again = pick_record(&picked("de-en.txt", 10, 500), Some(&first));
+    let earlier = pick_record(&picked("de-en.txt", 10, 400), Some(&first));
+    let later = pick_record(&picked("de-en.txt", 10, 900), Some(&first));
+
+    assert_ne!(again, first);
+    assert_eq!(again["picked_at"], 501, "one past the stored time");
+    assert_eq!(earlier["picked_at"], 501, "a clock that went back");
+    assert_eq!(later["picked_at"], 900, "a later pick keeps its own time");
+}
+
+#[test]
+fn a_stored_value_that_is_no_record_does_not_move_the_time() {
+    for stored in [
+        json!(""),
+        json!({ "name": "x" }),
+        json!({ "picked_at": "soon" }),
+    ] {
+        let record = pick_record(&picked("a.txt", 1, 500), Some(&stored));
+        assert_eq!(record["picked_at"], 500, "{stored}");
+    }
+}
+
+#[test]
+fn extensions_read_the_way_a_person_lists_them() {
+    let list = |extensions: &[&str]| {
+        extension_list(
+            &extensions
+                .iter()
+                .map(|e| (*e).to_owned())
+                .collect::<Vec<_>>(),
+        )
+    };
+
+    assert_eq!(list(&["txt"]), ".txt");
+    assert_eq!(list(&["txt", "gz"]), ".txt or .gz");
+    assert_eq!(list(&["txt", "gz", "zip"]), ".txt, .gz or .zip");
+}

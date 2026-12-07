@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::ids::gid;
-use anyhow::Context as _;
 use torchsnap_core::gadget_source::source::DirectorySource;
 
 use std::sync::LazyLock;
@@ -384,6 +383,7 @@ fn host_fixture() -> HostFixture {
         Arc::new(host),
         torchsnap_core::gadget_source::source_registry::new_registry(),
         events,
+        dir.path(),
     );
     HostFixture {
         port,
@@ -544,4 +544,127 @@ fn a_settings_action_whose_gadget_panics_is_a_lost_answer() {
     let shown = error.to_string();
     assert!(shown.starts_with("The gadget did not answer: "), "{shown}");
     assert!(shown.contains("panic"), "{shown}");
+}
+
+// =========================================================
+// The copy of a picked file
+// =========================================================
+
+fn picked(fixture: &HostFixture, name: &str, content: &[u8]) -> std::path::PathBuf {
+    let from = fixture._dir.path().join("picked").join(name);
+    std::fs::create_dir_all(from.parent().expect("a parent")).expect("mkdir");
+    std::fs::write(&from, content).expect("write");
+    from
+}
+
+fn copy_of(fixture: &HostFixture, key: &str) -> std::path::PathBuf {
+    fixture
+        ._dir
+        .path()
+        .join("gadget-home/probe/files")
+        .join(key)
+}
+
+#[test]
+fn a_picked_file_is_copied_into_the_files_folder_of_the_gadget() {
+    let fixture = host_fixture();
+    let from = picked(&fixture, "de-en.txt", b"Haus :: house");
+
+    let stored = futures::executor::block_on(fixture.port.store_picked_file(
+        &gid("probe"),
+        "data-file",
+        from.clone(),
+    ))
+    .expect("the copy works");
+
+    assert_eq!(stored.name, "de-en.txt");
+    assert_eq!(stored.size, 13);
+    let now = torchsnap_core::time::now_unix_ms();
+    assert!((now - 60_000..=now + 60_000).contains(&stored.picked_at));
+    assert_eq!(
+        std::fs::read(copy_of(&fixture, "data-file")).expect("the copy exists"),
+        b"Haus :: house"
+    );
+    assert!(from.exists(), "the pick itself stays where it was");
+}
+
+#[test]
+fn a_second_pick_replaces_the_copy_and_a_failed_one_keeps_it() {
+    let fixture = host_fixture();
+    let first = picked(&fixture, "a.txt", b"first");
+    let second = picked(&fixture, "b.txt", b"second pick");
+    futures::executor::block_on(
+        fixture
+            .port
+            .store_picked_file(&gid("probe"), "data-file", first),
+    )
+    .expect("the first copy works");
+
+    futures::executor::block_on(
+        fixture
+            .port
+            .store_picked_file(&gid("probe"), "data-file", second),
+    )
+    .expect("the second copy works");
+    assert_eq!(
+        std::fs::read(copy_of(&fixture, "data-file")).expect("read"),
+        b"second pick"
+    );
+    let failure = futures::executor::block_on(fixture.port.store_picked_file(
+        &gid("probe"),
+        "data-file",
+        fixture._dir.path().join("picked/gone.txt"),
+    ))
+    .expect_err("the file is gone");
+
+    assert!(failure.to_string().contains("copy the file"), "{failure}");
+    assert_eq!(
+        std::fs::read(copy_of(&fixture, "data-file")).expect("read"),
+        b"second pick"
+    );
+}
+
+#[test]
+fn a_key_that_is_no_plain_name_has_no_place_for_a_copy() {
+    let fixture = host_fixture();
+    let from = picked(&fixture, "a.txt", b"x");
+
+    for key in ["", "../escape", "a/b", ".hidden", "with space"] {
+        let stored = futures::executor::block_on(fixture.port.store_picked_file(
+            &gid("probe"),
+            key,
+            from.clone(),
+        ))
+        .expect_err(key);
+        assert!(
+            stored.to_string().contains("is no name for a file"),
+            "{key}: {stored}"
+        );
+        let removed =
+            futures::executor::block_on(fixture.port.remove_picked_file(&gid("probe"), key))
+                .expect_err(key);
+        assert!(
+            removed.to_string().contains("is no name for a file"),
+            "{key}: {removed}"
+        );
+    }
+    assert!(!fixture._dir.path().join("gadget-home/escape").exists());
+}
+
+#[test]
+fn a_removed_copy_is_gone_and_removing_again_is_fine() {
+    let fixture = host_fixture();
+    let from = picked(&fixture, "a.txt", b"x");
+    futures::executor::block_on(
+        fixture
+            .port
+            .store_picked_file(&gid("probe"), "data-file", from),
+    )
+    .expect("the copy works");
+
+    futures::executor::block_on(fixture.port.remove_picked_file(&gid("probe"), "data-file"))
+        .expect("removes");
+    assert!(!copy_of(&fixture, "data-file").exists());
+    futures::executor::block_on(fixture.port.remove_picked_file(&gid("probe"), "data-file"))
+        .expect("a copy that is gone is deleted already");
 }

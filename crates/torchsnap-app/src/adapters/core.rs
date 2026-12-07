@@ -445,6 +445,7 @@ pub fn start(
         Arc::clone(&host),
         source_registry,
         host_events.clone(),
+        &app_data_dir,
     ));
     let shortcuts: Arc<dyn ShortcutsPort> =
         Arc::new(CoreShortcuts::new(Arc::clone(&host), host_events));

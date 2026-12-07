@@ -231,6 +231,19 @@ pub enum PageProblem {
     #[error("key \"{key}\" does not name a shortcut declared in [shortcuts]")]
     NotAShortcut { key: String },
 
+    // ----- files ---------------------------------------------------------
+    #[error(
+        "key \"{key}\" of a file item must be letters, digits, hyphens and underscores, not \
+         starting with a dot, since the copy of the file is named after it"
+    )]
+    BadFileKey { key: String },
+    #[error("extensions must list at least one extension")]
+    NoExtensions,
+    #[error("extension \"{extension}\" must be lowercase letters and digits without a dot")]
+    BadExtension { extension: String },
+    #[error("extension \"{extension}\" appears twice")]
+    DuplicateExtension { extension: String },
+
     // ----- numbers -------------------------------------------------------
     #[error("{name} must be a finite number")]
     NotFinite { name: &'static str },
