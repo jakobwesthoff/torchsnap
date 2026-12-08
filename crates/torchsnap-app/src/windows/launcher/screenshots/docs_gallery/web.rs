@@ -87,7 +87,7 @@ pub(super) static WEB_BANGS_SYSTEM: SystemFixture = SystemFixture {
     apps: &[],
     panes: &[
         FixturePane {
-            id: "com.apple.Print-Scanner-Settings.extension",
+            id: "com.apple.Print-Scan-Settings.extension",
             name: "Printers & Scanners",
         },
         FixturePane {
