@@ -215,3 +215,102 @@ fn a_string_becomes_a_line_cleaned_and_cut_as_sanitized_makes_it() {
     assert_eq!(Line::from(long.clone()), Line::sanitized(&long));
     assert_eq!(Line::from("Copy").as_str(), "Copy");
 }
+
+// =========================================================
+// The shortcut for plain lines
+// =========================================================
+
+/// Every printable ASCII character, U+0020 to U+007E.
+fn printable_ascii() -> impl Iterator<Item = char> + Clone {
+    (b' '..=b'~').map(char::from)
+}
+
+#[test]
+fn the_cleaning_keeps_every_printable_ascii_character_as_one_grapheme() {
+    // The shortcut rests on this: a text of printable ASCII has nothing
+    // to clean, and its length in bytes is its length in graphemes. Every
+    // pair checks that no two of them join into one grapheme.
+    for first in printable_ascii() {
+        for second in printable_ascii() {
+            let pair = format!("{first}{second}");
+            assert_eq!(clean_text(&pair), pair, "{pair:?}");
+            assert_eq!(pair.graphemes(true).count(), 2, "{pair:?}");
+        }
+    }
+}
+
+#[test]
+fn only_printable_ascii_up_to_the_line_limit_is_a_plain_line() {
+    let every_printable: String = printable_ascii().collect();
+    assert!(is_plain_line(""));
+    assert!(is_plain_line(&every_printable));
+    assert!(is_plain_line(&"x".repeat(MAX_LINE_GRAPHEMES)));
+
+    assert!(!is_plain_line(&"x".repeat(MAX_LINE_GRAPHEMES + 1)));
+    for control in (0u8..b' ').chain([0x7f]).map(char::from) {
+        assert!(!is_plain_line(&format!("a{control}b")), "{control:?}");
+    }
+    for other in ["café", "it’s", "😀", "e\u{301}"] {
+        assert!(!is_plain_line(other), "{other:?}");
+    }
+}
+
+/// Texts on both sides of the shortcut: plain ASCII, ASCII with control
+/// characters, tabs and line breaks, the line limit and one past it, and
+/// text outside ASCII.
+fn shortcut_inputs() -> Vec<String> {
+    let mut inputs: Vec<String> = [
+        "",
+        "Copy",
+        " leading and trailing ",
+        "a\tb",
+        "a\nb",
+        "a\r\nb",
+        "\u{7f}",
+        "😀 app",
+        "\u{1F44D}\u{1F3FD} Like",
+        KISS,
+        "e\u{301}tude",
+        "it’s",
+        "naïve café",
+        "a\u{202e}b",
+        "a\u{200b}b",
+        "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
+    ]
+    .map(String::from)
+    .to_vec();
+    inputs.push(printable_ascii().collect());
+    inputs.extend((0u8..0x80).map(|byte| format!("a{}b", char::from(byte))));
+
+    let limit = MAX_LINE_GRAPHEMES;
+    let cycled = |length: usize| printable_ascii().cycle().take(length).collect::<String>();
+    inputs.push(cycled(limit));
+    inputs.push(cycled(limit + 1));
+    inputs.push("x".repeat(limit - 1));
+    inputs.push("x".repeat(limit));
+    inputs.push("x".repeat(limit + 1));
+    inputs.push(format!("{}\t", "x".repeat(limit - 1)));
+    inputs.push(format!("{}\u{0}", "x".repeat(limit)));
+    // At the limit in graphemes but past it in bytes.
+    inputs.push(format!("{}’", "x".repeat(limit - 1)));
+    inputs.push(format!("{}’", "x".repeat(limit)));
+    inputs
+}
+
+#[test]
+fn clean_line_gives_what_the_full_cleaning_gives() {
+    for input in shortcut_inputs() {
+        assert_eq!(clean_line(&input), clean_and_cut_line(&input), "{input:?}");
+    }
+}
+
+#[test]
+fn a_line_accepts_and_refuses_what_the_full_check_does() {
+    for input in shortcut_inputs() {
+        assert_eq!(
+            Line::new(input.as_str()),
+            check_line(&input).map(|()| Line(input.clone())),
+            "{input:?}"
+        );
+    }
+}

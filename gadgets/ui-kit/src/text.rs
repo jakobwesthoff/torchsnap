@@ -46,8 +46,28 @@ pub const MAX_LINE_GRAPHEMES: usize = 256;
 /// A line of text as the validator cleans it: cleaned, and cut at the
 /// host's grapheme limit of a line.
 pub fn clean_line(raw: &str) -> String {
+    if is_plain_line(raw) {
+        return raw.to_owned();
+    }
+    clean_and_cut_line(raw)
+}
+
+/// [`clean_line`] for any text, without its shortcut for a plain line.
+fn clean_and_cut_line(raw: &str) -> String {
     let cleaned = clean_text(raw);
     cut_graphemes(&cleaned, MAX_LINE_GRAPHEMES).unwrap_or(cleaned)
+}
+
+/// Whether `text` is printable ASCII (U+0020 to U+007E) and at most
+/// [`MAX_LINE_GRAPHEMES`] bytes long, which makes it a line as it is: the
+/// cleaning removes none of these characters, as none is a control, bidi,
+/// invisible or tag character or a combining mark, and each is one
+/// grapheme of one byte, so the text fits a line. Every text of a row, a
+/// view and the host's check of them becomes a line, and for such text a
+/// byte scan answers in place of the cleaning's two grapheme walks and
+/// their allocations.
+fn is_plain_line(text: &str) -> bool {
+    text.len() <= MAX_LINE_GRAPHEMES && text.bytes().all(|byte| matches!(byte, b' '..=b'~'))
 }
 
 /// The most characters one block of text holds.
@@ -115,11 +135,8 @@ impl Line {
     /// `text` as a line, or why it does not fit one.
     pub fn new(text: impl Into<String>) -> Result<Line, UnfitText> {
         let text = text.into();
-        if clean_text(&text) != text {
-            return Err(UnfitText::Unclean);
-        }
-        if cut_graphemes(&text, MAX_LINE_GRAPHEMES).is_some() {
-            return Err(UnfitText::LongLine);
+        if !is_plain_line(&text) {
+            check_line(&text)?;
         }
         Ok(Line(text))
     }
@@ -137,6 +154,18 @@ impl Line {
     pub fn into_string(self) -> String {
         self.0
     }
+}
+
+/// [`Line::new`]'s check for any text, without its shortcut for a plain
+/// line.
+fn check_line(text: &str) -> Result<(), UnfitText> {
+    if clean_text(text) != text {
+        return Err(UnfitText::Unclean);
+    }
+    if cut_graphemes(text, MAX_LINE_GRAPHEMES).is_some() {
+        return Err(UnfitText::LongLine);
+    }
+    Ok(())
 }
 
 /// A string as a line, cleaned and cut as [`Line::sanitized`] does, so a
