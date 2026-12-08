@@ -87,6 +87,82 @@ fn a_pulsing_bar_holds_still_at_full_opacity_when_motion_is_reduced(cx: &mut Tes
     assert_eq!(pulsing_fill_alpha(cx, true), 1.0);
 }
 
+/// Opens a window with a sliding bar, with Reduce Motion as given.
+fn open_sliding(cx: &mut TestAppContext, reduce_motion: bool) -> &mut VisualTestContext {
+    cx.update(|cx| {
+        Theme::force(WindowAppearance::Light, cx);
+        Theme::set_reduce_motion(reduce_motion, cx);
+    });
+    probe(cx, || {
+        ProgressBar::new("s", "Download")
+            .sliding()
+            .into_any_element()
+    })
+    .1
+}
+
+/// Where the sliding segment's left edge and width stand in the last
+/// frame, as shares of the track's width.
+fn segment_share(cx: &mut VisualTestContext) -> (f32, f32) {
+    let track = cx.debug_bounds("probe").expect("laid out");
+    let segment = cx
+        .debug_bounds("progress-fill")
+        .expect("the segment is drawn");
+    let width = f32::from(track.size.width);
+    (
+        f32::from(segment.origin.x - track.origin.x) / width,
+        f32::from(segment.size.width) / width,
+    )
+}
+
+#[gpui::test]
+fn a_sliding_segment_is_a_share_of_the_track_that_moves_right_with_the_app_clock(
+    cx: &mut TestAppContext,
+) {
+    let cx = open_sliding(cx, false);
+    let (start, width) = segment_share(cx);
+    assert!((width - SLIDE_SEGMENT).abs() < 1e-3, "{width}");
+    assert!(start < 0.0, "the segment enters from outside: {start}");
+    cx.executor().advance_clock(SLIDE_PERIOD / 2);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    let (middle, _) = segment_share(cx);
+    assert!(
+        (middle - (1.0 - SLIDE_SEGMENT) / 2.0).abs() < 1e-3,
+        "half a run later the segment is centred: {middle}"
+    );
+}
+
+#[gpui::test]
+fn a_sliding_bar_starts_again_after_a_run(cx: &mut TestAppContext) {
+    let cx = open_sliding(cx, false);
+    let (start, _) = segment_share(cx);
+    cx.executor().advance_clock(SLIDE_PERIOD);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!((segment_share(cx).0 - start).abs() < 1e-3);
+}
+
+#[gpui::test]
+fn a_sliding_bar_holds_still_as_a_full_bar_when_motion_is_reduced(cx: &mut TestAppContext) {
+    let cx = open_sliding(cx, true);
+    assert_eq!(segment_share(cx), (0.0, 1.0));
+}
+
+#[test]
+fn the_segment_runs_from_outside_the_left_edge_to_the_right_edge() {
+    assert_eq!(slide_offset(0.0), -SLIDE_SEGMENT);
+    assert!((slide_offset(1.0) - 1.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_sliding_bar_has_the_progress_role_and_its_label() {
+    assert_eq!(
+        ProgressBar::new("s", "Download").sliding().accessible(),
+        &Accessible::labelled(Role::ProgressIndicator, "Download")
+    );
+}
+
 #[test]
 fn a_fraction_is_limited_to_the_range_of_the_bar() {
     let table = [
@@ -106,10 +182,15 @@ fn a_fraction_is_limited_to_the_range_of_the_bar() {
 
 #[gpui::test]
 fn the_bar_takes_its_fixed_height(cx: &mut TestAppContext) {
-    for pulsing in [false, true] {
+    for mode in 0..3 {
         let height = laid_out_height(cx, move || {
             let bar = ProgressBar::new("p", "Download").fraction(0.5);
-            if pulsing { bar.pulsing() } else { bar }.into_any_element()
+            match mode {
+                0 => bar,
+                1 => bar.pulsing(),
+                _ => bar.sliding(),
+            }
+            .into_any_element()
         });
         assert_eq!(height, ProgressBar::HEIGHT);
     }

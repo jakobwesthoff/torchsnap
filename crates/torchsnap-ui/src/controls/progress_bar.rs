@@ -2,15 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `ProgressBar`: a determinate fill, or a pulsing bar for work of
-//! unknown length.
+//! The `ProgressBar`: a determinate fill, or a pulsing or sliding bar for
+//! work of unknown length.
 
 use std::time::Duration;
 
 use gpui::{
     Animation, AnimationExt as _, App, ElementId, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, pulsating_between,
-    px, relative,
+    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, ease_in_out,
+    pulsating_between, px, relative,
 };
 
 use crate::a11y::{Accessible, Role};
@@ -21,6 +21,7 @@ enum Progress {
     /// Share of the work done, 0 to 1.
     Fraction(f32),
     Pulsing,
+    Sliding,
 }
 
 /// `fraction` limited to 0 to 1. A fraction that is not a number counts
@@ -67,6 +68,14 @@ impl ProgressBar {
         self
     }
 
+    /// Shows work whose length is unknown as a short segment that runs
+    /// across the track and starts again from the left.
+    #[must_use]
+    pub fn sliding(mut self) -> Self {
+        self.progress = Progress::Sliding;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn accessible(&self) -> &Accessible {
         &self.accessible
@@ -87,6 +96,7 @@ impl RenderOnce for ProgressBar {
             .h(px(Self::HEIGHT))
             .rounded_full()
             .overflow_hidden()
+            .relative()
             .bg(palette.track);
         let track = match self.progress {
             Progress::Fraction(fraction) => track
@@ -96,6 +106,21 @@ impl RenderOnce for ProgressBar {
                 .child(fill.w(relative(fraction))),
             // With Reduce Motion on, the bar of unknown length is a full,
             // still bar: the pulse is the only thing that says "working".
+            // A segment that stands still says nothing, so Reduce Motion
+            // shows the same full bar as for a pulse.
+            Progress::Sliding if Theme::of(cx).reduce_motion => track.child(fill.w_full()),
+            Progress::Sliding => track.child(
+                fill.absolute()
+                    .top_0()
+                    .w(relative(SLIDE_SEGMENT))
+                    .with_animation(
+                        (self.id, "slide"),
+                        Animation::new(SLIDE_PERIOD)
+                            .repeat_synced()
+                            .with_easing(ease_in_out),
+                        |segment, progress| segment.left(relative(slide_offset(progress))),
+                    ),
+            ),
             Progress::Pulsing if Theme::of(cx).reduce_motion => track.child(fill.w_full()),
             Progress::Pulsing => track.child(
                 fill.w_full().with_animation(
@@ -116,6 +141,20 @@ impl RenderOnce for ProgressBar {
 /// One full dim-and-brighten of a pulsing bar, and one cycle of an
 /// `animate` pulse or slide.
 pub(crate) const PULSE_PERIOD: Duration = Duration::from_millis(1400);
+
+/// One run of the sliding segment from the left edge to the right one.
+pub(crate) const SLIDE_PERIOD: Duration = Duration::from_millis(1200);
+
+/// The share of the track the sliding segment is wide.
+pub(crate) const SLIDE_SEGMENT: f32 = 0.3;
+
+/// Where the left edge of the sliding segment stands at `progress` of a
+/// run, as a share of the track: from one segment width left of the track,
+/// so the segment enters from outside, to the right edge, so it leaves
+/// the same way.
+pub(crate) fn slide_offset(progress: f32) -> f32 {
+    -SLIDE_SEGMENT + (1.0 + SLIDE_SEGMENT) * progress
+}
 
 #[cfg(test)]
 #[path = "progress_bar_tests.rs"]
