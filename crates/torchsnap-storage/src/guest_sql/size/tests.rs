@@ -297,8 +297,25 @@ fn deleting_many_rows_of_an_fts5_index_at_the_bound_fails_as_full() {
 // What a refused write does to the gadget's transaction
 // =========================================================
 
+/// What SQLite's rollback of the gadget's transaction adds to the error of
+/// the write that caused it.
+const ROLLED_BACK: &str = "the statement failed and SQLite rolled the transaction back";
+
+/// Writes 64 KiB rows until the bound refuses one, and returns that one's
+/// error.
+fn write_until_full(database: &GuestDatabase) -> GuestSqlError {
+    (0..32)
+        .find_map(|_| {
+            let result = execute(database, "INSERT INTO blobs (v) VALUES (randomblob(65536))");
+            is_full(&result).then(|| result.expect_err("a full write failed"))
+        })
+        .expect("2 MiB went into a database bounded at 1 MiB")
+}
+
 /// A single-row insert has no statement journal, so SQLite rolls back the
-/// whole transaction and the gadget's own `COMMIT` finds none.
+/// whole transaction. The full write says so, the gadget's next write is
+/// refused instead of running outside the transaction, and its `COMMIT`
+/// fails with the reason and ends the transaction.
 #[test]
 fn a_single_row_write_past_the_bound_ends_the_gadget_s_transaction() {
     let dir = tempfile::tempdir().expect("create temp dir");
@@ -306,23 +323,43 @@ fn a_single_row_write_past_the_bound_ends_the_gadget_s_transaction() {
     execute(&database, "BEGIN").expect("begin");
     execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("an early row");
 
-    let refused = (0..32).find_map(|_| {
-        let result = execute(
-            &database,
-            "INSERT INTO blobs (v) VALUES (randomblob(65536))",
-        );
-        is_full(&result).then_some(())
-    });
+    let full = write_until_full(&database);
+    let next = execute(&database, "INSERT INTO blobs (v) VALUES (x'02')");
     let commit = execute(&database, "COMMIT");
 
+    assert!(full.to_string().contains(ROLLED_BACK), "{full}");
     assert!(
-        refused.is_some(),
-        "2 MiB went into a database bounded at 1 MiB"
+        matches!(&next, Err(error) if error.to_string().contains("end it with ROLLBACK")),
+        "{next:?}"
     );
     assert!(
-        matches!(&commit, Err(GuestSqlError::Failed(error))
-            if format!("{error:#}").contains("cannot commit - no transaction is active")),
+        matches!(&commit, Err(error) if error.to_string().contains("nothing was committed")),
         "{commit:?}"
+    );
+    assert_eq!(count(&database, "blobs"), 0);
+}
+
+/// The same for a transaction the gadget holds as a resource, which its
+/// rollback ends.
+#[test]
+fn a_single_row_write_past_the_bound_ends_a_transaction_resource() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let database = open_with(&db_path(&dir), &[SCHEMA], small(MIB));
+    let transaction = database
+        .begin(crate::TransactionMode::Immediate, roomy())
+        .expect("begin");
+    execute(&database, "INSERT INTO blobs (v) VALUES (x'01')").expect("an early row");
+
+    let full = write_until_full(&database);
+    let next = execute(&database, "INSERT INTO blobs (v) VALUES (x'02')");
+    database
+        .rollback(transaction, roomy())
+        .expect("the rollback ends it");
+
+    assert!(full.to_string().contains(ROLLED_BACK), "{full}");
+    assert!(
+        matches!(&next, Err(error) if error.to_string().contains("end it with its rollback")),
+        "{next:?}"
     );
     assert_eq!(count(&database, "blobs"), 0);
 }
@@ -341,10 +378,12 @@ fn a_many_row_write_past_the_bound_fails_alone_and_the_transaction_goes_on() {
         "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c LIMIT 32) \
          INSERT INTO blobs (v) SELECT randomblob(65536) FROM c",
     );
+    execute(&database, "INSERT INTO blobs (v) VALUES (x'02')").expect("the transaction goes on");
     execute(&database, "COMMIT").expect("the transaction is still open");
 
     assert!(is_full(&refused), "{refused:?}");
-    assert_eq!(count(&database, "blobs"), 1);
+    assert!(!format!("{refused:?}").contains(ROLLED_BACK), "{refused:?}");
+    assert_eq!(count(&database, "blobs"), 2);
 }
 
 /// FTS5 keeps its index writes in memory until the commit, so the inserts

@@ -10,6 +10,8 @@ Amends [10. Give every gadget its own SQL database and file storage, confined to
 
 Amends [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
+Amended by [70. Refuse a gadget's calls after SQLite rolled back its transaction until the gadget ends it](0070-refuse-a-gadget-s-calls-after-sqlite-rolled-back-its-transaction-until-the-gadget-ends-it.md)
+
 ## Context
 
 A gadget that writes many rows made one `execute` call for each: one round

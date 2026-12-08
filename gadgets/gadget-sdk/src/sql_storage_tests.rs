@@ -531,6 +531,149 @@ fn a_failing_statement_leaves_the_transaction_open_for_the_gadget_to_end() {
     assert_eq!(count(&db), 1);
 }
 
+// =========================================================
+// A transaction SQLite rolled back
+// =========================================================
+
+/// Fails on the name `a`, which the tests insert first, and makes SQLite
+/// roll back the transaction it runs in.
+const ROLLING_BACK: &str = "INSERT OR ROLLBACK INTO items (name) VALUES ('a')";
+
+const NOTE: &str = "the statement failed and SQLite rolled the transaction back";
+
+fn refused_until(error: &SqlError, end: &str) -> bool {
+    matches!(error, SqlError::InvalidStatement(text)
+        if text.contains(&format!("end it with {end} before running another statement")))
+}
+
+#[test]
+fn after_sqlite_rolled_back_a_begun_transaction_every_statement_fails_until_rollback() {
+    let db = items();
+    db.execute("BEGIN", &[]).expect("begins");
+    db.execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+
+    let failed = db
+        .execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+    let write = db
+        .execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect_err("refused");
+    let read = db
+        .query("SELECT count(*) FROM items", &[])
+        .expect_err("refused");
+    let batch = db
+        .execute_batch(INSERT_NAME, &named(&["c"]))
+        .expect_err("refused");
+    db.execute("ROLLBACK", &[]).expect("the rollback ends it");
+    db.execute(INSERT_NAME, &[SqlValue::from("d")])
+        .expect("the next write runs");
+
+    assert!(
+        matches!(&failed, SqlError::Constraint(text) if text.contains(NOTE)),
+        "{failed:?}"
+    );
+    assert!(refused_until(&write, "ROLLBACK"), "{write:?}");
+    assert!(refused_until(&read, "ROLLBACK"), "{read:?}");
+    assert!(refused_until(&batch.error, "ROLLBACK"), "{batch:?}");
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn a_commit_after_sqlite_rolled_back_a_begun_transaction_fails_and_ends_it() {
+    let db = items();
+    db.execute("BEGIN", &[]).expect("begins");
+    db.execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+    db.execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+
+    let commit = db.execute("COMMIT", &[]).expect_err("nothing to commit");
+    db.execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect("the commit ended it");
+
+    assert!(
+        matches!(&commit, SqlError::InvalidStatement(text) if text.contains("nothing was committed")),
+        "{commit:?}"
+    );
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn a_transaction_sqlite_rolled_back_refuses_statements_until_its_rollback() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+
+    let failed = transaction
+        .execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+    let write = transaction
+        .execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect_err("refused");
+    let another = db.begin(BeginMode::Deferred).err();
+    transaction.rollback().expect("the rollback ends it");
+    db.execute(INSERT_NAME, &[SqlValue::from("c")])
+        .expect("the next write runs");
+
+    assert!(
+        matches!(&failed, SqlError::Constraint(text) if text.contains(NOTE)),
+        "{failed:?}"
+    );
+    assert!(refused_until(&write, "its rollback"), "{write:?}");
+    assert!(
+        another
+            .as_ref()
+            .is_some_and(|error| refused_until(error, "its rollback")),
+        "{another:?}"
+    );
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn the_commit_of_a_transaction_sqlite_rolled_back_fails_and_ends_it() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+    transaction
+        .execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+
+    let commit = transaction.commit().expect_err("nothing to commit");
+    db.execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect("the commit ended it");
+
+    assert!(
+        matches!(&commit, SqlError::InvalidStatement(text) if text.contains("nothing was committed")),
+        "{commit:?}"
+    );
+    assert_eq!(count(&db), 1);
+}
+
+/// `?` drops the transaction at the first failure, which ends it, so the
+/// next call of the gadget runs.
+#[test]
+fn a_function_that_leaves_with_sqlite_s_rollback_leaves_nothing_behind() {
+    fn import(db: &SqlHandle) -> Result<(), SqlError> {
+        let transaction = db.begin(BeginMode::Immediate)?;
+        transaction.execute(INSERT_NAME, &[SqlValue::from("a")])?;
+        transaction.execute(ROLLING_BACK, &[])?;
+        transaction.execute(INSERT_NAME, &[SqlValue::from("b")])?;
+        transaction.commit()
+    }
+    let db = items();
+
+    assert!(import(&db).is_err());
+
+    assert_eq!(count(&db), 0);
+    db.execute(INSERT_NAME, &[SqlValue::from("c")])
+        .expect("nothing is left to end");
+}
+
 #[test]
 fn a_connection_that_could_not_open_fails_begin_and_batch_with_its_error() {
     let handle = SqlHandle {

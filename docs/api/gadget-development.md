@@ -3096,6 +3096,21 @@ while a `Transaction` is open, fail with `InvalidStatement`. A transaction
 you begin with a `BEGIN` statement is not tied to a task and stays open
 until the instance ends, where the host rolls it back as before.
 
+Some failures make SQLite roll back the whole transaction: a single-row
+write past the database's size bound, an interrupt at the call's time
+limit, a constraint resolved with `OR ROLLBACK`. A statement that writes
+many rows into a table with a constraint keeps a journal of its own and
+fails alone, and the transaction goes on. After a rollback by SQLite the
+failing statement's error says so where its case carries a text (`Full`
+carries none), and every later call, a query included, fails with
+`InvalidStatement` ("SQLite rolled the transaction back when an earlier
+statement failed: end it with ROLLBACK before running another statement")
+until you end the transaction: with a `ROLLBACK` statement after a
+`BEGIN`, or with `rollback()` or a drop of the `Transaction`. A `COMMIT`
+or `commit()` then fails ("nothing was committed") and ends it too. So no
+write lands outside the transaction, and code that passes errors on with
+`?` stops at the first failure.
+
 `db.vacuum()` asks the host to run SQLite's `VACUUM` on the gadget's
 database, which rebuilds the file without the free pages deleted rows
 left, so it shrinks. It runs under the call's time limit like a

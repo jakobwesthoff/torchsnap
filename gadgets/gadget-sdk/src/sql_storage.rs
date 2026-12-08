@@ -127,6 +127,15 @@ impl SqlHandle {
 
     /// Execute a statement that modifies data (INSERT, UPDATE, DELETE) and
     /// return the number of rows it changed.
+    ///
+    /// In a transaction, some failures make SQLite roll back the whole
+    /// transaction: a full database, an interrupt at the call's time limit,
+    /// a constraint resolved with `OR ROLLBACK`. Where the error's case
+    /// carries a text, it says so. Every later call, a query included, then
+    /// fails with [`SqlError::InvalidStatement`] until the gadget ends the
+    /// transaction: with a `ROLLBACK` statement after its own `BEGIN`, or by
+    /// rolling back or dropping its [`Transaction`]. A commit then fails
+    /// and ends the transaction as well.
     pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
         let params = to_host(params);
         self.open()?.execute(sql, &params).map_err(Into::into)
@@ -236,7 +245,8 @@ pub struct Transaction<'handle> {
 
 impl Transaction<'_> {
     /// [`SqlHandle::execute`], inside the transaction. A failing statement
-    /// leaves the transaction open.
+    /// leaves the transaction open, unless SQLite rolled it back (see
+    /// [`SqlHandle::execute`]).
     pub fn execute(&self, sql: &str, params: &[SqlValue]) -> Result<u64, SqlError> {
         self.handle.execute(sql, params)
     }

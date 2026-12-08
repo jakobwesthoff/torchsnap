@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use rusqlite::Connection;
+use torchsnap_gadget_sql::batch::{AfterRollback, RolledBack, RolledBackBySqlite};
 use torchsnap_gadget_sql::limits::{MigrationTooLarge, TOO_LARGE};
 
 use super::SqlValue;
@@ -305,8 +306,14 @@ struct Shared {
     /// gives the migrations up can interrupt them.
     interrupt: Mutex<Option<rusqlite::InterruptHandle>>,
     /// The transaction the gadget holds as a resource, 0 for none. The
-    /// worker clears it when SQLite ended the transaction itself.
+    /// worker clears it when the transaction ended, and keeps it while
+    /// `rolled_back` waits for the gadget to end it.
     transaction: std::sync::atomic::AtomicU64,
+    /// Set when SQLite rolled back the gadget's transaction after one of
+    /// its statements failed, until the gadget ends the transaction:
+    /// the one `transaction` names, or one it began with a statement when
+    /// that is 0.
+    rolled_back: AtomicBool,
     /// The last number handed to a transaction.
     last_transaction: std::sync::atomic::AtomicU64,
 }
@@ -318,6 +325,54 @@ impl Shared {
 
     fn given_up(&self) -> bool {
         self.unusable.load(Ordering::SeqCst) || *self.worker() == Worker::Abandoned
+    }
+
+    /// The transaction SQLite rolled back that the gadget has not ended.
+    fn rolled_back(&self) -> Option<RolledBack> {
+        if !self.rolled_back.load(Ordering::SeqCst) {
+            return None;
+        }
+        Some(if self.transaction.load(Ordering::SeqCst) == 0 {
+            RolledBack::Begun
+        } else {
+            RolledBack::Held
+        })
+    }
+
+    /// Forgets the transaction SQLite rolled back, which the gadget ended.
+    fn end_rolled_back(&self) {
+        self.rolled_back.store(false, Ordering::SeqCst);
+        self.transaction.store(0, Ordering::SeqCst);
+    }
+
+    /// Refuses a call that cannot end the gadget's transaction (a batch, a
+    /// begin, a vacuum) while SQLite's rollback of it is not ended.
+    fn refuse_rolled_back(&self) -> anyhow::Result<()> {
+        match self.rolled_back() {
+            Some(rolled_back) => Err(anyhow::Error::new(rolled_back.refusal())),
+            None => Ok(()),
+        }
+    }
+
+    /// The answer to the gadget's statement `sql` while SQLite's rollback
+    /// of its transaction is not ended, `None` when there is none. A
+    /// statement ends only a transaction the gadget began with one.
+    fn answer_rolled_back(&self, sql: &str) -> Option<anyhow::Result<()>> {
+        let answer = match self.rolled_back()? {
+            RolledBack::Held => Err(RolledBack::Held.refusal()),
+            RolledBack::Begun => match torchsnap_gadget_sql::batch::after_rollback(sql) {
+                AfterRollback::Ended => {
+                    self.end_rolled_back();
+                    Ok(())
+                }
+                AfterRollback::EndedFailing(error) => {
+                    self.end_rolled_back();
+                    Err(error)
+                }
+                AfterRollback::Refused(error) => Err(error),
+            },
+        };
+        Some(answer.map_err(anyhow::Error::new))
     }
 }
 
@@ -404,6 +459,7 @@ impl GuestDatabase {
             given_up_at: OnceLock::new(),
             interrupt: Mutex::new(None),
             transaction: std::sync::atomic::AtomicU64::new(0),
+            rolled_back: AtomicBool::new(false),
             last_transaction: std::sync::atomic::AtomicU64::new(0),
         });
         let (jobs, job_queue) = mpsc::channel::<Job>();
@@ -484,7 +540,12 @@ impl GuestDatabase {
         bounds: StatementBounds,
     ) -> Result<usize, GuestSqlError> {
         self.refuse_while_transaction_is_open(&sql)?;
-        self.run(bounds, move |conn, bounds, guest| {
+        let ends_transaction = torchsnap_gadget_sql::batch::transaction_end(&sql).is_some();
+        let shared = Arc::clone(&self.shared);
+        self.run_ending(bounds, ends_transaction, move |conn, bounds, guest| {
+            if let Some(answer) = shared.answer_rolled_back(&sql) {
+                return answer.map(|()| 0);
+            }
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let executed = execute_looking(conn, &sql, &params, guest.clock.schema_look());
             guard.report(executed)
@@ -501,7 +562,9 @@ impl GuestDatabase {
         rows: Vec<Vec<SqlValue>>,
         bounds: StatementBounds,
     ) -> Result<usize, BatchError> {
+        let shared = Arc::clone(&self.shared);
         let ran = self.run(bounds, move |conn, bounds, guest| {
+            shared.refuse_rolled_back()?;
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let ran = torchsnap_gadget_sql::batch::execute_batch(
                 conn,
@@ -535,6 +598,7 @@ impl GuestDatabase {
         let id = self.shared.last_transaction.fetch_add(1, Ordering::SeqCst) + 1;
         let shared = Arc::clone(&self.shared);
         self.run(bounds, move |conn, bounds, guest| {
+            shared.refuse_rolled_back()?;
             if !conn.is_autocommit() {
                 return Err(anyhow::Error::new(refusal(
                     "a transaction is already open: end it before beginning another",
@@ -552,7 +616,8 @@ impl GuestDatabase {
     }
 
     /// Commits the transaction `id`. A commit that fails leaves the
-    /// transaction open for the gadget to roll back.
+    /// transaction open for the gadget to roll back, unless SQLite rolled
+    /// it back before: the commit then fails and ends it.
     pub fn commit(
         &self,
         transaction: TransactionId,
@@ -577,9 +642,18 @@ impl GuestDatabase {
         bounds: StatementBounds,
     ) -> Result<(), GuestSqlError> {
         let shared = Arc::clone(&self.shared);
-        self.run(bounds, move |conn, bounds, guest| {
+        self.run_ending(bounds, true, move |conn, bounds, guest| {
             if shared.transaction.load(Ordering::SeqCst) != transaction.0 {
                 return Err(anyhow::Error::new(refusal("the transaction has ended")));
+            }
+            if shared.rolled_back().is_some() {
+                shared.end_rolled_back();
+                return match statement {
+                    "ROLLBACK" => Ok(()),
+                    _ => Err(anyhow::Error::new(
+                        torchsnap_gadget_sql::batch::commit_after_rollback(),
+                    )),
+                };
             }
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let ended = conn.execute_batch(statement);
@@ -589,8 +663,8 @@ impl GuestDatabase {
 
     /// Rolls the transaction `id` back because the gadget let go of its
     /// handle without ending it, and returns whether it was still open. A
-    /// transaction that ended, or a database that was given up, has nothing
-    /// to roll back.
+    /// transaction that ended, one SQLite rolled back, or a database that
+    /// was given up has nothing to roll back.
     pub fn end_dropped(&self, transaction: TransactionId) -> Result<bool, GuestSqlError> {
         if self.shared.transaction.load(Ordering::SeqCst) != transaction.0 {
             return Ok(false);
@@ -599,16 +673,23 @@ impl GuestDatabase {
     }
 
     /// Refuses a statement that begins, ends or nests a transaction while
-    /// the gadget holds one as a resource.
+    /// the gadget holds one as a resource. One that SQLite rolled back
+    /// refuses every statement on the worker
+    /// ([`Shared::answer_rolled_back`]).
     fn refuse_while_transaction_is_open(&self, sql: &str) -> Result<(), GuestSqlError> {
-        if self.shared.transaction.load(Ordering::SeqCst) == 0 {
+        if self.shared.transaction.load(Ordering::SeqCst) == 0
+            || self.shared.rolled_back.load(Ordering::SeqCst)
+        {
             return Ok(());
         }
         torchsnap_gadget_sql::batch::refuse_transaction_control(sql)
             .map_err(|error| GuestSqlError::Failed(anyhow::Error::new(error)))
     }
 
-    /// Runs a query and returns its rows.
+    /// Runs a query and returns its rows. While SQLite's rollback of the
+    /// gadget's transaction is not ended, a query is refused like any other
+    /// statement: it would read the database without the transaction's
+    /// writes while the gadget takes them for still there.
     pub fn query(
         &self,
         sql: String,
@@ -616,7 +697,12 @@ impl GuestDatabase {
         bounds: StatementBounds,
     ) -> Result<Vec<Vec<SqlValue>>, GuestSqlError> {
         self.refuse_while_transaction_is_open(&sql)?;
-        self.run(bounds, move |conn, bounds, guest| {
+        let ends_transaction = torchsnap_gadget_sql::batch::transaction_end(&sql).is_some();
+        let shared = Arc::clone(&self.shared);
+        self.run_ending(bounds, ends_transaction, move |conn, bounds, guest| {
+            if let Some(answer) = shared.answer_rolled_back(&sql) {
+                return answer.map(|()| Vec::new());
+            }
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let queried = query_map_looking(
                 conn,
@@ -634,7 +720,9 @@ impl GuestDatabase {
     /// of the gadget runs (`torchsnap_gadget_sql::vacuum`).
     pub fn vacuum(&self, bounds: StatementBounds) -> Result<(), GuestSqlError> {
         let max_bytes = self.max_bytes;
+        let shared = Arc::clone(&self.shared);
         self.run(bounds, move |conn, bounds, guest| {
+            shared.refuse_rolled_back()?;
             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
             let vacuumed = guard.report(torchsnap_gadget_sql::vacuum::vacuum(conn));
             drop(guard);
@@ -666,7 +754,8 @@ impl GuestDatabase {
     /// Rolls back a transaction the gadget began with its own `BEGIN` and
     /// left open, and returns whether one was open. A database that was
     /// given up has nothing to roll back here: its worker closes the
-    /// connection, and closing rolls back.
+    /// connection, and closing rolls back. A transaction SQLite rolled back
+    /// is ended without a statement, and was not open.
     pub fn rollback_open_transaction(&self) -> Result<bool, GuestSqlError> {
         if self.shared.given_up() {
             return Ok(false);
@@ -676,7 +765,12 @@ impl GuestDatabase {
             max_result_bytes: 0,
             abort: None,
         };
-        self.run(bounds, |conn, _bounds, _guest| {
+        let shared = Arc::clone(&self.shared);
+        self.run_ending(bounds, true, move |conn, _bounds, _guest| {
+            if shared.rolled_back().is_some() {
+                shared.end_rolled_back();
+                return Ok(false);
+            }
             if conn.is_autocommit() {
                 return Ok(false);
             }
@@ -687,9 +781,24 @@ impl GuestDatabase {
     }
 
     /// Sends `work` to the worker and waits for its answer within `bounds`.
+    /// `work` ends no transaction of the gadget.
     fn run<T: Send + 'static>(
         &self,
         bounds: StatementBounds,
+        work: impl FnOnce(&Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
+        + Send
+        + 'static,
+    ) -> Result<T, GuestSqlError> {
+        self.run_ending(bounds, false, work)
+    }
+
+    /// [`GuestDatabase::run`] for `work` that may end the gadget's
+    /// transaction (`ends_transaction`): its failure is the failure of
+    /// that end, not a rollback by SQLite.
+    fn run_ending<T: Send + 'static>(
+        &self,
+        bounds: StatementBounds,
+        ends_transaction: bool,
         work: impl FnOnce(&Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
         + Send
         + 'static,
@@ -716,11 +825,20 @@ impl GuestDatabase {
                 cut: &job_cut,
                 clock,
             };
-            let result = charged(&owner, || work(conn, &job_bounds, guest));
-            // SQLite ends a transaction itself after some failures (a full
-            // disk, an interrupt), which leaves no transaction to hold.
-            if conn.is_autocommit() {
-                shared.transaction.store(0, Ordering::SeqCst);
+            let in_transaction = !conn.is_autocommit();
+            let mut result = charged(&owner, || work(conn, &job_bounds, guest));
+            // A transaction that ended under `work` either was ended by it
+            // or was rolled back by SQLite when `work` failed
+            // (`torchsnap_gadget_sql::batch` lists when). The gadget's next
+            // statements would then run outside any transaction, so it
+            // learns of the rollback and must end the transaction first.
+            if in_transaction && conn.is_autocommit() {
+                if result.is_err() && !ends_transaction {
+                    shared.rolled_back.store(true, Ordering::SeqCst);
+                    result = result.map_err(|error| error.context(RolledBackBySqlite));
+                } else {
+                    shared.transaction.store(0, Ordering::SeqCst);
+                }
             }
             torchsnap_base::best_effort::discard(
                 reply.send(result),
@@ -1115,6 +1233,10 @@ mod tests;
 #[cfg(test)]
 #[path = "batch_tests.rs"]
 mod batch;
+
+#[cfg(test)]
+#[path = "rolled_back_tests.rs"]
+mod rolled_back;
 
 /// The tests of the function replacements of `torchsnap_gadget_sql` on a
 /// gadget's connection.

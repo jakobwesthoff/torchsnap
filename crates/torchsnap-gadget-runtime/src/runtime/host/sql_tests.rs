@@ -1088,3 +1088,82 @@ fn the_end_of_the_instance_rolls_back_a_transaction_the_gadget_still_holds() {
         "the drain already rolled it back"
     );
 }
+
+// =========================================================
+// A transaction SQLite rolled back
+// =========================================================
+
+/// Fails on a name that may not be null and makes SQLite roll back the
+/// transaction it runs in.
+const ROLLING_BACK: &str = "INSERT OR ROLLBACK INTO items (name) VALUES (NULL)";
+
+#[test]
+fn a_gadget_reads_sqlite_s_rollback_of_its_transaction_and_ends_it_with_rollback() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    state
+        .execute_ok(handle(rep), "BEGIN".into(), vec![])
+        .expect("begin");
+    insert(&mut state, rep, "a");
+
+    let failed = HostSqlHandle::execute(&mut state, handle(rep), ROLLING_BACK.into(), vec![])
+        .expect("the call does not trap");
+    let next = HostSqlHandle::execute(
+        &mut state,
+        handle(rep),
+        INSERT_NAME.into(),
+        vec![Wit::Text("b".into())],
+    )
+    .expect("the call does not trap");
+    state
+        .execute_ok(handle(rep), "ROLLBACK".into(), vec![])
+        .expect("the rollback ends it");
+    insert(&mut state, rep, "c");
+
+    assert!(
+        matches!(&failed, Err(SqlError::Constraint(text))
+            if text.starts_with("execute: the statement failed and SQLite rolled the transaction back: ")),
+        "{failed:?}"
+    );
+    assert!(
+        matches!(&next, Err(SqlError::InvalidStatement(text))
+            if text.contains("end it with ROLLBACK before running another statement")),
+        "{next:?}"
+    );
+    assert_eq!(names(&mut state, rep), ["c"]);
+}
+
+#[test]
+fn a_gadget_s_commit_of_a_transaction_sqlite_rolled_back_fails_and_ends_it() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut state = state_with_sql_storage(items_storage(&dir));
+    let rep = open_handle(&mut state).rep();
+    let held = begin(&mut state, rep).rep();
+    insert(&mut state, rep, "a");
+    state
+        .execute_ok(handle(rep), ROLLING_BACK.into(), vec![])
+        .expect_err("the name may not be null");
+
+    let read = HostSqlHandle::query(
+        &mut state,
+        handle(rep),
+        "SELECT name FROM items".into(),
+        vec![],
+    )
+    .expect("the call does not trap");
+    let commit = HostTransaction::commit(&mut state, transaction(held)).expect("no trap");
+    insert(&mut state, rep, "b");
+
+    assert!(
+        matches!(&read, Err(SqlError::InvalidStatement(text))
+            if text.contains("end it with its rollback")),
+        "{read:?}"
+    );
+    assert!(
+        matches!(&commit, Err(SqlError::InvalidStatement(text))
+            if text.starts_with("commit: nothing was committed: SQLite rolled the transaction back")),
+        "{commit:?}"
+    );
+    assert_eq!(names(&mut state, rep), ["b"]);
+}

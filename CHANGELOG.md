@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- For gadget authors: when a statement fails and SQLite rolls back the
+  whole transaction it ran in, for example a single-row write into a full
+  database, the gadget's next statements no longer run outside the
+  transaction and land in the database at once. The failing statement's
+  error says that SQLite rolled the transaction back where its case carries
+  a text, and every later call, a query included, fails with
+  `InvalidStatement` until the gadget ends the transaction with `ROLLBACK`
+  or its transaction's `rollback()`. A `COMMIT` fails then with "nothing was
+  committed" and ends the transaction as well. The SDK's SQL fake does the
+  same.
+
 ## [0.17.0-beta.5] - 2026-12-08
 
 ### Added
