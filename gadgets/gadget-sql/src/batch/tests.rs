@@ -4,7 +4,10 @@
 
 use rusqlite::{Connection, params_from_iter};
 
-use super::{BatchFailure, execute_batch, refuse_transaction_control, refuse_unless_batchable};
+use super::{
+    AfterRollback, BatchFailure, RolledBack, TransactionEnd, after_rollback, execute_batch,
+    refuse_transaction_control, refuse_unless_batchable, transaction_end,
+};
 use crate::failure::{SqlFailure, classify};
 
 fn conn() -> Connection {
@@ -136,6 +139,128 @@ fn other_statements_pass_while_a_transaction_is_open() {
     ] {
         refuse_transaction_control(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
     }
+}
+
+// =========================================================
+// How a statement ends a transaction
+// =========================================================
+
+#[test]
+fn commit_and_end_end_a_transaction_as_a_commit() {
+    for sql in ["COMMIT", "commit transaction", "END", " -- done\n end;"] {
+        assert_eq!(transaction_end(sql), Some(TransactionEnd::Commit), "{sql}");
+    }
+}
+
+#[test]
+fn a_plain_rollback_ends_a_transaction_as_a_rollback() {
+    for sql in [
+        "ROLLBACK",
+        "rollback;",
+        "ROLLBACK TRANSACTION",
+        "  /* give up */ Rollback Transaction ; -- now\n",
+    ] {
+        assert_eq!(
+            transaction_end(sql),
+            Some(TransactionEnd::Rollback),
+            "{sql}"
+        );
+    }
+}
+
+/// These end a savepoint, which may leave the transaction open, or hold a
+/// statement past the `ROLLBACK`.
+#[test]
+fn savepoint_ends_and_a_rollback_with_more_after_it_are_no_plain_rollback() {
+    for sql in [
+        "ROLLBACK TO a",
+        "ROLLBACK TRANSACTION TO SAVEPOINT a",
+        "RELEASE a",
+        "release savepoint a",
+        "ROLLBACK; DELETE FROM items",
+    ] {
+        assert_eq!(
+            transaction_end(sql),
+            Some(TransactionEnd::Savepoint),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn other_statements_end_no_transaction() {
+    for sql in [
+        "BEGIN",
+        "SAVEPOINT a",
+        "INSERT INTO items (name) VALUES ('ROLLBACK')",
+        "SELECT 'COMMIT'",
+        "ROLLBACKS",
+        "",
+    ] {
+        assert_eq!(transaction_end(sql), None, "{sql}");
+    }
+}
+
+// =========================================================
+// A transaction SQLite rolled back
+// =========================================================
+
+fn text(error: &rusqlite::Error) -> String {
+    error.to_string()
+}
+
+#[test]
+fn a_rollback_ends_a_begun_transaction_sqlite_rolled_back() {
+    assert!(matches!(after_rollback("ROLLBACK"), AfterRollback::Ended));
+}
+
+#[test]
+fn a_commit_ends_a_begun_transaction_sqlite_rolled_back_and_fails() {
+    for sql in ["COMMIT", "END TRANSACTION"] {
+        match after_rollback(sql) {
+            AfterRollback::EndedFailing(error) => {
+                assert!(invalid(&error), "{sql}: {error:?}");
+                assert!(
+                    text(&error).starts_with("nothing was committed: SQLite rolled"),
+                    "{sql}: {error}"
+                );
+            }
+            other => panic!("{sql}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn every_other_statement_is_refused_until_the_gadget_rolls_back() {
+    for sql in [
+        "INSERT INTO items (name) VALUES ('a')",
+        "SELECT 1",
+        "BEGIN",
+        "ROLLBACK TO a",
+        "RELEASE a",
+    ] {
+        match after_rollback(sql) {
+            AfterRollback::Refused(error) => {
+                assert!(invalid(&error), "{sql}: {error:?}");
+                assert!(
+                    text(&error).contains("end it with ROLLBACK"),
+                    "{sql}: {error}"
+                );
+            }
+            other => panic!("{sql}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_held_transaction_sqlite_rolled_back_is_ended_through_its_resource() {
+    let refusal = RolledBack::Held.refusal();
+
+    assert!(invalid(&refusal), "{refusal:?}");
+    assert!(
+        text(&refusal).contains("end it with its rollback"),
+        "{refusal}"
+    );
 }
 
 // =========================================================
