@@ -26,6 +26,7 @@ use torchsnap_caps::ProvisionedCaps;
 use torchsnap_console::{Log, OpId};
 
 use super::epoch::CallBudget;
+use super::guest_output::GuestOutputs;
 use super::limits::{GuestLimiter, GuestLimits};
 use super::requests::{RequestAccess, RequestOwner, RequestTable, Stamp};
 
@@ -35,6 +36,9 @@ pub struct GadgetState {
     pub(crate) wasi_table: ResourceTable,
     /// Console handle whose records are about this gadget.
     pub(crate) console: Log,
+    /// The sinks the gadget's stdout and stderr write to. The instance
+    /// tells them when a guest call starts and ends.
+    pub(crate) output: GuestOutputs,
     /// The host operation that is calling the guest right now. Every
     /// guest call holds the store mutex for its whole duration, so
     /// one slot is enough. The instance writes it after it took the
@@ -104,6 +108,7 @@ impl GadgetState {
         gadget_id: GadgetId,
         wasi: WasiCtx,
         console: Log,
+        output: GuestOutputs,
         caps: Arc<ProvisionedCaps>,
         limits: &GuestLimits,
     ) -> Self {
@@ -112,6 +117,7 @@ impl GadgetState {
             wasi,
             wasi_table: ResourceTable::new(),
             console,
+            output,
             current_op: None,
             caps,
             gadget_source: None,
@@ -210,10 +216,12 @@ impl GadgetState {
                 },
             )))),
         });
+        let console = torchsnap_console::Collector::new(false).log();
         GadgetState::new(
             GadgetId::new("test-gadget").expect("a literal that follows the id rule"),
             wasi,
-            torchsnap_console::Collector::new(false).log(),
+            console.clone(),
+            GuestOutputs::new(&console),
             caps,
             &GuestLimits::default(),
         )

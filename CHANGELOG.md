@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A gadget's `println!` and `eprintln!` output now appears in the developer
+  console and, for `eprintln!`, in the log file, as records of the gadget
+  instead of going to the terminal the app was started from. A line from
+  stdout is a debug record and a line from stderr a warn record. A call
+  that prints more than 256 lines or 64 KiB per stream loses the excess,
+  and one warn record says how much.
+
 ## [0.17.0-beta.5] - 2026-12-08
 
 ### Added

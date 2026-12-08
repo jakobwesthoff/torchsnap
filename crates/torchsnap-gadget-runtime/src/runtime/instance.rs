@@ -592,6 +592,7 @@ impl Drop for GuestCall<'_> {
             .lock()
             .expect("call start not poisoned") = None;
         let state = self.store.data_mut();
+        state.output.end_call();
         state.current_op = None;
         state.request_access = RequestAccess::NONE;
         state.current_export = None;
@@ -654,6 +655,7 @@ impl WasmGadgetInstance {
             op.field("wait", waited);
         }
         store.data_mut().current_op = op.id();
+        store.data_mut().output.begin_call(op.id());
         store.data_mut().limiter.reset_denied();
         store.data_mut().request_access = RequestAccess::of(export);
         store.data_mut().current_export = Some(export);

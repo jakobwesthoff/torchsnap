@@ -33,6 +33,7 @@ use torchsnap_console::Log;
 use super::CompileFailed;
 use super::epoch::{CallTiming, EpochTicker, Verdict};
 use super::exports::GadgetExports;
+use super::guest_output::GuestOutputs;
 use super::instance::{CallBounds, SlowReport, WasmGadgetInstance, bound_hit};
 use super::into_anyhow;
 use super::limits::{CallClass, GuestLimits};
@@ -242,21 +243,16 @@ impl WasmRuntime {
         .map_err(into_anyhow)
         .context("link gadget imports")?;
 
-        // Minimal sandbox: no filesystem, no network, no env vars.
-        // Stdout/stderr inherited so a gadget's own prints reach the host terminal.
-        // TODO(redirect-gadget-stdout): see 01KQMDF6RGAVHAR6M4MM8VHXEB-route-gadget-stdout-and-stderr-to-the-host-logging-pipeline.md
+        // Minimal sandbox: no filesystem, no network, no env vars. The
+        // gadget's prints go to its console, not to the host's terminal.
+        let console = log.for_gadget(gadget_id.as_str());
+        let output = GuestOutputs::new(&console);
         let wasi = WasiCtxBuilder::new()
-            .inherit_stdout()
-            .inherit_stderr()
+            .stdout(output.stdout.clone())
+            .stderr(output.stderr.clone())
             .build();
 
-        let state = GadgetState::new(
-            gadget_id.clone(),
-            wasi,
-            log.for_gadget(gadget_id.as_str()),
-            caps,
-            &self.limits,
-        );
+        let state = GadgetState::new(gadget_id.clone(), wasi, console, output, caps, &self.limits);
 
         let mut store = Store::new(&self.engine, state);
         store.limiter(|state| &mut state.limiter);
