@@ -10,13 +10,13 @@ tags: [performance]
 # Decide whether a gadget view call does less work per keystroke
 
 Filed on 2026-12-08 after the Mac measurement of the Emoji Picker with
-`ui::Matcher` (`00779c394` to `c197f2dc3`), at Jakob's request, in case
+`ui::Matcher` (`76a9d3d81` to `6ec322cf8`), at Jakob's request, in case
 gadget views should get faster later. Jakob installed that build and found
 it fast enough, so nothing here is planned. An option, not a plan.
 
 ## Context
 
-On the Mac (release bundle `8ff70cb80`, isolated keystrokes, fresh
+On the Mac (release bundle `724988654`, isolated keystrokes, fresh
 profile), the picker's gadget call takes 9 to 17 ms per key, and the text
 change to the launcher's new tree 16 to 23 ms. Before the Matcher it was
 77 to 84 ms and 80 to 86 ms.

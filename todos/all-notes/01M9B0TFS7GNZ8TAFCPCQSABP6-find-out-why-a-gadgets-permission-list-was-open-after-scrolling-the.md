@@ -7,7 +7,7 @@ tags: [gpui-rewrite]
 ---
 # Find out why a gadget's permission list was open after scrolling the Gadgets page
 
-Seen on the Mac on 2026-12-08 (bundle of main at `aa53204aa`, fresh
+Seen on the Mac on 2026-12-08 (bundle of main at `8799d5485`, fresh
 throw-away profile, macOS set to show scroll bars always). After the
 Settings window's Gadgets page was scrolled to its end with the mouse
 wheel, the permission list of "Open URL" (Network · Opens links ·

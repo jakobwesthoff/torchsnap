@@ -28,8 +28,8 @@ the model crate's matcher", beta.2 to beta.4). It sends both passes
 through `ui::rank`, which runs `clean_line` twice on about 15 100 texts
 per key. With the v0.16.0 code the same nucleo search took 2.8 ms per key
 (measured as WASM on Linux, x86). The cleaning is fixed for every
-gadget: an ASCII fast path in `clean_line` (`e4ac47ece`), and `ui::Matcher`
-(`00779c394` to `c197f2dc3`) replaced `ui::rank`: it scores borrowed texts and
+gadget: an ASCII fast path in `clean_line` (`0eb1c5b6c`), and `ui::Matcher`
+(`76a9d3d81` to `6ec322cf8`) replaced `ui::rank`: it scores borrowed texts and
 cleans and lights only the rows it shows.
 
 Jakob then decided to keep fuzzy matching (asqr 251, 2026-12-08). The
