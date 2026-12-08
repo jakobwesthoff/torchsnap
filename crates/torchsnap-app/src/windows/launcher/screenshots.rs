@@ -2076,10 +2076,24 @@ fn fixture_mascot() -> super::mascot_lifecycle::PreparedMascot {
         mode: MascotMode::Sidekick,
         variant: "fixture".into(),
         info: None,
-        image: Arc::new(gpui::RenderImage::new(vec![image::Frame::new(pixels)])),
+        image: Arc::new(torchsnap_ui::image::render_image_from_rgba(pixels)),
         file_size: EDGE,
         random: false,
     }
+}
+
+/// GPUI draws a frame as BGRA, so the disc must reach the renderer the way
+/// a decoded mascot does, or its orange is drawn blue.
+#[test]
+fn the_fixture_mascot_is_drawn_in_its_own_colour() {
+    let mascot = fixture_mascot();
+    let pixels = torchsnap_ui::image::rgba_from_render_image(&mascot.image)
+        .expect("the fixture has one frame");
+    let centre = pixels.width() / 2;
+    assert_eq!(
+        pixels.get_pixel(centre, centre),
+        &image::Rgba([230, 90, 40, 255])
+    );
 }
 
 #[test]
