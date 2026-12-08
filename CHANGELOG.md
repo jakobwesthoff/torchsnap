@@ -7,40 +7,147 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-08
+
+Torchsnap 0.17 brings a new engine. The launcher and every other window
+are now native, drawn with GPUI instead of a web view, and gadgets show
+their views through Torchsnap instead of their own web pages. Torchsnap
+needs about a quarter of the memory 0.16 did. Your settings, gadgets and
+their data come along.
+
+Before you update:
+
+- Torchsnap now needs macOS 12.0 or newer, on Apple silicon as before. A
+  Mac with an older macOS is not offered the update; the update window
+  says which macOS it needs.
+- Gadgets made for Torchsnap 0.16 do not load. The bundled gadgets are
+  updated with the app. A gadget from elsewhere needs a new version built
+  for the gadget API 0.14; Settings names each gadget it could not load.
+- Settings carry over, but some of their names change in the file. Once
+  0.17 has saved its settings, 0.16 no longer finds those settings in the
+  file.
+- There is no theme choice any more. The windows follow the system's light
+  or dark appearance.
+
+If something goes wrong, please open an issue at
+<https://github.com/jakobwesthoff/torchsnap/issues> and attach the log
+file, `~/Library/Logs/Torchsnap/torchsnap.log`, and, if Torchsnap
+crashed, `crash.log` from
+`~/Library/Application Support/app.torchsnap/`. Both stay on your Mac
+until you send them.
+
+This list covers what changed since 0.16.0. Every step in between is in
+the sections of the 0.17.0 betas in
+[CHANGELOG.md](https://github.com/jakobwesthoff/torchsnap/blob/main/CHANGELOG.md).
+
+### Added
+
+- The Dictionary gadget looks up German and English words in the Ding word
+  list of TU Chemnitz. Type `dict` and a word, and Enter copies a
+  translation. Download the word list or import your own in the gadget's
+  settings.
+- Settings, General, "Show in Dock" makes Torchsnap a regular app with a
+  Dock icon, a Cmd+Tab entry and a menu bar. It is off by default.
+- Settings, General, "Confirm destructive actions" makes the launcher ask
+  before Restart, Shut Down, Log Out, Empty Trash and what a gadget marks
+  as destructive. It is off by default.
+- Settings, General, "Escape key" picks what Escape does in the search
+  field: clear it (the default), step back through what you typed, or
+  close the launcher.
+- Settings, General has an About section with the acknowledgements of
+  the fonts, icons and libraries Torchsnap ships.
+- The App Launcher and System Settings gadgets have a "Rescan now" button,
+  so an app installed a minute ago shows up at once.
+- A gadget whose code crashes is turned off, and the launcher and Settings
+  say so. Gadgets that fail to start are named in a notice under the
+  search field.
+- A gadget's page in Settings lists the prefixes it answers to.
+- Release builds write warnings and errors to
+  `~/Library/Logs/Torchsnap/torchsnap.log`, also while the developer
+  console is off. Settings has a Developer page that sets how much goes
+  into the file and holds the Control API and developer console switches.
+- A crash writes `crash.log` into the app data folder. The file never
+  leaves the Mac.
+- Every window can be used with the keyboard. Tab moves between the
+  launcher's search field and the buttons of a notice, and the arrow keys
+  move through the settings sidebar.
+- Screen readers get names, roles and states for the controls and text of
+  every window. Nobody has walked the windows with VoiceOver yet, so this
+  is best effort.
+
 ### Changed
 
-- A gadget's `println!` and `eprintln!` output now appears in the developer
-  console and, for `eprintln!`, in the log file, as records of the gadget
-  instead of going to the terminal the app was started from. A line from
-  stdout is a debug record and a line from stderr a warn record. A call
-  that prints more than 256 lines or 64 KiB per stream loses the excess,
-  and one warn record says how much.
-- For gadget authors: the gadget API is at 0.14. The `full`, `too-large`
-  and `busy` cases of `sql-error` (`SqlError::Full`, `TooLarge` and `Busy`
-  in the SDK) carry a text like the other cases: the name of the call and
-  SQLite's or the host's words. A gadget built for 0.13 does not load: set
-  `api = "0.14"`, match `Full(_)`, `TooLarge(_)` and `Busy(_)`, and build
-  it again with `cargo torchsnap build`.
-- For gadget authors: a copy of the template gadget builds outside the
-  Torchsnap repository. It brings its own `wasm32-wasip2` default target
-  and release profile in `.cargo/config.toml`, which `cargo torchsnap
-  build` leaves out of the archive, and its `Cargo.toml` names the git
-  source of the SDK at the release tag that the copy uses in place of
-  the repository path.
-- For gadget authors: the SDK crates declare Rust 1.100 as their minimum,
-  so an older toolchain stops with a message that names the version.
+- The Calculator shows the answer to math typed without a prefix in a
+  frame above the results, and `=` opens it with the history of your
+  calculations, which narrows as you type.
+- Clipboard History opens in the launcher with Cmd+Shift+V: the history
+  beside a preview of the selected entry. Enter copies an entry back,
+  Cmd+Backspace removes it, and typing narrows the list.
+- The Emoji Picker shows the emoji behind `:` as a grid, with the ones you
+  use most first.
+- Open URL shows the row of a new domain as soon as its lookup answers,
+  and ranks each domain by how often and how recently you opened it.
+- Settings, Appearance has one choice, Show Snappy: Off, Full or Sidekick.
+  The launcher picks its mascot when it opens, so a seasonal costume
+  matches the time you open it.
+- The launcher's footer keeps its hints on one line; hints that do not fit
+  open from "… N more". The launcher keeps one size while it is open, so
+  it does not jump while you type.
+- The shortcut recorder takes a combination when you press it, as the
+  shortcut fields of System Settings do.
+- Every window uses the Inter font, which Torchsnap ships.
+- Torchsnap updates itself with its own updater. It reads the same feed
+  and checks the same signature. An update replaces the app in one step
+  and no longer asks for an administrator password; where it cannot, the
+  update window offers the download. The release notes stay visible while
+  the update downloads and installs.
+- In the launcher, scrollbars show only while the pointer is over them.
+- `settings.json` uses snake_case keys and is readable by its owner only.
+  A file from 0.16 is converted when it is read.
 
-### Fixed
+### Removed
 
-- For gadget authors: when a statement fails and SQLite rolls back the
-  whole transaction it ran in, for example a single-row write into a full
-  database, the gadget's next statements no longer run outside the
-  transaction and land in the database at once. The failing statement's
-  error says that SQLite rolled the transaction back, and every later
-  call, a query included, fails with `InvalidStatement` until the gadget
-  ends the transaction with `ROLLBACK` or its transaction's `rollback()`.
-  A `COMMIT` fails then with "nothing was committed" and ends the
-  transaction as well. The SDK's SQL fake does the same.
+- The Theme choice; the windows follow the system's appearance.
+- The Undo button on the Gadgets page. An install, update or uninstall
+  takes effect after a restart; installing the old archive again reverts
+  an update or an uninstall.
+- The developer console's tree view; it lists one row per record.
+
+### Security
+
+- Gadgets run on wasmtime 51, with the fixes for the wasmtime advisories
+  published after 49.0.5.
+- A gadget's HTTP requests can no longer reach this Mac or the local
+  network, unless its manifest names that address or lists the name under
+  `local-network`. A redirect to an origin the manifest does not list
+  fails.
+- A gadget can no longer make Torchsnap read files from the disk through an
+  icon or picture, and a gadget icon can no longer tie up the app.
+
+### For gadget authors and scripts
+
+- The gadget API is 0.14 (`torchsnap:gadget@0.14.0`); 0.16 shipped 0.2.0.
+  A manifest must name it with `api = "0.14"`, and a gadget is built again
+  with the 0.14 SDK.
+- A gadget draws its views as a tree of layout primitives that Torchsnap
+  renders: lists, grids, list with detail, groups, code, markdown,
+  pictures and inline views above the search results. The TypeScript SDK
+  and the `frontend/` folders are gone; `[frontend]` tables in a manifest
+  are ignored.
+- A gadget declares its settings page in the manifest, and Torchsnap draws
+  it.
+- New services: a file picker (`filesystem::pick_file`), reading a file in
+  parts (`open_read`), batched SQL statements and transactions, and a job
+  helper for long work in the SDK.
+- Calls, commands, HTTP requests and SQL run under limits of time and
+  memory, and a call that runs past its limit stops the gadget.
+- A gadget's `println!` and `eprintln!` lines appear in the developer
+  console as its records.
+- A copy of the template gadget builds outside the Torchsnap repository,
+  with the SDK taken by git at the release tag.
+- The Control API answers with snake_case keys, and its socket takes
+  connections from the same user only.
+- `docs.torchsnap.app` describes the API, the manifest and the SDK.
 
 ## [0.17.0-beta.5] - 2026-12-08
 
@@ -2554,6 +2661,7 @@ self-updating. See [Known limitations](#known-limitations).
 - Settings, history, and gadgets cannot be exported or transferred between
   machines, and results cannot be pinned or favorited.
 
+[0.17.0]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0
 [0.17.0-beta.5]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0-beta.5
 [0.17.0-beta.4]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0-beta.4
 [0.17.0-beta.3]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0-beta.3

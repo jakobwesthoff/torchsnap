@@ -5,7 +5,7 @@ description = "Keep the system awake. Currently macOS only, via Amphetamine."
 version = "0.2.0"
 wasm = "awake_gadget.wasm"
 icon = "heroicons:bolt"
-api = "0.13"
+api = "0.14"
 
 # Every entry shows Amphetamine's real application icon via the
 # `app-icon` entry icon (its bundle id, `com.if.Amphetamine`);

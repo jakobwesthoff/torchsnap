@@ -8,7 +8,7 @@
 /// imports one without its grant is refused at load. `logging`, `platform`,
 /// `assets`, `requests`, `settings` and `frecency` are open to every
 /// gadget.
-package torchsnap:host@0.13.0;
+package torchsnap:host@0.14.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -120,29 +120,33 @@ interface sql-storage {
   /// of this: they end the call. A statement that stopped at its time
   /// limit, and one that was stopped because the gadget is being turned
   /// off, come back as `other` with the reason, and the call goes on.
+  ///
+  /// Every case carries a text that names the call and gives SQLite's or
+  /// the host's words, cut to 4 KiB. When the failure made SQLite roll
+  /// back the transaction the statement ran in, the text says so, and
+  /// every later call fails with `invalid-statement` until the gadget
+  /// ends the transaction.
   variant sql-error {
     /// The database has no room left: the disk is full, or the gadget's
     /// size bound is reached.
-    full,
+    full(string),
     /// A value, a row or a result is longer than SQLite or the host allows,
     /// or the statement compiles to more instructions than a statement may.
-    too-large,
+    too-large(string),
     /// Another connection holds the database and the statement waited as
     /// long as it may.
-    busy,
-    /// A constraint failed. The text names the call and gives SQLite's
-    /// words, which name the constraint, cut to 4 KiB.
+    busy(string),
+    /// A constraint failed. SQLite's words name the constraint.
     constraint(string),
     /// The statement does not parse, names what does not exist, is more
     /// than one statement, has the wrong number of parameters, goes past
     /// one of SQLite's limits on its shape (columns, function arguments,
     /// variables, the depth of an expression or of triggers, the terms of
     /// a compound select), is a SELECT sent to `execute`, or is one the
-    /// host does not run for a gadget. The text is cut to 4 KiB like the
-    /// other texts.
+    /// host does not run for a gadget.
     invalid-statement(string),
-    /// A failure no case above names, with its text cut to 4 KiB. Also a
-    /// connection asked for while the gadget's database is not open.
+    /// A failure no case above names. Also a connection asked for while
+    /// the gadget's database is not open.
     other(string),
   }
 
@@ -171,7 +175,8 @@ interface sql-storage {
   /// replaced, is rolled back by the host at once.
   resource transaction {
     /// Commits the transaction. A commit that fails leaves it open, so
-    /// the gadget can roll it back.
+    /// the gadget can roll it back. After SQLite rolled the transaction
+    /// back, the commit fails with `invalid-statement` and ends it.
     commit: func() -> result<_, sql-error>;
     /// Rolls the transaction back.
     rollback: func() -> result<_, sql-error>;
