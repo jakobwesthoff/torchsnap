@@ -74,19 +74,35 @@ helps.
    ADR 0017 chose Winch for memory, so this needs a memory measurement
    with all gadgets and an ADR. Size: small in code.
 
+   Measured on 2026-12-08 with all bundled gadgets (core headless and the
+   view bench, no app; five runs each). Mac, `phys_footprint`, Winch
+   against Cranelift: warm idle 22.0 against 21.8 MB; cold start peak 114
+   against 201 MB, cold idle afterwards 75 against 86 MB, held until
+   restart with either compiler; compile 0.23 against 1.05 s; `:k` 4.5
+   against 3.0 ms; `.cwasm` total 26 against 16 MB. Linux RSS warm idle 61
+   against 59 MB, cold 198 against 224 MB, compile 0.5 against 2.8 s, `:k`
+   1.27 times faster with Cranelift.
+
+   Decided by Jakob on 2026-12-08 (asqr rounds 277 and 279): switch to
+   Cranelift right after 0.17.0, together with compiling in a short-lived
+   helper process so the cold compile heap and Cranelift's peak leave the
+   app; each gets its own ADR. The plan is in the logbook,
+   `design/helper-process/`.
+
 ## Sources
 
 The rewrite logbook on mother,
 `~/playground/2026_11_25_torchsnap-rewrite-linux/design/rank-redesign/`:
 `mac-results.md` (the Mac tables), `mac-gap.md` and `mac-gap-data/` (the
 warm and cold benches, the probe patch, raw data), `bench-matcher/` (the
-benchmark harness).
+benchmark harness). The compiler comparison is in `design/engine-memory/`
+(`results.md`, `mac-results.md`).
 
 ## Revisit when
 
 A gadget view feels sluggish while typing, a view with heavier cells or a
-larger list arrives, or the Cranelift memory measurement shows that the
-memory cost of option 3 is small.
+larger list arrives, or the Cranelift switch of option 3 lands and the
+view call is measured again.
 
 ## Relations
 
