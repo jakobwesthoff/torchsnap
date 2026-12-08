@@ -47,15 +47,16 @@ pub(super) enum Rows {
         needs_macos: Option<&'static str>,
     },
     /// What the app's own gadgets and gadgets built as WASM answer the
-    /// query with, over the services `setup` makes.
+    /// query with, over the services `setup` makes and the made-up system
+    /// of `fixture`.
     Gadgets {
         setup: fn() -> Result<Setup, String>,
+        fixture: &'static SystemFixture,
         /// Why only macOS can show the scene's rows, as for `Native`.
         needs_macos: Option<&'static str>,
-        /// Whether the rows of an answer are the ones the scene shows. A
-        /// gadget that looks something up answers with less before the
-        /// lookup is in.
-        done: fn(&[&SourcedEntry]) -> bool,
+        /// Whether an answer is the one the scene shows. A gadget that
+        /// looks something up answers with less before the lookup is in.
+        done: fn(&[SearchMessage]) -> bool,
     },
 }
 
@@ -86,7 +87,7 @@ impl RowsScene {
     }
 
     /// The scene with `figure` on the card.
-    const fn with_figure(self, figure: FigureSpec) -> Self {
+    pub(super) const fn with_figure(self, figure: FigureSpec) -> Self {
         Self { figure, ..self }
     }
 
@@ -167,7 +168,7 @@ static SOUND_SYSTEM: SystemFixture = SystemFixture {
     }],
 };
 
-const SYSTEM_ICONS: &str = "the icons of apps and settings panes come from macOS";
+pub(super) const SYSTEM_ICONS: &str = "the icons of apps and settings panes come from macOS";
 
 pub(super) const SEARCH: RowsScene =
     RowsScene::native("search", "ghost", &GHOSTTY_SYSTEM, Some(SYSTEM_ICONS));
@@ -215,16 +216,40 @@ impl RowsScene {
         name: &'static str,
         query: &'static str,
         setup: fn() -> Result<Setup, String>,
-        done: fn(&[&SourcedEntry]) -> bool,
+        done: fn(&[SearchMessage]) -> bool,
         needs_macos: Option<&'static str>,
     ) -> Self {
         Self {
             rows: Rows::Gadgets {
                 setup,
+                fixture: &SystemFixture::EMPTY,
                 needs_macos,
                 done,
             },
             ..Self::empty(name, query)
+        }
+    }
+
+    /// The scene of WASM gadgets whose native gadgets also list what
+    /// `fixture` holds.
+    pub(super) const fn over(self, fixture: &'static SystemFixture) -> Self {
+        let Rows::Gadgets {
+            setup,
+            needs_macos,
+            done,
+            ..
+        } = self.rows
+        else {
+            panic!("only a scene of WASM gadgets runs over a made-up system")
+        };
+        Self {
+            rows: Rows::Gadgets {
+                setup,
+                fixture,
+                needs_macos,
+                done,
+            },
+            ..self
         }
     }
 }
@@ -233,7 +258,7 @@ pub(super) const GADGET_AWAKE: RowsScene = RowsScene::gadgets(
     "gadget-awake",
     "awake 4h",
     gadget_rows::awake,
-    gadget_rows::awake_is_done,
+    |answer| gadget_rows::awake_is_done(&native_rows::rows_of(answer)),
     Some("Awake drives Amphetamine, which runs on a Mac only"),
 );
 
@@ -241,7 +266,7 @@ pub(super) const GADGET_BANGS: RowsScene = RowsScene::gadgets(
     "gadget-bangs",
     "torchsnap !gh",
     gadget_rows::bangs,
-    gadget_rows::bangs_is_done,
+    |answer| gadget_rows::bangs_is_done(&native_rows::rows_of(answer)),
     None,
 );
 
@@ -249,7 +274,7 @@ pub(super) const GADGET_OPEN_URL: RowsScene = RowsScene::gadgets(
     "gadget-open-url",
     "torchsnap.app",
     gadget_rows::open_url,
-    gadget_rows::open_url_is_done,
+    |answer| gadget_rows::open_url_is_done(&native_rows::rows_of(answer)),
     None,
 );
 
@@ -257,7 +282,7 @@ pub(super) const GADGET_ZEROTIER: RowsScene = RowsScene::gadgets(
     "gadget-zerotier",
     "harbor",
     gadget_rows::zerotier,
-    gadget_rows::zerotier_is_done,
+    |answer| gadget_rows::zerotier_is_done(&native_rows::rows_of(answer)),
     None,
 );
 
@@ -422,14 +447,10 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
         } => (*fixture, *needs_macos, None, None),
         Rows::Gadgets {
             setup,
+            fixture,
             needs_macos,
             done,
-        } => (
-            &SystemFixture::EMPTY,
-            *needs_macos,
-            Some(*setup),
-            Some(*done),
-        ),
+        } => (*fixture, *needs_macos, Some(*setup), Some(*done)),
     };
     let source = match (system, needs_macos) {
         (Ok(source), _) => source,
@@ -445,7 +466,7 @@ pub(super) fn prepare(scene: &RowsScene, system: Result<SystemSource, String>) -
     .and_then(|gadgets| {
         let messages = match done {
             Some(done) => gadgets.search_until(scene.query, |messages| {
-                native_rows::is_settled(messages) && done(&native_rows::rows_of(messages))
+                native_rows::is_settled(messages) && done(messages)
             })?,
             None => gadgets.search(scene.query)?,
         };
@@ -463,17 +484,7 @@ pub(super) fn write(scene: &RowsScene) {
     let backend = match prepare(scene, system()) {
         Prepared::Ready(backend) => Arc::new(backend),
         Prepared::Skipped(reason) => {
-            // A passing test's output is not shown, so the skip also
-            // leaves a file where the run's pictures are.
-            let message = format!("docs gallery: {} is skipped: {reason}", scene.name);
-            log::warn!("{message}");
-            let folder = docs_gallery_dir().join("skipped");
-            std::fs::create_dir_all(&folder).expect("the skipped folder can be created");
-            std::fs::write(
-                folder.join(format!("{}.txt", scene.name)),
-                format!("{message}\n"),
-            )
-            .expect("the skip note can be written");
+            note_skip(scene.name, &reason);
             return;
         }
         Prepared::Failed(why) => panic!("docs gallery: {} cannot be drawn: {why}", scene.name),
@@ -483,24 +494,43 @@ pub(super) fn write(scene: &RowsScene) {
     });
 }
 
+/// Says that the scene `name` was skipped, and why. A passing test's output
+/// is not shown, so the skip also leaves a file where the run's pictures
+/// are.
+pub(super) fn note_skip(name: &str, reason: &str) {
+    let message = format!("docs gallery: {name} is skipped: {reason}");
+    log::warn!("{message}");
+    let folder = docs_gallery_dir().join("skipped");
+    std::fs::create_dir_all(&folder).expect("the skipped folder can be created");
+    std::fs::write(folder.join(format!("{name}.txt")), format!("{message}\n"))
+        .expect("the skip note can be written");
+}
+
 /// Writes the pictures of a scene that lists apps and panes with a stand-in
 /// icon for each, into the `stand-in` folder of the gallery directory. They
 /// show the layout on a system that draws no real icons and never belong
 /// on the site.
 pub(super) fn write_stand_in(scene: &RowsScene) {
-    let Rows::Native { fixture, .. } = &scene.rows else {
-        panic!("{} lists no apps or panes", scene.name);
-    };
-    let source = SystemSource::stand_in(fixture, gradient_png());
-    let Prepared::Ready(backend) = prepare(scene, Ok(source)) else {
-        panic!("{} could not be prepared with stand-in icons", scene.name);
-    };
-    let backend = Arc::new(backend);
+    let backend = Arc::new(stand_in_backend(scene));
     write_both(
         &docs_gallery_dir().join("stand-in"),
         scene.name,
         |appearance| picture(appearance, scene, Arc::clone(&backend)),
     );
+}
+
+/// The backend of a scene that lists apps and panes, over a system that
+/// draws a stand-in icon for each.
+pub(super) fn stand_in_backend(scene: &RowsScene) -> RowsBackend {
+    let (Rows::Native { fixture, .. } | Rows::Gadgets { fixture, .. }) = &scene.rows else {
+        panic!("{} lists no apps or panes", scene.name);
+    };
+    let source = SystemSource::stand_in(fixture, gradient_png());
+    match prepare(scene, Ok(source)) {
+        Prepared::Ready(backend) => backend,
+        Prepared::Skipped(reason) => panic!("{} is skipped: {reason}", scene.name),
+        Prepared::Failed(why) => panic!("{} cannot be drawn: {why}", scene.name),
+    }
 }
 
 /// The launcher over `backend` with `scene`'s query typed and its figure on
@@ -510,8 +540,17 @@ pub(super) fn picture(
     scene: &RowsScene,
     backend: Arc<RowsBackend>,
 ) -> RgbaImage {
+    card_picture(capture_window(appearance, scene, backend))
+}
+
+/// The window of [`picture`], uncropped.
+pub(super) fn capture_window(
+    appearance: WindowAppearance,
+    scene: &RowsScene,
+    backend: Arc<RowsBackend>,
+) -> LauncherCapture {
     let selected = scene.selected;
-    launcher_picture(
+    launcher_capture(
         appearance,
         backend,
         scene.query,
@@ -533,20 +572,51 @@ pub(super) fn picture(
     )
 }
 
+/// The window of a launcher picture before it is cropped: what the window
+/// drew, the radius of the card's corners, where the card is and the figure
+/// on it.
+pub(super) struct LauncherCapture {
+    pub window: RgbaImage,
+    pub radius: f32,
+    /// The card's bounds in the window, in points.
+    pub card: gpui::Bounds<gpui::Pixels>,
+    pub figure: Figure,
+}
+
+/// The card of `capture` with the figure on it, as the docs show it.
+pub(super) fn card_picture(capture: LauncherCapture) -> RgbaImage {
+    let LauncherCapture {
+        window,
+        radius,
+        card,
+        figure,
+    } = capture;
+    // The window is as tall as a full page of rows. Without rows the card
+    // is only the search field, so the window is cut to where the card
+    // ends, with the margin `card_with_snappy` expects below it.
+    let top = CARD_TOP_OFFSET.round() as u32 * SCALE;
+    let bottom_margin = SHADOW_PADDING as u32 * SCALE;
+    let card_height = f32::from(card.size.height);
+    let kept =
+        (top + (card_height * SCALE as f32).round() as u32 + bottom_margin).min(window.height());
+    let window = image::imageops::crop_imm(&window, 0, 0, window.width(), kept).to_image();
+    card_with_snappy(window, radius, &figure)
+}
+
 /// The launcher over `backend` with `query` typed and `figure` on the card,
-/// cropped to the card. `settle` runs once the query is typed and takes the
-/// window to what the picture shows.
-pub(super) fn launcher_picture(
+/// as the window drew it. `settle` runs once the query is typed and takes
+/// the window to what the picture shows.
+pub(super) fn launcher_capture(
     appearance: WindowAppearance,
     backend: Arc<dyn LauncherPort>,
     query: &'static str,
     figure: FigureSpec,
     settle: impl FnOnce(&mut HeadlessAppContext, &WindowHandle<Launcher>),
-) -> RgbaImage {
+) -> LauncherCapture {
     let radius = Rc::new(Cell::new(0.0));
     let radius_in_drive = Rc::clone(&radius);
-    let card_height = Rc::new(Cell::new(0.0));
-    let card_height_in_drive = Rc::clone(&card_height);
+    let card_bounds = Rc::new(Cell::new(None));
+    let card_bounds_in_drive = Rc::clone(&card_bounds);
     let figure = Figure::load(figure);
     let shown = figure.prepared.clone();
     let window = capture(Scene::new(
@@ -587,16 +657,13 @@ pub(super) fn launcher_picture(
                 .update(cx, |launcher, _, _| launcher.card_bounds.get())
                 .expect("the window is open")
                 .expect("the card was drawn");
-            card_height_in_drive.set(f32::from(card.size.height));
+            card_bounds_in_drive.set(Some(card));
         },
     ));
-    // The window is as tall as a full page of rows. Without rows the card
-    // is only the search field, so the window is cut to where the card
-    // ends, with the margin `card_with_snappy` expects below it.
-    let top = CARD_TOP_OFFSET.round() as u32 * SCALE;
-    let bottom_margin = SHADOW_PADDING as u32 * SCALE;
-    let kept = (top + (card_height.get() * SCALE as f32).round() as u32 + bottom_margin)
-        .min(window.height());
-    let window = image::imageops::crop_imm(&window, 0, 0, window.width(), kept).to_image();
-    card_with_snappy(window, radius.get(), &figure)
+    LauncherCapture {
+        window,
+        radius: radius.get(),
+        card: card_bounds.get().expect("the drive read the card's bounds"),
+        figure,
+    }
 }

@@ -922,3 +922,271 @@ fn the_dictionary_scene_types_the_prefix_of_the_gadget_and_its_query() {
             .starts_with(GADGET_DICTIONARY.prefix)
     );
 }
+
+// =========================================================
+// The website's pictures
+// =========================================================
+
+/// The figure of a website scene.
+fn web_figure(scene: &web::WebScene) -> FigureSpec {
+    match &scene.shot {
+        web::WebShot::Rows(rows_scene) => rows_scene.figure,
+        web::WebShot::View(view_scene) => view_scene.figure,
+    }
+}
+
+/// The query of a website scene.
+fn web_query(scene: &web::WebScene) -> &'static str {
+    match &scene.shot {
+        web::WebShot::Rows(rows_scene) => rows_scene.query,
+        web::WebShot::View(view_scene) => view_scene.query,
+    }
+}
+
+#[test]
+fn each_website_picture_shows_the_snappy_and_query_of_the_picture_it_replaces() {
+    let expected = [
+        (
+            &web::WEB_EMOJI_PICKER,
+            "emoji-picker",
+            ":part",
+            "pirate-nsfw",
+        ),
+        (
+            &web::WEB_CALCULATOR,
+            "calculator",
+            "2^32 - 1",
+            "round-shades-two-pills",
+        ),
+        (
+            &web::WEB_BANGS,
+            "bangs",
+            "pantine !crates",
+            "battle-scarred-cyborg-2-nsfw",
+        ),
+    ];
+
+    for (scene, name, query, variant) in expected {
+        assert_eq!(scene.name, name);
+        assert_eq!(web_query(scene), query, "{name}");
+        assert_eq!(
+            web_figure(scene),
+            FigureSpec::new(variant, MascotMode::Center),
+            "{name}"
+        );
+        let figure = Figure::load(web_figure(scene));
+        assert_eq!(
+            figure.prepared.file_size, 384,
+            "{name}: the full size figure"
+        );
+    }
+}
+
+#[test]
+fn a_website_picture_is_as_wide_as_the_pictures_it_replaces() {
+    let card = gpui::Bounds {
+        origin: point(px(SHADOW_PADDING), px(CARD_TOP_OFFSET)),
+        size: size(px(CARD_WIDTH), px(300.0)),
+    };
+
+    let frame = web::web_frame(web::card_pixels(card), 12);
+
+    assert_eq!(frame.right - frame.left, 1568);
+    assert_eq!(frame.top, 12, "the figure's head is the top edge");
+    let card_bottom = ((CARD_TOP_OFFSET + 300.0) * SCALE as f32).round() as u32;
+    assert_eq!(frame.bottom - card_bottom, 136);
+}
+
+#[test]
+fn the_matte_gives_back_the_colour_and_coverage_of_a_half_covering_layer() {
+    let colour = [200.0_f32, 100.0, 50.0];
+    let coverage = 0.5;
+    let blend = |backdrop: f32| {
+        let channel = |value: f32| (value * coverage + backdrop * (1.0 - coverage)).round() as u8;
+        image::Rgba([
+            channel(colour[0]),
+            channel(colour[1]),
+            channel(colour[2]),
+            255,
+        ])
+    };
+    let over_black = RgbaImage::from_pixel(1, 1, blend(0.0));
+    let over_white = RgbaImage::from_pixel(1, 1, blend(255.0));
+
+    let layer = web::matte(&over_black, &over_white);
+
+    let pixel = layer.get_pixel(0, 0);
+    assert!((i32::from(pixel[3]) - 128).abs() <= 1, "{pixel:?}");
+    for (channel, wanted) in colour.iter().enumerate() {
+        assert!(
+            (f32::from(pixel[channel]) - wanted).abs() <= 2.0,
+            "{pixel:?}"
+        );
+    }
+}
+
+#[test]
+fn the_matte_keeps_what_covers_both_backdrops_and_drops_what_covers_neither() {
+    let surface = image::Rgba([240, 238, 235, 255]);
+    let over_black = RgbaImage::from_fn(2, 1, |x, _| {
+        if x == 0 {
+            surface
+        } else {
+            image::Rgba([0, 0, 0, 255])
+        }
+    });
+    let over_white = RgbaImage::from_fn(2, 1, |x, _| {
+        if x == 0 {
+            surface
+        } else {
+            image::Rgba([255, 255, 255, 255])
+        }
+    });
+
+    let layer = web::matte(&over_black, &over_white);
+
+    assert_eq!(*layer.get_pixel(0, 0), surface);
+    assert_eq!(layer.get_pixel(1, 0)[3], 0);
+}
+
+#[test]
+fn a_pixel_drawn_over_another_mixes_by_its_coverage() {
+    let figure = image::Rgba([200, 100, 0, 255]);
+    let shadow = image::Rgba([0, 0, 0, 40]);
+    let nothing = image::Rgba([0, 0, 0, 0]);
+
+    assert_eq!(web::over(figure, shadow), figure);
+    assert_eq!(web::over(nothing, shadow), shadow);
+    assert_eq!(web::over(nothing, nothing), nothing);
+    let half = web::over(image::Rgba([200, 100, 0, 128]), nothing);
+    assert_eq!(half, image::Rgba([200, 100, 0, 128]));
+    let edge = web::over(
+        image::Rgba([255, 255, 255, 128]),
+        image::Rgba([0, 0, 0, 255]),
+    );
+    assert_eq!(edge, image::Rgba([128, 128, 128, 255]));
+}
+
+#[test]
+fn the_calculator_is_done_with_its_inline_view() {
+    let answer = vec![
+        SearchMessage::Inline(Some(Box::new(fixture_answer()))),
+        SearchMessage::Done,
+    ];
+    let other = InlineView {
+        owner: gid("dictionary"),
+        ..fixture_answer()
+    };
+
+    assert!(super::gadget_rows::calculator_is_done(&answer));
+    assert!(!super::gadget_rows::calculator_is_done(&[
+        SearchMessage::Inline(Some(Box::new(other))),
+        SearchMessage::Done
+    ]));
+    assert!(!super::gadget_rows::calculator_is_done(&[
+        SearchMessage::Inline(None),
+        SearchMessage::Done
+    ]));
+}
+
+#[test]
+fn an_answer_with_only_an_inline_view_is_settled() {
+    let answer = vec![
+        SearchMessage::Inline(Some(Box::new(fixture_answer()))),
+        SearchMessage::Done,
+    ];
+
+    assert!(super::native_rows::is_settled(&answer));
+}
+
+#[test]
+fn the_calculator_picture_shows_the_calculators_own_result() {
+    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+        "calculator",
+        crate::test_support::wasm_gadgets::Edge::Host,
+    ) else {
+        return;
+    };
+    let web::WebShot::Rows(scene) = &web::WEB_CALCULATOR.shot else {
+        panic!("the calculator picture shows the launcher's rows");
+    };
+
+    let rows::Prepared::Ready(backend) = rows::prepare(scene, Err("no system".into())) else {
+        panic!("the calculator picture needs nothing of the system");
+    };
+    let messages = search_messages(&backend);
+
+    let inline = messages
+        .iter()
+        .find_map(|message| match message {
+            SearchMessage::Inline(Some(inline)) => Some(inline),
+            _ => None,
+        })
+        .expect("the calculator answers with its inline view");
+    assert_eq!(inline.title, "4294967295");
+    assert!(rows_of(&backend).is_empty(), "only the result shows");
+}
+
+#[test]
+fn the_bangs_picture_opens_crates_io_above_the_settings_panes_of_the_earlier_picture() {
+    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+        "bangs",
+        crate::test_support::wasm_gadgets::Edge::NoNetwork,
+    ) else {
+        return;
+    };
+    let web::WebShot::Rows(scene) = &web::WEB_BANGS.shot else {
+        panic!("the bangs picture shows the launcher's rows");
+    };
+
+    let mut found = rows_of(&rows::stand_in_backend(scene));
+    // In the order the launcher lists them.
+    found.sort_by(crate::windows::launcher::results::compare_entries);
+
+    let titles: Vec<&str> = found.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "Open 'pantine' in The Rust community's crate host",
+            "Printers & Scanners",
+            "Apple Account",
+            "Appearance",
+            "AirDrop & Handoff",
+            "AppleCare & Warranty",
+        ]
+    );
+    assert_eq!(
+        found[0].subtitle.as_deref(),
+        Some("https://crates.io/search?q=pantine")
+    );
+    for pane in &found[1..] {
+        assert_eq!(pane.subtitle.as_deref(), Some("System Settings"));
+    }
+}
+
+#[test]
+#[ignore = "renders pictures with stand-in icons; `just docs-gallery` runs it"]
+fn docs_gallery_stand_in_web_bangs() {
+    web::write_stand_in(&web::WEB_BANGS);
+}
+
+#[test]
+fn the_shadow_fades_out_towards_the_sides_and_the_bottom_but_not_the_top() {
+    let size = web::FADE * 4;
+    let mut picture = RgbaImage::from_pixel(size, size, image::Rgba([0, 0, 0, 200]));
+
+    web::fade_edges(&mut picture);
+
+    let alpha = |x: u32, y: u32| picture.get_pixel(x, y)[3];
+    let middle = size / 2;
+    assert!(alpha(0, middle) < 10, "left edge: {}", alpha(0, middle));
+    assert!(alpha(size - 1, middle) < 10, "right edge");
+    assert!(alpha(middle, size - 1) < 10, "bottom edge");
+    assert_eq!(alpha(middle, 0), 200, "the top edge is the figure's head");
+    assert_eq!(
+        alpha(middle, middle),
+        200,
+        "inside the fade nothing changes"
+    );
+    assert!(alpha(web::FADE / 2, middle) < alpha(web::FADE - 1, middle));
+}

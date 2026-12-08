@@ -877,6 +877,32 @@ launcher screenshot tests draw for `dict laufen`
 (`screenshots/dictionary.rs`, which mirrors the gadget's view). It runs no
 gadget and lands in the gallery directory itself.
 
+The gadget pictures of the website's landing page come from
+`docs_gallery/web.rs`. A `WebScene` is a rows or view scene of the kinds
+above with the figure the website chose for the gadget:
+
+| Picture | Query | Figure |
+|---|---|---|
+| `emoji-picker` | `:part` | `pirate-nsfw` |
+| `calculator` | `2^32 - 1` | `round-shades-two-pills` |
+| `bangs` | `pantine !crates` | `battle-scarred-cyborg-2-nsfw` |
+
+They go to `web-gadgets/light/<name>.png` and `web-gadgets/dark/<name>.png`
+in the gallery directory, the layout of the website's
+`web/src/assets/gadgets/`. Unlike the docs' pictures they keep the card's
+shadow on a transparent margin, framed as the pictures of the Tauri app
+were: the figure's head at the top edge, 52 points beside the card and 68
+below it, so a picture is 1568 pixels wide. The shadow fades out over the
+last 16 points of the margin. The renderer draws the window over opaque
+black, which hides the shadow, so `web.rs` draws an empty `Card` of the
+launcher card's place and size twice more, over black and over white, and
+takes the colour and coverage of the border and the shadows from the
+difference of the two. Bangs lists five System Settings panes below the
+bang (`WEB_BANGS_SYSTEM`), so its picture needs macOS like the other
+scenes with pane icons; `docs_gallery_stand_in_web_bangs` renders its
+layout with stand-in icons into `stand-in/web-gadgets/`. `just
+docs-gallery-web` renders only the website's pictures.
+
 `just docs-gallery` stages the bundled gadgets (`just stage-bundled-gadgets`)
 and packs ZeroTier (`just build-gadget zerotier`) first. A scene whose
 gadget has no build fails and names the command; it never skips, since a

@@ -16,7 +16,7 @@ use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use super::native_rows::{self, NativeLauncher};
-use super::rows::launcher_picture;
+use super::rows::{LauncherCapture, card_picture, launcher_capture};
 use super::system_fixture::{SystemFixture, SystemSource};
 use super::*;
 use crate::test_support::builtin_launcher::{Native, Setup};
@@ -50,6 +50,8 @@ pub(super) struct ViewScene {
     /// How the selection moves from where the view puts it: a step and how
     /// often to take it.
     pub moves: &'static [(ViewSelectionMove, usize)],
+    /// Which Snappy stands on the card, and how.
+    pub figure: FigureSpec,
 }
 
 /// How long the gallery waits for a view's tree to arrive and settle.
@@ -74,6 +76,7 @@ pub(super) const GADGET_CALCULATOR: ViewScene = ViewScene {
     setup: calculator_setup,
     seed: seed_calculator_history,
     moves: &[],
+    figure: FigureSpec::DEFAULT,
 };
 
 pub(super) const GADGET_EMOJI_PICKER: ViewScene = ViewScene {
@@ -83,6 +86,7 @@ pub(super) const GADGET_EMOJI_PICKER: ViewScene = ViewScene {
     setup: emoji_picker_setup,
     seed: |_| Ok(()),
     moves: &[],
+    figure: FigureSpec::DEFAULT,
 };
 
 pub(super) const GADGET_CLIPBOARD_MANAGER: ViewScene = ViewScene {
@@ -95,9 +99,10 @@ pub(super) const GADGET_CLIPBOARD_MANAGER: ViewScene = ViewScene {
     setup: clipboard_setup,
     seed: |_| Ok(()),
     moves: &[(ViewSelectionMove::Next, 4)],
+    figure: FigureSpec::DEFAULT,
 };
 
-fn calculator_setup() -> Result<Setup, String> {
+pub(super) fn calculator_setup() -> Result<Setup, String> {
     Ok(Setup {
         native: Native::None,
         wasm: vec![WasmGadget::bundled("calculator", Edge::Host)?],
@@ -105,7 +110,7 @@ fn calculator_setup() -> Result<Setup, String> {
     })
 }
 
-fn emoji_picker_setup() -> Result<Setup, String> {
+pub(super) fn emoji_picker_setup() -> Result<Setup, String> {
     Ok(Setup {
         native: Native::None,
         wasm: vec![WasmGadget::bundled("emoji-picker", Edge::Host)?],
@@ -297,6 +302,15 @@ fn picture(
     scene: &ViewScene,
     backend: std::sync::Arc<dyn LauncherPort>,
 ) -> RgbaImage {
+    card_picture(capture_window(appearance, scene, backend))
+}
+
+/// The window of [`picture`], uncropped.
+pub(super) fn capture_window(
+    appearance: WindowAppearance,
+    scene: &ViewScene,
+    backend: std::sync::Arc<dyn LauncherPort>,
+) -> LauncherCapture {
     let (opening, moves) = (&scene.opening, scene.moves);
     let (gadget, view) = match opening {
         Opening::Prefix => (None, None),
@@ -307,11 +321,11 @@ fn picture(
         Opening::Prefix => scene.query,
         Opening::Shortcut { .. } => "",
     };
-    launcher_picture(
+    launcher_capture(
         appearance,
         backend,
         typed,
-        FigureSpec::DEFAULT,
+        scene.figure,
         move |cx, handle| {
             if let (Some(gadget), Some(view)) = (gadget, view) {
                 open_by_shortcut(cx, handle, gadget, view);

@@ -216,6 +216,10 @@ test-visual-update:
 docs-gallery: stage-bundled-gadgets (build-gadget "zerotier")
     tools/nextest run -p torchsnap-app --run-ignored only -E 'test(docs_gallery)'
 
+# Render only the website's gadget pictures into TORCHSNAP_DOCS_GALLERY_DIR/web-gadgets/
+docs-gallery-web: stage-bundled-gadgets
+    tools/nextest run -p torchsnap-app --run-ignored only -E 'test(docs_gallery_web)'
+
 # The control channel against the built binary, on a throw-away profile.
 # The binary runs with `window-screenshot`, GPUI's `test-support` renderer,
 # so `window.screenshot` works. It starts real GPUI processes and the tests
