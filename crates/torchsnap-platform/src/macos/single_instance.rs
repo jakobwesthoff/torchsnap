@@ -112,11 +112,10 @@ fn short_name(anchor: &Path) -> String {
 }
 
 /// The room the sockets of one profile need below their short directory:
-/// the longest of the endpoint and the control socket with its private
-/// directory, plus the separator before the file name.
+/// the longer of the two file names, plus the separator before it.
 const SHORT_DIR_ROOM: usize = 1 + {
     let endpoint = ENDPOINT_FILE.len();
-    let control = CONTROL_FILE.len() + CONTROL_PRIVATE_DIR_RESERVE;
+    let control = CONTROL_FILE.len();
     if endpoint > control {
         endpoint
     } else {
@@ -165,7 +164,7 @@ pub fn endpoint_location(
     data_dir: &Path,
     uid: u32,
 ) -> SocketLocation {
-    socket_location(profile_override, data_dir, uid, ENDPOINT_FILE, 0)
+    socket_location(profile_override, data_dir, uid, ENDPOINT_FILE)
 }
 
 /// The path of [`endpoint_location`].
@@ -173,24 +172,19 @@ pub fn endpoint_path(profile_override: Option<&Path>, data_dir: &Path, uid: u32)
     endpoint_location(profile_override, data_dir, uid).path
 }
 
-/// What the control server's private directory adds to its socket path:
-/// `/.control-<pid>.tmp` with a pid of up to ten digits.
-pub const CONTROL_PRIVATE_DIR_RESERVE: usize = "/.control-4294967295.tmp".len();
-
 /// Where the socket `file_name` of a profile lives. A profile override
 /// always selects the short directory, because a test profile sits in a
 /// temporary directory whose path is already long, and so the sockets of a
 /// profile share a directory. Without one the socket lies in `data_dir`,
-/// unless that path, with `reserve` bytes the caller appends below it,
-/// would not fit a socket address. That second choice is made per socket,
-/// so for a data directory path that fits the endpoint but not the control
-/// socket the two sockets lie in different directories.
+/// unless the socket's path there would not fit a socket address. That
+/// second choice is made per socket, so for a data directory path that fits
+/// the control socket but not the longer endpoint name the two sockets lie
+/// in different directories.
 pub fn socket_location(
     profile_override: Option<&Path>,
     data_dir: &Path,
     uid: u32,
     file_name: &str,
-    reserve: usize,
 ) -> SocketLocation {
     socket_location_in(
         user_temp_dir().as_deref(),
@@ -198,7 +192,6 @@ pub fn socket_location(
         data_dir,
         uid,
         file_name,
-        reserve,
     )
 }
 
@@ -208,9 +201,8 @@ pub fn socket_path(
     data_dir: &Path,
     uid: u32,
     file_name: &str,
-    reserve: usize,
 ) -> PathBuf {
-    socket_location(profile_override, data_dir, uid, file_name, reserve).path
+    socket_location(profile_override, data_dir, uid, file_name).path
 }
 
 /// [`socket_location`] with the user's temporary directory given.
@@ -220,11 +212,10 @@ fn socket_location_in(
     data_dir: &Path,
     uid: u32,
     file_name: &str,
-    reserve: usize,
 ) -> SocketLocation {
     let (dir, home) = if let Some(profile) = profile_override {
         short_dir(user_temp, uid, profile)
-    } else if data_dir.join(file_name).as_os_str().len() + reserve <= MAX_SOCKET_PATH_BYTES {
+    } else if data_dir.join(file_name).as_os_str().len() <= MAX_SOCKET_PATH_BYTES {
         (data_dir.to_path_buf(), SocketHome::DataDir)
     } else {
         short_dir(user_temp, uid, data_dir)
@@ -248,13 +239,7 @@ pub fn prepare_socket_dir(location: &SocketLocation) -> PlatformResult<()> {
 /// The socket file itself is the control server's to bind.
 pub fn process_control_socket(data_dir: &Path) -> PlatformResult<SocketLocation> {
     let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
-    let location = socket_location(
-        profile.as_deref(),
-        data_dir,
-        own_uid(),
-        CONTROL_FILE,
-        CONTROL_PRIVATE_DIR_RESERVE,
-    );
+    let location = socket_location(profile.as_deref(), data_dir, own_uid(), CONTROL_FILE);
     warn_if_shared_tmp(&location);
     prepare_socket_dir(&location)?;
     Ok(location)

@@ -26,4 +26,4 @@ Removed: the private directory and its hard link, the sweep, the process check, 
 
 - A control socket file that something deletes while the app runs stays gone until the app restarts or the control channel setting is switched off and on. This includes the one update from 0.16 to the first GPUI build when the 0.16 process unlinks the path late.
 - Between the bind and the chmod the file has the mode of the umask. `check_peer` refuses other users in that window.
-- `torchsnap-platform` still reserves the length of `/.control-<pid>.tmp` when it decides whether a control socket path is short enough (`CONTROL_PRIVATE_DIR_RESERVE`, ADR 32). With no private directory the reserve costs path length without a use. Removing it changes the user name lengths at which the sockets move, and is left to a change that can run the macOS tests.
+- `torchsnap-platform` decides whether a control socket path is short enough by the path of the socket alone, with no room for a private directory. The control socket moves to the short directory for a user name over 41 bytes, the endpoint for one over 33 bytes.

@@ -101,7 +101,7 @@ def check_scratch_path(scratch):
     # Nothing of the app's own sockets lives below the scratch directory
     # (they go to `ts-<hash>` below the user's temporary directory), but a stand-in server or
     # a debugging session might put one there.
-    longest = len(f"{scratch}/profile/data/app.torchsnap/.control-4294967295.tmp/control.sock")
+    longest = len(f"{scratch}/profile/data/app.torchsnap/control.sock")
     if longest > SOCKET_LIMIT:
         raise RehearsalError(
             f"{scratch} is too long: a socket below it would need {longest} bytes, "

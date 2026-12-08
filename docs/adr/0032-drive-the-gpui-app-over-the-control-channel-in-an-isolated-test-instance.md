@@ -50,15 +50,14 @@ live in `ts-<hash>/` below the user's temporary directory (the system's
 `_CS_DARWIN_USER_TEMP_DIR`), the hash being FNV-1a of the profile path.
 The user's temporary directory is used only when it is a real directory
 owned by the user that no one else can write to. Without the override
-each socket stays in the data directory unless its path, plus the control
-server's private directory for the control socket, would exceed 103
-bytes. For a user name over 17 bytes the control socket moves; the
-endpoint moves for one over 33 bytes. A socket that moves goes to the
+each socket stays in the data directory unless its path would exceed 103
+bytes. For a user name over 33 bytes the endpoint moves; the control
+socket moves for one over 41 bytes. A socket that moves goes to the
 same kind of directory, hashed from the data directory path. The choice
 between the user's temporary directory and `/tmp` is made once per
 profile, from the longest socket, so a profile's short-directory sockets
 share a directory. When the system names no usable temporary directory,
-or its path leaves no room (more than 55 bytes with the trailing slash),
+or its path leaves no room (more than 71 bytes with the trailing slash),
 both sockets use `/tmp/torchsnap-<uid>-<hash>/`; the app logs a warning
 then. Another account can create that name first, and the app then fails
 to start with an error. The platform crate owns the rule for both
@@ -66,8 +65,7 @@ sockets.
 
 A short directory that exists is used only when it is a real directory,
 not a symbolic link, owned by the user, with no group or other access.
-The control server prepares its directory again before it binds a socket
-file that went missing. A process that forwards a launch to the primary
+A process that forwards a launch to the primary
 sends nothing when the primary's user is not its own, and says so. On
 the probe at start, a socket of another user counts as silent, so a
 second start takes the endpoint over after the retry window like one

@@ -31,9 +31,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use torchsnap_platform::macos::single_instance::{
-    CONTROL_PRIVATE_DIR_RESERVE, prepare_socket_dir, socket_location,
-};
+use torchsnap_platform::macos::single_instance::{prepare_socket_dir, socket_location};
 
 /// How long an instance may take to answer `status` with `ready: true`.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
@@ -100,13 +98,7 @@ impl Instance {
         let uid = std::fs::metadata(profile.path())
             .expect("the profile exists")
             .uid();
-        let location = socket_location(
-            Some(profile.path()),
-            &app_data,
-            uid,
-            "control.sock",
-            CONTROL_PRIVATE_DIR_RESERVE,
-        );
+        let location = socket_location(Some(profile.path()), &app_data, uid, "control.sock");
         prepare_socket_dir(&location).expect("the socket directory");
         let socket = location.path;
         prepare(&socket);
@@ -709,19 +701,6 @@ fn a_socket_a_predecessor_still_holds_is_taken_over() {
         app.child.id(),
         "the answer came from the new instance"
     );
-}
-
-#[test]
-#[ignore = "starts the app; run through `just test-control`"]
-fn a_socket_a_late_predecessor_removed_is_bound_again() {
-    let app = Instance::start();
-
-    std::fs::remove_file(&app.socket).expect("the predecessor unlinks the path");
-
-    app.eventually("the socket being bound again", |app| {
-        app.try_call("status", Value::Null)
-            .is_some_and(|reply| reply["result"]["ready"] == true)
-    });
 }
 
 #[test]

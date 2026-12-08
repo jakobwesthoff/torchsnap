@@ -124,18 +124,17 @@ fn a_profile_override_moves_the_endpoint_below_the_users_temp_directory() {
 }
 
 #[test]
-fn the_control_socket_and_its_private_directory_fit_below_the_real_user_temp_directory() {
+fn the_control_socket_fits_below_the_real_user_temp_directory() {
     let control = socket_path(
         Some(Path::new("/p/a")),
         Path::new("/d"),
         UID,
         "control.sock",
-        CONTROL_PRIVATE_DIR_RESERVE,
     );
     let user_temp = user_temp_dir().expect("macOS has a user temp directory");
     assert!(control.starts_with(&user_temp), "{control:?}");
     assert!(
-        control.as_os_str().len() + CONTROL_PRIVATE_DIR_RESERVE <= MAX_SOCKET_PATH_BYTES,
+        control.as_os_str().len() <= MAX_SOCKET_PATH_BYTES,
         "{control:?}"
     );
 }
@@ -162,7 +161,7 @@ fn the_home_of_a_socket_names_where_its_directory_lies() {
         ),
     ];
     for (user_temp, profile, data_dir, expected) in cases {
-        let location = socket_location_in(user_temp, profile, data_dir, UID, "control.sock", 0);
+        let location = socket_location_in(user_temp, profile, data_dir, UID, "control.sock");
         assert_eq!(location.home, expected, "{location:?}");
     }
 }
@@ -175,7 +174,6 @@ fn without_a_user_temp_directory_the_short_directory_is_in_tmp() {
         Path::new("/d"),
         UID,
         "control.sock",
-        0,
     )
     .path;
     assert!(
@@ -186,45 +184,34 @@ fn without_a_user_temp_directory_the_short_directory_is_in_tmp() {
 
 #[test]
 fn a_user_temp_directory_of_the_largest_size_is_used_for_both_sockets() {
-    for (len, slash) in [(55, true), (54, false)] {
+    for (len, slash) in [(71, true), (70, false)] {
         let temp = temp_dir_of(len, slash);
-        for (file, reserve) in [
-            ("single-instance.sock", 0),
-            ("control.sock", CONTROL_PRIVATE_DIR_RESERVE),
-        ] {
+        for file in ["single-instance.sock", "control.sock"] {
             let path = socket_location_in(
                 Some(&temp),
                 Some(Path::new("/p/a")),
                 Path::new("/d"),
                 UID,
                 file,
-                reserve,
             )
             .path;
             assert!(path.starts_with(&temp), "{len} {slash} {path:?}");
-            assert!(
-                path.as_os_str().len() + reserve <= MAX_SOCKET_PATH_BYTES,
-                "{path:?}"
-            );
+            assert!(path.as_os_str().len() <= MAX_SOCKET_PATH_BYTES, "{path:?}");
         }
     }
 }
 
 #[test]
 fn a_user_temp_directory_one_byte_too_long_sends_both_sockets_to_tmp() {
-    for (len, slash) in [(56, true), (55, false)] {
+    for (len, slash) in [(72, true), (71, false)] {
         let temp = temp_dir_of(len, slash);
-        for (file, reserve) in [
-            ("single-instance.sock", 0),
-            ("control.sock", CONTROL_PRIVATE_DIR_RESERVE),
-        ] {
+        for file in ["single-instance.sock", "control.sock"] {
             let path = socket_location_in(
                 Some(&temp),
                 Some(Path::new("/p/a")),
                 Path::new("/d"),
                 UID,
                 file,
-                reserve,
             )
             .path;
             assert!(
@@ -269,7 +256,7 @@ fn a_control_socket_shares_the_directory_of_the_endpoint_under_a_profile() {
     let profile = Path::new("/p/a");
     let endpoint = endpoint_path(Some(profile), Path::new("/d"), UID);
 
-    let control = socket_path(Some(profile), Path::new("/d"), UID, "control.sock", 0);
+    let control = socket_path(Some(profile), Path::new("/d"), UID, "control.sock");
 
     assert_eq!(control.parent(), endpoint.parent());
     assert_eq!(
@@ -280,31 +267,40 @@ fn a_control_socket_shares_the_directory_of_the_endpoint_under_a_profile() {
 
 #[test]
 fn a_control_socket_lives_in_the_data_directory_when_it_fits() {
-    let control = socket_path(None, Path::new("/d/app"), UID, "control.sock", 0);
+    let control = socket_path(None, Path::new("/d/app"), UID, "control.sock");
 
     assert_eq!(control, Path::new("/d/app/control.sock"));
 }
 
-// The control server binds inside a private directory next to the
-// socket and renames it, so the path it must fit is longer than the
-// socket's own.
+// The control socket is shorter than the endpoint, so a data directory
+// can fit one and not the other.
 #[test]
-fn the_reserve_counts_against_the_socket_path_limit() {
-    let data_dir = PathBuf::from(format!("/Users/{}", "x".repeat(70)));
-    assert!(data_dir.join("control.sock").as_os_str().len() <= MAX_SOCKET_PATH_BYTES);
-
-    let without = socket_path(None, &data_dir, UID, "control.sock", 0);
-    let with = socket_path(
-        None,
-        &data_dir,
-        UID,
-        "control.sock",
-        CONTROL_PRIVATE_DIR_RESERVE,
+fn a_data_directory_that_fits_the_control_socket_but_not_the_endpoint_splits_them() {
+    let control_len = "/control.sock".len();
+    let fill = MAX_SOCKET_PATH_BYTES - control_len - "/Users/".len();
+    let data_dir = PathBuf::from(format!("/Users/{}", "x".repeat(fill)));
+    assert_eq!(
+        data_dir.join("control.sock").as_os_str().len(),
+        MAX_SOCKET_PATH_BYTES
     );
 
-    assert_eq!(without, data_dir.join("control.sock"));
+    let control = socket_path(None, &data_dir, UID, "control.sock");
+    let endpoint = endpoint_path(None, &data_dir, UID);
+
+    assert_eq!(control, data_dir.join("control.sock"));
     let user_temp = user_temp_dir().expect("macOS has a user temp directory");
-    assert!(with.starts_with(&user_temp), "{with:?}");
+    assert!(endpoint.starts_with(&user_temp), "{endpoint:?}");
+}
+
+#[test]
+fn a_control_socket_path_one_byte_over_the_limit_moves_to_the_users_temp_directory() {
+    let fill = MAX_SOCKET_PATH_BYTES - "/control.sock".len() - "/Users/".len() + 1;
+    let data_dir = PathBuf::from(format!("/Users/{}", "x".repeat(fill)));
+
+    let control = socket_path(None, &data_dir, UID, "control.sock");
+
+    let user_temp = user_temp_dir().expect("macOS has a user temp directory");
+    assert!(control.starts_with(&user_temp), "{control:?}");
 }
 
 #[test]

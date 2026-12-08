@@ -24,10 +24,8 @@ pub trait ControlHost: Send + Sync + 'static {
     fn socket_path(&self) -> PathBuf;
 
     /// Makes the directory of `socket_path` ready to bind in. The server
-    /// calls it before it binds, and again before it binds a vanished
-    /// socket file anew, since the directory can be gone or replaced by
-    /// then. An error keeps the server from binding. A host whose socket
-    /// directory always exists leaves the default.
+    /// calls it before it binds. An error keeps the server from binding.
+    /// A host whose socket directory always exists leaves the default.
     fn prepare_socket_dir(&self) -> std::io::Result<()> {
         Ok(())
     }
