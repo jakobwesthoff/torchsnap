@@ -24,3 +24,15 @@ With the release candidate of the first GPUI release, once the bundle id, the lo
 ## Decisions
 
 - 2026-12-08, Jakob (asqr round 232): the lead compares the `zap` paths with what 0.17 writes and prepares the change; it goes to the tap on release day, on Jakob's word.
+- 2026-12-08, Jakob (asqr round 233): change approved, against `Casks/torchsnap.rb` of tap commit `61f354c1` (version 0.16.0). The `zap` paths were compared with the code: app data `~/Library/Application Support/app.torchsnap` and cache `~/Library/Caches/app.torchsnap` (`crates/torchsnap-base/src/app_dirs.rs`), the LaunchAgent `~/Library/LaunchAgents/Torchsnap.plist` (`login_item.rs`), the logs `~/Library/Logs/Torchsnap`. Whether 0.17 writes `~/Library/Preferences/app.torchsnap.plist` was not checked on a Mac; the line stays, as `zap` of a missing path does nothing. Version and sha256 come from the tap's automatic bump.
+
+```diff
+-  depends_on :macos
++  depends_on macos: ">= :monterey"
+@@ zap trash
+     "~/Library/LaunchAgents/Torchsnap.plist",
++    "~/Library/Logs/Torchsnap",
+     "~/Library/Preferences/app.torchsnap.plist",
++    # Left behind by Torchsnap 0.16 and older, which drew in a web view.
+     "~/Library/WebKit/app.torchsnap",
+```

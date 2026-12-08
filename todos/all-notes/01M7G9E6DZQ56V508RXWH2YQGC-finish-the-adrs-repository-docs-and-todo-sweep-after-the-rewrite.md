@@ -41,7 +41,7 @@ The beta-gaps audit of 2026-12-02 (blocker B5) found the same problem for a firs
 
 ## Decisions (2026-12-08, asqr round 232)
 
-- The notes of 0.17.0 are a new section `[0.17.0]` written against 0.16.0: the lead-in above, then what a 0.16 user gains, loses or must do, under 32 KiB so the update window does not cut it. The beta sections stay below it in `CHANGELOG.md` as history. Jakob reviews the draft before `release-build`.
+- The notes of 0.17.0 are a new section `[0.17.0]` written against 0.16.0: the lead-in above, then what a 0.16 user gains, loses or must do, under 32 KiB so the update window does not cut it. The beta sections stay below it in `CHANGELOG.md` as history. Jakob reviews the draft before `release-build`. Jakob approved the draft on 2026-12-08 (asqr rounds 233 and 234); it lies in the rewrite logbook, `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/release-0.17.0/notes-0.17.0.md`, and goes into `CHANGELOG.md` at the release preparation, with what `[Unreleased]` holds by then. Its memory sentence is "Torchsnap needs about a quarter of the memory 0.16 did" by Jakob's choice; the measurements behind it (2026-11-15 and 2026-12-05) show that factor in the background after use, 60 to 70 % with the launcher open and about the same right after a cold start.
 - How to report a problem goes into these notes only: the GitHub issues page, the log file and `crash.log`.
 - torchsnap-docs: Jakob wants it in a clean state before the release if possible, otherwise after it. Not decided yet; remind him before the release.
 
