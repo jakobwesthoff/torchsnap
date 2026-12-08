@@ -886,3 +886,22 @@ fn deactivating_clears_the_facts_and_leaves_the_rows_for_the_clean_up() {
     assert_eq!(count("entry"), 0);
     assert_eq!(count("term"), 0);
 }
+
+/// A full store reads as such in the import's own words, and every other
+/// failure of the store carries the host's text.
+#[test]
+fn a_failure_of_the_store_reads_in_the_import_s_words() {
+    let full = crate::import::ImportError::from(SqlError::Full(
+        "execute: execute SQL statement: database or disk is full".into(),
+    ));
+    let busy = crate::import::ImportError::from(SqlError::Busy(
+        "execute: execute SQL statement: database is locked".into(),
+    ));
+
+    assert_eq!(full.to_string(), "The dictionary store is full");
+    assert_eq!(
+        busy.to_string(),
+        "The dictionary store refused a statement: \
+         execute: execute SQL statement: database is locked"
+    );
+}

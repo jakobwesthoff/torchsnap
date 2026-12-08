@@ -476,6 +476,16 @@ impl ErrorText for sql_storage::SqlError {
     }
 }
 
+/// Asserts that `error` is `TooLarge` and its text starts with `prefix`,
+/// which names the call.
+#[track_caller]
+fn assert_too_large(error: &sql_storage::SqlError, prefix: &str) {
+    assert!(
+        matches!(error, sql_storage::SqlError::TooLarge(text) if text.starts_with(prefix)),
+        "{error:?}"
+    );
+}
+
 /// The error of a query the fake must refuse.
 fn refused(result: Result<Vec<sql_storage::Row>, sql_storage::SqlError>) -> sql_storage::SqlError {
     match result {
@@ -496,7 +506,7 @@ fn a_result_over_the_hosts_cap_is_too_large() {
          SELECT zeroblob(1000000) FROM c",
         &[],
     ));
-    assert_eq!(error, sql_storage::SqlError::TooLarge);
+    assert_too_large(&error, "query: ");
 
     let rows = sql_storage::query_all(
         &db,
@@ -517,7 +527,7 @@ fn a_value_over_the_hosts_cap_is_refused() {
         &format!("SELECT zeroblob({})", limits::MAX_SQL_RESULT_BYTES + 1),
         &[],
     ));
-    assert_eq!(error, sql_storage::SqlError::TooLarge);
+    assert_too_large(&error, "query: ");
     db.execute("CREATE TABLE t (b BLOB)", &[]).expect("creates");
     let error = db
         .execute(
@@ -528,7 +538,7 @@ fn a_value_over_the_hosts_cap_is_refused() {
             &[],
         )
         .expect_err("a stored value over the cap");
-    assert_eq!(error, sql_storage::SqlError::TooLarge);
+    assert_too_large(&error, "execute: ");
 }
 
 #[test]
@@ -842,7 +852,7 @@ fn a_statement_takes_at_most_one_mib_of_sql() {
         &format!("SELECT 1{padding}"),
         &[],
     ));
-    assert_eq!(error, sql_storage::SqlError::TooLarge);
+    assert_too_large(&error, "query: ");
 }
 
 /// A VALUES clause of `rows` rows, which SQLite compiles to two
@@ -865,7 +875,10 @@ fn a_statement_of_more_than_16_384_instructions_is_too_large() {
     let count = |rows| format!("SELECT count(*) FROM ({})", values(rows));
     sql_storage::query_all(&db, &count(6000), &[]).expect("below the limit");
     let error = refused(sql_storage::query_all(&db, &count(20_000), &[]));
-    assert_eq!(error, sql_storage::SqlError::TooLarge);
+    assert_too_large(
+        &error,
+        &format!("query: {}", torchsnap_gadget_sql::limits::TOO_LARGE),
+    );
 }
 
 /// SQLite's LIKE optimization applies only to its own `like` and `glob`,
@@ -1061,7 +1074,40 @@ fn a_manifests_max_size_bounds_the_database() {
         )
         .expect_err("2 MiB do not fit 1 MiB");
 
-    assert_eq!(refused, sql_storage::SqlError::Full);
+    assert!(
+        matches!(&refused, sql_storage::SqlError::Full(text)
+            if text.starts_with("execute: ") && text.contains("database or disk is full")),
+        "{refused:?}"
+    );
+}
+
+/// A single-row write past the bound makes SQLite roll back the
+/// transaction it ran in. The full error carries SQLite's text and says
+/// so, as the host's does, and the next write is refused.
+#[test]
+fn a_full_write_that_ended_the_transaction_says_so() {
+    fakes()
+        .load_manifest(&fixture("sql-small-bound"))
+        .expect("the manifest loads");
+    let db = sql_storage::connection();
+    db.execute("BEGIN", &[]).expect("begins");
+
+    let full = (0..64)
+        .find_map(|_| {
+            db.execute("INSERT INTO notes VALUES (randomblob(65536))", &[])
+                .err()
+        })
+        .expect("4 MiB do not fit 1 MiB");
+    let next = db
+        .execute("INSERT INTO notes VALUES (x'01')", &[])
+        .expect_err("refused until the rollback");
+
+    assert!(
+        full.starts_with("execute: the statement failed and SQLite rolled the transaction back: ")
+            && full.contains("database or disk is full"),
+        "{full:?}"
+    );
+    assert!(next.contains("end it with ROLLBACK"), "{next:?}");
 }
 
 /// Loads the manifest of a gadget with `migrations` and removes its
@@ -1230,7 +1276,10 @@ fn a_migration_compiles_past_the_instruction_limit_of_a_call() {
         .expect("one row");
     assert_eq!(row.integer(0), Some(10_000));
     let error = db.execute(&seed, &[]).expect_err("too large for a call");
-    assert_eq!(error, sql_storage::SqlError::TooLarge);
+    assert_too_large(
+        &error,
+        &format!("execute: {}", torchsnap_gadget_sql::limits::TOO_LARGE),
+    );
 }
 
 #[test]

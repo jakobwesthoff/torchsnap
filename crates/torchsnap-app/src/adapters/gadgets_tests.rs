@@ -20,7 +20,7 @@ fn manifest(id: &str, name: &str) -> Manifest {
             version = "1.2.0"
             wasm = "{id}.wasm"
             icon = "heroicons:calculator"
-            api = "0.13"
+            api = "0.14"
             "#
     ))
     .expect("the manifest parses")
@@ -67,7 +67,7 @@ fn gadget_dir(icon: &str, files: &[(&str, &[u8])]) -> tempfile::TempDir {
                 version = "1.0.0"
                 wasm = "pictured.wasm"
                 icon = "{icon}"
-                api = "0.13"
+                api = "0.14"
                 "#
         ),
     )
@@ -119,7 +119,7 @@ fn an_icon_entry_that_declares_an_absurd_size_is_read_without_panicking() {
             version = "1.0.0"
             wasm = "pictured.wasm"
             icon = "icon.png"
-            api = "0.13"
+            api = "0.14"
         "#;
     let (_dir, path) = write_archive_declaring(manifest, "icon.png", b"picture", u64::MAX);
     let source = ArchiveSource::open(&path).expect("the archive opens");

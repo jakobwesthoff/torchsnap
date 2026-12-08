@@ -869,6 +869,7 @@ pub mod sql_storage {
     use std::rc::Rc;
 
     use rusqlite::types::{Value, ValueRef};
+    use torchsnap_gadget_sql::batch::{AfterRollback, RolledBack, RolledBackBySqlite};
 
     use super::state;
 
@@ -953,21 +954,33 @@ pub mod sql_storage {
         }
     }
 
-    /// The error text the host gives a gadget for a statement that failed
-    /// in `step` of `call`. SQLite reports a statement past its instruction
-    /// limit as out of memory, and the host names that limit in front.
+    /// The error the host gives a gadget for a statement that failed in
+    /// `step` of `call`.
     fn failed(call: &str, step: &str, error: &rusqlite::Error) -> SqlError {
-        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
+        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, cap_text};
         // SQLite reports a statement past its instruction limit as out of
-        // memory, and the host says that it is too large.
+        // memory, and the host names that limit in front.
         if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory) {
-            return SqlError::TooLarge;
+            return SqlError::TooLarge(cap_text(
+                format!(
+                    "{call}: {}: {step}: {error}",
+                    torchsnap_gadget_sql::limits::TOO_LARGE
+                ),
+                MAX_TEXT_BYTES,
+            ));
         }
-        let message = cap_text(format!("{call}: {step}: {error}"), MAX_TEXT_BYTES);
+        typed(error, format!("{call}: {step}: {error}"))
+    }
+
+    /// The case SQLite's code gives `error`, with the text `message` cut as
+    /// the host cuts it.
+    fn typed(error: &(dyn std::error::Error + 'static), message: String) -> SqlError {
+        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
+        let message = cap_text(message, MAX_TEXT_BYTES);
         match classify(error) {
-            SqlFailure::Full => SqlError::Full,
-            SqlFailure::TooLarge => SqlError::TooLarge,
-            SqlFailure::Busy => SqlError::Busy,
+            SqlFailure::Full => SqlError::Full(message),
+            SqlFailure::TooLarge => SqlError::TooLarge(message),
+            SqlFailure::Busy => SqlError::Busy(message),
             SqlFailure::Constraint(_) => SqlError::Constraint(message),
             SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
             SqlFailure::Other(_) => SqlError::Other(message),
@@ -1001,20 +1014,109 @@ pub mod sql_storage {
     }
 
     /// Fails a statement that begins, ends or nests a transaction while the
-    /// gadget holds one as a resource (`torchsnap_gadget_sql::batch`).
+    /// gadget holds one as a resource (`torchsnap_gadget_sql::batch`). One
+    /// that SQLite rolled back refuses every statement
+    /// ([`answer_rolled_back`]).
     fn refuse_while_a_transaction_is_open(call: &str, sql: &str) -> Result<(), SqlError> {
-        if state::with(|s| s.sql_transaction) == 0 {
+        if state::with(|s| s.sql_transaction == 0 || s.sql_rolled_back) {
             return Ok(());
         }
         torchsnap_gadget_sql::batch::refuse_transaction_control(sql)
             .map_err(|e| failed(call, "run SQL statement", &e))
     }
 
-    /// Forgets the transaction of the gadget when SQLite ended it itself,
-    /// as the host's worker does after every statement.
-    fn settle(connection: &rusqlite::Connection) {
-        if connection.is_autocommit() {
-            state::with(|s| s.sql_transaction = 0);
+    /// The transaction SQLite rolled back that the gadget has not ended.
+    fn rolled_back() -> Option<RolledBack> {
+        state::with(|s| {
+            s.sql_rolled_back.then_some(if s.sql_transaction == 0 {
+                RolledBack::Begun
+            } else {
+                RolledBack::Held
+            })
+        })
+    }
+
+    /// Forgets the transaction SQLite rolled back, which the gadget ended.
+    fn end_rolled_back() {
+        state::with(|s| {
+            s.sql_rolled_back = false;
+            s.sql_transaction = 0;
+        });
+    }
+
+    /// Refuses `call`, which cannot end the gadget's transaction, while
+    /// SQLite's rollback of it is not ended, as the host does.
+    fn refuse_rolled_back(call: &str, step: &str) -> Result<(), SqlError> {
+        match rolled_back() {
+            Some(rolled_back) => Err(failed(call, step, &rolled_back.refusal())),
+            None => Ok(()),
+        }
+    }
+
+    /// The host's answer to the gadget's statement `sql` while SQLite's
+    /// rollback of its transaction is not ended, `None` when there is none.
+    fn answer_rolled_back(call: &str, sql: &str) -> Option<Result<(), SqlError>> {
+        let answer = match rolled_back()? {
+            RolledBack::Held => Err(RolledBack::Held.refusal()),
+            RolledBack::Begun => match torchsnap_gadget_sql::batch::after_rollback(sql) {
+                AfterRollback::Ended => {
+                    end_rolled_back();
+                    Ok(())
+                }
+                AfterRollback::EndedFailing(error) => {
+                    end_rolled_back();
+                    Err(error)
+                }
+                AfterRollback::Refused(error) => Err(error),
+            },
+        };
+        Some(answer.map_err(|e| failed(call, "run SQL statement", &e)))
+    }
+
+    /// What the host's worker does after every statement of `call`: it
+    /// forgets the transaction that ended under the statement, unless the
+    /// statement failed without ending the transaction itself
+    /// (`ends_transaction`). Then SQLite rolled the transaction back: the
+    /// gadget must end it, and the statement's error says so.
+    fn settle<T>(
+        connection: &rusqlite::Connection,
+        call: &str,
+        in_transaction: bool,
+        ends_transaction: bool,
+        result: Result<T, SqlError>,
+    ) -> Result<T, SqlError> {
+        if !in_transaction || !connection.is_autocommit() {
+            return result;
+        }
+        if result.is_err() && !ends_transaction {
+            state::with(|s| s.sql_rolled_back = true);
+            return result.map_err(|error| noted_rollback(call, error));
+        }
+        state::with(|s| s.sql_transaction = 0);
+        result
+    }
+
+    /// `error` with the note the host puts in front of the text of a
+    /// statement whose failure made SQLite roll back the transaction.
+    fn noted_rollback(call: &str, error: SqlError) -> SqlError {
+        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, cap_text};
+        let noted = |text: String| {
+            let rest = text
+                .strip_prefix(&format!("{call}: "))
+                .unwrap_or(&text)
+                .to_owned();
+            cap_text(
+                format!("{call}: {RolledBackBySqlite}: {rest}"),
+                MAX_TEXT_BYTES,
+            )
+        };
+        match error {
+            SqlError::Full(text) => SqlError::Full(noted(text)),
+            SqlError::TooLarge(text) => SqlError::TooLarge(noted(text)),
+            SqlError::Busy(text) => SqlError::Busy(noted(text)),
+            SqlError::Constraint(text) => SqlError::Constraint(noted(text)),
+            SqlError::InvalidStatement(text) => SqlError::InvalidStatement(noted(text)),
+            SqlError::Other(text) => SqlError::Other(noted(text)),
         }
     }
 
@@ -1023,6 +1125,10 @@ pub mod sql_storage {
             granted()?;
             injected()?;
             refuse_while_a_transaction_is_open("execute", sql)?;
+            if let Some(answer) = answer_rolled_back("execute", sql) {
+                return answer.map(|()| 0);
+            }
+            let in_transaction = !self.connection.is_autocommit();
             let executed = sized(&self.connection, || {
                 torchsnap_gadget_sql::statement::prepare_one(&self.connection, sql)
                     .and_then(|mut statement| {
@@ -1032,8 +1138,14 @@ pub mod sql_storage {
                     .map_err(|e| failed("execute", "execute SQL statement", &e))
                     .and_then(|changed| after_a_statement(&self.connection).map(|()| changed))
             });
-            settle(&self.connection);
-            executed
+            let ends_transaction = torchsnap_gadget_sql::batch::transaction_end(sql).is_some();
+            settle(
+                &self.connection,
+                "execute",
+                in_transaction,
+                ends_transaction,
+                executed,
+            )
         }
 
         /// The host's batch, run by the code the host runs
@@ -1044,6 +1156,8 @@ pub mod sql_storage {
             granted().map_err(before_any_row)?;
             injected().map_err(before_any_row)?;
             state::with(|s| s.sql_batch_calls.push(rows.len()));
+            refuse_rolled_back("execute-batch", "run batch statement").map_err(before_any_row)?;
+            let in_transaction = !self.connection.is_autocommit();
             let ran = sized(&self.connection, || {
                 torchsnap_gadget_sql::batch::execute_batch(
                     &self.connection,
@@ -1053,23 +1167,32 @@ pub mod sql_storage {
                     || Ok(()),
                 )
             });
-            settle(&self.connection);
-            ran.map_err(|failure| BatchError {
-                row: failure
+            let mut row = None;
+            let ran = ran.map_err(|failure| {
+                row = failure
                     .row
-                    .map(|row| u32::try_from(row).unwrap_or(u32::MAX)),
-                error: failed_chain(
+                    .map(|row| u32::try_from(row).unwrap_or(u32::MAX));
+                failed_chain(
                     "execute-batch",
                     "run batch statement",
                     failure.error.as_ref(),
-                ),
-            })
+                )
+            });
+            settle(
+                &self.connection,
+                "execute-batch",
+                in_transaction,
+                false,
+                ran,
+            )
+            .map_err(|error| BatchError { row, error })
         }
 
         /// A transaction on the connection, refused while one is open.
         pub fn begin(&self, mode: BeginMode) -> Result<Transaction, SqlError> {
             granted()?;
             injected()?;
+            refuse_rolled_back("begin", "begin the transaction")?;
             if !self.connection.is_autocommit() {
                 return Err(invalid(
                     "a transaction is already open: end it before beginning another",
@@ -1101,30 +1224,29 @@ pub mod sql_storage {
             granted()?;
             injected()?;
             refuse_while_a_transaction_is_open("query", sql)?;
+            if let Some(answer) = answer_rolled_back("query", sql) {
+                return answer.map(|()| Vec::new());
+            }
+            let in_transaction = !self.connection.is_autocommit();
             let queried = sized(&self.connection, || self.collect(sql, params));
-            settle(&self.connection);
-            queried
+            let ends_transaction = torchsnap_gadget_sql::batch::transaction_end(sql).is_some();
+            settle(
+                &self.connection,
+                "query",
+                in_transaction,
+                ends_transaction,
+                queried,
+            )
         }
 
         /// The host's VACUUM, with its rules (`torchsnap_gadget_sql::vacuum`).
         pub fn vacuum(&self) -> Result<(), SqlError> {
             granted()?;
             injected()?;
+            refuse_rolled_back("vacuum", "vacuum the database")?;
             sized(&self.connection, || {
-                torchsnap_gadget_sql::vacuum::vacuum(&self.connection).map_err(|e| {
-                    use torchsnap_gadget_sql::failure::{
-                        MAX_TEXT_BYTES, SqlFailure, cap_text, classify,
-                    };
-                    let message = cap_text(format!("vacuum: {e:#}"), MAX_TEXT_BYTES);
-                    match classify(e.as_ref()) {
-                        SqlFailure::Full => SqlError::Full,
-                        SqlFailure::TooLarge => SqlError::TooLarge,
-                        SqlFailure::Busy => SqlError::Busy,
-                        SqlFailure::Constraint(_) => SqlError::Constraint(message),
-                        SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
-                        SqlFailure::Other(_) => SqlError::Other(message),
-                    }
-                })
+                torchsnap_gadget_sql::vacuum::vacuum(&self.connection)
+                    .map_err(|e| typed(e.as_ref(), format!("vacuum: {e:#}")))
             })
         }
 
@@ -1153,7 +1275,9 @@ pub mod sql_storage {
                     size = size.saturating_add(cell_cost(value));
                 }
                 if size > cap {
-                    return Err(SqlError::TooLarge);
+                    return Err(SqlError::TooLarge(format!(
+                        "query: read result row: the result is larger than {cap} bytes"
+                    )));
                 }
                 let mut values = Vec::with_capacity(columns);
                 for index in 0..columns {
@@ -1172,16 +1296,7 @@ pub mod sql_storage {
     /// [`failed`] for a failure that the shared code of the gadget SQL crate
     /// gives, with SQLite's error somewhere in its chain.
     fn failed_chain(call: &str, step: &str, error: &(dyn std::error::Error + 'static)) -> SqlError {
-        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
-        let message = cap_text(format!("{call}: {step}: {error}"), MAX_TEXT_BYTES);
-        match classify(error) {
-            SqlFailure::Full => SqlError::Full,
-            SqlFailure::TooLarge => SqlError::TooLarge,
-            SqlFailure::Busy => SqlError::Busy,
-            SqlFailure::Constraint(_) => SqlError::Constraint(message),
-            SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
-            SqlFailure::Other(_) => SqlError::Other(message),
-        }
+        typed(error, format!("{call}: {step}: {error}"))
     }
 
     impl Transaction {
@@ -1199,12 +1314,24 @@ pub mod sql_storage {
             if state::with(|s| s.sql_transaction) != self.id {
                 return Err(invalid("the transaction has ended"));
             }
+            let call = statement.to_lowercase();
+            if rolled_back().is_some() {
+                end_rolled_back();
+                return match statement {
+                    "ROLLBACK" => Ok(()),
+                    _ => Err(failed(
+                        &call,
+                        "end the transaction",
+                        &torchsnap_gadget_sql::batch::commit_after_rollback(),
+                    )),
+                };
+            }
+            let in_transaction = !self.connection.is_autocommit();
             let ended = self
                 .connection
                 .execute_batch(statement)
-                .map_err(|e| failed(&statement.to_lowercase(), "end the transaction", &e));
-            settle(&self.connection);
-            ended
+                .map_err(|e| failed(&call, "end the transaction", &e));
+            settle(&self.connection, &call, in_transaction, true, ended)
         }
     }
 
@@ -1213,10 +1340,19 @@ pub mod sql_storage {
             if state::with(|s| s.sql_transaction) != self.id {
                 return;
             }
+            if rolled_back().is_some() {
+                end_rolled_back();
+                return;
+            }
             // A rollback that fails leaves SQLite's own end of the
             // transaction to `settle`.
-            match self.connection.execute_batch("ROLLBACK") {
-                Ok(()) | Err(_) => settle(&self.connection),
+            let in_transaction = !self.connection.is_autocommit();
+            let rolled = self
+                .connection
+                .execute_batch("ROLLBACK")
+                .map_err(|e| failed("rollback", "end the transaction", &e));
+            match settle(&self.connection, "rollback", in_transaction, true, rolled) {
+                Ok(()) | Err(_) => {}
             }
         }
     }

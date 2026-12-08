@@ -210,6 +210,11 @@ pub(crate) struct State {
     pub connection_failure: Option<crate::torchsnap::host::sql_storage::SqlError>,
     /// The transaction the gadget holds as a resource, 0 for none.
     pub sql_transaction: u64,
+    /// Set when SQLite rolled back the gadget's transaction after one of
+    /// its statements failed, until the gadget ends the transaction: the
+    /// one `sql_transaction` names, or one it began with a statement when
+    /// that is 0.
+    pub sql_rolled_back: bool,
     /// The last number handed to a transaction.
     pub sql_last_transaction: u64,
     /// How many rows each `execute-batch` call carried, oldest first.
@@ -252,6 +257,7 @@ impl Default for State {
             sql_failures: Vec::new(),
             connection_failure: None,
             sql_transaction: 0,
+            sql_rolled_back: false,
             sql_last_transaction: 0,
             sql_batch_calls: Vec::new(),
         }

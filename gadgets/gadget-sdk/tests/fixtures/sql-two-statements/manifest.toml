@@ -5,7 +5,7 @@ description = "A gadget of the SDK harness tests"
 version = "0.1.0"
 wasm = "fixture.wasm"
 icon = "heroicons:beaker"
-api = "0.13"
+api = "0.14"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql", "migrations/002_more.sql"]

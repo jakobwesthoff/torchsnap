@@ -5,7 +5,7 @@ description = "A gadget of the SDK harness tests"
 version = "0.1.0"
 wasm = "fixture.wasm"
 icon = "heroicons:beaker"
-api = "0.13"
+api = "0.14"
 
 [permissions.filesystem]
 pick = true

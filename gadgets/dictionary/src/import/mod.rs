@@ -104,7 +104,7 @@ impl std::fmt::Display for ImportError {
 impl From<SqlError> for ImportError {
     fn from(error: SqlError) -> Self {
         match error {
-            SqlError::Full => Self::Full,
+            SqlError::Full(_) => Self::Full,
             other => Self::Database(other.to_string()),
         }
     }

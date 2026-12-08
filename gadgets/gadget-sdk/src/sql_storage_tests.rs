@@ -7,9 +7,12 @@ use super::*;
 #[test]
 fn every_case_of_the_host_error_arrives_as_its_own_and_goes_back() {
     let cases = [
-        (wit::SqlError::Full, SqlError::Full),
-        (wit::SqlError::TooLarge, SqlError::TooLarge),
-        (wit::SqlError::Busy, SqlError::Busy),
+        (wit::SqlError::Full("f".into()), SqlError::Full("f".into())),
+        (
+            wit::SqlError::TooLarge("t".into()),
+            SqlError::TooLarge("t".into()),
+        ),
+        (wit::SqlError::Busy("b".into()), SqlError::Busy("b".into())),
         (
             wit::SqlError::Constraint("c".into()),
             SqlError::Constraint("c".into()),
@@ -79,16 +82,23 @@ fn a_statement_over_the_instruction_cap_is_too_large() {
         .execute(&format!("INSERT INTO t VALUES {rows}"), &[])
         .expect_err("more instructions than a statement may have");
 
-    assert_eq!(error, SqlError::TooLarge);
+    assert!(
+        matches!(&error, SqlError::TooLarge(text)
+            if text.starts_with(&format!("execute: {}: ", torchsnap_gadget_sql::limits::TOO_LARGE))),
+        "{error:?}"
+    );
 }
 
 #[test]
 fn an_injected_busy_reaches_the_gadget_once() {
     let fakes = crate::testing::fakes();
     let db = connection();
-    fakes.fail_next_sql(SqlError::Busy);
+    fakes.fail_next_sql(SqlError::Busy("busy".into()));
 
-    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+    assert_eq!(
+        db.query("SELECT 1", &[]),
+        Err(SqlError::Busy("busy".into()))
+    );
     assert_eq!(db.query("SELECT 1", &[]).expect("works again").len(), 1);
 }
 
@@ -96,11 +106,14 @@ fn an_injected_busy_reaches_the_gadget_once() {
 fn an_injected_failure_after_some_calls_lets_exactly_those_calls_pass() {
     let fakes = crate::testing::fakes();
     let db = connection();
-    fakes.fail_sql_after(2, SqlError::Busy);
+    fakes.fail_sql_after(2, SqlError::Busy("busy".into()));
 
     assert_eq!(db.query("SELECT 1", &[]).expect("first passes").len(), 1);
     assert_eq!(db.query("SELECT 1", &[]).expect("second passes").len(), 1);
-    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+    assert_eq!(
+        db.query("SELECT 1", &[]),
+        Err(SqlError::Busy("busy".into()))
+    );
     assert_eq!(db.query("SELECT 1", &[]).expect("works again").len(), 1);
 }
 
@@ -108,9 +121,12 @@ fn an_injected_failure_after_some_calls_lets_exactly_those_calls_pass() {
 fn an_injected_failure_after_no_calls_is_the_next_one() {
     let fakes = crate::testing::fakes();
     let db = connection();
-    fakes.fail_sql_after(0, SqlError::Busy);
+    fakes.fail_sql_after(0, SqlError::Busy("busy".into()));
 
-    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+    assert_eq!(
+        db.query("SELECT 1", &[]),
+        Err(SqlError::Busy("busy".into()))
+    );
 }
 
 #[test]
@@ -531,6 +547,149 @@ fn a_failing_statement_leaves_the_transaction_open_for_the_gadget_to_end() {
     assert_eq!(count(&db), 1);
 }
 
+// =========================================================
+// A transaction SQLite rolled back
+// =========================================================
+
+/// Fails on the name `a`, which the tests insert first, and makes SQLite
+/// roll back the transaction it runs in.
+const ROLLING_BACK: &str = "INSERT OR ROLLBACK INTO items (name) VALUES ('a')";
+
+const NOTE: &str = "the statement failed and SQLite rolled the transaction back";
+
+fn refused_until(error: &SqlError, end: &str) -> bool {
+    matches!(error, SqlError::InvalidStatement(text)
+        if text.contains(&format!("end it with {end} before running another statement")))
+}
+
+#[test]
+fn after_sqlite_rolled_back_a_begun_transaction_every_statement_fails_until_rollback() {
+    let db = items();
+    db.execute("BEGIN", &[]).expect("begins");
+    db.execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+
+    let failed = db
+        .execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+    let write = db
+        .execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect_err("refused");
+    let read = db
+        .query("SELECT count(*) FROM items", &[])
+        .expect_err("refused");
+    let batch = db
+        .execute_batch(INSERT_NAME, &named(&["c"]))
+        .expect_err("refused");
+    db.execute("ROLLBACK", &[]).expect("the rollback ends it");
+    db.execute(INSERT_NAME, &[SqlValue::from("d")])
+        .expect("the next write runs");
+
+    assert!(
+        matches!(&failed, SqlError::Constraint(text) if text.contains(NOTE)),
+        "{failed:?}"
+    );
+    assert!(refused_until(&write, "ROLLBACK"), "{write:?}");
+    assert!(refused_until(&read, "ROLLBACK"), "{read:?}");
+    assert!(refused_until(&batch.error, "ROLLBACK"), "{batch:?}");
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn a_commit_after_sqlite_rolled_back_a_begun_transaction_fails_and_ends_it() {
+    let db = items();
+    db.execute("BEGIN", &[]).expect("begins");
+    db.execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+    db.execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+
+    let commit = db.execute("COMMIT", &[]).expect_err("nothing to commit");
+    db.execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect("the commit ended it");
+
+    assert!(
+        matches!(&commit, SqlError::InvalidStatement(text) if text.contains("nothing was committed")),
+        "{commit:?}"
+    );
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn a_transaction_sqlite_rolled_back_refuses_statements_until_its_rollback() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+
+    let failed = transaction
+        .execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+    let write = transaction
+        .execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect_err("refused");
+    let another = db.begin(BeginMode::Deferred).err();
+    transaction.rollback().expect("the rollback ends it");
+    db.execute(INSERT_NAME, &[SqlValue::from("c")])
+        .expect("the next write runs");
+
+    assert!(
+        matches!(&failed, SqlError::Constraint(text) if text.contains(NOTE)),
+        "{failed:?}"
+    );
+    assert!(refused_until(&write, "its rollback"), "{write:?}");
+    assert!(
+        another
+            .as_ref()
+            .is_some_and(|error| refused_until(error, "its rollback")),
+        "{another:?}"
+    );
+    assert_eq!(count(&db), 1);
+}
+
+#[test]
+fn the_commit_of_a_transaction_sqlite_rolled_back_fails_and_ends_it() {
+    let db = items();
+    let transaction = db.begin(BeginMode::Immediate).expect("begins");
+    transaction
+        .execute(INSERT_NAME, &[SqlValue::from("a")])
+        .expect("the first write");
+    transaction
+        .execute(ROLLING_BACK, &[])
+        .expect_err("the name is taken");
+
+    let commit = transaction.commit().expect_err("nothing to commit");
+    db.execute(INSERT_NAME, &[SqlValue::from("b")])
+        .expect("the commit ended it");
+
+    assert!(
+        matches!(&commit, SqlError::InvalidStatement(text) if text.contains("nothing was committed")),
+        "{commit:?}"
+    );
+    assert_eq!(count(&db), 1);
+}
+
+/// `?` drops the transaction at the first failure, which ends it, so the
+/// next call of the gadget runs.
+#[test]
+fn a_function_that_leaves_with_sqlite_s_rollback_leaves_nothing_behind() {
+    fn import(db: &SqlHandle) -> Result<(), SqlError> {
+        let transaction = db.begin(BeginMode::Immediate)?;
+        transaction.execute(INSERT_NAME, &[SqlValue::from("a")])?;
+        transaction.execute(ROLLING_BACK, &[])?;
+        transaction.execute(INSERT_NAME, &[SqlValue::from("b")])?;
+        transaction.commit()
+    }
+    let db = items();
+
+    assert!(import(&db).is_err());
+
+    assert_eq!(count(&db), 0);
+    db.execute(INSERT_NAME, &[SqlValue::from("c")])
+        .expect("nothing is left to end");
+}
+
 #[test]
 fn a_connection_that_could_not_open_fails_begin_and_batch_with_its_error() {
     let handle = SqlHandle {
@@ -553,17 +712,17 @@ fn a_connection_that_could_not_open_fails_begin_and_batch_with_its_error() {
 fn a_batch_error_reads_with_its_row_and_its_cause() {
     let with_row = BatchError {
         row: Some(7),
-        error: SqlError::Busy,
+        error: SqlError::Busy("execute: database is locked".into()),
     };
     let without = BatchError {
         row: None,
-        error: SqlError::Busy,
+        error: SqlError::Busy("execute: database is locked".into()),
     };
 
     assert_eq!(
         with_row.to_string(),
-        "row 7 of the batch: the database is busy"
+        "row 7 of the batch: execute: database is locked"
     );
-    assert_eq!(without.to_string(), "the database is busy");
+    assert_eq!(without.to_string(), "execute: database is locked");
     assert!(std::error::Error::source(&with_row).is_some());
 }

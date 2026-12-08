@@ -200,7 +200,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "torchsnap-gadget-sdk"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-ui"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "nucleo-matcher",
  "serde",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-link"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "torchsnap-test-bad-views-gadget"
@@ -237,7 +237,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-ui-kit"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "serde",
  "unicode-normalization",

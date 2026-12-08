@@ -190,7 +190,7 @@ impl GadgetState {
 
 /// How the gadget reads a statement that failed: the case SQLite's code
 /// and the host's own limits give it (`torchsnap_gadget_sql::failure`), with
-/// the whole text `message` where the case carries one.
+/// the whole text `message`.
 fn typed(failure: &anyhow::Error, message: String) -> SqlError {
     use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
     let message = cap_text(message, MAX_TEXT_BYTES);
@@ -201,12 +201,12 @@ fn typed(failure: &anyhow::Error, message: String) -> SqlError {
             .downcast_ref::<torchsnap_storage::RowTooLarge>()
             .is_some()
     }) {
-        return SqlError::TooLarge;
+        return SqlError::TooLarge(message);
     }
     match classify(failure.as_ref()) {
-        SqlFailure::Full => SqlError::Full,
-        SqlFailure::TooLarge => SqlError::TooLarge,
-        SqlFailure::Busy => SqlError::Busy,
+        SqlFailure::Full => SqlError::Full(message),
+        SqlFailure::TooLarge => SqlError::TooLarge(message),
+        SqlFailure::Busy => SqlError::Busy(message),
         SqlFailure::Constraint(_) => SqlError::Constraint(message),
         SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
         SqlFailure::Other(_) => SqlError::Other(message),

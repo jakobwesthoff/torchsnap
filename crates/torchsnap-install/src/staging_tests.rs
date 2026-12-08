@@ -18,7 +18,7 @@ fn gadget_manifest(id: &str) -> String {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.13"
+            api = "0.14"
             "#
     )
 }

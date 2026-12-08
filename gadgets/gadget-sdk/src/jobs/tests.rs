@@ -552,14 +552,16 @@ fn a_clean_up_that_fails_after_a_cancel_says_so() {
 #[test]
 fn a_database_that_cannot_be_opened_ends_the_job_failed() {
     let mut gadget = runner();
-    Fakes::current().fail_connection(sql_storage::SqlError::Busy);
+    Fakes::current().fail_connection(sql_storage::SqlError::Busy(
+        "connection: database is locked".into(),
+    ));
 
     send(&mut gadget, Msg::Start(Cursor::counting_to(20)));
 
     let [JobOutcome::Ended(EndReason::Failed(text))] = &ended(&mut gadget)[..] else {
         panic!("the job ends failed");
     };
-    assert!(text.contains("busy"), "the text names the cause: {text}");
+    assert!(text.contains("locked"), "the text names the cause: {text}");
     assert_eq!(numbers(), 0);
     assert!(testing::pending().is_empty());
 }
@@ -1069,17 +1071,19 @@ fn a_step_runs_batches_and_queries_in_its_transaction() {
 
 #[test]
 fn a_job_error_comes_from_the_errors_a_step_meets() {
-    let from_sql = JobError::from(sql_storage::SqlError::Busy);
+    let from_sql = JobError::from(sql_storage::SqlError::Busy(
+        "execute: database is locked".into(),
+    ));
     let from_batch = JobError::from(sql_storage::BatchError {
         row: Some(3),
-        error: sql_storage::SqlError::Full,
+        error: sql_storage::SqlError::Full("execute: database or disk is full".into()),
     });
     let from_json = JobError::from(serde_json::from_str::<u8>("x").expect_err("x is no number"));
 
-    assert_eq!(from_sql.to_string(), "the database is busy");
+    assert_eq!(from_sql.to_string(), "execute: database is locked");
     assert_eq!(
         from_batch.to_string(),
-        "row 3 of the batch: the database is full"
+        "row 3 of the batch: execute: database or disk is full"
     );
     assert!(!from_json.to_string().is_empty());
     assert_eq!(JobError::from("plain").to_string(), "plain");
