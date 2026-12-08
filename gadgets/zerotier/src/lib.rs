@@ -644,8 +644,8 @@ fn scored_match_to_entry(m: &ScoredMatch) -> Scored<Command> {
         &row.name
     };
 
-    // Highlights came from matching `row.name`, which now
-    // sits at the head of the title — no offset shift needed.
+    // The highlights point into the cleaned name, which leads the
+    // title, so they are the title's own.
     let title_highlight_positions = m.title_highlight_positions.clone();
 
     let item = ui::item(query::entry_id(&row.id), format!("{display_name}{suffix}"))

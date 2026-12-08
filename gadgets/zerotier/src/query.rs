@@ -14,7 +14,7 @@
 //!   `"Connect to network <id>"` entry).
 //!
 //! * **Match scoring.** `match_networks` ranks network names
-//!   with the launcher's matcher (`ui::rank`) and assembles
+//!   with the launcher's matcher (`ui::Matcher`) and assembles
 //!   scored matches with state-tier-aware base scores so
 //!   connected networks rank above stored-only candidates.
 //!
@@ -163,37 +163,36 @@ pub fn entry_id(network_id: &str) -> String {
 /// permissive against 16-char hex ids and short queries hit
 /// nearly every row.
 ///
-/// Ranks with the model crate's `ui::rank`, the matcher and
+/// Ranks with the model crate's `ui::Matcher`, the matcher and
 /// configuration of the host's catalog, so gadget and host
 /// scoring behave identically and the highlights count UTF-16
 /// units of the name the launcher shows.
 pub fn match_networks(query: &str, rows: &[NetworkRow]) -> Vec<ScoredMatch> {
-    use torchsnap_gadget_sdk::prelude::{Never, ui};
+    use torchsnap_gadget_sdk::prelude::ui;
 
-    // Each row is ranked by its name alone, under its index as the
-    // key, so the matches find their rows again.
-    let names = rows
-        .iter()
-        .enumerate()
-        .map(|(index, row)| ui::item::<Never>(index.to_string(), row.name.as_str()));
-    let mut out: Vec<ScoredMatch> = ui::rank(query, names)
+    // The state's base score is part of the rank, so the matches
+    // come sorted by their total and the launcher can stable-sort
+    // across gadgets later without re-ordering them.
+    let matcher = ui::Matcher::new(query);
+    matcher
+        .rank(rows, |row| {
+            let score = matcher.score(&[&row.name])?;
+            Some(base_score_for(row.state).saturating_add(score))
+        })
         .into_iter()
-        .map(|ranked| {
-            let index: usize = ranked.item.key().parse().expect("keyed by the row index");
-            let row = &rows[index];
+        .map(|hit| {
+            let row = &rows[hit.index];
             ScoredMatch {
                 row: row.clone(),
-                score: base_score_for(row.state).saturating_add(ranked.score),
-                title_highlight_positions: ranked.item.title_highlight_offsets().to_vec(),
+                score: hit.score,
+                // The title starts with the name as the launcher draws
+                // it, so its highlights are the title's; the suffix
+                // after it stays unlit.
+                title_highlight_positions: matcher
+                    .highlights(ui::Line::sanitized(&row.name).as_str()),
             }
         })
-        .collect();
-
-    // Sort descending by total score so the launcher can
-    // stable-sort across gadgets later without re-ordering
-    // the within-gadget order.
-    out.sort_by_key(|r| std::cmp::Reverse(r.score));
-    out
+        .collect()
 }
 
 /// One result of [`match_networks`]. Carries the matched row,

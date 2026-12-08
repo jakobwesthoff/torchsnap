@@ -22,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bar below the search field with a short segment running across it,
   instead of a thick pulsing bar. With Reduce Motion on, the bar is full
   and still.
+- The Emoji Picker lights the typed letters in an emoji's name, in the line
+  under the grid, whenever the name holds them, also when a shortcode found
+  the emoji. An emoji whose tag holds the typed word ranks as high as one
+  whose name holds it.
 
 ### Fixed
 

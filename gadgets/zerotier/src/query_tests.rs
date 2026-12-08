@@ -146,6 +146,43 @@ fn a_name_match_is_highlighted_in_utf16_units() {
 }
 
 #[test]
+fn a_name_is_lit_as_the_launcher_draws_it_cleaned() {
+    // The bidi control is not drawn, so the lit letters start at 0.
+    let rows = vec![live_row(
+        "1111111111111111",
+        "\u{202e}home",
+        NetworkState::Connected,
+    )];
+    let matches = match_networks("home", &rows);
+    assert_eq!(matches[0].title_highlight_positions, vec![0, 1, 2, 3]);
+}
+
+#[test]
+fn a_query_of_only_matcher_syntax_keeps_every_network_unlit_by_its_state() {
+    let rows = vec![
+        live_row("1111111111111111", "office", NetworkState::KnownOnly),
+        live_row("2222222222222222", "homenet", NetworkState::Connected),
+    ];
+    let matches = match_networks("^", &rows);
+    let found: Vec<(&str, u32)> = matches
+        .iter()
+        .map(|m| (m.row.id.as_str(), m.score))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("2222222222222222", base_score_for(NetworkState::Connected)),
+            ("1111111111111111", base_score_for(NetworkState::KnownOnly)),
+        ]
+    );
+    assert!(
+        matches
+            .iter()
+            .all(|m| m.title_highlight_positions.is_empty())
+    );
+}
+
+#[test]
 fn case_insensitive_name_match() {
     let rows = vec![live_row(
         "1111111111111111",

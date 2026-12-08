@@ -3,11 +3,11 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The model crate's matcher costs a gadget its code only when the gadget
-//! asks for it, with `ui::filter_list` over a view's list or with
-//! `ui::rank` over its search rows. Fixtures built with the shipped release profile tell:
-//! one for each way in, one that asks for neither. The shipped profile
-//! keeps the `name` section, so a function of the matcher shows up there
-//! by its name.
+//! asks for it, with `ui::Matcher` over a view's list or over its search
+//! rows. Fixtures built with the shipped release profile tell: one for
+//! each use, one that asks for neither. The shipped profile keeps the
+//! `name` section, so a function of the matcher shows up there by its
+//! name.
 
 use std::path::{Path, PathBuf};
 
@@ -25,21 +25,23 @@ fn wasm(fixture: &str, file: &str) -> Vec<u8> {
     })
 }
 
-/// Whether the build holds a function of the matcher: the model crate's
-/// `filter_items`, or a function inside a module of `nucleo-matcher`.
+/// Whether the build holds a function of the matcher: one of the model
+/// crate's `matcher` module, or one inside a module of `nucleo-matcher`.
 ///
 /// In a v0-mangled name a path into a crate is the crate's name followed
 /// by the length of the next name, so `14nucleo_matcher7pattern` is in the
-/// matcher's `pattern` module. The bare crate name is not enough: the
-/// linker shares a generic of the standard library that the matcher
+/// matcher's `pattern` module and `19torchsnap_gadget_ui7matcher3Hit` is
+/// the model crate's `matcher::Hit`. The bare crate name is not enough:
+/// the linker shares a generic of the standard library that the matcher
 /// instantiated first, such as a vector's growth, under a name that ends
 /// in the matcher crate, in a build that runs none of its code.
 fn holds_matcher(built: &[u8]) -> bool {
-    let crate_path = b"14nucleo_matcher";
-    let into_crate = built
-        .windows(crate_path.len() + 1)
-        .any(|window| window.starts_with(crate_path) && window[crate_path.len()].is_ascii_digit());
-    into_crate || built.windows(14).any(|window| window == b"12filter_items")
+    let holds_path_into = |path: &[u8]| {
+        built
+            .windows(path.len() + 1)
+            .any(|window| window.starts_with(path) && window[path.len()].is_ascii_digit())
+    };
+    holds_path_into(b"14nucleo_matcher") || holds_path_into(b"19torchsnap_gadget_ui7matcher")
 }
 
 #[test]

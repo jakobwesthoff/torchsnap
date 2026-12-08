@@ -48,19 +48,6 @@ enum LettersMsg {
     Suffix(String),
 }
 
-/// A letter's title as the matcher reads it.
-struct Title(String);
-
-impl ui::MatchFields for Title {
-    fn match_fields(&self) -> Option<ui::Fields<'_>> {
-        Some(ui::Fields {
-            title: &self.0,
-            subtitle: None,
-            keywords: &[],
-        })
-    }
-}
-
 impl Letters {
     fn index_of(key: &str) -> Option<usize> {
         key.strip_prefix('l')?.parse().ok()
@@ -101,20 +88,19 @@ impl View for Letters {
     }
 
     fn view(&self) -> ui::Primitive<LettersMsg> {
-        let titles: Vec<Title> = self
+        let titles: Vec<String> = self
             .letters
             .iter()
-            .map(|letter| Title(format!("{letter}{}", self.suffix)))
+            .map(|letter| format!("{letter}{}", self.suffix))
             .collect();
-        let found = ui::filter_list(&titles, &self.query);
-        let rows: Vec<_> = found
-            .sections
-            .iter()
-            .flat_map(|section| &section.items)
+        let matcher = ui::Matcher::new(&self.query);
+        let rows: Vec<_> = matcher
+            .rank(&titles, |title| matcher.score(&[title]))
+            .into_iter()
             .map(|hit| {
                 ui::list_entry(ui::ListEntry::new(
                     self.letters[hit.index].as_str(),
-                    ui::Line::sanitized(&titles[hit.index].0),
+                    ui::Line::sanitized(&titles[hit.index]),
                 ))
             })
             .collect();

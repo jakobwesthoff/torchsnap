@@ -1014,6 +1014,47 @@ fn a_result_matches_too_and_is_marked_in_the_subtitle() {
 }
 
 #[test]
+fn a_query_found_in_expression_and_result_marks_both() {
+    let gadget = started();
+    seed_rows(&[("6*4", "24")]);
+
+    let session = calc_view(&gadget, "4");
+
+    let rows = list_of(session.tree()).expect("the list").rows.built();
+    assert_eq!(
+        rows.last(),
+        Some(&history_entry(
+            "id0000",
+            "6*4",
+            "24",
+            SEEDED_AT,
+            vec![2],
+            vec![1]
+        ))
+    );
+}
+
+#[test]
+fn words_spread_over_expression_and_result_keep_the_row_and_mark_neither() {
+    let gadget = started();
+    seed_rows(&[("12*7", "84"), ("2+2", "4")]);
+
+    let session = calc_view(&gadget, "12 84");
+
+    assert_eq!(
+        list_of(session.tree()).expect("the list").rows.built(),
+        [history_entry(
+            "id0000",
+            "12*7",
+            "84",
+            SEEDED_AT,
+            vec![],
+            vec![]
+        )]
+    );
+}
+
+#[test]
 fn the_best_match_comes_first() {
     let gadget = started();
     // The newest row matches `12` only scattered, the oldest at its start.

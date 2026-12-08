@@ -143,35 +143,34 @@ pub fn generate_petnames(count: usize) -> Vec<String> {
 // =========================================================
 // Fuzzy Search
 //
-// Ranks the petnames with `ui::rank`, the matcher and
+// Ranks the petnames with `ui::Matcher`, the matcher and
 // configuration of the host's catalog. Returns the best 20 as
 // scored entries with highlight positions.
 // =========================================================
 
+/// The most rows a search answers with.
+const MAX_RESULTS: usize = 20;
+
 pub fn fuzzy_search(query: &str, names: &[String]) -> Vec<Scored<Command>> {
-    // The names alone are ranked, so the 50 000 rows a keystroke
-    // matches against cost a title each; only the best 20 become
-    // whole rows with their icon and actions.
-    let mut ranked = ui::rank(
-        query,
-        names
-            .iter()
-            .map(|name| ui::item::<Command>(name.as_str(), name.as_str())),
-    );
-    ranked.truncate(20);
-    ranked
-        .into_iter()
-        .map(|ranked| {
-            let name = ranked.item.key().to_owned();
+    // The names are scored as they are borrowed, so the 50 000 a
+    // keystroke matches against cost no row each; only the best 20
+    // become whole rows with their icon, actions and highlights.
+    let matcher = ui::Matcher::new(query);
+    let mut hits = matcher.rank(names, |name| matcher.score(&[name]));
+    hits.truncate(MAX_RESULTS);
+    hits.into_iter()
+        .map(|hit| {
+            let name = names[hit.index].as_str();
+            let title = ui::Line::sanitized(name);
             // Copying is the main action, so it runs on Enter as
             // well as on Cmd+C.
-            ui::item(name.as_str(), name.as_str())
+            ui::item(name, title.clone())
                 .subtitle("Petname (WASM fuzzy search)")
                 .icon(Icon::Emoji("🐾".into()))
-                .title_highlights(ranked.item.title_highlight_offsets().to_vec())
-                .primary("Copy", Command::CopyName(name.clone()))
-                .copy(Command::CopyName(name))
-                .scored(ranked.score)
+                .title_highlights(matcher.highlights(title.as_str()))
+                .primary("Copy", Command::CopyName(name.to_owned()))
+                .copy(Command::CopyName(name.to_owned()))
+                .scored(hit.score)
         })
         .collect()
 }

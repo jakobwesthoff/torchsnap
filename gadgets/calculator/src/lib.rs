@@ -487,15 +487,15 @@ impl View for CalcView {
         }
 
         // The best match first; a blank query keeps the newest first. The
-        // matcher reads the whole history; the list's source builds the
-        // rows of the matches the excerpt sends.
-        let matched = ui::filter_list(&self.history, &self.query);
-        let no_matches = matched.no_matches();
-        let found: Arc<[_]> = matched
-            .sections
-            .into_iter()
-            .flat_map(|section| section.items)
-            .collect();
+        // matcher reads the whole history; the list's source builds and
+        // lights the rows of the matches the excerpt sends.
+        let matcher = Arc::new(ui::Matcher::new(&self.query));
+        let found: Arc<[ui::Hit]> = matcher
+            .rank(&self.history, |shown| {
+                matcher.score(&[&shown.expression, &shown.result])
+            })
+            .into();
+        let no_matches = found.is_empty() && !self.history.is_empty();
         let lead = usize::from(result_row.is_some());
         let total = lead + found.len();
 
@@ -505,14 +505,7 @@ impl View for CalcView {
                 range
                     .map(|index| match (&result_row, index) {
                         (Some(result), 0) => result.clone(),
-                        _ => {
-                            let hit = &found[index - lead];
-                            history_entry(
-                                &history[hit.index],
-                                hit.title_highlights.clone(),
-                                hit.subtitle_highlights.clone(),
-                            )
-                        }
+                        _ => history_entry(&history[found[index - lead].index], &matcher),
                     })
                     .collect()
             });
@@ -606,8 +599,8 @@ fn result_entry(expression: &str, result: &EvalResult) -> ui::Primitive<CalcMsg>
     })
 }
 
-/// A history row as the list shows it, with the lines the matcher reads,
-/// so the highlights point into the text the entry draws.
+/// A history row as the list shows it: the lines the entry draws, which
+/// the matcher scores and lights.
 struct ShownRow {
     row: HistoryRow,
     expression: ui::Line,
@@ -624,23 +617,10 @@ impl ShownRow {
     }
 }
 
-impl ui::MatchFields for ShownRow {
-    fn match_fields(&self) -> Option<ui::Fields<'_>> {
-        Some(ui::Fields {
-            title: self.expression.as_str(),
-            subtitle: Some(self.result.as_str()),
-            keywords: &[],
-        })
-    }
-}
-
 /// Enter and Cmd+C copy a history row; Cmd+Enter opens its entry view.
-/// The query's matches are marked in the expression and the result.
-fn history_entry(
-    shown: &ShownRow,
-    title_highlights: Vec<u32>,
-    subtitle_highlights: Vec<u32>,
-) -> ui::Primitive<CalcMsg> {
+/// The expression and the result each light the query where it matches
+/// them on their own.
+fn history_entry(shown: &ShownRow, matcher: &ui::Matcher) -> ui::Primitive<CalcMsg> {
     let row = &shown.row;
     ui::list_entry(ui::ListEntry {
         icon: Some(Icon::HeroIcon("clock".into())),
@@ -650,8 +630,8 @@ fn history_entry(
         }],
         actions: copy_actions(calc_copy(row.copy_payload()))
             .secondary("Show Details", CalcMsg::ShowEntry(row.id.clone())),
-        title_highlights,
-        subtitle_highlights,
+        title_highlights: matcher.highlights(shown.expression.as_str()),
+        subtitle_highlights: matcher.highlights(shown.result.as_str()),
         // Moving onto a row puts its expression in the search field, where
         // it can be edited and calculated again.
         query_preview: Some(shown.expression.clone()),

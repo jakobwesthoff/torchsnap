@@ -923,3 +923,20 @@ fn validated_auth_is_not_retried_for_zerotier_queries() {
         Instant::now()
     ));
 }
+
+#[test]
+fn a_network_row_lights_the_matched_name_at_the_start_of_its_title() {
+    let row = NetworkRow {
+        id: "1111111111111111".into(),
+        name: "homenet".into(),
+        state: NetworkState::Connected,
+        assigned_addresses: vec![],
+    };
+    let matched = query::match_networks("home", &[row]);
+    let entry = scored_match_to_entry(&matched[0]);
+    assert_eq!(
+        entry.item.title_text(),
+        "homenet · Disconnect ZeroTier Network"
+    );
+    assert_eq!(entry.item.title_highlight_offsets(), [0, 1, 2, 3]);
+}

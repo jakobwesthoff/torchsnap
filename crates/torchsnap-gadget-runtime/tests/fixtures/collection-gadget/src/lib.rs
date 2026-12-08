@@ -7,7 +7,7 @@
 //
 // One view of 10 000 letters that the matcher filters by the query. The
 // host's tests read its excerpts; the name-section test reads its build,
-// which carries the matcher because the view calls `ui::filter_list`.
+// which carries the matcher because the view ranks with `ui::Matcher`.
 // `collection-plain-gadget` is the same list without the matcher.
 // =========================================================
 
@@ -32,31 +32,19 @@ impl Gadget for CollectionGadget {
 }
 
 struct Letters {
-    letters: Vec<Letter>,
+    letters: Vec<String>,
     /// The letters the query keeps, by their index in `letters`, best
     /// match first.
     shown: Vec<usize>,
 }
 
-struct Letter(String);
-
-impl ui::MatchFields for Letter {
-    fn match_fields(&self) -> Option<ui::Fields<'_>> {
-        Some(ui::Fields {
-            title: &self.0,
-            subtitle: None,
-            keywords: &[],
-        })
-    }
-}
-
 impl Letters {
     fn filter(&mut self, query: &str) {
-        self.shown = ui::filter_list(&self.letters, query)
-            .sections
-            .iter()
-            .flat_map(|section| &section.items)
-            .map(|found| found.index)
+        let matcher = ui::Matcher::new(query);
+        self.shown = matcher
+            .rank(&self.letters, |letter| matcher.score(&[letter]))
+            .into_iter()
+            .map(|hit| hit.index)
             .collect();
     }
 }
@@ -77,7 +65,7 @@ impl View for Letters {
         request: OpenRequest,
     ) -> Result<(Self, Cmd<LettersMsg>), String> {
         let mut letters = Letters {
-            letters: (0..10_000).map(|n| Letter(format!("letter {n}"))).collect(),
+            letters: (0..10_000).map(|n| format!("letter {n}")).collect(),
             shown: Vec::new(),
         };
         letters.filter(&request.query);
@@ -100,7 +88,7 @@ impl View for Letters {
             .shown
             .iter()
             .map(|&index| {
-                let letter = &self.letters[index].0;
+                let letter = &self.letters[index];
                 ui::list_entry(ui::ListEntry {
                     actions: Actions::new().copy(Action::new(LettersMsg::Copy(letter.clone()))),
                     ..ui::ListEntry::new(letter.as_str(), letter.as_str())

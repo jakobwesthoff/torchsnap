@@ -5,8 +5,8 @@
 // =========================================================
 // Rank gadget
 //
-// A search that ranks its rows with `ui::rank` and builds no view: the
-// name-section test reads its build for the matcher it links.
+// A search that ranks its rows with `ui::Matcher` and builds no view:
+// the name-section test reads its build for the matcher it links.
 // =========================================================
 
 use serde::{Deserialize, Serialize};
@@ -33,11 +33,19 @@ impl Gadget for RankGadget {
     }
 
     fn query(&self, request: &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>) {
-        let query = request.query.as_str();
-        let rows = FRUITS
-            .iter()
-            .map(|fruit| ui::item(*fruit, *fruit).copy(Msg::Copy((*fruit).to_owned())));
-        (QueryResponse::results(ui::rank(query, rows)), Cmd::none())
+        let matcher = ui::Matcher::new(&request.query);
+        let rows = matcher
+            .rank(&FRUITS, |fruit| matcher.score(&[fruit]))
+            .into_iter()
+            .map(|hit| {
+                let fruit = FRUITS[hit.index];
+                ui::item(fruit, fruit)
+                    .title_highlights(matcher.highlights(fruit))
+                    .copy(Msg::Copy(fruit.to_owned()))
+                    .scored(hit.score)
+            })
+            .collect();
+        (QueryResponse::results(rows), Cmd::none())
     }
 }
 

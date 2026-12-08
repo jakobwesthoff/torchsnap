@@ -256,16 +256,18 @@ fn the_picker_opens_on_a_grid_of_every_emoji_with_a_shortcode() {
 }
 
 #[test]
-fn typing_crab_puts_the_crab_first_and_names_it_in_the_caption_with_its_shortcode_lit() {
+fn typing_crab_puts_the_crab_first_and_names_it_in_the_caption_with_both_texts_lit() {
     let gadget = started();
     let mut session = picker(&gadget, "");
     let _ = session.query("crab");
 
     assert_eq!(session.item_keys()[0], "🦀");
     assert_eq!(session.item_titles()[0], ":crab:");
+    // The name lights whenever it holds the query on its own, also when a
+    // shortcode is what found the emoji.
     assert_eq!(
         caption_of(&session),
-        caption(":crab:", vec![1, 2, 3, 4], "crab", vec![])
+        caption(":crab:", vec![1, 2, 3, 4], "crab", vec![0, 1, 2, 3])
     );
 }
 
@@ -396,32 +398,35 @@ fn a_selection_the_grid_does_not_hold_leaves_the_caption_on_the_first_match() {
 }
 
 #[test]
-fn a_name_match_is_lit_in_the_caption_name() {
+fn a_name_match_is_lit_in_the_caption_name_and_not_in_the_shortcode() {
     let mut gadget = started();
-    // An emoji `spiral` finds through its name, not a shortcode.
-    let (emoji, label, lit) = testing::with_gadget(&mut gadget, |picker| {
-        let entries = &picker.catalogue.entries;
-        let matched = match_entries("spiral", entries).expect("\"spiral\" asks for something");
-        let mut by_name: Vec<(usize, Vec<u32>)> = matched
-            .into_iter()
-            .filter(|(_, found)| !found.subtitle_highlights.is_empty())
-            .map(|(index, found)| (index, found.subtitle_highlights))
-            .collect();
-        by_name.sort();
-        let (index, lit) = by_name.into_iter().next().expect("a name match");
-        (
-            entries[index].emoji.clone(),
-            entries[index].label.clone(),
-            lit,
-        )
+    // The first emoji `spiral` finds through its name: none of its
+    // shortcodes holds the word.
+    let (emoji, label) = testing::with_gadget(&mut gadget, |picker| {
+        let matcher = ui::Matcher::new("spiral");
+        let entry = picker
+            .catalogue
+            .entries
+            .iter()
+            .find(|entry| {
+                matcher.score(&[&entry.label]).is_some()
+                    && entry
+                        .shortcodes
+                        .iter()
+                        .all(|code| matcher.score(&[code]).is_none())
+            })
+            .expect("an emoji whose name alone holds \"spiral\"");
+        (entry.emoji.clone(), entry.label.clone())
     });
+    let at = label.find("spiral").expect("the name holds the word") as u32;
     let mut session = picker(&gadget, "spiral");
 
     let _ = session.select(Some(&emoji));
 
     let (title, name) = caption_of(&session);
     assert_eq!(title.highlights, Vec::<u32>::new());
-    assert_eq!((name.text, name.highlights), (label, lit));
+    assert_eq!(name.text, label);
+    assert_eq!(name.highlights, (at..at + 6).collect::<Vec<u32>>());
 }
 
 #[test]
@@ -522,6 +527,16 @@ fn a_host_without_frecency_gets_the_browse_order() {
 }
 
 #[test]
+fn a_query_of_only_a_negative_word_keeps_every_emoji_without_it() {
+    let mut gadget = started();
+    Fakes::current().set_frecency(false, Vec::new());
+    let expected = browse_order(&mut gadget);
+    let session = picker(&gadget, "!zzzzqq");
+    assert_eq!(total(&session), expected.len());
+    assert_eq!(keys(&session), expected[..keys(&session).len()]);
+}
+
+#[test]
 fn a_query_the_matcher_reads_as_empty_shows_the_recent_emoji() {
     let gadget = started();
     Fakes::current().set_frecency(
@@ -612,11 +627,12 @@ fn a_one_letter_query_sends_the_best_scoring_matches_first() {
     // Every score the query earns, by emoji, of the entries a cell can
     // show (an entry needs a shortcode for its title).
     let scores: HashMap<String, u32> = testing::with_gadget(&mut gadget, |picker| {
-        let entries = &picker.catalogue.entries;
-        match_entries("a", entries)
-            .expect("\"a\" asks for something")
-            .into_iter()
-            .map(|(index, found)| (entries[index].emoji.clone(), found.score))
+        let matcher = ui::Matcher::new("a");
+        picker
+            .catalogue
+            .entries
+            .iter()
+            .filter_map(|entry| Some((entry.emoji.clone(), entry_score(entry, &matcher)?)))
             .collect()
     });
     let mut best: Vec<u32> = scores.values().copied().collect();
@@ -690,17 +706,95 @@ fn the_matching_shortcode_is_the_title() {
 fn a_shortcode_match_lights_the_shortcode_after_the_colon() {
     assert_eq!(
         cell_for("pizza", "🍕"),
-        (":pizza:".to_owned(), vec![1, 2, 3, 4, 5], Vec::new())
+        (
+            ":pizza:".to_owned(),
+            vec![1, 2, 3, 4, 5],
+            vec![0, 1, 2, 3, 4]
+        )
     );
 }
 
 #[test]
-fn a_match_spread_over_name_and_keywords_lights_nothing() {
+fn a_match_spread_over_name_and_tags_lights_nothing() {
     // "pizza" finds the face with spiral eyes only through its name
-    // and its keywords together. Only the name shows, so no letter of
-    // it lights.
-    let (_, title, subtitle) = cell_for("pizza", "😵\u{200d}💫");
-    assert_eq!((title, subtitle), (Vec::new(), Vec::new()));
+    // and its tags together. Neither the name nor a shortcode holds it
+    // alone, so no letter lights.
+    let (title, lit_title, lit_name) = cell_for("pizza", "😵\u{200d}💫");
+    assert_eq!(
+        (title.as_str(), lit_title, lit_name),
+        (":face_with_spiral_eyes:", Vec::new(), Vec::new())
+    );
+}
+
+#[test]
+fn the_shortcode_that_matches_best_is_the_title_and_the_first_one_on_a_tie() {
+    let entry = emoji_with(&["grinning", "grinning_face"], "grinning face", &[]);
+    assert_eq!(entry.title(&ui::Matcher::new("face")), ":grinning_face:");
+    assert_eq!(entry.title(&ui::Matcher::new("grin")), ":grinning:");
+    // A blank query and a query no shortcode holds show the first one.
+    assert_eq!(entry.title(&ui::Matcher::new("")), ":grinning:");
+    assert_eq!(entry.title(&ui::Matcher::new("smile")), ":grinning:");
+}
+
+/// An entry of the catalogue, as the parsing builds one.
+fn emoji_with(shortcodes: &[&str], label: &str, tags: &[&str]) -> EmojiData {
+    EmojiData::new(
+        "🙂".to_owned(),
+        label.to_owned(),
+        shortcodes.iter().map(|code| (*code).to_owned()).collect(),
+        tags.iter().map(|tag| (*tag).to_owned()).collect(),
+        Some(0),
+        Some(0),
+    )
+}
+
+#[test]
+fn the_words_of_an_entry_are_its_name_then_its_tags() {
+    let entry = emoji_with(&["crab"], "crab", &["cancer", "zodiac"]);
+    assert_eq!(entry.words, ["crab", "cancer", "zodiac"]);
+}
+
+#[test]
+fn a_tag_that_holds_the_query_scores_like_a_name_that_holds_it() {
+    let by_tag = emoji_with(&["x"], "crab", &["cancer"]);
+    let by_name = emoji_with(&["y"], "cancer", &["crab"]);
+    let matcher = ui::Matcher::new("canc");
+    let score = entry_score(&by_tag, &matcher);
+    assert!(score.is_some());
+    assert_eq!(score, entry_score(&by_name, &matcher));
+    assert_eq!(score, matcher.score(&["cancer"]));
+}
+
+#[test]
+fn a_shortcode_match_scores_above_the_same_match_in_the_words() {
+    let matcher = ui::Matcher::new("crab");
+    let by_code = emoji_with(&["crab"], "x", &[]);
+    let by_name = emoji_with(&["x"], "crab", &[]);
+    let name_score = entry_score(&by_name, &matcher).expect("the name matches");
+    assert_eq!(
+        entry_score(&by_code, &matcher),
+        Some(name_score + SHORTCODE_SCORE_BONUS)
+    );
+}
+
+#[test]
+fn shortcodes_are_matched_each_on_its_own_never_joined() {
+    // `grin face` is in no single shortcode; the words of the entry give
+    // the match, without the shortcode bonus.
+    let entry = emoji_with(&["grinning", "face"], "smiley", &[]);
+    assert_eq!(entry_score(&entry, &ui::Matcher::new("grin face")), None);
+    let entry = emoji_with(&["grinning", "face"], "grinning", &["face"]);
+    assert_eq!(
+        entry_score(&entry, &ui::Matcher::new("grin face")),
+        ui::Matcher::new("grin face").score(&["grinning face"])
+    );
+}
+
+#[test]
+fn an_entry_without_a_shortcode_is_never_found() {
+    let entry = emoji_with(&[], "crab", &[]);
+    assert_eq!(entry_score(&entry, &ui::Matcher::new("crab")), None);
+    assert_eq!(entry_score(&entry, &ui::Matcher::new("")), None);
 }
 
 #[test]
@@ -733,6 +827,18 @@ fn grid_cells(tree: &mut ui::Primitive<PickerMsg>) -> &mut ui::RowSource<ui::Pri
     }
 }
 
+/// The picker on the empty query, built outside a session.
+fn unfiltered_picker() -> PickerView {
+    let catalogue = Arc::new(Catalogue::new(parse_emoji_data()));
+    let matcher = Arc::new(ui::Matcher::new(""));
+    PickerView {
+        matches: find(&catalogue, &matcher).into(),
+        catalogue,
+        matcher,
+        selected: None,
+    }
+}
+
 /// Before the host has asked for any window, the first excerpt takes the
 /// cells the node budget holds, and the picker builds those and the one
 /// that overflows the budget.
@@ -742,13 +848,7 @@ fn the_first_excerpt_of_the_picker_fills_the_node_budget() {
     use std::sync::{Arc, Mutex};
     use torchsnap_gadget_ui::excerpt::{self, Asks};
 
-    let catalogue = Catalogue::new(parse_emoji_data());
-    let matches = find(&catalogue, "");
-    let picker = PickerView {
-        catalogue: catalogue.into(),
-        matches: matches.into(),
-        selected: None,
-    };
+    let picker = unfiltered_picker();
     let mut tree = picker.view();
     let cells = grid_cells(&mut tree);
     let asked: Arc<Mutex<Vec<Range<usize>>>> = Arc::default();
@@ -782,14 +882,12 @@ fn the_picker_builds_cells_only_for_the_excerpt_the_sdk_sends() {
     use std::sync::{Arc, Mutex};
     use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
 
-    let catalogue = Catalogue::new(parse_emoji_data());
-    let matches = find(&catalogue, "");
-    assert!(matches.len() > 1_000, "{} cells", matches.len());
-    let picker = PickerView {
-        catalogue: catalogue.into(),
-        matches: matches.into(),
-        selected: None,
-    };
+    let picker = unfiltered_picker();
+    assert!(
+        picker.matches.len() > 1_000,
+        "{} cells",
+        picker.matches.len()
+    );
     let mut tree = picker.view();
 
     let cells = grid_cells(&mut tree);
@@ -831,7 +929,7 @@ fn the_picker_builds_cells_only_for_the_excerpt_the_sdk_sends() {
         .collect();
     let expected: Vec<String> = picker.matches[900..905]
         .iter()
-        .map(|found| picker.catalogue.entries[found.index].emoji.clone())
+        .map(|&index| picker.catalogue.entries[index].emoji.clone())
         .collect();
     assert_eq!(sent, expected);
 }

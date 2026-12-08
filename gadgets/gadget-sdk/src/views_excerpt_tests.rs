@@ -61,19 +61,6 @@ enum ShelfMsg {
     Detail(usize),
 }
 
-/// A book's title as the matcher reads it.
-struct Title<'a>(&'a str);
-
-impl ui::MatchFields for Title<'_> {
-    fn match_fields(&self) -> Option<ui::Fields<'_>> {
-        Some(ui::Fields {
-            title: self.0,
-            subtitle: None,
-            keywords: &[],
-        })
-    }
-}
-
 /// One text, one node.
 fn text(content: &str) -> ui::Primitive<ShelfMsg> {
     ui::Primitive::from(primitives::TextProps {
@@ -157,11 +144,10 @@ impl View for Shelf {
     }
 
     fn view(&self) -> ui::Primitive<ShelfMsg> {
-        let titles: Vec<Title<'_>> = self.books.iter().map(|book| Title(book)).collect();
-        let found: Vec<usize> = ui::filter_list(&titles, &self.query)
-            .sections
-            .iter()
-            .flat_map(|section| &section.items)
+        let matcher = ui::Matcher::new(&self.query);
+        let found: Vec<usize> = matcher
+            .rank(&self.books, |book| matcher.score(&[book]))
+            .into_iter()
             .map(|hit| hit.index)
             .collect();
         let (books, covers) = (Arc::clone(&self.books), Arc::clone(&self.covers));

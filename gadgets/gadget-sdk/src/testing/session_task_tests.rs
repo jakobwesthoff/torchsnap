@@ -414,38 +414,24 @@ impl View for Words {
     }
 
     fn view(&self) -> ui::Primitive<WordsMsg> {
-        let titles: Vec<WordTitle> = self
+        let titles: Vec<ui::Line> = self
             .keys
             .iter()
-            .map(|key| WordTitle(format!("{} {key}", self.word)))
+            .map(|key| ui::Line::sanitized(&format!("{} {key}", self.word)))
             .collect();
-        let found = ui::filter_list(&titles, &self.query);
-        let rows: Vec<_> = found
-            .sections
-            .iter()
-            .flat_map(|section| &section.items)
+        let matcher = ui::Matcher::new(&self.query);
+        let rows: Vec<_> = matcher
+            .rank(&titles, |title| matcher.score(&[title]))
+            .into_iter()
             .map(|hit| {
-                let key = &self.keys[hit.index];
+                let title = &titles[hit.index];
                 ui::list_entry(ui::ListEntry {
-                    title_highlights: hit.title_highlights.clone(),
-                    ..ui::ListEntry::new(key.as_str(), ui::Line::sanitized(&titles[hit.index].0))
+                    title_highlights: matcher.highlights(title.as_str()),
+                    ..ui::ListEntry::new(self.keys[hit.index].as_str(), title.clone())
                 })
             })
             .collect();
         ui::list(ui::List::new("words", ui::Line::sanitized("Words"), rows))
-    }
-}
-
-/// The title of a word's row, as the matcher reads it.
-struct WordTitle(String);
-
-impl ui::MatchFields for WordTitle {
-    fn match_fields(&self) -> Option<ui::Fields<'_>> {
-        Some(ui::Fields {
-            title: &self.0,
-            subtitle: None,
-            keywords: &[],
-        })
     }
 }
 

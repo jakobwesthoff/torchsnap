@@ -9,8 +9,8 @@
 // moves through with all four arrows, and under it a caption
 // line with the selected emoji's shortcode and name, the
 // query's matches marked. What is typed after ":"
-// filters the grid by shortcode, name and keyword, with two
-// passes: shortcode hits rank above name and keyword hits.
+// filters the grid by shortcode, name and tag; shortcode hits
+// rank above name and tag hits.
 // Enter copies the emoji to the clipboard through the
 // `clipboard::write-text` host import.
 //
@@ -63,7 +63,7 @@ define_gadget!(EmojiPickerPlugin, views: [PickerView]);
 const MIN_FRECENCY_ITEMS: usize = 2;
 
 /// Score bonus added to shortcode-match hits so they rank
-/// above keyword-only hits for the same query.
+/// above name and tag hits for the same query.
 const SHORTCODE_SCORE_BONUS: u32 = 100;
 
 // =========================================================
@@ -131,9 +131,34 @@ struct EmojiData {
     /// come first — their shortcodes are more recognisable
     /// to most users, so we prefer them as the display title.
     shortcodes: Vec<String>,
-    tags: Vec<String>,
+    /// The name, then the emojibase tags: what a query finds an emoji by
+    /// when none of its shortcodes matches.
+    words: Vec<String>,
     group: Option<u32>,
     order: Option<u32>,
+}
+
+impl EmojiData {
+    fn new(
+        emoji: String,
+        label: String,
+        shortcodes: Vec<String>,
+        tags: Vec<String>,
+        group: Option<u32>,
+        order: Option<u32>,
+    ) -> Self {
+        let mut words = Vec::with_capacity(1 + tags.len());
+        words.push(label.clone());
+        words.extend(tags);
+        EmojiData {
+            emoji,
+            label,
+            shortcodes,
+            words,
+            group,
+            order,
+        }
+    }
 }
 
 // =========================================================
@@ -191,14 +216,14 @@ fn parse_emoji_data() -> Vec<EmojiData> {
                 .or_else(|| shortcode_map.remove(&hexcode_stripped))
                 .unwrap_or_default();
 
-            EmojiData {
-                emoji: entry.emoji,
-                label: entry.label,
+            EmojiData::new(
+                entry.emoji,
+                entry.label,
                 shortcodes,
-                tags: entry.tags,
-                group: entry.group,
-                order: entry.order,
-            }
+                entry.tags,
+                entry.group,
+                entry.order,
+            )
         })
         .collect();
 
@@ -214,108 +239,34 @@ fn parse_emoji_data() -> Vec<EmojiData> {
 }
 
 // =========================================================
-// Two-pass matching for a typed query
+// Matching a typed query
 //
-// Both passes run `ui::rank`, the matcher and configuration of
-// the host's catalog: shortcodes first, then name and keywords
-// of the entries no shortcode matched. `prefer_prefix` in that
-// configuration keeps shortcodes that start with the query
-// (`hug` finds `hugs`) above mid-word matches like `shrug`.
+// `ui::Matcher` runs the matcher and configuration of the
+// host's catalog. `prefer_prefix` in that configuration keeps
+// shortcodes that start with the query (`hug` finds `hugs`)
+// above mid-word matches like `shrug`. A shortcode match ranks
+// above a match on the name or a tag, as the shortcode is what
+// the user types after ":".
 // =========================================================
 
-/// One entry's match, before the frecency bonus.
-struct EmojiMatch {
-    score: u32,
-    /// The shortcode that matched best, which becomes the title; the
-    /// first one for a name or keyword match.
-    shortcode_idx: usize,
-    /// UTF-16 offsets into the title `:<shortcode>:`, for a shortcode
-    /// match.
-    title_highlights: Vec<u32>,
-    /// UTF-16 offsets into the name, for a name match.
-    subtitle_highlights: Vec<u32>,
-}
-
-/// Every entry with a shortcode that `query` matches, by entry index,
-/// unranked. `None` when the query filters and ranks nothing, as one of
-/// only whitespace or matcher syntax (`^`, `!`) does: the matcher then
-/// keeps every shortcode at score 0.
-fn match_entries(query: &str, entries: &[EmojiData]) -> Option<HashMap<usize, EmojiMatch>> {
-    // ---------------------------------------------------------
-    // Pass 1: each shortcode on its own, keyed by its place in
-    // `codes`. An entry can carry several (`grinning` and
-    // `grinning_face`); the best one becomes the title.
-    // ---------------------------------------------------------
-    let codes: Vec<(usize, usize)> = entries
-        .iter()
-        .enumerate()
-        .flat_map(|(index, entry)| (0..entry.shortcodes.len()).map(move |code| (index, code)))
-        .collect();
-    let rows = codes.iter().enumerate().map(|(key, &(index, code))| {
-        ui::item::<Never>(key.to_string(), entries[index].shortcodes[code].as_str())
-    });
-    let ranked = ui::rank(query, rows);
-    // A match scores above 0, so every shortcode kept at 0 means the
-    // query asked for nothing.
-    if ranked.len() == codes.len() && ranked.first().is_none_or(|row| row.score == 0) {
+/// The score of `entry` for `matcher`'s query, before the frecency
+/// bonus: its best shortcode with the shortcode bonus, else its words.
+/// `None` when nothing matches, and for an entry without a shortcode,
+/// which has no title to show.
+fn entry_score(entry: &EmojiData, matcher: &ui::Matcher) -> Option<u32> {
+    if entry.shortcodes.is_empty() {
         return None;
     }
-
-    let mut matched: HashMap<usize, EmojiMatch> = HashMap::new();
-    for row in ranked {
-        let (index, code) = codes[row_index(&row.item)];
-        // `rank` puts the best first and keeps the given order on equal
-        // scores, so an entry's first row is its best shortcode, the
-        // earlier one on a tie.
-        matched.entry(index).or_insert_with(|| EmojiMatch {
-            score: row.score + SHORTCODE_SCORE_BONUS,
-            shortcode_idx: code,
-            // The title puts a ":", one UTF-16 unit, before the shortcode.
-            title_highlights: row
-                .item
-                .title_highlight_offsets()
-                .iter()
-                .map(|offset| offset + 1)
-                .collect(),
-            subtitle_highlights: Vec::new(),
-        });
-    }
-
-    // ---------------------------------------------------------
-    // Pass 2: name and keywords of the entries no shortcode
-    // matched. `rank` matches the name alone first and lights it.
-    // A query whose words spread over name and keywords matches
-    // their joined text and lights nothing, as only the name
-    // shows.
-    // ---------------------------------------------------------
-    let rest: Vec<ui::Item<Never>> = entries
+    // Each shortcode on its own: joined, the words of a query could
+    // fall into two shortcodes and earn the bonus that only a typed
+    // shortcode deserves.
+    let by_shortcode = entry
+        .shortcodes
         .iter()
-        .enumerate()
-        .filter(|(index, entry)| !entry.shortcodes.is_empty() && !matched.contains_key(index))
-        .map(|(index, entry)| {
-            ui::item(index.to_string(), entry.label.as_str())
-                .keywords(entry.tags.iter().map(String::as_str))
-        })
-        .collect();
-    for row in ui::rank(query, rest) {
-        matched.insert(
-            row_index(&row.item),
-            EmojiMatch {
-                score: row.score,
-                shortcode_idx: 0,
-                title_highlights: Vec::new(),
-                subtitle_highlights: row.item.title_highlight_offsets().to_vec(),
-            },
-        );
-    }
-    Some(matched)
-}
-
-/// The index a pass gave a row as its key.
-fn row_index(row: &ui::Item<Never>) -> usize {
-    row.key()
-        .parse()
-        .expect("each pass keys its rows by an index")
+        .filter_map(|code| matcher.score(&[code]))
+        .max()
+        .map(|score| score + SHORTCODE_SCORE_BONUS);
+    by_shortcode.or_else(|| matcher.score(&entry.words))
 }
 
 /// What a picker session searches: the parsed entries and, for the emoji
@@ -340,16 +291,20 @@ impl Catalogue {
 }
 
 impl EmojiData {
-    /// The shortcode at `shortcode` between colons, the first one when
-    /// there is no such shortcode.
-    fn title(&self, shortcode: usize) -> String {
-        let code = self
-            .shortcodes
-            .get(shortcode)
-            .or_else(|| self.shortcodes.first())
-            .map(String::as_str)
-            .unwrap_or("");
-        format!(":{code}:")
+    /// The shortcode a cell and the caption show: the one that matches
+    /// best, the earlier one on a tie, so the first for a blank query and
+    /// for an entry its words found.
+    fn shown_shortcode(&self, matcher: &ui::Matcher) -> &str {
+        self.shortcodes
+            .iter()
+            .enumerate()
+            .max_by_key(|&(position, code)| (matcher.score(&[code]), Reverse(position)))
+            .map_or("", |(_, code)| code.as_str())
+    }
+
+    /// The shown shortcode between colons.
+    fn title(&self, matcher: &ui::Matcher) -> String {
+        format!(":{}:", self.shown_shortcode(matcher))
     }
 }
 
@@ -396,80 +351,39 @@ fn used_emoji(catalogue: &Catalogue) -> Vec<(usize, u32)> {
 // What the grid shows
 // =========================================================
 
-/// One cell of the grid: the entry, which of its shortcodes is the title,
-/// and the highlights as UTF-16 offsets into the title and the name.
-struct Found {
-    index: usize,
-    shortcode: usize,
-    title_highlights: Vec<u32>,
-    subtitle_highlights: Vec<u32>,
-}
-
-impl Found {
-    /// The entry under its first shortcode, nothing lit.
-    fn plain(index: usize) -> Self {
-        Found {
-            index,
-            shortcode: 0,
-            title_highlights: Vec::new(),
-            subtitle_highlights: Vec::new(),
-        }
-    }
-}
-
-/// The cells for `query`, in the order the grid shows them.
-fn find(catalogue: &Catalogue, query: &str) -> Vec<Found> {
+/// The entries the grid shows for `matcher`'s query, by index into the
+/// catalogue, best first. An emoji's frecency score adds to its match
+/// score, as the host adds it to search rows, so the emoji the user picks
+/// rise. Entries of equal score keep the catalogue's order.
+fn find(catalogue: &Catalogue, matcher: &ui::Matcher) -> Vec<usize> {
     let used = used_emoji(catalogue);
-    // A blank query needs no row for every shortcode to tell.
-    let matched = if query.trim().is_empty() {
-        None
-    } else {
-        match_entries(query, &catalogue.entries)
-    };
-    let Some(matched) = matched else {
+    if matcher.is_blank() {
         return browse(catalogue, &used);
-    };
-    let bonus: HashMap<usize, u32> = used.into_iter().collect();
-    rank_matches(matched, &bonus)
+    }
+    let frecency: HashMap<&str, u32> = used
+        .iter()
+        .map(|&(index, score)| (catalogue.entries[index].emoji.as_str(), score))
+        .collect();
+    let hits = matcher.rank(&catalogue.entries, |entry| {
+        let bonus = frecency.get(entry.emoji.as_str()).copied().unwrap_or(0);
+        Some(entry_score(entry, matcher)?.saturating_add(bonus))
+    });
+    hits.into_iter().map(|hit| hit.index).collect()
 }
 
 /// The empty query: the used emoji once there are enough of them, else
 /// every emoji with a shortcode in the browse order.
-fn browse(catalogue: &Catalogue, used: &[(usize, u32)]) -> Vec<Found> {
+fn browse(catalogue: &Catalogue, used: &[(usize, u32)]) -> Vec<usize> {
     if used.len() >= MIN_FRECENCY_ITEMS {
-        return used.iter().map(|&(index, _)| Found::plain(index)).collect();
+        return used.iter().map(|&(index, _)| index).collect();
     }
     catalogue
         .entries
         .iter()
         .enumerate()
         .filter(|(_, entry)| !entry.shortcodes.is_empty())
-        .map(|(index, _)| Found::plain(index))
+        .map(|(index, _)| index)
         .collect()
-}
-
-/// The matches best first. An emoji's frecency score in `bonus` adds to
-/// its match score, as the host adds it to search rows, so the emoji the
-/// user picks rise. The entry index breaks ties, which keeps the order
-/// the same on every search (`matched` is a `HashMap`).
-fn rank_matches(matched: HashMap<usize, EmojiMatch>, bonus: &HashMap<usize, u32>) -> Vec<Found> {
-    let mut ranked: Vec<(u32, Found)> = matched
-        .into_iter()
-        .map(|(index, found)| {
-            let score = found
-                .score
-                .saturating_add(bonus.get(&index).copied().unwrap_or(0));
-            let cell = Found {
-                index,
-                shortcode: found.shortcode_idx,
-                title_highlights: found.title_highlights,
-                subtitle_highlights: found.subtitle_highlights,
-            };
-            (score, cell)
-        })
-        .collect();
-    ranked.sort_by(|(a_score, a), (b_score, b)| b_score.cmp(a_score).then(a.index.cmp(&b.index)));
-    ranked.into_iter().map(|(_, cell)| cell).collect()
 }
 
 // =========================================================
@@ -487,9 +401,12 @@ enum PickerMsg {
 /// the catalogue itself; the host tells it where the selection rests.
 struct PickerView {
     catalogue: Arc<Catalogue>,
-    /// Shared with the grid's cell source, which builds the cells of the
-    /// excerpt from it.
-    matches: Arc<[Found]>,
+    /// The matcher of the query the grid shows. The grid's cell source and
+    /// the caption ask it which shortcode to show and what to light.
+    matcher: Arc<ui::Matcher>,
+    /// The entries of the grid, by index into the catalogue. Shared with
+    /// the grid's cell source, which builds the cells of the excerpt.
+    matches: Arc<[usize]>,
     /// The emoji the host last said the selection rests on. `None` until
     /// it says, and again after a query, when the selection starts over
     /// on the first match.
@@ -509,10 +426,11 @@ impl View for PickerView {
         request: OpenRequest,
     ) -> Result<(Self, Cmd<PickerMsg>), String> {
         let catalogue = Arc::clone(&picker.catalogue);
-        let matches = find(&catalogue, &request.query).into();
+        let matcher = Arc::new(ui::Matcher::new(&request.query));
         let view = PickerView {
+            matches: find(&catalogue, &matcher).into(),
             catalogue,
-            matches,
+            matcher,
             selected: None,
         };
         Ok((view, Cmd::none()))
@@ -521,7 +439,8 @@ impl View for PickerView {
     fn update(&mut self, _: &EmojiPickerPlugin, event: Event<PickerMsg>) -> Cmd<PickerMsg> {
         match event {
             Event::Query(query) => {
-                self.matches = find(&self.catalogue, &query).into();
+                self.matcher = Arc::new(ui::Matcher::new(&query));
+                self.matches = find(&self.catalogue, &self.matcher).into();
                 self.selected = None;
                 Cmd::none()
             }
@@ -538,7 +457,6 @@ impl View for PickerView {
     }
 
     fn view(&self) -> ui::Primitive<PickerMsg> {
-        let entries = &self.catalogue.entries;
         let Some(named) = self.captioned() else {
             return filling_column(vec![ui::empty_state(ui::EmptyState::new("No emoji match"))]);
         };
@@ -546,15 +464,19 @@ impl View for PickerView {
         // the excerpt the host asks for. The grid is the view's only stop,
         // so it takes the search field's arrows, all four while it has more
         // than one column.
-        let (catalogue, matches) = (Arc::clone(&self.catalogue), Arc::clone(&self.matches));
+        let (catalogue, matcher, matches) = (
+            Arc::clone(&self.catalogue),
+            Arc::clone(&self.matcher),
+            Arc::clone(&self.matches),
+        );
         let cells = ui::RowSource::new(matches.len(), move |range: Range<usize>| {
             matches[range]
                 .iter()
-                .map(|found| cell(&catalogue.entries, found))
+                .map(|&index| cell(&catalogue.entries[index], &matcher))
                 .collect()
         });
         let grid = ui::grid(ui::Grid::new("emoji", "Emoji", MIN_CELL_WIDTH, 1.0, cells));
-        filling_column(vec![grid_pane(grid), caption(entries, named)])
+        filling_column(vec![grid_pane(grid), caption(named, &self.matcher)])
     }
 
     /// The selection, which the caption names.
@@ -573,16 +495,14 @@ const CAPTION_HEIGHT: f32 = 28.0;
 impl PickerView {
     /// The match the caption names: the one the selection rests on, else
     /// the first, where the selection starts. `None` without matches.
-    fn captioned(&self) -> Option<&Found> {
+    fn captioned(&self) -> Option<&EmojiData> {
         let entries = &self.catalogue.entries;
-        self.selected
+        let mut shown = self.matches.iter().map(|&index| &entries[index]);
+        let selected = self
+            .selected
             .as_deref()
-            .and_then(|key| {
-                self.matches
-                    .iter()
-                    .find(|found| entries[found.index].emoji == key)
-            })
-            .or_else(|| self.matches.first())
+            .and_then(|key| shown.clone().find(|entry| entry.emoji == key));
+        selected.or_else(|| shown.next())
     }
 }
 
@@ -623,18 +543,18 @@ fn grid_pane(grid: ui::Primitive<PickerMsg>) -> ui::Primitive<PickerMsg> {
 }
 
 /// The line under the grid that names the selected cell: its shortcode,
-/// then its name muted, the query's matches marked in both. The grid has
-/// no room for a name in its cells, and the line stays in sight however
-/// far the grid scrolls.
-fn caption(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
-    let entry = &entries[found.index];
-    let line = |text: &str, color: Color, highlights: &[u32]| {
+/// then its name muted. Each lights the letters the query matches in it
+/// on its own. The grid has no room for a name in its cells, and the line
+/// stays in sight however far the grid scrolls.
+fn caption(entry: &EmojiData, matcher: &ui::Matcher) -> ui::Primitive<PickerMsg> {
+    let line = |text: &str, color: Color| {
+        let text = ui::Block::sanitized(text);
         ui::Primitive::from(TextProps {
-            text: ui::Block::sanitized(text),
+            highlights: matcher.highlights(text.as_str()),
+            text,
             size: TextSize::Base,
             color,
             max_lines: Some(1),
-            highlights: highlights.to_vec(),
             ..TextProps::default()
         })
     };
@@ -659,12 +579,8 @@ fn caption(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
             ..Sizing::default()
         },
         children: vec![
-            line(
-                &entry.title(found.shortcode),
-                Color::Text,
-                &found.title_highlights,
-            ),
-            line(&entry.label, Color::TextMuted, &found.subtitle_highlights),
+            line(&entry.title(matcher), Color::Text),
+            line(&entry.label, Color::TextMuted),
         ],
         ..DivProps::default()
     })
@@ -674,8 +590,8 @@ fn caption(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
 /// accent while the cell is selected. Its label, the shortcode, is what
 /// a screen reader says. Enter (the primary slot), a click and Cmd+C (the
 /// copy slot) copy the emoji.
-fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
-    let entry = &entries[found.index];
+fn cell(entry: &EmojiData, matcher: &ui::Matcher) -> ui::Primitive<PickerMsg> {
+    let title = entry.title(matcher);
     let copy = PickerMsg::Copy(entry.emoji.clone());
     let emoji = ui::Primitive::from(IconProps {
         icon: Icon::Emoji(entry.emoji.clone()),
@@ -715,7 +631,7 @@ fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
     });
     ui::Primitive::from(ActionableProps {
         key: entry.emoji.as_str().into(),
-        label: entry.title(found.shortcode).into(),
+        label: title.as_str().into(),
         actions: Actions::new()
             .primary("Copy to Clipboard", copy.clone())
             .copy(copy),
@@ -723,7 +639,7 @@ fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
         // The shortcode goes into the search field while the cell is
         // selected, so it can be kept or edited. An emoji without one has
         // nothing to show.
-        query_preview: (!entry.shortcodes.is_empty()).then(|| entry.title(found.shortcode).into()),
+        query_preview: (!entry.shortcodes.is_empty()).then(|| title.into()),
         child: frame,
     })
 }

@@ -316,6 +316,60 @@ fn fuzzy_search_rows_describe_the_petname() {
 }
 
 #[test]
+fn fuzzy_search_answers_with_the_best_20_best_first() {
+    let names = petnames::generate_petnames(5_000);
+    let results = petnames::fuzzy_search("bear", &names);
+    assert_eq!(results.len(), 20);
+    assert!(
+        results
+            .windows(2)
+            .all(|pair| pair[0].score >= pair[1].score),
+        "best first"
+    );
+    // No name left out scores above the last one kept.
+    let matcher = ui::Matcher::new("bear");
+    let kept: Vec<&str> = results.iter().map(|row| row.item.key()).collect();
+    let last = results[19].score;
+    assert!(
+        names
+            .iter()
+            .filter(|name| !kept.contains(&name.as_str()))
+            .all(|name| matcher.score(&[name]).is_none_or(|score| score <= last))
+    );
+}
+
+#[test]
+fn fuzzy_search_lights_each_row_it_returns() {
+    let names = vec!["brave-otter".to_string(), "otter-brave".to_string()];
+    let results = petnames::fuzzy_search("otter", &names);
+    let lit: Vec<(&str, &[u32])> = results
+        .iter()
+        .map(|row| (row.item.key(), row.item.title_highlight_offsets()))
+        .collect();
+    assert_eq!(
+        lit,
+        [
+            ("otter-brave", &[0, 1, 2, 3, 4][..]),
+            ("brave-otter", &[6, 7, 8, 9, 10][..]),
+        ]
+    );
+}
+
+#[test]
+fn a_blank_query_answers_with_the_first_20_names_unlit() {
+    let names = petnames::generate_petnames(50);
+    let results = petnames::fuzzy_search("  ", &names);
+    let keys: Vec<&str> = results.iter().map(|row| row.item.key()).collect();
+    let first: Vec<&str> = names[..20].iter().map(String::as_str).collect();
+    assert_eq!(keys, first);
+    assert!(
+        results
+            .iter()
+            .all(|row| row.score == 0 && row.item.title_highlight_offsets().is_empty())
+    );
+}
+
+#[test]
 fn a_query_without_a_match_finds_no_rows() {
     let names = vec!["brave-otter".to_string()];
     assert!(petnames::fuzzy_search("zzzzqq", &names).is_empty());

@@ -5,7 +5,7 @@
 // =========================================================
 // Collection plain gadget
 //
-// The list of `collection-gadget` without `ui::filter_list`: the gadget
+// The list of `collection-gadget` without `ui::Matcher`: the gadget
 // filters nothing, so its build must link none of the matcher. The
 // name-section test reads it.
 // =========================================================
