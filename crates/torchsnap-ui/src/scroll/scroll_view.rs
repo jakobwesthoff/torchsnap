@@ -43,6 +43,8 @@ pub struct ScrollView {
     x: OverflowMode,
     y: OverflowMode,
     scrollbars: ScrollbarVisibility,
+    /// What the vertical track gives up at its top and at its bottom.
+    track_inset: (f32, f32),
     /// Lays out the content area, whose children are the view's.
     content_style: Option<ContentStyle>,
     style: StyleRefinement,
@@ -68,6 +70,7 @@ impl ScrollView {
             x: OverflowMode::Visible,
             y: OverflowMode::Auto,
             scrollbars: ScrollbarVisibility::default(),
+            track_inset: (0.0, 0.0),
             content_style: None,
             style: StyleRefinement::default(),
             children: Vec::new(),
@@ -121,6 +124,18 @@ impl ScrollView {
     #[must_use]
     pub fn scrollbars(mut self, visibility: ScrollbarVisibility) -> Self {
         self.scrollbars = visibility;
+        self
+    }
+
+    /// Keeps the vertical bar's track `top` points below the view's top
+    /// and `bottom` points above its bottom, in points. The content still
+    /// fills the whole view and scrolls under those ends. A page that runs
+    /// under a transparent title bar insets the track by the bar's
+    /// height, and by the window's corner radius at the bottom, so the
+    /// thumb never reaches the bar or the rounded corners.
+    #[must_use]
+    pub fn inset_track(mut self, top: f32, bottom: f32) -> Self {
+        self.track_inset = (top, bottom);
         self
     }
 
@@ -271,7 +286,8 @@ impl RenderOnce for ScrollView {
         }
 
         let mut vertical = Scrollbar::new(child_id(&self.id, "scrollbar"), handle.clone())
-            .visibility(visibility_y);
+            .visibility(visibility_y)
+            .inset(self.track_inset.0, self.track_inset.1);
         let mut horizontal = Scrollbar::new(child_id(&self.id, "scrollbar-x"), Horizontal(handle))
             .horizontal()
             .visibility(visibility_x);

@@ -1019,3 +1019,38 @@ fn a_system_that_shows_scrollbars_shows_the_pages_scrollbar(cx: &mut TestAppCont
     let (_system, _, mut cx) = general_page_on(false, cx);
     assert!(page_thumb(&mut cx).is_some());
 }
+
+#[gpui::test]
+fn the_pages_thumb_stays_below_the_title_bar_and_above_the_rounded_corners(
+    cx: &mut TestAppContext,
+) {
+    use crate::shell::spec::{TITLE_BAR_HEIGHT, WINDOW_CORNER_RADIUS};
+
+    let (_system, handle, mut cx) = general_page_on(false, cx);
+    let page = cx
+        .debug_bounds("settings-page-scroll")
+        .expect("the page scrolls");
+
+    let first = page_thumb(&mut cx).expect("the page shows its bar");
+    assert!(
+        first.top() >= page.top() + px(TITLE_BAR_HEIGHT),
+        "the thumb starts at {:?}, inside the title bar",
+        first.top()
+    );
+
+    handle
+        .read_with(&cx, |settings, _| {
+            settings
+                .scroll
+                .set_offset(gpui::point(px(0.), -settings.scroll.max_offset().y));
+        })
+        .expect("the window is open");
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    cx.run_until_parked();
+    let last = page_thumb(&mut cx).expect("the page shows its bar");
+    assert!(
+        last.bottom() <= page.bottom() - px(WINDOW_CORNER_RADIUS),
+        "the thumb ends at {:?}, in the rounded corner",
+        last.bottom()
+    );
+}

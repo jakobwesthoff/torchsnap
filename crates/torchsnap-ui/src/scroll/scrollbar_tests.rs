@@ -289,3 +289,24 @@ fn what_applies_to_a_bar_follows_the_system_only_when_asked() {
         );
     }
 }
+
+#[test]
+fn the_track_is_the_viewport_less_its_insets() {
+    assert_eq!(track_len(100., 0., 0.), 100.);
+    assert_eq!(track_len(100., 32., 17.), 51.);
+}
+
+#[test]
+fn insets_larger_than_the_viewport_leave_no_track() {
+    assert_eq!(track_len(40., 32., 17.), 0.);
+    assert!(thumb(m(500., 40., 0.), track_len(40., 32., 17.)).is_none());
+}
+
+#[test]
+fn a_thumb_in_an_inset_track_keeps_its_gap_at_both_ends() {
+    let track = track_len(100., 32., 17.);
+    let first = thumb(m(500., 100., 0.), track).expect("content overflows");
+    assert_eq!(first.top, TRACK_INSET);
+    let last = thumb(m(500., 100., 400.), track).expect("content overflows");
+    assert_eq!(last.top + last.len, track - TRACK_INSET);
+}

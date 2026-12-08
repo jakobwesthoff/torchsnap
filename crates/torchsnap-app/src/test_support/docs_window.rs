@@ -35,12 +35,10 @@ use gpui::{
 use image::{Rgba, RgbaImage};
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 
+use crate::shell::spec::{TITLE_BAR_HEIGHT, WINDOW_CORNER_RADIUS as CORNER_RADIUS};
+
 /// The test platform's scale: pixels to a point.
 const SCALE: f32 = 2.0;
-
-/// The window's corner radius in points: the arc of the screenshots' top
-/// corners fits a radius of 34 pixels.
-const CORNER_RADIUS: f32 = 17.0;
 
 /// The diameter of a window button in points and the distance between the
 /// centres of two: 28 pixels and 44 in the screenshots.
@@ -56,10 +54,6 @@ const BUTTON_RING: f32 = 2.0;
 /// 15.75 points from the top (the screenshots: 26 and 31.5 pixels).
 const DEFAULT_LEFT: f32 = 13.0;
 const DEFAULT_CENTRE_Y: f32 = 15.75;
-
-/// The height of a standard title bar in points: the screenshots' bar runs
-/// from the window's top edge to the hairline 64 pixels below it.
-const TITLE_BAR_HEIGHT: f32 = 32.0;
 
 /// How far the title's first letter lies from the window's left edge in
 /// points: 170 pixels in the screenshots, 14 points after the zoom button.

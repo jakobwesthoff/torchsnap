@@ -14,6 +14,18 @@ use gpui::{
 use torchsnap_core::error::Cause;
 use torchsnap_platform::Rect;
 
+/// The height of a standard macOS title bar in points, measured from a
+/// real window: the bar runs from the window's top edge to the hairline
+/// below it. A window whose content runs under a transparent title bar
+/// keeps its scroll bar clear of this height.
+pub const TITLE_BAR_HEIGHT: f32 = 32.0;
+
+/// The corner radius of a macOS window in points, measured from a
+/// screenshot: the arc of the top corners fits a radius of 34 pixels at
+/// the test platform's scale of 2. The corners clip what a window draws
+/// there, so a scroll bar stops this far above the bottom edge.
+pub const WINDOW_CORNER_RADIUS: f32 = 17.0;
+
 /// One id per kind of window; at most one window of each exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum WindowId {

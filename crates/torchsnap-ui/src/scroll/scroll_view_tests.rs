@@ -29,6 +29,8 @@ struct Host {
     handle: ScrollHandle,
     rows: usize,
     scrollbars: ScrollbarVisibility,
+    /// What the vertical track gives up at its top and its bottom.
+    track_inset: (f32, f32),
 }
 
 impl Render for Host {
@@ -37,6 +39,7 @@ impl Render for Host {
             ScrollView::new("scroller")
                 .track(&self.handle)
                 .scrollbars(self.scrollbars)
+                .inset_track(self.track_inset.0, self.track_inset.1)
                 .size_full()
                 .children((0..self.rows).map(|row| {
                     div()
@@ -78,12 +81,22 @@ fn host_with(
     rows: usize,
     scrollbars: ScrollbarVisibility,
 ) -> (ScrollHandle, &mut VisualTestContext) {
+    host_inset(cx, rows, scrollbars, (0., 0.))
+}
+
+fn host_inset(
+    cx: &mut TestAppContext,
+    rows: usize,
+    scrollbars: ScrollbarVisibility,
+    track_inset: (f32, f32),
+) -> (ScrollHandle, &mut VisualTestContext) {
     let handle = ScrollHandle::new();
     let shared = handle.clone();
     let (_, cx) = cx.add_window_view(move |_, _| Host {
         handle: shared,
         rows,
         scrollbars,
+        track_inset,
     });
     settle(cx);
     (handle, cx)
@@ -130,6 +143,35 @@ fn an_overflowing_view_shows_a_thumb_sized_to_the_viewport_share(cx: &mut TestAp
     // thumb is a quarter of 96.
     assert_eq!(f32::from(thumb.size.height), 24.0);
     assert_eq!(f32::from(thumb.origin.y), TRACK_INSET);
+}
+
+#[gpui::test]
+fn an_inset_track_starts_and_ends_inside_the_insets(cx: &mut TestAppContext) {
+    let (handle, cx) = host_inset(cx, 20, ScrollbarVisibility::Always, (30., 17.));
+    let first = thumb(cx).expect("overflowing");
+    assert_eq!(f32::from(first.origin.y), 30. + TRACK_INSET);
+    // A quarter of the 49 points inside the track's gaps is under the
+    // minimum, which the thumb keeps.
+    assert_eq!(f32::from(first.size.height), 24.0);
+
+    handle.set_offset(point(px(0.), -handle.max_offset().y));
+    cx.update(|window, _| window.refresh());
+    settle(cx);
+    let last = thumb(cx).expect("overflowing");
+    assert_eq!(
+        f32::from(last.bottom()),
+        VIEWPORT - 17. - TRACK_INSET,
+        "the thumb ends above the bottom inset"
+    );
+}
+
+#[gpui::test]
+fn a_click_on_an_inset_track_jumps_by_the_track_not_the_view(cx: &mut TestAppContext) {
+    let (handle, cx) = host_inset(cx, 20, ScrollbarVisibility::Always, (30., 17.));
+    // The middle of the 53 points of track, below the 30 of the inset.
+    cx.simulate_click(on_track(30. + 26.5), Modifiers::none());
+    let offset = f32::from(handle.offset().y);
+    assert!((offset + 150.).abs() < 1.0, "offset {offset}");
 }
 
 #[gpui::test]

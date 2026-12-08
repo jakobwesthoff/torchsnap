@@ -32,6 +32,7 @@ use crate::models::gadgets::{GadgetsModel, crash_banner_text, problem_banner_tex
 use crate::models::install::InstallRequestArrived;
 use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};
 use crate::shell::registry;
+use crate::shell::spec::{TITLE_BAR_HEIGHT, WINDOW_CORNER_RADIUS};
 
 mod destination;
 mod navigation;
@@ -318,6 +319,16 @@ impl Render for Settings {
             top
         };
 
+        // The page scrolls under the transparent title bar, so its bar
+        // starts below it, and stops above the window's rounded corners.
+        // With the save banner above, the scroll area already starts
+        // below the title bar.
+        let track_top = if save_failure.is_some() {
+            0.0
+        } else {
+            TITLE_BAR_HEIGHT
+        };
+
         // A review that waits for the person takes the window over. The
         // sidebar and the page are then out of reach of a screen reader,
         // not just of the keyboard.
@@ -353,6 +364,7 @@ impl Render for Settings {
                                 ScrollView::new("settings-page")
                                     .aria_label("Settings page")
                                     .track(&self.scroll)
+                                    .inset_track(track_top, WINDOW_CORNER_RADIUS)
                                     .size_full()
                                     .child(
                                         v_flex()

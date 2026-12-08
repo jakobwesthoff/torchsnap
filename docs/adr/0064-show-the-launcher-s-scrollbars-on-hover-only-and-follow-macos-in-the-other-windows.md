@@ -55,7 +55,11 @@ is open in todo
 The track keeps 2 pt free at each end (`TRACK_INSET`), so at the start and the
 end of the range the thumb's rounded end does not touch the scroll view's
 edge, as on macOS. The thumb's length stays proportional to the visible share
-of the content, at least 24 pt.
+of the content, at least 24 pt. A scroll view whose content runs under the
+transparent title bar of its window insets its track further: the Settings
+page keeps the track the title bar's height (32 pt) below the top and the
+window's corner radius (17 pt) above the bottom, while the content scrolls
+under both.
 
 ## Consequences
 

@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of a thick pulsing bar. With Reduce Motion on, the bar is full
   and still.
 
+### Fixed
+
+- The scroll bar of the Settings page, shown always on a Mac set to show
+  scroll bars, starts below the title bar and ends above the window's
+  rounded bottom corners instead of running into both.
+
 ## [0.17.0-beta.4] - 2026-12-07
 
 ### Added

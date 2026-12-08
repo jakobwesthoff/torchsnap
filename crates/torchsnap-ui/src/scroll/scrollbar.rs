@@ -74,6 +74,12 @@ fn inset_track_len(track_len: f32) -> f32 {
     (track_len - 2.0 * TRACK_INSET).max(0.0)
 }
 
+/// The length of a track that gives up `start_inset` and `end_inset` of a
+/// `viewport` at its ends, or 0 when the insets leave nothing.
+pub fn track_len(viewport: f32, start_inset: f32, end_inset: f32) -> f32 {
+    (viewport - start_inset - end_inset).max(0.0)
+}
+
 /// The thumb for `metrics` in a track of `track_len`, or `None` when the
 /// content fits and no scrollbar is needed, or the track is too short to
 /// leave any length for a thumb inside its insets.
@@ -303,6 +309,8 @@ pub struct Scrollbar {
     axis: Axis,
     visibility: ScrollbarVisibility,
     corner: bool,
+    /// What the track gives up at its start and at its end.
+    insets: (f32, f32),
 }
 
 impl Scrollbar {
@@ -314,6 +322,7 @@ impl Scrollbar {
             axis: Axis::Vertical,
             visibility: ScrollbarVisibility::default(),
             corner: false,
+            insets: (0.0, 0.0),
         }
     }
 
@@ -331,6 +340,16 @@ impl Scrollbar {
     #[must_use]
     pub fn visibility(mut self, visibility: ScrollbarVisibility) -> Self {
         self.visibility = visibility;
+        self
+    }
+
+    /// Keeps the track `start` points from the parent's start and `end`
+    /// points from its end. A scroll area that runs under a transparent
+    /// title bar or into the rounded corners of its window uses it so the
+    /// thumb stays in the visible part of the edge.
+    #[must_use]
+    pub fn inset(mut self, start: f32, end: f32) -> Self {
+        self.insets = (start, end);
         self
     }
 
@@ -400,13 +419,25 @@ impl RenderOnce for Scrollbar {
         // tracks overlap there. TODO: leave a corner square free in that
         // case too, with the first view that scrolls both ways.
         let axis = self.axis;
+        let (start_inset, end_inset) = self.insets;
         let corner = if self.corner { px(TRACK_WIDTH) } else { px(0.) };
+        // The far end of the track keeps clear of the corner strip and of
+        // the inset.
+        let far_end = corner + px(end_inset);
         let track = div().id(self.id.clone()).absolute();
         let track = match axis {
-            Axis::Vertical => track.top_0().right_0().bottom(corner).w(px(TRACK_WIDTH)),
-            Axis::Horizontal => track.left_0().right(corner).bottom_0().h(px(TRACK_WIDTH)),
+            Axis::Vertical => track
+                .top(px(start_inset))
+                .right_0()
+                .bottom(far_end)
+                .w(px(TRACK_WIDTH)),
+            Axis::Horizontal => track
+                .left(px(start_inset))
+                .right(far_end)
+                .bottom_0()
+                .h(px(TRACK_WIDTH)),
         };
-        let thumb = thumb_at(metrics);
+        let thumb = thumb_at(metrics, start_inset, end_inset);
 
         let palette = palette(cx);
         let track = track.when(self.visibility == ScrollbarVisibility::Always, |track| {
@@ -438,7 +469,7 @@ impl RenderOnce for Scrollbar {
             })
             .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
                 let metrics = down_source.metrics();
-                let Some(thumb) = thumb_at(metrics) else {
+                let Some(thumb) = thumb_at(metrics, start_inset, end_inset) else {
                     return;
                 };
                 let local =
@@ -449,8 +480,14 @@ impl RenderOnce for Scrollbar {
                 let grab = if (thumb.top..=thumb.top + thumb.len).contains(&local) {
                     local - thumb.top
                 } else {
-                    down_source
-                        .set_offset(offset_for_track_click(metrics, metrics.viewport, local), cx);
+                    down_source.set_offset(
+                        offset_for_track_click(
+                            metrics,
+                            track_len(metrics.viewport, start_inset, end_inset),
+                            local,
+                        ),
+                        cx,
+                    );
                     thumb.len / 2.0
                 };
                 down_state.update(cx, |s, cx| {
@@ -497,7 +534,12 @@ impl RenderOnce for Scrollbar {
                             let local =
                                 f32::from(along(axis, event.position) - state.read(cx).track_start);
                             source.set_offset(
-                                offset_for_drag(metrics, metrics.viewport, local, grab),
+                                offset_for_drag(
+                                    metrics,
+                                    track_len(metrics.viewport, start_inset, end_inset),
+                                    local,
+                                    grab,
+                                ),
                                 cx,
                             );
                             state.update(cx, |_, cx| cx.notify());
@@ -548,8 +590,8 @@ impl RenderOnce for Scrollbar {
     }
 }
 
-fn thumb_at(metrics: Metrics) -> Option<Thumb> {
-    thumb(metrics, metrics.viewport)
+fn thumb_at(metrics: Metrics, start_inset: f32, end_inset: f32) -> Option<Thumb> {
+    thumb(metrics, track_len(metrics.viewport, start_inset, end_inset))
 }
 
 fn end_drag(state: &gpui::Entity<ScrollbarState>, source: &dyn ScrollSource, cx: &mut App) {
