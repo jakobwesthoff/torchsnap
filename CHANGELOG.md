@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- While a gadget view works on what you typed, the launcher shows a thin
+  bar below the search field with a short segment running across it,
+  instead of a thick pulsing bar. With Reduce Motion on, the bar is full
+  and still.
+
 ## [0.17.0-beta.4] - 2026-12-07
 
 ### Added

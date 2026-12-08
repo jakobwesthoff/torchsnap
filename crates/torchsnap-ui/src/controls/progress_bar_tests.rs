@@ -197,6 +197,22 @@ fn the_bar_takes_its_fixed_height(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_slim_bar_takes_the_slim_height_in_every_mode(cx: &mut TestAppContext) {
+    for mode in 0..3 {
+        let height = laid_out_height(cx, move || {
+            let bar = ProgressBar::new("p", "Download").fraction(0.5).slim();
+            match mode {
+                0 => bar,
+                1 => bar.pulsing(),
+                _ => bar.sliding(),
+            }
+            .into_any_element()
+        });
+        assert_eq!(height, ProgressBar::SLIM_HEIGHT);
+    }
+}
+
+#[gpui::test]
 fn the_fill_is_the_given_share_of_the_track(cx: &mut TestAppContext) {
     for (fraction, share) in [(0.0, 0.0), (0.25, 0.25), (1.0, 1.0), (3.0, 1.0)] {
         let (_, cx) = probe(cx, move || {

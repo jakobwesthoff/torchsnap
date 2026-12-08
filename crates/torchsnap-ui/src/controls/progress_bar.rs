@@ -38,11 +38,15 @@ pub fn clamp_fraction(fraction: f32) -> f32 {
 pub struct ProgressBar {
     id: ElementId,
     progress: Progress,
+    slim: bool,
     accessible: Accessible,
 }
 
 impl ProgressBar {
     pub const HEIGHT: f32 = 6.0;
+
+    /// The height of a [`slim`](Self::slim) bar.
+    pub const SLIM_HEIGHT: f32 = 2.0;
 
     /// A bar at no progress. It shows no text, so `aria_label` names what
     /// is in progress.
@@ -50,6 +54,7 @@ impl ProgressBar {
         Self {
             id: id.into(),
             progress: Progress::Fraction(0.0),
+            slim: false,
             accessible: Accessible::labelled(Role::ProgressIndicator, aria_label),
         }
     }
@@ -76,6 +81,15 @@ impl ProgressBar {
         self
     }
 
+    /// Draws the bar [`SLIM_HEIGHT`](Self::SLIM_HEIGHT) high, for a bar
+    /// that runs along an edge, such as the launcher's busy bar below the
+    /// search field.
+    #[must_use]
+    pub fn slim(mut self) -> Self {
+        self.slim = true;
+        self
+    }
+
     #[cfg(test)]
     pub(crate) fn accessible(&self) -> &Accessible {
         &self.accessible
@@ -90,10 +104,15 @@ impl RenderOnce for ProgressBar {
             .rounded_full()
             .bg(palette.accent)
             .debug_selector(|| "progress-fill".into());
+        let height = if self.slim {
+            Self::SLIM_HEIGHT
+        } else {
+            Self::HEIGHT
+        };
         let track = div()
             .id(self.id.clone())
             .w_full()
-            .h(px(Self::HEIGHT))
+            .h(px(height))
             .rounded_full()
             .overflow_hidden()
             .relative()

@@ -93,7 +93,7 @@ impl Launcher {
             .expect("render_view runs while a view shows");
         let busy = self
             .view_busy(cx)
-            .then(|| ProgressBar::new("view-busy", "Working").sliding());
+            .then(|| ProgressBar::new("view-busy", "Working").sliding().slim());
         let shown = open
             .tree
             .as_ref()
