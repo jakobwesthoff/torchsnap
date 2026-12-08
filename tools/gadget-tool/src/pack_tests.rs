@@ -16,6 +16,8 @@ fn build_inputs_at_the_root_are_excluded() {
         ".gitignore",
         ".git",
         ".git/HEAD",
+        ".cargo",
+        ".cargo/config.toml",
     ] {
         assert!(is_excluded(path), "{path}");
     }
@@ -29,6 +31,7 @@ fn the_same_names_deeper_down_are_content() {
         "vendor/Cargo.toml",
         "docs/.gitignore",
         "sub/.git",
+        "assets/.cargo/config.toml",
     ] {
         assert!(!is_excluded(path), "{path}");
     }

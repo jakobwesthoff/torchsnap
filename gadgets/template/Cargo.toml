@@ -4,16 +4,23 @@ version = "0.1.0"
 edition = "2024"
 license = "MPL-2.0"
 
-# This crate targets wasm32-wasip2 and is built with
-# `cargo build --target wasm32-wasip2`, not the host target.
+# The host loads the gadget as a WebAssembly component, which only a
+# `cdylib` produces.
+[lib]
+crate-type = ["cdylib"]
 
+# Inside the Torchsnap repository the SDK is the crate next door. A copy
+# of the template anywhere else takes it by git, at the tag of the
+# Torchsnap release the gadget is built for; replace `path = ...` in
+# both SDK lines with:
+#
+#     git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.17.0"
 [dependencies]
 torchsnap-gadget-sdk = { path = "../gadget-sdk" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.149"
 
+# The `testing` feature runs the gadget's tests on the host target
+# against fakes of every host service.
 [dev-dependencies]
 torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
-
-[lib]
-crate-type = ["cdylib"]

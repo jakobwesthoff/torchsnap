@@ -21,6 +21,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   SQLite's or the host's words. A gadget built for 0.13 does not load: set
   `api = "0.14"`, match `Full(_)`, `TooLarge(_)` and `Busy(_)`, and build
   it again with `cargo torchsnap build`.
+- For gadget authors: a copy of the template gadget builds outside the
+  Torchsnap repository. It brings its own `wasm32-wasip2` default target
+  and release profile in `.cargo/config.toml`, which `cargo torchsnap
+  build` leaves out of the archive, and its `Cargo.toml` names the git
+  source of the SDK at the release tag that the copy uses in place of
+  the repository path.
+- For gadget authors: the SDK crates declare Rust 1.100 as their minimum,
+  so an older toolchain stops with a message that names the version.
 
 ### Fixed
 

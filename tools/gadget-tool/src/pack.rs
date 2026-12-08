@@ -20,12 +20,13 @@ use zip::{CompressionMethod, ZipWriter};
 use crate::error::Error;
 
 /// What the root of a gadget directory holds only to build it: the cargo
-/// project, its output and version control. The same names deeper down
-/// are content.
-const BUILD_INPUTS: [&str; 6] = [
+/// project, its configuration and output, and version control. The same
+/// names deeper down are content.
+const BUILD_INPUTS: [&str; 7] = [
     "target",
     "Cargo.toml",
     "Cargo.lock",
+    ".cargo",
     "src",
     ".gitignore",
     ".git",

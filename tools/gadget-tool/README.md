@@ -32,11 +32,12 @@ the host uses.
 2. Outside this repository, install it and run it in a gadget directory.
 
    ```sh
-   cargo install --git https://github.com/jakobwesthoff/torchsnap torchsnap-gadget-tool
+   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.17.0 torchsnap-gadget-tool
    cargo torchsnap build
    ```
 
-   The directory defaults to `.`.
+   The directory defaults to `.`. Install the tool from the tag of the
+   Torchsnap release the gadget's SDK comes from.
 
 ## Where to look next
 

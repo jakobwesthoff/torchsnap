@@ -146,6 +146,13 @@ component like any other dependency. The only constraint is that
 they must build for `wasm32-wasip2` (no `mio`, no `tokio`, no
 threads).
 
+A gadget outside this repository depends on the SDK by git, at the tag
+of the Torchsnap release it is built for, and keeps the release profile
+and the default target in its own `.cargo/config.toml`.
+`gadgets/template/` has that `.cargo/config.toml`, and its `Cargo.toml`
+names the git source for a copy outside the repository. Its README lists
+the steps.
+
 ### `src/lib.rs` skeleton
 
 A gadget is one type that holds its state and implements `Gadget`.
@@ -217,7 +224,7 @@ subcommand from the `torchsnap-gadget-tool` crate of the Torchsnap
 repository:
 
 ```sh
-cargo install --git https://github.com/jakobwesthoff/torchsnap torchsnap-gadget-tool
+cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.17.0 torchsnap-gadget-tool
 ```
 
 In the repository, `just build-gadget mygadget` runs
@@ -246,8 +253,8 @@ check passes:
    `crate-type = ["cdylib"]` in its `[lib]`.
 5. It writes `<dir>.torchsnap` next to the directory, for example
    `gadgets/mygadget.torchsnap`. The archive holds every file under
-   `<dir>` except `target/`, `Cargo.toml`, `Cargo.lock`, `src/`,
-   `.gitignore` and `.git/` at the top of the directory, and any
+   `<dir>` except `target/`, `Cargo.toml`, `Cargo.lock`, `.cargo/`,
+   `src/`, `.gitignore` and `.git/` at the top of the directory, and any
    `*.torchsnap` file. A new file kind a manifest points at (migrations,
    assets) needs no change to the command.
 

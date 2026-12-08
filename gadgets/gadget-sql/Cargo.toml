@@ -3,6 +3,7 @@ name = "torchsnap-gadget-sql"
 version = "0.14.0"
 edition = "2024"
 license = "MPL-2.0"
+rust-version = "1.100"
 publish = false
 description = "What a gadget's SQL may use: the allowlists, the function replacements, the limits and the size bound that the host and the SDK's SQL fake put on a gadget's connection"
 

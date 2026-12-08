@@ -3,6 +3,7 @@ name = "torchsnap-gadget-ui"
 version = "0.14.0"
 edition = "2024"
 license = "MPL-2.0"
+rust-version = "1.100"
 publish = false
 description = "The model of gadget UI: commands, effects and result rows"
 
