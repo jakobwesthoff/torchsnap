@@ -82,8 +82,7 @@ impl ProgressBar {
     }
 
     /// Draws the bar [`SLIM_HEIGHT`](Self::SLIM_HEIGHT) high, for a bar
-    /// that runs along an edge, such as the launcher's busy bar below the
-    /// search field.
+    /// that runs along an edge, such as a busy bar below a search field.
     #[must_use]
     pub fn slim(mut self) -> Self {
         self.slim = true;

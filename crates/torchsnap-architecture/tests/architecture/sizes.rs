@@ -270,6 +270,11 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "the bar's own height, which no control step states",
     ),
     (
+        "torchsnap-ui/src/controls/progress_bar.rs",
+        "SLIM_HEIGHT",
+        "the height of a bar along an edge, a hairline that no control step states",
+    ),
+    (
         "torchsnap-ui/src/controls/select.rs",
         "ROW_HEIGHT",
         "an option row's height, which no control step states",
