@@ -81,9 +81,14 @@ What remains:
   tested nowhere.
 - Control socket bound directly at its path (ADR 0057, 2026-12-03, built and tested on
   Linux only): run `just test-control` and the takeover tests on the Mac.
-  The reserve `CONTROL_PRIVATE_DIR_RESERVE` is removed (2026-12-08, with
-  its tests and the length in `tools/update-rehearsal`); its Mac run is
-  recorded below once done.
+  Run on 2026-12-08: the reserve `CONTROL_PRIVATE_DIR_RESERVE` is
+  removed with its tests and the length in `tools/update-rehearsal`;
+  `cargo test -p torchsnap-platform` passes (334 tests), and `just
+  test-control` passes except the screenshot test over ssh, which needs
+  the GUI session (passes there, `docs/development.md`, "Control channel
+  tests"). The rebind test is deleted. Left: the one run of
+  `a_settings_pane_is_found_and_ready_to_open` that timed out in a full
+  run, which 25 later runs did not repeat.
 
 ## Done when
 

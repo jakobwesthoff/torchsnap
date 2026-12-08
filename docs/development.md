@@ -1031,7 +1031,10 @@ so the recipe runs under `tools/with-lock`, which holds a lock on
 (up to 900 seconds). The kernel frees the lock when the run ends or is
 killed, so there is no stale lock to clean up. The test processes inherit
 the lock, so a process that outlives the run keeps it until it ends. The tests carry
-`#[ignore]`, so `cargo test --workspace` does not run them.
+`#[ignore]`, so `cargo test --workspace` does not run them. Run the recipe in the logged-in GUI
+session, such as the Terminal app: over ssh GPUI renders every window as a
+fully transparent image, so `a_window_screenshot_writes_a_png` fails with "the
+screenshot has no opaque pixel".
 
 To drive a running build by hand, start it with
 `TORCHSNAP_PROFILE_DIR` and `TORCHSNAP_TEST_INSTANCE` set and talk to the
