@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use crate::ports::launcher::SourcedEntry;
+use crate::ports::launcher::{SearchMessage, SourcedEntry};
 use crate::test_support::builtin_launcher::Setup;
 use crate::test_support::local_services::{
     Network, Page, Site, TORCHSNAP_FAVICON, ZeroTierService,
@@ -105,6 +105,15 @@ pub(super) fn awake_is_done(rows: &[&SourcedEntry]) -> bool {
 
 pub(super) fn bangs_is_done(rows: &[&SourcedEntry]) -> bool {
     rows.iter().any(|row| row.source.as_str() == "bangs")
+}
+
+/// The calculator answers a query it evaluates with an inline view titled
+/// with the result.
+pub(super) fn calculator_is_done(answer: &[SearchMessage]) -> bool {
+    answer.iter().any(|message| match message {
+        SearchMessage::Inline(Some(inline)) => inline.owner.as_str() == "calculator",
+        _ => false,
+    })
 }
 
 /// Open URL shows the page's title once the metadata service has it.

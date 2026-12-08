@@ -28,6 +28,7 @@ mod rows;
 mod system_fixture;
 mod text_blocks;
 mod views;
+mod web;
 
 use super::super::actions::{MoveSelection, ViewSelectionMove};
 use super::super::mascot_data::{MascotData, ORIGINAL};
@@ -500,31 +501,13 @@ fn card_with_snappy(window: RgbaImage, radius: f32, snappy: &Figure) -> RgbaImag
         radius * SCALE as f32,
     );
 
-    // Above the card the window is black and the figure is drawn over it,
-    // so a pixel there is the figure's colour times its alpha. The alpha
-    // is the decoded file's, which lies on the window's pixels one to one.
-    let origin_x = (snappy.placement.left * SCALE as f32).round() as i64;
-    let origin_y = ((CARD_TOP_OFFSET + snappy.placement.top) * SCALE as f32).round() as i64;
     let mut headroom = RgbaImage::new(width, top);
     let mut first_row = top;
     for (x, y, pixel) in headroom.enumerate_pixels_mut() {
-        let source = (i64::from(x) - origin_x, i64::from(y) - origin_y);
-        let alpha = match (u32::try_from(source.0), u32::try_from(source.1)) {
-            (Ok(sx), Ok(sy)) if sx < snappy.pixels.width() && sy < snappy.pixels.height() => {
-                snappy.pixels.get_pixel(sx, sy)[3]
-            }
-            _ => 0,
-        };
-        if alpha == 0 {
-            continue;
+        if let Some(figure) = figure_pixel(&window, snappy, left + x, y) {
+            *pixel = figure;
+            first_row = first_row.min(y);
         }
-        let blended = window.get_pixel(left + x, y);
-        for channel in 0..3 {
-            let colour = f32::from(blended[channel]) * 255.0 / f32::from(alpha);
-            pixel.0[channel] = colour.min(255.0).round() as u8;
-        }
-        pixel.0[3] = alpha;
-        first_row = first_row.min(y);
     }
 
     let mut result = RgbaImage::new(width, card_height + top - first_row);
@@ -536,6 +519,34 @@ fn card_with_snappy(window: RgbaImage, radius: f32, snappy: &Figure) -> RgbaImag
     );
     image::imageops::replace(&mut result, &card, 0, i64::from(top - first_row));
     result
+}
+
+/// The figure's own colour and alpha at the pixel `(x, y)` of `window`, a
+/// pixel above the card, or `None` where the figure leaves the window
+/// empty. Above the card the window is black and the figure is drawn over
+/// it, so a pixel there is the figure's colour times its alpha. The alpha
+/// is the decoded file's, which lies on the window's pixels one to one.
+fn figure_pixel(window: &RgbaImage, snappy: &Figure, x: u32, y: u32) -> Option<image::Rgba<u8>> {
+    let card_left = i64::from(SHADOW_PADDING as u32 * SCALE);
+    let origin_x = card_left + (snappy.placement.left * SCALE as f32).round() as i64;
+    let origin_y = ((CARD_TOP_OFFSET + snappy.placement.top) * SCALE as f32).round() as i64;
+    let source = (i64::from(x) - origin_x, i64::from(y) - origin_y);
+    let alpha = match (u32::try_from(source.0), u32::try_from(source.1)) {
+        (Ok(sx), Ok(sy)) if sx < snappy.pixels.width() && sy < snappy.pixels.height() => {
+            snappy.pixels.get_pixel(sx, sy)[3]
+        }
+        _ => 0,
+    };
+    if alpha == 0 {
+        return None;
+    }
+    let blended = window.get_pixel(x, y);
+    let mut pixel = image::Rgba([0, 0, 0, alpha]);
+    for channel in 0..3 {
+        let colour = f32::from(blended[channel]) * 255.0 / f32::from(alpha);
+        pixel.0[channel] = colour.min(255.0).round() as u8;
+    }
+    Some(pixel)
 }
 
 /// `card` with the corners outside `radius` transparent. A corner pixel's
@@ -643,6 +654,26 @@ view_site_tests! {
     docs_gallery_site_gadget_calculator => views::GADGET_CALCULATOR,
     docs_gallery_site_gadget_emoji_picker => views::GADGET_EMOJI_PICKER,
     docs_gallery_site_gadget_clipboard_manager => views::GADGET_CLIPBOARD_MANAGER,
+}
+
+/// The same for the gadget pictures of the website, which `web.rs` frames
+/// with the card's shadow.
+macro_rules! web_tests {
+    ($($test:ident => $scene:expr),+ $(,)?) => {
+        $(
+            #[test]
+            #[ignore = "writes the website pictures; `just docs-gallery` runs it"]
+            fn $test() {
+                web::write(&$scene);
+            }
+        )+
+    };
+}
+
+web_tests! {
+    docs_gallery_web_emoji_picker => web::WEB_EMOJI_PICKER,
+    docs_gallery_web_calculator => web::WEB_CALCULATOR,
+    docs_gallery_web_bangs => web::WEB_BANGS,
 }
 
 gallery_tests! {

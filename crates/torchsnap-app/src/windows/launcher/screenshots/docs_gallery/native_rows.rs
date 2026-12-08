@@ -173,14 +173,18 @@ impl NativeLauncher {
     }
 }
 
-/// Whether the answer holds a row, and no row of a gadget that draws
-/// icon files is still waiting for its file.
+/// Whether the answer holds a row or an inline view, and no row of a
+/// gadget that draws icon files is still waiting for its file. A query the
+/// calculator evaluates is answered by its inline view alone.
 pub(super) fn is_settled(messages: &[SearchMessage]) -> bool {
     let rows = rows_of(messages);
     let waiting = rows.iter().any(|row| {
         ICON_SOURCES.contains(&row.source.as_str()) && !matches!(row.icon, Some(Icon::AssetIcon(_)))
     });
-    !rows.is_empty() && !waiting
+    let inline = messages
+        .iter()
+        .any(|message| matches!(message, SearchMessage::Inline(Some(_))));
+    (!rows.is_empty() || inline) && !waiting
 }
 
 /// Every row the answer holds, from every source.
