@@ -658,3 +658,31 @@ fn an_unregistered_command_is_unknown(cx: &mut TestAppContext) {
             .is_none()
     );
 }
+
+// =========================================================
+// The view trace follows the channel
+// =========================================================
+
+#[tokio::test]
+async fn the_view_trace_follows_the_channel_setting() {
+    let notifier = SettingsNotifier::new();
+    let (told, mut values) = tokio::sync::mpsc::unbounded_channel();
+    follow_setting(&notifier, true, move |enabled| {
+        told.send(enabled).expect("the test listens");
+    });
+    let mut next = async || {
+        tokio::time::timeout(std::time::Duration::from_secs(10), values.recv())
+            .await
+            .expect("the follower answers")
+            .expect("the channel is open")
+    };
+
+    assert!(
+        next().await,
+        "a channel that starts on records from the start"
+    );
+    for enabled in [false, true, false] {
+        notifier.notify(CHANNEL_SETTING, json!(enabled));
+        assert_eq!(next().await, enabled);
+    }
+}

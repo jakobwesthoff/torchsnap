@@ -55,6 +55,7 @@ use crate::shared::launcher_parts::{
 };
 use crate::shell::registry::{self, LauncherControl};
 use crate::shell::spec::WindowId;
+use crate::view_trace::{self, Detail, Step};
 use mascot_lifecycle::PreparedMascot;
 use results::{HoverGate, ListState, PAGE_SIZE, ResultSet};
 use torchsnap_ui::text::text_field::{TextField, TextFieldEvent};
@@ -482,6 +483,10 @@ impl Launcher {
                 }
                 let text = input.read(cx).text().to_string();
                 if text != this.query {
+                    view_trace::record(Step::TextChanged, || Detail {
+                        query: Some(text.clone()),
+                        ..Detail::default()
+                    });
                     this.query_changed(text, window, cx);
                 }
             },

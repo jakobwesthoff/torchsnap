@@ -14,8 +14,10 @@ use serde_json::Value;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
+use torchsnap_control::view_trace::Answer as ViewTraceAnswer;
 
 use torchsnap_core::error::Chain;
+use torchsnap_core::settings::notifier::SettingsNotifier;
 use torchsnap_platform::{SocketHome, SocketLocation};
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
@@ -62,6 +64,37 @@ pub fn register_command(
         .lock()
         .expect("not poisoned")
         .insert(method.to_owned(), Arc::new(command));
+}
+
+// =========================================================
+// The view trace follows the channel
+// =========================================================
+
+/// The setting that switches the control channel.
+const CHANNEL_SETTING: &str = "control_channel.enabled";
+
+/// Keeps the view trace recording exactly while the control channel is
+/// on. Nothing reads the trace otherwise, so a stamp site then pays one
+/// atomic load.
+pub fn follow_channel(notifier: &SettingsNotifier, initial: bool) {
+    follow_setting(notifier, initial, crate::view_trace::set_enabled);
+}
+
+/// Hands `apply` the value of the channel setting: `initial` now, then
+/// each change.
+fn follow_setting(
+    notifier: &SettingsNotifier,
+    initial: bool,
+    apply: impl Fn(bool) + Send + 'static,
+) {
+    apply(initial);
+    let mut watch =
+        notifier.watch_with_initial::<bool>(CHANNEL_SETTING, serde_json::json!(initial));
+    torchsnap_core::runtime::spawn(async move {
+        while let Some(enabled) = watch.changed().await {
+            apply(enabled);
+        }
+    });
 }
 
 // =========================================================
@@ -270,6 +303,12 @@ impl ControlHost for GpuiControl {
 
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError> {
         self.with_launcher(|launcher, cx| (launcher.snapshot)(cx))
+    }
+
+    /// The ring is process-wide and behind a lock, so the answer needs no
+    /// hop to the main thread.
+    fn view_trace(&self, since: Option<u64>) -> Result<ViewTraceAnswer, ControlError> {
+        crate::view_trace::read(since)
     }
 
     fn windows(&self) -> Vec<WindowInfo> {

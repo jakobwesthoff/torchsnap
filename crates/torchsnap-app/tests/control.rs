@@ -426,6 +426,33 @@ fn the_launcher_opens_snapshots_and_closes_as_a_window() {
 
 #[test]
 #[ignore = "starts the app; run through `just test-control`"]
+fn view_trace_hands_out_the_steps_after_a_cursor() {
+    let app = Instance::start();
+    app.call("show", Value::Null);
+    app.eventually("the launcher showing", Instance::visible);
+    let cursor = app.call("view.trace", Value::Null)["next"]
+        .as_u64()
+        .expect("a cursor");
+
+    app.call("query", json!({"text": "abc"}));
+
+    app.eventually("the text change recorded", |app| {
+        let answer = app.call("view.trace", json!({"since": cursor}));
+        answer["events"].as_array().is_some_and(|events| {
+            events
+                .iter()
+                .any(|event| event["step"] == "text_changed" && event["query"] == "abc")
+        })
+    });
+    let answer = app.call("view.trace", json!({"since": cursor}));
+    assert_eq!(answer["dropped"], 0);
+    assert!(answer["next"].as_u64().expect("a cursor") > cursor);
+    let error = app.call_error("view.trace", json!({"since": u64::MAX}));
+    assert_eq!(error["code"], -1, "{error}");
+}
+
+#[test]
+#[ignore = "starts the app; run through `just test-control`"]
 fn window_commands_refuse_what_they_cannot_do() {
     let app = Instance::start();
 

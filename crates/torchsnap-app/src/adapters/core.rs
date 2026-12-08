@@ -405,6 +405,13 @@ pub fn start(
     );
     let control =
         control::start_control_server_reactor(Arc::new(control_host), &notifier, &settings);
+    control_host::follow_channel(
+        &notifier,
+        settings
+            .get("control_channel.enabled")
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or(false),
+    );
 
     cx.set_global(CoreRuntime {
         _runtime: tokio_runtime,

@@ -8795,3 +8795,80 @@ fn in_a_view_the_hidden_escape_row_does_what_escape_does(cx: &mut TestAppContext
     assert_eq!(field(&launcher, cx), "");
     assert!(launcher.read_with(cx, |launcher, _| launcher.view.is_none()));
 }
+
+// =========================================================
+// The trace of the round trip (`view.trace`)
+// =========================================================
+
+/// Types the prefix, lets the gadget answer, draws the frames, then types
+/// more text: one open and one query.
+fn drive_an_open_and_a_query(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(1, update(1, 1, Some(tree(&["milk"])), None, None, 0));
+    settle(cx);
+    type_query(&launcher, "=2+", cx);
+}
+
+fn recorded() -> Vec<torchsnap_control::view_trace::Event> {
+    crate::view_trace::read(None).expect("reads").events
+}
+
+#[gpui::test]
+fn an_open_and_a_query_record_their_steps_in_order(cx: &mut TestAppContext) {
+    use crate::view_trace::Step;
+    crate::view_trace::set_enabled(true);
+
+    drive_an_open_and_a_query(cx);
+    let events = recorded();
+    crate::view_trace::set_enabled(false);
+
+    // The frames between the steps depend on how often the window drew,
+    // so the order is pinned on the steps of the keystroke and the tree.
+    let keystrokes: Vec<_> = events
+        .iter()
+        .filter(|event| !matches!(event.step, Step::PanelStarted | Step::Prepainted))
+        .map(|event| (event.step, event.query.as_deref(), event.version))
+        .collect();
+    assert_eq!(
+        keystrokes,
+        [
+            (Step::TextChanged, Some("="), None),
+            (Step::OpenSent, Some(""), None),
+            (Step::TreeReceived, None, Some(1)),
+            (Step::TextChanged, Some("=2+"), None),
+            (Step::QuerySent, Some("2+"), None),
+        ]
+    );
+    let tree = events
+        .iter()
+        .position(|event| event.step == Step::TreeReceived)
+        .expect("the tree was taken");
+    let frame = events
+        .iter()
+        .position(|event| event.step == Step::Prepainted)
+        .expect("the tree's frame was laid out");
+    assert!(frame > tree, "the frame that shows the tree follows it");
+    assert!(
+        events[tree..frame]
+            .iter()
+            .any(|event| event.step == Step::PanelStarted),
+        "the panel is built between the tree and its layout"
+    );
+    assert_eq!(events[frame].version, Some(1));
+    assert!(
+        events.windows(2).all(|pair| pair[0].seq + 1 == pair[1].seq),
+        "the steps are numbered without a gap"
+    );
+}
+
+#[gpui::test]
+fn nothing_is_recorded_while_the_control_channel_is_off(cx: &mut TestAppContext) {
+    crate::view_trace::set_enabled(false);
+
+    drive_an_open_and_a_query(cx);
+
+    assert!(recorded().is_empty());
+    assert_eq!(crate::view_trace::read(None).expect("reads").next, 0);
+}

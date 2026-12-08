@@ -36,6 +36,7 @@ use crate::ports::launcher::{
     ViewSession, ViewSink,
 };
 use crate::shared::gadget_icon;
+use crate::view_trace::{self, Detail, Step};
 
 pub struct CoreLauncher {
     host: Arc<GadgetHost>,
@@ -549,6 +550,13 @@ pub(super) fn forward_view_messages(
 ) {
     runtime::handle().spawn(async move {
         while let Some(message) = messages.recv().await {
+            view_trace::record(Step::LaneReplied, || Detail {
+                version: match &message {
+                    core_views::ViewMessage::Update { version, .. } => Some(*version),
+                    _ => None,
+                },
+                ..Detail::default()
+            });
             sink(convert_view_message(message));
         }
     });

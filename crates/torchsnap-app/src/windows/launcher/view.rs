@@ -47,6 +47,7 @@ use crate::ports::launcher::{
 use crate::shared::launcher_parts::slots::{self, FooterState};
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
+use crate::view_trace::{self, Detail, Step};
 use crate::views::activation::UserActivation;
 use crate::views::content_images::ImageRequest;
 use crate::views::keyboard::ViewKeyboard;
@@ -231,6 +232,18 @@ pub(super) struct OpenedView {
     busy_timer: Option<Task<()>>,
     /// Hands the session's messages to the launcher.
     _pump: Task<()>,
+}
+
+/// What a trace step says of `tree`: its version and the first list or
+/// grid's size, in all and as sent.
+fn tree_detail(version: u64, tree: &ViewTree) -> Detail {
+    let first = tree.collections.first();
+    Detail {
+        version: Some(version),
+        total: first.map(|entry| entry.total),
+        sent: first.map(|entry| entry.sent),
+        ..Detail::default()
+    }
 }
 
 impl OpenedView {
@@ -716,6 +729,10 @@ impl Launcher {
             rebuild,
             remembered: remembered.clone(),
         };
+        view_trace::record(Step::OpenSent, || Detail {
+            query: Some(query.clone()),
+            ..Detail::default()
+        });
         let opened = session::session(cx).port.open_view(
             request,
             Box::new(move |message| {
@@ -833,6 +850,10 @@ impl Launcher {
         // host starts every collection at the top.
         open.settle_selection(true);
         open.excerpts.clear();
+        view_trace::record(Step::QuerySent, || Detail {
+            query: Some(query.clone()),
+            ..Detail::default()
+        });
         let sent = session::session(cx).port.send(
             &open.session,
             ViewInput::Query(query.clone()),
@@ -1098,6 +1119,9 @@ impl Launcher {
         let Some(open) = self.view.as_mut() else {
             return;
         };
+        if let Some((version, tree)) = &open.tree {
+            view_trace::record(Step::Prepainted, || tree_detail(*version, tree));
+        }
         // A tree that answers an older query has excerpts of no use.
         if open.tree_query.as_deref() == Some(open.query.as_str())
             && let Some(tree) = open.shown_tree().cloned()
@@ -1110,6 +1134,11 @@ impl Launcher {
                 |key_path| keyboard.selected_key_in(key_path),
             );
             for excerpt in asks {
+                view_trace::record(Step::ExcerptAsked, || Detail {
+                    first: Some(excerpt.start),
+                    count: Some(excerpt.count),
+                    ..Detail::default()
+                });
                 session::session(cx)
                     .port
                     .collection_excerpt(&open.session, excerpt);
@@ -1190,6 +1219,9 @@ impl Launcher {
                 let Some(open) = self.view.as_mut() else {
                     return;
                 };
+                if let Some(tree) = &tree {
+                    view_trace::record(Step::TreeReceived, || tree_detail(version, tree));
+                }
                 let first_tree = open.tree.is_none() && tree.is_some();
                 let tree_arrived = tree.is_some();
                 let answers_newest_query =

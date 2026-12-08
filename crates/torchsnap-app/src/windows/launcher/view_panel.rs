@@ -29,6 +29,7 @@ use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host,
 use crate::ports::launcher::ViewTree;
 use crate::shared::launcher_parts::LauncherFooter;
 use crate::shared::launcher_parts::icons::{IconKey, IconState};
+use crate::view_trace::{self, Detail, Step};
 use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
 
 /// What the card shows while a view is open: the view in the height the
@@ -86,6 +87,7 @@ impl Launcher {
     /// the card leaves, the busy indicator while it works on what the user
     /// sent, and the footer with what is wrong.
     pub(super) fn view_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> ViewPanel {
+        view_trace::record(Step::PanelStarted, Detail::default);
         let in_content = self.content_focused(window, cx);
         let open = self
             .view
