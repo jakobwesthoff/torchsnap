@@ -28,6 +28,9 @@ pub mod filter;
 mod filter_tests;
 pub mod highlight;
 mod item;
+mod matcher;
+#[cfg(test)]
+mod matcher_tests;
 mod sub;
 #[cfg(test)]
 mod surface_tests;
@@ -57,6 +60,7 @@ pub mod ui {
     pub use crate::highlight;
     pub use crate::item::{Item, item};
     pub use crate::link;
+    pub use crate::matcher::{Hit, Matcher};
     pub use torchsnap_ui_kit::components::*;
     pub use torchsnap_ui_kit::text::{Block, Line};
     pub use torchsnap_ui_kit::{
