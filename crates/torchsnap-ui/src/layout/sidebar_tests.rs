@@ -798,3 +798,18 @@ fn an_item_without_a_handler_survives_a_click(cx: &mut TestAppContext) {
     let item = cx.debug_bounds("sidebar-item-general").expect("the item");
     cx.simulate_click(item.center(), Modifiers::none());
 }
+
+#[gpui::test]
+fn a_click_on_an_item_leaves_the_ring_off_and_a_key_shows_it(cx: &mut TestAppContext) {
+    use crate::test_support::ring::{keyboard_input, ring_quad};
+
+    let (_, cx) = probe(cx, long_list(Some(0), false));
+    settle(cx);
+    let item = entry(cx, 2);
+    cx.simulate_click(item.center(), Modifiers::none());
+    settle(cx);
+    assert!(ring_quad(cx).is_none(), "a mouse click shows the ring");
+    keyboard_input(cx);
+    settle(cx);
+    assert!(ring_quad(cx).is_some(), "a key does not show the ring");
+}

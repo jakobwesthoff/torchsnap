@@ -225,6 +225,24 @@ fn clicking_a_sidebar_item_shows_its_page(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_click_on_a_sidebar_item_shows_no_focus_ring_but_a_key_does(cx: &mut TestAppContext) {
+    use torchsnap_ui::test_support::ring::{keyboard_input, ring_quad};
+
+    app(cx, &[]);
+    let (_, mut cx) = open_at(cx, None);
+    // A key before the click, as when the window was reached from the
+    // keyboard, must not leave the ring on a row the pointer then picks.
+    keyboard_input(&mut cx);
+    click(&mut cx, "sidebar-item-settings-nav-gadgets");
+    cx.run_until_parked();
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(ring_quad(&mut cx).is_none(), "a click shows the ring");
+    keyboard_input(&mut cx);
+    cx.update(|window, cx| window.simulate_next_frame(cx));
+    assert!(ring_quad(&mut cx).is_some(), "a key does not show the ring");
+}
+
+#[gpui::test]
 fn without_gadgets_the_sidebar_has_no_gadgets_group(cx: &mut TestAppContext) {
     app(cx, &[]);
     let (_, mut cx) = open_at(cx, None);
