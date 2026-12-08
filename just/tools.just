@@ -17,3 +17,7 @@ memsnap-report *ARGS:
 # Measure show and query latency through the control channel
 bench-speed *ARGS:
     tools/bench-speed {{ARGS}}
+
+# Measure the steps of a keystroke in a gadget view through `view.trace`
+bench-view *ARGS:
+    tools/bench-view {{ARGS}}

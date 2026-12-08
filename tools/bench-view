@@ -1,0 +1,304 @@
+#!/usr/bin/env -S python3 -I
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# =========================================================
+# bench-view: where the time of a keystroke in a gadget view goes
+#
+# Types a query into a view, such as `:kiss` into the emoji picker, one
+# key after the other, and reads the steps the app recorded for each key
+# with the control method `view.trace` (docs/control-api.md). Every
+# number is a difference of two stamps on the app's own monotonic clock,
+# so the socket round trips of this script are in none of them. The
+# script polls only to learn when a key has settled.
+#
+# Intervals per key, in milliseconds:
+#
+#   text_to_send     text_changed -> open_sent or query_sent
+#   send_to_reply    that send -> lane_replied, the gadget lane's queue
+#                    and the WASM call
+#   reply_to_tree    lane_replied -> tree_received, the hop back to the
+#                    main thread
+#   tree_to_frame    tree_received -> prepainted of the same version,
+#                    which includes the wait for the next frame
+#   frame_build      the panel_started of that frame -> its prepainted
+#   to_cells_tree    text_changed -> the first tree that carries the
+#                    cells of the first list or grid
+#   to_cells_frame   text_changed -> the prepainted of that tree
+#
+# `prepainted` is the last step the app can stamp before a frame is
+# painted. A window that is occluded or on a locked screen draws no
+# frame, so the frame intervals of such a run are failed values.
+#
+# The instance, its throw-away profile and its socket directory are those
+# of tools/bench-speed, which stops the app and removes both in every
+# case, also when this script fails or is interrupted.
+# =========================================================
+
+import argparse
+import importlib.machinery
+import importlib.util
+import json
+import os
+import platform
+import sys
+import time
+from datetime import datetime
+
+# The tool's own bytecode would land next to the scripts of tools/.
+sys.dont_write_bytecode = True
+
+
+def load_sibling(name):
+    """Loads the script `name` of this folder, which has no `.py` to import by."""
+    loader = importlib.machinery.SourceFileLoader(
+        name.replace("-", "_"), os.path.join(os.path.dirname(os.path.abspath(__file__)), name)
+    )
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+bench = load_sibling("bench-speed")
+
+DEFAULT_TEXT = ":kiss"
+
+# How often a key's trace is read while the gadget has not answered.
+POLL_INTERVAL_S = 0.02
+
+# A key that has not brought its cells after this long is failed.
+SETTLE_TIMEOUT_S = 8.0
+
+INTERVALS = [
+    "text_to_send",
+    "send_to_reply",
+    "reply_to_tree",
+    "tree_to_frame",
+    "frame_build",
+    "to_cells_tree",
+    "to_cells_frame",
+]
+
+
+# =========================================================
+# Reading a key's steps
+# =========================================================
+
+
+def first(events, step, after, accept=lambda e: True):
+    """The first step `step` with a `seq` above `after` that `accept` takes."""
+    for event in events:
+        if event["step"] == step and event["seq"] > after and accept(event):
+            return event
+    return None
+
+
+def has_cells(tree):
+    """Whether a tree carries the cells of its first list or grid, or has none to carry."""
+    return bool(tree.get("sent")) or not tree.get("total")
+
+
+def cells_tree(events, text):
+    """The first tree with cells after the key that made the query `text`."""
+    changed = first(events, "text_changed", 0, lambda e: e.get("query") == text)
+    if changed is None:
+        return None
+    return first(events, "tree_received", changed["seq"], has_cells)
+
+
+def between(start, end):
+    return None if start is None or end is None else (end["at_us"] - start["at_us"]) / 1000
+
+
+def intervals(events, text):
+    """The intervals of `INTERVALS` for the key that made the query `text`.
+
+    A value is `None` when a step it needs was not recorded.
+    """
+    result = dict.fromkeys(INTERVALS)
+    changed = first(events, "text_changed", 0, lambda e: e.get("query") == text)
+    if changed is None:
+        return result
+    sent = first(events, "query_sent", changed["seq"]) or first(events, "open_sent", changed["seq"])
+    reply = first(events, "lane_replied", sent["seq"]) if sent else None
+    tree = first(events, "tree_received", reply["seq"]) if reply else None
+    result["text_to_send"] = between(changed, sent)
+    result["send_to_reply"] = between(sent, reply)
+    result["reply_to_tree"] = between(reply, tree)
+
+    def frame_of(tree):
+        if tree is None:
+            return None
+        return first(
+            events, "prepainted", tree["seq"], lambda e: e.get("version") == tree.get("version")
+        )
+
+    frame = frame_of(tree)
+    result["tree_to_frame"] = between(tree, frame)
+    if frame is not None:
+        # The frame's own start is the last panel_started before its layout.
+        started = [
+            e for e in events if e["step"] == "panel_started" and tree["seq"] < e["seq"] < frame["seq"]
+        ]
+        result["frame_build"] = between(started[-1] if started else None, frame)
+    cells = cells_tree(events, text)
+    result["to_cells_tree"] = between(changed, cells)
+    result["to_cells_frame"] = between(changed, frame_of(cells))
+    return result
+
+
+# =========================================================
+# Scenario
+# =========================================================
+
+
+def type_key(control, text, cursor, settle_s):
+    """Sets the query `text`, waits until its cells arrived and the frame settled.
+
+    Returns the steps recorded since `cursor`, the cursor after them and how
+    many steps the ring dropped before they were read.
+    """
+    events, dropped = [], 0
+
+    def read():
+        nonlocal cursor, dropped
+        answer = control.call("view.trace", {"since": cursor})
+        events.extend(answer["events"])
+        cursor = answer["next"]
+        dropped += answer["dropped"]
+
+    control.call("query", {"text": text})
+    deadline = time.monotonic() + SETTLE_TIMEOUT_S
+    while time.monotonic() < deadline:
+        read()
+        if cells_tree(events, text) is not None:
+            # The frame that lays the tree out follows its arrival.
+            time.sleep(settle_s)
+            read()
+            break
+        time.sleep(POLL_INTERVAL_S)
+    return events, cursor, dropped
+
+
+def run_scenario(control, text, reps, warmup, settle_s):
+    """Types `text` key by key `warmup + reps` times; returns one record per key."""
+    keys = [text[: i + 1] for i in range(len(text))]
+    records = []
+    for rep in range(warmup + reps):
+        control.call("query", {"text": ""})
+        time.sleep(settle_s)
+        cursor = control.call("view.trace")["next"]
+        for key in keys:
+            events, cursor, dropped = type_key(control, key, cursor, settle_s)
+            records.append(
+                {
+                    "key": key,
+                    "rep": rep,
+                    "warm": rep < warmup,
+                    "dropped": dropped,
+                    "events": events,
+                    "intervals": intervals(events, key),
+                }
+            )
+    return records
+
+
+# =========================================================
+# Report
+# =========================================================
+
+
+def tabulate(records, text):
+    """The counted values by `<interval> <key>`, in the order of the keys."""
+    values = {}
+    for i in range(len(text)):
+        key = text[: i + 1]
+        counted = [r for r in records if r["key"] == key and not r["warm"]]
+        for name in INTERVALS:
+            values[f"{name} {key}"] = [r["intervals"][name] for r in counted]
+    return values
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Measure the steps of a keystroke in a gadget view through "
+        "the control channel of an instance it starts on a throw-away profile."
+    )
+    parser.add_argument("-n", "--reps", type=int, default=12,
+                        help="repetitions [default: 12]")
+    parser.add_argument("--warmup", type=int, default=3,
+                        help="uncounted warm-up repetitions [default: 3]")
+    parser.add_argument("--text", default=DEFAULT_TEXT,
+                        help=f"the query to type key by key [default: {DEFAULT_TEXT}]")
+    parser.add_argument("--process-name", default="torchsnap",
+                        help="executable name of the app [default: torchsnap]")
+    parser.add_argument("--app", default=bench.DEFAULT_APP,
+                        help="app to start: a .app bundle or an executable "
+                             "[default: release bundle]")
+    parser.add_argument("--settle-ms", type=int, default=400,
+                        help="pause after a key's cells arrived, for its frame "
+                             "[default: 400]")
+    parser.add_argument("--start-timeout", type=float, default=10.0,
+                        help="seconds the app gets to answer on its control "
+                             "socket [default: 10]")
+    parser.add_argument("--json", dest="json_path",
+                        help="raw steps file [default: bench-view-<time>.json]")
+    args = parser.parse_args(argv)
+
+    json_path = args.json_path or datetime.now().strftime("bench-view-%Y%m%d-%H%M%S.json")
+
+    instance = bench.Instance(bench.app_executable(args.app, args.process_name))
+    try:
+        print(f"Starting {args.process_name} on a throw-away profile...", file=sys.stderr)
+        instance.start()
+        control = bench.Control(instance.socket)
+        bench.wait_for_control(control, instance, args.start_timeout)
+        try:
+            _, ready = bench.show_and_wait(control)
+            if ready is None:
+                raise SystemExit("Error: the launcher did not show.")
+            time.sleep(args.settle_ms / 1000)
+            records = run_scenario(
+                control, args.text, args.reps, args.warmup, args.settle_ms / 1000
+            )
+        finally:
+            try:
+                control.call("dismiss")
+            except bench.ControlError:
+                pass
+    finally:
+        instance.stop()
+
+    values = tabulate(records, args.text)
+    dropped = sum(r["dropped"] for r in records)
+    print(f"bench-view: {args.process_name}, {args.reps} repetitions, "
+          f"{args.warmup} warm-up, typed {args.text!r}")
+    print(bench.render_table(values))
+    if dropped:
+        print(f"Warning: the ring wrapped and dropped {dropped} steps between two reads; "
+              "the intervals of those keys are incomplete.", file=sys.stderr)
+
+    with open(json_path, "w", encoding="utf-8") as fh:
+        json.dump(
+            {
+                "date": datetime.now().isoformat(timespec="seconds"),
+                "process_name": args.process_name,
+                "app": args.app,
+                "host": platform.platform(),
+                "reps": args.reps,
+                "warmup": args.warmup,
+                "text": args.text,
+                "unit": "ms",
+                "values": values,
+                "summary": {k: bench.summarize(v) for k, v in values.items()},
+                "records": records,
+            },
+            fh,
+            indent=2,
+        )
+    print(f"Raw steps: {json_path}")
+
+
+if __name__ == "__main__":
+    main()
