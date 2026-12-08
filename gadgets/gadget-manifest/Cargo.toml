@@ -3,6 +3,7 @@ name = "torchsnap-gadget-manifest"
 version = "0.13.0"
 edition = "2024"
 license = "MPL-2.0"
+rust-version = "1.100"
 publish = false
 description = "The rules of a gadget's manifest.toml: its schema and every check the host runs when it reads one, shared by the host and the SDK's test harness"
 

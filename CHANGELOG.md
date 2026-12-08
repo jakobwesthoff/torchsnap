@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- For gadget authors: the SDK crates declare Rust 1.100 as their minimum,
+  so an older toolchain stops with a message that names the version.
+
 ## [0.17.0-beta.5] - 2026-12-08
 
 ### Added

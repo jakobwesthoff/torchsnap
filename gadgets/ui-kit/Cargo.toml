@@ -3,6 +3,7 @@ name = "torchsnap-ui-kit"
 version = "0.13.0"
 edition = "2024"
 license = "MPL-2.0"
+rust-version = "1.100"
 publish = false
 description = "The layout primitives of gadget UI, the traits that build them and the components host and gadgets share, without GPUI"
 

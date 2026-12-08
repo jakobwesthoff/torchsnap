@@ -3,5 +3,6 @@ name = "torchsnap-link"
 version = "0.13.0"
 edition = "2024"
 license = "MPL-2.0"
+rust-version = "1.100"
 publish = false
 description = "The rule a link target must pass before the host shows it or opens it"

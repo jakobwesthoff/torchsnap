@@ -3,6 +3,7 @@ name = "torchsnap-gadget-ui-host"
 version = "0.13.0"
 edition = "2024"
 license = "MPL-2.0"
+rust-version = "1.100"
 publish = false
 description = "The host's side of gadget UI: the validator that checks an untrusted tree and the checked tree it produces"
 
