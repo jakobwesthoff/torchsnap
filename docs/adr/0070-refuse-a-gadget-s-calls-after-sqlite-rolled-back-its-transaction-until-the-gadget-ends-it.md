@@ -31,10 +31,16 @@ that a gadget must check every `COMMIT`.
   every failure that ends a transaction this way, an interrupt at the call's
   time limit included.
 - The failing statement's error carries "the statement failed and SQLite
-  rolled the transaction back" in its text. `full`, `too-large` and
-  `busy` carry no text, so for those the note reaches only the host's log,
-  and the gadget learns of the rollback from its next call. The gadget API
-  stays unchanged.
+  rolled the transaction back" in its text, after the name of the call.
+- Every case of `sql-error` carries a text. Up to gadget API 0.13 `full`,
+  `too-large` and `busy` carried none, so the note of a full write could
+  not reach the gadget. Gadget API 0.14 gives each of them a string like
+  the other cases, with the call's name and SQLite's or the host's words,
+  so the note and SQLite's text reach the gadget in every case. As a WIT
+  change before 1.0, it takes the next minor of both packages and of the
+  SDK (ADR 0026). The maintainer decided
+  on 2026-12-08 to change the WIT, as Torchsnap is before 0.17.0 and has
+  no gadget authors outside the project.
 - Until the gadget ends the transaction, every call fails with
   `invalid-statement`: statements, queries, batches, `begin` and `vacuum`. A
   query is refused too, as it would read the database without the
@@ -59,6 +65,10 @@ that a gadget must check every `COMMIT`.
   the SDK's SQL fake follows them.
 
 ## Consequences
+
+- A gadget built for gadget API 0.13 does not load. It declares
+  `api = "0.14"` and is built again against the 0.14 SDK, and a `match` on
+  `SqlError::Full`, `TooLarge` or `Busy` takes a text: `Full(_)`.
 
 - A gadget that passes errors on with `?` stops at the first failure and
   never writes outside its transaction. One that ignores the failure gets

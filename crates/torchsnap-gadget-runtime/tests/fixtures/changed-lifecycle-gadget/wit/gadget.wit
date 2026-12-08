@@ -6,7 +6,7 @@
 /// fixture exports. `lifecycle.enable` answers with a `u32` error where
 /// the host's interface has a `string`, so the export has the host's name
 /// and a different type.
-package torchsnap:gadget@0.13.0;
+package torchsnap:gadget@0.14.0;
 
 interface lifecycle {
   enable: func() -> result<_, u32>;

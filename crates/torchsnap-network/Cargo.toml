@@ -18,7 +18,7 @@ torchsnap-host-api = { path = "../torchsnap-host-api" }
 torchsnap-images = { path = "../torchsnap-images" }
 torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-storage = { path = "../torchsnap-storage" }
-torchsnap-ui-kit = { version = "0.13.0", path = "../../gadgets/ui-kit" }
+torchsnap-ui-kit = { version = "0.14.0", path = "../../gadgets/ui-kit" }
 anyhow = "1"
 base64 = "0.23"
 image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }

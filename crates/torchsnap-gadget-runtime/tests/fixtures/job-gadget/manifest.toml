@@ -5,7 +5,7 @@ description = "Test-only fixture that fills a table with a job of the SDK"
 version = "0.0.0"
 wasm = "job_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.13"
+api = "0.14"
 
 [permissions]
 

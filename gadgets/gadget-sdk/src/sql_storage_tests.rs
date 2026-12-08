@@ -7,9 +7,12 @@ use super::*;
 #[test]
 fn every_case_of_the_host_error_arrives_as_its_own_and_goes_back() {
     let cases = [
-        (wit::SqlError::Full, SqlError::Full),
-        (wit::SqlError::TooLarge, SqlError::TooLarge),
-        (wit::SqlError::Busy, SqlError::Busy),
+        (wit::SqlError::Full("f".into()), SqlError::Full("f".into())),
+        (
+            wit::SqlError::TooLarge("t".into()),
+            SqlError::TooLarge("t".into()),
+        ),
+        (wit::SqlError::Busy("b".into()), SqlError::Busy("b".into())),
         (
             wit::SqlError::Constraint("c".into()),
             SqlError::Constraint("c".into()),
@@ -79,16 +82,23 @@ fn a_statement_over_the_instruction_cap_is_too_large() {
         .execute(&format!("INSERT INTO t VALUES {rows}"), &[])
         .expect_err("more instructions than a statement may have");
 
-    assert_eq!(error, SqlError::TooLarge);
+    assert!(
+        matches!(&error, SqlError::TooLarge(text)
+            if text.starts_with(&format!("execute: {}: ", torchsnap_gadget_sql::limits::TOO_LARGE))),
+        "{error:?}"
+    );
 }
 
 #[test]
 fn an_injected_busy_reaches_the_gadget_once() {
     let fakes = crate::testing::fakes();
     let db = connection();
-    fakes.fail_next_sql(SqlError::Busy);
+    fakes.fail_next_sql(SqlError::Busy("busy".into()));
 
-    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+    assert_eq!(
+        db.query("SELECT 1", &[]),
+        Err(SqlError::Busy("busy".into()))
+    );
     assert_eq!(db.query("SELECT 1", &[]).expect("works again").len(), 1);
 }
 
@@ -96,11 +106,14 @@ fn an_injected_busy_reaches_the_gadget_once() {
 fn an_injected_failure_after_some_calls_lets_exactly_those_calls_pass() {
     let fakes = crate::testing::fakes();
     let db = connection();
-    fakes.fail_sql_after(2, SqlError::Busy);
+    fakes.fail_sql_after(2, SqlError::Busy("busy".into()));
 
     assert_eq!(db.query("SELECT 1", &[]).expect("first passes").len(), 1);
     assert_eq!(db.query("SELECT 1", &[]).expect("second passes").len(), 1);
-    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+    assert_eq!(
+        db.query("SELECT 1", &[]),
+        Err(SqlError::Busy("busy".into()))
+    );
     assert_eq!(db.query("SELECT 1", &[]).expect("works again").len(), 1);
 }
 
@@ -108,9 +121,12 @@ fn an_injected_failure_after_some_calls_lets_exactly_those_calls_pass() {
 fn an_injected_failure_after_no_calls_is_the_next_one() {
     let fakes = crate::testing::fakes();
     let db = connection();
-    fakes.fail_sql_after(0, SqlError::Busy);
+    fakes.fail_sql_after(0, SqlError::Busy("busy".into()));
 
-    assert_eq!(db.query("SELECT 1", &[]), Err(SqlError::Busy));
+    assert_eq!(
+        db.query("SELECT 1", &[]),
+        Err(SqlError::Busy("busy".into()))
+    );
 }
 
 #[test]
@@ -696,17 +712,17 @@ fn a_connection_that_could_not_open_fails_begin_and_batch_with_its_error() {
 fn a_batch_error_reads_with_its_row_and_its_cause() {
     let with_row = BatchError {
         row: Some(7),
-        error: SqlError::Busy,
+        error: SqlError::Busy("execute: database is locked".into()),
     };
     let without = BatchError {
         row: None,
-        error: SqlError::Busy,
+        error: SqlError::Busy("execute: database is locked".into()),
     };
 
     assert_eq!(
         with_row.to_string(),
-        "row 7 of the batch: the database is busy"
+        "row 7 of the batch: execute: database is locked"
     );
-    assert_eq!(without.to_string(), "the database is busy");
+    assert_eq!(without.to_string(), "execute: database is locked");
     assert!(std::error::Error::source(&with_row).is_some());
 }

@@ -954,21 +954,33 @@ pub mod sql_storage {
         }
     }
 
-    /// The error text the host gives a gadget for a statement that failed
-    /// in `step` of `call`. SQLite reports a statement past its instruction
-    /// limit as out of memory, and the host names that limit in front.
+    /// The error the host gives a gadget for a statement that failed in
+    /// `step` of `call`.
     fn failed(call: &str, step: &str, error: &rusqlite::Error) -> SqlError {
-        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
+        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, cap_text};
         // SQLite reports a statement past its instruction limit as out of
-        // memory, and the host says that it is too large.
+        // memory, and the host names that limit in front.
         if error.sqlite_error_code() == Some(rusqlite::ErrorCode::OutOfMemory) {
-            return SqlError::TooLarge;
+            return SqlError::TooLarge(cap_text(
+                format!(
+                    "{call}: {}: {step}: {error}",
+                    torchsnap_gadget_sql::limits::TOO_LARGE
+                ),
+                MAX_TEXT_BYTES,
+            ));
         }
-        let message = cap_text(format!("{call}: {step}: {error}"), MAX_TEXT_BYTES);
+        typed(error, format!("{call}: {step}: {error}"))
+    }
+
+    /// The case SQLite's code gives `error`, with the text `message` cut as
+    /// the host cuts it.
+    fn typed(error: &(dyn std::error::Error + 'static), message: String) -> SqlError {
+        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
+        let message = cap_text(message, MAX_TEXT_BYTES);
         match classify(error) {
-            SqlFailure::Full => SqlError::Full,
-            SqlFailure::TooLarge => SqlError::TooLarge,
-            SqlFailure::Busy => SqlError::Busy,
+            SqlFailure::Full => SqlError::Full(message),
+            SqlFailure::TooLarge => SqlError::TooLarge(message),
+            SqlFailure::Busy => SqlError::Busy(message),
             SqlFailure::Constraint(_) => SqlError::Constraint(message),
             SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
             SqlFailure::Other(_) => SqlError::Other(message),
@@ -1099,10 +1111,12 @@ pub mod sql_storage {
             )
         };
         match error {
+            SqlError::Full(text) => SqlError::Full(noted(text)),
+            SqlError::TooLarge(text) => SqlError::TooLarge(noted(text)),
+            SqlError::Busy(text) => SqlError::Busy(noted(text)),
             SqlError::Constraint(text) => SqlError::Constraint(noted(text)),
             SqlError::InvalidStatement(text) => SqlError::InvalidStatement(noted(text)),
             SqlError::Other(text) => SqlError::Other(noted(text)),
-            SqlError::Full | SqlError::TooLarge | SqlError::Busy => error,
         }
     }
 
@@ -1231,20 +1245,8 @@ pub mod sql_storage {
             injected()?;
             refuse_rolled_back("vacuum", "vacuum the database")?;
             sized(&self.connection, || {
-                torchsnap_gadget_sql::vacuum::vacuum(&self.connection).map_err(|e| {
-                    use torchsnap_gadget_sql::failure::{
-                        MAX_TEXT_BYTES, SqlFailure, cap_text, classify,
-                    };
-                    let message = cap_text(format!("vacuum: {e:#}"), MAX_TEXT_BYTES);
-                    match classify(e.as_ref()) {
-                        SqlFailure::Full => SqlError::Full,
-                        SqlFailure::TooLarge => SqlError::TooLarge,
-                        SqlFailure::Busy => SqlError::Busy,
-                        SqlFailure::Constraint(_) => SqlError::Constraint(message),
-                        SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
-                        SqlFailure::Other(_) => SqlError::Other(message),
-                    }
-                })
+                torchsnap_gadget_sql::vacuum::vacuum(&self.connection)
+                    .map_err(|e| typed(e.as_ref(), format!("vacuum: {e:#}")))
             })
         }
 
@@ -1273,7 +1275,9 @@ pub mod sql_storage {
                     size = size.saturating_add(cell_cost(value));
                 }
                 if size > cap {
-                    return Err(SqlError::TooLarge);
+                    return Err(SqlError::TooLarge(format!(
+                        "query: read result row: the result is larger than {cap} bytes"
+                    )));
                 }
                 let mut values = Vec::with_capacity(columns);
                 for index in 0..columns {
@@ -1292,16 +1296,7 @@ pub mod sql_storage {
     /// [`failed`] for a failure that the shared code of the gadget SQL crate
     /// gives, with SQLite's error somewhere in its chain.
     fn failed_chain(call: &str, step: &str, error: &(dyn std::error::Error + 'static)) -> SqlError {
-        use torchsnap_gadget_sql::failure::{MAX_TEXT_BYTES, SqlFailure, cap_text, classify};
-        let message = cap_text(format!("{call}: {step}: {error}"), MAX_TEXT_BYTES);
-        match classify(error) {
-            SqlFailure::Full => SqlError::Full,
-            SqlFailure::TooLarge => SqlError::TooLarge,
-            SqlFailure::Busy => SqlError::Busy,
-            SqlFailure::Constraint(_) => SqlError::Constraint(message),
-            SqlFailure::InvalidStatement(_) => SqlError::InvalidStatement(message),
-            SqlFailure::Other(_) => SqlError::Other(message),
-        }
+        typed(error, format!("{call}: {step}: {error}"))
     }
 
     impl Transaction {

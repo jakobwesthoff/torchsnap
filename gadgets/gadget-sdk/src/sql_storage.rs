@@ -73,22 +73,25 @@ wit_error! {
     /// more memory than a gadget may use, are no case of this: they end the call.
     /// A statement that stopped at its time limit and one stopped because the
     /// gadget is being turned off come back as `Other` with the reason, and the
-    /// call goes on. A text is cut to 4 KiB.
+    /// call goes on.
+    ///
+    /// Every case carries a text that names the call and gives SQLite's or the
+    /// host's words, cut to 4 KiB. When the failure made SQLite roll back the
+    /// transaction the statement ran in, the text says so.
     #[non_exhaustive]
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum SqlError {
         /// The database has no room left: the disk is full, or the gadget's
         /// size bound is reached.
-        Full => "the database is full",
+        Full(text: String) => "{text}",
         /// A value, a row or a result is longer than SQLite or the host
         /// allows, or the statement compiles to more instructions than a
         /// statement may.
-        TooLarge => "the statement or its result is larger than a gadget's database may take",
+        TooLarge(text: String) => "{text}",
         /// Another connection holds the database and the statement waited as
         /// long as it may.
-        Busy => "the database is busy",
-        /// A constraint failed. The text names the call and gives SQLite's
-        /// words, which name the constraint.
+        Busy(text: String) => "{text}",
+        /// A constraint failed. SQLite's words name the constraint.
         Constraint(text: String) => "{text}",
         /// The statement does not parse, names what does not exist, is more
         /// than one statement, has the wrong number of parameters, goes past one
@@ -96,7 +99,7 @@ wit_error! {
         /// variables, the depth of an expression or of triggers), is a SELECT
         /// sent to `execute`, or is one the host does not run for a gadget.
         InvalidStatement(text: String) => "{text}",
-        /// A failure no case above names, with its text.
+        /// A failure no case above names.
         Other(text: String) => "{text}",
     }
 }
@@ -130,8 +133,8 @@ impl SqlHandle {
     ///
     /// In a transaction, some failures make SQLite roll back the whole
     /// transaction: a full database, an interrupt at the call's time limit,
-    /// a constraint resolved with `OR ROLLBACK`. Where the error's case
-    /// carries a text, it says so. Every later call, a query included, then
+    /// a constraint resolved with `OR ROLLBACK`. The error's text says so.
+    /// Every later call, a query included, then
     /// fails with [`SqlError::InvalidStatement`] until the gadget ends the
     /// transaction: with a `ROLLBACK` statement after its own `BEGIN`, or by
     /// rolling back or dropping its [`Transaction`]. A commit then fails

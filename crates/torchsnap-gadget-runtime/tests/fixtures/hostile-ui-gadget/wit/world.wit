@@ -6,11 +6,11 @@ package test:hostile;
 /// A gadget whose trees and calls come through the WIT directly, without
 /// the SDK whose builders and validator would keep them within the rules.
 world hostile {
-  import torchsnap:host/http@0.13.0;
-  import torchsnap:gadget/catalog@0.13.0;
-  import torchsnap:gadget/ui-host@0.13.0;
-  export torchsnap:gadget/lifecycle@0.13.0;
-  export torchsnap:gadget/gadget-events@0.13.0;
-  export torchsnap:gadget/query@0.13.0;
-  export torchsnap:gadget/ui@0.13.0;
+  import torchsnap:host/http@0.14.0;
+  import torchsnap:gadget/catalog@0.14.0;
+  import torchsnap:gadget/ui-host@0.14.0;
+  export torchsnap:gadget/lifecycle@0.14.0;
+  export torchsnap:gadget/gadget-events@0.14.0;
+  export torchsnap:gadget/query@0.14.0;
+  export torchsnap:gadget/ui@0.14.0;
 }

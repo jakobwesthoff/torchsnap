@@ -13,15 +13,18 @@ gadget exports and the types the exports share (ADR 0026). The Rust SDK
 types in front of them. When this guide and the WIT disagree, the WIT
 wins.
 
-The gadget API is at version 0.13: both packages, the SDK crate
+The gadget API is at version 0.14: both packages, the SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` are
-`0.13.0` (ADR 0026), and a manifest declares `api = "0.13"`. The cut from
-0.12 added `pick_file`, which asks the user for a file, the manifest table
-`[query]` with `root = false`, batch statements and transactions in
-`sql-storage` and file readers in `filesystem`. A gadget
-built for 0.12 does not load: set `api = "0.13"` and build it again against
-the 0.13 SDK with `cargo torchsnap build`. It needs no other change, as 0.13
-only adds. Until the
+`0.14.0` (ADR 0026), and a manifest declares `api = "0.14"`. The cut from
+0.13 gave the `full`, `too-large` and `busy` cases of `sql-error` a text,
+like the other cases, so the error of a statement whose failure made
+SQLite roll back the transaction can say so (ADR 0070). A gadget built for
+0.13 does not load: set `api = "0.14"` and build it again against the 0.14
+SDK with `cargo torchsnap build`. Code that matches `SqlError::Full`,
+`TooLarge` or `Busy` matches `Full(_)`, `TooLarge(_)` or `Busy(_)` now.
+The cut from 0.12 to 0.13 added `pick_file`, which asks the user for a
+file, the manifest table `[query]` with `root = false`, batch statements
+and transactions in `sql-storage` and file readers in `filesystem`. Until the
 packages reach 1.0.0, every change to a package's WIT takes its next
 minor, and a gadget built against the previous minor no longer loads:
 rebuild it against the current SDK with `cargo torchsnap build` (ADR 0026).
@@ -2667,7 +2670,7 @@ description = "Short one-liner"
 version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.13"                 # required; written by `cargo torchsnap build`
+api         = "0.14"                 # required; written by `cargo torchsnap build`
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -2683,7 +2686,7 @@ Install an updated version of the gadget.", and the install review
 refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
-the versions: "built for gadget API 0.12, this Torchsnap needs 0.13,
+the versions: "built for gadget API 0.13, this Torchsnap needs 0.14,
 rebuild the gadget against the current SDK". A manifest without `api`
 does not load and says so (ADR 0056). A component that declares the
 host's `api` but imports another version of an interface fails to link
@@ -3028,9 +3031,11 @@ Available only when the manifest declares `[storage.sql]`.
 initialized the database before `enable`, so every call on the handle of
 a gadget with the table reaches it; for an instance that has no open
 database, every call on the handle fails with `SqlError::Other`. A failed
-call is a `SqlError`: `Full` (no room left, or the gadget's size bound is
-reached), `TooLarge`, `Busy`, `Constraint(text)`, `InvalidStatement(text)`
-or `Other(text)`; the type can grow, so a `match` ends in a `_` arm. The
+call is a `SqlError`: `Full(text)` (no room left, or the gadget's size
+bound is reached), `TooLarge(text)`, `Busy(text)`, `Constraint(text)`,
+`InvalidStatement(text)` or `Other(text)`. Every text names the call and
+gives SQLite's or the host's words. The type can grow, so a `match` ends
+in a `_` arm. The
 SDK's `sql_storage::query_one` / `sql_storage::query_all` collect
 rows into a typed `Row` newtype with `integer` / `text` / `real` /
 `blob` / `is_null` accessors. `From` impls on `SqlValue` cover the
@@ -3101,8 +3106,9 @@ write past the database's size bound, an interrupt at the call's time
 limit, a constraint resolved with `OR ROLLBACK`. A statement that writes
 many rows into a table with a constraint keeps a journal of its own and
 fails alone, and the transaction goes on. After a rollback by SQLite the
-failing statement's error says so where its case carries a text (`Full`
-carries none), and every later call, a query included, fails with
+text of the failing statement's error says so ("the statement failed and
+SQLite rolled the transaction back"), and every later call, a query
+included, fails with
 `InvalidStatement` ("SQLite rolled the transaction back when an earlier
 statement failed: end it with ROLLBACK before running another statement")
 until you end the transaction: with a `ROLLBACK` statement after a
@@ -3933,7 +3939,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.13"
+api = "0.14"
 
 [permissions]
 clipboard = true

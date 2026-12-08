@@ -20,8 +20,8 @@ torchsnap-host-api = { path = "../torchsnap-host-api" }
 torchsnap-images = { path = "../torchsnap-images" }
 torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-storage = { path = "../torchsnap-storage" }
-torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest" }
-torchsnap-gadget-ui = { version = "0.13.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
+torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }
+torchsnap-gadget-ui = { version = "0.14.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
 anyhow = "1"
 blake3 = "1.8.3"
 chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
@@ -33,10 +33,10 @@ serde_json = "1.0.149"
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 ulid = "3.0"
-torchsnap-ui-kit = { version = "0.13.0", path = "../../gadgets/ui-kit" }
+torchsnap-ui-kit = { version = "0.14.0", path = "../../gadgets/ui-kit" }
 
 [dev-dependencies]
-torchsnap-gadget-manifest = { version = "0.13.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
+torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["test-support"] }
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }

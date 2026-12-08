@@ -939,7 +939,7 @@ fn env_cap(root: &std::path::Path, declaration: &str) -> CommandCap {
             version = "0.1.0"
             wasm = "env.wasm"
             icon = "heroicons:beaker"
-            api = "0.13"
+            api = "0.14"
             [[permissions.command]]
             binary = "/usr/bin/env"
             [permissions.command.env]
@@ -1132,7 +1132,7 @@ fn cap_from_rule(
             version = "0.1.0"
             wasm = "w.wasm"
             icon = "heroicons:beaker"
-            api = "0.13"
+            api = "0.14"
             [[permissions.command]]
             binary = "/bin/pwd"
             {body}

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Reads a tree of layout primitives, as gadget API 0.13 sends it: the
+//! Reads a tree of layout primitives, as gadget API 0.14 sends it: the
 //! JSON text is decoded strictly (`decode`), then walked once. Whatever is
 //! wrong refuses the whole tree with the node's path and the reason, so
 //! the author fixes it where it comes from; nothing is repaired. A text

@@ -5,7 +5,7 @@ description = "DuckDuckGo bang shortcuts for quick web searches"
 version = "0.2.0"
 wasm = "bangs_gadget.wasm"
 icon = "heroicons:arrow-top-right-on-square"
-api = "0.13"
+api = "0.14"
 
 [storage.sql]
 migrations = [

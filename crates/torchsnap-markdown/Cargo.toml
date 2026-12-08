@@ -8,7 +8,7 @@ description = "Torchsnap's Markdown subset: parses Markdown into a block model w
 
 [dependencies]
 comrak = { version = "1.3", default-features = false }
-torchsnap-link = { version = "0.13.0", path = "../../gadgets/link" }
+torchsnap-link = { version = "0.14.0", path = "../../gadgets/link" }
 
 [lints.clippy]
 unwrap_used = "deny"

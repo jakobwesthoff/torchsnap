@@ -22,15 +22,27 @@ fn open_handle(state: &mut GadgetState) -> Resource<SqlHandleEntry> {
         .expect("the database is open")
 }
 
-/// What a gadget reads in `error`: the text it carries, or the case.
+/// The name of the case of `error`, as the WIT spells it.
+fn case_of(error: &SqlError) -> &'static str {
+    match error {
+        SqlError::Full(_) => "full",
+        SqlError::TooLarge(_) => "too-large",
+        SqlError::Busy(_) => "busy",
+        SqlError::Constraint(_) => "constraint",
+        SqlError::InvalidStatement(_) => "invalid-statement",
+        SqlError::Other(_) => "other",
+    }
+}
+
+/// The text a gadget reads in `error`.
 fn text_of(error: SqlError) -> String {
     match error {
-        SqlError::Full => "full".into(),
-        SqlError::TooLarge => "too-large".into(),
-        SqlError::Busy => "busy".into(),
-        SqlError::Constraint(text) | SqlError::InvalidStatement(text) | SqlError::Other(text) => {
-            text
-        }
+        SqlError::Full(text)
+        | SqlError::TooLarge(text)
+        | SqlError::Busy(text)
+        | SqlError::Constraint(text)
+        | SqlError::InvalidStatement(text)
+        | SqlError::Other(text) => text,
     }
 }
 
@@ -149,9 +161,9 @@ fn failure_of(state: &mut GadgetState, rep: u32, sql: &str) -> SqlError {
         .expect_err("the statement fails")
 }
 
-#[test]
-fn a_full_database_fails_as_full() {
-    let dir = tempfile::tempdir().expect("create temp dir");
+/// A gadget state whose database holds a table `blobs` and is bounded at
+/// 64 KiB.
+fn state_with_a_small_database(dir: &tempfile::TempDir) -> (GadgetState, u32) {
     let limits = torchsnap_storage::DatabaseLimits {
         max_bytes: 64 * 1024,
         ..torchsnap_storage::DatabaseLimits::GADGET
@@ -172,20 +184,60 @@ fn a_full_database_fails_as_full() {
     );
     let mut state = state_with_sql_storage(storage);
     let rep = open_handle(&mut state).rep();
+    (state, rep)
+}
 
-    // The first inserts fit; the file reaches its bound within 64.
-    let full = (0..64).find_map(|_| {
-        HostSqlHandle::execute(
-            &mut state,
-            handle(rep),
-            "INSERT INTO blobs VALUES (zeroblob(16384))".to_owned(),
-            vec![],
-        )
-        .expect("the call does not trap")
-        .err()
-    });
+/// Inserts 16 KiB rows until one fails, and returns its error. The first
+/// inserts fit; the file reaches its bound within 64.
+fn write_until_full(state: &mut GadgetState, rep: u32) -> SqlError {
+    (0..64)
+        .find_map(|_| {
+            HostSqlHandle::execute(
+                state,
+                handle(rep),
+                "INSERT INTO blobs VALUES (zeroblob(16384))".to_owned(),
+                vec![],
+            )
+            .expect("the call does not trap")
+            .err()
+        })
+        .expect("1 MiB went into a database bounded at 64 KiB")
+}
 
-    assert!(matches!(full, Some(SqlError::Full)), "{full:?}");
+#[test]
+fn a_full_database_fails_as_full_with_the_call_and_sqlite_s_text() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (mut state, rep) = state_with_a_small_database(&dir);
+
+    let full = write_until_full(&mut state, rep);
+
+    assert_eq!(case_of(&full), "full");
+    assert_eq!(
+        text_of(full),
+        "execute: execute SQL statement: database or disk is full: \
+         Error code 13: database or disk is full"
+    );
+}
+
+/// A single-row write past the bound makes SQLite roll back the
+/// transaction, and the error of the write itself says so.
+#[test]
+fn a_full_write_that_ended_the_transaction_says_so_in_its_text() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let (mut state, rep) = state_with_a_small_database(&dir);
+    state
+        .execute_ok(handle(rep), "BEGIN".into(), vec![])
+        .expect("begin");
+
+    let full = write_until_full(&mut state, rep);
+
+    assert_eq!(case_of(&full), "full");
+    let text = text_of(full);
+    assert!(
+        text.starts_with("execute: the statement failed and SQLite rolled the transaction back: "),
+        "{text}"
+    );
+    assert!(text.contains("database or disk is full"), "{text}");
 }
 
 #[test]
@@ -218,7 +270,11 @@ fn a_statement_over_the_instruction_cap_is_too_large() {
         &format!("INSERT INTO items (name) VALUES {rows}"),
     );
 
-    assert!(matches!(error, SqlError::TooLarge), "{error:?}");
+    assert_eq!(case_of(&error), "too-large");
+    assert!(
+        text_of(error).contains(torchsnap_gadget_sql::limits::TOO_LARGE),
+        "the text names the limit"
+    );
 }
 
 #[test]
@@ -594,7 +650,12 @@ fn a_result_past_the_cap_is_too_large() {
     .expect("the call does not trap")
     .expect_err("20 MB of rows is past the cap");
 
-    assert!(matches!(error, SqlError::TooLarge), "{error:?}");
+    assert_eq!(case_of(&error), "too-large");
+    let text = text_of(error);
+    assert!(
+        text.starts_with("query: ") && text.contains("the result is larger than"),
+        "{text}"
+    );
 }
 
 // ─── what ends a call at the end of a statement's bounds ──
@@ -723,7 +784,13 @@ fn a_statement_that_waits_for_a_lock_past_its_limit_fails_as_busy() {
     )
     .expect("the call does not trap");
 
-    assert!(matches!(executed, Err(SqlError::Busy)), "{executed:?}");
+    let error = executed.expect_err("the lock is held");
+    assert_eq!(case_of(&error), "busy");
+    let text = text_of(error);
+    assert!(
+        text.starts_with("execute: ") && text.contains("database is locked"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -743,7 +810,8 @@ fn typed_reads_a_busy_or_locked_database_as_busy() {
 
         let error = typed(&failure, "execute: busy".to_owned());
 
-        assert!(matches!(error, SqlError::Busy), "{code:?}: {error:?}");
+        assert_eq!(case_of(&error), "busy", "{code:?}");
+        assert_eq!(text_of(error), "execute: busy", "{code:?}");
     }
 }
 
