@@ -2,7 +2,7 @@
 name = "torchsnap-app"
 # The release carrier: the app's version is Torchsnap's version. Core,
 # platform and ui stay at their own versions.
-version = "0.17.0-beta.4"
+version = "0.17.0-beta.5"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
