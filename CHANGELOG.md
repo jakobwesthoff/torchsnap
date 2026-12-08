@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.17.0] - 2026-12-08
+## [0.17.0] - 2026-12-09
 
 Torchsnap 0.17 brings a new engine. The launcher and every other window
 are now native, drawn with GPUI instead of a web view, and gadgets show
