@@ -350,6 +350,78 @@ echo '{"jsonrpc":"2.0","id":1,"method":"snapshot"}' | socat - UNIX-CONNECT:"$SOC
 
 ---
 
+### `view.trace`
+
+Report the steps a gadget view's round trip took, to measure where the time
+of a keystroke goes. Each step is stamped on the app's monotonic clock, so
+two stamps subtract without a clock of the client's own.
+
+The app records steps only while the Control API is on. Switching it off
+forgets the steps kept. A step is recorded whether or not a client polls: the
+last 512 stay in a ring, and a call returns those after a cursor, so a
+poller never receives the whole ring twice.
+
+**Parameters:**
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| `since` | number | no | The `seq` of the last step the client has, or the `next` of its last answer. Without it the call returns every step in the ring |
+
+**Response:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `events` | array | The steps after `since`, oldest first |
+| `next` | number | The `seq` of the newest step recorded, or `0` before the first. Pass it as `since` in the next call |
+| `dropped` | number | How many steps after `since` were pushed out of the ring before the call. `0` when the client keeps up |
+
+A step has these fields:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `seq` | number | The step's number, from 1, without gaps |
+| `at_us` | number | Microseconds since the app's first step |
+| `step` | string | One of the steps below |
+| `version` | number | The tree version, for the steps that concern a tree. Left out otherwise |
+| `query` | string | The query text, for `text_changed`, `open_sent` and `query_sent`. For the last two it is the text after the view's prefix. Left out otherwise |
+| `total` | number | `tree_received` and `prepainted`: the items the tree's first list or grid holds, in all |
+| `sent` | number | `tree_received` and `prepainted`: how many of them came with the tree, the cells it can draw |
+| `first`, `count` | number | `excerpt_asked`: the first item and the number of items asked |
+
+The steps, in the order a keystroke passes them:
+
+| Step | Where it is stamped |
+|------|---------------------|
+| `text_changed` | The search field reports a changed text, from a key or from `query`, before the launcher acts on it |
+| `open_sent` | The launcher hands the request that opens a view to the gadget host. A view that is open takes later keystrokes as `query_sent` |
+| `query_sent` | The launcher hands a new query to the open view's session |
+| `lane_replied` | The task that forwards a view session's messages takes one off the gadget lane's channel, before it reaches the launcher. `version` is set for an update. This is the step on the tokio side: the time from `query_sent` to it holds the lane's queue and the gadget's WASM call |
+| `tree_received` | The launcher takes an update that carries a tree, before it applies it |
+| `panel_started` | The launcher starts to build the frame's view panel. It also happens for frames that show nothing new, so many of them follow one tree |
+| `prepainted` | Every element of the view's tree is laid out in a frame, and the frame's paint follows (the tree's `on_frame` hook, GPUI's `on_children_prepainted`). The app has no hook after the paint, so no step says when the frame reaches the screen |
+| `excerpt_asked` | The launcher asks the gadget for more items of a long list or grid, after a frame showed that the items in view are missing |
+
+Errors: `-1` when `since` is not a non-negative integer, or is larger than
+the `next` the app would answer. The second happens to a client that holds a
+cursor of an earlier run of the app: call again without `since`.
+
+**Example:**
+```bash
+echo '{"jsonrpc":"2.0","id":1,"method":"view.trace","params":{"since":41}}' \
+  | socat - UNIX-CONNECT:"$SOCK"
+# → {"jsonrpc":"2.0","id":1,"result":{"events":[
+#    {"seq":42,"at_us":8812034,"step":"text_changed","query":":kiss"},
+#    {"seq":43,"at_us":8812101,"step":"query_sent","query":"kiss"},
+#    {"seq":44,"at_us":8861770,"step":"lane_replied","version":7},
+#    {"seq":45,"at_us":8862012,"step":"tree_received","version":7,"total":212,"sent":60}],
+#    "next":45,"dropped":0}}
+```
+
+`tools/bench-view` types a query, reads these steps and prints the time of
+each interval (`just bench-view`).
+
+---
+
 ### `window.open`
 
 Open a window, or bring it forward when it is open.

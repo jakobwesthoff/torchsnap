@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The control API has a `view.trace` method that returns the steps a
+  gadget view's round trip took after a cursor: the text change, the
+  query sent to the gadget, its reply, the tree the launcher took and the
+  frame that laid it out, each stamped on the app's monotonic clock. The
+  app records them only while the control channel is on. `just bench-view`
+  types a query in a test instance and prints the time of each interval.
+
 ### Changed
 
 - While a gadget view works on what you typed, the launcher shows a thin
