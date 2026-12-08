@@ -86,8 +86,8 @@ helps.
    Decided by Jakob on 2026-12-08 (asqr rounds 277 and 279): switch to
    Cranelift right after 0.17.0, together with compiling in a short-lived
    helper process so the cold compile heap and Cranelift's peak leave the
-   app; each gets its own ADR. The plan is in the logbook,
-   `design/helper-process/`.
+   app; each gets its own ADR. The plan is in the todo on running gadget
+   compiles in helper processes.
 
 ## Sources
 
