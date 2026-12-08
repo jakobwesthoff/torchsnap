@@ -20,6 +20,20 @@ The compatibility check, the released copy in `gadgets/released-api/`, the relea
 - Give the SDK crates semver, which they do not have while the WIT is at 0.x.
 - Put the levels table and the credentials rule (a secret is a `secret` setting, drawn and stored by the host) into the author documentation in torchsnap-docs `next`.
 
+## Publishing the SDK on crates.io
+
+Until 1.0 a gadget outside the repository takes the SDK by git at the Torchsnap release tag, `torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v<version>" }`, and installs the tool with `cargo install --git ... --tag v<version> torchsnap-gadget-tool`; `gadgets/template/` and the author docs (torchsnap-docs: `src/content/docs/development/your-first-gadget.mdx`) say so, with a note that the SDK comes to crates.io with 1.0. Publishing it there needs:
+
+- a `description` on `torchsnap-gadget-sdk`, the only crate of the set without one, and `repository`, `readme` and `keywords` on all of them;
+- `publish = false` removed from `torchsnap-link`, `torchsnap-ui-kit`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-sdk` and `torchsnap-gadget-tool`;
+- the tests that read files outside their crate kept out of the published crates, for example with `exclude`: `gadgets/gadget-sdk/tests/version_lockstep.rs`, `gadgets/gadget-manifest/src/api_tests.rs`, `gadgets/gadget-ui-host/src/primitive_check_tests.rs`;
+- docs.rs target metadata;
+- `cargo package` with verification for each crate, not tried yet;
+- a publish recipe that publishes the crates in dependency order;
+- the template's and the docs' git lines replaced by version requirements.
+
+All eight names were free on crates.io on 2026-12-08 (`cargo info`). A published version cannot be removed, only yanked.
+
 ## Open questions
 
 - Values the architecture marks as first values and to be tuned against the bundled gadgets before the promise: the caps of the tree validator, the 48 MiB hostcall fuel, the 16 MiB `filesystem` read cap, the 2 s search skip, the 4 view levels, the inline score range.
