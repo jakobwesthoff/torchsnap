@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- For gadget authors: a copy of the template gadget builds outside the
+  Torchsnap repository. It brings its own `wasm32-wasip2` default target
+  and release profile in `.cargo/config.toml`, which `cargo torchsnap
+  build` leaves out of the archive, and its `Cargo.toml` names the git
+  source of the SDK at the release tag that the copy uses in place of
+  the repository path.
 - For gadget authors: the SDK crates declare Rust 1.100 as their minimum,
   so an older toolchain stops with a message that names the version.
 

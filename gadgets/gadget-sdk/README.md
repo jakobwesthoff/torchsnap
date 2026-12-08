@@ -24,7 +24,10 @@ sets as the default target.
 
 ## Getting started
 
-1. Copy `gadgets/template/`. It shows each part below working.
+1. Copy `gadgets/template/` to any directory. It shows each part below
+   working, and its README lists the setup: the SDK as a git dependency
+   at a Torchsnap release tag, the `wasm32-wasip2` target and the
+   packaging tool.
 
 2. Implement `Gadget` and export it.
 
@@ -48,7 +51,7 @@ sets as the default target.
    host's own parser. Turn it on in the gadget's `[dev-dependencies]`.
 
    ```toml
-   torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
+   torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.17.0", features = ["testing"] }
    ```
 
    ```rust

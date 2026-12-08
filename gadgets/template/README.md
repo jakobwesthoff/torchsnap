@@ -7,22 +7,61 @@ page, SQL storage, a timer and tests.
 
 ## Starting a new gadget
 
-1. Copy this directory to `gadgets/<your-id>/`.
-2. In `manifest.toml`, set `[gadget] id`, `name`, `description` and
-   `wasm`. In `Cargo.toml`, set `package.name`.
-3. Change `PREFIXES` in `src/lib.rs`, which claims `tpl:` here.
-4. Add `<your-id>` to the `members` list of `gadgets/Cargo.toml`.
-5. Build and test it.
+The template is a crate of its own. Outside the Torchsnap repository it
+takes the SDK by git, at the tag of the Torchsnap release the gadget is
+built for.
+
+1. Install the WebAssembly target and the packaging tool, from the same
+   tag as the SDK.
 
    ```sh
-   just build-gadget <your-id>
-   just test-gadget <your-id>
+   rustup target add wasm32-wasip2
+   cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.17.0 torchsnap-gadget-tool
    ```
+
+2. Copy this directory to a place of your own, such as `~/src/quotes/`.
+3. In both SDK lines of `Cargo.toml`, replace `path = "../gadget-sdk"`
+   with the git source that the comment above them names:
+
+   ```toml
+   torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.17.0" }
+   ```
+
+4. In `manifest.toml`, set `[gadget] id`, `name`, `description` and
+   `wasm`. In `Cargo.toml`, set `package.name`. The `wasm` file is the
+   package name with `-` turned into `_`, such as `quotes_gadget.wasm`
+   for `quotes-gadget`.
+5. Change `PREFIXES` in `src/lib.rs`, which claims `tpl:` here.
+6. Test and build it in its directory.
+
+   ```sh
+   cargo test --target host-tuple
+   cargo torchsnap build
+   ```
+
+`.cargo/config.toml` makes `wasm32-wasip2` the default target and holds
+the release profile, so the tests name the host target. `cargo torchsnap
+build` writes `<dir>.torchsnap` next to the directory. Open that file in
+Torchsnap to install the gadget, and restart Torchsnap to load it.
+
+To build for another Torchsnap release, change the tag in both SDK
+lines and install the tool from that tag.
+
+## Inside the Torchsnap repository
+
+The template is a member of the `gadgets/` workspace and takes the SDK
+by path, so it builds against the SDK it sits next to.
+
+```sh
+just build-gadget template
+just test-gadget template
+```
 
 A debug build of the app loads the gadgets under `gadgets/` without
 listing them in `gadgets/bundled.toml`. Only the ids in that file ship in
-the app. The full walk-through is "From the template to a running gadget"
-in `docs/api/gadget-development.md`.
+the app. "From the template to a running gadget" in
+`docs/api/gadget-development.md` walks through a new gadget inside the
+repository.
 
 ## What it uses
 

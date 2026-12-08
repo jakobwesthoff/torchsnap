@@ -1,0 +1,24 @@
+# Cargo reads this file for every command run in this directory, so
+# `cargo build` and `cargo torchsnap build` compile the gadget for the
+# target the host loads. Tests run on the host instead:
+# `cargo test --target host-tuple`.
+[build]
+target = "wasm32-wasip2"
+
+# The release profile of the gadgets Torchsnap ships. It sits here
+# rather than in `Cargo.toml` because inside the Torchsnap repository
+# the template is a member of the `gadgets/` workspace, where cargo
+# ignores a member's profiles and warns about them.
+#
+# - `opt-level = 3` and `lto = "fat"` with `codegen-units = 1` let the
+#   optimiser inline across the SDK and the gadget.
+# - `panic = "abort"` drops the unwind tables. wasmtime traps a panic
+#   either way.
+# - `strip = "debuginfo"` drops the DWARF sections and keeps the
+#   `name` section, from which a trap names the function.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

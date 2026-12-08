@@ -413,7 +413,12 @@ The steps run in this order; each one checks what the earlier ones left.
 
 1. Set the new version in `crates/torchsnap-app/Cargo.toml` and update
    its entry in `Cargo.lock` (for example with `cargo check`).
-   `just release-check-version <version>` checks both.
+   `just release-check-version <version>` checks both. Set the tag
+   `v<version>` in the git source that the comment in
+   `gadgets/template/Cargo.toml` names, in the SDK lines of
+   `gadgets/template/README.md` and `gadgets/gadget-sdk/README.md`, and
+   in the `cargo install` lines of `gadgets/template/README.md`,
+   `tools/gadget-tool/README.md` and `docs/api/gadget-development.md`.
 2. In `CHANGELOG.md`, turn `[Unreleased]` into `## [<version>] - <today>`,
    start a new empty `[Unreleased]` section, and add the link definition
    `[<version>]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v<version>`
