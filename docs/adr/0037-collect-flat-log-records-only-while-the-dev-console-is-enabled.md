@@ -10,6 +10,8 @@ Amended by [40. Write records at the chosen level to a log file in release build
 
 Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
 
+Amended by [69. Write a gadget's stdout and stderr as its console records](0069-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
+
 ## Context
 
 Until now the log stream had three kinds of items: messages, span
@@ -275,5 +277,4 @@ off the note is not shown and stays pending.
   handle and module paths for records from the `log` macros.
 - The span functions go away, and with them the host-side span registry
   and the rest of the old logging module (channel, ring buffer).
-- Gadget stdout and stderr are not records
-  (`01KQMDF6RGAVHAR6M4MM8VHXEB-route-gadget-stdout-and-stderr-to-the-host-logging-pipeline.md`).
+- A gadget's stdout and stderr are records of the gadget (ADR 69).

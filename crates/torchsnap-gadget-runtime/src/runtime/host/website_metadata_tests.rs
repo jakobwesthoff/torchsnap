@@ -92,10 +92,12 @@ fn make_env(enabled: bool) -> ShimEnv {
         })))),
     });
 
+    let console = torchsnap_console::Collector::new(false).log();
     let state = GadgetState::new(
         gid("test-gadget"),
         WasiCtxBuilder::new().build(),
-        torchsnap_console::Collector::new(false).log(),
+        console.clone(),
+        crate::runtime::guest_output::GuestOutputs::new(&console),
         caps,
         &crate::runtime::limits::GuestLimits::default(),
     );

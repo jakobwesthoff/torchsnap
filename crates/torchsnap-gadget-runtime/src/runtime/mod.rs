@@ -54,6 +54,7 @@ pub mod clock;
 pub mod engine;
 pub(crate) mod epoch;
 pub mod exports;
+pub(crate) mod guest_output;
 pub mod host;
 pub mod instance;
 pub mod lane;
@@ -71,6 +72,8 @@ mod events_tests;
 mod request_tests;
 #[cfg(test)]
 mod session_request_tests;
+#[cfg(test)]
+mod stdout_tests;
 
 pub use cached_component::{CachedComponent, compile_cache_dir};
 pub use engine::WasmRuntime;

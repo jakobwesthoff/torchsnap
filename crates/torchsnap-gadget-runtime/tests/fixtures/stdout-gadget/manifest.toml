@@ -1,0 +1,8 @@
+[gadget]
+id = "stdout-gadget"
+name = "Stdout Test Gadget"
+description = "Test-only fixture whose prints the runtime tests follow into the console"
+version = "0.0.0"
+wasm = "stdout_gadget.wasm"
+icon = "heroicons:beaker"
+api = "0.13"

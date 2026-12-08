@@ -16,6 +16,8 @@ Amended by [60. Count a gadget call's time limit in wall time and give a gadget 
 
 Amended by [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
+Amended by [69. Write a gadget's stdout and stderr as its console records](0069-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
+
 ## Context
 
 A gadget guest ran with no limit on time, memory or the data the host copies
@@ -444,8 +446,7 @@ ticker on a resident app is not measured.
 A disable or quit that meets a stuck call cuts it, as [44. Run a gadget's calls on a lane and its async work in tasks](0044-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
 says. A call blocked where no abort reaches it waits at most until its
 ceiling: 90 seconds for a call with the 60 second limit and 150 seconds for
-one with the 120 second limit. A write to a full stdout or stderr pipe is not
-shortened to the ceiling.
+one with the 120 second limit.
 
 A given-up SQL statement keeps its thread, a core, up to the 128 MiB of its
 connection, and possibly the database's write lock until it ends, and the
