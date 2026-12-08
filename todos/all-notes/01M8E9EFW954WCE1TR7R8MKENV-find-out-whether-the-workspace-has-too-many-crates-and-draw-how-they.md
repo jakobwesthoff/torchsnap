@@ -2,6 +2,8 @@
 title: "Find out whether the workspace has too many crates, and draw how they fit together"
 kind: investigation
 component: project
+status: needs-discussion
+horizon: next
 origin: discussion
 tags: [gpui-rewrite, tooling]
 ---
@@ -28,6 +30,12 @@ that test runs write less to disk and finish sooner.
 - On 2026-12-01 the root workspace still has the same 24; the `gadgets/`
   workspace has 15, with `torchsnap-link` (one link validator, naming step
   N5a, `42e13861`).
+- On 2026-12-08 the root workspace still has the same 24. The `gadgets/`
+  workspace has 16: `torchsnap-gadget-manifest`, `-gadget-sdk`,
+  `-gadget-sql`, `-gadget-ui`, `-gadget-ui-host`, `-link`, `-ui-kit`, and
+  nine gadgets (awake, bangs, calculator, dictionary, emoji-picker,
+  hello-world, open-url, template, zerotier). Together that is 40 crates,
+  31 of them without the gadgets.
 
 ## Measurements already made
 
@@ -74,6 +82,11 @@ on the Mac in November 2026; the reports are attached:
 - Jakob, 2026-12-01 (chat): he still thinks the workspace has too many
   crates; investigate, and where it pays, merge crates or change where
   they are cut. Not now, "at some point".
+- Jakob, 2026-12-08 (chat): he still has the feeling that there are far
+  too many single crates and wants to see whether they can be grouped in a
+  more sensible structure. Take it up right after the 0.17.0 release, in a
+  session with him like the one for the helper processes: first the
+  overview and the measurements, then the proposal, then his decision.
 
 ## Relations
 
