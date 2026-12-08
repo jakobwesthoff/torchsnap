@@ -1580,10 +1580,6 @@ pub(crate) fn launcher_with_docs() -> (CoreLauncher, tempfile::TempDir) {
 /// `start_gadgets` starts each gadget on a blocking thread of its own, so
 /// under load a test could route a query or open the view before the
 /// gadget had started, and saw `Route::Plain` or `NoSuchView`.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the test waits for a host thread, which no GPUI executor drives"
-)]
 fn wait_until_the_view_routes<V: torchsnap_gadget_ui::View>(launcher: &CoreLauncher) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let prefix = V::PREFIX.expect("the test views declare a prefix");
@@ -1592,8 +1588,25 @@ fn wait_until_the_view_routes<V: torchsnap_gadget_ui::View>(launcher: &CoreLaunc
             std::time::Instant::now() < deadline,
             "the views gadget started within 10 seconds"
         );
-        runtime::block_on(tokio::time::sleep(std::time::Duration::from_millis(5)));
+        pause_between_route_checks();
     }
+}
+
+/// Sleeps on the runtime's timer from a plain test thread. The timer is
+/// created inside the future because `tokio::time::sleep` needs a current
+/// runtime when it is called, and `block_on` enters the runtime only after
+/// its argument exists.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the test waits for a host thread, which no GPUI executor drives"
+)]
+fn pause_between_route_checks() {
+    runtime::block_on(async { tokio::time::sleep(std::time::Duration::from_millis(5)).await });
+}
+
+#[test]
+fn the_pause_between_route_checks_works_on_a_thread_outside_the_runtime() {
+    pause_between_route_checks();
 }
 
 fn view_request(gadget: &str, view: &str, query: &str) -> OpenViewRequest {
