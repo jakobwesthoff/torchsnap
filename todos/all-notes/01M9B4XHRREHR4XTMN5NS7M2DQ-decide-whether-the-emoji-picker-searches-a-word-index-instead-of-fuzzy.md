@@ -28,8 +28,9 @@ the model crate's matcher", beta.2 to beta.4). It sends both passes
 through `ui::rank`, which runs `clean_line` twice on about 15 100 texts
 per key. With the v0.16.0 code the same nucleo search took 2.8 ms per key
 (measured as WASM on Linux, x86). The cleaning is fixed for every
-gadget separately: an ASCII fast path in `clean_line`, and `rank` no longer
-cleans a second time.
+gadget: an ASCII fast path in `clean_line` (`e4ac47ece`), and `ui::Matcher`
+(`00779c394` to `c197f2dc3`) replaced `ui::rank`: it scores borrowed texts and
+cleans and lights only the rows it shows.
 
 Jakob then decided to keep fuzzy matching (asqr 251, 2026-12-08). The
 open question is whether the index's better results are worth building
@@ -37,9 +38,9 @@ it anyway, now that speed no longer argues for it.
 
 ## Trade-off
 
-| | fuzzy (after the clean_line fix) | word index |
+| | fuzzy (`ui::Matcher`) | word index |
 |---|---|---|
-| search per key | a few ms (estimate from the patched bench: `k` 6.7 ms in WASM on Linux) | 0.1 to 0.25 ms natively; whole gadget call 3 to 7 ms on the Mac |
+| search per key | `k` 2.2 ms, `kiss` 3.0 ms (WASM on Linux, with the shown cells) | `k` 0.14 ms, `kiss` 0.40 ms (same bench); index build 12 ms in WASM per start |
 | `:kiss` | 182 emoji, letters scattered | 21, all with "kiss…" |
 | typo `:kss` | finds "kiss" | nothing |
 | order | nucleo score plus frecency bonus | fixed rules, see below |
