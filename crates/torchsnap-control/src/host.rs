@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use super::handler::ControlError;
 use super::snapshot::LauncherSnapshot;
+use super::view_trace::Answer as ViewTraceAnswer;
 
 pub trait ControlHost: Send + Sync + 'static {
     /// Where the server listens (`<app data dir>/control.sock`).
@@ -59,6 +60,16 @@ pub trait ControlHost: Send + Sync + 'static {
 
     /// What the launcher shows right now.
     fn snapshot(&self) -> Result<LauncherSnapshot, ControlError>;
+
+    /// The steps of a gadget view's round trip recorded after `since`
+    /// (all kept ones for `None`). An error when `since` names a step not
+    /// recorded yet, or when the host keeps no trace.
+    fn view_trace(&self, since: Option<u64>) -> Result<ViewTraceAnswer, ControlError> {
+        let _ = since;
+        Err(ControlError::InvalidState {
+            message: "this host keeps no view trace".to_string(),
+        })
+    }
 
     /// Every kind of window the host has, open or not, in any order: the
     /// `windows` handler sorts them by label. A hidden launcher is a

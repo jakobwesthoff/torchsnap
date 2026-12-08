@@ -7,6 +7,7 @@ mod launcher;
 mod query;
 mod snapshot;
 mod status;
+mod view_trace;
 mod window;
 mod windows;
 
@@ -23,6 +24,7 @@ pub fn register_all(registry: &mut HandlerRegistry) {
     registry.register("windows", windows::WindowsHandler);
     registry.register("info", info::InfoHandler);
     registry.register("snapshot", snapshot::SnapshotHandler);
+    registry.register("view.trace", view_trace::ViewTraceHandler);
     registry.register("window.open", window::OpenHandler);
     registry.register("window.close", window::CloseHandler);
     registry.register("window.snapshot", window::SnapshotHandler);

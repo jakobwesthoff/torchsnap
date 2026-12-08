@@ -23,6 +23,8 @@ pub(crate) struct MockControlHost {
     /// What `command` answers for the method `extra`; unknown otherwise.
     pub extra: Mutex<Option<(String, Value)>>,
     pub snapshot: Mutex<Option<LauncherSnapshot>>,
+    /// What `view_trace` answers; an empty trace when unset.
+    pub view_trace: Mutex<Option<ViewTraceAnswer>>,
     pub windows: Mutex<Vec<WindowInfo>>,
     /// Where `socket_path` points; `/data/control.sock` when unset.
     pub socket: Mutex<Option<PathBuf>>,
@@ -125,6 +127,20 @@ impl ControlHost for MockControlHost {
             .expect("not poisoned")
             .take()
             .expect("the test configured a snapshot"))
+    }
+
+    fn view_trace(&self, since: Option<u64>) -> Result<ViewTraceAnswer, ControlError> {
+        self.record(format!("view_trace {since:?}"))?;
+        Ok(self
+            .view_trace
+            .lock()
+            .expect("not poisoned")
+            .take()
+            .unwrap_or(ViewTraceAnswer {
+                events: Vec::new(),
+                next: 0,
+                dropped: 0,
+            }))
     }
 
     fn windows(&self) -> Vec<WindowInfo> {

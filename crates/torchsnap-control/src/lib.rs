@@ -24,6 +24,7 @@ pub mod host;
 pub mod snapshot;
 #[cfg(any(not(unix), test))]
 mod unsupported;
+pub mod view_trace;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;

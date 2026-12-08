@@ -31,6 +31,7 @@ fn every_method_of_the_api_is_registered() {
         "windows",
         "info",
         "snapshot",
+        "view.trace",
         "window.open",
         "window.close",
         "window.snapshot",
