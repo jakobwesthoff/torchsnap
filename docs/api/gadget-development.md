@@ -243,8 +243,8 @@ check passes:
    `crate-type = ["cdylib"]` in its `[lib]`.
 5. It writes `<dir>.torchsnap` next to the directory, for example
    `gadgets/mygadget.torchsnap`. The archive holds every file under
-   `<dir>` except `target/`, `Cargo.toml`, `Cargo.lock`, `src/`,
-   `.gitignore` and `.git/` at the top of the directory, and any
+   `<dir>` except `target/`, `Cargo.toml`, `Cargo.lock`, `.cargo/`,
+   `src/`, `.gitignore` and `.git/` at the top of the directory, and any
    `*.torchsnap` file. A new file kind a manifest points at (migrations,
    assets) needs no change to the command.
 

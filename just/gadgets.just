@@ -48,8 +48,8 @@ build-gadget name:
 #
 # **Blacklist semantics**: every file under the gadget directory is
 # included by default, except the build inputs `target/`, `Cargo.toml`,
-# `Cargo.lock`, `src/`, `.gitignore` and `.git/` at its root and any
-# `*.torchsnap` file. New manifest features that reference additional
+# `Cargo.lock`, `.cargo/`, `src/`, `.gitignore` and `.git/` at its root
+# and any `*.torchsnap` file. New manifest features that reference additional
 # files (SQL migrations, asset bundles, fixture data) work without a
 # change here, and no file the runtime loader expects is left out
 # silently. The tool checks the manifest as `build-gadget` does and
