@@ -72,39 +72,6 @@ pub trait MatchFields {
     fn match_fields(&self) -> Option<Fields<'_>>;
 }
 
-/// The text the matcher reads of a result row: its title, subtitle and
-/// keywords as the host cleans them, so the matcher's highlights point
-/// into the text the host shows.
-pub(crate) struct MatchText {
-    pub(crate) title: String,
-    pub(crate) subtitle: Option<String>,
-    keywords: Vec<String>,
-}
-
-impl MatchText {
-    pub(crate) fn of<M>(item: &crate::item::Item<M>) -> Self {
-        Self {
-            title: torchsnap_ui_kit::text::clean_line(item.title_text()),
-            subtitle: item.subtitle_text().map(torchsnap_ui_kit::text::clean_line),
-            keywords: item
-                .keyword_list()
-                .iter()
-                .map(|k| torchsnap_ui_kit::text::clean_line(k))
-                .collect(),
-        }
-    }
-}
-
-impl MatchFields for MatchText {
-    fn match_fields(&self) -> Option<Fields<'_>> {
-        Some(Fields {
-            title: &self.title,
-            subtitle: self.subtitle.as_deref(),
-            keywords: &self.keywords,
-        })
-    }
-}
-
 /// Filter the `items` of a list or grid without sections by `query`, as
 /// [`filter_items`] does with one section over all of them.
 pub fn filter_list<T: MatchFields>(items: &[T], query: &str) -> Filtered {
@@ -146,8 +113,15 @@ pub fn filter_items<T: MatchFields>(
             .clone()
             .filter_map(|index| {
                 let fields = items.get(index)?.match_fields()?;
-                scratch.score(&pattern, &mut matcher, fields).map(
-                    |(score, title_chars, subtitle_chars)| {
+                scratch
+                    .score(
+                        &pattern,
+                        &mut matcher,
+                        fields.title,
+                        fields.subtitle,
+                        fields.keywords,
+                    )
+                    .map(|(score, title_chars, subtitle_chars)| {
                         let item = FilteredItem {
                             index,
                             title_highlights: crate::highlight::chars(fields.title, &title_chars),
@@ -157,8 +131,7 @@ pub fn filter_items<T: MatchFields>(
                                 .unwrap_or_default(),
                         };
                         (score, item)
-                    },
-                )
+                    })
             })
             .collect();
         if matches.is_empty() {
@@ -184,6 +157,12 @@ pub fn filter_items<T: MatchFields>(
 /// would among its own. Rows that do not match are dropped; their title
 /// and subtitle highlights are set. A blank query keeps every row in the
 /// order given, with a score of 0 and no highlights.
+///
+/// It is meant for the rows a gadget returns: each candidate is a whole
+/// [`Item`], its texts cleaned when it is built. Matching over a whole
+/// catalogue goes through the borrowed [`Fields`] of [`filter_items`] and
+/// [`MatchFields`] or through an index, and builds items only for the rows
+/// it returns.
 pub fn rank<M>(query: &str, rows: impl IntoIterator<Item = Item<M>>) -> Vec<Scored<M>> {
     let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
     if pattern.atoms.is_empty() {
@@ -197,16 +176,20 @@ pub fn rank<M>(query: &str, rows: impl IntoIterator<Item = Item<M>>) -> Vec<Scor
     let mut ranked: Vec<Scored<M>> = rows
         .into_iter()
         .filter_map(|row| {
-            // The matcher reads the text the host shows, so its highlights
-            // point into the cleaned title and subtitle.
-            let text = MatchText::of(&row);
-            let fields = text.match_fields()?;
-            let (score, title_chars, subtitle_chars) =
-                scratch.score(&pattern, &mut matcher, fields)?;
-            let title = crate::highlight::chars(&text.title, &title_chars);
-            let subtitle = text
-                .subtitle
-                .as_deref()
+            // A row's texts are `Line`s, cleaned and cut as the host shows
+            // them when the row was built, so the matcher reads them as
+            // they are and its highlights point into the shown title and
+            // subtitle.
+            let (score, title_chars, subtitle_chars) = scratch.score(
+                &pattern,
+                &mut matcher,
+                row.title_text(),
+                row.subtitle_text(),
+                row.keyword_list(),
+            )?;
+            let title = crate::highlight::chars(row.title_text(), &title_chars);
+            let subtitle = row
+                .subtitle_text()
                 .map(|subtitle| crate::highlight::chars(subtitle, &subtitle_chars))
                 .unwrap_or_default();
             Some(
@@ -243,29 +226,33 @@ impl Scratch {
     /// holds every word of the query is matched once more against title,
     /// subtitle and keywords together, so the words may fall into
     /// different fields; that match has no highlights, since its offsets
-    /// point into the joined text.
+    /// point into the joined text. The keywords are a list's `String`s or a
+    /// row's `Line`s.
     fn score(
         &mut self,
         pattern: &Pattern,
         matcher: &mut Matcher,
-        item: Fields<'_>,
+        title: &str,
+        subtitle: Option<&str>,
+        keywords: &[impl AsRef<str>],
     ) -> Option<(u32, Vec<u32>, Vec<u32>)> {
-        let title = self.field(pattern, matcher, item.title);
-        let subtitle = item
-            .subtitle
-            .and_then(|subtitle| self.field(pattern, matcher, subtitle));
-        let best = title.iter().chain(&subtitle).map(|(score, _)| *score).max();
+        let title_match = self.field(pattern, matcher, title);
+        let subtitle_match = subtitle.and_then(|subtitle| self.field(pattern, matcher, subtitle));
+        let best = title_match
+            .iter()
+            .chain(&subtitle_match)
+            .map(|(score, _)| *score)
+            .max();
         if let Some(score) = best {
             let highlights =
                 |field: Option<(u32, Vec<u32>)>| field.map(|(_, h)| h).unwrap_or_default();
-            return Some((score, highlights(title), highlights(subtitle)));
+            return Some((score, highlights(title_match), highlights(subtitle_match)));
         }
 
-        let mut joined = item.title.to_owned();
-        for text in item
-            .subtitle
+        let mut joined = title.to_owned();
+        for text in subtitle
             .into_iter()
-            .chain(item.keywords.iter().map(String::as_str))
+            .chain(keywords.iter().map(AsRef::as_ref))
         {
             joined.push(' ');
             joined.push_str(text);

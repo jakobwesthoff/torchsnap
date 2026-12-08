@@ -5,16 +5,38 @@
 //! Tests of the matcher a gadget filters its lists with.
 
 use crate::Never;
-use crate::filter::MatchText;
-use crate::filter::{Filtered, filter_items, filter_list};
+use crate::filter::{Fields, Filtered, MatchFields, filter_items, filter_list};
 use crate::ui;
 
-/// The text the matcher reads of rows, as `rank` reads it.
-fn items(rows: Vec<ui::Item<Never>>) -> Vec<MatchText> {
-    rows.iter().map(MatchText::of).collect()
+/// The texts of a row as a list item a view filters, so the tests can
+/// build their items with the row builders.
+struct RowTexts {
+    title: String,
+    subtitle: Option<String>,
+    keywords: Vec<String>,
 }
 
-fn titled(titles: &[&str]) -> Vec<MatchText> {
+impl MatchFields for RowTexts {
+    fn match_fields(&self) -> Option<Fields<'_>> {
+        Some(Fields {
+            title: &self.title,
+            subtitle: self.subtitle.as_deref(),
+            keywords: &self.keywords,
+        })
+    }
+}
+
+fn items(rows: Vec<ui::Item<Never>>) -> Vec<RowTexts> {
+    rows.iter()
+        .map(|row| RowTexts {
+            title: row.title_text().to_owned(),
+            subtitle: row.subtitle_text().map(str::to_owned),
+            keywords: row.keyword_list().iter().map(|k| k.to_string()).collect(),
+        })
+        .collect()
+}
+
+fn titled(titles: &[&str]) -> Vec<RowTexts> {
     items(
         titles
             .iter()
@@ -193,7 +215,7 @@ fn an_empty_collection_never_reports_no_matches() {
     // The gadget's own empty state stands for a list that was empty
     // before any filtering.
     for query in ["", "a"] {
-        let filtered = filter_items::<MatchText>(&[], &[], query);
+        let filtered = filter_items::<RowTexts>(&[], &[], query);
         assert!(filtered.sections.is_empty());
         assert!(!filtered.no_matches(), "{query:?}");
     }
@@ -254,6 +276,40 @@ fn rank_highlights_the_subtitle_and_keeps_a_keyword_match_without_highlights() {
 fn rank_counts_highlights_in_utf16_units_of_the_cleaned_title() {
     let ranked = ui::rank("app", [ui::item::<Never>("e", "😀 app")]);
     assert_eq!(ranked[0].item.title_highlight_offsets(), [3, 4, 5]);
+}
+
+#[test]
+fn rank_matches_the_texts_as_the_row_cleaned_and_cut_them() {
+    let long_title = format!("app {}", "x".repeat(300));
+    let rows = [
+        ui::item::<Never>("bidi", "\u{202e}ap\u{0}p"),
+        ui::item::<Never>("long", long_title.as_str()),
+        ui::item::<Never>("sub", "Fruit").subtitle("green\u{200b} app"),
+        ui::item::<Never>("kw", "Fruit").keywords(["ap\u{7f}p"]),
+    ];
+    let ranked = ui::rank("app", rows);
+
+    let highlights: Vec<(&str, &[u32], &[u32])> = ranked
+        .iter()
+        .map(|row| {
+            (
+                row.item.key(),
+                row.item.title_highlight_offsets(),
+                row.item.subtitle_highlight_offsets(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        highlights,
+        [
+            ("bidi", &[0, 1, 2][..], &[][..]),
+            ("long", &[0, 1, 2][..], &[][..]),
+            ("sub", &[][..], &[6, 7, 8][..]),
+            ("kw", &[][..], &[][..]),
+        ]
+    );
+    assert_eq!(ranked[1].item.title_text().chars().count(), 256);
+    assert!(ranked[1].item.title_text().ends_with('…'));
 }
 
 #[test]

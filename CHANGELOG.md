@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The scroll bar of the Settings page, shown always on a Mac set to show
   scroll bars, starts below the title bar and ends above the window's
   rounded bottom corners instead of running into both.
+- Gadget lists and views answer much faster again while typing, for
+  example the Emoji Picker, which had become sluggish in the 0.17 betas.
 
 ## [0.17.0-beta.4] - 2026-12-07
 
