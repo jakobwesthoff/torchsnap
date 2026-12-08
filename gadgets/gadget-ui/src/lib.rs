@@ -23,10 +23,9 @@ mod encode;
 mod encode_tests;
 pub mod excerpt;
 mod extension_arg;
-pub mod filter;
-#[cfg(test)]
-mod filter_tests;
 pub mod highlight;
+#[cfg(test)]
+mod highlight_tests;
 mod item;
 mod matcher;
 #[cfg(test)]
@@ -56,7 +55,6 @@ pub use view::{Event, OpenRequest, Selection, Surface, View, ViewInfo};
 /// `torchsnap-ui-kit`, the rows of a search answer, and the matcher that
 /// ranks rows and filters a view's lists.
 pub mod ui {
-    pub use crate::filter::{Fields, Filtered, MatchFields, filter_items, filter_list, rank};
     pub use crate::highlight;
     pub use crate::item::{Item, item};
     pub use crate::link;

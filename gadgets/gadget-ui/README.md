@@ -65,8 +65,9 @@ needs through `torchsnap_gadget_sdk::prelude`.
 ## Where to look next
 
 - `src/cmd.rs`: `Cmd` and `Effect`.
-- `src/item.rs` and `src/filter.rs`: rows and the matcher behind `rank`
-  and `filter_list`.
+- `src/item.rs`: the rows of a search answer.
+- `src/matcher.rs`: `ui::Matcher`, which ranks a gadget's items and
+  computes the highlights of the texts its rows draw.
 - `src/excerpt.rs`: how a view's long lists and grids are cut to their
   excerpts.
 - `src/limits.rs`: the sizes the host allows a gadget's calls.

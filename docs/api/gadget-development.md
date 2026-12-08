@@ -1192,49 +1192,51 @@ is the stop that takes the field's keys, Up, Down, PageUp, PageDown and
 Return go to it (see [Keys and tab stops](#keys-and-tab-stops)). Moving
 the pointer over a row selects it, and a click runs its primary action.
 
-A view filters its list itself, in `update` from `Event::Query`.
-`ui::filter_list(items, query)` matches each item's title, subtitle and
-keywords with the launcher's matcher and returns the matches best first,
-each with its index and its highlights; `ui::filter_items(sections,
-items, query)` does it per section. An item gives the matcher its texts
-through `ui::MatchFields`:
+A view filters its list itself, from the query of `Event::Query`, with
+`ui::Matcher`, the launcher's matcher with the configuration of the
+host's catalog. Searching and showing are two steps:
+
+- `matcher.rank(items, |item| matcher.score(&texts))` keeps the items
+  the closure scores, best first, as `ui::Hit { index, score }`; items of
+  equal score keep their order. The closure may add its own bonus, or
+  return `None` for an item that never shows.
+- `matcher.score(&texts)` matches each of an item's texts on its own and
+  takes the best. When no text holds every word of the query, it matches
+  the texts joined by spaces, so the words may fall into different texts.
+  It reads the texts as given, borrowed, so a search over thousands of
+  items builds nothing.
+- `matcher.highlights(shown)` returns the UTF-16 offsets of the matched
+  letters in `shown`, the exact string a row draws, such as a cleaned
+  `ui::Line`. It is empty when `shown` alone does not hold every word.
+  Call it for the rows that are built, in a `RowSource` too: the matcher
+  is `Send + Sync`.
 
 ```rust
-struct Shown<'n>(&'n Note);
-
-impl ui::MatchFields for Shown<'_> {
-    fn match_fields(&self) -> Option<ui::Fields<'_>> {
-        Some(ui::Fields {
-            title: &self.0.title,
-            subtitle: Some(&self.0.excerpt),
-            keywords: &[],
-        })
-    }
-}
-
 fn filtered_rows(notes: &[Note], query: &str) -> Vec<ui::Primitive<Msg>> {
-    let shown: Vec<Shown> = notes.iter().map(Shown).collect();
-    let filtered = ui::filter_list(&shown, query);
-    filtered
-        .sections
-        .iter()
-        .flat_map(|section| &section.items)
-        .map(|found| {
-            let note = &notes[found.index];
+    let matcher = ui::Matcher::new(query);
+    matcher
+        .rank(notes, |note| matcher.score(&[&note.title, &note.excerpt]))
+        .into_iter()
+        .map(|hit| {
+            let note = &notes[hit.index];
+            let title = ui::Line::sanitized(&note.title);
+            let excerpt = ui::Line::sanitized(&note.excerpt);
             ui::list_entry(ui::ListEntry {
-                title_highlights: found.title_highlights.clone(),
-                subtitle: Some(ui::Subtitle::Text(note.excerpt.as_str().into())),
-                subtitle_highlights: found.subtitle_highlights.clone(),
-                ..ui::ListEntry::new(note.id.as_str(), note.title.as_str())
+                title_highlights: matcher.highlights(title.as_str()),
+                subtitle_highlights: matcher.highlights(excerpt.as_str()),
+                subtitle: Some(ui::Subtitle::Text(excerpt)),
+                ..ui::ListEntry::new(note.id.as_str(), title)
             })
         })
         .collect()
 }
 ```
 
-A query of only spaces keeps every item in the gadget's order without
-highlights. `Filtered::no_matches()` tells a list that a query emptied
-from one that was empty before, so the view can say "No matches".
+A query of only spaces, or of a lone `^` or `!`, is blank
+(`matcher.is_blank()`): every text scores 0 and lights nothing, so the
+items keep the gadget's order. A view that shows something else for a
+blank query asks `is_blank` first. An empty result of a list that had
+items means the query left nothing, so the view can say "No matches".
 
 ### Long lists
 
@@ -1366,11 +1368,12 @@ it.
 
 ### Ranking and frecency in a view
 
-`ui::rank(query, rows)` ranks rows with the matcher the host's catalog
-and `ui::filter_list` use, on the catalog's score scale: the best match
-first, non-matches dropped, title and subtitle highlights set. A blank
-query keeps every row in the order given, with a score of 0.
-`ui::highlight::chars(text, char_indices)` and
+`ui::Matcher` scores on the catalog's scale, so a search's rows sort
+among the catalog's results as the catalog's own do. A search ranks its
+rows as a view ranks its list (see [Lists](#lists)) and answers with
+`ui::item(key, title).title_highlights(matcher.highlights(shown_title))`
+and `.scored(hit.score)` for the hits it keeps. A blank query scores every
+row 0. `ui::highlight::chars(text, char_indices)` and
 `ui::highlight::range(text, byte_range)` turn char indices or a byte
 range into the strictly ascending UTF-16 offsets highlights take, for a
 gadget that matches itself.
@@ -4148,8 +4151,8 @@ opening the calculator view on the expression.
 
 The calculator view behind `=` is a `ui::list` of `ui::list_entry` rows:
 the current result first, so the search field's Return copies it, then
-the history the view matched against the query with `ui::filter_list`,
-each row marked with the highlights the filter returned. The hint behind
+the history the view ranked by the query with `ui::Matcher`, each row's
+expression and result lit by `Matcher::highlights`. The hint behind
 a bare `=` and an expression's error stand above the list, and
 `ui::empty_state` stands in the list's place while it has no row. Its
 rows carry `CalcMsg::Copy` with the same fields, which the view answers

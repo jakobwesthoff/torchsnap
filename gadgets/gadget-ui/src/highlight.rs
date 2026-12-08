@@ -3,10 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Highlights as the wire counts them: UTF-16 offsets into the text the
-//! host shows, one per unit of each highlighted char, strictly ascending. A gadget that ranks
-//! its rows itself turns what its matcher found into them here; one that
-//! lets [`rank`](crate::ui::rank) or the host's matcher rank them gets
-//! them set.
+//! host shows, one per unit of each highlighted char, strictly ascending.
+//! A gadget that finds the matched chars or bytes itself turns them into
+//! offsets here; [`Matcher::highlights`](crate::ui::Matcher::highlights)
+//! and the host's catalog compute them for the texts they match.
 
 use std::ops::Range;
 

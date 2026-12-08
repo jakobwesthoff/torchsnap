@@ -26,6 +26,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under the grid, whenever the name holds them, also when a shortcode found
   the emoji. An emoji whose tag holds the typed word ranks as high as one
   whose name holds it.
+- For gadget authors: a gadget searches its own items with
+  `ui::Matcher::new(query)`. `matcher.rank(items, |item|
+  matcher.score(&texts))` returns the kept items best first as
+  `ui::Hit { index, score }`, `score` matches each text on its own and
+  then all of them joined, and `matcher.highlights(shown)` lights the
+  exact string a row draws. Rows are built and lit only for the hits that
+  show.
+
+### Removed
+
+- For gadget authors: `ui::rank`, `ui::filter_list`, `ui::filter_items`,
+  `Filtered`, `FilteredSection`, `FilteredItem`, `ui::MatchFields` and
+  `ui::Fields`. `ui::Matcher` replaces them; a list with sections ranks
+  each section's range on its own.
 
 ### Fixed
 
