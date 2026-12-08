@@ -20,3 +20,7 @@ Read on 2026-11-16 in `Casks/torchsnap.rb` (version 0.16.0):
 ## When
 
 With the release candidate of the first GPUI release, once the bundle id, the login item and the log directory are final. The change is made in the tap repository, so this todo is closed from there.
+
+## Decisions
+
+- 2026-12-08, Jakob (asqr round 232): the lead compares the `zap` paths with what 0.17 writes and prepares the change; it goes to the tap on release day, on Jakob's word.

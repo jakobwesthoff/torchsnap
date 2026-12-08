@@ -2,7 +2,6 @@
 title: "Decide how a beta tester reports a problem and what the beta notes say about it"
 kind: investigation
 component: project
-status: needs-discussion
 origin: review
 tags: [gpui-rewrite, logging, ux]
 ---
@@ -25,16 +24,13 @@ The channel is Jakob's call. This todo settles it and then builds it.
 - A prompt at the next start after a crash that offers the same report.
 - An endpoint on torchsnap.app that collects reports. Needs a service nobody runs yet.
 
-## Open questions
+## Decision
 
-- Which channel: GitHub issues, mail, or something else. Testers without a GitHub account decide this.
-- How many log lines go into a prefilled report, and how the user reviews them, since logs can hold paths and queries (privacy).
-- Whether a hard abort should leave a marker so the next start can tell the tester that the last run ended without a report.
-- What the beta notes tell testers. This feeds the lead-in described in todo `01M7G9E6DZQ56V508RXWH2YQGC-finish-the-adrs-repository-docs-and-todo-sweep-after-the-rewrite.md`.
+2026-12-08, Jakob (asqr round 232): for 0.17.0 the release notes name the GitHub issues page, the log file and `crash.log`, and ask users to attach them. Nothing is built. An in-app report item stays with the todo "Submit feature requests and bug reports from inside Torchsnap".
 
 ## Done when
 
-The channel is decided and recorded (ADR or successor todo), it is built if it needs code, and the beta notes say how to report a problem and where the log file and `crash.log` live.
+The 0.17.0 notes say how to report a problem and where the log file and `crash.log` live.
 
 ## Relations
 

@@ -2,7 +2,6 @@
 title: "Show the changes of the betas in the notes of the stable release that follows them"
 kind: improvement
 component: project
-status: needs-discussion
 horizon: next
 origin: request
 tags: [tooling, ux]
@@ -19,9 +18,6 @@ Jakob, 2026-12-05: putting the changes under the beta is right ("am Ende ist es 
 - `just release-publish` puts `notes` (plus the installation link and the DMG checksum) into the GitHub release.
 - The app's update window (`crates/torchsnap-updates/src/release_notes.rs`, `notes_between`) shows the `releases` entries newer than the installed version and not newer than the offered one, newest first, and cuts each entry at `MAX_NOTES_BYTES` (32 KiB). The beta.3 section is about 106 KB, so it would be cut in the window too.
 
-## Open questions
+## Decision
 
-- For a stable release, which notes: its own section plus every pre-release section since the previous stable release, or one merged section?
-- Should `releases` in the feed list pre-releases at all (a 0.16 user would then see "0.17.0" and "0.17.0-beta.3" entries), or should `release-feed` fold them into the stable entry?
-- What the update window does with notes as long as 0.17.0's (over 100 KB): raise the cut, or show a summary with a link to the full notes.
-- GitHub's release body takes at most 125,000 characters.
+2026-12-08, Jakob (asqr round 232): 0.17.0 gets a new section `[0.17.0]` written against 0.16.0, under 32 KiB (`MAX_NOTES_BYTES`), and the beta sections stay below it in `CHANGELOG.md` as history. The feed keeps leaving pre-releases out of `releases`, so a 0.16 user sees the 0.17.0 section only. The section is written with the lead-in of the todo "Finish the ADRs, repository docs and todo sweep after the rewrite", and Jakob reviews the draft before `release-build`.

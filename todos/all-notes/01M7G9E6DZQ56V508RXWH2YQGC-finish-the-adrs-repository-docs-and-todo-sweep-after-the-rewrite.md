@@ -2,7 +2,6 @@
 title: "Finish the ADRs, repository docs and todo sweep after the rewrite"
 kind: docs
 component: project
-status: blocked
 origin: discussion
 tags: [gpui-rewrite, rewrite-review]
 ---
@@ -40,7 +39,12 @@ The beta-gaps audit of 2026-12-02 (blocker B5) found the same problem for a firs
 - Settings carry over, but a downgrade to 0.16 after the new version has saved loses the renamed settings keys (ADR 0003).
 - Where the log file (`~/Library/Logs/Torchsnap/torchsnap.log` in release builds) and `crash.log` (in the app data directory) live, and how to report a problem. The reporting channel is open in the todo "Decide how a beta tester reports a problem and what the beta notes say about it".
 
+## Decisions (2026-12-08, asqr round 232)
+
+- The notes of 0.17.0 are a new section `[0.17.0]` written against 0.16.0: the lead-in above, then what a 0.16 user gains, loses or must do, under 32 KiB so the update window does not cut it. The beta sections stay below it in `CHANGELOG.md` as history. Jakob reviews the draft before `release-build`.
+- How to report a problem goes into these notes only: the GitHub issues page, the log file and `crash.log`.
+- torchsnap-docs: Jakob wants it in a clean state before the release if possible, otherwise after it. Not decided yet; remind him before the release.
+
 ## Relations
 
 - Part of: [Rewrite every UI in GPUI and remove Tauri](01M7G95CQ6PBYQ202RZGBAPNKK-rewrite-every-ui-in-gpui-and-remove-tauri.md)
-- Depends on: [Check the repository cutover on a fresh clone, a signed DMG and CI](01M7G9E6BTZ1X8HEFTE4Q69BGR-check-the-repository-cutover-on-a-fresh-clone-a-signed-dmg-and-ci.md)

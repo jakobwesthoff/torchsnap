@@ -229,3 +229,7 @@ First measure RSS and start time on the Mac with and without the cache (`tools/b
 ### Jakob's decision
 
 asqr round 177 (2026-12-03): later, after the discussion. No option is chosen. The todo stays `impact: high`; the measurement above is the next step when it is picked up.
+
+## Decisions
+
+- 2026-12-08, Jakob (asqr round 232): fixed after the 0.17.0 release, before third-party gadgets are promoted. Both holes were in 0.16 already, and both need a third-party gadget with a grant.

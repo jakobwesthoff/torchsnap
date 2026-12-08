@@ -235,3 +235,7 @@ Option 1 now: remove `open-path` and `reveal-path` from the WIT, SDK and manifes
 ### Jakob's decision
 
 asqr round 177 (2026-12-03): later, after the discussion. Neither the removal nor the `open_url` fix is scheduled yet.
+
+## Decisions
+
+- 2026-12-08, Jakob (asqr round 232): fixed after the 0.17.0 release, before third-party gadgets are promoted. Both holes were in 0.16 already, and both need a third-party gadget with a grant.

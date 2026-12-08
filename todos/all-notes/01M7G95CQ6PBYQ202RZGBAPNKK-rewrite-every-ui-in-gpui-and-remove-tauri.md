@@ -67,11 +67,10 @@ Merged on the integration branch: the four-crate skeleton and gates, the platfor
 Open, as todos that point here with `Part of` (updated 2026-11-20):
 
 - "Verify parity, accessibility and memory before the GPUI release": the checks that need Jakob at the machine (QA2 parity run, the person checks, the update hops R11, a VoiceOver walk).
-- "Check the repository cutover on a fresh clone, a signed DMG and CI": R9 and X4 are merged; a fresh `just start`, a signed DMG from the new recipes and the first CI run remain, the last two waiting for Jakob's go.
 - "Finish the ADRs, repository docs and todo sweep after the rewrite": doc notes, the release notes in `CHANGELOG.md`, the CLAUDE.md release order, and X8 after the release.
 - "Let the launcher drop in from slightly above and grow into place" (component `ui`).
 
-Closed since 2026-11-16: "Assemble, sign and package the GPUI app without the Tauri bundler" (its recipes, tools and tests are merged; the trial release build is part of the cutover todo), and "Decide how gadgets provide UI without a WebView", decided by ADR 0035 (`cc272614`). That decision overrides two lines above: custom gadget views come back, drawn by the host from a declarative tree, through the plan todo "Finish the declarative gadget API and gadget UI rebuild" and its steps; and gadget settings actions and stats left the message channel for their own calls (step R2, `8993dcf1`).
+Closed on 2026-12-08: "Check the repository cutover on a fresh clone, a signed DMG and CI" (signed and notarized DMGs since 0.17.0-beta.3, CI green, a fresh clone built and passed `just fullcycle` on 2026-11-17). Closed since 2026-11-16: "Assemble, sign and package the GPUI app without the Tauri bundler" (its recipes, tools and tests are merged; the trial release build is part of the cutover todo), and "Decide how gadgets provide UI without a WebView", decided by ADR 0035 (`cc272614`). That decision overrides two lines above: custom gadget views come back, drawn by the host from a declarative tree, through the plan todo "Finish the declarative gadget API and gadget UI rebuild" and its steps; and gadget settings actions and stats left the message channel for their own calls (step R2, `8993dcf1`).
 
 Other open todos of the rewrite, filed during the sweep: the accessibility umbrella (`01KMH2C7PEM81PX3TWGQHSZ4TJ`) with its gap todos, the Linux build of the GPUI app and the Homebrew cask todo.
 

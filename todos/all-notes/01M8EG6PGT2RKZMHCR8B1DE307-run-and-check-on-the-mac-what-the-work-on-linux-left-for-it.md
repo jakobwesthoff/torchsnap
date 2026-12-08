@@ -40,6 +40,8 @@ Jakob's hand checks on 2026-12-01 (asqr round 104):
   right today: no shipped gadget fills the `open_settings` slot (ZeroTier's
   settings entry uses its primary action), so the slot binding only shows
   in the tests that cover it.
+- The tray after muda 0.22 and tray-icon 0.28 (`5ac8fab3`) works in the
+  installed 0.17.0-beta.4 (2026-12-08, asqr round 232).
 
 The docs site's pictures of the developer console and the Gadgets page are
 rendered by the docs gallery (`d3beac649`, `4d14235b2`, torchsnap-docs
@@ -85,12 +87,6 @@ What remains:
   states the 103-byte rule with it. Removing it moves the point where the
   sockets go to the short directory; do it with the Mac tests (todo
   01M8MKBRXJ touches the same helper).
-- Tray after muda 0.22 and tray-icon 0.28 (2026-12-04, commit `5ac8fab3`;
-  compiled and linted on the Mac, never run): `macos/tray.rs` wraps the menu
-  event handler in an `Arc` and builds the icon with `with_icon_templated`.
-  In a bundle, check that a left click on the menu bar icon toggles the
-  launcher, a right click opens the menu, a menu item reaches the app, and
-  the icon is tinted in a light and a dark menu bar.
 
 ## Done when
 

@@ -3,6 +3,7 @@ title: "Walk Torchsnap with VoiceOver and fix what it reads wrong"
 kind: chore
 component: ui
 impact: high
+horizon: someday
 origin: review
 tags: [accessibility, gpui-rewrite]
 ---
@@ -35,6 +36,10 @@ Each question has an answer written into the todo it belongs to or into a new to
 - After a phase change in the update window, or at the Retry notice in Settings, keyboard focus goes to the window root, which has no role or label of its own. Check what VoiceOver announces then: the window or nothing useful instead of a control.
 - Closing a modal returns keyboard focus to the control that opened it, also after the install review went from waiting to ready. Check that the VoiceOver cursor lands on that control and not on the window.
 - A Select closes when keyboard focus leaves it. Check that moving on with VO keys instead of Tab closes the list and that it is then read as collapsed.
+
+## Revisit when
+
+Towards 1.0. Jakob parked the walk far back on 2026-12-08 (asqr round 232); it does not gate 0.17.0.
 
 ## Relations
 

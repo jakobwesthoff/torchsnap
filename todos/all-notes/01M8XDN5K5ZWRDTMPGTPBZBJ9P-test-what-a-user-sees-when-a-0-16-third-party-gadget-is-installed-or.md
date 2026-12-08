@@ -26,6 +26,10 @@ There is no migration guide for gadget authors. Jakob decided on 2026-12-03 that
 - A user sees a message that says the gadget is too old, in the install review and on the Gadgets page, not only a manifest key name.
 - Tests cover a manifest without `api`, one with an older `api` minor and the startup scan with a refused gadget left in the directory.
 
+## Decisions
+
+- 2026-12-08, Jakob (asqr round 232): after the 0.17.0 release, not before it, as nobody uses own gadgets yet.
+
 ## Relations
 
 - Relates to: [Show the cause of a refused manifest on the Gadgets page, not only its first line](01M83VEYMEB5Y1FQD4KW0V9XY4-show-the-cause-of-a-refused-manifest-on-the-gadgets-page-not-only-its.md)
