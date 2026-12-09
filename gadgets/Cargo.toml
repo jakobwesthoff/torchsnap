@@ -27,6 +27,7 @@ members = [
     "hello-world",
     "calculator",
     "dictionary",
+    "calendar",
     "bangs",
     "emoji-picker",
     "open-url",

@@ -1,0 +1,463 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+// =========================================================
+// Calendar Gadget (WASM)
+//
+// Typing "cal " opens a month calendar. A band at the top writes
+// today out with its ISO week and its day of the year; under it
+// the month's weeks, Monday first, in square cells with the ISO
+// week numbers in front. Today is a ring and its week a band.
+//
+// The text after the prefix picks the month: "3" is March of
+// this year, "2027-02" a month of any year, "+1" and "-12" count
+// months from today's. Anything else shows today's month. The
+// view has no keys, no buttons and no actions.
+//
+// Today is the host's local date (`time::local_now`), read when
+// the view opens; the component's own clock knows no time zone.
+// The `language` setting picks German or English names.
+// =========================================================
+
+use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Weekday};
+use torchsnap_gadget_sdk::prelude::*;
+use torchsnap_gadget_sdk::ui::primitives::{DivProps, Layout, Sizing, TextProps};
+use torchsnap_gadget_sdk::ui::tokens::{
+    Align, Axis, BorderSides, Color, Justify, Radius, Scale, Step, Style, TextSize, Weight,
+};
+use torchsnap_gadget_sdk::ui::{Dimensions, Edges, Size, Space};
+
+struct Calendar;
+
+define_gadget!(Calendar, views: [MonthView]);
+
+impl Gadget for Calendar {
+    // The calendar runs no action.
+    type Msg = Never;
+
+    fn start(_ctx: StartContext) -> Result<(Self, Cmd<Never>), String> {
+        Ok((Calendar, Cmd::none()))
+    }
+}
+
+// =========================================================
+// The month a query names
+// =========================================================
+
+/// The first day of the month `query` names. Years outside 1 to 9999
+/// count as not named, which keeps the arithmetic on the days around the
+/// month far inside chrono's range of years.
+fn month_of(query: &str, today: NaiveDate) -> NaiveDate {
+    let query = query.trim();
+    let this_month = today.with_day(1).expect("every month has a first day");
+    let named = if let Some(count) = query.strip_prefix('+') {
+        let count = count.parse().ok().map(Months::new);
+        count.and_then(|count| this_month.checked_add_months(count))
+    } else if let Some(count) = query.strip_prefix('-') {
+        let count = count.parse().ok().map(Months::new);
+        count.and_then(|count| this_month.checked_sub_months(count))
+    } else if let Some((year, month)) = query.split_once('-') {
+        year.parse()
+            .ok()
+            .zip(month.parse().ok())
+            .and_then(|(year, month)| NaiveDate::from_ymd_opt(year, month, 1))
+    } else {
+        let month = query.parse().ok();
+        month.and_then(|month| NaiveDate::from_ymd_opt(today.year(), month, 1))
+    };
+    named
+        .filter(|first| (1..=9999).contains(&first.year()))
+        .unwrap_or(this_month)
+}
+
+/// The weeks that hold a day of the month starting at `first`, Monday
+/// first, filled up with the days of the neighbouring months. A month
+/// takes four to six of them.
+fn weeks_of(first: NaiveDate) -> Vec<[NaiveDate; 7]> {
+    let lead = first.weekday().num_days_from_monday();
+    let monday = first - Days::new(u64::from(lead));
+    let weeks = (lead + u32::from(first.num_days_in_month())).div_ceil(7);
+    (0..u64::from(weeks))
+        .map(|week| std::array::from_fn(|day| monday + Days::new(week * 7 + day as u64)))
+        .collect()
+}
+
+// =========================================================
+// Texts
+// =========================================================
+
+struct Texts {
+    months: [&'static str; 12],
+    weekdays: [&'static str; 7],
+    weekdays_short: [&'static str; 7],
+    /// The short word for an ISO week, as in "KW 50".
+    week: &'static str,
+    /// The word in front of the day of the year, as in "Tag 343".
+    day: &'static str,
+    /// What follows the day in a written date: "9. Dezember", "9 December".
+    day_suffix: &'static str,
+}
+
+const GERMAN: Texts = Texts {
+    months: [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ],
+    weekdays: [
+        "Montag",
+        "Dienstag",
+        "Mittwoch",
+        "Donnerstag",
+        "Freitag",
+        "Samstag",
+        "Sonntag",
+    ],
+    weekdays_short: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
+    week: "KW",
+    day: "Tag",
+    day_suffix: ".",
+};
+
+const ENGLISH: Texts = Texts {
+    months: [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ],
+    weekdays: [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ],
+    weekdays_short: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
+    week: "CW",
+    day: "Day",
+    day_suffix: "",
+};
+
+impl Texts {
+    fn month(&self, date: NaiveDate) -> &'static str {
+        self.months[date.month0() as usize]
+    }
+
+    /// "Mittwoch, 9. Dezember 2026" or "Wednesday, 9 December 2026".
+    fn written(&self, date: NaiveDate) -> String {
+        format!(
+            "{}, {}{} {} {}",
+            self.weekdays[date.weekday().num_days_from_monday() as usize],
+            date.day(),
+            self.day_suffix,
+            self.month(date),
+            date.year()
+        )
+    }
+}
+
+// =========================================================
+// The view
+// =========================================================
+
+/// One session: the day that counts as today, the first day of the
+/// month the grid shows, and the texts.
+struct MonthView {
+    today: NaiveDate,
+    month: NaiveDate,
+    texts: &'static Texts,
+}
+
+impl View for MonthView {
+    const NAME: &'static str = "month";
+    const TITLE: Option<&'static str> = Some("Calendar");
+    const PREFIX: Option<&'static str> = Some("cal ");
+
+    type Context = Calendar;
+    type Msg = Never;
+
+    fn open(_: &Calendar, request: OpenRequest) -> Result<(Self, Cmd<Never>), String> {
+        let now = time::local_now();
+        let local = now.unix_seconds + i64::from(now.utc_offset_seconds);
+        let today = DateTime::from_timestamp_secs(local)
+            .expect("the host's clock lies within chrono's years")
+            .date_naive();
+        let texts = match settings::get_or("language", String::new()).as_str() {
+            "de" => &GERMAN,
+            _ => &ENGLISH,
+        };
+        let view = MonthView {
+            today,
+            month: month_of(&request.query, today),
+            texts,
+        };
+        Ok((view, Cmd::none()))
+    }
+
+    fn update(&mut self, _: &Calendar, event: Event<Never>) -> Cmd<Never> {
+        if let Event::Query(query) = event {
+            self.month = month_of(&query, self.today);
+        }
+        Cmd::none()
+    }
+
+    fn view(&self) -> Node {
+        let mut month = flex(Axis::Vertical, 0.0, vec![self.grid()]);
+        month.layout.padding = padding(16.0, 10.0);
+        Node::from(column(vec![self.banner(), Node::from(month)]))
+    }
+}
+
+// =========================================================
+// Small shapes the view is built from
+// =========================================================
+
+type Node = ui::Primitive<Never>;
+
+fn text(content: &str, size: TextSize, weight: Weight, color: Color) -> Node {
+    Node::from(TextProps {
+        text: ui::Block::sanitized(content),
+        size,
+        weight,
+        color,
+        max_lines: Some(1),
+        ..TextProps::default()
+    })
+}
+
+/// A flex `div` along `axis`, its children centred across it.
+fn flex(axis: Axis, gap: f32, children: Vec<Node>) -> DivProps<Node> {
+    DivProps {
+        layout: Layout {
+            axis,
+            align: Align::Center,
+            gap: Space::Points(gap),
+            ..Layout::default()
+        },
+        children,
+        ..DivProps::default()
+    }
+}
+
+/// `children` one above the other, each as wide as the column.
+fn column(children: Vec<Node>) -> DivProps<Node> {
+    let mut column = flex(Axis::Vertical, 0.0, children);
+    column.layout.align = Align::Stretch;
+    column
+}
+
+/// A box of `width` by `height` points that keeps its size, with
+/// `children` in its middle.
+fn centred(width: f32, height: f32, children: Vec<Node>) -> DivProps<Node> {
+    let mut props = flex(Axis::Vertical, 0.0, children);
+    props.layout.justify = Justify::Center;
+    props.sizing = Sizing {
+        size: Dimensions {
+            width: Size::Points(width),
+            height: Size::Points(height),
+        },
+        shrink: 0.0,
+        ..Sizing::default()
+    };
+    props
+}
+
+fn padding(x: f32, y: f32) -> Edges<Space> {
+    Edges {
+        top: Space::Points(y),
+        right: Space::Points(x),
+        bottom: Space::Points(y),
+        left: Space::Points(x),
+    }
+}
+
+// =========================================================
+// The banner and the grid
+// =========================================================
+
+/// The side of a day's square cell.
+const CELL: f32 = 36.0;
+/// The width of the week number column.
+const WEEK_WIDTH: f32 = 40.0;
+/// The height of the weekday names above the weeks.
+const HEADER_HEIGHT: f32 = 24.0;
+/// The height of the shown month's name above the grid.
+const TITLE_HEIGHT: f32 = 28.0;
+/// Sunday's place in a week that starts on Monday.
+const SUNDAY: usize = 6;
+
+impl MonthView {
+    /// Today written out with its week and its day of the year. It stays
+    /// while another month shows.
+    fn banner(&self) -> Node {
+        let texts = self.texts;
+        let today = self.today;
+        let mut band = flex(
+            Axis::Horizontal,
+            8.0,
+            vec![
+                text(
+                    &texts.written(today),
+                    TextSize::Lg,
+                    Weight::Semibold,
+                    Color::Text,
+                ),
+                ui::spacer(),
+                ui::badge(
+                    format!("{} {}", texts.week, today.iso_week().week()),
+                    Scale::Accent,
+                ),
+                ui::badge(format!("{} {}", texts.day, today.ordinal()), Scale::Neutral),
+            ],
+        );
+        band.layout.padding = padding(16.0, 0.0);
+        band.sizing.size.height = Size::Points(48.0);
+        band.sizing.shrink = 0.0;
+        band.look.base = Style {
+            fill: Some(Color::SurfaceSubtle),
+            border: Some(Color::Divider),
+            border_sides: Some(BorderSides {
+                bottom: true,
+                ..BorderSides::NONE
+            }),
+            ..Style::default()
+        };
+        Node::from(band)
+    }
+
+    /// The shown month's name and year, the weekday names and the weeks,
+    /// as wide as the week numbers and seven cells.
+    fn grid(&self) -> Node {
+        let mut title = flex(
+            Axis::Horizontal,
+            6.0,
+            vec![
+                text(
+                    self.texts.month(self.month),
+                    TextSize::Base,
+                    Weight::Semibold,
+                    Color::Text,
+                ),
+                text(
+                    &self.month.year().to_string(),
+                    TextSize::Base,
+                    Weight::Regular,
+                    Color::TextMuted,
+                ),
+            ],
+        );
+        title.layout.padding.left = Space::Points(8.0);
+        title.sizing.size.height = Size::Points(TITLE_HEIGHT);
+
+        let label = |width, name: &str, weight, color| {
+            let name = text(name, TextSize::Xs, weight, color);
+            Node::from(centred(width, HEADER_HEIGHT, vec![name]))
+        };
+        let mut header = vec![label(
+            WEEK_WIDTH,
+            self.texts.week,
+            Weight::Regular,
+            Color::TextMuted,
+        )];
+        for (weekday, name) in self.texts.weekdays_short.into_iter().enumerate() {
+            let color = if weekday == SUNDAY {
+                Color::Danger(Step::of(11))
+            } else {
+                Color::Text
+            };
+            header.push(label(CELL, name, Weight::Semibold, color));
+        }
+
+        let mut rows = vec![
+            Node::from(title),
+            Node::from(flex(Axis::Horizontal, 0.0, header)),
+        ];
+        rows.extend(weeks_of(self.month).into_iter().map(|week| self.week(week)));
+        let mut grid = column(rows);
+        grid.sizing.size.width = Size::Points(WEEK_WIDTH + 7.0 * CELL);
+        grid.sizing.shrink = 0.0;
+        Node::from(grid)
+    }
+
+    /// A week: its number and its days. The week that holds today is a
+    /// band in the selection fill with its number in the accent.
+    fn week(&self, week: [NaiveDate; 7]) -> Node {
+        let current = week.contains(&self.today);
+        let (weight, color) = if current {
+            (Weight::Semibold, Color::Accent(Step::of(11)))
+        } else {
+            (Weight::Regular, Color::TextMuted)
+        };
+        let number = week[0].iso_week().week().to_string();
+        let mut cells = vec![Node::from(centred(
+            WEEK_WIDTH,
+            CELL,
+            vec![text(&number, TextSize::Sm, weight, color)],
+        ))];
+        cells.extend(week.into_iter().map(|day| self.day(day)));
+        let mut row = flex(Axis::Horizontal, 0.0, cells);
+        if current {
+            row.look.base = Style {
+                fill: Some(Color::Selection),
+                radius: Some(Radius::Lg),
+                ..Style::default()
+            };
+        }
+        Node::from(row)
+    }
+
+    /// A day's square cell. Today is an accent ring on a faint accent
+    /// fill, a Sunday red, and a day of a neighbouring month so faint
+    /// that the month's own days stand out as a shape.
+    fn day(&self, day: NaiveDate) -> Node {
+        let today = day == self.today;
+        let in_month = day.month() == self.month.month();
+        let color = match (today, in_month, day.weekday() == Weekday::Sun) {
+            (true, ..) => Color::Accent(Step::of(11)),
+            (_, false, _) => Color::Neutral(Step::of(6)),
+            (_, _, true) => Color::Danger(Step::of(11)),
+            _ => Color::Text,
+        };
+        let weight = if today {
+            Weight::Semibold
+        } else {
+            Weight::Regular
+        };
+        let number = text(&day.day().to_string(), TextSize::Base, weight, color);
+        let mut mark = centred(CELL - 4.0, CELL - 4.0, vec![number]);
+        if today {
+            mark.look.base = Style {
+                fill: Some(Color::Accent(Step::of(3))),
+                border: Some(Color::Accent(Step::of(9))),
+                border_width: Some(2.0),
+                radius: Some(Radius::Full),
+                ..Style::default()
+            };
+        }
+        Node::from(centred(CELL, CELL, vec![Node::from(mark)]))
+    }
+}
+
+#[cfg(test)]
+mod tests;
