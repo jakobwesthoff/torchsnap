@@ -4,13 +4,15 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, text search, the clock, the recurring-work service, the async runtime handle, the dev console's records with the record! macro, and the settings store with its typed keys and change notifier"
+description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, text search, the clock, the recurring-work service, the async runtime handle, the dev console's records with the record! macro, the settings store with its typed keys and change notifier, and the helper processes with their supervisor"
 
 [features]
 # For the tests of crates that depend on this one: `recurring::ManualTime`,
 # the console handles of `console::testing` (`quiet_console`,
-# `collecting_console`) and the in-memory settings store
-# `settings::memory::MemorySettings`. Only dev-dependencies may enable it.
+# `collecting_console`), the in-memory settings store
+# `settings::memory::MemorySettings`, and `helper::Program::test_binary`
+# with `helper::serve_test_entry`, which run a test binary as a helper.
+# Only dev-dependencies may enable it.
 test-support = []
 
 [dependencies]
@@ -19,6 +21,7 @@ chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
 dirs = "7.0.0"
 log = { version = "0.4.35", features = ["kv"] }
 memchr = "2.8.3"
+postcard = { version = "1.2.0", default-features = false, features = ["use-std"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 tempfile = "3.27.0"

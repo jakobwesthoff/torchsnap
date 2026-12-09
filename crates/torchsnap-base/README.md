@@ -4,7 +4,8 @@ What the other Torchsnap host crates share, and nothing they could not
 share: error plumbing, calls whose failure does not matter, panic marks,
 path resolution, unicode helpers, the app directories, bounded file reads,
 the async runtime handle, the recurring-work service, the records of the
-dev console (`console`) and the settings store (`settings`). The crate
+dev console (`console`), the settings store (`settings`) and the helper
+processes (`helper`). The crate
 depends on no other Torchsnap host crate. Its only Torchsnap dependency is
 `torchsnap-gadget-manifest`, whose rules `paths`, `error` and `settings`
 build on.
@@ -95,6 +96,31 @@ callback ran.
 The `test-support` feature adds `settings::memory::MemorySettings`, a
 store in memory that counts saves and can be told to fail one. Only
 dev-dependencies enable it.
+
+### The helper processes
+
+`helper` runs work in a child process of its own, so that its memory, its
+crashes and its hangs stay out of the app. A kind of helper is a type that
+implements `Helper`: its name, its protocol number, its identity and its
+request and answer types. Its executable, `torchsnap-helper-<NAME>`, calls
+`serve` with a `Serve` implementation from its `main`.
+
+The app finds the executable with `Program::bundled`, next to its own, and
+starts it with `Supervisor::start`, which clears the environment, waits
+for the helper's handshake and compares its protocol and identity.
+`Supervisor::call` sends one request and waits for its answer until a
+deadline. A helper that misses the deadline, crashes or writes a frame
+that is no answer is killed and reaped, and the `CallError` carries its
+exit status and the end of its stderr. A `Killer` ends a helper from
+another thread. A helper ends by itself when its stdin closes, which also
+happens when the app dies.
+
+The frames are a `u32` length, little-endian, and a postcard payload. A
+frame longer than its limit is refused before it is read.
+
+The `test-support` feature adds `Program::test_binary` and
+`serve_test_entry`: a test re-executes its own binary, and one test of
+it serves as the helper.
 
 ## Getting started
 

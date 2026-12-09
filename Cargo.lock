@@ -7350,6 +7350,7 @@ dependencies = [
  "libc",
  "log",
  "memchr",
+ "postcard",
  "serde",
  "serde_json",
  "tempfile",
