@@ -715,6 +715,14 @@ fn the_environment_arrives_cleared() {
     let names = supervisor
         .ask(&EchoRequest::Environment, generous())
         .expect("the names");
+    // macOS puts `__CF_USER_TEXT_ENCODING` into the environment of a
+    // process started with an empty one, so the helper sees it although
+    // the supervisor passed nothing of the sort.
+    let names = names
+        .split(',')
+        .filter(|name| *name != "__CF_USER_TEXT_ENCODING")
+        .collect::<Vec<_>>()
+        .join(",");
 
     let mut expected = vec![crate::helper::serve::TEST_ENTRY_VARIABLE.to_owned()];
     if std::env::var_os("LLVM_PROFILE_FILE").is_some() {
