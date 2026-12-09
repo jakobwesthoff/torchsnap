@@ -139,6 +139,74 @@ fn a_query_with_nothing_to_look_up_finds_no_entry() {
 }
 
 // =========================================================
+// The view takes the launcher's whole view area
+// =========================================================
+
+/// Whether the root of the session's tree asks for the whole height of the
+/// launcher's view area (ADR 71), so the card keeps its height in every
+/// state and while the hits change.
+fn asks_for_the_whole_area(session: &TestSession<DictView>) -> bool {
+    matches!(session.tree(), ui::Primitive::Div(root)
+        if root.sizing.min.height == Size::Fraction(1.0))
+}
+
+#[test]
+fn the_results_take_the_whole_area() {
+    let (_gadget, session) = installed_view("laufen");
+    assert!(!session.item_keys().is_empty());
+    assert!(asks_for_the_whole_area(&session));
+}
+
+#[test]
+fn the_hint_for_an_empty_query_takes_the_whole_area() {
+    let (_gadget, session) = installed_view("");
+    assert!(asks_for_the_whole_area(&session));
+}
+
+#[test]
+fn a_query_without_a_hit_takes_the_whole_area() {
+    let (_gadget, session) = installed_view("qxzvt");
+    assert!(asks_for_the_whole_area(&session));
+}
+
+#[test]
+fn the_missing_word_list_takes_the_whole_area() {
+    let gadget = started();
+    let session = open(&gadget, "");
+    assert!(texts_of(&session).contains("No dictionary installed"));
+    assert!(asks_for_the_whole_area(&session));
+}
+
+#[test]
+fn a_download_takes_the_whole_area() {
+    let gadget = started();
+    set_downloading(&sql_storage::connection(), true).expect("writes");
+    let session = open(&gadget, "");
+    assert!(asks_for_the_whole_area(&session));
+}
+
+#[test]
+fn a_running_import_takes_the_whole_area() {
+    let (mut gadget, mut session) = installed_view("laufen");
+    testing::Fakes::current().clock_step(std::time::Duration::from_millis(150));
+    pick(&mut gadget, "de-en.txt", numbered_list(1200).as_bytes());
+    run_import(&mut gadget, 3);
+    drop(session.notify(&ViewMsg::StatusChanged));
+    assert!(texts_of(&session).contains("Importing the dictionary"));
+    assert!(asks_for_the_whole_area(&session));
+}
+
+#[test]
+fn a_failed_import_takes_the_whole_area() {
+    let gadget = started();
+    crate::import::status::record_failure(&sql_storage::connection(), "cut off")
+        .expect("failure records");
+    let session = open(&gadget, "");
+    assert!(texts_of(&session).contains("The import failed"));
+    assert!(asks_for_the_whole_area(&session));
+}
+
+// =========================================================
 // Results
 // =========================================================
 

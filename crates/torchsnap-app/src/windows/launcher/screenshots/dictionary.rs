@@ -56,7 +56,7 @@ impl DictScene {
 
 /// The tree the view sends for `scene`: `DictView::view`.
 pub(super) fn tree(scene: DictScene) -> Tree {
-    match scene {
+    whole_area(match scene {
         DictScene::NotInstalled => not_installed(),
         DictScene::Importing => importing(),
         DictScene::Downloading => downloading(),
@@ -64,7 +64,19 @@ pub(super) fn tree(scene: DictScene) -> Tree {
         DictScene::Hint => hint(),
         DictScene::NoHit => no_hit(),
         DictScene::Laufen | DictScene::Run | DictScene::MoreHits => results(scene),
-    }
+    })
+}
+
+/// `whole_area` of the gadget's view: the screen's root asks for the
+/// launcher's whole view area, and a root that is no `div` goes into a
+/// column that asks for it.
+fn whole_area(screen: Tree) -> Tree {
+    let mut root = match screen {
+        Tree::Div(root) => root,
+        other => Box::new(stack(0.0, vec![other])),
+    };
+    root.sizing.min.height = Size::Fraction(1.0);
+    Tree::Div(root)
 }
 
 fn entries_of(scene: DictScene) -> Vec<Entry> {

@@ -117,6 +117,17 @@ impl View for DictView {
     }
 
     fn view(&self) -> ui::Primitive<ViewMsg> {
+        whole_area(self.screen())
+    }
+
+    fn subscriptions(&self) -> Sub<ViewMsg> {
+        Sub::selection()
+    }
+}
+
+impl DictView {
+    /// The screen of the dictionary's state.
+    fn screen(&self) -> ui::Primitive<ViewMsg> {
         match &self.status.activity {
             Activity::Idle => {}
             Activity::Downloading => return downloading(),
@@ -139,12 +150,6 @@ impl View for DictView {
         }
     }
 
-    fn subscriptions(&self) -> Sub<ViewMsg> {
-        Sub::selection()
-    }
-}
-
-impl DictView {
     fn read_status(&mut self) {
         match read_status(&sql_storage::connection()) {
             Ok(status) => self.status = status,
@@ -219,6 +224,19 @@ impl DictView {
             text,
         });
     }
+}
+
+/// `screen` asking for the launcher's whole view area (ADR 71), so the
+/// launcher keeps one height in every state and while the hits change. An
+/// empty state with actions has an actionable at its root, which goes into
+/// a column that asks for it.
+fn whole_area(screen: ui::Primitive<ViewMsg>) -> ui::Primitive<ViewMsg> {
+    let mut root = match screen {
+        ui::Primitive::Div(root) => root,
+        other => Box::new(stack(0.0, vec![other])),
+    };
+    root.sizing.min.height = Size::Fraction(1.0);
+    ui::Primitive::Div(root)
 }
 
 /// The key of the row of a hit.

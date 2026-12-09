@@ -35,7 +35,8 @@ A view whose root `div` sets `min.height` to `Size::Fraction(1.0)` gets
 the whole area. The host then gives the area a height of its own, since a
 percentage against an area as tall as its content resolves to auto, as in
 CSS. The tree and the gadget API gain no field for it. The Clipboard
-Manager's history asks for the whole area this way.
+Manager's history and the Dictionary's view, in every state, ask for the
+whole area this way.
 
 While a dialog is open over the view, the view's own overlay or the host's
 confirmation, the view gets the whole area.

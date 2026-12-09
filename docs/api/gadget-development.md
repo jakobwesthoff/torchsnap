@@ -1089,8 +1089,8 @@ height (ADR 0071). A list, a grid or a scroll area that holds more stops
 at the area and scrolls the rest. A column that grows (`grow` 1) has no
 free height to grow into, so a spacer, a centred empty state or facts at
 a detail's bottom end under the content. A view that wants the whole
-area, such as the clipboard history, sets its root's least height to
-100 %:
+area, such as the clipboard history or the dictionary, sets its root's
+least height to 100 %:
 
 ```rust
 let mut view = ui::list_with_detail(ui::ListWithDetail::new(list, detail));
@@ -1098,6 +1098,10 @@ if let ui::Primitive::Div(root) = &mut view {
     root.sizing.min.height = ui::Size::Fraction(1.0);
 }
 ```
+
+The host reads the least height on a root `div` only. A view whose root
+is another primitive, such as an empty state with actions, wraps it in a
+column that asks for the whole area.
 
 A view also gets the whole area while a dialog is open over it. Before
 its first tree, the view shows one placeholder row.
