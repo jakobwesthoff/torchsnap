@@ -68,7 +68,7 @@ torchsnap-ui-kit = { version = "0.15.0", path = "../../gadgets/ui-kit" }
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
-gpui_apple.workspace = true
+gpui_platform_apple.workspace = true
 torchsnap-ui = { path = "../torchsnap-ui", features = ["test-support"] }
 tempfile = "3"
 minisign = "0.10.0"

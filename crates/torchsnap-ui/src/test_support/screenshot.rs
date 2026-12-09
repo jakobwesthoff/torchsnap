@@ -108,7 +108,7 @@ fn load_embedded_fonts(cx: &App) {
 /// thread, which `cargo test` never runs tests on.
 #[cfg(target_os = "macos")]
 pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
-    std::sync::Arc::new(gpui_apple::AppleTextSystem::new())
+    std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new())
 }
 
 /// The emoji font the Linux harness draws emoji with: the bitmap (CBDT)
@@ -126,7 +126,8 @@ const LINUX_EMOJI_FONT: &str = "/usr/local/share/torchsnap-test-fonts/NotoColorE
 /// the other fonts the machine has installed.
 #[cfg(target_os = "linux")]
 pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
-    let system = gpui_wgpu::CosmicTextSystem::new_without_system_fonts(crate::assets::FONT_FAMILY);
+    let system =
+        gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(crate::assets::FONT_FAMILY);
     let emoji = std::fs::read(LINUX_EMOJI_FONT).unwrap_or_else(|error| {
         panic!(
             "the screenshot harness draws emoji with {LINUX_EMOJI_FONT}, the CBDT \

@@ -603,10 +603,10 @@ recipes' variables are in the README, "Releasing".
    the crates it pulls in: `cargo metadata --format-version 1` has a
    `license` field per package. CLAUDE.md, "Dependencies", lists which
    licences are acceptable and what needs a decision first.
-2. Add it to the crate that uses it with `cargo add -p <crate>`. `gpui`
-   is the exception: it lives once in `[workspace.dependencies]` of the
-   root `Cargo.toml`, where it is written by hand because `cargo add`
-   cannot pick it out of Zed's repository.
+2. Add it to the crate that uses it with `cargo add -p <crate>`. The
+   GPUI crates are the exception: they pin each other to one exact
+   version, so they live once in `[workspace.dependencies]` of the root
+   `Cargo.toml`, all at that version.
 3. Commit the root `Cargo.lock` with the dependency.
 4. Run `cargo test -p torchsnap-architecture`. A dependency
    against the table above fails there.

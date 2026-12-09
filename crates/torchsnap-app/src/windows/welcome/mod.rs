@@ -635,8 +635,8 @@ fn dots(page: Page, cx: &App) -> impl IntoElement {
 }
 
 /// A node without size that says which page is showing. It is new with
-/// every page, so a reader announces it as a change. GPUI at the pin has
-/// no live region, so `Role::Status` is the closest announcement.
+/// every page, so a reader announces it as a change. GPUI 0.3.0 has no
+/// live region, so `Role::Status` is the closest announcement.
 fn page_status(page: Page, shortcut_works: bool) -> impl IntoElement {
     Accessible::labelled(Role::Status, pages::announcement(page, shortcut_works)).apply(
         div()

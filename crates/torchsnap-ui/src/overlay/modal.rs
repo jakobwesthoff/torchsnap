@@ -188,7 +188,7 @@ pub const BEHIND_MODAL_HIDDEN_SELECTOR: &str = "behind-modal-hidden";
 
 /// Wraps the content a modal covers. While `open`, assistive technology
 /// cannot reach it, as a native dialog's parent window is out of reach.
-/// GPUI at the pinned revision has no `aria_modal`, so this is how the
+/// GPUI 0.3.0 has no `aria_modal`, so this is how the
 /// window behind is taken out of the tree. The wrapper has no look of its
 /// own: style it like the content it holds.
 #[derive(IntoElement)]

@@ -10,7 +10,7 @@
 //!
 //! The Settings and Welcome windows open with a transparent title bar, so
 //! their content runs under the bar and the buttons float on it, and the
-//! system draws no title there (GPUI hides it, `gpui_macos` `window.rs`
+//! system draws no title there (GPUI hides it, `gpui_platform_macos` `window.rs`
 //! `setTitleVisibility`). Their frame needs no bar. The Update and
 //! Developer Tools windows have the system's standard bar with their title.
 //! Their capture holds the content only, so [`with_title_bar`] stacks a

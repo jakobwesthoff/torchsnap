@@ -41,14 +41,13 @@ return_self_not_must_use = "warn"
 [workspace.lints.rustdoc]
 private_intra_doc_links = "allow"
 
-# The one place the GPUI pin lives. `cargo add` cannot pick `gpui` out of
-# Zed's repository (it finds several copies), so these lines are written
-# by hand.
+# The GPUI crates pin each other to one exact version, so they are listed
+# once, here, all at that version.
 [workspace.dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0", features = ["font-kit"] }
-gpui_apple = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0", features = ["font-kit"] }
-gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "2ef6b6b415f0c2c76484b4b08fd54501533432e0" }
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+gpui_platform_apple = { version = "0.3.0", features = ["font-kit"] }
+gpui_renderer_wgpu = "0.3.0"
 
 # Test builds on macOS without dsymutil. kache, the rustc wrapper, runs
 # dsymutil on every test executable it stores whose debug info is split

@@ -13,8 +13,8 @@ test-support = [
     "gpui/test-support",
     "dep:gpui_platform",
     "gpui_platform/test-support",
-    "dep:gpui_apple",
-    "dep:gpui_wgpu",
+    "dep:gpui_platform_apple",
+    "dep:gpui_renderer_wgpu",
 ]
 
 [dependencies]
@@ -39,11 +39,11 @@ chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 
 # The macOS text system of the screenshot harness.
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui_apple = { workspace = true, optional = true }
+gpui_platform_apple = { workspace = true, optional = true }
 
 # The Linux text system of the screenshot harness.
 [target.'cfg(target_os = "linux")'.dependencies]
-gpui_wgpu = { workspace = true, optional = true }
+gpui_renderer_wgpu = { workspace = true, optional = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
@@ -58,10 +58,10 @@ base64 = "0.23"
 serde_json = "1.0.154"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-gpui_apple.workspace = true
+gpui_platform_apple.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-gpui_wgpu.workspace = true
+gpui_renderer_wgpu.workspace = true
 
 [lints.clippy]
 unwrap_used = "deny"

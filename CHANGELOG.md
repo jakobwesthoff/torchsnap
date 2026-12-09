@@ -43,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For the control channel: `window.open` answers once the window is
   shown, also for the launcher. A window closed before it existed answers
   `-1`, a launcher whose show was refused `-3`.
+- GPUI comes as release 0.3.0 from crates.io instead of Zed's main branch
+  of 2026-12-04.
 - Gadgets compile in a process of their own, `torchsnap-helper-compile`,
   which ends when the compile is done, so the compiler's memory goes with
   it. At most four gadgets compile at once. A compile that crashes or

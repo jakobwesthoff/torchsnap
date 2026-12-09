@@ -62,7 +62,7 @@ pub(super) fn announcement(
 
 /// The announcement as a node without size. Its id carries a hash of the
 /// sentence, so every change makes a new node, which readers announce as a
-/// change. GPUI at the pin has no live region, so `Role::Status` is the
+/// change. GPUI 0.3.0 has no live region, so `Role::Status` is the
 /// closest thing.
 pub(super) fn status_node(sentence: &str) -> impl gpui::IntoElement {
     use std::hash::{Hash as _, Hasher as _};

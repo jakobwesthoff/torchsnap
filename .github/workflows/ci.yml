@@ -56,8 +56,7 @@ jobs:
 
       # rustup reads `rust-toolchain.toml` and installs the pinned
       # release, the wasm32-wasip2 target, clippy and rustfmt on first
-      # use. The cache covers the cargo git checkouts too, which hold
-      # the `gpui` dependency.
+      # use.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |

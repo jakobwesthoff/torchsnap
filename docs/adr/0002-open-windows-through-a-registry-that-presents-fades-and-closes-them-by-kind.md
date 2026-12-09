@@ -8,6 +8,8 @@ Accepted
 
 Amends [11. Size the launcher window to its card and place the card in the work area of the screen under the cursor](0011-size-the-launcher-window-to-its-card-and-place-the-card-in-the-work-area-of-the-screen-under-the-cursor.md)
 
+Amended by [75. Take GPUI from its crates.io releases and open windows on a later turn](0075-take-gpui-from-its-crates-io-releases-and-open-windows-on-a-later-turn.md)
+
 ## Context
 
 The tray, the app actions, the host services and the control channel

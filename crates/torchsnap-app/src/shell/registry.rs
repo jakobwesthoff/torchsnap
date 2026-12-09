@@ -15,10 +15,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{
-    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Global, Render, Task, Window,
-    WindowHandle, WindowOptions,
-};
+use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Global, Task, Window, WindowHandle};
 use torchsnap_base::error::Chain;
 use torchsnap_control::host::{StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
@@ -313,27 +310,21 @@ fn open_spec<W: WindowSpec>(request: OpenRequest, cx: &mut App) -> Result<(), Sh
         present::centre_on(&mut options, screen, cx);
     }
     let build_platform = platform.clone();
-    let creation = create_window(
-        options,
-        move |window, cx| {
-            // The window is registered in the update that creates it, so
-            // no window exists that the registry does not know.
-            registry(cx).open.insert(W::ID, window.window_handle());
-            // A panel is prepared before its first frame, so it never
-            // shows with a title bar.
-            match W::PRESENTATION {
-                Presentation::Panel => present::prepare_panel(window, build_platform.as_ref()),
-                Presentation::Activate => {
-                    present::prepare_auxiliary(window, build_platform.as_ref())
-                }
-            }
-            // Before the first frame, so that frame is already transparent.
-            fade::opened::<W>(window, cx);
-            follow_appearance(window, cx);
-            cx.new(|cx| W::build(params, window, cx))
-        },
-        cx,
-    );
+    let creation = cx.open_window(options, move |window, cx| {
+        // The window is registered in the update that creates it, so
+        // no window exists that the registry does not know.
+        registry(cx).open.insert(W::ID, window.window_handle());
+        // A panel is prepared before its first frame, so it never
+        // shows with a title bar.
+        match W::PRESENTATION {
+            Presentation::Panel => present::prepare_panel(window, build_platform.as_ref()),
+            Presentation::Activate => present::prepare_auxiliary(window, build_platform.as_ref()),
+        }
+        // Before the first frame, so that frame is already transparent.
+        fade::opened::<W>(window, cx);
+        follow_appearance(window, cx);
+        cx.new(|cx| W::build(params, window, cx))
+    });
     // GPUI runs its creation task before this continuation, so dropping
     // the continuation alone would not stop the window. A cancel drops the
     // creation task out of the shared slot before it runs.
@@ -360,16 +351,6 @@ fn open_spec<W: WindowSpec>(request: OpenRequest, cx: &mut App) -> Result<(), Sh
         },
     );
     Ok(())
-}
-
-/// Asks GPUI for a window the way GPUI 0.3.0's `App::open_window` does:
-/// on a later turn, through a task that fails or yields the handle.
-fn create_window<V: Render>(
-    options: WindowOptions,
-    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
-    cx: &mut App,
-) -> Task<gpui::Result<WindowHandle<V>>> {
-    cx.spawn(async move |cx| cx.update(|cx| cx.open_window(options, build)))
 }
 
 /// The continuation of an open: presents the created window, applies a
