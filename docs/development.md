@@ -963,6 +963,13 @@ of the process is replaced, by the gadget's `Edge`:
 | `gadget-awake` | Awake | `Edge::Amphetamine`: Amphetamine's bundle below a made-up filesystem root and an `osascript` that answers "running, no session". Awake looks for a backend on macOS only, so the scene is skipped elsewhere (`skipped/gadget-awake.txt`); the icon of Amphetamine comes from the Mac's application lookup. |
 | `gadget-zerotier` | ZeroTier | `ZeroTierService`, a server on a free port that answers `/status` and `/network` with one made-up network. `Edge::LocalService` gives the gadget an HTTP capability built from its manifest that sends requests for the granted `localhost:9993` to that port, so the scene renders while a real ZeroTier holds 9993. The gadget gets a made-up token through its `manual_token` setting. |
 
+The `view-height-*` pictures are no docs pictures and land in the gallery
+directory itself. They show the card's height under ADR 0071: the Emoji
+Picker with a few matches (`emoji-few`), the Calculator with one answer
+(`calculator-fresh`), the clipboard history of three entries, which asks
+for the whole area (`clipboard-short`), and the Calculator's view before
+its first tree, under its one placeholder row (`placeholder`).
+
 The Dictionary's launcher picture needs imported data, which no scene
 installs. `gadget-dictionary` is a `GalleryScene` over the tree that the
 launcher screenshot tests draw for `dict laufen`

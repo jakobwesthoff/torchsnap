@@ -102,6 +102,49 @@ pub(super) const GADGET_CLIPBOARD_MANAGER: ViewScene = ViewScene {
     figure: FigureSpec::DEFAULT,
 };
 
+// =========================================================
+// The view's height (ADR 71)
+// =========================================================
+//
+// No docs pictures: they show how tall the card is for a view shorter than
+// the area, for one that takes the whole area, and before a view's first
+// tree, and land in the gallery directory itself.
+
+/// The Emoji Picker on a query with a few matches: fewer rows than the six
+/// of the whole area. The picker matches the letters in order, so a short
+/// query such as `wave` matches hundreds.
+pub(super) const VIEW_HEIGHT_EMOJI_FEW: ViewScene = ViewScene {
+    name: "view-height-emoji-few",
+    query: ":hibiscus",
+    ..GADGET_EMOJI_PICKER
+};
+
+/// The Calculator with a result and no history: a card of one row.
+pub(super) const VIEW_HEIGHT_CALCULATOR_FRESH: ViewScene = ViewScene {
+    name: "view-height-calculator-fresh",
+    query: "=2^32-1",
+    seed: |_| Ok(()),
+    ..GADGET_CALCULATOR
+};
+
+/// The clipboard history with three entries, whose root asks for the
+/// whole area.
+pub(super) const VIEW_HEIGHT_CLIPBOARD_SHORT: ViewScene = ViewScene {
+    name: "view-height-clipboard-short",
+    setup: short_clipboard_setup,
+    moves: &[],
+    ..GADGET_CLIPBOARD_MANAGER
+};
+
+fn short_clipboard_setup() -> Result<Setup, String> {
+    let mut history = clipboard_history();
+    history.truncate(3);
+    Ok(Setup {
+        native: Native::SeededClipboard(history),
+        ..Setup::native()
+    })
+}
+
 pub(super) fn calculator_setup() -> Result<Setup, String> {
     Ok(Setup {
         native: Native::None,
@@ -281,6 +324,56 @@ pub(super) fn write(scene: &ViewScene) {
     let backend = std::sync::Arc::clone(&gadgets.launcher);
     write_site(scene.name, |appearance| {
         picture(appearance, scene, std::sync::Arc::clone(&backend))
+    });
+}
+
+/// Writes the pictures of `scene` into the gallery directory itself, light
+/// and dark, for a scene that is no picture of the docs site.
+pub(super) fn write_in_gallery(scene: &ViewScene) {
+    let gadgets = start(scene)
+        .unwrap_or_else(|why| panic!("docs gallery: {} cannot be drawn: {why}", scene.name));
+    let backend = std::sync::Arc::clone(&gadgets.launcher);
+    write_both(&docs_gallery_dir(), scene.name, |appearance| {
+        picture(appearance, scene, std::sync::Arc::clone(&backend))
+    });
+}
+
+/// Writes `name`, the launcher with the view of `scene` open and its first
+/// tree still on its way, into the gallery directory, light and dark, past
+/// the loading wait, so the placeholder and the busy bar show.
+///
+/// A gadget answers within a frame or two, too fast to catch. So the view
+/// opens and settles as for its picture, and then the launcher is put
+/// back into the state it had before the first update: no tree, and the
+/// open as the call the view has not answered, which the busy bar goes by.
+pub(super) fn write_waiting(scene: &ViewScene, name: &str) {
+    let gadgets =
+        start(scene).unwrap_or_else(|why| panic!("docs gallery: {name} cannot be drawn: {why}"));
+    let backend = std::sync::Arc::clone(&gadgets.launcher);
+    write_both(&docs_gallery_dir(), name, |appearance| {
+        card_picture(launcher_capture(
+            appearance,
+            std::sync::Arc::clone(&backend),
+            scene.query,
+            scene.figure,
+            |cx, handle| {
+                wait_for_tree(cx, handle, None);
+                handle
+                    .update(cx, |launcher, _, cx| {
+                        let now = cx.background_executor().now();
+                        let open = launcher.view.as_mut().expect("the view is open");
+                        open.tree = None;
+                        open.outstanding = super::super::super::view::Outstanding::opened(now);
+                        cx.notify();
+                    })
+                    .expect("the window is open");
+                // The first frame starts the placeholder's loading wait and
+                // the second draws it past the wait.
+                draw_frames(cx, handle, 1);
+                cx.advance_clock(torchsnap_ui::loading::LOADING_DELAY + Duration::from_millis(50));
+                draw_frames(cx, handle, 1);
+            },
+        ))
     });
 }
 

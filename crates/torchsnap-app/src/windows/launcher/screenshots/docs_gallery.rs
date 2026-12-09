@@ -656,6 +656,37 @@ view_site_tests! {
     docs_gallery_site_gadget_clipboard_manager => views::GADGET_CLIPBOARD_MANAGER,
 }
 
+/// The pictures of the view's height (ADR 71), which run the launcher over
+/// the gadget itself and land in the gallery directory.
+macro_rules! view_height_tests {
+    ($($test:ident => $scene:expr),+ $(,)?) => {
+        $(
+            #[test]
+            #[ignore = "writes the view height pictures; `just docs-gallery` runs it"]
+            fn $test() {
+                views::write_in_gallery(&$scene);
+            }
+        )+
+    };
+}
+
+view_height_tests! {
+    docs_gallery_view_height_emoji_few => views::VIEW_HEIGHT_EMOJI_FEW,
+    docs_gallery_view_height_calculator_fresh => views::VIEW_HEIGHT_CALCULATOR_FRESH,
+    docs_gallery_view_height_clipboard_short => views::VIEW_HEIGHT_CLIPBOARD_SHORT,
+}
+
+/// The Calculator's view of `view-height-calculator-fresh` before its
+/// first tree: the card of one placeholder row it grows from.
+#[test]
+#[ignore = "writes the view height pictures; `just docs-gallery` runs it"]
+fn docs_gallery_view_height_placeholder() {
+    views::write_waiting(
+        &views::VIEW_HEIGHT_CALCULATOR_FRESH,
+        "view-height-placeholder",
+    );
+}
+
 /// The same for the gadget pictures of the website, which `web.rs` frames
 /// with the card's shadow.
 macro_rules! web_tests {
