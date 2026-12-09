@@ -55,7 +55,7 @@ No copyleft and no package without a licence. The MPL-2.0 packages in the lockfi
 
 1. Switch `Cargo.toml` and the manifests, apply the renames, regenerate `Cargo.lock`, repeat the licence check. On Linux, a stub for the open (as in the trial) keeps the tree compiling while step 2 is written.
 2. Make the window open in `registry.rs` asynchronous. Keep the pending request in the registry per window id (the task must stay alive, or the request is cancelled), so a second `open` of the same id while it is pending reopens with the new parameters instead of opening twice, and `close` and quit while pending are defined. Move the code after the call (insert into `open`, `sync_close_button`, `activate_app`, `count_creation`, `count_shown`, `show_panel`) into the continuation. Decide what `open` returns: the synchronous errors (`Unavailable`, `NotRegistered`) can stay, `OpenFailed` arrives later and must be logged and, for the control API (`control_host.rs` line 325), answered once the window exists. Write the tests first (a test for a double open while pending, for a close while pending, for a quit while pending), then move the existing tests to an `open` helper that parks the executor, so the 467 failing tests change in one place.
-3. Docs: `Cargo.toml` comment, `docs/development.md`, `ci.yml` comment, `CHANGELOG.md`, the new ADR amending ADR 0033. Update the todo `01M7J4EKB6CVR2Z2WEBVCVCRB1-re-check-gpui-ce-as-an-alternative-to-the-pinned-zed-gpui.md` (its baseline is the Zed pin; the standalone repository may settle it, so delete or rewrite it in this change).
+3. Docs: `Cargo.toml` comment, `docs/development.md`, `ci.yml` comment, `CHANGELOG.md`, the new ADR amending ADR 0033.
 4. `just fullcycle` on Linux, then everything in "On the Mac".
 
 Estimate: step 1 half a day, step 2 two days (the design of pending opens, the callers, the test helper), step 3 half a day, step 4 half a day on the Mac. About 3 working days.
@@ -93,5 +93,4 @@ Use the crates.io release 0.3.0 or a git pin of the new repository? Recommendati
 
 ## Relations
 
-- Relates to: [Re-check gpui-ce as an alternative to the pinned Zed gpui](01M7J4EKB6CVR2Z2WEBVCVCRB1-re-check-gpui-ce-as-an-alternative-to-the-pinned-zed-gpui.md), its baseline is the Zed pin this todo removes
 - Relates to: [Run and check on the Mac what the work on Linux left for it](01M8EG6PGT2RKZMHCR8B1DE307-run-and-check-on-the-mac-what-the-work-on-linux-left-for-it.md), the Mac part of this move belongs in the same Mac session
