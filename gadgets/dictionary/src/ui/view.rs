@@ -117,17 +117,6 @@ impl View for DictView {
     }
 
     fn view(&self) -> ui::Primitive<ViewMsg> {
-        whole_area(self.screen())
-    }
-
-    fn subscriptions(&self) -> Sub<ViewMsg> {
-        Sub::selection()
-    }
-}
-
-impl DictView {
-    /// The screen of the dictionary's state.
-    fn screen(&self) -> ui::Primitive<ViewMsg> {
         match &self.status.activity {
             Activity::Idle => {}
             Activity::Downloading => return downloading(),
@@ -150,6 +139,12 @@ impl DictView {
         }
     }
 
+    fn subscriptions(&self) -> Sub<ViewMsg> {
+        Sub::selection()
+    }
+}
+
+impl DictView {
     fn read_status(&mut self) {
         match read_status(&sql_storage::connection()) {
             Ok(status) => self.status = status,
@@ -224,19 +219,6 @@ impl DictView {
             text,
         });
     }
-}
-
-/// `screen` asking for the launcher's whole view area (ADR 71), so the
-/// launcher keeps one height in every state and while the hits change. An
-/// empty state with actions has an actionable at its root, which goes into
-/// a column that asks for it.
-fn whole_area(screen: ui::Primitive<ViewMsg>) -> ui::Primitive<ViewMsg> {
-    let mut root = match screen {
-        ui::Primitive::Div(root) => root,
-        other => Box::new(stack(0.0, vec![other])),
-    };
-    root.sizing.min.height = Size::Fraction(1.0);
-    ui::Primitive::Div(root)
 }
 
 /// The key of the row of a hit.
@@ -528,10 +510,17 @@ fn results_with_detail(
     let rows = ui::RowSource::new(total, move |range| rows_of(&hits, overflow, &query, range));
     let list = ui::List::new("hits", "Entries", rows);
     let detail = shown.map(|shown| detail_tree(&shown.key, &shown.text, installed));
-    ui::list_with_detail(ui::ListWithDetail {
+    let mut view = ui::list_with_detail(ui::ListWithDetail {
         share: ui::Share::TwoFifths,
         ..ui::ListWithDetail::new(list, detail)
-    })
+    });
+    // The hits take the launcher's whole view area (ADR 71), so the card
+    // keeps its height while typing changes the hits. The other screens are
+    // as tall as their content.
+    if let ui::Primitive::Div(root) = &mut view {
+        root.sizing.min.height = Size::Fraction(1.0);
+    }
+    view
 }
 
 // =========================================================

@@ -1091,8 +1091,8 @@ height (ADR 0071). A list, a grid or a scroll area that holds more stops
 at the area and scrolls the rest. A column that grows (`grow` 1) has no
 free height to grow into, so a spacer, a centred empty state or facts at
 a detail's bottom end under the content. A view that wants the whole
-area, such as the clipboard history or the dictionary, sets its root's
-least height to 100 %:
+area, such as the clipboard history or the dictionary's hits, sets its
+root's least height to 100 %:
 
 ```rust
 let mut view = ui::list_with_detail(ui::ListWithDetail::new(list, detail));

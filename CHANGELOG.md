@@ -29,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Calculator with one answer or the Emoji Picker with a few matches no
   longer leaves an empty area below. While a view opens, the launcher
   shows one placeholder row instead of a full page. Clipboard History
-  and the Dictionary keep the full height, as does a view while a dialog
-  is open over it.
+  keeps the full height, as does the Dictionary while it shows hits and
+  a view while a dialog is open over it.
   A gadget's view asks for the full height by setting its root's least
   height to 100 %.
 - When an update fails, the update window shows the reason in a red error

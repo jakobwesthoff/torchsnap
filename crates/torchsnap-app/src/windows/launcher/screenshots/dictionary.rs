@@ -56,7 +56,7 @@ impl DictScene {
 
 /// The tree the view sends for `scene`: `DictView::view`.
 pub(super) fn tree(scene: DictScene) -> Tree {
-    whole_area(match scene {
+    match scene {
         DictScene::NotInstalled => not_installed(),
         DictScene::Importing => importing(),
         DictScene::Downloading => downloading(),
@@ -64,19 +64,7 @@ pub(super) fn tree(scene: DictScene) -> Tree {
         DictScene::Hint => hint(),
         DictScene::NoHit => no_hit(),
         DictScene::Laufen | DictScene::Run | DictScene::MoreHits => results(scene),
-    })
-}
-
-/// `whole_area` of the gadget's view: the screen's root asks for the
-/// launcher's whole view area, and a root that is no `div` goes into a
-/// column that asks for it.
-fn whole_area(screen: Tree) -> Tree {
-    let mut root = match screen {
-        Tree::Div(root) => root,
-        other => Box::new(stack(0.0, vec![other])),
-    };
-    root.sizing.min.height = Size::Fraction(1.0);
-    Tree::Div(root)
+    }
 }
 
 fn entries_of(scene: DictScene) -> Vec<Entry> {
@@ -823,7 +811,8 @@ fn result_row(entry: &Entry, word: &str) -> Tree {
 /// `results_with_detail` of the gadget's view: the list of the hits beside
 /// the detail of the first, which the launcher selects when the view opens.
 /// A scene that has more hits than the view shows ends the list in the row
-/// the gadget adds then.
+/// the gadget adds then. The root asks for the launcher's whole view area,
+/// as the gadget's does.
 fn results(scene: DictScene) -> Tree {
     let entries = entries_of(scene);
     let word = scene.word();
@@ -838,10 +827,14 @@ fn results(scene: DictScene) -> Tree {
         )));
     }
     let detail = detail_tree(&entries[0]);
-    list_with_detail(ListWithDetail {
+    let mut view = list_with_detail(ListWithDetail {
         share: Share::TwoFifths,
         ..ListWithDetail::new(List::new("hits", line("Entries"), rows), Some(detail))
-    })
+    });
+    if let Tree::Div(root) = &mut view {
+        root.sizing.min.height = Size::Fraction(1.0);
+    }
+    view
 }
 
 /// `marks` of the gadget's view: the badges in their long form, the
