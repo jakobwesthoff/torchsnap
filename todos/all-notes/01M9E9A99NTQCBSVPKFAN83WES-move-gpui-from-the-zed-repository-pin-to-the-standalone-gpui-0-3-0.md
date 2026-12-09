@@ -10,7 +10,7 @@ tags: [dependencies, migration]
 
 Jakob (2026-12-09) wants to leave the pin in Zed's repository (`Cargo.toml`, `[workspace.dependencies]`, around lines 44 to 51: `gpui`, `gpui_platform`, `gpui_apple`, `gpui_wgpu` at Zed revision `2ef6b6b4`) for the standalone GPUI as soon as possible. This todo holds the analysis of 2026-12-09 and the plan, which went through an adversarial review on 2026-12-09. It was made from a trial in a worktree on Linux: the dependencies pointed at crates.io 0.3.0, the minimum was patched to compile, and the workspace was checked, linted and tested. The trial was thrown away; nothing of it is committed. macOS code could not be compiled there and is judged by reading.
 
-Verdict: no blocker. The one piece of real work is that window creation became asynchronous. Everything else is renames and docs. About 4 working days: nearly 3 on the asynchronous open, half a day on the switch and its docs, half a day on the Mac.
+Verdict: no blocker. The one piece of real work is that window creation became asynchronous. Everything else is renames and docs. About one day of agent work plus a Mac session (see the estimate under "Plan").
 
 ## What changed upstream
 
@@ -198,21 +198,18 @@ Tests first. A private `run_until_created(id, cx)` in `registry_tests.rs` ticks 
 
 - `a_window_is_created_on_a_later_turn_and_is_not_open_until_then`
 - `a_second_open_while_opening_creates_one_window_and_applies_the_latest_request` (`Probe` section `a` then `b`: one window, `created_count` 1, section `b`)
-- `a_second_open_while_opening_runs_before_open_once_more_when_replayed`
-- `a_request_that_joins_a_failed_open_is_opened_afterwards`
 - `a_close_while_opening_builds_no_window` (`close` returns `true`; the build never ran, `cx.windows()` empty, `created_count` 0)
-- `a_forced_close_while_opening_builds_no_window`, `force_close_all_drops_a_pending_open`
-- `a_close_after_creation_before_presentation_shows_nothing` (`run_until_created`, `force_close`, park)
-- `a_close_between_creation_and_presentation_closes_the_window_on_the_normal_path` (`open`, `cx.executor().tick()` once so only the creation runs, `close`, park: no window left, not shown, not counted, an `open_then` waiter hears `NotOpen`)
-- `a_close_between_creation_and_presentation_drops_a_request_that_came_before_it` (`open` `a`, `open` `b`, tick once, `close`, park: no window; a third `open` after the close is shown)
+- `force_close_all_drops_a_pending_open`
+- `a_close_between_creation_and_presentation_closes_the_window_and_drops_the_earlier_request` (`open` `a`, `open` `b`, `cx.executor().tick()` once so only the creation runs, `close`, park: no window left, not shown, not counted, an `open_then` waiter hears `NotOpen`; a third `open` after the close is shown)
 - `a_failed_creation_is_logged_and_its_waiters_hear_open_failed`: an `Opening` with a waiter inserted by hand (`Task::ready(())`, a no-op `cancel`), `finish_open::<Probe>(Err(anyhow!(..)), None, &mut cx.to_async())` without parking first; the log line, `OpenFailed` for the waiter, no entry left
-- `open_then_answers_after_the_window_is_shown_not_before`, `open_then_waiting_on_an_open_that_is_closed_hears_not_open`, `open_then_hears_not_shown_for_a_panel_without_a_frame`, `every_waiter_of_a_pending_open_hears_the_outcome`
+- `open_then_answers_after_the_window_is_shown_not_before`, `open_then_waiting_on_an_open_that_is_closed_hears_not_open`, `every_waiter_of_a_pending_open_hears_the_outcome`
 - `a_window_closed_while_another_is_built_leaves_the_new_one_registered`
+
+Not tested on their own, decided 2026-12-09 (Jakob): the replay re-running `before_open` (it goes through the tested `open`), a forced close while opening (the same `cancel_opening` as a close), a request joining a failed creation (the replay is unconditional), a panel without a frame answering a waiter (covered by every waiter hearing the outcome), and the control channel joining an open that is already pending (each half is tested).
 
 Control, `control_host_tests.rs`: `serve` parks every round, so these tests spawn the caller thread, run `cx.update(|cx| rig.recorder.run_next(cx))` (the ask starts the open), do the step under test, then the `serve` loop. `rig_with_timeout(cx, timeout)` beside `rig_at` sets the timeout.
 
 - `window_open_does_not_answer_before_the_window_exists` (short timeout, only `run_next`, never parked: a correct `window_open` is `Unanswered`, a premature one answers `ok`)
-- `window_open_joins_an_open_that_is_already_pending_and_sees_its_section` (a fire-and-forget `open(settings)` without parking before the caller starts, then `window_open("settings", {"section": "gadgets"})` and `window_snapshot`)
 - `window_open_of_a_window_closed_while_it_opens_is_a_state_error` (`run_next`, `force_close(Settings)`, the loop; `-1`)
 
 Launcher, `session_tests.rs`: `a_query_set_while_the_launcher_is_being_created_is_in_the_new_window`.
@@ -239,7 +236,7 @@ Through the ntropy-todos skill: merge "On the Mac" below into the `## On the Mac
 - A control `window.open` whose window takes longer than 2 s to create and show answers `-4` while the window still opens.
 - A caller that gets `Ok` from `open` for a window whose creation fails later learns it only from the log.
 
-Estimate: step 1 a quarter day, step 2 half a day, step 3 half a day, step 4 one and a half days, step 5 half a day with docs, step 6 an hour, the Mac half a day. About 4 working days.
+Estimate: about one day of agent work, much of it waiting for gates (`test-workspace` alone takes about 28 minutes on Linux), plus a Mac session. The open unknown is how many existing tests open through a production path and assert before parking; the first run of step 4 shows it.
 
 ## On the Mac
 
