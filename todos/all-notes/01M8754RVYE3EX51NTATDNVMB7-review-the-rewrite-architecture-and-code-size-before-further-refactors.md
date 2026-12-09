@@ -17,8 +17,8 @@ layout rule (ADR 49, enforced by `crates/torchsnap-architecture`), the
 core split into the crates of the root workspace (ADR 33), and the
 gallery is gone from `crates/torchsnap-ui`. The question whether the
 workspace has too many crates is settled too: the crate todos were
-closed on the decided restructure (`e4c6eb2b2`, `a7a07aa7b`,
-`b7885f83c`). One step is open: the windows' state and repeated
+closed on the decided restructure (`7c431823e`, `6edb37d18`,
+`462a5a009`). One step is open: the windows' state and repeated
 patterns ("Move the windows state and repeated patterns into shared
 models and components"). The figures below are the review's of
 2026-11-24 and are not kept current.
