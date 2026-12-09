@@ -1015,8 +1015,9 @@ accepts the symbol form too (`tests/crash_hook.rs`).
 
 ## Gadget builds in the tests
 
-`torchsnap-core`'s interface gate
-(`every_built_workspace_gadget_loads_on_the_hosts_track`) and
+`torchsnap-gadget-runtime`'s interface gate
+(`every_built_workspace_gadget_loads_on_the_hosts_track` in
+`src/interface_gate_tests.rs`) and
 `crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs` load the gadgets as
 `gadgets/target/wasm32-wasip2/release/` and `target/bundled-gadgets/`
 hold them. `just test` (through `just test-workspace`) runs
