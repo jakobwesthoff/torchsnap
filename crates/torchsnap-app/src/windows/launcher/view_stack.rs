@@ -24,6 +24,8 @@ use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
 use super::view::ViewOpening;
 use super::{Launcher, Stop, session};
 use crate::ports::launcher::SourcedEntry;
+use crate::shell::registry;
+use crate::shell::spec::OpenRequest;
 
 /// The most view levels the stack keeps below the view that shows. A
 /// fifth replaces the top one.
@@ -78,7 +80,20 @@ pub(super) struct RequestedView {
 /// Shows the launcher on the view of `gadget` that `request` names, as a
 /// global shortcut asks. Escape at the view dismisses the launcher.
 pub fn show_with_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App) {
-    session::show(cx);
+    // The view opens in the window the show leaves, which may exist only
+    // on a later turn. A failed show is logged by the registry.
+    registry::open_then(
+        OpenRequest::Launcher,
+        move |outcome, cx| {
+            if outcome.is_ok() {
+                open_shortcut_view(gadget, request, cx);
+            }
+        },
+        cx,
+    );
+}
+
+fn open_shortcut_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App) {
     let Some(handle) = session::launcher_window(cx) else {
         log::warn!(
             "the view {} of {gadget} found no launcher window to show in",

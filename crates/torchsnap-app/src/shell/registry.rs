@@ -220,6 +220,18 @@ pub fn open(request: OpenRequest, cx: &mut App) -> Result<(), ShellError> {
     result
 }
 
+/// Opens the window `request` names as [`open`] does and calls `done` with
+/// the outcome, for a caller that needs the window itself: `done` runs
+/// once the window is shown, or with the error that kept it from opening.
+pub fn open_then(
+    request: OpenRequest,
+    done: impl FnOnce(&Result<(), ShellError>, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let result = open(request, cx);
+    done(&result, cx);
+}
+
 fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), ShellError> {
     if let Some(message) = W::unavailable(cx) {
         return Err(ShellError::Unavailable {

@@ -1130,3 +1130,114 @@ fn a_screenshot_of_a_window_that_is_not_open_is_an_error(cx: &mut TestAppContext
         ));
     });
 }
+
+// =========================================================
+// Answering once the open is decided
+// =========================================================
+
+/// What an `open_then` callback heard, in the order it heard it.
+type Heard = Rc<RefCell<Vec<Result<(), String>>>>;
+
+/// A callback for `open_then` that writes its outcome into `heard`.
+fn hear(heard: &Heard) -> impl FnOnce(&Result<(), ShellError>, &mut App) + 'static {
+    let heard = heard.clone();
+    move |outcome, _| {
+        heard
+            .borrow_mut()
+            .push(outcome.as_ref().map(|_| ()).map_err(ToString::to_string));
+    }
+}
+
+/// A window that cannot open, as the console while collection is off.
+struct Refusing;
+
+impl Render for Refusing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl WindowSpec for Refusing {
+    const ID: WindowId = WindowId::Console;
+    const PRESENTATION: Presentation = Presentation::Activate;
+    type Params = ();
+
+    fn params(request: OpenRequest) -> Option<Self::Params> {
+        matches!(request, OpenRequest::Console).then_some(())
+    }
+    fn options(_: &Self::Params, _: &App) -> WindowOptions {
+        WindowOptions::default()
+    }
+    fn unavailable(_: &App) -> Option<String> {
+        Some("collection is off".into())
+    }
+    fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+        Self
+    }
+    fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+    fn snapshot(&self, _: &App) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+}
+
+#[gpui::test]
+fn open_then_answers_an_unregistered_window_at_once_with_the_error(cx: &mut TestAppContext) {
+    let heard = Heard::default();
+    cx.update(|cx| {
+        open_then(OpenRequest::Console, hear(&heard), cx);
+        assert_eq!(
+            *heard.borrow(),
+            [Err("no window is registered as Console".to_owned())]
+        );
+    });
+}
+
+#[gpui::test]
+fn open_then_answers_an_unavailable_window_at_once_with_the_error(cx: &mut TestAppContext) {
+    let heard = Heard::default();
+    cx.update(|cx| {
+        register::<Refusing>(cx);
+        open_then(OpenRequest::Console, hear(&heard), cx);
+        assert_eq!(
+            *heard.borrow(),
+            [Err(
+                "the Console window did not open: collection is off".to_owned()
+            )]
+        );
+    });
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn open_then_on_an_open_window_answers_ok_after_its_reopen(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(Surface::gpui()));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
+    let heard = Heard::default();
+    let section_heard = Rc::new(RefCell::new(None));
+    cx.update(|cx| {
+        let hear = hear(&heard);
+        let section_heard = section_heard.clone();
+        open_then(
+            settings("gadgets"),
+            move |outcome, cx| {
+                let view = registry(cx)
+                    .open
+                    .get(&WindowId::Settings)
+                    .and_then(|handle| handle.downcast::<Probe>())
+                    .and_then(|handle| handle.read(cx).ok())
+                    .map(|view| view.section.clone());
+                *section_heard.borrow_mut() = view;
+                hear(outcome, cx);
+            },
+            cx,
+        );
+        assert_eq!(*heard.borrow(), [Ok(())]);
+    });
+    assert_eq!(
+        *section_heard.borrow(),
+        Some(Some("gadgets".to_owned())),
+        "the answer came before the reopen"
+    );
+    assert_eq!(cx.windows().len(), 1);
+}

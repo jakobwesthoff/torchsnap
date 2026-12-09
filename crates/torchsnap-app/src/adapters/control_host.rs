@@ -204,8 +204,8 @@ fn control_error(error: BridgeError) -> ControlError {
     }
 }
 
-fn shell_error(error: ShellError) -> ControlError {
-    let message = Chain(&error).to_string();
+fn shell_error(error: &ShellError) -> ControlError {
+    let message = Chain(error).to_string();
     match error {
         ShellError::OpenFailed { .. }
         | ShellError::Unavailable { .. }
@@ -322,8 +322,17 @@ impl ControlHost for GpuiControl {
 
     fn window_open(&self, id: &str, params: Option<&Value>) -> Result<(), ControlError> {
         let request = open_request(self.window(id)?, params)?;
-        self.ask(move |cx| registry::open(request, cx))?
-            .map_err(shell_error)
+        // The answer waits for the window to be shown, so a client can use
+        // the window as soon as `window.open` returns.
+        self.main_thread
+            .ask_deferred(move |cx, reply| {
+                registry::open_then(
+                    request,
+                    move |outcome, _| reply.send(outcome.as_ref().map(|_| ()).map_err(shell_error)),
+                    cx,
+                );
+            })
+            .map_err(control_error)?
     }
 
     fn window_close(&self, id: &str) -> Result<bool, ControlError> {
@@ -334,14 +343,14 @@ impl ControlHost for GpuiControl {
     fn window_snapshot(&self, id: &str) -> Result<Value, ControlError> {
         let id = self.window(id)?;
         self.ask(move |cx| registry::snapshot(id, cx))?
-            .map_err(shell_error)
+            .map_err(|error| shell_error(&error))
     }
 
     fn window_screenshot(&self, id: &str, path: &Path) -> Result<(), ControlError> {
         let id = self.window(id)?;
         let path = path.to_owned();
         self.ask(move |cx| registry::screenshot(id, &path, cx))?
-            .map_err(shell_error)
+            .map_err(|error| shell_error(&error))
     }
 
     fn command(&self, method: &str, params: &Value) -> Option<Result<Value, ControlError>> {

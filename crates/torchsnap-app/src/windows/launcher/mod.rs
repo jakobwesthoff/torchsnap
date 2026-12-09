@@ -1959,12 +1959,10 @@ fn show_on_start(cx: &mut App) {
             .await;
         cx.update(|cx| {
             session::show(cx);
-            if let (Some(query), Some(handle)) = (query, session::launcher_window(cx)) {
-                torchsnap_ui::released::ignore_released(
-                    handle.update(cx, |launcher, window, cx| {
-                        launcher.set_query(&query, window, cx)
-                    }),
-                );
+            // A launcher that is still being created gets the query from
+            // the session when it is built.
+            if let Some(query) = query {
+                session::set_query(query, cx);
             }
         });
     })
