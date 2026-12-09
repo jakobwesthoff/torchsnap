@@ -13,7 +13,7 @@ use.
 
 ## Gadget ideas to evaluate
 
-The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restart, shutdown, lock screen, empty trash; `crates/torchsnap-builtin-gadgets/src/system_commands/`) were on this list and are built. A calculator gadget exists too, but it does no currency or unit conversion, so that idea stays.
+The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restart, shutdown, lock screen, empty trash; `crates/torchsnap-builtin-gadgets/src/system_commands/`) were on this list and are built. So are the dictionary gadget (`gadgets/dictionary`, German and English words from the Ding word list) and the calendar gadget (`gadgets/calendar`, a month view with ISO week numbers). A calculator gadget exists too, but it does no currency or unit conversion, so that idea stays. The calendar shows no events, so the events idea stays.
 
 - **File search**: Index and search files by name (like macOS
   Spotlight). Integration with `mdfind` on macOS, `locate`/`fd` on
@@ -22,7 +22,6 @@ The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restar
   active app. Synced across devices?
 - **Color picker/converter**: Convert between hex, rgb, hsl. Show
   color preview swatch.
-- **Dictionary/thesaurus**: Word definitions and synonyms.
 - **SSH connections**: List and connect to saved SSH hosts from
   `~/.ssh/config`.
 - **Docker/container management**: List running containers,
@@ -38,7 +37,7 @@ The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restar
   OCR on captured text?
 - **AI assistant**: Send query to LLM, show response inline.
 - **Music control**: Play/pause, skip, show now playing.
-- **Calendar**: Show upcoming events, quick event creation.
+- **Upcoming events**: Show upcoming events, quick event creation.
 - **Currency/unit converter**: `100 usd to eur`, `5kg to lbs`.
 - **Process manager**: List processes by CPU/memory, kill processes.
 - **Bookmarks**: Search browser bookmarks across Chrome/Firefox/Safari.

@@ -48,5 +48,5 @@ The testbed lives on branch `linux-testbed` until it lands. The items below came
 ## Open questions
 
 - Which distributions count as targets. The Tauri build was verified on Fedora 43 (`x86_64` and `aarch64`) and the Linux testbed ran on Raspberry Pi OS (GNOME and labwc).
-- Whether CI's `portable` job grows to `torchsnap-ui` and `torchsnap-app` once their system packages are known, as a cheaper step before a full Linux build (the todo "Watch the first CI run of the Linux and Windows checks" holds the job's state).
+- Whether CI's `portable` job grows to `torchsnap-ui` and `torchsnap-app` once their system packages are known, as a cheaper step before a full Linux build (the todo "Extend CI with full app builds on Linux and Windows and release builds on tag push" holds the job's state).
 - Whether the container build of the Tauri-era branch `linux-testbed` is revived. If so, avoid its stale-binary bug: it copied every checkout into one shared work volume with `rsync -a`, which keeps mtimes, so cargo skipped a file whose edit predated the volume's last build. A work volume per checkout, or a copy that stamps changed files with the copy time, avoids it.

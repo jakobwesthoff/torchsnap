@@ -12,12 +12,15 @@ whether its architecture is unfavourable. This plan holds the review and
 the decisions it leads to; each question is a step todo that points here.
 Nothing was refactored before the review steps reported and Jakob decided.
 
-Status 2026-12-05: the review is done and its refactors landed: the
+Status 2026-12-09: the review is done and its refactors landed: the
 layout rule (ADR 49, enforced by `crates/torchsnap-architecture`), the
 core split into the crates of the root workspace (ADR 33), and the
-gallery is gone from `crates/torchsnap-ui`. Two steps are open: the
-windows' state and repeated patterns, and the question whether the
-workspace has too many crates. The figures below are the review's of
+gallery is gone from `crates/torchsnap-ui`. The question whether the
+workspace has too many crates is settled too: the crate todos were
+closed on the decided restructure (`e4c6eb2b2`, `a7a07aa7b`,
+`b7885f83c`). One step is open: the windows' state and repeated
+patterns ("Move the windows state and repeated patterns into shared
+models and components"). The figures below are the review's of
 2026-11-24 and are not kept current.
 
 ## Principle (Jakob, 2026-11-24, binding for every step and agent)

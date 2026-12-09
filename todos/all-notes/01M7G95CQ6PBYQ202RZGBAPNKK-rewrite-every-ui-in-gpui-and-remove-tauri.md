@@ -66,7 +66,7 @@ Merged on the integration branch: the four-crate skeleton and gates, the platfor
 
 Open, as todos that point here with `Part of` (updated 2026-11-20):
 
-- "Verify parity, accessibility and memory before the GPUI release": the checks that need Jakob at the machine (QA2 parity run, the person checks, the update hops R11, a VoiceOver walk).
+- "Run the person checks left after the GPUI release and the mascot-cycle check": the checks that need Jakob at the machine, which 0.17.0 shipped without.
 - "Finish the ADRs, repository docs and todo sweep after the rewrite": doc notes, the release notes in `CHANGELOG.md`, the CLAUDE.md release order, and X8 after the release.
 - "Let the launcher drop in from slightly above and grow into place" (component `ui`).
 

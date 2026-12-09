@@ -24,4 +24,4 @@ The security-relevant symlink and traversal tests have `cfg(windows)` versions t
 
 ## Relations
 
-- Relates to: [Watch the first CI run of the Linux and Windows checks](01KMH1WKMSRENPK98DBKHCQ3CC-watch-the-first-ci-run-of-the-linux-and-windows-checks.md), where the Windows test run is first observed
+- Relates to: [Extend CI with full app builds on Linux and Windows and release builds on tag push](01KMH1WKMSRENPK98DBKHCQ3CC-extend-ci-with-full-app-builds-on-linux-and-windows-and-release-builds.md), which holds the state of the Windows CI job

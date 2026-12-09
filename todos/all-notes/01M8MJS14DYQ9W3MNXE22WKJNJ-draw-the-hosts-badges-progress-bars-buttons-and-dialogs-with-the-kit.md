@@ -13,16 +13,16 @@ code". For four components that holds only inside a gadget tree:
 `torchsnap-ui` keeps its own GPUI `Badge`, `ProgressBar`, `Button` and
 `Modal` beside the kit's `badge`, `progress`, `button` and `dialog`, with
 other sizes, other colour rules and other animations. The launcher shows
-both in one window: the busy bar over a view is the host's 6 point
-pulsing bar, a gadget's progress inside the view is the kit's 4 point
-sliding bar.
+both in one window: the busy bar over a view is the host's 2 point
+sliding bar (`9523f4c8d`, `697bd6a2f`), a gadget's progress inside the view
+is the kit's 4 point sliding bar.
 
 ## Finding
 
 | Kit (`gadgets/ui-kit/src/components/`) | Host twin (`crates/torchsnap-ui/src/`) | How they differ |
 |---|---|---|
 | `badge` (`badge.rs`, 45 lines): step 3 of a `Scale`, label colour per scale | `controls/badge.rs` (197 lines, tests, 16 reference pictures per platform): `Tone` with `palette.x.opacity(0.15)` tints, an `Outlined` look and a `Compact` look | other fill rule; `outlined()` has no product caller (only `badge_tests.rs` and the stories) |
-| `progress` (`feedback.rs` lines 46 to 95): 4 pt track in `Border`, accent step 9, indeterminate = `animate` `slide` | `controls/progress_bar.rs` (121 lines): 6 pt track in `active`, indeterminate = opacity pulse with its own `PULSE_PERIOD` | height, track colour and indeterminate motion all differ |
+| `progress` (`feedback.rs` lines 46 to 95): 4 pt track in `Border`, accent step 9, indeterminate = `animate` `slide` | `controls/progress_bar.rs`: 6 pt track (2 pt with `slim()`), `Fraction`, `Pulsing` and `Sliding` modes; `Sliding` (`697bd6a2f`) runs a segment across the track like the kit's slide, `Pulsing` is an opacity pulse with its own `PULSE_PERIOD` | the launcher's busy bar already uses `Sliding` at 2 pt (`9523f4c8d`); the update window still uses `Pulsing` at 6 pt; track colour (`palette.track`) and the heights still differ |
 | `button` (`controls.rs` lines 20 to 176): `ButtonKind`, `ButtonSize`, focus ring from `look.focus_ring` | `controls/button.rs`: takes the kit's `ButtonKind` and `ButtonSize`, own hover and pressed fills (`style::tint` of the danger fill at 0.9 and 0.8) | same kinds, other colour sources |
 | `dialog` (`controls.rs` lines 253 to 398) drawn by `primitive/overlay.rs` | `overlay/modal.rs` (317 lines) with `FocusTrap` | two dialog frames and two button rows; the overlay already borrows `modal::frame` and `modal::scrim` |
 
@@ -45,7 +45,7 @@ The case served is a host window that wants a GPUI element with a click
 handler and no tree owner. For `Badge` and `ProgressBar` that does not
 apply: both are display only, so `TreeElement::inert`, whose owner
 keeps the `TreeOwner` defaults, draws the kit's version with no
-callbacks. What the twins cost: about 900 lines with tests, about 40
+callbacks. What the twins cost: about 900 lines with tests (before the sliding mode), about 40
 reference pictures per platform (badge 16, button 18, progress 4,
 modal 6), and a look that drifts: the work on ADR 52 (take the colours from the Radix scales) moving the kit's
 badge to scale steps does not reach the settings page's badge.
@@ -65,7 +65,7 @@ badge to scale steps does not reach the settings page's badge.
    second keeps the GPUI ergonomics of `.on_click`.
 
 What is lost: the host badge's `Outlined` and `Compact` looks unless the
-kit gets them; the 6 point bar becomes 4 points in the update window.
+kit gets them; the update window's 6 point bar becomes 4 points, and its pulse becomes the slide.
 
 ## Effort and risk
 
@@ -78,8 +78,7 @@ decision. Check the accessibility of each: the host `ProgressBar` sets
 
 - Is "host windows use the kit where a kit component exists" the rule,
   or only for the launcher (where it is today)?
-- Which look wins where they differ: the 6 point pulse or the 4 point
-  slide for indeterminate progress?
+- Which look wins where they differ: the 6 point bar of the update window or the kit's 4 points, and the pulse or the slide for indeterminate progress (the launcher already slides)?
 - Does the kit's `progress` need an accessibility value first?
 
 Found by Opus in the review of 2026-11-29 (rendering).
@@ -103,4 +102,4 @@ What my variant loses against Opus's step 1: two implementations of the element 
 
 - Verdict: refine. Effort: medium.
 - Holds (button has 16 references, not 18). The views: Opus draws badges and bars through `TreeElement`; Fable keeps single controls as GPUI elements that take the kit's numbers and colour resolution, and uses trees for whole regions. Fable's is stronger: a tree per badge repeats the eight-trees-per-page cost of the result list, and the renderer gives texts no accessibility node.
-- Do now: the launcher's busy bar takes the kit's look (4 points, slide). Order after naming steps N2 and N1c, which move the colour roles and button kinds these controls use.
+- Do now (done, slide `697bd6a2f`, 2 pt `9523f4c8d`): the launcher's busy bar takes the kit's look. Order after naming steps N2 and N1c, which move the colour roles and button kinds these controls use.
