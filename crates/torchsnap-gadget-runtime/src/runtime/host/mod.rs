@@ -47,7 +47,7 @@ impl GadgetState {
     /// belongs to the gadget and to the operation that is calling it.
     pub(crate) fn log_cap_error(&self, target: &'static str, call: &str, error: &dyn Display) {
         let log = self.console.with_op(self.current_op);
-        torchsnap_console::record!(log, Warn, target; "{call} failed: {error}");
+        torchsnap_base::record!(log, Warn, target; "{call} failed: {error}");
     }
 
     /// Passes `result` on and records its error with its whole chain.

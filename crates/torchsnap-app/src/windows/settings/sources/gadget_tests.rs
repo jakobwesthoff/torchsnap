@@ -11,7 +11,7 @@ use gpui::{
 };
 use serde_json::json;
 use torchsnap_base::error::SharedError;
-use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
+use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 use super::*;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};

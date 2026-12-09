@@ -29,8 +29,11 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use serde_json::json;
+use torchsnap_base::console::Collector;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
+use torchsnap_base::settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 use torchsnap_builtin_gadgets::platform::app_discovery::{
     AppDiscovery, AppDiscoveryError, DiscoveredApp,
 };
@@ -39,7 +42,6 @@ use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
 use torchsnap_builtin_gadgets::platform::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
 };
-use torchsnap_console::Collector;
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
@@ -56,8 +58,6 @@ use torchsnap_host_api::host::{
 use torchsnap_host_api::sinks::SinkClosed;
 use torchsnap_images::icons::IconCache;
 use torchsnap_network::website_metadata::WebsiteMetadataService;
-use torchsnap_settings::notifier::SettingsNotifier;
-use torchsnap_settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 
 /// The discoveries of a process without a desktop: they find nothing.
 struct NoDesktop;

@@ -14,9 +14,7 @@ test-support = ["dep:tempfile"]
 
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
-torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }
-torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-ui = { version = "0.14.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
 torchsnap-gadget-ui-host = { version = "0.14.0", path = "../../gadgets/gadget-ui-host" }

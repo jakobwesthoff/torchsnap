@@ -4,7 +4,7 @@
 
 //! Console handles for the tests of crates that write records.
 
-use crate::{Collector, Log};
+use crate::console::{Collector, Log};
 
 /// The console handle of a collector that is off, for tests that do not
 /// read the records back.

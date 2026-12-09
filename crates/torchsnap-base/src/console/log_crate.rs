@@ -113,7 +113,7 @@ fn level(level: log::Level) -> Level {
 pub fn record_key_values(record: &log::Record<'_>) -> KeyValues {
     let mut kv = KeyValues::default();
     // A key-value source that fails to visit leaves the pairs it got to.
-    torchsnap_base::best_effort::discard(
+    crate::best_effort::discard(
         record.key_values().visit(&mut kv),
         "a key-value source that fails to visit leaves the pairs it got",
     );

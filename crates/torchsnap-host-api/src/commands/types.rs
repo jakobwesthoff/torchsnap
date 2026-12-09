@@ -40,7 +40,7 @@ pub struct NativeOutcome {
     /// The console operation of the call that answered, so the records the
     /// host writes about these effects join it. `None` for a gadget that
     /// has no such call and while the console is off.
-    pub op: Option<torchsnap_console::OpId>,
+    pub op: Option<torchsnap_base::console::OpId>,
 }
 
 impl NativeOutcome {

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use super::super::test_support::{OP, state_with_console};
 use crate::bindings::torchsnap::gadget::ui_host::Host;
-use torchsnap_console::{Collector, Level};
+use torchsnap_base::console::{Collector, Level};
 
 #[test]
 fn a_notify_without_a_lane_is_dropped_and_recorded() {

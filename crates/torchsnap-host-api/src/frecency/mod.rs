@@ -31,11 +31,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use torchsnap_base::recurring::{AfterRun, Placement, RecurringRun, RecurringWork};
+use torchsnap_base::settings::SettingsStore;
 use torchsnap_base::time::now_unix_ms;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
-use torchsnap_settings::SettingsStore;
 
-use torchsnap_settings::notifier::{SettingsNotifier, SettingsWatch};
+use torchsnap_base::settings::notifier::{SettingsNotifier, SettingsWatch};
 use torchsnap_storage::{SqlStorage, SqlValue};
 
 // =========================================================

@@ -33,7 +33,7 @@ use std::time::Instant;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use torchsnap_console::Stack;
+use torchsnap_base::console::Stack;
 
 /// The size at which the file is rotated.
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;

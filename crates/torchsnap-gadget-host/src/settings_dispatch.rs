@@ -24,8 +24,8 @@ use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::GadgetHost;
-use torchsnap_settings::notifier::SettingsNotifier;
-use torchsnap_settings::{SettingChange, SettingsStore};
+use torchsnap_base::settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::{SettingChange, SettingsStore};
 
 /// Apply the changes announced by `store` on a dedicated thread.
 ///

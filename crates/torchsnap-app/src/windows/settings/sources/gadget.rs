@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use gpui::{App, Entity, SharedString, Subscription, Task, Window};
 use serde_json::Value;
+use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_builtin_gadgets::SettingsActionReply;
 use torchsnap_gadget_runtime::manifest::GadgetId;
-use torchsnap_settings::page::SettingsPage;
 
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;

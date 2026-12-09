@@ -22,7 +22,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use super::record::Level;
-use torchsnap_base::panics::{self, BacktraceGuard};
+use crate::panics::{self, BacktraceGuard};
 
 /// How many threads are resolving a stack right now.
 static RESOLVING: AtomicUsize = AtomicUsize::new(0);

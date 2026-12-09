@@ -5,7 +5,7 @@
 use bindings::torchsnap::host::logging::{Field, Host};
 
 use super::*;
-use torchsnap_console::{Collector, Origin};
+use torchsnap_base::console::{Collector, Origin};
 use torchsnap_gadget_manifest::test_support::gid;
 
 fn state_with(collector: &Collector) -> GadgetState {

@@ -649,10 +649,10 @@ fn the_gadgets_page_shows_the_located_problem() {
 mod typed {
     use super::*;
     use torchsnap_base::error::find_source;
-    use torchsnap_gadget_runtime::manifest::ManifestError;
-    use torchsnap_settings::page::{
+    use torchsnap_base::settings::page::{
         CallProblem, Field, PageLocation, PageProblem, SettingsPageError,
     };
+    use torchsnap_gadget_runtime::manifest::ManifestError;
 
     fn page_error(manifest: &str) -> SettingsPageError {
         let error: anyhow::Error = Manifest::parse(&minimal(manifest))

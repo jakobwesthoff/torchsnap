@@ -21,9 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use torchsnap_base::console::Log;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_caps::{CapRequest, CommandCap, FilesystemCap, HttpCap, ProvisionedCaps};
-use torchsnap_console::Log;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::runtime::{CachedComponent, WasmRuntime};

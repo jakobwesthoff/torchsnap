@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use torchsnap_console::testing::collecting_console;
-use torchsnap_console::{Collector, Origin};
+use torchsnap_base::console::testing::collecting_console;
+use torchsnap_base::console::{Collector, Origin};
 
 use super::*;
 
@@ -226,7 +226,7 @@ fn the_stream_never_waits_and_takes_a_write_through_the_wasi_trait() {
 
 #[test]
 fn nothing_is_formatted_or_stored_while_the_console_is_off() {
-    let console = torchsnap_console::testing::quiet_console();
+    let console = torchsnap_base::console::testing::quiet_console();
     let outputs = GuestOutputs::new(&console.for_gadget("hello"));
 
     outputs.stdout.take(b"unseen\n");

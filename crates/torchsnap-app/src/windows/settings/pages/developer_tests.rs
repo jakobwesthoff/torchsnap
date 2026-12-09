@@ -100,14 +100,14 @@ fn the_level_defaults_to_warn_and_shows_a_stored_one(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         cx.update(|_, cx| rig.page.read(cx).level(cx)),
-        torchsnap_settings::keys::FileLevel::Warn
+        torchsnap_base::settings::keys::FileLevel::Warn
     );
 
     let (rig, cx) = self::rig(None, &[("log_file.level", json!("trace"))], cx);
     cx.run_until_parked();
     assert_eq!(
         cx.update(|_, cx| rig.page.read(cx).level(cx)),
-        torchsnap_settings::keys::FileLevel::Trace
+        torchsnap_base::settings::keys::FileLevel::Trace
     );
 }
 

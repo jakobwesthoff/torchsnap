@@ -22,7 +22,7 @@ use torchsnap_gadget_ui::Effect;
 use crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::bindings::outcome_of;
 use crate::bindings::torchsnap::gadget::tree::Tree;
-use torchsnap_console::{Level, Log, OpId};
+use torchsnap_base::console::{Level, Log, OpId};
 
 use super::judge::judge_background;
 use super::runtime::WasmGadgetInstance;
@@ -230,7 +230,7 @@ impl GuestTarget {
             .fold(self.console.with_op(op), |log, thread| {
                 log.with_thread(thread)
             });
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             console,
             Warn,
             "gadget.lane",
@@ -498,7 +498,7 @@ impl LaneTarget for GuestTarget {
         let effects = outcome_of(update.effects.clone(), &self.console, op).effects;
         let judged = judge_background(stamp.is_some(), effects);
         for (name, count) in &judged.dropped {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 console,
                 Warn,
                 "gadget.effect",
@@ -541,7 +541,7 @@ impl LaneTarget for GuestTarget {
         let update = match result {
             Ok(guest) => guest.update,
             Err(message) => {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     console,
                     Warn,
                     "gadget.lane";
@@ -563,7 +563,7 @@ impl LaneTarget for GuestTarget {
                 names.join(", ")
             }
         };
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             console,
             Warn,
             "gadget.lane";

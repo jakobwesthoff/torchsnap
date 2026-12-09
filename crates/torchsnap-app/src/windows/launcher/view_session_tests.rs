@@ -1349,7 +1349,7 @@ fn typing_a_new_query_tells_a_subscribed_view_the_first_row(cx: &mut TestAppCont
 
 use super::super::escape::{Activation, EscapeOutcome};
 use super::super::view_stack::{MAX_STACK, OpenOrigin, RequestedView, StackLevel};
-use torchsnap_settings::keys::{EscapeMode, LauncherEscape};
+use torchsnap_base::settings::keys::{EscapeMode, LauncherEscape};
 
 fn field(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String {
     launcher.read_with(cx, |launcher, cx| {
@@ -3649,7 +3649,7 @@ fn set_confirm_destructive(launcher: &Entity<Launcher>, on: bool, cx: &mut Visua
     launcher.update(cx, |_, cx| {
         let settings = session::session(cx).settings.clone();
         settings.update(cx, |settings, cx| {
-            settings.set::<torchsnap_settings::keys::ConfirmDestructive>(on, cx);
+            settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(on, cx);
         });
     });
 }

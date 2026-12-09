@@ -10,4 +10,4 @@
 // `settings/mod.rs`.
 // =========================================================
 
-pub type SettingsCap = torchsnap_settings::GadgetSettings;
+pub type SettingsCap = torchsnap_base::settings::GadgetSettings;

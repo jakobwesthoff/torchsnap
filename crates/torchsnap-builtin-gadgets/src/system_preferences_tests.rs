@@ -356,7 +356,7 @@ fn rescan(gadget: &SystemPreferencesGadget) -> SettingsActionReply {
 
 #[test]
 fn the_page_holds_one_rescan_button_without_a_confirmation() {
-    use torchsnap_settings::page::{ActionStyle, GadgetNamespace, Item};
+    use torchsnap_base::settings::page::{ActionStyle, GadgetNamespace, Item};
 
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let (discovery, _) = ScriptedPanes::new(vec![]);

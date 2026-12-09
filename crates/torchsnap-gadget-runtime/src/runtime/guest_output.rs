@@ -33,7 +33,7 @@ use wasmtime_wasi_io::async_trait;
 use wasmtime_wasi_io::poll::Pollable;
 use wasmtime_wasi_io::streams::{OutputStream, StreamResult};
 
-use torchsnap_console::{Level, Log, OpId};
+use torchsnap_base::console::{Level, Log, OpId};
 
 /// The longest line that becomes a record. The console keeps 4 KiB of a
 /// message; a quarter of that is enough for a print and keeps 256 lines

@@ -43,8 +43,8 @@ pub struct SessionId(pub u64);
 /// The console thread of a view session: every record about the session is
 /// in it, whichever call writes the record, so two sessions of one view are
 /// told apart.
-pub fn session_thread(id: SessionId) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Session, id.0)
+pub fn session_thread(id: SessionId) -> torchsnap_base::console::ThreadKey {
+    torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, id.0)
 }
 
 /// What a view opens with.
@@ -426,7 +426,7 @@ pub struct SessionOutcome {
     pub wake_gadget: bool,
     /// The console operation of the call, so the records the host writes
     /// about its effects join it. `None` while the console is off.
-    pub op: Option<torchsnap_console::OpId>,
+    pub op: Option<torchsnap_base::console::OpId>,
 }
 
 /// What the host does with the effects of one view call.

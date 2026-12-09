@@ -10,7 +10,7 @@ use wasmtime::component::Component;
 
 use super::*;
 use crate::bindings;
-use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::{collecting_console, quiet_console};
 
 /// Bytes of the committed `minimal-gadget` fixture. The
 /// fixture is a standalone `wasm32-wasip2` crate under
@@ -175,9 +175,9 @@ fn instances_are_independent() {
 
 // ---- console records of guest calls ---------------------
 
-use torchsnap_console::{Level, Origin, Value};
+use torchsnap_base::console::{Level, Origin, Value};
 
-fn collecting_instance() -> (WasmGadgetInstance, torchsnap_console::Collector) {
+fn collecting_instance() -> (WasmGadgetInstance, torchsnap_base::console::Collector) {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
     let (log, collector) = collecting_console();
@@ -240,7 +240,7 @@ fn an_update_hands_out_the_id_of_its_operation() {
 fn an_update_under_a_console_that_is_off_has_no_operation() {
     let runtime = test_runtime();
     let component = compile_minimal(&runtime);
-    let console = torchsnap_console::Collector::new(false).log();
+    let console = torchsnap_base::console::Collector::new(false).log();
     let instance = runtime
         .instantiate(&gid("minimal"), &component, &console, test_caps())
         .expect("instantiate");
@@ -528,10 +528,10 @@ fn build_test_metadata_service(
 ) -> (
     Arc<torchsnap_network::website_metadata::WebsiteMetadataService>,
     tempfile::TempDir,
-    torchsnap_settings::notifier::SettingsNotifier,
+    torchsnap_base::settings::notifier::SettingsNotifier,
 ) {
     let tmp = tempfile::TempDir::new().expect("tempdir");
-    let notifier = torchsnap_settings::notifier::SettingsNotifier::new();
+    let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
     let server_base = server.base_url();
     let svc = torchsnap_network::website_metadata::WebsiteMetadataService::new(
         tmp.path().to_path_buf(),

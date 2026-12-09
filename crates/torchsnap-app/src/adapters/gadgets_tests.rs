@@ -243,6 +243,7 @@ fn enable_failure_events_and_lags_reach_the_model_and_shortcut_events_do_not() {
 use std::sync::Mutex;
 
 use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_builtin_gadgets::{ErasedSearch, Gadget, GadgetEffectSink};
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_host_api::commands::types::NativeOutcome;
@@ -250,7 +251,6 @@ use torchsnap_host_api::frecency::FrecencyStore;
 use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes};
 use torchsnap_images::icons::IconCache;
 use torchsnap_network::website_metadata::WebsiteMetadataService;
-use torchsnap_settings::notifier::SettingsNotifier;
 
 /// A native gadget that claims the search prefix `pr`, keeps what the
 /// host hands it for reporting problems and notes, and answers the

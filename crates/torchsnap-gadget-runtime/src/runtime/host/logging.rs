@@ -13,7 +13,7 @@
 use std::time::Duration;
 
 use crate::bindings;
-use torchsnap_console::{Level, Value};
+use torchsnap_base::console::{Level, Value};
 
 use super::super::GadgetState;
 

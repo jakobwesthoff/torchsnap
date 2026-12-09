@@ -24,8 +24,8 @@ disallowed-macros = [
 # `adapters/` may name them; `adapters/mod.rs` carries the one expect.
 disallowed-types = [
     { path = "torchsnap_gadget_host::GadgetHost", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_settings::FileSettingsStore", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_settings::notifier::SettingsNotifier", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_base::settings::FileSettingsStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_base::settings::notifier::SettingsNotifier", reason = "a core handle; only adapters/ may name it" },
     { path = "torchsnap_host_api::frecency::FrecencyStore", reason = "a core handle; only adapters/ may name it" },
     { path = "torchsnap_images::icons::IconCache", reason = "a core handle; only adapters/ may name it" },
     { path = "torchsnap_network::website_metadata::WebsiteMetadataService", reason = "a core handle; only adapters/ may name it" },

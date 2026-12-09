@@ -117,7 +117,7 @@ impl PageView {
                     .iter()
                     .enumerate()
                     .filter_map(move |(i, item)| match item {
-                        torchsnap_settings::page::Item::View { view, .. } => {
+                        torchsnap_base::settings::page::Item::View { view, .. } => {
                             Some(((s, i), view.clone()))
                         }
                         _ => None,

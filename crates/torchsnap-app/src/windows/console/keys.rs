@@ -7,7 +7,7 @@
 //! key bound.
 
 use gpui::{App, KeyBinding};
-use torchsnap_console::Record;
+use torchsnap_base::console::Record;
 use torchsnap_ui::actions::focus_bindings;
 use torchsnap_ui::keys::{Combo, Modifiers, runtime_binding};
 

@@ -68,9 +68,9 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use torchsnap_base::console::{Stack, file_text};
 use torchsnap_base::panics::{self, ScopeVerdict};
 use torchsnap_base::runtime;
-use torchsnap_console::{Stack, file_text};
 
 /// The crash report of the last panic: `<dir>/crash.log`.
 pub fn crash_file(dir: &Path) -> PathBuf {
@@ -122,7 +122,8 @@ impl Earlier {
     /// first. The message is cut to [`MAX_EARLIER_MESSAGE_BYTES`].
     fn push(&mut self, mut entry: PanicEntry) -> Vec<PanicEntry> {
         let before = self.0.iter().cloned().collect();
-        entry.message = torchsnap_console::cut_middle(entry.message, MAX_EARLIER_MESSAGE_BYTES);
+        entry.message =
+            torchsnap_base::console::cut_middle(entry.message, MAX_EARLIER_MESSAGE_BYTES);
         if self.0.len() == MAX_EARLIER_PANICS {
             self.0.pop_front();
         }

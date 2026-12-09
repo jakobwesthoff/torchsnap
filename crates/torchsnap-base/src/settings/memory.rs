@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
-use crate::store::{SettingChange, SettingsStore, SettingsStoreError, WriteTag};
+use crate::settings::store::{SettingChange, SettingsStore, SettingsStoreError, WriteTag};
 
 /// Settings store that keeps its keys in memory, counts saves, and
 /// can be told to fail on save.

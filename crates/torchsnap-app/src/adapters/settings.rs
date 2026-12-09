@@ -10,7 +10,7 @@ use futures::StreamExt as _;
 use futures::stream::BoxStream;
 use serde_json::Value;
 use torchsnap_base::error::SharedError;
-use torchsnap_settings::{SettingChange, SettingsStore, WriteTag};
+use torchsnap_base::settings::{SettingChange, SettingsStore, WriteTag};
 
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::PortError;

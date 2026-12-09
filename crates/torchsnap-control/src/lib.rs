@@ -43,8 +43,8 @@ pub use host::ControlHost;
 #[cfg(not(unix))]
 use unsupported::ControlServer;
 
-use torchsnap_settings::SettingsStore;
-use torchsnap_settings::notifier::{SettingsNotifier, SettingsWatch};
+use torchsnap_base::settings::SettingsStore;
+use torchsnap_base::settings::notifier::{SettingsNotifier, SettingsWatch};
 
 // =========================================================
 // ControlServer

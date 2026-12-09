@@ -62,7 +62,7 @@ use super::backend::{CheckContext, CheckOutcome, Offer, Progress, UpdateBackend,
 use super::location::LocationProblem;
 use super::release_notes::{self, ReleaseNotes};
 use super::{marker, schedule};
-use torchsnap_settings::store::SettingsStore;
+use torchsnap_base::settings::store::SettingsStore;
 
 // =========================================================
 // Settings and fixed values

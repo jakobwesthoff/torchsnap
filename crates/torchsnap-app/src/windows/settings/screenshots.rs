@@ -18,10 +18,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::test_support::screenshots::check_both;
+use torchsnap_base::settings::page::{ChoiceOption, Item, Section, SettingsPage};
 use torchsnap_control::host::BuildInfo;
 use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_platform::fake::Fake;
-use torchsnap_settings::page::{ChoiceOption, Item, Section, SettingsPage};
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 

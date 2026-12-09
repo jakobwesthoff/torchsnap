@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::*;
-use crate::{Durability, FileSettingsStore, SettingsStore};
+use crate::settings::{Durability, FileSettingsStore, SettingsStore};
 
 #[test]
 fn a_missing_or_null_value_reads_as_the_default() {
@@ -65,7 +65,7 @@ fn off_is_a_log_file_level_stored_as_the_word_off() {
 
 #[test]
 fn only_off_has_no_console_level() {
-    use torchsnap_console::Level;
+    use crate::console::Level;
     assert_eq!(FileLevel::Off.level(), None);
     for level in Level::ALL {
         assert_eq!(FileLevel::from(level).level(), Some(level), "{level:?}");
@@ -116,7 +116,7 @@ fn an_escape_mode_nobody_knows_reads_as_clear_and_is_reported() {
 
 #[test]
 fn a_console_level_becomes_the_file_level_of_the_same_name() {
-    use torchsnap_console::Level;
+    use crate::console::Level;
     let pairs = [
         (Level::Error, FileLevel::Error),
         (Level::Warn, FileLevel::Warn),
@@ -131,7 +131,7 @@ fn a_console_level_becomes_the_file_level_of_the_same_name() {
 
 #[test]
 fn the_levels_map_onto_the_consoles_in_the_same_order_and_off_comes_last() {
-    use torchsnap_console::Level;
+    use crate::console::Level;
     let levels: Vec<Level> = FileLevel::ALL.iter().filter_map(|l| l.level()).collect();
     assert_eq!(levels, Level::ALL);
     assert_eq!(FileLevel::ALL.last(), Some(&FileLevel::Off));

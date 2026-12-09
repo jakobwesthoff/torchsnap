@@ -10,8 +10,8 @@ use serde_json::json;
 use tokio::sync::broadcast;
 
 use super::*;
+use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_settings::{Durability, FileSettingsStore};
 
 fn change(key: &str, value: Value) -> SettingChange {
     SettingChange {

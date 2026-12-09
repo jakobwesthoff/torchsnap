@@ -220,15 +220,15 @@ impl Log {
 #[macro_export]
 macro_rules! record {
     ($log:expr, $level:ident, $target:expr $(, $key:ident = $value:expr)* ; $($format:tt)+) => {{
-        let log: &$crate::Log = &$log;
-        if log.wants($crate::Level::$level) {
+        let log: &$crate::console::Log = &$log;
+        if log.wants($crate::console::Level::$level) {
             log.write(
-                $crate::Level::$level,
+                $crate::console::Level::$level,
                 $target,
                 ::std::format!($($format)+),
                 ::std::vec![$((
                     ::std::stringify!($key).to_owned(),
-                    $crate::ToValue::to_value(&$value),
+                    $crate::console::ToValue::to_value(&$value),
                 )),*],
                 ::std::option::Option::None,
             );

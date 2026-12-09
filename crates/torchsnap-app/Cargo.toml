@@ -50,7 +50,6 @@ tempfile = "3"
 thiserror = "2.0.21"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 torchsnap-control = { path = "../torchsnap-control" }
-torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-builtin-gadgets = { path = "../torchsnap-builtin-gadgets" }
 torchsnap-caps = { path = "../torchsnap-caps" }
@@ -60,7 +59,6 @@ torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-host-api = { path = "../torchsnap-host-api" }
 torchsnap-images = { path = "../torchsnap-images" }
 torchsnap-network = { path = "../torchsnap-network" }
-torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
 torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }

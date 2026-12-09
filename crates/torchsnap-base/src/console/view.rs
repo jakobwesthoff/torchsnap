@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use crate::search::{CaselessNeedle, Narrowing};
 use chrono::TimeZone;
-use torchsnap_base::search::{CaselessNeedle, Narrowing};
 
 use super::collector::{Batch, MAX_RECORDS};
 use super::record::{Level, OpId, Origin, Record, format_duration};

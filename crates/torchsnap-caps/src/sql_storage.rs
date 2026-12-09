@@ -187,7 +187,7 @@ impl SqlStorageCap {
             return;
         };
         if let Some(notes) = self.host_notes.get() {
-            torchsnap_console::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
+            torchsnap_base::record!(notes.console(), Error, "gadget.cap.sql"; "{refused}");
         }
     }
 
@@ -205,7 +205,7 @@ impl SqlStorageCap {
         if taken <= self.max_bytes {
             return;
         }
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             notes.console(),
             Warn,
             "gadget.cap.sql";

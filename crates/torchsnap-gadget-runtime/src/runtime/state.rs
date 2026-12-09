@@ -22,8 +22,8 @@ use wasmtime::component::ResourceTable;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::published_catalog::PublishedCatalog;
+use torchsnap_base::console::{Log, OpId};
 use torchsnap_caps::ProvisionedCaps;
-use torchsnap_console::{Log, OpId};
 
 use super::epoch::CallBudget;
 use super::guest_output::GuestOutputs;
@@ -216,7 +216,7 @@ impl GadgetState {
                 },
             )))),
         });
-        let console = torchsnap_console::Collector::new(false).log();
+        let console = torchsnap_base::console::Collector::new(false).log();
         GadgetState::new(
             GadgetId::new("test-gadget").expect("a literal that follows the id rule"),
             wasi,

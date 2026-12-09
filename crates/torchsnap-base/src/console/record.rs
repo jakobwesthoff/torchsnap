@@ -8,7 +8,7 @@
 use std::fmt::{self, Write as _};
 use std::time::{Duration, SystemTime};
 
-use torchsnap_base::search::{CaselessNeedle, FieldValue, Haystack, LazyText, Searchable};
+use crate::search::{CaselessNeedle, FieldValue, Haystack, LazyText, Searchable};
 
 use super::detail::{Detail, MAX_DETAILS};
 use super::file_fields::field_cap;

@@ -102,7 +102,7 @@ fn a_cap_with_another_bound_bounds_the_database_at_it() {
 /// and runs VACUUM, the file is back under the bound, which holds.
 #[test]
 fn a_bound_below_the_databases_size_keeps_the_data_and_says_why_writes_fail() {
-    use torchsnap_console::{Collector, Level};
+    use torchsnap_base::console::{Collector, Level};
     use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     const MIB: u64 = 1024 * 1024;
@@ -274,7 +274,7 @@ fn a_refused_schema_of_a_cap_without_host_notes_still_fails_the_open() {
 /// gadget's console says why.
 #[test]
 fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
-    use torchsnap_console::{Collector, Level};
+    use torchsnap_base::console::{Collector, Level};
     use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
@@ -307,7 +307,7 @@ fn a_schema_that_names_an_alter_function_is_refused_with_a_console_record() {
 /// app. The gadget's console says why.
 #[test]
 fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a_console_record() {
-    use torchsnap_console::{Collector, Level};
+    use torchsnap_base::console::{Collector, Level};
     use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
@@ -346,7 +346,7 @@ fn a_schema_with_an_index_on_a_full_text_tables_internal_table_is_refused_with_a
 /// its console says when it was given up and when it ended.
 #[test]
 fn a_given_up_statement_is_a_host_note_until_it_ends() {
-    use torchsnap_console::{Collector, Level};
+    use torchsnap_base::console::{Collector, Level};
     use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
@@ -412,7 +412,7 @@ fn give_up_a_held_job(database: &GuestDatabase) -> std::sync::mpsc::Sender<()> {
 /// and the notes of the first keep showing the running statement.
 #[test]
 fn a_second_set_of_host_notes_is_ignored() {
-    use torchsnap_console::Collector;
+    use torchsnap_base::console::Collector;
     use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");
@@ -445,7 +445,7 @@ fn a_second_set_of_host_notes_is_ignored() {
 /// A database that cannot tell its size says nothing about a bound.
 #[test]
 fn a_database_that_cannot_tell_its_size_is_not_warned_about() {
-    use torchsnap_console::{Collector, Level};
+    use torchsnap_base::console::{Collector, Level};
     use torchsnap_host_api::gadget_status::{HostNotes, ProblemNotes};
 
     let tmp = TempDir::new().expect("temp dir");

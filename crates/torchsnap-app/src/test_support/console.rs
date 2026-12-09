@@ -11,7 +11,7 @@ use futures::channel::mpsc;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
-use torchsnap_console::{Batch, Level, Origin, Record};
+use torchsnap_base::console::{Batch, Level, Origin, Record};
 
 use crate::ports::console::{ConsolePort, CrashNote};
 
@@ -191,7 +191,7 @@ impl ConsolePort for FakeConsole {
                 // A dropped sender releases the gate as well.
                 torchsnap_base::best_effort::discard(gate.await, "a dropped sender releases");
             }
-            torchsnap_console::View::copy_record(&record)
+            torchsnap_base::console::View::copy_record(&record)
         }
         .boxed()
     }

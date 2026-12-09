@@ -40,12 +40,17 @@ use std::sync::{Arc, Mutex};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::test_support::gid;
 
+use torchsnap_base::console::Collector;
 use torchsnap_base::paths::ParseTimeResolver;
+use torchsnap_base::settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::page::SettingsPage;
+use torchsnap_base::settings::{
+    Durability, FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore,
+};
 use torchsnap_caps::{
     CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, PathResolverCap,
     ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
 };
-use torchsnap_console::Collector;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
@@ -56,11 +61,6 @@ use torchsnap_host_api::frecency::{FrecencyStore, GadgetFrecency};
 use torchsnap_host_api::gadget_contract::{Gadget, SettingsActionReply};
 use torchsnap_host_api::host::{HostError, OpenLimit};
 use torchsnap_network::website_metadata::WebsiteMetadataService;
-use torchsnap_settings::notifier::SettingsNotifier;
-use torchsnap_settings::page::SettingsPage;
-use torchsnap_settings::{
-    Durability, FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore,
-};
 use torchsnap_ui_kit::Primitive;
 
 // =========================================================
@@ -594,7 +594,7 @@ fn the_bangs_stats_answer_in_rows_of_label_and_value() {
 /// checked to be declared, never run.
 #[test]
 fn the_bangs_page_declares_the_refresh_action_without_running_it() {
-    use torchsnap_settings::page::Item;
+    use torchsnap_base::settings::page::Item;
 
     let page = declared_page("bangs");
     let declared = page
@@ -1255,9 +1255,9 @@ mod awake_with_a_backend {
     use std::sync::mpsc::{Receiver, Sender};
     use std::time::Duration;
 
+    use torchsnap_base::console::{Collector, Level, Log};
     use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
     use torchsnap_caps::CommandCap;
-    use torchsnap_console::{Collector, Level, Log};
     use torchsnap_gadget_manifest::GadgetId;
     use torchsnap_host_api::commands::types::Effect;
     use torchsnap_host_api::gadget_contract::{GadgetEffectSink, UserStamp};

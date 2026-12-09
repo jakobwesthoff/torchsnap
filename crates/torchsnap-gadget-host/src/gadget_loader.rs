@@ -116,7 +116,7 @@ pub fn register_builtin_gadgets(
 
     for (id, name, outcome) in outcomes {
         if let Err(error) = outcome {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 host.console(),
                 Error,
                 "gadget.load",
@@ -157,7 +157,7 @@ pub fn register_builtin_gadgets(
 
 pub fn load_wasm_gadgets(
     host: &mut crate::GadgetHost,
-    console: &torchsnap_console::Log,
+    console: &torchsnap_base::console::Log,
     source_registry: &torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
@@ -179,7 +179,7 @@ pub fn load_wasm_gadgets(
 fn load_wasm_gadgets_listing(
     bundled: BundledGadgets,
     host: &mut crate::GadgetHost,
-    console: &torchsnap_console::Log,
+    console: &torchsnap_base::console::Log,
     source_registry: &torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
@@ -265,7 +265,7 @@ fn load_wasm_gadgets_listing(
             // instead of silently.
             let gadget_id = source.manifest().gadget.id.clone();
             if !loaded_ids.insert(gadget_id.clone()) {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     console.for_gadget(gadget_id.as_str()),
                     Warn,
                     "gadget.load",
@@ -288,7 +288,7 @@ fn load_wasm_gadgets_listing(
                 .into_iter()
                 .chain(manifest.max_size_warning())
             {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     console.for_gadget(gadget_id.as_str()),
                     Warn,
                     "gadget.load",
@@ -312,7 +312,7 @@ fn load_wasm_gadgets_listing(
             }
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
-                    torchsnap_console::record!(
+                    torchsnap_base::record!(
                         console.for_gadget(gadget_id.as_str()),
                         Info,
                         "gadget.load",
@@ -427,12 +427,12 @@ fn load_failure(
 /// bridge-construction failures so the two surface identically in the
 /// console.
 fn log_loader_error(
-    console: &torchsnap_console::Log,
+    console: &torchsnap_base::console::Log,
     path: &std::path::Path,
     source_kind: torchsnap_gadget_source::source::GadgetSourceKind,
     error: &anyhow::Error,
 ) {
-    torchsnap_console::record!(
+    torchsnap_base::record!(
         console,
         Error,
         "gadget.load",
@@ -456,7 +456,7 @@ struct GadgetLoadContext<'a> {
     bundled_ids: Vec<GadgetId>,
     runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime>,
     host: &'a mut crate::GadgetHost,
-    console: &'a torchsnap_console::Log,
+    console: &'a torchsnap_base::console::Log,
     source_registry: &'a torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &'a std::path::Path,
     prov_ctx: &'a crate::ProvisioningContext,
@@ -467,7 +467,7 @@ impl<'a> GadgetLoadContext<'a> {
         bundled: BundledGadgets,
         runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime>,
         host: &'a mut crate::GadgetHost,
-        console: &'a torchsnap_console::Log,
+        console: &'a torchsnap_base::console::Log,
         source_registry: &'a torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
         app_data_dir: &'a std::path::Path,
         prov_ctx: &'a crate::ProvisioningContext,

@@ -9,7 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::host::testing::MockControlHost;
 use super::*;
-use torchsnap_settings::{Durability, FileSettingsStore};
+use torchsnap_base::settings::{Durability, FileSettingsStore};
 
 /// Send one request line over the socket and read the response line.
 async fn call(path: &std::path::Path, request: &str) -> Value {

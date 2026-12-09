@@ -1057,9 +1057,9 @@ fn watched_notes(
     gadget_id: &str,
 ) -> (
     Arc<torchsnap_host_api::gadget_status::ProblemNotes>,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
 ) {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let problems = Arc::new(torchsnap_host_api::gadget_status::ProblemNotes::default());
     pool.watch_gadget(torchsnap_host_api::gadget_status::HostNotes::new(
         &gid(gadget_id),
@@ -1083,8 +1083,8 @@ fn pictures_note(
 }
 
 fn host_records(
-    collector: &torchsnap_console::Collector,
-) -> Vec<(torchsnap_console::Level, String)> {
+    collector: &torchsnap_base::console::Collector,
+) -> Vec<(torchsnap_base::console::Level, String)> {
     collector
         .records()
         .iter()
@@ -1095,7 +1095,7 @@ fn host_records(
 
 #[test]
 fn hung_decodes_set_the_pictures_note_by_their_number_and_their_ends_clear_it() {
-    use torchsnap_console::Level;
+    use torchsnap_base::console::Level;
     let (clock, now) = manual_clock();
     let pool = ImagePool::new(2).with_clock(clock);
     let (problems, collector) = watched_notes(&pool, "g");
@@ -1166,7 +1166,7 @@ fn a_note_that_calls_into_the_pool_does_not_deadlock_it() {
     pool.watch_gadget(torchsnap_host_api::gadget_status::HostNotes::new(
         &gid("g"),
         Arc::clone(&problems),
-        torchsnap_console::Collector::new(true)
+        torchsnap_base::console::Collector::new(true)
             .log()
             .for_gadget("g"),
     ));

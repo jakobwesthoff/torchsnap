@@ -28,12 +28,12 @@ use gpui::{
     InteractiveElement as _, IntoElement, ParentElement as _, Render, Stateful, Styled as _,
     Subscription, Text, Window, div, px,
 };
-use torchsnap_control::host::BuildInfo;
-use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
-use torchsnap_settings::keys::{
+use torchsnap_base::settings::keys::{
     ConfirmDestructive, EscapeMode, GlobalShortcut, LauncherEscape, SettingKey as _, ShowInDock,
     UpdatesAutomaticChecks,
 };
+use torchsnap_control::host::BuildInfo;
+use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};

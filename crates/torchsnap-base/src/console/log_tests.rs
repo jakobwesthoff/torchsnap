@@ -5,7 +5,7 @@
 use std::cell::Cell;
 
 use super::*;
-use crate::thread::ThreadKind;
+use crate::console::thread::ThreadKind;
 
 fn on() -> Collector {
     Collector::new(true)

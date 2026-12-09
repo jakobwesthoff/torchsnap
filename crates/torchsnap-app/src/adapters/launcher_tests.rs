@@ -729,6 +729,7 @@ fn heroicons_and_emoji_have_no_file() {
 // ---- execute ----
 
 use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_builtin_gadgets::{ErasedSearch, Gadget};
 use torchsnap_gadget_host::ProvisioningContext;
 use torchsnap_gadget_source::source::GadgetSourceKind;
@@ -737,7 +738,6 @@ use torchsnap_host_api::commands::types::{
 };
 use torchsnap_host_api::frecency::FrecencyStore;
 use torchsnap_network::website_metadata::WebsiteMetadataService;
-use torchsnap_settings::notifier::SettingsNotifier;
 
 /// A gadget with one entry whose action succeeds or fails as its
 /// command says.

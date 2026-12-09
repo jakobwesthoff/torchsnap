@@ -155,8 +155,8 @@ impl FileLevel {
     }
 
     /// The console level the file takes, `None` for `Off`.
-    pub fn level(self) -> Option<torchsnap_console::Level> {
-        use torchsnap_console::Level;
+    pub fn level(self) -> Option<crate::console::Level> {
+        use crate::console::Level;
         match self {
             FileLevel::Off => None,
             FileLevel::Error => Some(Level::Error),
@@ -168,9 +168,9 @@ impl FileLevel {
     }
 }
 
-impl From<torchsnap_console::Level> for FileLevel {
-    fn from(level: torchsnap_console::Level) -> Self {
-        use torchsnap_console::Level;
+impl From<crate::console::Level> for FileLevel {
+    fn from(level: crate::console::Level) -> Self {
+        use crate::console::Level;
         match level {
             Level::Error => Self::Error,
             Level::Warn => Self::Warn,

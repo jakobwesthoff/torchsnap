@@ -1327,7 +1327,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
             let settings = super::tests::test_settings(cx);
             // The confirmation scene asks, as a user who turned that on.
             settings.update(cx, |settings, cx| {
-                settings.set::<torchsnap_settings::keys::ConfirmDestructive>(true, cx);
+                settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(true, cx);
             });
             cx.set_global(
                 LauncherWindow::new(
@@ -1768,7 +1768,7 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             settings.update(cx, |settings, cx| {
-                settings.set::<torchsnap_settings::keys::ConfirmDestructive>(true, cx);
+                settings.set::<torchsnap_base::settings::keys::ConfirmDestructive>(true, cx);
             });
             let empty_trash = SourcedEntry {
                 source: gid("fixture"),

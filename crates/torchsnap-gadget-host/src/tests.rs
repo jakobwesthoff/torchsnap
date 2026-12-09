@@ -4,10 +4,10 @@
 
 use super::*;
 use global_hotkey::hotkey::HotKey as Shortcut;
+use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 use torchsnap_host_api::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::gadget_contract::ErasedSearch;
-use torchsnap_settings::memory::MemorySettings;
 use torchsnap_ui_kit::Slot;
 
 // ---- LoadFailure -----------------------------------------
@@ -70,7 +70,7 @@ pub(super) struct MockGadget {
     may_offer_inline: bool,
     answers_root_query: bool,
     execute_response: NativeOutcome,
-    settings_page: Option<torchsnap_settings::page::SettingsPage>,
+    settings_page: Option<torchsnap_base::settings::page::SettingsPage>,
 }
 
 impl MockGadget {
@@ -90,7 +90,7 @@ impl MockGadget {
         }
     }
 
-    fn with_settings_page(mut self, page: torchsnap_settings::page::SettingsPage) -> Self {
+    fn with_settings_page(mut self, page: torchsnap_base::settings::page::SettingsPage) -> Self {
         self.settings_page = Some(page);
         self
     }
@@ -166,7 +166,7 @@ impl Gadget for MockGadget {
         Arc::from(self.views.as_slice())
     }
 
-    fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {
+    fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
         self.settings_page.clone()
     }
 }
@@ -224,7 +224,7 @@ fn shared_compile_cache(
     torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
         let mut cached = torchsnap_gadget_runtime::runtime::CachedComponent::new(
             torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
-            torchsnap_console::testing::quiet_console(),
+            torchsnap_base::console::testing::quiet_console(),
             Arc::clone(source),
             dir.to_path_buf(),
         );
@@ -246,7 +246,7 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
     let bridge = torchsnap_gadget_runtime::bridge::WasmGadgetBridge::new(
         source.manifest().clone(),
         torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
-        torchsnap_console::testing::quiet_console(),
+        torchsnap_base::console::testing::quiet_console(),
         source,
         dir,
         compile_cache,
@@ -1090,7 +1090,7 @@ fn mock_execute_returns_configured_response() {
 
 #[test]
 fn settings_pages_list_only_the_gadgets_that_declare_one() {
-    let page = torchsnap_settings::page::SettingsPage {
+    let page = torchsnap_base::settings::page::SettingsPage {
         sections: Vec::new(),
     };
     let slots = [
@@ -1821,7 +1821,7 @@ pub(crate) mod setting_dispatch {
         }
 
         /// Like `crash`, for a gadget whose failed call ran as operation `op`.
-        fn crash_in_op(&self, cause: &str, op: torchsnap_console::OpId) {
+        fn crash_in_op(&self, cause: &str, op: torchsnap_base::console::OpId) {
             let hook = self
                 .gadget
                 .crash_hook
@@ -1977,7 +1977,7 @@ pub(crate) mod setting_dispatch {
 
         let records: Vec<_> = collector.records().into_iter().skip(1).collect();
         assert_eq!(records.len(), 1, "{records:#?}");
-        assert_eq!(records[0].level, torchsnap_console::Level::Error);
+        assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
         assert_eq!(records[0].gadget.as_deref(), Some("recorder"));
         assert!(
             records[0].message.contains("gadget bug in setting_changed"),
@@ -2903,7 +2903,7 @@ pub(crate) mod setting_dispatch {
             .filter(|record| record.target == "gadget.disable")
             .collect();
         assert_eq!(records.len(), 1, "{records:#?}");
-        assert_eq!(records[0].level, torchsnap_console::Level::Error);
+        assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
         assert_eq!(records[0].gadget.as_deref(), Some("recorder"));
         assert!(
             records[0].message.contains("gadget bug in disable"),
@@ -3130,7 +3130,7 @@ pub(crate) mod setting_dispatch {
             .into_iter()
             .find(|record| record.target == "gadget.crash")
             .expect("the failed save is written to the console");
-        assert_eq!(warning.level, torchsnap_console::Level::Warn);
+        assert_eq!(warning.level, torchsnap_base::console::Level::Warn);
         assert!(warning.message.contains("disk full"), "{}", warning.message);
         assert_eq!(warning.gadget.as_deref(), Some("recorder"));
     }

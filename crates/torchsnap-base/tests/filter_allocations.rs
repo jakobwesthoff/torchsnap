@@ -11,8 +11,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
+use torchsnap_base::console::{Level, Origin, Record, ThreadKey, ThreadKind, Value};
 use torchsnap_base::search::CaselessNeedle;
-use torchsnap_console::{Level, Origin, Record, ThreadKey, ThreadKind, Value};
 
 /// The system allocator, counting the allocations of each thread.
 struct Counting;

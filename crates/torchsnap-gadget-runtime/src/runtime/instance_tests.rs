@@ -21,8 +21,8 @@ fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
 use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
 
 /// A report whose notes reach `notes` for the gadget "slowpoke".
-fn report_on(notes: &Arc<ProblemNotes>) -> (SlowReport, torchsnap_console::Collector) {
-    let collector = torchsnap_console::Collector::new(true);
+fn report_on(notes: &Arc<ProblemNotes>) -> (SlowReport, torchsnap_base::console::Collector) {
+    let collector = torchsnap_base::console::Collector::new(true);
     let report = SlowReport::new(collector.log());
     report.set_host_notes(HostNotes::new(
         &gid("slowpoke"),
@@ -130,7 +130,7 @@ fn an_old_instance_end_does_not_touch_the_new_instance_note() {
 
 #[test]
 fn without_notes_a_slow_call_is_recorded_in_the_console_only() {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let report = SlowReport::new(collector.log());
 
     report.slow("search", Duration::from_secs(2), Duration::from_secs(60));
@@ -162,7 +162,7 @@ fn a_returned_error_carries_the_gadgets_own_message() {
 
 #[test]
 fn a_trapped_call_keeps_step_and_cause_on_one_line_and_logs_the_chain() {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let op = collector.log().op("gadget.search");
     let trap = wasmtime::Error::msg("wasm trap: out of bounds")
         .context("error while executing at wasm backtrace:\n    0: 0x1f2 - search");
@@ -216,7 +216,7 @@ fn unreachable_trap() -> wasmtime::Error {
 
 #[test]
 fn a_failed_call_keeps_a_typed_error_with_the_trap() {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let op = collector.log().op("gadget.search");
 
     let error = trapped(&op, "call the gadget's query.answer()", unreachable_trap());
@@ -240,7 +240,7 @@ fn a_failed_call_keeps_a_typed_error_with_the_trap() {
 
 #[test]
 fn a_failed_call_names_the_operation_it_ran_under() {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let op = collector.log().op("gadget.search");
 
     let error = trapped(&op, "call the gadget's query.answer()", unreachable_trap());
@@ -257,7 +257,7 @@ fn a_failed_call_names_the_operation_it_ran_under() {
 
 #[test]
 fn a_failed_call_of_a_console_that_is_off_names_no_operation() {
-    let collector = torchsnap_console::Collector::new(false);
+    let collector = torchsnap_base::console::Collector::new(false);
     let op = collector.log().op("gadget.search");
 
     let error = trapped(&op, "call the gadget's query.answer()", unreachable_trap());
@@ -272,7 +272,7 @@ fn a_failed_call_of_a_console_that_is_off_names_no_operation() {
 
 #[test]
 fn a_failure_of_a_host_import_is_a_guest_call_failure_without_a_trap() {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let op = collector.log().op("gadget.search");
 
     let error = trapped(
@@ -400,7 +400,7 @@ fn an_empty_visible_range_is_a_count_of_zero_not_a_missing_range() {
 // ---- view calls through built fixtures ---------------------
 
 use crate::runtime::WasmRuntime;
-use torchsnap_console::testing::collecting_console;
+use torchsnap_base::console::testing::collecting_console;
 
 const MINIMAL: &[u8] = include_bytes!("../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
 const TRAPPING_EXECUTE: &[u8] =
@@ -413,7 +413,7 @@ fn enabled(
 ) -> (
     Arc<WasmRuntime>,
     WasmGadgetInstance,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
 ) {
     let runtime = WasmRuntime::new().expect("runtime construction succeeds");
     let component = runtime.compile(wasm).expect("compile the fixture");
@@ -447,7 +447,7 @@ fn queued_ui(event: UiEvent, seq: u64) -> UiQueued {
     }
 }
 
-fn messages(collector: &torchsnap_console::Collector) -> Vec<String> {
+fn messages(collector: &torchsnap_base::console::Collector) -> Vec<String> {
     collector
         .records()
         .iter()

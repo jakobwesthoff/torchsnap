@@ -24,9 +24,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use torchsnap_gadget_ui::Effect;
 
 use crate::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, TickSource, ViewTrees};
+use torchsnap_base::console::Collector;
+use torchsnap_base::console::testing::quiet_console;
 use torchsnap_caps::HttpCap;
-use torchsnap_console::Collector;
-use torchsnap_console::testing::quiet_console;
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_host_api::views::{
     OpenView, SessionId, UiEvent, ViewMessage, ViewSessions, ViewSink,
@@ -65,7 +65,7 @@ impl SlotLinks for TestLinks {
     fn honour(
         &self,
         _stamp: Option<UserStamp>,
-        _op: Option<torchsnap_console::OpId>,
+        _op: Option<torchsnap_base::console::OpId>,
         effects: Vec<Effect>,
     ) {
         self.honoured

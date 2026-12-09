@@ -22,9 +22,9 @@ use anyhow::Context;
 use serde_json::Value;
 use tokio::sync::broadcast;
 
-use torchsnap_base::error::Cause;
+use crate::error::Cause;
 
-use crate::migrations;
+use crate::settings::migrations;
 
 /// How many unread changes a subscriber may fall behind before it
 /// loses the oldest ones.
@@ -413,7 +413,7 @@ impl SettingsStore for FileSettingsStore {
         let entries = self.entries.lock().expect("entries lock not poisoned");
         let value = entries.get(key).cloned().unwrap_or(Value::Null);
         // No subscriber is not an error.
-        torchsnap_base::best_effort::discard(
+        crate::best_effort::discard(
             self.changes.send(SettingChange {
                 key: key.to_string(),
                 value,

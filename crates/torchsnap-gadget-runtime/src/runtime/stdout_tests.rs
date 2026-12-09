@@ -9,8 +9,8 @@
 // action. These tests read the records the prints become in the console.
 // =========================================================
 
-use torchsnap_console::testing::collecting_console;
-use torchsnap_console::{Collector, Level, Origin};
+use torchsnap_base::console::testing::collecting_console;
+use torchsnap_base::console::{Collector, Level, Origin};
 use torchsnap_gadget_manifest::test_support::gid;
 
 use super::WasmRuntime;

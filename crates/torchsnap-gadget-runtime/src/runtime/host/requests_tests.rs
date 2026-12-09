@@ -14,8 +14,8 @@ use crate::bindings::torchsnap::host::http::{
 };
 use crate::runtime::clock::FakeClock;
 use crate::runtime::requests::RequestAccess;
+use torchsnap_base::console::{Collector, FileRecord, Level, ThreadKey, ThreadKind};
 use torchsnap_caps::{CommandCap, HttpCap};
-use torchsnap_console::{Collector, FileRecord, Level, ThreadKey, ThreadKind};
 use torchsnap_gadget_source::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
 
 /// A state allowed to start requests whose console is off and whose
@@ -353,7 +353,7 @@ async fn a_start_refusal_arrives_typed_when_the_gadget_is_turning_off() {
 
 /// Polls until the console holds the audit record of a command that ran,
 /// which the command's own task writes some time after the start.
-async fn command_audit_records(collector: &Collector) -> Vec<Arc<torchsnap_console::Record>> {
+async fn command_audit_records(collector: &Collector) -> Vec<Arc<torchsnap_base::console::Record>> {
     for _ in 0..400 {
         let found: Vec<_> = collector
             .records()

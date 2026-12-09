@@ -14,7 +14,7 @@ use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use serde_json::Value;
 use torchsnap_base::error::SharedError;
-use torchsnap_settings::{SettingChange, WriteTag};
+use torchsnap_base::settings::{SettingChange, WriteTag};
 
 use gpui::{App, AppContext as _, Entity};
 

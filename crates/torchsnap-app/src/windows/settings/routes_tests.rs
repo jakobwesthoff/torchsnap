@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
+use torchsnap_base::settings::page::{Item, Section as PageSection, SettingsPage};
 use torchsnap_platform::Platform;
-use torchsnap_settings::page::{Item, Section as PageSection, SettingsPage};
 
 use super::*;
 use crate::app_state::{AppState, Models};

@@ -28,7 +28,7 @@ use wasmtime::{Config, Engine, Store, Strategy, UpdateDeadline};
 use wasmtime_wasi::WasiCtxBuilder;
 
 use crate::bindings;
-use torchsnap_console::Log;
+use torchsnap_base::console::Log;
 
 use super::CompileFailed;
 use super::epoch::{CallTiming, EpochTicker, Verdict};

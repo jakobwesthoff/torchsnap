@@ -48,8 +48,8 @@ use torchsnap_storage::StorageKey;
 
 use torchsnap_host_api::gadget_contract::Search;
 
+use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 use torchsnap_host_api::gadget_contract::{Gadget, SettingsActionReply};
-use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 /// How long before the cached app list is considered stale and
 /// a background refresh is triggered.

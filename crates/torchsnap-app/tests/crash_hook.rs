@@ -56,10 +56,10 @@ fn panics_when_asked() {
             // The hook captured the stack once and logged the panic with
             // it: the logger must not capture a second one. A failed
             // assertion is a crash, which the parent test looks for.
-            assert_eq!(torchsnap_console::Stack::captured_by_this_thread(), 1);
+            assert_eq!(torchsnap_base::console::Stack::captured_by_this_thread(), 1);
             // A recovered panic is not worth a cold symbol resolution on the
             // thread that panicked: the log file's writer thread resolves it.
-            assert_eq!(torchsnap_console::Stack::resolved_by_this_thread(), 0);
+            assert_eq!(torchsnap_base::console::Stack::resolved_by_this_thread(), 0);
             log::logger().flush();
         }
         "recovered-only" => {

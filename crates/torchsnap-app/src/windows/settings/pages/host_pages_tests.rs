@@ -6,7 +6,7 @@ use gpui::{
     AppContext as _, Context, IntoElement, Modifiers, MouseButton, ParentElement as _, Render,
     Styled as _, TestAppContext, VisualTestContext, WindowHandle, div, point, px,
 };
-use torchsnap_settings::page::{CallProblem, PageNamespace};
+use torchsnap_base::settings::page::{CallProblem, PageNamespace};
 
 use super::*;
 use crate::models::settings::SettingsModel;

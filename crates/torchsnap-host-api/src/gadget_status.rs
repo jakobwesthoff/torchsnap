@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-use torchsnap_console::{Level, Log};
+use torchsnap_base::console::{Level, Log};
 use torchsnap_gadget_manifest::GadgetId;
 
 /// The console target of the records host notes write.

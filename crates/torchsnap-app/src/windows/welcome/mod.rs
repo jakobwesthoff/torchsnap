@@ -25,9 +25,9 @@ use gpui::{
     Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
     RenderImage, Stateful, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
+use torchsnap_base::settings::keys::UpdatesAutomaticChecks;
 use torchsnap_host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::MainThreadPlatform;
-use torchsnap_settings::keys::UpdatesAutomaticChecks;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::actions::{FocusCycling as _, focus_bindings, keep_focus};

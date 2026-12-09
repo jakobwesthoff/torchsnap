@@ -52,7 +52,7 @@ fn write_crash(dir: &tempfile::TempDir) {
     std::fs::write(crate::crash::crash_file(dir.path()), REPORT).expect("write");
 }
 
-fn notes(console: &CoreConsole) -> Vec<Arc<torchsnap_console::Record>> {
+fn notes(console: &CoreConsole) -> Vec<Arc<torchsnap_base::console::Record>> {
     console
         .collector
         .records()
@@ -220,13 +220,15 @@ fn copy_text_resolves_the_details_of_a_record_off_the_calling_thread() {
     let _serial = crate::test_support::log_capture::stack_serial();
     let dir = tempfile::tempdir().expect("tempdir");
     let console = console(&dir, true);
-    let mut record = torchsnap_console::Record::new(
+    let mut record = torchsnap_base::console::Record::new(
         Level::Error,
-        torchsnap_console::Origin::Host,
+        torchsnap_base::console::Origin::Host,
         "t",
         "copied record",
     );
-    record.details = vec![torchsnap_console::Detail::stack(Stack::capture_unbudgeted())];
+    record.details = vec![torchsnap_base::console::Detail::stack(
+        Stack::capture_unbudgeted(),
+    )];
 
     let text = futures::executor::block_on(console.copy_text(Arc::new(record)));
 
@@ -284,15 +286,15 @@ fn the_sink_hands_log_records_to_the_collector() {
 
 fn store_with(dir: &tempfile::TempDir, enabled: Option<bool>) -> Arc<dyn SettingsStore> {
     let store: Arc<dyn SettingsStore> = Arc::new(
-        torchsnap_settings::FileSettingsStore::open(
+        torchsnap_base::settings::FileSettingsStore::open(
             dir.path().join("settings.json"),
-            torchsnap_settings::Durability::Synced,
+            torchsnap_base::settings::Durability::Synced,
         )
         .expect("opens"),
     );
     if let Some(enabled) = enabled {
         store.set(
-            torchsnap_settings::console_start::SETTING_KEY,
+            torchsnap_base::settings::console_start::SETTING_KEY,
             serde_json::json!(enabled),
         );
     }

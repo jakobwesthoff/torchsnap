@@ -15,8 +15,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{Action, App, Entity, Global, Menu, MenuItem, OsAction, SystemMenuType};
+use torchsnap_base::settings::keys::{DevConsoleEnabled, ShowInDock};
 use torchsnap_platform::{MainThreadPlatform, NativeWindow};
-use torchsnap_settings::keys::{DevConsoleEnabled, ShowInDock};
 use torchsnap_ui::text::text_field;
 
 use crate::actions;

@@ -27,10 +27,10 @@ use std::time::Instant;
 
 use chrono::{DateTime, FixedOffset, Local};
 use gpui::{App, Global, RenderImage, Subscription};
-use torchsnap_platform::{MainThreadPlatform, MascotStore};
-use torchsnap_settings::keys::{
+use torchsnap_base::settings::keys::{
     MascotMode as MascotModeKey, RandomMascots, SettingKey as _, ShowNsfwMascots,
 };
+use torchsnap_platform::{MainThreadPlatform, MascotStore};
 
 use super::Launcher;
 use super::mascot_data::{self, MascotData, ORIGINAL};

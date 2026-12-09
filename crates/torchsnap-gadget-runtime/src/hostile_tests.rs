@@ -20,8 +20,8 @@ use super::tests::{
 };
 use super::*;
 use crate::runtime::WasmRuntime;
-use torchsnap_console::Level;
-use torchsnap_console::testing::collecting_console;
+use torchsnap_base::console::Level;
+use torchsnap_base::console::testing::collecting_console;
 use torchsnap_gadget_source::source::DirectorySource;
 
 use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_DELAY};
@@ -32,7 +32,7 @@ use torchsnap_gadget_ui::limits::{
 
 type Opened = (
     torchsnap_host_api::views::ViewMessage,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
 );
 
 /// Capabilities that let the fixture import `http`: one origin that no
@@ -51,7 +51,7 @@ fn hostile_bridge(
     tmp: &std::path::Path,
     limits: crate::runtime::limits::GuestLimits,
     origin: &str,
-) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector) {
+) -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("hostile-ui-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
@@ -74,7 +74,7 @@ fn hostile_bridge(
 
 fn default_hostile_bridge(
     tmp: &std::path::Path,
-) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector) {
+) -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
     hostile_bridge(tmp, Default::default(), "https://granted.test")
 }
 
@@ -125,7 +125,7 @@ fn eventually(limit: std::time::Duration, mut condition: impl FnMut() -> bool) -
     true
 }
 
-fn gadget_records(collector: &torchsnap_console::Collector) -> Vec<String> {
+fn gadget_records(collector: &torchsnap_base::console::Collector) -> Vec<String> {
     collector
         .records()
         .iter()

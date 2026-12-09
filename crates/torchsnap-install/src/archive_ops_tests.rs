@@ -69,7 +69,7 @@ fn remove_reports_both_forms_when_present() {
 // Deferred uninstall cleanup
 // =========================================================
 
-use torchsnap_settings::memory::MemorySettings;
+use torchsnap_base::settings::memory::MemorySettings;
 
 fn with_gadget_state(paths: &InstallPaths, id: &str) {
     std::fs::create_dir_all(paths.home(&gid(id))).expect("create gadget home");
@@ -129,8 +129,8 @@ fn startup_processing_deletes_state_settings_and_marker() {
 /// history of the one that went.
 #[test]
 fn startup_processing_deletes_the_usage_history_of_the_gadget() {
+    use torchsnap_base::settings::notifier::SettingsNotifier;
     use torchsnap_host_api::frecency::FrecencyStore;
-    use torchsnap_settings::notifier::SettingsNotifier;
 
     let (root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");

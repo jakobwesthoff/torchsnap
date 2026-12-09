@@ -14,7 +14,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 
 use super::*;
-use torchsnap_console::Collector;
+use torchsnap_base::console::Collector;
 use torchsnap_host_api::commands::types::NativeOutcome;
 use torchsnap_host_api::gadget_contract::ErasedSearch;
 use torchsnap_host_api::gadget_status::HostNoteKind;

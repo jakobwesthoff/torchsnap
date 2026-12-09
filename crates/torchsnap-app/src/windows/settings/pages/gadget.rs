@@ -18,10 +18,10 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use serde_json::json;
+use torchsnap_base::settings::page::Item;
 use torchsnap_builtin_gadgets::PrefixClaim;
 use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_platform::MainThreadPlatform;
-use torchsnap_settings::page::Item;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;

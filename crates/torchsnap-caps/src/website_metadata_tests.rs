@@ -4,7 +4,7 @@
 
 use super::*;
 use tempfile::TempDir;
-use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 
 fn make_cap() -> (WebsiteMetadataCap, TempDir, SettingsNotifier) {
     let tmp = TempDir::new().expect("temp dir");

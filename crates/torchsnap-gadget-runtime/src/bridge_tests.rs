@@ -15,7 +15,7 @@ use super::*;
 use crate::runtime::WasmRuntime;
 use crate::runtime::lane::{Event, Queued};
 use crate::runtime::requests::Stamp;
-use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_source::source::DirectorySource;
 use torchsnap_gadget_ui::Effect;
@@ -286,7 +286,7 @@ fn bridge_with_manifest_extra(
 fn bridge_declaring_api(
     api: &str,
     app_data_dir: &std::path::Path,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("minimal-gadget");
     let fixture_manifest = std::fs::read_to_string(fixture_path.join("manifest.toml"))
         .expect("fixture manifest is readable");
@@ -328,11 +328,11 @@ fn wit_name(interface: &str) -> String {
 }
 
 /// The messages of the records of `collector` at warn level.
-fn warnings(collector: &torchsnap_console::Collector) -> Vec<String> {
+fn warnings(collector: &torchsnap_base::console::Collector) -> Vec<String> {
     collector
         .records()
         .iter()
-        .filter(|record| record.level == torchsnap_console::Level::Warn)
+        .filter(|record| record.level == torchsnap_base::console::Level::Warn)
         .map(|record| record.message.clone())
         .collect()
 }
@@ -607,7 +607,7 @@ fn async_bridge_edited(
     context: Log,
     edit: impl FnOnce(&mut crate::manifest::Manifest),
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
-    let notifier = torchsnap_settings::notifier::SettingsNotifier::new();
+    let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
     let service = torchsnap_network::website_metadata::WebsiteMetadataService::new(
         dir.join("metadata"),
         &notifier,
@@ -702,12 +702,12 @@ fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
 }
 
 /// The warnings the console holds about effects.
-fn effect_warnings(collector: &torchsnap_console::Collector) -> Vec<String> {
+fn effect_warnings(collector: &torchsnap_base::console::Collector) -> Vec<String> {
     collector
         .records()
         .iter()
         .filter(|record| {
-            record.level == torchsnap_console::Level::Warn && record.target == "gadget.effect"
+            record.level == torchsnap_base::console::Level::Warn && record.target == "gadget.effect"
         })
         .map(|record| record.message.clone())
         .collect()
@@ -878,7 +878,7 @@ fn assert_start_undone(bridge: &WasmGadgetBridge) {
 fn test_bridge_collecting(
     fixture: &str,
     app_data_dir: &std::path::Path,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
         DirectorySource::open(std::path::Path::new(FIXTURE_ROOT).join(fixture))
             .expect("open the fixture"),
@@ -901,7 +901,7 @@ fn test_bridge_collecting(
 
 /// How often the host called the guest's `disable`, whether it ran or
 /// failed: either way the call writes a record about it.
-fn guest_disables(collector: &torchsnap_console::Collector) -> usize {
+fn guest_disables(collector: &torchsnap_base::console::Collector) -> usize {
     collector
         .records()
         .iter()
@@ -1354,9 +1354,9 @@ fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_t
 /// The first console record of `collector` from now on that
 /// `matches`, waited for at most ten seconds.
 fn next_record_matching(
-    collector: &torchsnap_console::Collector,
-    matches: impl Fn(&torchsnap_console::Record) -> bool,
-) -> Option<Arc<torchsnap_console::Record>> {
+    collector: &torchsnap_base::console::Collector,
+    matches: impl Fn(&torchsnap_base::console::Record) -> bool,
+) -> Option<Arc<torchsnap_base::console::Record>> {
     let mut subscription = collector.subscribe().expect("collecting");
     torchsnap_base::runtime::block_on(async {
         tokio::time::timeout(std::time::Duration::from_secs(10), async {
@@ -1617,7 +1617,7 @@ fn quit_after_shutdown_began_closes_an_open_session_once() {
 }
 
 /// The records of the guest's `ui.close` and `disable` calls, in order.
-fn closes_and_disables(collector: &torchsnap_console::Collector) -> Vec<&'static str> {
+fn closes_and_disables(collector: &torchsnap_base::console::Collector) -> Vec<&'static str> {
     collector
         .records()
         .iter()
@@ -1727,7 +1727,7 @@ fn disable_calls_no_close_for_a_session_whose_open_never_ran() {
 /// A bridge whose disable cuts a running call after 200 ms.
 fn cutting_views_bridge(
     tmp: &std::path::Path,
-) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector) {
+) -> (Arc<WasmGadgetBridge>, torchsnap_base::console::Collector) {
     let (bridge, collector) = test_bridge_collecting("views-gadget", tmp);
     let bridge = bridge.with_teardown_times(
         std::time::Duration::from_millis(200),
@@ -2115,9 +2115,11 @@ fn enable_refuses_a_declared_shortcut_the_component_cannot_handle() {
 }
 
 /// A settings page of one section that holds `item`.
-fn page_of(item: torchsnap_settings::page::Item) -> torchsnap_settings::page::SettingsPage {
-    torchsnap_settings::page::SettingsPage {
-        sections: vec![torchsnap_settings::page::Section {
+fn page_of(
+    item: torchsnap_base::settings::page::Item,
+) -> torchsnap_base::settings::page::SettingsPage {
+    torchsnap_base::settings::page::SettingsPage {
+        sections: vec![torchsnap_base::settings::page::Section {
             title: None,
             items: vec![item],
         }],
@@ -2126,7 +2128,7 @@ fn page_of(item: torchsnap_settings::page::Item) -> torchsnap_settings::page::Se
 
 #[test]
 fn enable_refuses_settings_stats_or_actions_the_component_cannot_answer() {
-    use torchsnap_settings::page::{ActionStyle, Item};
+    use torchsnap_base::settings::page::{ActionStyle, Item};
     let stats = Item::Stats {
         label: None,
         source: "counts".to_owned(),
@@ -2160,7 +2162,7 @@ fn enable_refuses_settings_stats_or_actions_the_component_cannot_answer() {
 
 #[test]
 fn enable_takes_a_settings_page_without_stats_or_actions_without_gadget_events() {
-    use torchsnap_settings::page::Item;
+    use torchsnap_base::settings::page::Item;
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = bridge_with_manifest("lifecycle-only-gadget", tmp.path(), |manifest| {
         manifest.settings_page = Some(page_of(Item::Note {
@@ -2200,7 +2202,7 @@ fn a_call_for_an_export_the_component_lacks_fails_naming_the_interface() {
 pub(super) fn collecting_bridge(
     fixture: &str,
     dir: &std::path::Path,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     collecting_bridge_with(fixture, dir, test_caps())
 }
 
@@ -2209,7 +2211,7 @@ pub(super) fn collecting_bridge_with(
     fixture: &str,
     dir: &std::path::Path,
     caps: Arc<torchsnap_caps::ProvisionedCaps>,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
@@ -2721,10 +2723,10 @@ fn shortcut_defaults_are_stored_under_the_keys_settings_pages_use() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let bridge = bridge_with_manifest_extra(TWO_SHORTCUTS, tmp.path());
 
-    let store: Arc<dyn torchsnap_settings::SettingsStore> = Arc::new(
-        torchsnap_settings::FileSettingsStore::open(
+    let store: Arc<dyn torchsnap_base::settings::SettingsStore> = Arc::new(
+        torchsnap_base::settings::FileSettingsStore::open(
             tmp.path().join("settings.json"),
-            torchsnap_settings::Durability::Synced,
+            torchsnap_base::settings::Durability::Synced,
         )
         .expect("opens settings"),
     );
@@ -3202,7 +3204,7 @@ fn an_action_that_works_names_its_command_in_the_file_at_level_debug() {
     let (context, collector) = collecting_console();
     collector.set_enabled(false);
     collector.set_file_level(Level::Debug);
-    let seen: Arc<Mutex<Vec<torchsnap_console::FileRecord>>> = Arc::default();
+    let seen: Arc<Mutex<Vec<torchsnap_base::console::FileRecord>>> = Arc::default();
     let sink = Arc::clone(&seen);
     assert!(collector.set_file_mirror(move |record| {
         sink.lock().expect("never poisoned").push(record.clone());
@@ -3252,7 +3254,7 @@ fn a_trap_with_the_console_off_reaches_the_file_with_its_backtrace_and_its_event
     let manifest = source.manifest().clone();
     let (context, collector) = collecting_console();
     collector.set_enabled(false);
-    let seen: Arc<Mutex<Vec<torchsnap_console::FileRecord>>> = Arc::default();
+    let seen: Arc<Mutex<Vec<torchsnap_base::console::FileRecord>>> = Arc::default();
     let sink = Arc::clone(&seen);
     assert!(collector.set_file_mirror(move |record| {
         sink.lock().expect("never poisoned").push(record.clone());
@@ -3420,7 +3422,7 @@ fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
     let (context, collector) = collecting_console();
     collector.set_enabled(false);
     collector.set_file_level(Level::Debug);
-    let seen: Arc<Mutex<Vec<torchsnap_console::FileRecord>>> = Arc::default();
+    let seen: Arc<Mutex<Vec<torchsnap_base::console::FileRecord>>> = Arc::default();
     let sink = Arc::clone(&seen);
     assert!(collector.set_file_mirror(move |record| {
         sink.lock().expect("never poisoned").push(record.clone());
@@ -3459,15 +3461,17 @@ fn the_file_copy_of_the_update_record_keeps_a_url_in_its_events() {
 }
 
 /// The text of the field `key` of a console record, `None` when it has none.
-fn text_field(record: &torchsnap_console::Record, key: &str) -> Option<String> {
+fn text_field(record: &torchsnap_base::console::Record, key: &str) -> Option<String> {
     record.fields.iter().find_map(|(name, value)| match value {
-        torchsnap_console::Value::Text(text) if name == key => Some(text.clone()),
+        torchsnap_base::console::Value::Text(text) if name == key => Some(text.clone()),
         _ => None,
     })
 }
 
 /// The `gadget.update` records of a collector, oldest first.
-fn update_records(collector: &torchsnap_console::Collector) -> Vec<Arc<torchsnap_console::Record>> {
+fn update_records(
+    collector: &torchsnap_base::console::Collector,
+) -> Vec<Arc<torchsnap_base::console::Record>> {
     collector
         .records()
         .into_iter()
@@ -3477,9 +3481,9 @@ fn update_records(collector: &torchsnap_console::Collector) -> Vec<Arc<torchsnap
 
 /// The record of the update that took the action `command`.
 fn update_taking(
-    collector: &torchsnap_console::Collector,
+    collector: &torchsnap_base::console::Collector,
     command: &str,
-) -> Arc<torchsnap_console::Record> {
+) -> Arc<torchsnap_base::console::Record> {
     let needle = format!("action {command}");
     update_records(collector)
         .into_iter()
@@ -3491,8 +3495,8 @@ fn async_action(mode: &str) -> Queued {
     act(&serde_json::json!({ "Do": mode }).to_string())
 }
 
-fn request_thread(number: u64) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Request, number)
+fn request_thread(number: u64) -> torchsnap_base::console::ThreadKey {
+    torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Request, number)
 }
 
 /// The thread `request:<n>` is how a request is found: the record of the
@@ -3765,7 +3769,11 @@ pub(super) fn finishes_within_ten_seconds(work: impl FnOnce() + Send + 'static) 
 /// it writes and the causes a crash hook hears.
 fn cutting_bridge(
     tmp: &std::path::Path,
-) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector, Causes) {
+) -> (
+    Arc<WasmGadgetBridge>,
+    torchsnap_base::console::Collector,
+    Causes,
+) {
     cutting_bridge_under(tmp, test_runtime())
 }
 
@@ -3773,7 +3781,11 @@ fn cutting_bridge(
 fn cutting_bridge_under(
     tmp: &std::path::Path,
     runtime: Arc<WasmRuntime>,
-) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector, Causes) {
+) -> (
+    Arc<WasmGadgetBridge>,
+    torchsnap_base::console::Collector,
+    Causes,
+) {
     cutting_bridge_configured(tmp, runtime, |bridge| bridge)
 }
 
@@ -3783,7 +3795,11 @@ fn cutting_bridge_configured(
     tmp: &std::path::Path,
     runtime: Arc<WasmRuntime>,
     configure: impl FnOnce(WasmGadgetBridge) -> WasmGadgetBridge,
-) -> (Arc<WasmGadgetBridge>, torchsnap_console::Collector, Causes) {
+) -> (
+    Arc<WasmGadgetBridge>,
+    torchsnap_base::console::Collector,
+    Causes,
+) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("bounds-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open the fixture"));
@@ -3974,7 +3990,7 @@ fn catalog_ids(bridge: &WasmGadgetBridge) -> Vec<String> {
         .collect()
 }
 
-fn catalog_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+fn catalog_bridge(tmp: &std::path::Path) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let (bridge, collector, _probe) = catalog_bridge_probed(tmp);
     (bridge, collector)
 }
@@ -3985,7 +4001,7 @@ fn catalog_bridge_probed(
     tmp: &std::path::Path,
 ) -> (
     WasmGadgetBridge,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
     Arc<TestProbe>,
 ) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("catalog-gadget");
@@ -4009,7 +4025,7 @@ fn catalog_bridge_probed(
     (bridge, collector, probe)
 }
 
-fn catalog_records(collector: &torchsnap_console::Collector, level: Level) -> Vec<String> {
+fn catalog_records(collector: &torchsnap_base::console::Collector, level: Level) -> Vec<String> {
     collector
         .records()
         .into_iter()
@@ -4377,7 +4393,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         .records()
         .into_iter()
         .filter(|record| {
-            record.target == "gadget.lane" && record.level == torchsnap_console::Level::Warn
+            record.target == "gadget.lane" && record.level == torchsnap_base::console::Level::Warn
         })
         .map(|record| record.message.clone())
         .collect();
@@ -4798,7 +4814,7 @@ fn a_switch_that_goes_off_before_the_instance_exists_still_cuts_the_start() {
 fn bridge_whose_start_ends_with(
     tmp: &std::path::Path,
     at_the_end: impl Fn(&WasmGadgetBridge) + Send + Sync + 'static,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let (bridge, collector) = test_bridge_collecting("minimal-gadget", tmp);
     let (bridge, probe) = probed(bridge);
     *probe.after_start.lock().expect("not poisoned") = Some(Box::new(at_the_end));
@@ -4916,7 +4932,7 @@ fn a_gadget_that_is_not_starting_ignores_an_abort() {
 // ---- calls that find no instance -------------------------
 
 /// The level and text of every `gadget.bridge` record of `collector`.
-fn bridge_records(collector: &torchsnap_console::Collector) -> Vec<(Level, String)> {
+fn bridge_records(collector: &torchsnap_base::console::Collector) -> Vec<(Level, String)> {
     collector
         .records()
         .iter()
@@ -4962,7 +4978,7 @@ fn a_stats_call_dispatched_while_the_gadget_starts_writes_a_debug_record() {
 }
 
 /// A gadget whose `enable()` failed, and its records.
-fn failed_start() -> (WasmGadgetBridge, torchsnap_console::Collector) {
+fn failed_start() -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, collector) = test_bridge_collecting("failing-enable-gadget", tmp.path());
     Gadget::enable(&bridge).expect_err("the fixture's enable fails");
@@ -5503,7 +5519,7 @@ migrations = ["migrations/001_init.sql"]
 /// `app_data`, and the collector of its records.
 fn sql_transaction_bridge(
     app_data: &std::path::Path,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget");
     let migration = std::fs::read_to_string(fixture_path.join("migrations/001_init.sql"))
         .expect("read the migration");
@@ -5517,7 +5533,7 @@ fn sql_transaction_bridge_migrating(
     app_data: &std::path::Path,
     migration: String,
     limit: std::time::Duration,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     sql_transaction_bridge_on(test_runtime(), app_data, migration, limit)
 }
 
@@ -5528,7 +5544,7 @@ fn sql_transaction_bridge_on(
     app_data: &std::path::Path,
     migration: String,
     limit: std::time::Duration,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
@@ -5650,7 +5666,8 @@ fn a_rolled_back_transaction_leaves_a_warning_about_the_gadget() {
         .records()
         .into_iter()
         .filter(|record| {
-            record.level == torchsnap_console::Level::Warn && record.target == "gadget.cap.sql"
+            record.level == torchsnap_base::console::Level::Warn
+                && record.target == "gadget.cap.sql"
         })
         .map(|record| (record.gadget.clone(), record.message.clone()))
         .collect();
@@ -5691,7 +5708,7 @@ fn an_instance_that_closed_its_transactions_ends_without_a_warning() {
 /// enabled, and the collector of its records.
 fn transaction_task_bridge(
     app_data: &std::path::Path,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     sql_fixture_bridge("transaction-task-gadget", app_data)
 }
 
@@ -5701,7 +5718,7 @@ fn transaction_task_bridge(
 fn sql_fixture_bridge(
     fixture: &str,
     app_data: &std::path::Path,
-) -> (WasmGadgetBridge, torchsnap_console::Collector) {
+) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
     let migration = std::fs::read_to_string(fixture_path.join("migrations/001_init.sql"))
         .expect("read the migration");
@@ -6060,7 +6077,7 @@ fn bridge_whose_migrations_are_cut_by(
     cut: fn(&WasmGadgetBridge),
 ) -> (
     Arc<WasmGadgetBridge>,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
     std::sync::mpsc::Receiver<anyhow::Result<()>>,
 ) {
     let (bridge, collector) = sql_transaction_bridge_migrating(
@@ -6088,7 +6105,7 @@ fn bridge_whose_migrations_are_cut_by(
 /// migrations' ten, as cut, with nothing left of it and no error record.
 fn assert_migrations_were_cut(
     bridge: &WasmGadgetBridge,
-    collector: &torchsnap_console::Collector,
+    collector: &torchsnap_base::console::Collector,
     answer: &std::sync::mpsc::Receiver<anyhow::Result<()>>,
 ) {
     let started = answer
@@ -6407,7 +6424,7 @@ fn migrating_bridge(
     during: impl FnOnce(&HandTimers, &AtomicBool) + Send + 'static,
 ) -> (
     WasmGadgetBridge,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
     Arc<HandTimers>,
 ) {
     let storage = Arc::new(torchsnap_caps::SqlStorageCap::new(
@@ -6446,7 +6463,7 @@ fn migrating_bridge(
 }
 
 /// The records of the database's open, as level and message.
-fn migration_records(collector: &torchsnap_console::Collector) -> Vec<(Level, String)> {
+fn migration_records(collector: &torchsnap_base::console::Collector) -> Vec<(Level, String)> {
     collector
         .records()
         .into_iter()
@@ -6777,7 +6794,7 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
         torchsnap_host_api::gadget_status::HostNotes::new(
             &gid("lifecycle-only-gadget"),
             Arc::clone(&notes),
-            torchsnap_console::Collector::new(true).log(),
+            torchsnap_base::console::Collector::new(true).log(),
         ),
     );
     storage
@@ -6906,7 +6923,7 @@ struct RecordedLinks {
         )>,
     >,
     /// The operation each of the `honoured` calls named.
-    honoured_ops: Mutex<Vec<Option<torchsnap_console::OpId>>>,
+    honoured_ops: Mutex<Vec<Option<torchsnap_base::console::OpId>>>,
     failures: Mutex<Vec<String>>,
 }
 
@@ -6921,7 +6938,7 @@ impl SlotLinks for RecordedLinks {
     fn honour(
         &self,
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
-        op: Option<torchsnap_console::OpId>,
+        op: Option<torchsnap_base::console::OpId>,
         effects: Vec<Effect>,
     ) {
         self.honoured_ops.lock().expect("not poisoned").push(op);
@@ -6937,7 +6954,7 @@ struct TargetRig {
     /// `None` when the target was built over links that are gone.
     links: Option<Arc<RecordedLinks>>,
     table: Arc<RequestTable>,
-    collector: torchsnap_console::Collector,
+    collector: torchsnap_base::console::Collector,
     bridge: Arc<WasmGadgetBridge>,
     _tmp: tempfile::TempDir,
 }
@@ -6992,7 +7009,7 @@ fn target_rig(fixture: &str, links_alive: bool) -> TargetRig {
 
 fn target_rig_over(
     bridge: Arc<WasmGadgetBridge>,
-    collector: torchsnap_console::Collector,
+    collector: torchsnap_base::console::Collector,
     tmp: tempfile::TempDir,
     links_alive: bool,
 ) -> TargetRig {
@@ -7384,7 +7401,7 @@ fn a_close_the_guest_never_finishes_reports_the_failure_to_the_slot() {
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
     let rig = target_rig_over(
         Arc::clone(&bridge),
-        torchsnap_console::Collector::new(true),
+        torchsnap_base::console::Collector::new(true),
         tmp,
         true,
     );
@@ -7425,17 +7442,17 @@ fn a_completion_for_a_lane_that_was_never_bound_is_dropped() {
     });
 }
 
-fn session_thread(number: u64) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Session, number)
+fn session_thread(number: u64) -> torchsnap_base::console::ThreadKey {
+    torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Session, number)
 }
 
 /// The threads of the records `target` wrote to the console whose message
 /// holds `part`.
 fn threads_of_records(
-    collector: &torchsnap_console::Collector,
+    collector: &torchsnap_base::console::Collector,
     target: &str,
     part: &str,
-) -> Vec<Vec<torchsnap_console::ThreadKey>> {
+) -> Vec<Vec<torchsnap_base::console::ThreadKey>> {
     collector
         .records()
         .iter()
@@ -7485,7 +7502,9 @@ fn the_open_the_updates_and_the_close_of_a_session_are_in_its_thread() {
 // ----- the records after a call are written under its operation ------------
 
 /// The operation of the newest record the gadget's `update` calls wrote.
-fn last_update_op(collector: &torchsnap_console::Collector) -> Option<torchsnap_console::OpId> {
+fn last_update_op(
+    collector: &torchsnap_base::console::Collector,
+) -> Option<torchsnap_base::console::OpId> {
     collector
         .records()
         .iter()
@@ -7496,10 +7515,10 @@ fn last_update_op(collector: &torchsnap_console::Collector) -> Option<torchsnap_
 
 /// The newest record of `target` that has the message `text`.
 fn record_saying(
-    collector: &torchsnap_console::Collector,
+    collector: &torchsnap_base::console::Collector,
     target: &str,
     text: &str,
-) -> Arc<torchsnap_console::Record> {
+) -> Arc<torchsnap_base::console::Record> {
     collector
         .records()
         .into_iter()
@@ -7508,7 +7527,12 @@ fn record_saying(
 }
 
 /// An operation of the rig's console that a call could have run under.
-fn some_call(rig: &TargetRig) -> (torchsnap_console::Operation, torchsnap_console::OpId) {
+fn some_call(
+    rig: &TargetRig,
+) -> (
+    torchsnap_base::console::Operation,
+    torchsnap_base::console::OpId,
+) {
     let call = rig.collector.log().op("gadget.update");
     let id = call
         .id()
@@ -7517,7 +7541,7 @@ fn some_call(rig: &TargetRig) -> (torchsnap_console::Operation, torchsnap_consol
 }
 
 /// The records of `target` the rig's console collected.
-fn collected(rig: &TargetRig, target: &str) -> Vec<Arc<torchsnap_console::Record>> {
+fn collected(rig: &TargetRig, target: &str) -> Vec<Arc<torchsnap_base::console::Record>> {
     rig.collector
         .records()
         .into_iter()
@@ -7652,8 +7676,8 @@ fn the_effect_drops_of_a_view_call_join_its_operation() {
 
 // ----- timers are threads ----------------------------------------
 
-fn timer_thread(key: &str) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Timer, key)
+fn timer_thread(key: &str) -> torchsnap_base::console::ThreadKey {
+    torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Timer, key)
 }
 
 #[test]
@@ -7696,7 +7720,7 @@ fn two_ticks_of_a_timer_share_its_thread_and_another_timer_has_its_own() {
             record
                 .threads
                 .iter()
-                .any(|thread| thread.kind == torchsnap_console::ThreadKind::Timer)
+                .any(|thread| thread.kind == torchsnap_base::console::ThreadKind::Timer)
         })
         .map(|record| record.threads.clone())
         .collect();

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::{Map, Value, json};
-use torchsnap_settings::WriteTag;
+use torchsnap_base::settings::WriteTag;
 
 use super::*;
 

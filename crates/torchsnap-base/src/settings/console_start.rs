@@ -7,7 +7,7 @@
 
 use serde_json::json;
 
-use torchsnap_console::{Collector, Level};
+use crate::console::{Collector, Level};
 
 use super::SettingsStore;
 use super::keys::{self, LogFileLevel, SettingKey as _};
@@ -35,7 +35,7 @@ pub fn start(store: &dyn SettingsStore, notifier: &SettingsNotifier) -> Collecto
 
     let mut watch = notifier.watch_with_initial::<bool>(SETTING_KEY, json!(stored));
     let followed = collector.clone();
-    torchsnap_base::runtime::spawn(async move {
+    crate::runtime::spawn(async move {
         while let Some(enabled) = watch.changed().await {
             followed.set_enabled(enabled);
         }
@@ -47,7 +47,7 @@ pub fn start(store: &dyn SettingsStore, notifier: &SettingsNotifier) -> Collecto
         stored_level.unwrap_or(serde_json::Value::Null),
     );
     let level_followed = collector.clone();
-    torchsnap_base::runtime::spawn(async move {
+    crate::runtime::spawn(async move {
         while let Some(value) = level_watch.changed().await {
             level_followed.set_file_level(file_level(Some(&value)));
         }

@@ -15,11 +15,11 @@ use tempfile::TempDir;
 
 use crate::bindings::torchsnap::host::website_metadata as wit;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_caps::{
     ClipboardCap, HttpCap, OpenerCap, PathResolverCap, ProvisionedCaps, WebsiteMetadataCap,
 };
 use torchsnap_network::website_metadata::WebsiteMetadataService;
-use torchsnap_settings::notifier::SettingsNotifier;
 
 struct ShimEnv {
     server: MockServer,
@@ -92,7 +92,7 @@ fn make_env(enabled: bool) -> ShimEnv {
         })))),
     });
 
-    let console = torchsnap_console::Collector::new(false).log();
+    let console = torchsnap_base::console::Collector::new(false).log();
     let state = GadgetState::new(
         gid("test-gadget"),
         WasiCtxBuilder::new().build(),
@@ -305,10 +305,10 @@ async fn shim_maps_native_hero_icon_to_wit_variant() {
 fn failure_records(
     env: &mut ShimEnv,
     domain: &str,
-) -> Vec<std::sync::Arc<torchsnap_console::Record>> {
+) -> Vec<std::sync::Arc<torchsnap_base::console::Record>> {
     use super::super::test_support::{OP, failures};
 
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     env.state.console = collector.log().for_gadget("test-gadget");
     env.state.current_op = Some(OP);
     lookup_sync(&mut env.state, domain).unwrap_err();

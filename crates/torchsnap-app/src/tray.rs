@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 use torchsnap_base::error::Chain;
 
 use gpui::{App, Entity, Global};
+use torchsnap_base::settings::keys::DevConsoleEnabled;
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
-use torchsnap_settings::keys::DevConsoleEnabled;
 use torchsnap_updates::state::Phase;
 
 use crate::app_state::{self, AppState};

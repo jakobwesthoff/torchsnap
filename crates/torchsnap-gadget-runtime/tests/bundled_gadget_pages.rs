@@ -8,8 +8,8 @@
 
 use std::path::Path;
 
+use torchsnap_base::settings::page::{ActionStyle, Item, SettingsPage};
 use torchsnap_gadget_runtime::manifest::Manifest;
-use torchsnap_settings::page::{ActionStyle, Item, SettingsPage};
 
 fn page_of(gadget: &str) -> SettingsPage {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

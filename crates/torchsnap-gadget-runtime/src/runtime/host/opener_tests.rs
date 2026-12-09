@@ -8,8 +8,8 @@ use bindings::torchsnap::host::opener::{Host, OpenerError as Wit};
 
 use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
+use torchsnap_base::console::Collector;
 use torchsnap_caps::OpenerCap;
-use torchsnap_console::Collector;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_host_api::host::HostError;
 

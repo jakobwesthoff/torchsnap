@@ -10,7 +10,7 @@
 //! file is attached once per process.
 
 use torchsnap_app::log::{attach_file, init, mirror_records};
-use torchsnap_console::{Collector, Level};
+use torchsnap_base::console::{Collector, Level};
 
 /// The first frame of the `stack=` field of the file line that carries
 /// `message`.

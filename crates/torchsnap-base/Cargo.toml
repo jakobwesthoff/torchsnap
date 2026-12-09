@@ -4,17 +4,24 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, text search, the clock, the recurring-work service and the async runtime handle"
+description = "Torchsnap's foundation: error chains, best-effort helpers, panic recovery, paths, unicode helpers, the app directories, bounded file reads, text search, the clock, the recurring-work service, the async runtime handle, the dev console's records with the record! macro, and the settings store with its typed keys and change notifier"
 
 [features]
+# For the tests of crates that depend on this one: `recurring::ManualTime`,
+# the console handles of `console::testing` (`quiet_console`,
+# `collecting_console`) and the in-memory settings store
+# `settings::memory::MemorySettings`. Only dev-dependencies may enable it.
 test-support = []
 
 [dependencies]
 anyhow = "1"
+chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
 dirs = "7.0.0"
 log = { version = "0.4.35", features = ["kv"] }
 memchr = "2.8.3"
 serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tempfile = "3.27.0"
 thiserror = "2"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }
@@ -24,8 +31,8 @@ unicode-segmentation = "1.13"
 libc = "0.2.186"
 
 [dev-dependencies]
+torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
-tempfile = "3.27.0"
 
 [lints]
 workspace = true

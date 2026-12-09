@@ -35,7 +35,7 @@ use std::time::{Duration, Instant};
 use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
-use torchsnap_console::OpId;
+use torchsnap_base::console::OpId;
 use torchsnap_gadget_ui::link::ValidLink;
 use torchsnap_host_api::views::{
     Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MAX_WOKEN, OpenRefused,
@@ -105,8 +105,8 @@ pub fn call_stamp(events: &[Queued]) -> Option<Stamp> {
 
 /// The console thread of a gadget's timer: the calls its ticks start are in
 /// it, whichever tick it is.
-pub(crate) fn timer_thread(key: &str) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Timer, key)
+pub(crate) fn timer_thread(key: &str) -> torchsnap_base::console::ThreadKey {
+    torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Timer, key)
 }
 
 /// What one guest call answered, with the console operation it ran under.

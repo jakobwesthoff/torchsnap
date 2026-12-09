@@ -6,7 +6,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use super::*;
-use crate::thread::ThreadKind;
+use crate::console::thread::ThreadKind;
 
 fn write(
     collector: &Collector,

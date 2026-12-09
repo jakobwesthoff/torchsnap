@@ -6,8 +6,8 @@ use std::cell::{Cell, RefCell};
 
 use gpui::{AppContext as _, TestAppContext};
 use torchsnap_base::error::SharedError;
+use torchsnap_base::settings::keys::{DevConsoleEnabled, FrecencyEnabled};
 use torchsnap_platform::fake::Fake;
-use torchsnap_settings::keys::{DevConsoleEnabled, FrecencyEnabled};
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
 use super::*;

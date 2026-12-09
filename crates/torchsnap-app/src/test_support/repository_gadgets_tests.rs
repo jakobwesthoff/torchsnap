@@ -4,7 +4,7 @@
 
 use super::*;
 use serde_json::json;
-use torchsnap_settings::SettingsInit;
+use torchsnap_base::settings::SettingsInit;
 
 /// A gadget the user installed.
 const THE_USER: [&str; 1] = ["zerotier"];

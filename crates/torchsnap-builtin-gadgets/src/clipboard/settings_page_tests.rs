@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::*;
-use torchsnap_settings::page::{ActionStyle, GadgetNamespace, Item};
+use torchsnap_base::settings::page::{ActionStyle, GadgetNamespace, Item};
 
 fn items(page: &SettingsPage) -> Vec<&Item> {
     page.sections

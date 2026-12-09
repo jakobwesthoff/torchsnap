@@ -27,7 +27,7 @@ use torchsnap_gadget_ui_host::Refusal;
 use torchsnap_gadget_ui_host::model::{Caps, validate_catalog};
 
 use super::ui_tree::entry_actions;
-use torchsnap_console::{Level, Log, OpId};
+use torchsnap_base::console::{Level, Log, OpId};
 use torchsnap_host_api::commands::types::CatalogEntry;
 
 /// The target of every record about a gadget's catalog.

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 
 fn test_runtime() -> Arc<WasmRuntime> {
@@ -406,7 +406,7 @@ fn instantiate_produces_working_instance() {
 // read back from a collecting console.
 // =========================================================
 
-use torchsnap_console::{Collector, Origin, Record, Value};
+use torchsnap_base::console::{Collector, Origin, Record, Value};
 
 fn collecting_component(
     runtime: Arc<WasmRuntime>,

@@ -7,9 +7,9 @@ use bindings::torchsnap::host::filesystem::{FsError as Wit, Host};
 use super::super::super::requests::{RequestAccess, RequestOwner, RequestTable};
 use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
+use torchsnap_base::console::Collector;
 use torchsnap_base::paths::ParseTimeResolver;
 use torchsnap_caps::FilesystemCap;
-use torchsnap_console::Collector;
 
 fn state_with_an_empty_allowlist(collector: &Collector) -> GadgetState {
     let mut state = state_with_console(collector);

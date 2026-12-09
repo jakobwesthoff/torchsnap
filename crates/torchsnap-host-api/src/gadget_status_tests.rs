@@ -118,7 +118,7 @@ fn a_problem_note_keeps_the_latest_text_per_gadget() {
 // host notes
 // -----------------------------------------------------
 
-use torchsnap_console::{Collector, Level};
+use torchsnap_base::console::{Collector, Level};
 
 /// The messages and levels of the records `collector` holds.
 fn records(collector: &Collector) -> Vec<(Level, String)> {

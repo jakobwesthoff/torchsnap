@@ -46,7 +46,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::Http;
-use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_storage::SqlStorage;
 
 use self::favicon_store::{FaviconStore, StoreOutcome};

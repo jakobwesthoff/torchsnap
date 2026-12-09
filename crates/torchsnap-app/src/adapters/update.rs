@@ -13,8 +13,8 @@ use futures::stream::BoxStream;
 use futures::{Stream, StreamExt as _};
 use semver::Version;
 use tokio::sync::broadcast;
+use torchsnap_base::settings::store::SettingsStore;
 use torchsnap_platform::Platform;
-use torchsnap_settings::store::SettingsStore;
 use torchsnap_updates::backend::{
     CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, UpdateBackend,
 };

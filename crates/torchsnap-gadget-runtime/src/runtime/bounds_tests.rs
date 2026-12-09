@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::test_support::gid;
 
-use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::{collecting_console, quiet_console};
 
 use super::WasmRuntime;
 use super::instance::{GuestCallFailed, WasmGadgetInstance, is_guest_call_failure};
@@ -614,7 +614,7 @@ fn instance_recorded_under(
 ) -> (
     Arc<WasmRuntime>,
     WasmGadgetInstance,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
 ) {
     instance_recorded_with(limits, GadgetState::default_for_test().caps().clone())
 }
@@ -626,7 +626,7 @@ fn instance_recorded_with(
 ) -> (
     Arc<WasmRuntime>,
     WasmGadgetInstance,
-    torchsnap_console::Collector,
+    torchsnap_base::console::Collector,
 ) {
     let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
@@ -639,8 +639,8 @@ fn instance_recorded_with(
 
 /// The slow-call records, as level and message.
 fn slow_records(
-    collector: &torchsnap_console::Collector,
-) -> Vec<(torchsnap_console::Level, String)> {
+    collector: &torchsnap_base::console::Collector,
+) -> Vec<(torchsnap_base::console::Level, String)> {
     collector
         .records()
         .into_iter()
@@ -694,14 +694,14 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
         .expect("the call does not panic")
         .expect("the search ends by itself");
 
-    let records: Vec<(torchsnap_console::Level, String)> = collector
+    let records: Vec<(torchsnap_base::console::Level, String)> = collector
         .records()
         .into_iter()
         .filter(|record| record.target == "gadget.host")
         .map(|record| (record.level, record.message.clone()))
         .collect();
     assert_eq!(records.len(), 2, "{records:?}");
-    assert_eq!(records[0].0, torchsnap_console::Level::Warn);
+    assert_eq!(records[0].0, torchsnap_base::console::Level::Warn);
     assert!(
         records[0]
             .1
@@ -709,7 +709,7 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
         "{records:?}"
     );
     assert!(records[0].1.contains("longer than 5 s"), "{records:?}");
-    assert_eq!(records[1].0, torchsnap_console::Level::Info);
+    assert_eq!(records[1].0, torchsnap_base::console::Level::Info);
     assert!(
         records[1].1.starts_with("Its search ended after"),
         "{records:?}"

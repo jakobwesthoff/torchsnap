@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use wasmtime::Store;
 
 use crate::published_catalog::PublishedCatalog;
-use torchsnap_console::{Level, Log, Operation};
+use torchsnap_base::console::{Level, Log, Operation};
 use torchsnap_host_api::gadget_contract::GadgetMessage;
 
 use super::epoch::{AbortSignal, CallTiming, RunningCall};
@@ -305,13 +305,13 @@ impl WasmGadgetInstance {
             if let Some(storage) = state.sql_storage.take() {
                 match storage.rollback_open_transaction() {
                     Ok(false) => {}
-                    Ok(true) => torchsnap_console::record!(
+                    Ok(true) => torchsnap_base::record!(
                         state.console,
                         Warn,
                         "gadget.cap.sql";
                         "Rolled back the SQL transaction the gadget left open"
                     ),
-                    Err(error) => torchsnap_console::record!(
+                    Err(error) => torchsnap_base::record!(
                         state.console,
                         Warn,
                         "gadget.cap.sql";
@@ -350,7 +350,7 @@ impl WasmGadgetInstance {
 /// `op` is `None` while the console is off and when the call never started.
 pub(crate) struct Traced<T> {
     pub(crate) result: anyhow::Result<T>,
-    pub(crate) op: Option<torchsnap_console::OpId>,
+    pub(crate) op: Option<torchsnap_base::console::OpId>,
 }
 
 impl<T> Traced<T> {
@@ -552,7 +552,7 @@ impl SlowCallReport for SlowReport {
         match self.notes.get() {
             // The note writes its own warning record.
             Some(notes) => notes.set(HostNoteKind::SlowCall, text),
-            None => torchsnap_console::record!(
+            None => torchsnap_base::record!(
                 self.console,
                 Warn,
                 "gadget.slow",
@@ -570,7 +570,7 @@ impl SlowCallReport for SlowReport {
         let text = ended_text(call, took, how);
         match self.notes.get() {
             Some(notes) => notes.clear(HostNoteKind::SlowCall, &text),
-            None => torchsnap_console::record!(
+            None => torchsnap_base::record!(
                 self.console,
                 Info,
                 "gadget.slow",
@@ -1327,7 +1327,7 @@ pub struct GuestCallFailed {
     step: &'static str,
     root_cause: String,
     trap: Option<wasmtime::Trap>,
-    op: Option<torchsnap_console::OpId>,
+    op: Option<torchsnap_base::console::OpId>,
     cause: anyhow::Error,
 }
 
@@ -1341,7 +1341,7 @@ impl GuestCallFailed {
     /// The console operation of the failed call, so the records written
     /// after the failure can join it. `None` while the console was off at
     /// the call's start.
-    pub fn op(&self) -> Option<torchsnap_console::OpId> {
+    pub fn op(&self) -> Option<torchsnap_base::console::OpId> {
         self.op
     }
 

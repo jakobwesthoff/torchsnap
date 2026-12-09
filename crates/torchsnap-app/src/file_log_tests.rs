@@ -639,7 +639,7 @@ fn the_cap_is_five_mebibytes_and_ten_files_stay() {
     // The gadget limit of core is sized against what a host line
     // survives: nine more rotations.
     assert_eq!(
-        torchsnap_console::FILE_RETAINED_BYTES as u64,
+        torchsnap_base::console::FILE_RETAINED_BYTES as u64,
         (KEPT_FILES as u64 - 1) * MAX_BYTES
     );
 }

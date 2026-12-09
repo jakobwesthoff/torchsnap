@@ -6,7 +6,7 @@ use bindings::torchsnap::host::path_resolver::{Host, ResolveError as Wit};
 
 use super::super::test_support::{OP, failures, state_with_console};
 use super::*;
-use torchsnap_console::Collector;
+use torchsnap_base::console::Collector;
 
 #[test]
 fn an_unknown_variable_reaches_the_gadget_as_before_and_is_recorded() {

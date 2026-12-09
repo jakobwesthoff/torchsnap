@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_settings::memory::MemorySettings;
 
 #[test]
 fn strips_the_enabled_key_and_the_gadget_prefix() {

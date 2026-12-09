@@ -17,7 +17,7 @@ use gpui::{
 };
 use serde_json::{Value, json};
 use torchsnap_base::error::SharedError;
-use torchsnap_settings::page::{
+use torchsnap_base::settings::page::{
     ActionStyle, ChoiceOption, Condition, Item, Link, Section, SettingsPage, Test, ValueFormat,
 };
 

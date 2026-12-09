@@ -39,8 +39,8 @@ use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_images::icons::IconCache;
 use torchsnap_storage::StorageKey;
 
+use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
-use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 /// The id of the settings page's rescan button.
 /// The id of the gadget, built once from a literal that follows the id rule.

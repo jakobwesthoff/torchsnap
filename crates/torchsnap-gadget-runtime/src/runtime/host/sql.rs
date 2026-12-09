@@ -149,7 +149,7 @@ impl GadgetState {
                 continue;
             };
             if self.roll_back_dropped(&entry) {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console,
                     Warn,
                     "gadget.cap.sql";

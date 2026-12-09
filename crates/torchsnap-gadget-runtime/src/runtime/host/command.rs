@@ -15,8 +15,8 @@
 use crate::bindings;
 use crate::bindings::torchsnap::host::command::{CommandError, Host};
 use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
+use torchsnap_base::console::{Level, Log, Value};
 use torchsnap_caps::{CommandCapError, CommandOptions, CommandResult};
-use torchsnap_console::{Level, Log, Value};
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work, request_thread};

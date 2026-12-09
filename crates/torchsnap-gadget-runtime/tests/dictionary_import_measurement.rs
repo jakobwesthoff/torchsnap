@@ -30,11 +30,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use torchsnap_base::console::Collector;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+use torchsnap_base::settings::{Durability, FileSettingsStore, GadgetSettings, SettingsStore};
 use torchsnap_caps::{
     CapRequest, ClipboardCap, FilesystemCap, HttpCap, ProvisionedCaps, SqlStorageCap,
 };
-use torchsnap_console::Collector;
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
@@ -44,7 +45,6 @@ use torchsnap_host_api::host::testing::{PickBehaviour, RecordingHost};
 use torchsnap_host_api::views::{
     CollectionExcerpt, OpenView, SessionId, UiEvent, ViewMessage, ViewSessions,
 };
-use torchsnap_settings::{Durability, FileSettingsStore, GadgetSettings, SettingsStore};
 
 // =========================================================
 // The gadget under test

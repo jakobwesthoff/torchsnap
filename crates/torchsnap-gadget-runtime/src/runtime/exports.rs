@@ -19,7 +19,7 @@ use wasmtime::component::{Component, Instance, InstancePre};
 use crate::bindings::exports::torchsnap::gadget::{gadget_events, lifecycle, query, ui};
 
 use crate::manifest::Manifest;
-use torchsnap_settings::page::Item;
+use torchsnap_base::settings::page::Item;
 
 use super::into_anyhow;
 use super::state::GadgetState;

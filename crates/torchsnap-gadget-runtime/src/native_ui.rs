@@ -23,7 +23,7 @@ use super::guest_lane::{ViewTrees, open_view_link, take_images, take_view};
 use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{Called, GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
-use torchsnap_console::{Level, Log, OpId};
+use torchsnap_base::console::{Level, Log, OpId};
 use torchsnap_host_api::gadget_contract::GadgetEffectSink;
 use torchsnap_host_api::views::{
     EndReason, ErasedUi, HostView, NativeEvent, NativeReply, OpenView, QueuedEvent, SessionId,
@@ -350,7 +350,7 @@ impl NativeViews {
             .saturating_duration_since(Instant::now())
             .min(IDLE_TIMEOUT);
         if !lane.wait_idle(wait) {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 self.console,
                 Warn,
                 "gadget.disable";
@@ -365,7 +365,7 @@ impl NativeViews {
                 torchsnap_base::panics::recovering(|| self.ui.close(session));
             }));
             if let Err(payload) = closed {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console,
                     Warn,
                     "gadget.disable";

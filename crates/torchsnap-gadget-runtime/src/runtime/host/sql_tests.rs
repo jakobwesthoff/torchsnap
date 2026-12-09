@@ -446,7 +446,7 @@ fn a_denied_statement_is_recorded_with_the_text_the_gadget_gets() {
     use super::super::test_support::{OP, failures};
 
     let dir = tempfile::tempdir().expect("create temp dir");
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let mut state = state_with_sql_storage(items_storage(&dir));
     state.console = collector.log().for_gadget("test-gadget");
     state.current_op = Some(OP);
@@ -472,7 +472,7 @@ fn a_handle_the_table_does_not_know_is_recorded_for_both_calls() {
     use super::super::test_support::failures;
 
     let dir = tempfile::tempdir().expect("create temp dir");
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let mut state = state_with_sql_storage(items_storage(&dir));
     state.console = collector.log().for_gadget("test-gadget");
 
@@ -832,7 +832,7 @@ fn a_database_that_is_no_longer_usable_fails_a_statement_as_other() {
     use super::super::test_support::failures;
 
     let dir = tempfile::tempdir().expect("create temp dir");
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let (mut state, rep) = state_with_an_unusable_database(&dir);
     state.console = collector.log().for_gadget("test-gadget");
 
@@ -888,7 +888,7 @@ fn a_vacuum_of_a_handle_the_table_does_not_know_is_refused_and_recorded() {
     use super::super::test_support::failures;
 
     let dir = tempfile::tempdir().expect("create temp dir");
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let mut state = state_with_sql_storage(items_storage(&dir));
     state.console = collector.log().for_gadget("test-gadget");
 
@@ -1005,7 +1005,7 @@ fn a_batch_failure_is_recorded_with_the_text_the_gadget_gets() {
     use super::super::test_support::{OP, failures};
 
     let dir = tempfile::tempdir().expect("tempdir");
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let mut state = state_with_sql_storage(items_storage(&dir));
     state.console = collector.log().for_gadget("test-gadget");
     state.current_op = Some(OP);

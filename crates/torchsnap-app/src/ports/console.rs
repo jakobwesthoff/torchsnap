@@ -9,7 +9,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use std::sync::Arc;
 
-use torchsnap_console::{Batch, Record};
+use torchsnap_base::console::{Batch, Record};
 
 /// The crash report of an earlier run that the console has put into the
 /// collector as a note. Handed back to [`ConsolePort::mark_crash_seen`]
@@ -55,6 +55,6 @@ pub trait ConsolePort: Send + Sync + 'static {
     /// first, which is slow the first time, so the adapter runs it off the
     /// main thread.
     ///
-    /// [`View::copy_record`]: torchsnap_console::View::copy_record
+    /// [`View::copy_record`]: torchsnap_base::console::View::copy_record
     fn copy_text(&self, record: Arc<Record>) -> BoxFuture<'static, String>;
 }

@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::thread::{MAX_THREAD_ID_BYTES, ThreadKind};
-use torchsnap_base::search::CaselessNeedle;
+use crate::console::thread::{MAX_THREAD_ID_BYTES, ThreadKind};
+use crate::search::CaselessNeedle;
 
 #[test]
 fn text_within_the_cap_is_kept_whole() {

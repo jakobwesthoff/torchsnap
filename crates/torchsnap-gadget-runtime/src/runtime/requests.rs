@@ -38,8 +38,8 @@ pub(crate) type RequestId = u64;
 
 /// The console thread of a request: every record about the request is in it,
 /// whichever call writes the record.
-pub(crate) fn request_thread(id: RequestId) -> torchsnap_console::ThreadKey {
-    torchsnap_console::ThreadKey::new(torchsnap_console::ThreadKind::Request, id)
+pub(crate) fn request_thread(id: RequestId) -> torchsnap_base::console::ThreadKey {
+    torchsnap_base::console::ThreadKey::new(torchsnap_base::console::ThreadKind::Request, id)
 }
 
 /// Who a request belongs to. Requests are looked up by id only: the

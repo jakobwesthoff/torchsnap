@@ -6,7 +6,9 @@ use std::path::Path;
 
 use super::*;
 use crate::{GadgetHost, ProvisioningContext};
-use torchsnap_console::testing::{collecting_console, quiet_console};
+use torchsnap_base::console::testing::{collecting_console, quiet_console};
+use torchsnap_base::settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext;
 use torchsnap_gadget_source::source::GadgetSourceKind;
@@ -15,8 +17,6 @@ use torchsnap_host_api::frecency::FrecencyStore;
 use torchsnap_host_api::host::testing::RecordingHost;
 use torchsnap_images::icons::IconCache;
 use torchsnap_network::website_metadata::WebsiteMetadataService;
-use torchsnap_settings::notifier::SettingsNotifier;
-use torchsnap_settings::{Durability, FileSettingsStore, SettingsStore};
 
 const MINIMAL_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -365,7 +365,7 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
 #[test]
 fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
     let mut fixture = fixture();
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     fixture.host.set_console(collector.log());
     let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
     *services.directory_error.lock().expect("not poisoned") =
@@ -390,12 +390,12 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
         .filter(|record| record.target == "gadget.load")
         .collect();
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_console::Level::Error);
+    assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
     assert_eq!(
         records[0].fields,
         [(
             "source".to_owned(),
-            torchsnap_console::Value::Text("Builtin".to_owned())
+            torchsnap_base::console::Value::Text("Builtin".to_owned())
         )]
     );
     let message = &records[0].message;
@@ -661,7 +661,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
 /// `minimal-gadget` listed as a bundled id.
 fn load_with_minimal_gadget_bundled(
     fixture: &mut Fixture,
-    console: &torchsnap_console::Log,
+    console: &torchsnap_base::console::Log,
 ) -> anyhow::Result<usize> {
     let resources = fixture.dir.path().join("resources");
     let bundled = BundledGadgets {
@@ -1231,10 +1231,10 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
 
 // ---- console records -----------------------------------
 
-use torchsnap_console::{Level, Origin, Record, Value};
+use torchsnap_base::console::{Level, Origin, Record, Value};
 
 /// Everything the scan wrote, without the collector's start note.
-fn written(collector: &torchsnap_console::Collector) -> Vec<Arc<Record>> {
+fn written(collector: &torchsnap_base::console::Collector) -> Vec<Arc<Record>> {
     collector.records().into_iter().skip(1).collect()
 }
 

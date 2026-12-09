@@ -416,7 +416,7 @@ fn an_uninstall_followed_by_an_install_of_the_same_id_deletes_the_data_at_the_re
         "the data waits for the restart"
     );
 
-    let settings = torchsnap_settings::memory::MemorySettings::with_keys(&[]);
+    let settings = torchsnap_base::settings::memory::MemorySettings::with_keys(&[]);
     process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
 
     assert!(!paths.home(&gid("weather")).exists());
@@ -435,7 +435,7 @@ fn a_replace_alone_keeps_the_data_at_the_restart() {
     let (_src, v2) = archive_with_manifest("weather", "2.0.0", "");
     install(&paths, &registry, &mut pending, &v2).expect("replace");
 
-    let settings = torchsnap_settings::memory::MemorySettings::with_keys(&[]);
+    let settings = torchsnap_base::settings::memory::MemorySettings::with_keys(&[]);
     let cleaned = process_uninstall_markers(&paths, &settings).expect("the next start");
 
     assert!(cleaned.is_empty());
@@ -903,7 +903,7 @@ fn uninstalling_a_gadget_that_no_longer_loads_keeps_its_data_until_restart() {
     ));
     assert!(data_kept(&paths, "weather"), "data stays until the restart");
 
-    let settings = torchsnap_settings::memory::MemorySettings::with_keys(&[]);
+    let settings = torchsnap_base::settings::memory::MemorySettings::with_keys(&[]);
     let cleaned = process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
 
     assert_eq!(cleaned, vec![gid("weather")]);
@@ -1059,7 +1059,7 @@ fn a_gadget_that_no_longer_loads_behind_a_symlink_leaves_its_target_alone() {
     assert!(std::fs::symlink_metadata(paths.archive(&gid("weather"))).is_err());
     assert!(target_is_untouched());
 
-    let settings = torchsnap_settings::memory::MemorySettings::with_keys(&[]);
+    let settings = torchsnap_base::settings::memory::MemorySettings::with_keys(&[]);
     process_uninstall_markers(&paths, &settings).expect("the next start cleans up");
 
     assert!(!paths.home(&gid("weather")).exists());

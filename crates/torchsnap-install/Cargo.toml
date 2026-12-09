@@ -8,7 +8,6 @@ description = "Torchsnap's gadget installation: archive intake, review of the pe
 
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
-torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-caps = { path = "../torchsnap-caps" }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-host-api = { path = "../torchsnap-host-api" }
@@ -28,7 +27,7 @@ libc = "0.2.186"
 [dev-dependencies]
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
-torchsnap-settings = { path = "../torchsnap-settings", features = ["test-support"] }
+torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 tempfile = "3.27.0"
 

@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_builtin_gadgets::clipboard::{ClipboardGadget, SeededEntry};
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_source::source::GadgetSourceKind;
@@ -33,7 +34,6 @@ use torchsnap_host_api::host::HostServices;
 use torchsnap_images::icons::IconCache;
 use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::Platform;
-use torchsnap_settings::notifier::SettingsNotifier;
 
 use super::local_services::Site;
 use super::wasm_gadgets::{self, WasmGadget};

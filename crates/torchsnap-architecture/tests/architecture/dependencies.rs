@@ -265,19 +265,7 @@ const CRATE_RULES: &[CrateRule] = &[
         direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
-        name: "torchsnap-console",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
         name: "torchsnap-storage",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
-        name: "torchsnap-settings",
         transitive_bans: CORE_FAMILY_BANS,
         may_use: &[],
         direct_bans: CORE_FAMILY_DIRECT_BANS,
@@ -401,8 +389,8 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
 }
 
 /// The `torchsnap-*` crates each crate of the core family may depend on
-/// directly, which is the layering of ADR 33: `base` at the bottom, the
-/// foundation (`console`, `storage`, `settings`) above it, then the host
+/// directly, which is the layering of ADR 33: `base` (with the console and
+/// the settings) at the bottom, `storage` above it, then the host
 /// contract (`host-api`), the services built on it (`images`, `network`,
 /// `caps`), the runtime and the built-in gadgets and, on top of all, the
 /// gadget host. `updates`, `control` and
@@ -411,7 +399,6 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
 /// listed is a new edge that needs a decision.
 const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
     ("torchsnap-base", &["torchsnap-gadget-manifest"]),
-    ("torchsnap-console", &["torchsnap-base"]),
     (
         "torchsnap-storage",
         &[
@@ -425,23 +412,13 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         &["torchsnap-base", "torchsnap-gadget-manifest"],
     ),
     (
-        "torchsnap-settings",
-        &[
-            "torchsnap-base",
-            "torchsnap-console",
-            "torchsnap-gadget-manifest",
-        ],
-    ),
-    (
         "torchsnap-host-api",
         &[
             "torchsnap-base",
-            "torchsnap-console",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-ui",
             "torchsnap-gadget-ui-host",
             "torchsnap-markdown",
-            "torchsnap-settings",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
@@ -450,7 +427,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         "torchsnap-images",
         &[
             "torchsnap-base",
-            "torchsnap-console",
             "torchsnap-gadget-manifest",
             "torchsnap-host-api",
             "torchsnap-storage",
@@ -462,7 +438,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-base",
             "torchsnap-host-api",
             "torchsnap-images",
-            "torchsnap-settings",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
@@ -471,7 +446,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         "torchsnap-caps",
         &[
             "torchsnap-base",
-            "torchsnap-console",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-source",
             "torchsnap-gadget-sql",
@@ -479,7 +453,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-host-api",
             "torchsnap-images",
             "torchsnap-network",
-            "torchsnap-settings",
             "torchsnap-storage",
         ],
     ),
@@ -488,7 +461,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         &[
             "torchsnap-base",
             "torchsnap-caps",
-            "torchsnap-console",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-source",
             "torchsnap-gadget-sql",
@@ -498,7 +470,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-images",
             "torchsnap-markdown",
             "torchsnap-network",
-            "torchsnap-settings",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
@@ -508,12 +479,10 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         &[
             "torchsnap-base",
             "torchsnap-caps",
-            "torchsnap-console",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-ui",
             "torchsnap-host-api",
             "torchsnap-images",
-            "torchsnap-settings",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
@@ -525,7 +494,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             // The gadget loader registers the built-in gadgets.
             "torchsnap-builtin-gadgets",
             "torchsnap-caps",
-            "torchsnap-console",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-runtime",
             "torchsnap-gadget-source",
@@ -536,22 +504,14 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-host-api",
             "torchsnap-images",
             "torchsnap-network",
-            "torchsnap-settings",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
     ),
-    (
-        "torchsnap-updates",
-        &["torchsnap-base", "torchsnap-settings"],
-    ),
+    ("torchsnap-updates", &["torchsnap-base"]),
     (
         "torchsnap-control",
-        &[
-            "torchsnap-base",
-            "torchsnap-gadget-manifest",
-            "torchsnap-settings",
-        ],
+        &["torchsnap-base", "torchsnap-gadget-manifest"],
     ),
     (
         "torchsnap-install",
@@ -562,7 +522,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-gadget-source",
             "torchsnap-host-api",
             "torchsnap-network",
-            "torchsnap-settings",
         ],
     ),
 ];

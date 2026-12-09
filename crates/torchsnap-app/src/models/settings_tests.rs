@@ -4,7 +4,7 @@
 
 use gpui::TestAppContext;
 use serde_json::json;
-use torchsnap_settings::keys::{FrecencyEnabled, UpdatesSkippedVersion};
+use torchsnap_base::settings::keys::{FrecencyEnabled, UpdatesSkippedVersion};
 
 use super::*;
 use crate::shell::registry;

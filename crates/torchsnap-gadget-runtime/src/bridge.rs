@@ -22,15 +22,15 @@ use torchsnap_gadget_manifest::GadgetId;
 use anyhow::Context;
 use torchsnap_gadget_ui::ViewInfo;
 
+use torchsnap_base::settings::SettingsInit;
+use torchsnap_base::settings::page::SHORTCUT_KEY_PREFIX;
 use torchsnap_host_api::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
 use torchsnap_host_api::entry_store::SearchOrder;
 use torchsnap_host_api::gadget_contract::{ErasedSearch, Gadget, GadgetShortcut};
-use torchsnap_settings::SettingsInit;
-use torchsnap_settings::page::SHORTCUT_KEY_PREFIX;
 
 use super::manifest::prefix_rules::{self, PrefixContext};
 use super::manifest::{Manifest, api};
-use torchsnap_console::{Level, Log};
+use torchsnap_base::console::{Level, Log};
 
 use super::bindings::outcome_of;
 use super::guest_lane::{
@@ -231,7 +231,7 @@ impl MigrationWatch {
             return;
         }
         state.written = true;
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             self.console,
             Info,
             "gadget.cap.sql";
@@ -255,19 +255,19 @@ impl MigrationWatch {
         let took = self.started.elapsed().as_secs_f64();
         let name = &self.gadget_name;
         match opened {
-            Ok(_) => torchsnap_console::record!(
+            Ok(_) => torchsnap_base::record!(
                 self.console,
                 Info,
                 "gadget.cap.sql";
                 "The database of {name} opened after {took:.1} s"
             ),
-            Err(_) if cut => torchsnap_console::record!(
+            Err(_) if cut => torchsnap_base::record!(
                 self.console,
                 Info,
                 "gadget.cap.sql";
                 "Stopped the migrations of {name} after {took:.1} s: the gadget was turned off"
             ),
-            Err(error) => torchsnap_console::record!(
+            Err(error) => torchsnap_base::record!(
                 self.console,
                 Warn,
                 "gadget.cap.sql";
@@ -605,7 +605,7 @@ impl InstanceSlot {
             .get()
             .is_some_and(|hook| hook(cause.clone(), op));
         if turned_off {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 console,
                 Error,
                 "gadget.crash",
@@ -615,7 +615,7 @@ impl InstanceSlot {
                 self.gadget_name
             );
         } else {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 console,
                 Error,
                 "gadget.crash",
@@ -655,12 +655,12 @@ impl SlotLinks for InstanceSlot {
     fn honour(
         &self,
         stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
-        op: Option<torchsnap_console::OpId>,
+        op: Option<torchsnap_base::console::OpId>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
         match self.effect_sink.get() {
             Some(sink) => sink.apply(&self.gadget_id, stamp, effects),
-            None => torchsnap_console::record!(
+            None => torchsnap_base::record!(
                 self.console.with_op(op),
                 Debug,
                 "gadget.effect",
@@ -1264,7 +1264,7 @@ impl Gadget for WasmGadgetBridge {
         &self.manifest.gadget.id
     }
 
-    fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {
+    fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
         self.manifest.settings_page.clone()
     }
 
@@ -1506,7 +1506,7 @@ impl Gadget for WasmGadgetBridge {
         let outcome = outcome_of(update.update.effects, &self.console, update.op);
         let judged = judge_settings_action(outcome.effects);
         for (name, count) in &judged.dropped {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 self.console.with_op(update.op),
                 Warn,
                 "gadget.effect",

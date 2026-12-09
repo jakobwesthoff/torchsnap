@@ -15,11 +15,9 @@ test-support = []
 
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
-torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-host-api = { path = "../torchsnap-host-api" }
 torchsnap-images = { path = "../torchsnap-images" }
 torchsnap-network = { path = "../torchsnap-network" }
-torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }

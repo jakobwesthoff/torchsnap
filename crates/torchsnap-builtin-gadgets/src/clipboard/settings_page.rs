@@ -6,7 +6,7 @@
 //! statistics block shows.
 
 use super::schema::ClipboardStats;
-use torchsnap_settings::page::{
+use torchsnap_base::settings::page::{
     ActionStyle, Item, SHORTCUT_KEY_PREFIX, Section, SettingsPage, ValueFormat,
 };
 use torchsnap_ui_kit::Primitive;

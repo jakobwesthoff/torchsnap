@@ -34,7 +34,7 @@ static CAPTURED: Mutex<Vec<Captured>> = Mutex::new(Vec::new());
 
 struct CapturingLogger;
 
-/// Reads the `gadget` key-value, the key `torchsnap_console::GADGET_KEY`
+/// Reads the `gadget` key-value, the key `torchsnap_base::console::GADGET_KEY`
 /// names, and the `thread` key-values, the key `THREAD_KEY` names.
 #[derive(Default)]
 struct Keys {

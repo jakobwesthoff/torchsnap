@@ -34,9 +34,11 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
+use torchsnap_base::console::{Collector, Log};
 use torchsnap_base::error::SharedError;
+use torchsnap_base::settings::coalescing_dispatcher::CoalescingDispatcher;
+use torchsnap_base::settings::{SettingsInit, SettingsStore};
 use torchsnap_base::unicode::Utf16Positions;
-use torchsnap_console::{Collector, Log};
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
 use torchsnap_gadget_source::source::GadgetSourceKind;
@@ -62,8 +64,6 @@ use torchsnap_host_api::sinks::ResultSink;
 use torchsnap_host_api::user_stamp::UserStamp;
 use torchsnap_images::icons::IconCache;
 use torchsnap_network::website_metadata::WebsiteMetadataService;
-use torchsnap_settings::coalescing_dispatcher::CoalescingDispatcher;
-use torchsnap_settings::{SettingsInit, SettingsStore};
 
 use lifecycle::{StartRecords, apply_enabled_setting, retry_with, start_gadget};
 use search_refresh::{RefreshHub, Searched};
@@ -202,7 +202,7 @@ fn dispatch_shortcut(
                 );
             }
             Err(e) => {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     console.for_gadget(gadget_id.as_str()),
                     Error,
                     "gadget.shortcut",
@@ -251,7 +251,7 @@ impl GadgetEffectSink for ServicesSink {
                 Effect::ClearProblem => self.problems.clear(gadget_id),
                 Effect::RerunQuery => self.refresh.ask(gadget_id),
                 Effect::Dismiss | Effect::ShowMessage(_) if stamp.is_none() => {
-                    torchsnap_console::record!(
+                    torchsnap_base::record!(
                         self.console.for_gadget(gadget_id.as_str()),
                         Debug,
                         "gadget.effect";
@@ -367,7 +367,7 @@ fn apply_effects(
         unshown_messages += 1;
     }
     if unshown_messages == 1 {
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             console.for_gadget(gadget_id.as_str()),
             Warn,
             "gadget.effect",
@@ -375,7 +375,7 @@ fn apply_effects(
             "Dropped the show-message effect of {gadget_id} at a result entry point: the launcher shows only the first message, and none when it closes or opens a view"
         );
     } else if unshown_messages > 1 {
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             console.for_gadget(gadget_id.as_str()),
             Warn,
             "gadget.effect",
@@ -388,7 +388,7 @@ fn apply_effects(
     // thousands of effects does not fill the console.
     for (name, count) in drops {
         if count == 1 {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 console.for_gadget(gadget_id.as_str()),
                 Warn,
                 "gadget.effect",
@@ -397,7 +397,7 @@ fn apply_effects(
                 entry_point.name()
             );
         } else {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 console.for_gadget(gadget_id.as_str()),
                 Warn,
                 "gadget.effect",
@@ -808,7 +808,7 @@ impl GadgetSlot {
             self.follow_native_views();
             self.note_start();
             if let Err(payload) = outcome {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console.for_gadget(self.gadget.id().as_str()),
                     Error,
                     "gadget.setting";
@@ -870,7 +870,7 @@ fn crash_hook(
         let key = format!("enabled.{id}");
         store.set(&key, serde_json::Value::Bool(false));
         if let Err(error) = store.save() {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 console.with_op(op),
                 Warn,
                 "gadget.crash";
@@ -1049,7 +1049,7 @@ async fn run_shortcut_reactor(
         match round {
             Ok(Registration::Answered) => {}
             Ok(Registration::Unanswered) => retry_pending = !is_retry,
-            Err(error) => torchsnap_console::record!(
+            Err(error) => torchsnap_base::record!(
                 host.console(),
                 Warn,
                 "shortcuts.register";
@@ -1319,9 +1319,9 @@ impl GadgetHost {
         use anyhow::Context;
         use std::path::PathBuf;
         use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+        use torchsnap_base::settings::GadgetSettings;
         use torchsnap_caps::*;
         use torchsnap_host_api::frecency::GadgetFrecency;
-        use torchsnap_settings::GadgetSettings;
 
         let mut caps = ProvisionedCaps {
             opener: None,
@@ -1519,7 +1519,7 @@ impl GadgetHost {
     /// gadget id. Stable for the process, like `gadget_sources`.
     pub fn settings_pages(
         &self,
-    ) -> std::collections::HashMap<GadgetId, torchsnap_settings::page::SettingsPage> {
+    ) -> std::collections::HashMap<GadgetId, torchsnap_base::settings::page::SettingsPage> {
         settings_pages_of(&self.slots)
     }
 
@@ -1628,7 +1628,7 @@ impl GadgetHost {
     /// that search, is off, or the search has moved on.
     pub(crate) async fn refresh_run(&self, gadget_id: &GadgetId) {
         let Some((search, searched)) = self.refresh.ticket(gadget_id) else {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 self.console.for_gadget(gadget_id.as_str()),
                 Debug,
                 "gadget.search";
@@ -1890,7 +1890,7 @@ impl GadgetHost {
                 // Settings shows the cause the host reported, without the
                 // step around it.
                 let error = SharedError::from(anyhow::Error::from_boxed(error.into_cause()));
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console,
                     Warn,
                     "shortcuts.register";
@@ -1902,7 +1902,7 @@ impl GadgetHost {
         };
 
         for (settings_key, problem) in &problems {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 self.console,
                 Warn,
                 "shortcuts.register",
@@ -2535,7 +2535,7 @@ impl GadgetHost {
         let command = match resolve_and_record_use(&self.entry_store, &self.frecency, entry, slot) {
             Ok(command) => {
                 if slot != Slot::OpenSettings && !records_use(item_id) {
-                    torchsnap_console::record!(
+                    torchsnap_base::record!(
                         self.console.for_gadget(source.as_str()),
                         Warn,
                         "gadget.execute",
@@ -2546,7 +2546,7 @@ impl GadgetHost {
                 command
             }
             Err(Unresolved::UnknownEntry) => {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
@@ -2556,7 +2556,7 @@ impl GadgetHost {
                 return Ok(Vec::new());
             }
             Err(Unresolved::EmptySlot) => {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
@@ -2616,7 +2616,7 @@ impl GadgetHost {
         let command = match self.entry_store.inline_command(source, key, serial, slot) {
             Ok(command) => command,
             Err(InlineUnresolved::Stale) => {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Debug,
                     "gadget.execute",
@@ -2626,7 +2626,7 @@ impl GadgetHost {
                 return Ok(Vec::new());
             }
             Err(InlineUnresolved::EmptySlot) => {
-                torchsnap_console::record!(
+                torchsnap_base::record!(
                     self.console.for_gadget(source.as_str()),
                     Error,
                     "gadget.execute",
@@ -2802,7 +2802,7 @@ fn quit_call(slot: &GadgetSlot, call: &str, work: impl FnOnce()) {
         torchsnap_base::panics::recovering(work)
     }));
     if let Err(payload) = outcome {
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             slot.console.for_gadget(slot.gadget.id().as_str()),
             Error,
             "gadget.disable";
@@ -3088,7 +3088,7 @@ fn find_dispatch_target<'a>(
 
 fn settings_pages_of(
     slots: &[GadgetSlot],
-) -> std::collections::HashMap<GadgetId, torchsnap_settings::page::SettingsPage> {
+) -> std::collections::HashMap<GadgetId, torchsnap_base::settings::page::SettingsPage> {
     slots
         .iter()
         .filter_map(|slot| {

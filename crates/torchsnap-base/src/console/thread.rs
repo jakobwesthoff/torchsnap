@@ -11,7 +11,7 @@
 
 use std::fmt::{self, Write as _};
 
-use torchsnap_base::search::LazyText;
+use crate::search::LazyText;
 
 /// The longest id a thread key written through the `log` crate may have. A
 /// key made in code is cut to it when the record is stored.

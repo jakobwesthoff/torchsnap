@@ -4,10 +4,10 @@
 
 use super::*;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+use torchsnap_base::settings::{Durability, FileSettingsStore, GadgetSettings, SettingsStore};
 use torchsnap_caps::PathResolverCap;
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_host_api::gadget_contract::Gadget as _;
-use torchsnap_settings::{Durability, FileSettingsStore, GadgetSettings, SettingsStore};
 
 struct QuietClipboard;
 

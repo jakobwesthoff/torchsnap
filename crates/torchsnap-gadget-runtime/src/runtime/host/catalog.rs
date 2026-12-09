@@ -26,7 +26,7 @@ impl bindings::torchsnap::gadget::catalog::Host for GadgetState {
     fn publish(&mut self, entries: Tree) -> PublishOutcome {
         let Some(catalog) = &self.published else {
             let log = self.console.with_op(self.current_op);
-            torchsnap_console::record!(log, Warn, "gadget.catalog"; "the instance keeps no catalog, the publish is dropped");
+            torchsnap_base::record!(log, Warn, "gadget.catalog"; "the instance keeps no catalog, the publish is dropped");
             return PublishOutcome {
                 accepted: false,
                 reason: Some("the instance keeps no catalog".to_owned()),

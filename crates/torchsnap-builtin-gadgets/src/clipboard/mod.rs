@@ -57,10 +57,10 @@ use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_ui::View;
 
 use crate::platform::clipboard::ClipboardPlatform;
+use torchsnap_base::settings::SettingsInit;
 use torchsnap_caps::{CapRequest, ProvisionedCaps};
 use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
 use torchsnap_host_api::views::{ErasedUi, ViewHost};
-use torchsnap_settings::SettingsInit;
 
 use self::schema::PLUGIN_ID;
 use self::storage::SharedState;
@@ -368,7 +368,7 @@ impl Gadget for ClipboardGadget {
         }]
     }
 
-    fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {
+    fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
         Some(settings_page::page())
     }
 

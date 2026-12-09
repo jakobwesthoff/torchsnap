@@ -18,7 +18,7 @@ use tempfile::TempDir;
 
 use super::{LookupError, LookupMode, LookupResult, RETENTION_INTERVAL, WebsiteMetadataService};
 use std::time::Duration;
-use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_ui_kit::Icon;
 
 // =========================================================

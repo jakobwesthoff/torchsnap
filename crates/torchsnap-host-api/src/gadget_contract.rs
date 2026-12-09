@@ -38,8 +38,8 @@ use serde::{Serialize, de::DeserializeOwned};
 
 use crate::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome, ScoredEntry};
 pub use crate::user_stamp::UserStamp;
+use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_settings::SettingsInit;
 
 /// Called by a gadget that tore itself down after a crash, with the
 /// one-line cause and the console operation of the call that trapped, when
@@ -47,7 +47,7 @@ use torchsnap_settings::SettingsInit;
 /// It answers whether the host turned the gadget off. It may run on any
 /// thread and must not block.
 pub type CrashHook =
-    std::sync::Arc<dyn Fn(String, Option<torchsnap_console::OpId>) -> bool + Send + Sync>;
+    std::sync::Arc<dyn Fn(String, Option<torchsnap_base::console::OpId>) -> bool + Send + Sync>;
 
 /// Where the host sends the effects of a gadget's background calls that it
 /// honours (a `dismiss` after a finished request, say). `stamp` is the user
@@ -289,7 +289,7 @@ pub trait Gadget: ErasedSearch {
 
     /// The page Settings draw for this gadget (ADR 15). Without one
     /// the gadget gets the generic header with its enable switch.
-    fn settings_page(&self) -> Option<torchsnap_settings::page::SettingsPage> {
+    fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {
         None
     }
 }

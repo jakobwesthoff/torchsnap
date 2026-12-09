@@ -270,7 +270,7 @@ fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
 /// metadata cap included.
 fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
     let (mut caps, dir) = full_caps();
-    let notifier = torchsnap_settings::notifier::SettingsNotifier::new();
+    let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
     let service = torchsnap_network::website_metadata::WebsiteMetadataService::new(
         dir.path().to_path_buf(),
         &notifier,
@@ -719,7 +719,7 @@ fn every_built_workspace_gadget_loads_on_the_hosts_track() {
             .instantiate(
                 &gid("workspace-gadget"),
                 &component,
-                &torchsnap_console::testing::quiet_console(),
+                &torchsnap_base::console::testing::quiet_console(),
                 caps,
             )
             .unwrap_or_else(|e| panic!("{}: {e:#}", built.display()));

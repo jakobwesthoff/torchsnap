@@ -21,8 +21,8 @@ use torchsnap_gadget_source::source::GadgetSourceKind;
 /// What a settings page's stats item shows: a display-only tree of
 /// primitives.
 pub type StatsTree = torchsnap_ui_kit::Primitive<String>;
+use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_gadget_runtime::manifest::{GadgetIcon, PermissionsDef};
-use torchsnap_settings::page::SettingsPage;
 
 use super::PortError;
 use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};

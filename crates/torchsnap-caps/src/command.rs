@@ -21,9 +21,9 @@
 
 use std::path::PathBuf;
 
+use torchsnap_base::console::{Collector, Level, Log};
 use torchsnap_base::error::{Cause, Chain};
 use torchsnap_base::paths::PathResolver;
-use torchsnap_console::{Collector, Level, Log};
 use torchsnap_gadget_manifest::CommandPermissionDef;
 use torchsnap_gadget_manifest::permissions::{is_opener_name, path_tokens};
 use torchsnap_gadget_source::argv_matcher::{self, CompiledCommandRule};
@@ -966,7 +966,7 @@ impl Drop for SpawnDirs {
         // `remove_dir_all` cannot empty.
         make_tree_removable(&self.root);
         if let Err(e) = std::fs::remove_dir_all(&self.root) {
-            torchsnap_console::record!(
+            torchsnap_base::record!(
                 self.console,
                 Warn,
                 "gadget.cap.command",

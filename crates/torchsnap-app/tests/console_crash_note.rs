@@ -15,7 +15,7 @@ use futures::executor::block_on;
 use torchsnap_app::adapters::console::CoreConsole;
 use torchsnap_app::crash;
 use torchsnap_app::ports::console::ConsolePort;
-use torchsnap_console::Collector;
+use torchsnap_base::console::Collector;
 
 const DIR_VAR: &str = "TORCHSNAP_CONSOLE_NOTE_DIR";
 

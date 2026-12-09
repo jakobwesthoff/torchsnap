@@ -2458,7 +2458,7 @@ fn a_second_close_of_the_lane_sends_no_second_end() {
 fn a_rebuild_keeps_its_message_and_hands_gadget_wide_effects_to_the_target() {
     use torchsnap_gadget_ui::Effect;
     let rig = rig();
-    let call = torchsnap_console::Collector::new(true)
+    let call = torchsnap_base::console::Collector::new(true)
         .log()
         .op("gadget.ui.open");
     let op = call.id();

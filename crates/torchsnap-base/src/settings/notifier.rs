@@ -65,7 +65,7 @@ impl<T: DeserializeOwned> SettingsWatch<T> {
     ///
     /// Returns `None` if the sender was dropped (notifier shut down).
     pub fn blocking_changed(&mut self) -> Option<T> {
-        torchsnap_base::runtime::block_on(self.rx.changed()).ok()?;
+        crate::runtime::block_on(self.rx.changed()).ok()?;
         Some(self.get())
     }
 }
@@ -149,7 +149,7 @@ impl SettingsNotifier {
             // send() only fails if all receivers are dropped,
             // which is fine — the channel will be recreated if
             // someone watches again.
-            torchsnap_base::best_effort::discard(tx.send(value), "the receiver may be gone");
+            crate::best_effort::discard(tx.send(value), "the receiver may be gone");
         }
     }
 }

@@ -99,7 +99,11 @@ fn every_wit_effect_decodes_to_the_model_effect_of_the_same_case() {
         Wit::ClearProblem,
     ];
 
-    let outcome = outcome_of(wit, &torchsnap_console::Collector::new(true).log(), None);
+    let outcome = outcome_of(
+        wit,
+        &torchsnap_base::console::Collector::new(true).log(),
+        None,
+    );
 
     assert_eq!(outcome.host, None);
     assert_eq!(
@@ -231,8 +235,8 @@ fn a_host_record_converts_field_by_field() {
 }
 
 fn extension_records(
-    collector: &torchsnap_console::Collector,
-) -> Vec<std::sync::Arc<torchsnap_console::Record>> {
+    collector: &torchsnap_base::console::Collector,
+) -> Vec<std::sync::Arc<torchsnap_base::console::Record>> {
     collector
         .records()
         .into_iter()
@@ -245,7 +249,7 @@ fn an_unknown_extension_is_dropped_alone_beside_the_effects_it_came_with() {
     use torchsnap::gadget::ui_types::Effect as Wit;
     use torchsnap_gadget_ui::Effect;
 
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let answer = vec![
         Wit::ShowMessage("copied".into()),
         Wit::Dismiss,
@@ -260,7 +264,7 @@ fn an_unknown_extension_is_dropped_alone_beside_the_effects_it_came_with() {
     );
     let records = extension_records(&collector);
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_console::Level::Warn);
+    assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
     assert!(
         records[0].message.contains("`notify`"),
         "{}",
@@ -270,7 +274,7 @@ fn an_unknown_extension_is_dropped_alone_beside_the_effects_it_came_with() {
 
 #[test]
 fn the_record_of_dropped_extensions_joins_the_operation_the_outcome_names() {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let call = collector.log().op("gadget.update");
     let op = call.id();
     assert!(op.is_some(), "an enabled console numbers its operations");
@@ -291,7 +295,7 @@ fn several_dropped_extensions_make_one_record_with_the_count_and_the_first_kind(
     use torchsnap::gadget::ui_types::Effect as Wit;
     use torchsnap_gadget_ui::Effect;
 
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let answer = vec![
         extension("a"),
         Wit::Dismiss,
@@ -315,7 +319,7 @@ fn several_dropped_extensions_make_one_record_with_the_count_and_the_first_kind(
 fn an_extension_marked_optional_is_dropped_like_any_other() {
     use torchsnap::gadget::ui_types::{Effect as Wit, Extension, ExtensionArg, ExtensionValue};
 
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let marked = Wit::Extension(Extension {
         kind: "later".into(),
         args: vec![ExtensionArg {
@@ -332,7 +336,7 @@ fn an_extension_marked_optional_is_dropped_like_any_other() {
 
 #[test]
 fn a_long_kind_is_cut_in_the_record_of_dropped_extensions() {
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let outcome = outcome_of(vec![extension(&"y".repeat(500))], &collector.log(), None);
     assert!(outcome.effects.is_empty());
     let records = extension_records(&collector);
@@ -345,7 +349,7 @@ fn an_answer_without_an_extension_keeps_its_effects_in_order_and_writes_no_recor
     use torchsnap::gadget::ui_types::Effect as Wit;
     use torchsnap_gadget_ui::Effect;
 
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let answer = vec![Wit::Dismiss, Wit::RerunQuery, Wit::ShowMessage("m".into())];
     let outcome = outcome_of(answer, &collector.log(), None);
     assert_eq!(
@@ -361,7 +365,7 @@ fn an_answer_without_an_extension_keeps_its_effects_in_order_and_writes_no_recor
 
 #[test]
 fn an_empty_wit_answer_is_an_outcome_without_effects() {
-    let console = torchsnap_console::Collector::new(true).log();
+    let console = torchsnap_base::console::Collector::new(true).log();
     assert_eq!(
         outcome_of(vec![], &console, None),
         native::NativeOutcome::none()

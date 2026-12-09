@@ -298,7 +298,7 @@ fn the_shortcut_opens_a_history_that_follows_new_copies() {
 
     let dir = tempfile::tempdir().expect("tempdir");
     let (gadget, _) = enabled(dir.path());
-    let collector = torchsnap_console::Collector::new(true);
+    let collector = torchsnap_base::console::Collector::new(true);
     let views = NativeViews::new(
         gadget.ui().expect("the clipboard has views"),
         &gid(PLUGIN_ID),

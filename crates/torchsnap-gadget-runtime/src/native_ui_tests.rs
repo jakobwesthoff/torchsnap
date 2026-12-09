@@ -8,7 +8,7 @@ use std::time::Duration;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
-use torchsnap_console::Collector;
+use torchsnap_base::console::Collector;
 use torchsnap_host_api::views::native::testing::{Notes, NotesMsg, NotesView, action, request};
 use torchsnap_host_api::views::{UiEvent, ViewHost, ViewMessage};
 
@@ -288,7 +288,7 @@ fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
             torchsnap_host_api::views::native::testing::Notes::with(&[]),
         )),
         &gid("notes"),
-        torchsnap_console::Collector::new(true).log(),
+        torchsnap_base::console::Collector::new(true).log(),
     );
     views.set_link_opener(services.clone());
     let opener = views.opener.lock().unwrap().clone().expect("an opener");
@@ -497,7 +497,7 @@ fn target_with(
 
 /// What the target wrote under its own name, without the collector's own
 /// start-up record.
-fn lane_records(collector: &Collector) -> Vec<Arc<torchsnap_console::Record>> {
+fn lane_records(collector: &Collector) -> Vec<Arc<torchsnap_base::console::Record>> {
     collector
         .records()
         .into_iter()
@@ -505,7 +505,7 @@ fn lane_records(collector: &Collector) -> Vec<Arc<torchsnap_console::Record>> {
         .collect()
 }
 
-fn record_of(rig: &Rig, level: Level, text: &str) -> Option<Arc<torchsnap_console::Record>> {
+fn record_of(rig: &Rig, level: Level, text: &str) -> Option<Arc<torchsnap_base::console::Record>> {
     rig.collector
         .records()
         .into_iter()

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use crate::tokens::GADGET_DOT_COUNT;
 use futures::StreamExt as _;
 use gpui::{Context, Entity, EventEmitter, Subscription, Task};
-use torchsnap_console::{Batch, Level, OpId, Record, Row, Source, ThreadKey, View};
+use torchsnap_base::console::{Batch, Level, OpId, Record, Row, Source, ThreadKey, View};
 
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::{ConsolePort, CrashNote};

@@ -11,7 +11,7 @@ use super::super::test_support::{OP, failures, state_with_console};
 use super::*;
 use crate::bindings::torchsnap::gadget::catalog::Host;
 use crate::published_catalog::PublishedCatalog;
-use torchsnap_console::Collector;
+use torchsnap_base::console::Collector;
 
 fn one_entry() -> Tree {
     model::encode_catalog(

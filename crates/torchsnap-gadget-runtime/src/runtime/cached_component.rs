@@ -34,7 +34,7 @@ use wasmtime::component::Component;
 
 use super::WasmGadgetInstance;
 use super::engine::WasmRuntime;
-use torchsnap_console::{Level, Log, Operation};
+use torchsnap_base::console::{Level, Log, Operation};
 use torchsnap_gadget_source::source::GadgetSource;
 use torchsnap_host_api::gadget_contract::GadgetMessage;
 
@@ -400,7 +400,7 @@ fn prune_stale_entries(cache_dir: &Path, keep_filename: &str, console: &Log) {
                 format!("failed to prune stale cache entry `{name_str}`: {e}"),
                 vec![(
                     "entry".to_string(),
-                    torchsnap_console::Value::Text(name_str.to_string()),
+                    torchsnap_base::console::Value::Text(name_str.to_string()),
                 )],
                 None,
             );

@@ -14,9 +14,9 @@ use anyhow::Context;
 
 use super::paths::{InstallPaths, UNINSTALL_MARKER_SUFFIX, UNINSTALL_UNFINISHED};
 use super::store::strip_gadget_settings;
+use torchsnap_base::settings::store::SettingsStore;
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_settings::store::SettingsStore;
 
 /// Whether `path` is an entry on disk, a link whose target is gone
 /// included. Discovery and every move or removal here act on the entry

@@ -6,7 +6,7 @@ use bindings::torchsnap::host::command::{CommandError as Wit, CommandResult as W
 
 use super::super::test_support::OP;
 use super::*;
-use torchsnap_console::{Collector, Record};
+use torchsnap_base::console::{Collector, Record};
 
 fn audit(collector: &Collector) -> Vec<std::sync::Arc<Record>> {
     collector
@@ -193,7 +193,7 @@ fn a_denied_command_writes_a_warn_record_with_the_chain_and_the_running_operatio
 #[test]
 fn with_the_console_off_the_file_shows_the_reason_and_the_arguments() {
     let collector = Collector::new(false);
-    let seen: std::sync::Arc<std::sync::Mutex<Vec<torchsnap_console::FileRecord>>> =
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<torchsnap_base::console::FileRecord>>> =
         std::sync::Arc::default();
     let sink = std::sync::Arc::clone(&seen);
     assert!(collector.set_file_mirror(move |record| {

@@ -8,14 +8,14 @@ use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 
 use super::tests::{MockGadget, scored_entry};
 use super::*;
+use torchsnap_base::settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_caps::CapRequest;
 use torchsnap_host_api::commands::types::{
     Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
 use torchsnap_host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
 use torchsnap_host_api::host::testing::{PickBehaviour, RecordingHost};
-use torchsnap_settings::notifier::SettingsNotifier;
-use torchsnap_settings::{Durability, FileSettingsStore};
 
 /// A gadget that declares one shortcut and answers its press with a
 /// fixed `NativeOutcome`.
@@ -2234,7 +2234,7 @@ fn an_action_in_an_empty_slot_writes_one_error_naming_the_slot() {
     let records = records_of_executing("e1", Slot::Secondary);
 
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_console::Level::Error);
+    assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.execute");
     assert!(
@@ -3694,7 +3694,7 @@ fn execute_with(
 ) -> (
     Vec<String>,
     Vec<Effect>,
-    Vec<Arc<torchsnap_console::Record>>,
+    Vec<Arc<torchsnap_base::console::Record>>,
 ) {
     let mut fixture = fixture();
     fixture.add_gadget(Arc::new(
@@ -3742,12 +3742,12 @@ fn open_view(view: &str) -> Effect {
 /// Assert that exactly one warn about `gadget-a` names `effect` and
 /// `entry_point`.
 fn assert_one_drop_warn(
-    records: &[Arc<torchsnap_console::Record>],
+    records: &[Arc<torchsnap_base::console::Record>],
     effect: &str,
     entry_point: &str,
 ) {
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_console::Level::Warn);
+    assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.effect");
     assert!(
@@ -3759,7 +3759,7 @@ fn assert_one_drop_warn(
 
 /// Execute `slot` of the entry `item_id` of `gadget-a`, a row with a
 /// primary and an open-settings action, and return the records written.
-fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_console::Record>> {
+fn records_of_executing(item_id: &str, slot: Slot) -> Vec<Arc<torchsnap_base::console::Record>> {
     let mut fixture = fixture();
     fixture.add_gadget(Arc::new(MockGadget::new("gadget-a")));
     let collector = Collector::new(true);
@@ -3795,7 +3795,7 @@ fn running_a_row_in_the_prefix_of_the_views_warns_that_it_is_not_recorded() {
         .filter(|record| record.message.contains("not recorded for frecency"))
         .collect();
     assert_eq!(warns.len(), 1, "{records:#?}");
-    assert_eq!(warns[0].level, torchsnap_console::Level::Warn);
+    assert_eq!(warns[0].level, torchsnap_base::console::Level::Warn);
 }
 
 // Opening the settings of a row inspects it and records no use, so the
@@ -3833,7 +3833,7 @@ fn executing_an_entry_that_is_not_in_the_store_writes_one_error_about_the_gadget
     assert_eq!(effects, []);
     let records: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, torchsnap_console::Level::Error);
+    assert_eq!(records[0].level, torchsnap_base::console::Level::Error);
     assert_eq!(records[0].gadget.as_deref(), Some("gadget-a"));
     assert_eq!(records[0].target, "gadget.execute");
     assert!(
@@ -4091,7 +4091,7 @@ fn pressing_the_launcher_shortcut_calls_the_launcher_hook() {
 /// Returns the calls the host services saw and the records written.
 fn press_shortcut_answering(
     outcome: NativeOutcome,
-) -> (Vec<String>, Vec<Arc<torchsnap_console::Record>>) {
+) -> (Vec<String>, Vec<Arc<torchsnap_base::console::Record>>) {
     let (calls, records, _fixture) = press_shortcut_answering_in(outcome);
     (calls, records)
 }
@@ -4099,7 +4099,11 @@ fn press_shortcut_answering(
 /// [`press_shortcut_answering`], and the fixture the press ran in.
 fn press_shortcut_answering_in(
     outcome: NativeOutcome,
-) -> (Vec<String>, Vec<Arc<torchsnap_console::Record>>, Fixture) {
+) -> (
+    Vec<String>,
+    Vec<Arc<torchsnap_base::console::Record>>,
+    Fixture,
+) {
     press_shortcut_answering_after(outcome, |_| {})
 }
 
@@ -4108,7 +4112,11 @@ fn press_shortcut_answering_in(
 fn press_shortcut_answering_after(
     outcome: NativeOutcome,
     prepare: impl FnOnce(&Fixture),
-) -> (Vec<String>, Vec<Arc<torchsnap_console::Record>>, Fixture) {
+) -> (
+    Vec<String>,
+    Vec<Arc<torchsnap_base::console::Record>>,
+    Fixture,
+) {
     let mut fixture = fixture();
     fixture
         .store
@@ -4208,7 +4216,7 @@ fn a_gadget_shortcut_drops_the_effects_that_need_a_launcher_with_one_warn_each()
 
         assert_eq!(calls, vec!["emit ShortcutProblemsChanged"], "{name}");
         assert_eq!(records.len(), 1, "{name}: {records:#?}");
-        assert_eq!(records[0].level, torchsnap_console::Level::Warn);
+        assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
         assert_eq!(records[0].gadget.as_deref(), Some("things"));
         assert!(
             records[0].message.contains(name) && records[0].message.contains("shortcut"),
@@ -4224,7 +4232,7 @@ fn a_thousand_repeats_of_a_dropped_effect_write_one_warn_with_the_count() {
 
     assert_eq!(calls, vec!["emit ShortcutProblemsChanged"]);
     assert_eq!(records.len(), 1, "{} records", records.len());
-    assert_eq!(records[0].level, torchsnap_console::Level::Warn);
+    assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
     assert!(
         records[0].message.contains("1000") && records[0].message.contains("close"),
         "{}",

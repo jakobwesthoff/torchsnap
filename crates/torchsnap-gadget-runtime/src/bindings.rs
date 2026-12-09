@@ -174,8 +174,8 @@ const MAX_KIND_TEXT_BYTES: usize = 64;
 /// writes about the effects later.
 pub(crate) fn outcome_of(
     wit_effects: Vec<torchsnap::gadget::ui_types::Effect>,
-    console: &torchsnap_console::Log,
-    op: Option<torchsnap_console::OpId>,
+    console: &torchsnap_base::console::Log,
+    op: Option<torchsnap_base::console::OpId>,
 ) -> native::NativeOutcome {
     let console = &console.with_op(op);
     let mut dropped_extensions = 0_u64;
@@ -192,13 +192,13 @@ pub(crate) fn outcome_of(
     }
     if let Some(kind) = first_dropped_kind {
         // The kind is the gadget's string, so the record cuts it.
-        torchsnap_console::record!(
+        torchsnap_base::record!(
             console,
             Warn,
             "gadget.effect",
             count = dropped_extensions;
             "Dropped {dropped_extensions} effect(s) that ask for extensions this host does not know, the first of kind `{}`",
-            torchsnap_console::cut_middle(kind, MAX_KIND_TEXT_BYTES)
+            torchsnap_base::console::cut_middle(kind, MAX_KIND_TEXT_BYTES)
         );
     }
     native::NativeOutcome {

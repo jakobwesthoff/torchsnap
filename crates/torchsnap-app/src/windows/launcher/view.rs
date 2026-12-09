@@ -1564,7 +1564,7 @@ impl Launcher {
         let asks = session::session(cx)
             .settings
             .read(cx)
-            .get::<torchsnap_settings::keys::ConfirmDestructive>();
+            .get::<torchsnap_base::settings::keys::ConfirmDestructive>();
         if action.destructive && asks {
             let title = entry.label.as_str().to_owned();
             let label = slots::action_label(

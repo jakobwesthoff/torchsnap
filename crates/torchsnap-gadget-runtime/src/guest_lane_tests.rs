@@ -76,7 +76,7 @@ fn a_link_opens_off_the_caller_s_thread_when_its_scheme_is_granted() {
     let (views, opened) = opening_views(&["https"]);
     open_view_link(
         &views,
-        &torchsnap_console::Collector::new(true).log(),
+        &torchsnap_base::console::Collector::new(true).log(),
         &link("https://example.com"),
     )
     .expect("granted");
@@ -92,7 +92,7 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
     assert_eq!(
         open_view_link(
             &views,
-            &torchsnap_console::Collector::new(true).log(),
+            &torchsnap_base::console::Collector::new(true).log(),
             &link("http://example.com")
         ),
         Err(LinkRefused::Denied)
@@ -100,7 +100,7 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
     assert_eq!(
         open_view_link(
             &ViewTrees::new(gid("test-gadget")),
-            &torchsnap_console::Collector::new(true).log(),
+            &torchsnap_base::console::Collector::new(true).log(),
             &link("https://example.com")
         ),
         Err(LinkRefused::Denied),
@@ -113,7 +113,7 @@ fn a_link_of_a_scheme_not_granted_or_without_an_opener_is_refused() {
 
 use crate::test_trees::tree_json;
 use serde_json::json;
-use torchsnap_console::Collector;
+use torchsnap_base::console::Collector;
 use torchsnap_gadget_ui::wire::TreeJson;
 
 /// The level and text of the records written to `target`.

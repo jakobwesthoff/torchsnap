@@ -13,12 +13,10 @@ test-support = []
 
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
-torchsnap-console = { path = "../torchsnap-console" }
 torchsnap-caps = { path = "../torchsnap-caps" }
 torchsnap-host-api = { path = "../torchsnap-host-api" }
 torchsnap-images = { path = "../torchsnap-images" }
 torchsnap-network = { path = "../torchsnap-network" }
-torchsnap-settings = { path = "../torchsnap-settings" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }
@@ -46,7 +44,6 @@ torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 serde = { version = "1.0.228", features = ["derive"] }
 torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
-torchsnap-console = { path = "../torchsnap-console", features = ["test-support"] }
 torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
 torchsnap-network = { path = "../torchsnap-network", features = ["test-support"] }

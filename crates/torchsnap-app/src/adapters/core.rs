@@ -17,10 +17,15 @@ use anyhow::Context as _;
 use gpui::{App, Global};
 use tokio::sync::broadcast;
 use torchsnap_base::app_dirs::{AppDirs, test_instance_from_env};
+use torchsnap_base::console::Collector;
 use torchsnap_base::paths::PlatformPaths;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_base::runtime;
-use torchsnap_console::Collector;
+use torchsnap_base::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
+use torchsnap_base::settings::notifier::SettingsNotifier;
+use torchsnap_base::settings::{
+    Durability, FileSettingsStore, Recovered, SettingsInit, SettingsStore,
+};
 use torchsnap_control as control;
 use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
@@ -31,9 +36,6 @@ use torchsnap_images::icons::IconCache;
 use torchsnap_install::RegisteredGadgets;
 use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::{Platform, ResourceName, Resources};
-use torchsnap_settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
-use torchsnap_settings::notifier::SettingsNotifier;
-use torchsnap_settings::{Durability, FileSettingsStore, Recovered, SettingsInit, SettingsStore};
 use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState};
 
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};

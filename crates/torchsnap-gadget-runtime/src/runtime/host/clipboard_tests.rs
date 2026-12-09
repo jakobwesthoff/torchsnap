@@ -6,8 +6,8 @@ use bindings::torchsnap::host::clipboard::{ClipboardError as Wit, Host};
 
 use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
+use torchsnap_base::console::Collector;
 use torchsnap_caps::ClipboardCap;
-use torchsnap_console::Collector;
 use torchsnap_host_api::host::HostError;
 
 fn state_whose_clipboard_fails(collector: &Collector) -> GadgetState {

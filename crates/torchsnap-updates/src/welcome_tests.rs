@@ -4,7 +4,7 @@
 
 use super::*;
 use serde_json::json;
-use torchsnap_settings::{Durability, FileSettingsStore};
+use torchsnap_base::settings::{Durability, FileSettingsStore};
 
 fn store_in(dir: &tempfile::TempDir) -> FileSettingsStore {
     FileSettingsStore::open(dir.path().join("settings.json"), Durability::Synced)

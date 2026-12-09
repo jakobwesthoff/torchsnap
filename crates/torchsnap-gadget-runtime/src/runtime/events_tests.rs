@@ -16,7 +16,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 
 use crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::bindings::torchsnap::gadget::ui_types::Effect;
-use torchsnap_console::testing::quiet_console;
+use torchsnap_base::console::testing::quiet_console;
 
 use super::WasmRuntime;
 use super::instance::{WasmGadgetInstance, is_guest_call_failure};

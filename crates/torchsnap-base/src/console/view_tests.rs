@@ -5,9 +5,9 @@
 use std::time::{Duration, SystemTime};
 
 use super::*;
-use crate::collector::Limits;
-use crate::record::Value;
-use crate::thread::ThreadKind;
+use crate::console::collector::Limits;
+use crate::console::record::Value;
+use crate::console::thread::ThreadKind;
 
 fn record(level: Level, gadget: Option<&str>, message: &str) -> Arc<Record> {
     let mut record = Record::new(level, Origin::Host, "test", message);
@@ -752,8 +752,8 @@ fn copy_all_returns_one_line_per_passing_row_with_the_gap_markers() {
 fn a_record_with_details_copies_as_its_line_and_each_detail_indented() {
     let mut with = (*record(Level::Error, None, "failed")).clone();
     with.details = vec![
-        crate::Detail::text_named("stack", "frame 0\nframe 1"),
-        crate::Detail::text_named("request", "GET /"),
+        crate::console::Detail::text_named("stack", "frame 0\nframe 1"),
+        crate::console::Detail::text_named("request", "GET /"),
     ];
     let line = View::copy_line(&with);
 
@@ -773,7 +773,7 @@ fn a_record_without_details_copies_as_its_line() {
 fn copy_all_stays_one_line_per_record_whatever_the_details() {
     let mut view = View::new();
     let mut with = (*record(Level::Error, None, "failed")).clone();
-    with.details = vec![crate::Detail::text_named("stack", "a\nb")];
+    with.details = vec![crate::console::Detail::text_named("stack", "a\nb")];
     view.apply(batch(vec![Arc::new(with)], 0));
 
     assert_eq!(view.copy_all().lines().count(), 1);

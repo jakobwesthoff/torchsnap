@@ -12,11 +12,11 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::Value;
+use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
-use torchsnap_settings::SettingsInit;
 
 use crate::adapters::gadgets::describe;
 use crate::ports::gadgets::GadgetDescription;

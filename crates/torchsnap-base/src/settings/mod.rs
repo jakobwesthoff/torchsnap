@@ -144,7 +144,7 @@ impl SettingsInit {
         if let Err(error) = store.save() {
             log::warn!(
                 "settings: save the seeded defaults: {}",
-                torchsnap_base::error::Chain(&error)
+                crate::error::Chain(&error)
             );
         }
     }

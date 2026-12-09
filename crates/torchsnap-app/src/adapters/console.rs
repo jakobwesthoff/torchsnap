@@ -12,10 +12,10 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui::{App, Global};
-use torchsnap_console::{Batch, Collector, Level, Stack, Value};
-use torchsnap_settings::SettingsStore;
-use torchsnap_settings::keys::{self, SettingKey as _};
-use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_base::console::{Batch, Collector, Level, Stack, Value};
+use torchsnap_base::settings::SettingsStore;
+use torchsnap_base::settings::keys::{self, SettingKey as _};
+use torchsnap_base::settings::notifier::SettingsNotifier;
 
 use crate::log::RecordSink;
 use crate::ports::console::{ConsolePort, CrashNote};
@@ -127,15 +127,18 @@ impl ConsolePort for CoreConsole {
         .boxed()
     }
 
-    fn copy_text(&self, record: Arc<torchsnap_console::Record>) -> BoxFuture<'static, String> {
+    fn copy_text(
+        &self,
+        record: Arc<torchsnap_base::console::Record>,
+    ) -> BoxFuture<'static, String> {
         async move {
             // A job that did not run leaves the line without its details.
             torchsnap_base::runtime::spawn_blocking({
                 let record = Arc::clone(&record);
-                move || torchsnap_console::View::copy_record(&record)
+                move || torchsnap_base::console::View::copy_record(&record)
             })
             .await
-            .unwrap_or_else(|_| torchsnap_console::View::copy_line(&record))
+            .unwrap_or_else(|_| torchsnap_base::console::View::copy_line(&record))
         }
         .boxed()
     }
@@ -223,7 +226,7 @@ pub fn start(cx: &mut App) {
 /// Everything [`start`] does once the runtime runs.
 fn install(dir: &Path, store: &dyn SettingsStore, cx: &mut App) {
     let notifier = Arc::new(SettingsNotifier::new());
-    let collector = torchsnap_settings::console_start::start(store, &notifier);
+    let collector = torchsnap_base::settings::console_start::start(store, &notifier);
 
     let port = Arc::new(CoreConsole::new(collector.clone(), dir.to_path_buf()));
     crate::log::attach_sink(port.clone());
@@ -254,7 +257,7 @@ impl Global for ConsoleHandle {}
 /// logger, which has to format at every level while collection is on.
 fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
     let mut watch = notifier.watch_with_initial::<bool>(
-        torchsnap_settings::console_start::SETTING_KEY,
+        torchsnap_base::settings::console_start::SETTING_KEY,
         serde_json::json!(initial),
     );
     torchsnap_base::runtime::spawn(async move {

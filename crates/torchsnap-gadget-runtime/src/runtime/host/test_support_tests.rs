@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
+use torchsnap_base::console::{Collector, Level, Record};
 use torchsnap_caps::ProvisionedCaps;
-use torchsnap_console::{Collector, Level, Record};
 
 use super::GadgetState;
 

@@ -5,14 +5,16 @@
 //! The foundation every other Torchsnap host crate builds on: error
 //! chains, best-effort helpers, panic recovery, path resolution, unicode
 //! helpers, the app directories, bounded file reads, the copy of a picked
-//! file, text search, the clock, the recurring-work service and the handle
-//! of the async runtime.
+//! file, text search, the clock, the recurring-work service, the handle
+//! of the async runtime, the records of the dev console (`console`) and
+//! the settings store (`settings`).
 //!
 //! The crate depends on no other Torchsnap host crate, only on the
 //! manifest rules of `torchsnap-gadget-manifest`.
 
 pub mod app_dirs;
 pub mod best_effort;
+pub mod console;
 pub mod error;
 pub mod fs_read;
 pub mod panics;
@@ -20,5 +22,6 @@ pub mod paths;
 pub mod recurring;
 pub mod runtime;
 pub mod search;
+pub mod settings;
 pub mod time;
 pub mod unicode;

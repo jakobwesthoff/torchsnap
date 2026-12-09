@@ -16,11 +16,11 @@ use std::rc::Rc;
 use gpui::{App, Entity, SharedString, Task, Window};
 use serde_json::{Value, json};
 use torchsnap_base::error::SharedError;
-use torchsnap_settings::keys::{
+use torchsnap_base::settings::keys::{
     FrecencyEnabled, MascotMode, RandomMascots, SettingKey, ShowNsfwMascots,
     WebsiteMetadataCacheTtlDays, to_stored,
 };
-use torchsnap_settings::page::{
+use torchsnap_base::settings::page::{
     ActionStyle, ChoiceOption, Condition, Item, Section, SettingsPage, Test, ValueFormat,
 };
 

@@ -17,8 +17,8 @@ use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_control::view_trace::Answer as ViewTraceAnswer;
 
 use torchsnap_base::error::Chain;
+use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_platform::{SocketHome, SocketLocation};
-use torchsnap_settings::notifier::SettingsNotifier;
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
