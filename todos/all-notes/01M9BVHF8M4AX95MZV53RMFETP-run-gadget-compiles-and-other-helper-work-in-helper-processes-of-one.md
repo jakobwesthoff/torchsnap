@@ -41,6 +41,9 @@ and `settings` as modules of those two crates.
   on the Mac goes first; no malloc-trim A/B.
 - 2026-12-09: the Tauri updater of 0.16.0 keeps the execute bit of a
   second executable (section 2.3 of the plan).
+- 2026-12-09, step 0 done on the Mac with Jakob's Developer ID: the
+  installed 0.17.0 accepts an update with a nested helper, and Apple
+  notarizes it (section 11 of the plan). Own executables stand.
 
 The plan's earlier versions, the review ledger, the spike report and its
 fixtures are in the rewrite logbook on mother:
@@ -479,11 +482,15 @@ For information, changes to decided points of the SQL todo (no answer needed unl
 - [A8] Start cost 2.6 ms median (section 3).
 - [A9] libtest writes 16 bytes before the test body and about 100 after it, far below the 4 KiB skip.
 
-**Still open, for step 0 on the Mac:**
-- Developer ID signing, notarization, and a helper started from a signed bundle [A1].
-- The installed 0.17.0's update check accepts a nested helper signed with the same team [F5].
-- The first exec of a downloaded, signed helper (Gatekeeper's first check) [F7].
-- The app binary's growth from linking Cranelift [A2].
+**Checked by step 0** (Mac, macOS 27.0.1, Jakob's Developer ID, 2026-12-09; log `spike/logs/mac-step0.log`, script `spike/scripts/mac_step0.sh`). The test bundle was the released 0.17.0 plus the spike's compile helper (15.2 MB, minos 12.0), signed inside out like section 2.3:
+- The installed 0.17.0's update check (`codesign --verify --deep --strict -R` with the running app's designated requirement) accepts the bundle with the helper, before and after notarization [F5].
+- Apple notarized the bundle with the nested executable; the stapled ticket validates, Gatekeeper reports "Notarized Developer ID" [A1].
+- The helper runs from the signed bundle under the hardened runtime without entitlements: its first run 491 ms, its second 11 ms. The first exec of a never-run binary costs about half a second once, so the first compile after each update pays it [F7].
+- The check does not look at who signed nested code: the same bundle with the helper signed ad hoc passes too, since `-R` applies to the outer bundle and `--deep` checks only that nested signatures are valid. The update archive's own signature is checked before, so this is not a gap; `verify-bundle --signed` checks the helper's team itself (section 2.3).
+- Not measured: a helper started with a quarantine flag. Exec'ing a quarantined helper from a terminal shows a Gatekeeper dialog, which matches neither real path (the updater's download, a Finder install that approves the app).
+
+**Still open:**
+- The app binary's growth from linking Cranelift [A2] (measurement, step 8).
 
 #### Critical files for implementation
 - /home/jakob/Development/github/jakobwesthoff/torchsnap/crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs
