@@ -2,7 +2,12 @@
 
 ## Workflow
 
-- Run `just fullcycle` before committing code changes.
+- Run `just fullcycle` before code changes land on `main`. On a work
+  branch, a commit whose change stays inside one or a few crates and
+  changes no behaviour elsewhere may run only `just fmt-check` plus
+  clippy and the tests of the crates it touches. The full run comes at
+  least once before the branch lands, and after any step that touches
+  many crates, `Cargo.lock`, a visual reference or shared test support.
 - Every user-visible change gets a `CHANGELOG.md` entry under
   `[Unreleased]` (Keep a Changelog: `Added`, `Changed`, `Removed`,
   `Fixed`).
@@ -22,7 +27,7 @@
   returning what a test chose, as the tests that use it cover that.
 - Work test-first. For a bug, write a regression test that reproduces
   it, run it and see it fail, then fix the code until it passes.
-- Keep every quality gate green at all times: `just fmt-check`,
+- Keep every quality gate green on `main`: `just fmt-check`,
   `just lint`, `just check`, `just test`. Clippy runs with
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
