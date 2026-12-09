@@ -48,6 +48,16 @@ pub(super) fn render<A: Clone + 'static>(
     } else {
         element.whitespace_nowrap()
     };
+    // A text of one line has nothing to wrap. Without wrapping, GPUI cuts
+    // the line only when its shaped width does not fit; with wrapping it
+    // decides by the sum of the characters' advances, which leaves out the
+    // kerning and so exceeds the shaped width. A one-line text laid out at
+    // exactly its own width, as beside a spacer, would end in an ellipsis.
+    let element = if props.max_lines == Some(1) {
+        element.whitespace_nowrap()
+    } else {
+        element
+    };
     let element = match props.align {
         // Set even for the default, so a parent that centres its text,
         // such as the welcome page's column, leaves the text at the start.

@@ -3746,3 +3746,6 @@ mod corners;
 
 #[path = "facts_tests.rs"]
 mod facts_rows;
+
+#[path = "one_line_tests.rs"]
+mod one_line;

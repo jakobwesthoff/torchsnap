@@ -58,6 +58,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   launcher holds a single row. It was kept inside the launcher and
   scrolled in a box too short for its hints; it may now reach past the
   launcher's edge.
+- A text limited to one line, such as a title before a spacer in a
+  gadget's view, shows whole when its row has room for it. It ended in an
+  ellipsis a few characters early when the row gave it exactly its own
+  width.
 
 ## [0.17.0] - 2026-12-09
 
