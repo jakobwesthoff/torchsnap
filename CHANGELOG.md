@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gadget's view, shows whole when its row has room for it. It ended in an
   ellipsis a few characters early when the row gave it exactly its own
   width.
+- The sandbox that runs gadgets is on wasmtime 51.0.1, which fixes
+  security issues where a gadget could crash Torchsnap or corrupt its
+  memory. Each gadget compiles once more after the update.
 
 ## [0.17.0] - 2026-12-09
 
