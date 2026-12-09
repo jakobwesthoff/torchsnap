@@ -17,6 +17,15 @@ The dependency check of 2026-12-04 kept global-hotkey at 0.8.0 (newest 0.11.0). 
 
 The code edits are small; the behaviour change is user-visible and can only be checked on macOS.
 
+## Findings of the 2026-12-09 dependency survey
+
+Applied in a throwaway worktree and checked with `cargo check` on Linux only. The macOS code (`crates/torchsnap-platform/src/macos/hotkeys.rs`, the real `GlobalHotKeyManager` calls) is cfg-gated and was not compiled.
+
+- One compile error, in a test: `HotKey` has a new public `repeat` field and `HotKey::new_with_repeat`, so the `HotKey` literal at `crates/torchsnap-platform/src/hotkey_ledger_tests.rs:449` fails with E0063.
+- Two deprecation warnings, and clippy runs with `-D warnings`: `Modifiers::SUPER` is deprecated since 0.9 (`keyboard-types` 0.7 to 0.8, `META` is the primary Super variant). Uses are `hotkey_ledger.rs:68` and `hotkey_ledger_tests.rs:97`; other uses of `SUPER` to move are `crates/torchsnap-platform/src/macos/hotkeys_tests.rs:13,16`, `crates/torchsnap-ui/src/keys_tests.rs:120,132` and `crates/torchsnap-gadget-host/src/tests.rs:1287`.
+- macOS (0.10): registration is now exclusive and returns `Error::AlreadyRegistered` where it used to succeed silently, so a hotkey another app holds now fails to register. The ledger must report that to the user. The removed `Error` variants `UnrecognizedHotKeyCode`, `EmptyHotKeyToken` and `UnexpectedHotKeyFormat` are not named in our code.
+- Manifests that pin `global-hotkey = "0.8"`: `torchsnap-platform`, `torchsnap-gadget-services`, `torchsnap-gadget-host` and the dev-dependencies of `torchsnap-ui`.
+
 ## Done when
 
 global-hotkey 0.11 in the root workspace, the ledger's modifier rule matching the crate's, a taken shortcut reported as the Settings page expects, tried on the Mac (register, re-register after a change, a shortcut held by another app), all gates green, licence checked.
