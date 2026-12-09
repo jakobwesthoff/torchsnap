@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   window or "Copy release notes", shows a clipboard icon before the label.
   The icon turns into a check mark while the button says the text was
   copied.
+- Gadgets compile in a process of their own, `torchsnap-helper-compile`,
+  which ends when the compile is done, so the compiler's memory goes with
+  it. At most four gadgets compile at once. A compile that crashes or
+  takes longer than 120 seconds fails that gadget's start and names the
+  reason. Without its compiler process, Torchsnap shows each gadget that
+  needs a compile as one that could not be compiled and asks for a
+  reinstall.
 
 ### Fixed
 

@@ -132,7 +132,8 @@ lint-workspace-colours:
 # past the guards of a gadget's database, a settings store that never
 # touches the disk, a recording host, a mark for a hung decode job, a
 # metadata service that fetches from a test server, manifest and archive
-# builders, console handles, a clock moved by hand, a short migration
+# builders, console handles, a clock moved by hand, a compile in the
+# app's own process, a short migration
 # limit, a clipboard gadget that watches no clipboard), so only
 # dev-dependencies may turn them on. `cargo tree` without
 # dev edges resolves features the way a build of the app does, here for

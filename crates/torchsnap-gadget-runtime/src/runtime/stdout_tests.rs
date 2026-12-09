@@ -21,7 +21,8 @@ use super::state::GadgetState;
 const STDOUT: &[u8] = include_bytes!("../../tests/fixtures/stdout-gadget/stdout_gadget.wasm");
 
 fn instance() -> (WasmGadgetInstance, Collector) {
-    let runtime = WasmRuntime::new().expect("runtime construction succeeds");
+    let runtime = WasmRuntime::new(crate::runtime::Compiler::InProcess)
+        .expect("runtime construction succeeds");
     let component = runtime.compile(STDOUT).expect("compile the fixture");
     let (context, collector) = collecting_console();
     let caps = GadgetState::default_for_test().caps().clone();

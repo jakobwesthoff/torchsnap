@@ -60,7 +60,7 @@ fn hostile_bridge(
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
-        WasmRuntime::with_limits(limits).expect("runtime"),
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         context,
         source,
         tmp,

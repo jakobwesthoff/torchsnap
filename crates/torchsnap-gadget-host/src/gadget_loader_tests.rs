@@ -162,7 +162,10 @@ fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoa
     };
     GadgetLoadContext::new(
         bundled,
-        torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
+        torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+            torchsnap_gadget_runtime::runtime::Compiler::InProcess,
+        )
+        .expect("runtime"),
         &mut fixture.host,
         Box::leak(Box::new(quiet_console())),
         Box::leak(Box::new(new_registry())),
@@ -489,6 +492,7 @@ fn a_gadget_whose_migration_never_ends_loads_without_opening_its_database() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -518,6 +522,7 @@ fn the_loader_hands_the_bundled_ids_to_the_host() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -538,6 +543,7 @@ fn a_gadget_in_the_user_root_is_registered_and_its_source_kept() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -570,6 +576,7 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
     fixture.context.store.set(
@@ -592,6 +599,40 @@ fn a_user_gadget_that_describes_a_prefix_under_a_bundled_one_fails_to_enable() {
     );
 }
 
+/// The loader compiles with the compiler it is given: one without a
+/// helper fails the gadget's start with the text that asks for a
+/// reinstall.
+#[test]
+fn the_loader_compiles_with_the_compiler_it_is_given() {
+    let mut fixture = fixture();
+    install_minimal(fixture.dir.path(), "minimal-gadget");
+    load_wasm_gadgets(
+        &mut fixture.host,
+        &quiet_console(),
+        &new_registry(),
+        fixture.dir.path(),
+        None,
+        &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::Helper(None),
+    )
+    .expect("scan succeeds");
+    fixture
+        .context
+        .store
+        .set("enabled.minimal-gadget", serde_json::Value::Bool(true));
+
+    fixture
+        .host
+        .retry_enable(&gid("minimal-gadget"))
+        .expect("the switch is on");
+
+    let failures = fixture.host.enable_failures();
+    let failure = failures
+        .get("minimal-gadget")
+        .expect("the gadget failed to start");
+    assert!(failure.ends_with("please reinstall."), "{failure}");
+}
+
 /// The loader hands the bridge the compile cache in the gadget's home, so
 /// the compiled file of an enabled gadget lands where the app keeps it.
 #[test]
@@ -605,6 +646,7 @@ fn an_enabled_gadget_keeps_its_compiled_file_in_the_compile_cache_of_its_home() 
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
     fixture
@@ -646,6 +688,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
         fixture.dir.path(),
         Some(&resources),
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -668,14 +711,22 @@ fn load_with_minimal_gadget_bundled(
         gadgets: vec![gid("minimal-gadget")],
         ..BundledGadgets::embedded()
     };
-    load_wasm_gadgets_listing(
-        bundled,
-        &mut fixture.host,
-        console,
-        &new_registry(),
-        fixture.dir.path(),
+    let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
+    )
+    .expect("the runtime builds");
+    let registry = new_registry();
+    load_wasm_gadgets_with(
+        GadgetLoadContext::new(
+            bundled,
+            runtime,
+            &mut fixture.host,
+            console,
+            &registry,
+            fixture.dir.path(),
+            &fixture.context,
+        ),
         Some(&resources),
-        &fixture.context,
     )
 }
 
@@ -947,6 +998,7 @@ fn a_broken_gadget_does_not_stop_the_others() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -971,6 +1023,7 @@ fn a_source_that_cannot_be_opened_is_recorded_under_its_file_name_with_a_one_lin
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1009,6 +1062,7 @@ fn a_source_that_cannot_be_opened_names_the_step_that_could_not_open_it() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1042,6 +1096,7 @@ fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1088,6 +1143,7 @@ fn failure_of_minimal_gadget_replacing(from: &str, to: &str) -> Option<crate::Lo
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1167,6 +1223,7 @@ fn failure_of_minimal_gadget_with(extra: &str) -> crate::LoadFailure {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1212,6 +1269,7 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
         fixture.dir.path(),
         Some(&resources),
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1251,6 +1309,7 @@ fn loading_a_gadget_writes_one_host_record_about_it_with_version_source_and_path
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1289,6 +1348,7 @@ fn a_broken_gadget_writes_one_error_record_naming_its_path() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1339,6 +1399,7 @@ fn each_unknown_manifest_key_writes_one_warn_record_for_the_gadget() {
         fixture.dir.path(),
         None,
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 
@@ -1385,6 +1446,7 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
         fixture.dir.path(),
         Some(&resources),
         &fixture.context,
+        torchsnap_gadget_runtime::runtime::Compiler::InProcess,
     )
     .expect("scan succeeds");
 

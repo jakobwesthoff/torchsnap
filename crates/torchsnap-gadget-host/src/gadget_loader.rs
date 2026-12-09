@@ -162,35 +162,34 @@ pub fn load_wasm_gadgets(
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
     prov_ctx: &crate::ProvisioningContext,
+    compiler: torchsnap_gadget_runtime::runtime::Compiler,
 ) -> anyhow::Result<usize> {
-    load_wasm_gadgets_listing(
-        BundledGadgets::embedded(),
-        host,
-        console,
-        source_registry,
-        app_data_dir,
+    let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(compiler)
+        .context("create the WASM runtime")?;
+    load_wasm_gadgets_with(
+        GadgetLoadContext::new(
+            BundledGadgets::embedded(),
+            runtime,
+            host,
+            console,
+            source_registry,
+            app_data_dir,
+            prov_ctx,
+        ),
         resource_dir,
-        prov_ctx,
     )
 }
 
-/// [`load_wasm_gadgets`] over a given `bundled` list, so a test can
-/// reserve the id of a fixture gadget.
-fn load_wasm_gadgets_listing(
-    bundled: BundledGadgets,
-    host: &mut crate::GadgetHost,
-    console: &torchsnap_base::console::Log,
-    source_registry: &torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
-    app_data_dir: &std::path::Path,
+/// [`load_wasm_gadgets`] in a given context, so a test can reserve the id
+/// of a fixture gadget in the context's bundled list.
+fn load_wasm_gadgets_with(
+    mut ctx: GadgetLoadContext<'_>,
     resource_dir: Option<&std::path::Path>,
-    prov_ctx: &crate::ProvisioningContext,
 ) -> anyhow::Result<usize> {
-    let runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime> =
-        torchsnap_gadget_runtime::runtime::WasmRuntime::new().context("create the WASM runtime")?;
-
+    let console = ctx.console;
     let roots = torchsnap_gadget_services::gadget_source::discovery::enumerate_search_roots(
         resource_dir,
-        app_data_dir,
+        ctx.app_data_dir,
     );
 
     let mut loaded_ids: std::collections::HashSet<GadgetId> = std::collections::HashSet::new();
@@ -200,15 +199,6 @@ fn load_wasm_gadgets_listing(
     // names are protected by the time the user's gadgets are checked.
     let mut protected = torchsnap_gadget_services::host_api::gadget_name::fixed_protected_names();
     let fixed_name_count = protected.len();
-    let mut ctx = GadgetLoadContext::new(
-        bundled,
-        runtime,
-        host,
-        console,
-        source_registry,
-        app_data_dir,
-        prov_ctx,
-    );
 
     for (source_kind, root) in roots {
         for path in torchsnap_gadget_services::gadget_source::discovery::scan_gadget_entries(&root)

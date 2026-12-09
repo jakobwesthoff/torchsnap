@@ -29,9 +29,11 @@ use wasmtime::{Engine, Store, UpdateDeadline};
 use wasmtime_wasi::WasiCtxBuilder;
 
 use crate::bindings;
-use torchsnap_base::console::Log;
+use torchsnap_base::console::{Log, Operation};
 
+#[cfg(any(test, feature = "test-support"))]
 use super::CompileFailed;
+use super::compiler::{CompileSlots, Compiler, compile_in_helper, compile_slots};
 use super::epoch::{CallTiming, EpochTicker, Verdict};
 use super::exports::GadgetExports;
 use super::guest_output::GuestOutputs;
@@ -62,6 +64,8 @@ pub struct WasmRuntime {
     engine: Engine,
     limits: GuestLimits,
     timing: Arc<CallTiming>,
+    compiler: Compiler,
+    compile_slots: CompileSlots,
 }
 
 impl WasmRuntime {
@@ -72,17 +76,22 @@ impl WasmRuntime {
         &self.engine
     }
 
-    /// Create a new runtime with default configuration.
+    /// Create a new runtime with default configuration that compiles
+    /// with `compiler`.
     ///
     /// Returns `Arc<Self>` so every `CachedComponent` can
     /// hold a cheap clone for on-demand compilation and
     /// instantiation.
-    pub fn new() -> anyhow::Result<Arc<Self>> {
-        Self::with_limits(GuestLimits::default())
+    pub fn new(compiler: Compiler) -> anyhow::Result<Arc<Self>> {
+        Self::with_limits(compiler, GuestLimits::default())
     }
 
-    /// Create a runtime that holds every instance it builds to `limits`.
-    pub(crate) fn with_limits(limits: GuestLimits) -> anyhow::Result<Arc<Self>> {
+    /// Create a runtime that holds every instance it builds, and every
+    /// compile, to `limits`.
+    pub(crate) fn with_limits(
+        compiler: Compiler,
+        limits: GuestLimits,
+    ) -> anyhow::Result<Arc<Self>> {
         // The compile helper builds its engine from the same config, so
         // the two engines report one hash.
         let engine = Engine::new(&engine_config())
@@ -110,6 +119,8 @@ impl WasmRuntime {
             engine,
             limits,
             timing,
+            compiler,
+            compile_slots: CompileSlots::new(compile_slots()),
         }))
     }
 
@@ -142,8 +153,27 @@ impl WasmRuntime {
 
     /// Compile WASM bytes into the bytes of a compiled component, which
     /// `deserialize_component` maps once they are in a file. The compiled
-    /// code is never loaded from the heap.
-    pub fn precompile(&self, wasm_bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
+    /// code is never loaded from the heap. The steps go into `op`.
+    pub(crate) fn precompile(&self, wasm_bytes: &[u8], op: &Operation) -> anyhow::Result<Vec<u8>> {
+        match &self.compiler {
+            Compiler::Helper(program) => {
+                let _slot = self.compile_slots.take();
+                compile_in_helper(
+                    program.as_ref(),
+                    &self.engine_hash(),
+                    wasm_bytes,
+                    self.limits.compile,
+                    op,
+                )
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            Compiler::InProcess => op.try_time("compile", || self.precompile_here(wasm_bytes)),
+        }
+    }
+
+    /// [`Self::precompile`] in this process.
+    #[cfg(any(test, feature = "test-support"))]
+    fn precompile_here(&self, wasm_bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
         self.engine
             .precompile_component(wasm_bytes)
             .map_err(CompileFailed::wrap)
@@ -174,7 +204,9 @@ impl WasmRuntime {
             if dir.join("fixture.cwasm").exists() {
                 return;
             }
-            let bytes = self.precompile(wasm_bytes).expect("the fixture compiles");
+            let bytes = self
+                .precompile_here(wasm_bytes)
+                .expect("the fixture compiles");
             let partial = dir.join(format!("fixture.cwasm.{}", std::process::id()));
             std::fs::write(&partial, bytes).expect("the compiled fixture is written");
             std::fs::rename(&partial, dir.join("fixture.cwasm"))

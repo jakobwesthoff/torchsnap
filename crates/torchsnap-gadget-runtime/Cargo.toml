@@ -7,8 +7,10 @@ publish = false
 description = "Torchsnap's WASM gadget runtime: loading, manifest rules, the wasmtime host and the host API a gadget calls"
 
 [features]
-# A clock a test moves by hand (`runtime::clock::FakeClock`), for the tests
-# of crates that depend on this one. Only dev-dependencies may enable it.
+# A clock a test moves by hand (`runtime::clock::FakeClock`) and
+# `Compiler::InProcess`, which compiles without the compile helper, for the
+# tests of crates that depend on this one. Only dev-dependencies may enable
+# it.
 test-support = []
 
 [dependencies]
@@ -32,6 +34,7 @@ wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"] 
 wasmtime-wasi-io = "51"
 tempfile = "3.27.0"
 torchsnap-ui-kit = { version = "0.14.0", path = "../../gadgets/ui-kit" }
+serde_bytes = "0.11.19"
 
 [target."cfg(unix)".dev-dependencies]
 libc = "0.2.186"
@@ -43,6 +46,9 @@ serde = { version = "1.0.228", features = ["derive"] }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
+# The integration tests compile with `Compiler::InProcess`, a test-support
+# item. Written by hand: `cargo add` refuses a crate as its own dependency.
+torchsnap-gadget-runtime = { path = ".", features = ["test-support"] }
 httpmock = "0.9"
 image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
 rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }

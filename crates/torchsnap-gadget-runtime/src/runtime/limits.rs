@@ -50,6 +50,8 @@ pub struct GuestLimits {
     /// How often the epoch moves while a guest call runs. A call is
     /// stopped at its limit plus up to one tick.
     pub tick: Duration,
+    /// How long one compile in the compile helper may take.
+    pub compile: Duration,
 }
 
 impl Default for GuestLimits {
@@ -63,6 +65,7 @@ impl Default for GuestLimits {
             quick_slow: Duration::from_secs(2),
             long_slow: Duration::from_secs(10),
             tick: Duration::from_millis(50),
+            compile: Duration::from_secs(120),
         }
     }
 }

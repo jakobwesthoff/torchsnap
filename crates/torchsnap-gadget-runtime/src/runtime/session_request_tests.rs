@@ -126,7 +126,8 @@ struct Rig {
 }
 
 fn rig() -> Rig {
-    let runtime = WasmRuntime::new().expect("runtime construction succeeds");
+    let runtime = WasmRuntime::new(crate::runtime::Compiler::InProcess)
+        .expect("runtime construction succeeds");
     let component = runtime.compile_shared(WASM);
     let mut state = GadgetState::default_for_test();
     edit_caps(&mut state, |caps| {
@@ -705,7 +706,8 @@ use super::lane::LaneTarget;
 /// A target over the component `wasm`, with a table of its own, and what
 /// has to outlive it.
 fn target_over(wasm: &[u8], name: &str) -> (GuestTarget, Arc<WasmRuntime>, Arc<dyn SlotLinks>) {
-    let runtime = WasmRuntime::new().expect("runtime construction succeeds");
+    let runtime = WasmRuntime::new(crate::runtime::Compiler::InProcess)
+        .expect("runtime construction succeeds");
     let component = runtime.compile_shared(wasm);
     let state = GadgetState::default_for_test();
     let instance = Arc::new(

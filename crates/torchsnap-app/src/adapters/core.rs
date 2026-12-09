@@ -389,6 +389,7 @@ pub fn start(
         &app_data_dir,
         resource_dir.as_deref(),
         &context,
+        torchsnap_gadget_runtime::runtime::Compiler::bundled(),
     ) {
         log::error!("WASM gadgets failed to load: {error:#}");
     }

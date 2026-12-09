@@ -87,7 +87,8 @@ fn compile_cache(source: &Arc<dyn GadgetSource + Send + Sync>) -> PathBuf {
     let wasm = source.read_wasm().unwrap_or_default();
     torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
         let mut cached = torchsnap_gadget_runtime::runtime::CachedComponent::new(
-            WasmRuntime::new().expect("the runtime builds"),
+            WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
+                .expect("the runtime builds"),
             Collector::new(false).log(),
             Arc::clone(source),
             dir.to_path_buf(),
@@ -532,7 +533,8 @@ fn measure_a_full_import_of_the_real_word_list() {
     let compile_cache = compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
-        WasmRuntime::new().expect("the runtime builds"),
+        WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
+            .expect("the runtime builds"),
         collector.log(),
         source,
         data.path(),

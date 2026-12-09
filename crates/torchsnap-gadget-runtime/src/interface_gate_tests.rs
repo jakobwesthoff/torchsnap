@@ -26,7 +26,7 @@ const REQUESTS_GADGET_WASM: &[u8] =
 const ASYNC_GADGET_WASM: &[u8] = include_bytes!("../tests/fixtures/async-gadget/async_gadget.wasm");
 
 fn test_runtime() -> Arc<WasmRuntime> {
-    WasmRuntime::new().expect("WasmRuntime::new")
+    WasmRuntime::new(crate::runtime::Compiler::InProcess).expect("WasmRuntime::new")
 }
 
 fn test_paths() -> Arc<torchsnap_base::paths::GadgetPaths> {

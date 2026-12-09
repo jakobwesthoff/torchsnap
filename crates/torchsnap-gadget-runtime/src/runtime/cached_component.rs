@@ -183,7 +183,7 @@ impl CachedComponent {
     fn acquire_or_explain(&mut self, op: &Operation) -> anyhow::Result<Origin> {
         self.acquire_inner(op).map_err(|error| {
             let reason = match error.downcast_ref::<super::CompileFailed>() {
-                Some(failed) => failed.reason(),
+                Some(failed) => failed.reason().to_owned(),
                 None => error.root_cause().to_string(),
             };
             let reason = reason.lines().next().unwrap_or_default();
@@ -245,8 +245,9 @@ impl CachedComponent {
         // Cache miss: the compile yields the bytes of the cache file,
         // which is written and then mapped, so the compiled code is
         // never loaded from the heap.
-        let compiled = op
-            .try_time("compile", || self.runtime.precompile(&wasm_bytes))
+        let compiled = self
+            .runtime
+            .precompile(&wasm_bytes, op)
             .context("compile WASM component")?;
 
         let cwasm_bytes = op.try_time("write", || -> anyhow::Result<usize> {

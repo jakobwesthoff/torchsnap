@@ -22,7 +22,8 @@ const ADD128_MODULE: &[u8] = &[
 /// runtime's engine must report that engine's hash.
 #[test]
 fn the_runtime_reports_the_hash_of_the_shared_engine_config() {
-    let runtime = WasmRuntime::new().expect("the runtime builds");
+    let runtime =
+        WasmRuntime::new(crate::runtime::Compiler::InProcess).expect("the runtime builds");
     let shared = wasmtime::Engine::new(&torchsnap_helper_compile::engine_config())
         .expect("the shared config is valid");
 
@@ -37,7 +38,8 @@ fn the_runtime_reports_the_hash_of_the_shared_engine_config() {
 /// engine asks for it.
 #[test]
 fn a_gadget_may_use_the_wide_arithmetic_instructions() {
-    let runtime = WasmRuntime::new().expect("the runtime builds");
+    let runtime =
+        WasmRuntime::new(crate::runtime::Compiler::InProcess).expect("the runtime builds");
 
     let compiled = wasmtime::Module::new(runtime.engine(), ADD128_MODULE);
 

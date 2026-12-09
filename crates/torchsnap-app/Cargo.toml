@@ -79,6 +79,9 @@ torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = 
 # crate as its own dependency.
 torchsnap-app = { path = ".", features = ["test-support"] }
 torchsnap-builtin-gadgets = { path = "../torchsnap-builtin-gadgets", features = ["test-support"] }
+# `Compiler::InProcess` for the test launcher, which compiles its WASM
+# gadgets without the compile helper.
+torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 
 [lints.clippy]

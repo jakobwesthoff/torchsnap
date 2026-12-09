@@ -50,7 +50,8 @@ struct Rig {
 /// rule, no lookup). A start that needs a grant the gate would have refused
 /// at load, such as a lookup without the grant, is not reached here.
 fn rig_with(edit: impl FnOnce(&mut ProvisionedCaps)) -> Rig {
-    let runtime = WasmRuntime::new().expect("runtime construction succeeds");
+    let runtime = WasmRuntime::new(crate::runtime::Compiler::InProcess)
+        .expect("runtime construction succeeds");
     let component = runtime.compile_shared(ASYNC_GADGET_WASM);
     let mut state = GadgetState::default_for_test();
     edit_caps(&mut state, |caps| {

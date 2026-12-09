@@ -225,7 +225,10 @@ fn shared_compile_cache(
     let wasm = source.read_wasm().unwrap_or_default();
     torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
         let mut cached = torchsnap_gadget_runtime::runtime::CachedComponent::new(
-            torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
+            torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+                torchsnap_gadget_runtime::runtime::Compiler::InProcess,
+            )
+            .expect("runtime"),
             torchsnap_base::console::testing::quiet_console(),
             Arc::clone(source),
             dir.to_path_buf(),
@@ -248,7 +251,10 @@ fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::W
     let compile_cache = shared_compile_cache(&source);
     let bridge = torchsnap_gadget_runtime::bridge::WasmGadgetBridge::new(
         source.manifest().clone(),
-        torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
+        torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+            torchsnap_gadget_runtime::runtime::Compiler::InProcess,
+        )
+        .expect("runtime"),
         torchsnap_base::console::testing::quiet_console(),
         source,
         dir,

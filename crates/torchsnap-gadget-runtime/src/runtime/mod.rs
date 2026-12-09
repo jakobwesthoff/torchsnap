@@ -52,6 +52,7 @@
 
 pub mod cached_component;
 pub mod clock;
+mod compiler;
 pub mod engine;
 pub(crate) mod epoch;
 pub mod exports;
@@ -77,6 +78,7 @@ mod session_request_tests;
 mod stdout_tests;
 
 pub use cached_component::{CachedComponent, compile_cache_dir};
+pub use compiler::Compiler;
 pub use engine::WasmRuntime;
 pub use host::fs::FileReaderEntry;
 pub use host::sql::{SqlConfig, SqlHandleEntry, TransactionEntry};
@@ -93,31 +95,41 @@ pub(crate) fn into_anyhow(error: wasmtime::Error) -> anyhow::Error {
     anyhow::Error::from_boxed(error.into_boxed_dyn_error())
 }
 
-/// A component that did not compile. `Display` names the step. The
-/// wasmtime error is the source, with its whole chain for the log.
+/// A component that did not compile. `Display` names the step. The cause
+/// is the source, with its whole chain for the log.
 ///
-/// The line Settings and the launcher notice show for a broken gadget
-/// reads the step and wasmtime's outer message from `reason`, as it did
-/// before the error kept its chain, and not wasmtime's innermost cause.
+/// `reason` is the line Settings and the launcher notice show for the
+/// broken gadget, and not the innermost cause of the chain: for a
+/// component wasmtime refuses, the step and wasmtime's outer message.
 #[derive(Debug, thiserror::Error)]
 #[error("compile WASM component")]
 pub(crate) struct CompileFailed {
-    outer_message: String,
+    reason: String,
 }
 
 impl CompileFailed {
     /// `error` converted with this step as its context.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn wrap(error: wasmtime::Error) -> anyhow::Error {
         let step = Self {
-            outer_message: error.to_string(),
+            reason: format!("compile WASM component: {error}"),
         };
         into_anyhow(error).context(step)
     }
 
-    /// The step and wasmtime's outer message, `compile WASM component:
-    /// failed to parse WebAssembly module`.
-    pub(crate) fn reason(&self) -> String {
-        format!("{self}: {}", self.outer_message)
+    /// A compile in the helper that failed with `error`, shown as
+    /// `reason`.
+    pub(crate) fn helper(
+        error: impl std::error::Error + Send + Sync + 'static,
+        reason: String,
+    ) -> anyhow::Error {
+        anyhow::Error::new(error).context(Self { reason })
+    }
+
+    /// The line the user sees, such as `compile WASM component: failed to
+    /// parse WebAssembly module`.
+    pub(crate) fn reason(&self) -> &str {
+        &self.reason
     }
 }
 

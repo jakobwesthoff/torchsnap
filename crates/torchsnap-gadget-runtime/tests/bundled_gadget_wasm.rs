@@ -351,7 +351,8 @@ fn shared_compile_cache(source: &Arc<dyn GadgetSource + Send + Sync>) -> PathBuf
     let wasm = source.read_wasm().unwrap_or_default();
     torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
         let mut cached = torchsnap_gadget_runtime::runtime::CachedComponent::new(
-            WasmRuntime::new().expect("the runtime builds"),
+            WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
+                .expect("the runtime builds"),
             Collector::new(false).log(),
             Arc::clone(source),
             dir.to_path_buf(),
@@ -379,7 +380,8 @@ fn enabled_bridge(
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
-        WasmRuntime::new().expect("the runtime builds"),
+        WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
+            .expect("the runtime builds"),
         Collector::new(false).log(),
         source,
         data,
@@ -1399,7 +1401,8 @@ end if";
         let compile_cache = shared_compile_cache(&source);
         let bridge = WasmGadgetBridge::new(
             manifest,
-            WasmRuntime::new().expect("the runtime builds"),
+            WasmRuntime::new(torchsnap_gadget_runtime::runtime::Compiler::InProcess)
+                .expect("the runtime builds"),
             log,
             source,
             data,

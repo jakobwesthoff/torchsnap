@@ -7,7 +7,7 @@ use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 
 fn test_runtime() -> Arc<WasmRuntime> {
-    WasmRuntime::new().expect("WasmRuntime::new")
+    WasmRuntime::new(crate::runtime::Compiler::InProcess).expect("WasmRuntime::new")
 }
 
 fn minimal_source() -> Arc<dyn GadgetSource + Send + Sync> {
@@ -945,4 +945,247 @@ fn an_old_entry_that_is_not_a_file_is_left_alone() {
         .filter(|record| record.level == Level::Warn)
         .collect();
     assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+// =========================================================
+// Compiling in the helper
+//
+// The helper is this test binary, re-executed for one of the entry
+// tests below, which serve the compile kind.
+// =========================================================
+
+use super::super::Compiler;
+use super::super::compiler::REINSTALL;
+use super::super::limits::GuestLimits;
+use std::io::Write as _;
+use torchsnap_base::helper::{Failure, Program, Serve, serve_test_entry};
+use torchsnap_helper_compile::{Compile, CompileAnswer, CompileRequest, CompileServer, EngineHash};
+
+const ENTRIES: &str = "runtime::cached_component::tests::";
+
+fn helper_runtime(entry: &str, limits: GuestLimits) -> Arc<WasmRuntime> {
+    let program = Program::test_binary(&format!("{ENTRIES}{entry}"), &[]);
+    WasmRuntime::with_limits(Compiler::Helper(Some(program)), limits).expect("the runtime builds")
+}
+
+/// What a helper does instead of compiling.
+enum Fault {
+    /// Reports the hash of another engine.
+    ForeignEngine,
+    /// Writes a line to stderr and aborts.
+    Crash,
+    /// Never answers.
+    Hang,
+}
+
+impl Serve<Compile> for Fault {
+    fn identity(&self) -> EngineHash {
+        match self {
+            Fault::ForeignEngine => EngineHash("0000000000000000".to_owned()),
+            Fault::Crash | Fault::Hang => Serve::<Compile>::identity(&CompileServer::new()),
+        }
+    }
+
+    fn handle(&mut self, _request: CompileRequest) -> Result<CompileAnswer, Failure> {
+        match self {
+            Fault::Crash => {
+                torchsnap_base::best_effort::discard(
+                    writeln!(std::io::stderr(), "the compiler gave up"),
+                    "the abort is what the test reads",
+                );
+                std::process::abort()
+            }
+            Fault::ForeignEngine | Fault::Hang => loop {
+                std::thread::park();
+            },
+        }
+    }
+}
+
+#[test]
+fn compile_entry() {
+    serve_test_entry::<Compile, _>(CompileServer::new);
+}
+
+#[test]
+fn foreign_engine_entry() {
+    serve_test_entry::<Compile, _>(|| Fault::ForeignEngine);
+}
+
+#[test]
+fn crash_entry() {
+    serve_test_entry::<Compile, _>(|| Fault::Crash);
+}
+
+#[test]
+fn hang_entry() {
+    serve_test_entry::<Compile, _>(|| Fault::Hang);
+}
+
+fn cwasm_files(cache_dir: &Path) -> Vec<String> {
+    std::fs::read_dir(cache_dir)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.ends_with(".cwasm"))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_miss_compiles_in_the_helper_and_records_its_start() {
+    let runtime = helper_runtime("compile_entry", GuestLimits::default());
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let (mut cached, collector) = collecting_component(Arc::clone(&runtime), tmp.path().into());
+
+    cached.acquire().expect("the helper compiles");
+
+    let source = minimal_source();
+    let expected = runtime
+        .engine()
+        .precompile_component(&source.read_wasm().expect("read wasm"))
+        .expect("the fixture compiles");
+    let written_file =
+        std::fs::read(cache_path_of(&runtime, &source, tmp.path())).expect("the file");
+    assert!(
+        written_file == expected,
+        "the file differs from precompile_component's bytes"
+    );
+    let records = written(&collector);
+    let steps: Vec<_> = field_names(&records[0])
+        .into_iter()
+        .filter(|name| ["helper_start", "compile", "write"].contains(name))
+        .collect();
+    assert_eq!(steps, ["helper_start", "compile", "write"]);
+}
+
+#[test]
+fn an_installation_without_a_helper_fails_the_start_with_the_reinstall_text() {
+    let runtime = WasmRuntime::new(Compiler::Helper(None)).expect("the runtime builds");
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let (mut cached, _collector) = collecting_component(runtime, tmp.path().into());
+
+    let error = cached.acquire().expect_err("nothing compiles");
+
+    assert_eq!(
+        shown_message(&error),
+        format!("Minimal Test Gadget could not be compiled: {REINSTALL}")
+    );
+    assert!(cwasm_files(&tmp.path().join("compile-cache")).is_empty());
+}
+
+#[test]
+fn a_helper_of_another_engine_fails_the_start_with_the_reinstall_text() {
+    let runtime = helper_runtime("foreign_engine_entry", GuestLimits::default());
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let (mut cached, _collector) = collecting_component(runtime, tmp.path().into());
+
+    let error = cached.acquire().expect_err("the helper does not match");
+
+    assert_eq!(
+        shown_message(&error),
+        format!("Minimal Test Gadget could not be compiled: {REINSTALL}")
+    );
+    assert!(cwasm_files(&tmp.path().join("compile-cache")).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crashed_helper_fails_the_start_with_its_signal_and_keeps_its_stderr() {
+    let runtime = helper_runtime("crash_entry", GuestLimits::default());
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let (mut cached, collector) = collecting_component(runtime, tmp.path().into());
+
+    let error = cached.acquire().expect_err("the helper crashes");
+
+    assert_eq!(
+        shown_message(&error),
+        "Minimal Test Gadget could not be compiled: \
+         the compiler process ended unexpectedly (signal 6)"
+    );
+    let records = written(&collector);
+    let stderr = field(records.last().expect("the compile record"), "helper_stderr");
+    assert!(
+        matches!(stderr, Some(Value::Text(text)) if text.contains("the compiler gave up")),
+        "{stderr:?}"
+    );
+    assert!(cwasm_files(&tmp.path().join("compile-cache")).is_empty());
+}
+
+#[test]
+fn a_compile_past_its_limit_fails_the_start() {
+    let limits = GuestLimits {
+        compile: std::time::Duration::from_secs(1),
+        ..GuestLimits::default()
+    };
+    let runtime = helper_runtime("hang_entry", limits);
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let (mut cached, _collector) = collecting_component(runtime, tmp.path().into());
+
+    let error = cached.acquire().expect_err("the helper hangs");
+
+    assert_eq!(
+        shown_message(&error),
+        "Minimal Test Gadget could not be compiled: compiling took longer than 1 s"
+    );
+    assert!(cwasm_files(&tmp.path().join("compile-cache")).is_empty());
+}
+
+/// The helper reports a component it cannot compile with wasmtime's
+/// outer message, the line an in-process compile shows.
+#[test]
+fn a_component_the_helper_cannot_compile_shows_wasmtimes_outer_message() {
+    let runtime = helper_runtime("compile_entry", GuestLimits::default());
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let mut cached = CachedComponent::new(
+        runtime,
+        quiet_console(),
+        invalid_component_source(tmp.path()),
+        tmp.path().join("compile-cache"),
+    );
+
+    let error = cached.acquire().expect_err("the component is invalid");
+
+    assert_eq!(
+        shown_message(&error),
+        "Minimal Test Gadget could not be compiled: compile WASM component: \
+         failed to parse WebAssembly module"
+    );
+}
+
+#[test]
+fn two_first_acquires_at_once_each_write_their_file() {
+    let runtime = helper_runtime("compile_entry", GuestLimits::default());
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+
+    let acquires: Vec<_> = ["one", "two"]
+        .into_iter()
+        .map(|name| {
+            let cache_dir = tmp.path().join(name).join("compile-cache");
+            let runtime = Arc::clone(&runtime);
+            std::thread::spawn(move || {
+                let mut cached =
+                    CachedComponent::new(runtime, quiet_console(), minimal_source(), cache_dir);
+                cached
+                    .acquire()
+                    .map(|_| ())
+                    .map_err(|error| format!("{error:#}"))
+            })
+        })
+        .collect();
+    for acquire in acquires {
+        acquire
+            .join()
+            .expect("no panic")
+            .expect("the compile succeeds");
+    }
+
+    for name in ["one", "two"] {
+        assert_eq!(
+            cwasm_files(&tmp.path().join(name).join("compile-cache")).len(),
+            1
+        );
+    }
 }

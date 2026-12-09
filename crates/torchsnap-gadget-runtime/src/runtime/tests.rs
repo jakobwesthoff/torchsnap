@@ -47,7 +47,8 @@ fn unlinkable_component() -> Vec<u8> {
 /// — logging plumbing flows through `instantiate` via the
 /// `Log` argument, not through the runtime.
 fn test_runtime() -> Arc<WasmRuntime> {
-    WasmRuntime::new().expect("WasmRuntime::new should succeed with default config")
+    WasmRuntime::new(crate::runtime::Compiler::InProcess)
+        .expect("WasmRuntime::new should succeed with default config")
 }
 
 /// Compile and return the minimal-gadget fixture component.
@@ -443,7 +444,8 @@ fn opener_http_fixture_with_slow_opener(
     limits: super::limits::GuestLimits,
     wait: std::time::Duration,
 ) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
-    let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
+    let runtime = WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits)
+        .expect("runtime construction succeeds");
     let component = runtime
         .compile(OPENER_HTTP_GADGET_WASM)
         .expect("compile opener-http fixture");

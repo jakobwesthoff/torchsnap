@@ -91,7 +91,7 @@ fn probed(bridge: WasmGadgetBridge) -> (WasmGadgetBridge, Arc<TestProbe>) {
 pub(super) const FIXTURE_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
 
 fn test_runtime() -> Arc<WasmRuntime> {
-    WasmRuntime::new().expect("runtime construction succeeds")
+    WasmRuntime::new(crate::runtime::Compiler::InProcess).expect("runtime construction succeeds")
 }
 
 /// The compile cache of the gadget `source` holds, shared by every test
@@ -1796,7 +1796,7 @@ fn views_bridge_under(
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
-        WasmRuntime::with_limits(limits).expect("runtime"),
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         quiet_console(),
         source,
         tmp,
@@ -3757,7 +3757,7 @@ fn looping_bridge(tmp: &std::path::Path) -> (Arc<WasmGadgetBridge>, Causes) {
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
         manifest,
-        WasmRuntime::with_limits(limits).expect("runtime"),
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         quiet_console(),
         source,
         tmp,
@@ -3944,7 +3944,11 @@ fn a_call_that_waits_for_the_store_counts_as_running() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, _collector, _causes) = cutting_bridge_under(
         tmp.path(),
-        WasmRuntime::with_limits(crate::runtime::limits::GuestLimits::default()).expect("runtime"),
+        WasmRuntime::with_limits(
+            crate::runtime::Compiler::InProcess,
+            crate::runtime::limits::GuestLimits::default(),
+        )
+        .expect("runtime"),
     );
     let instance = bridge.current_instance().expect("an instance");
     let held = instance.store.lock().expect("store not poisoned");
@@ -3972,7 +3976,8 @@ fn a_disable_cuts_a_looping_direct_search_once_the_idle_wait_is_over() {
     };
     let (bridge, _collector, causes) = cutting_bridge_under(
         tmp.path(),
-        WasmRuntime::with_limits(slow_limits).expect("runtime"),
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, slow_limits)
+            .expect("runtime"),
     );
     let instance = bridge.current_instance().expect("an instance");
 
@@ -4361,7 +4366,7 @@ fn a_lane_caller_gives_up_at_the_slow_time_and_not_at_the_limit() {
     // after 200 ms, still far from the call's 30 s limit.
     let (bridge, _collector, _causes) = cutting_bridge_configured(
         tmp.path(),
-        WasmRuntime::with_limits(limits).expect("runtime"),
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );
     let started = std::time::Instant::now();
@@ -4396,7 +4401,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
     // answers.
     let (bridge, collector, _causes) = cutting_bridge_configured(
         tmp.path(),
-        WasmRuntime::with_limits(limits).expect("runtime"),
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
         |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );
     let applied = recording_sink(&bridge);
@@ -4479,8 +4484,10 @@ fn bridge_behind_a_direct_search(
         quick: std::time::Duration::from_secs(30),
         ..Default::default()
     };
-    let (bridge, _collector, _causes) =
-        cutting_bridge_under(tmp, WasmRuntime::with_limits(limits).expect("runtime"));
+    let (bridge, _collector, _causes) = cutting_bridge_under(
+        tmp,
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
+    );
     let bridge = Arc::new(
         Arc::try_unwrap(bridge)
             .unwrap_or_else(|_| panic!("the bridge has one owner"))
@@ -6219,11 +6226,14 @@ fn loop_free_statement(terms: usize) -> String {
 #[test]
 fn a_statement_past_its_call_s_limit_ends_the_call_near_the_limit() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let runtime = WasmRuntime::with_limits(crate::runtime::limits::GuestLimits {
-        quick: std::time::Duration::from_millis(300),
-        long: std::time::Duration::from_millis(300),
-        ..Default::default()
-    })
+    let runtime = WasmRuntime::with_limits(
+        crate::runtime::Compiler::InProcess,
+        crate::runtime::limits::GuestLimits {
+            quick: std::time::Duration::from_millis(300),
+            long: std::time::Duration::from_millis(300),
+            ..Default::default()
+        },
+    )
     .expect("runtime construction succeeds");
     let migration = std::fs::read_to_string(
         std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget/migrations/001_init.sql"),
@@ -6716,8 +6726,10 @@ fn noted_bridge(
     Arc<WasmGadgetBridge>,
     Arc<torchsnap_gadget_services::host_api::gadget_status::ProblemNotes>,
 ) {
-    let (bridge, collector, _causes) =
-        cutting_bridge_under(tmp, WasmRuntime::with_limits(limits).expect("runtime"));
+    let (bridge, collector, _causes) = cutting_bridge_under(
+        tmp,
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime"),
+    );
     let notes =
         Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
     Gadget::set_host_notes(

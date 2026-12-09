@@ -392,6 +392,7 @@ fn main() -> anyhow::Result<()> {
         &data_dir,
         None,
         &context,
+        torchsnap_gadget_runtime::runtime::Compiler::bundled(),
     )?;
     host.initialize_and_start(context);
     let host = Arc::new(host);

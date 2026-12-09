@@ -11,7 +11,18 @@ development, from a plain directory.
 `runtime::WasmRuntime` is the stateless service that compiles a component and
 instantiates it. A `CachedComponent` wraps it with a cache on disk and
 `acquire` and `release`, so a gadget that is off keeps no compiled code in
-memory. A `WasmGadgetInstance` owns the wasmtime `Store` and the guest and
+memory.
+
+A compile runs in the compile helper, `torchsnap-helper-compile`, which
+the runtime starts for each cache miss and which exits when it has
+answered, so the compiler's memory goes with it. `runtime::Compiler` says
+where the helper is: `Compiler::bundled()` finds it next to the running
+executable. At most four compiles run at once, and one may take
+`GuestLimits::compile` (120 s). A helper that cannot be started, or that
+was built with another engine configuration, fails the gadget's start with
+a text that asks for a reinstall; a crash or a timeout fails it with the
+reason. The `test-support` feature adds `Compiler::InProcess`, which
+compiles in the test's own process. A `WasmGadgetInstance` owns the wasmtime `Store` and the guest and
 runs its calls. `bridge::WasmGadgetBridge` is the host-side face of a gadget.
 It compiles the component when the gadget is registered, instantiates it on
 enable, drops it on disable and implements the `Gadget` trait of
@@ -48,10 +59,11 @@ build-test-fixtures` builds.
 
 ## Getting started
 
-1. Create the runtime once per app.
+1. Create the runtime once per app, with the compile helper next to the
+   app's executable.
 
    ```rust
-   let runtime: Arc<WasmRuntime> = WasmRuntime::new().context("create the WASM runtime")?;
+   let runtime = WasmRuntime::new(Compiler::bundled()).context("create the WASM runtime")?;
    ```
 
 2. Build the bridge of a gadget over its source and register it with the host.

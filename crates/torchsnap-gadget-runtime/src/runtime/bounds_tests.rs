@@ -31,7 +31,8 @@ const MIB: usize = 1024 * 1024;
 
 /// An instance of the fixture under `limits`.
 fn instance_under(limits: GuestLimits) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
-    let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
+    let runtime = WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits)
+        .expect("runtime construction succeeds");
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
     let instance = runtime
@@ -394,10 +395,13 @@ fn another_thread_gets_its_own_deadline() {
 /// bounds says what wasmtime says, under the instantiation's own context.
 #[test]
 fn an_instantiation_that_fails_for_no_bound_names_no_bound() {
-    let runtime = WasmRuntime::with_limits(GuestLimits {
-        memory_bytes: 64 * 1024,
-        ..GuestLimits::default()
-    })
+    let runtime = WasmRuntime::with_limits(
+        crate::runtime::Compiler::InProcess,
+        GuestLimits {
+            memory_bytes: 64 * 1024,
+            ..GuestLimits::default()
+        },
+    )
     .expect("runtime construction succeeds");
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
@@ -421,7 +425,8 @@ fn a_loop_while_instantiating_is_reported_as_exceeding_the_time_limit() {
         long: Duration::from_millis(300),
         ..fast_limits()
     };
-    let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
+    let runtime = WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits)
+        .expect("runtime construction succeeds");
     let component = runtime.compile_shared(LOOP_AT_START_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
 
@@ -628,7 +633,8 @@ fn instance_recorded_with(
     WasmGadgetInstance,
     torchsnap_base::console::Collector,
 ) {
-    let runtime = WasmRuntime::with_limits(limits).expect("runtime construction succeeds");
+    let runtime = WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits)
+        .expect("runtime construction succeeds");
     let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
     let (context, collector) = collecting_console();
     let instance = runtime
@@ -782,7 +788,8 @@ fn a_start_past_its_slow_time_is_reported() {
         tick: Duration::from_millis(5),
         ..GuestLimits::default()
     };
-    let runtime = WasmRuntime::with_limits(limits).expect("runtime");
+    let runtime =
+        WasmRuntime::with_limits(crate::runtime::Compiler::InProcess, limits).expect("runtime");
     let component = runtime.compile_shared(LOOP_AT_START_WASM);
     let caps = GadgetState::default_for_test().caps().clone();
     let (context, collector) = collecting_console();

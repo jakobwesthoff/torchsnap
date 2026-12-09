@@ -246,8 +246,10 @@ impl BuiltinLauncher {
         let source_registry =
             torchsnap_gadget_services::gadget_source::source_registry::new_registry();
         if !wasm.is_empty() {
-            let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new()
-                .context("create the WASM runtime")?;
+            let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+                torchsnap_gadget_runtime::runtime::Compiler::InProcess,
+            )
+            .context("create the WASM runtime")?;
             for gadget in &wasm {
                 wasm_gadgets::register(
                     &mut host,
