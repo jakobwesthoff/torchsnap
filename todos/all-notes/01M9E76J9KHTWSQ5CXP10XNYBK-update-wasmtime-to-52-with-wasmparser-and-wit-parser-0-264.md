@@ -15,13 +15,13 @@ Not compiled yet. The survey read the release notes of 52.0.0-rc.1 and ran `rg` 
 ## Where it lands
 
 - `crates/torchsnap-gadget-runtime/Cargo.toml`: `wasmtime` and `wasmtime-wasi` (`51.0`), `wit-parser = "=0.263.0"`, `wasmparser = "=0.263.0"`.
-- `crates/torchsnap-helper-compile/Cargo.toml`: `wasmtime` (`51.0`, features `async`, `component-model`, `winch`, no default features). It and the gadget runtime must keep identical features.
+- `crates/torchsnap-helper-compile/Cargo.toml`: `wasmtime` (`51.0`, features `async`, `component-model`, `cranelift`, no default features). It and the gadget runtime must keep identical features.
 - `crates/torchsnap-gadget-host/Cargo.toml`: `wit-parser = "=0.263.0"`.
 - The tests that use the parsers: `interface_gate_tests.rs` and the `api_compatibility` tests.
 
 ## Breaking changes in 52.0.0-rc.1
 
-- The Pulley backend is no longer enabled implicitly on all platforms. Enable it explicitly if anything relies on it. The `helper-impl` work (below) adds `pulley-interpreter` to wasmtime through its Cranelift switch.
+- The Pulley backend is no longer enabled implicitly on all platforms. Enable it explicitly if anything relies on it. The Cranelift switch (ADR 74) brought `pulley-interpreter` into wasmtime's dependencies.
 - `Linker::resource_concurrent` is removed. `rg` finds no use in our code.
 - GC `Val` and `Ref` use `MaybeRooted<T>`.
 - The breakpoint API changed.
@@ -39,4 +39,3 @@ wasmtime, wasmtime-wasi and wasmtime-wasi-io on 52.0.0 final, `wasmparser` and `
 ## Relations
 
 - Blocked by: the wasmtime 52.0.0 final release (only 52.0.0-rc.1 exists, from 2026-12-05)
-- Blocked by: the helper-process work landing on main. Its todo, "Measure a first start with the compile helper and Cranelift" (ULID 01M9BVHF8M4AX95MZV53RMFETP), is only on the branch `helper-impl` right now. That branch switches Winch to Cranelift in the same manifests, so a 52 update before it lands would conflict with it in `Cargo.lock` and in the wasmtime features.

@@ -21,7 +21,8 @@ allocator makes no attempt to reuse memory across disable/re-enable cycles:
 every `instantiate()` allocates fresh, and `disable()` frees everything back to
 the OS (which may or may not actually reclaim it due to allocator fragmentation).
 
-After the Winch + compile cache changes (ADR 0017, `CachedComponent`), the
+After the Winch + compile cache changes (ADR 0017, `CachedComponent`; the
+engine compiles with Cranelift in the compile helper since ADR 73 and 74), the
 `torchsnap` process idle RSS is ~52 MB, only ~7 MB above the pre-WASM
 baseline. The remaining overhead is primarily per-instance Store allocations,
 not compiled code. The pooling allocator would reduce this further but the
@@ -38,7 +39,10 @@ on total guest memory consumption.
 
 ### Configuration
 
-Add `PoolingAllocationConfig` to `WasmRuntime::new()` in `engine.rs`. Key
+Add `PoolingAllocationConfig` to the engine configuration. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 73). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise.
+The allocation strategy matters only where instances are created, the app;
+whether it moves the engine hash decides whether it goes into
+`engine_config()` or into `WasmRuntime::with_limits` on top of it. Key
 parameters to tune:
 
 ```rust
@@ -79,8 +83,9 @@ size (32) should be well above the current gadget count (7 built-in + WASM).
 
 ## Key files
 
-- `crates/torchsnap-gadget-runtime/src/runtime/engine.rs`: `WasmRuntime::new()`. The only file
-  that needs structural changes.
+- `crates/torchsnap-helper-compile/src/lib.rs`: `engine_config()`, and
+  `crates/torchsnap-gadget-runtime/src/runtime/engine.rs`: `WasmRuntime::with_limits`,
+  which builds the app's engine from it.
 - `crates/torchsnap-gadget-runtime/Cargo.toml`: wasmtime 51 is built with
   `default-features = false` and only `async`, `component-model` and `winch`, so the
   `pooling-allocator` feature (a default feature of wasmtime) is off and has to

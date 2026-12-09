@@ -9,9 +9,11 @@ horizon: someday
 The engine half of a compiled component's cache name,
 `<blake3(wasm)>.<engine hex>.cwasm`, comes from feeding wasmtime's
 `precompile_compatibility_hash` into `std::collections::hash_map::DefaultHasher`
-(`precompile_compatibility_hex` in
-`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`). Rust does not
-promise that `DefaultHasher`'s output stays the same across releases.
+(`engine_hash` in `crates/torchsnap-helper-compile/src/lib.rs`). Rust does
+not promise that `DefaultHasher`'s output stays the same across releases.
+The app and the compile helper each compute the hash and compare it in the
+helper's handshake (ADR 73); both are built by one toolchain in one cargo
+call, so they agree.
 
 ## Impact
 
@@ -26,5 +28,6 @@ over `blake3::Hasher`, when the code that names the cache changes anyway.
 
 ## Revisit when
 
-The engine hash code changes for another reason, such as the move of the
-engine configuration into the compile helper.
+The engine hash code changes for another reason. Its move into the
+compile helper (ADR 73) kept `DefaultHasher`; reconsider at the next
+sweep.

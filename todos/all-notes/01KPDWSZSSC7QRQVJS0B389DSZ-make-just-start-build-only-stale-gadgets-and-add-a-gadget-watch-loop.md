@@ -10,7 +10,7 @@ The day-to-day developer loop still carries too much manual ceremony. Starting t
 
 ## Pain points
 
-- `just start` is `cargo run --package torchsnap-app --bin torchsnap` (`just/start.just`) and does not (re)build gadgets. In a debug build the app loads the gadget directories of `gadgets/` as its Dev root. If a gadget's source changed but `just build-gadget <name>` was not run, the app picks up the old `.wasm` silently.
+- `just start` (`just/start.just`) builds the app and its helper executables in one `cargo build` and starts the binary it built; it does not (re)build gadgets. In a debug build the app loads the gadget directories of `gadgets/` as its Dev root. If a gadget's source changed but `just build-gadget <name>` was not run, the app picks up the old `.wasm` silently.
 - `just build-gadgets` is all-or-nothing. Iterating on one gadget still rebuilds every other gadget's crate, even ones that didn't change.
 - No watch mode for gadgets.
 - Test fixtures (`crates/torchsnap-gadget-runtime/tests/fixtures/*/`) have their own manual rebuild recipe that is easy to forget when the shared WIT world changes.
@@ -32,7 +32,7 @@ The day-to-day developer loop still carries too much manual ceremony. Starting t
 ## Open questions
 
 - How much incrementality is worth chasing? For small repos a stupid-simple "always rebuild everything" is fine; beyond a handful of gadgets the cost hurts. Pick a threshold.
-- Is it worth formalizing a `tools/dev` workspace crate that owns the watcher + builder logic, and a thin Just recipe that calls into it?
+- Is it worth a new workspace crate (none exists yet) that owns the watcher + builder logic, and a thin Just recipe that calls into it?
 
 ## Relations
 

@@ -7,7 +7,7 @@ tags: [memory, performance]
 ---
 # Tune wasmtime `Config` for lower per-instance memory
 
-Each running gadget instance uses RAM through wasmtime's linear-memory handling and its compiled-image caching, and several `Config` knobs control that. They are at their defaults in `WasmRuntime::new()`. Profiling them and tuning the ones that matter should lower steady-state and idle memory without slowing instantiation beyond a set budget.
+Each running gadget instance uses RAM through wasmtime's linear-memory handling and its compiled-image caching, and several `Config` knobs control that. They are at their defaults in `engine_config()` of `torchsnap-helper-compile`. Profiling them and tuning the ones that matter should lower steady-state and idle memory without slowing instantiation beyond a set budget.
 
 **An option, not a plan.** Besides its saving, this change has downsides, so it is never simply done: it needs the saving weighed against its costs and a discussion with Jakob first (Jakob, 2026-12-06).
 
@@ -18,11 +18,12 @@ which translates into compiled-code RAM. Independent of binary size,
 each running gadget instance also consumes runtime RAM via
 wasmtime's linear-memory machinery and Cranelift's compiled image
 caching. Several wasmtime `Config` knobs control this directly and
-are currently at their defaults in `WasmRuntime::new()`
-(`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`). At the head of `gpui-rewrite` (2026-12-05) that function sets only the component model,
-`Strategy::Winch`, `wasm_wide_arithmetic(true)` and `epoch_interruption(true)`; wasmtime is 51 with
-`default-features = false` and the features `component-model` and
-`winch`. Since step U2 each store has a memory budget of its own
+are currently at their defaults. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 73). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise. That function sets
+only the component model, `Strategy::Cranelift` (ADR 74),
+`wasm_wide_arithmetic(true)`, `epoch_interruption(true)` and
+`wasm_backtrace_details(Disable)`; wasmtime is 51 with
+`default-features = false` and the features `async`, `component-model` and
+`cranelift`. Since step U2 each store has a memory budget of its own
 (`GuestLimiter` in `crates/torchsnap-gadget-runtime/src/runtime/limits.rs`, 256 MiB by default), which
 bounds what a guest can commit but not the reservation below.
 
@@ -119,12 +120,11 @@ dominates RSS for the heaviest modules (calculator, emoji-picker).
 config.cranelift_opt_level(wasmtime::OptLevel::SpeedAndSize);
 ```
 
-This knob configures the Cranelift backend. `WasmRuntime::new()`
-selects `Strategy::Winch` (ADR 0017), so it does not describe the
-compiler the engine currently uses. ADR 0017 also records that under
-Cranelift, dropping to `OptLevel::None` moved idle RSS only from
-242.4 MB to 227.5 MB, while switching backend to Winch took it to
-109.5 MB. Evaluate this knob only if the Winch decision is revisited.
+This knob configures the Cranelift backend, which `engine_config()`
+selects (ADR 74). ADR 0017 records that under Cranelift, without the
+file-backed cache, dropping to `OptLevel::None` moved idle RSS only from
+242.4 MB to 227.5 MB. The knob moves the engine hash, so it belongs in
+`engine_config()`.
 
 ### `parallel_compilation`
 
@@ -168,7 +168,8 @@ on `wasm32-wasip2`.
 ## Acceptance criteria
 
 - Profiling harness committed (can live under
-  `crates/torchsnap-gadget-runtime/examples/` or behind a `#[cfg(test)]` bench).
+  `crates/torchsnap-gadget-host/examples/` next to `headless.rs`, or
+  behind a `#[cfg(test)]` bench).
 - `Config` changes are documented inline with literate comments
   explaining *why* each non-default knob is set, not just *what*
   the value is.
