@@ -88,7 +88,7 @@ dependencies count, not dev-dependencies and build-dependencies.
 | `torchsnap-platform` | `gpui*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-markdown` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` | |
 | `torchsnap-link` | `gpui*`, every `torchsnap-*` crate | |
-| `torchsnap-ui` | `torchsnap-core`, `torchsnap-platform`, `torchsnap-app`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-tool`, `torchsnap-sign-update` | `objc2*` |
+| `torchsnap-ui` | every `torchsnap-*` crate but `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | | `objc2*` |
 | `torchsnap-ui-kit` | `gpui*`, every `torchsnap-*` crate | |
 | `torchsnap-gadget-ui` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` and `torchsnap-ui-kit` | |
@@ -108,13 +108,15 @@ layering of ADR 0033: `base` at the bottom, `torchsnap-core` on top, and
 `updates`, `control` and `install` as leaves. A new dependency between them
 fails the test until its row names it.
 
-The ui crate may use `torchsnap-link`, `torchsnap-markdown` and
-`torchsnap-ui-kit` (`UI_MAY_USE` in `tests/architecture/dependencies.rs`)
-and bans every other `torchsnap-*` crate by name. The Markdown crate, the
-model crate, the host's side of gadget UI, the SQL rules and the author
-tool name their bans the same way, each with its own list of crates it
-may use. A new `torchsnap-*` crate in the
-workspace fails the test until it is added to one of the two lists of each.
+The ui crate bans `torchsnap-*` and may use only the crates of its
+`may_use` list, `UI_MAY_USE` in `tests/architecture/dependencies.rs`:
+`torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit`. The
+Markdown crate, the model crate, the host's side of gadget UI, the SQL
+rules and the author tool have a `*_MAY_USE` list of their own. A new
+`torchsnap-*` crate is banned for all six without an edit to their
+rules. To let one of them use it, add it to that crate's list. Every
+name in a `may_use` list must be a crate of the workspace, so a list
+cannot keep the name of a crate that is gone.
 
 Other rules the test checks:
 

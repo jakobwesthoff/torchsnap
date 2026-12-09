@@ -154,13 +154,14 @@ Allowed dependencies of the other crates:
 `gpui` itself depends on `objc2`, so `objc2` is banned only as a direct
 dependency. `torchsnap-ui` depends on `torchsnap-markdown` and
 `torchsnap-ui-kit`, and through the Markdown crate on `torchsnap-link`,
-and on no other `torchsnap-*` crate. The test names every other
-`torchsnap-*` crate of the workspace as one of its bans for
-`torchsnap-ui`, `torchsnap-markdown`, `torchsnap-gadget-ui`,
-`torchsnap-gadget-ui-host`, `torchsnap-gadget-sql` and
-`torchsnap-gadget-tool`, and a crate in neither the bans nor the allowed
-list (`UI_MAY_USE`, `MARKDOWN_MAY_USE`, `MODEL_MAY_USE`, `UI_HOST_MAY_USE`,
-`SQL_RULES_MAY_USE`, `GADGET_TOOL_MAY_USE`) fails the test.
+and on no other `torchsnap-*` crate. For `torchsnap-ui`,
+`torchsnap-markdown`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`,
+`torchsnap-gadget-sql` and `torchsnap-gadget-tool` the test bans
+`torchsnap-*` except the crates of the crate's allowed list (`UI_MAY_USE`,
+`MARKDOWN_MAY_USE`, `MODEL_MAY_USE`, `UI_HOST_MAY_USE`,
+`SQL_RULES_MAY_USE`, `GADGET_TOOL_MAY_USE`), so a new crate is banned for
+them until a list names it. A name in a list that is not a crate of the
+workspace fails the test.
 
 Platform services reach core through traits. `torchsnap-platform` stays
 free of the crates of the family. The traits that gadgets and the icon
