@@ -39,10 +39,11 @@ Windows compose these before they reach for a bare `div()`.
 - `icon::Icon`: a Heroicon, an emoji or a decoded image in a square box.
 - `layout::HintBar`: key hints. `HintBar::new` splits a primary hint from
   the rest on one line and replaces the hints that do not fit with "… N
-  more", which opens a list of them (`list_within` keeps the list inside an
-  area). `HintBar::flow` wraps all hints in a bar of fixed height. A
-  `HintItem` holds one or several key combinations and, with `runs`, the
-  `HintAction` a click on its row in the list dispatches.
+  more", which opens a list of them. The list may reach beyond the bar's
+  card and stays inside the window. `HintBar::flow` wraps all hints in a
+  bar of fixed height. A `HintItem` holds one or several key combinations
+  and, with `runs`, the `HintAction` a click on its row in the list
+  dispatches.
 - `overlay::popover::Popover`: content that opens next to a trigger inside
   the window. `within` keeps it inside an area, `on_leave` runs when the
   pointer leaves trigger and content.

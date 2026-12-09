@@ -1410,16 +1410,6 @@ impl Launcher {
 
     // ---- layout ----
 
-    /// `footer` with the list of its hidden hints kept inside the card. The
-    /// card is the one the last frame drew: the first frame has none, and
-    /// the list opens only on a later one.
-    fn footer_in_card(&self, footer: LauncherFooter) -> LauncherFooter {
-        match self.card_bounds.get() {
-            Some(card) => footer.list_within(card),
-            None => footer,
-        }
-    }
-
     fn footer_state(&self) -> FooterState {
         if self.confirm.is_some() {
             return confirmation_footer();

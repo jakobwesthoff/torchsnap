@@ -189,8 +189,7 @@ impl Launcher {
                 let state = self.footer_state();
                 (!state.is_empty()).then(|| LauncherFooter::hints(state))
             }
-        }
-        .map(|footer| self.footer_in_card(footer));
+        };
 
         // Without a footer the last row ends the card, so it follows the
         // card's bottom corners. The card draws its hairline outside its

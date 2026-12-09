@@ -328,16 +328,11 @@ struct Host {
     above: f32,
     primary: Option<HintItem>,
     others: Vec<HintItem>,
-    area: Option<Bounds<Pixels>>,
 }
 
 impl Render for Host {
     fn render(&mut self, _: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bar = HintBar::new("bar", self.primary.clone(), self.others.clone());
-        let bar = match self.area {
-            Some(area) => bar.list_within(area),
-            None => bar,
-        };
         crate::theme::window_root(cx)
             .flex()
             .flex_col()
@@ -367,7 +362,6 @@ fn host(
         above: 300.0,
         primary,
         others,
-        area: None,
     });
     cx.run_until_parked();
     (view, cx)
@@ -668,20 +662,24 @@ fn the_list_follows_changing_hints_and_goes_when_nothing_is_hidden(cx: &mut Test
     assert!(cx.debug_bounds("bar-more").is_none());
 }
 
+/// The window's bounds in its own coordinates.
+fn window_bounds(cx: &mut VisualTestContext) -> Bounds<Pixels> {
+    cx.update(|window, _| Bounds::new(point(px(0.), px(0.)), window.viewport_size()))
+}
+
 #[gpui::test]
-fn the_list_stays_inside_a_short_area_and_scrolls(cx: &mut TestAppContext) {
-    let (view, cx) = host(cx, 300.0, Some(open()), picking(14));
-    let area = Bounds::new(point(px(0.), px(200.)), gpui::size(px(500.), px(140.)));
-    change(&view, cx, move |host| host.area = Some(area));
+fn a_list_taller_than_the_window_stays_inside_it_and_scrolls(cx: &mut TestAppContext) {
+    let (_, cx) = host(cx, 300.0, Some(open()), picking(60));
     hover_more(cx);
     let list = cx
         .debug_bounds("popover-content")
         .expect("the list is open");
+    let window = window_bounds(cx);
     assert!(
-        list.top() >= area.top() && list.bottom() <= area.bottom(),
-        "{list:?} leaves {area:?}"
+        list.top() >= window.top() && list.bottom() <= window.bottom(),
+        "{list:?} leaves {window:?}"
     );
-    let last = (0..14)
+    let last = (0..60)
         .rev()
         .find_map(|index| bounds_of(cx, format!("bar-hidden-{index}")))
         .expect("a row");
@@ -692,17 +690,29 @@ fn the_list_stays_inside_a_short_area_and_scrolls(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_list_of_a_bar_at_the_right_of_its_area_ends_at_the_hint(cx: &mut TestAppContext) {
-    let (view, cx) = host(cx, 300.0, Some(open()), picking(4));
-    let area = Bounds::new(point(px(0.), px(0.)), gpui::size(px(320.), px(700.)));
-    change(&view, cx, move |host| host.area = Some(area));
+fn the_list_of_a_bar_in_the_left_half_of_the_window_starts_at_the_hint(cx: &mut TestAppContext) {
+    let (_, cx) = host(cx, 300.0, Some(open()), picking(4));
     hover_more(cx);
     let list = cx
         .debug_bounds("popover-content")
         .expect("the list is open");
     let more = cx.debug_bounds("bar-more").expect("the more hint");
+    assert!(more.center().x < window_bounds(cx).center().x);
+    assert_eq!(list.left(), more.left());
+}
+
+#[gpui::test]
+fn the_list_of_a_bar_in_the_right_half_of_the_window_ends_at_the_hint(cx: &mut TestAppContext) {
+    let (view, cx) = host(cx, 300.0, Some(open()), picking(20));
+    let width = f32::from(window_bounds(cx).size.width);
+    change(&view, cx, move |host| host.width = width);
+    hover_more(cx);
+    let list = cx
+        .debug_bounds("popover-content")
+        .expect("the list is open");
+    let more = cx.debug_bounds("bar-more").expect("the more hint");
+    assert!(more.center().x > window_bounds(cx).center().x);
     assert_eq!(list.right(), more.right());
-    assert!(list.left() >= area.left());
 }
 
 #[test]

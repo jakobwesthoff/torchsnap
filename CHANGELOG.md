@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiled file went missing in between, instead of failing to start until
   Torchsnap restarts. A gadget under development whose WASM was rebuilt in
   between starts with the new build.
+- The list behind the footer's "… N more" shows all its hints when the
+  launcher holds a single row. It was kept inside the launcher and
+  scrolled in a box too short for its hints; it may now reach past the
+  launcher's edge.
 
 ## [0.17.0] - 2026-12-09
 

@@ -163,8 +163,7 @@ impl Launcher {
                 Some(window),
                 cx,
             ))),
-        }
-        .map(|footer| self.footer_in_card(footer));
+        };
         ViewPanel { tree, busy, footer }
     }
 

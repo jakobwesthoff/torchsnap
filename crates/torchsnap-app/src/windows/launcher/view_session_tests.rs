@@ -8814,11 +8814,11 @@ fn a_new_query_clears_the_move_and_the_dismissal(cx: &mut TestAppContext) {
 /// them.
 const WIDE_LABEL: &str = "a label wide enough to push the hints behind it off the line";
 
-/// One book whose five other slots all carry `WIDE_LABEL`, in the whole
-/// area, so the card holds the list of the hidden hints whole.
+/// One book whose five other slots all carry `WIDE_LABEL`. The card is one
+/// row high, and the list of the hidden hints reaches out of it.
 fn wide_view() -> Arc<ViewTree> {
     let wide = |command: &str| torchsnap_ui_kit::Action::labeled(WIDE_LABEL, command.to_owned());
-    checked(whole_area(vec![rows_list(
+    checked(rows_list(
         "books",
         vec![list_entry(ListEntry {
             actions: Actions::new()
@@ -8830,7 +8830,7 @@ fn wide_view() -> Arc<ViewTree> {
                 .open_settings(wide("settings dune")),
             ..ListEntry::new("dune", Line::sanitized("dune"))
         })],
-    )]))
+    ))
 }
 
 fn on_wide_view<'a>(

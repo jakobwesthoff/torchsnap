@@ -20,8 +20,8 @@ use crate::scroll::ScrollView;
 use crate::text::label::ScaleStyled;
 use gpui::{
     Action, AnyElement, App, AvailableSpace, Bounds, Div, ElementId, InteractiveElement,
-    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, Stateful,
-    StatefulInteractiveElement, Styled, Window, canvas, div, px, size, svg,
+    IntoElement, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
+    Styled, Window, canvas, div, point, px, size, svg,
 };
 use torchsnap_ui_kit::tokens::TextSize;
 
@@ -152,7 +152,6 @@ pub fn hints_accessible<'a>(items: impl IntoIterator<Item = &'a HintItem>) -> Ac
 pub struct HintBar {
     id: SharedString,
     content: Content,
-    list_area: Option<Bounds<Pixels>>,
 }
 
 enum Content {
@@ -199,16 +198,7 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Hints { primary, others },
-            list_area: None,
         }
-    }
-
-    /// Keeps the list of the hidden hints inside `area`, in window
-    /// coordinates, such as the card the bar belongs to.
-    #[must_use]
-    pub fn list_within(mut self, area: Bounds<Pixels>) -> Self {
-        self.list_area = Some(area);
-        self
     }
 
     /// The hints in one flow from the left, which wraps onto a second line
@@ -219,7 +209,6 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Flow(items),
-            list_area: None,
         }
     }
 
@@ -229,7 +218,6 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Line(LineLevel::Error, message.into()),
-            list_area: None,
         }
     }
 
@@ -239,7 +227,6 @@ impl HintBar {
         Self {
             id: id.into(),
             content: Content::Line(LineLevel::Warning, message.into()),
-            list_area: None,
         }
     }
 }
@@ -249,15 +236,9 @@ impl RenderOnce for HintBar {
         let palette = theme::palette(cx);
         let metrics = theme::metrics(cx);
         match self.content {
-            Content::Hints { primary, others } => hints_bar(
-                &self.id,
-                primary,
-                others,
-                self.list_area,
-                &palette,
-                &metrics,
-            )
-            .into_any_element(),
+            Content::Hints { primary, others } => {
+                hints_bar(&self.id, primary, others, &palette, &metrics).into_any_element()
+            }
             Content::Flow(items) => {
                 flow_bar(&self.id, items, &palette, &metrics).into_any_element()
             }
@@ -280,7 +261,6 @@ fn hints_bar(
     id: &SharedString,
     primary: Option<HintItem>,
     mut others: Vec<HintItem>,
-    list_area: Option<Bounds<Pixels>>,
     palette: &Colors,
     metrics: &Metrics,
 ) -> Stateful<Div> {
@@ -327,9 +307,8 @@ fn hints_bar(
                         natural.width <= bounds.size.width
                     });
                     let hidden = others.split_off(shown);
-                    let more = (!hidden.is_empty()).then(|| {
-                        more_hint(&bar_id, hidden, list_area, &palette, &metrics, window, cx)
-                    });
+                    let more = (!hidden.is_empty())
+                        .then(|| more_hint(&bar_id, hidden, &palette, &metrics, window, cx));
                     let mut drawn = line(
                         primary.map(|item| {
                             hint(
@@ -428,10 +407,13 @@ fn more_label(hidden: usize) -> String {
 /// closes when the pointer leaves hint and list, on a click outside and
 /// on a click on one of its rows. Whether it is open lives in keyed state
 /// that exists only while the hint is drawn.
+///
+/// The list may reach beyond the card the bar stands in, as far as the
+/// window's edges (ADR 72). With the window as its area, it ends at the
+/// hint when the hint stands in the window's right half.
 fn more_hint(
     id: &SharedString,
     hidden: Vec<HintItem>,
-    list_area: Option<Bounds<Pixels>>,
     palette: &Colors,
     metrics: &Metrics,
     window: &mut Window,
@@ -476,9 +458,10 @@ fn more_hint(
 
     let dismiss = Rc::clone(&close);
     let leave = Rc::clone(&close);
+    let whole_window = Bounds::new(point(px(0.), px(0.)), window.viewport_size());
     Popover::new(part("popover"))
         .open(open)
-        .when_some(list_area, |popover, area| popover.within(area))
+        .within(whole_window)
         .on_dismiss(move |_, cx| dismiss(cx))
         .on_leave(move |_, cx| leave(cx))
         .trigger(trigger)

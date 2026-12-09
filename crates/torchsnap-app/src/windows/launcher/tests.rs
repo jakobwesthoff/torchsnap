@@ -3570,7 +3570,9 @@ fn the_key_of_a_hidden_hint_still_runs_its_slot(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_click_on_the_list_of_hidden_hints_does_not_dismiss_the_launcher(cx: &mut TestAppContext) {
+fn a_click_on_the_list_outside_the_card_runs_the_row_and_keeps_the_launcher(
+    cx: &mut TestAppContext,
+) {
     let backend = backend(entries(&[(WIDE_TITLE, &ALL_SLOTS)]));
     let (handle, _fake) = open_launcher(backend.clone(), cx);
     let mut window = VisualTestContext::from_window(handle.into(), cx);
@@ -3578,10 +3580,27 @@ fn a_click_on_the_list_of_hidden_hints_does_not_dismiss_the_launcher(cx: &mut Te
     type_query(&launcher, "wide", &mut window);
     hover_the_more_hint(&mut window);
 
-    let row = window
-        .debug_bounds("launcher-footer-hidden-0")
-        .expect("the list is open");
-    window.simulate_click(row.center(), gpui::Modifiers::none());
+    // The card holds one row, so the list reaches out of it, over the
+    // window's transparent part, where a click on the window itself
+    // dismisses.
+    let card = window
+        .debug_bounds("launcher-card")
+        .expect("the card is drawn");
+    let outside_the_card = (0..5)
+        .filter_map(|index| {
+            let name: &'static str = Box::leak(format!("launcher-footer-hidden-{index}").into());
+            window.debug_bounds(name)
+        })
+        .map(|row| row.center())
+        .find(|centre| !card.contains(centre))
+        .expect("a row of the list stands outside the card");
+
+    window.simulate_mouse_move(outside_the_card, None, gpui::Modifiers::none());
+    assert!(
+        window.debug_bounds("popover-content").is_some(),
+        "the pointer left the card for the list, and the list stays open"
+    );
+    window.simulate_click(outside_the_card, gpui::Modifiers::none());
     window.run_until_parked();
 
     assert!(!executed(&backend).is_empty(), "the click ran the slot");
@@ -3606,15 +3625,27 @@ fn the_pointer_over_the_list_selects_no_result_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_list_stays_inside_the_card_when_the_card_is_one_row_high(cx: &mut TestAppContext) {
+fn a_one_row_card_shows_the_list_whole_inside_the_window(cx: &mut TestAppContext) {
     let (_, _, cx) = launcher_with_hidden_hints(&[], cx);
+    let hidden = 5 - shown_footer_hints(cx);
     hover_the_more_hint(cx);
     let list = cx
         .debug_bounds("popover-content")
         .expect("the list is open");
-    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+    let window = cx
+        .update(|window, _| gpui::Bounds::new(gpui::point(px(0.), px(0.)), window.viewport_size()));
     assert!(
-        list.top() >= card.top() && list.bottom() <= card.bottom(),
-        "{list:?} leaves {card:?}"
+        list.top() >= window.top() && list.bottom() <= window.bottom(),
+        "{list:?} leaves the window {window:?}"
     );
+    // A row cut by the list's edge would mean the list scrolls in less
+    // room than its rows need.
+    for index in 0..hidden {
+        let name: &'static str = Box::leak(format!("launcher-footer-hidden-{index}").into());
+        let row = cx.debug_bounds(name).expect("the list holds the row");
+        assert!(
+            row.top() >= list.top() && row.bottom() <= list.bottom(),
+            "row {index} at {row:?} is cut by {list:?}"
+        );
+    }
 }

@@ -16,9 +16,11 @@
 //! trigger itself must not dismiss, or the trigger's own click would
 //! reopen what the dismissal just closed.
 //!
-//! [`Popover::within`] keeps the content inside an area smaller than the
-//! window, such as a card. GPUI's snapping acts at the window's edge only,
-//! so the side, the height and the horizontal alignment follow the area.
+//! [`Popover::within`] keeps the content inside an area, such as a card or
+//! the whole window. GPUI's snapping acts at the window's edge only, so the
+//! side, the height and the horizontal alignment follow the area. Without
+//! an area the content starts at the trigger's left edge and GPUI keeps it
+//! inside the window.
 //!
 //! A popover is controlled: the caller owns whether it is open and hears
 //! about outside clicks and Escape through `on_dismiss`, and about the
