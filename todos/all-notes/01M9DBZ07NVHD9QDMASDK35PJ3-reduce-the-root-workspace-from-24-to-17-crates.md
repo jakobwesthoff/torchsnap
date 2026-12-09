@@ -62,7 +62,3 @@ workspace and collide with any branch that touches `storage`,
 `gadget-runtime` or the app's imports: do them while no other branch
 is open. A test build of `-p torchsnap-gadget-services` after an edit
 there takes an estimated 62 to 98 s instead of 6 to 30 s for the parts.
-
-## Relations
-
-- Relates to: [Run gadget compiles and other helper work in helper processes of one generic kind](01M9BVHF8M4AX95MZV53RMFETP-run-gadget-compiles-and-other-helper-work-in-helper-processes-of-one.md)
