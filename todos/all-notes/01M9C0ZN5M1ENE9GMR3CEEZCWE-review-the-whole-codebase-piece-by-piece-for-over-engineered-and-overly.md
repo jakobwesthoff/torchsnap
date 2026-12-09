@@ -1,21 +1,24 @@
 ---
-title: "Review the whole codebase piece by piece for code that handles cases that never happen"
+title: "Review the whole codebase piece by piece for over-engineered and overly complex code"
 kind: plan
 component: project
 status: needs-discussion
 origin: request
 tags: [simplification]
 ---
-# Review the whole codebase piece by piece for code that handles cases that never happen
+# Review the whole codebase piece by piece for over-engineered and overly complex code
 
 Jakob, 2026-12-09 (chat, the night after the 0.17.0 release): he believes
-the codebase holds a large amount of specific architecture and specific
-code that treats cases which, realistically, never need treating. That
-makes parts of it very complex, and simple things take a lot of code. He
-wants to go through all of it piece by piece, review it, look at the
-architecture patterns of each system and whether they fit, and refactor
-and clean up where they do not. This comes after the todos queued now
-(helper processes, view height, crate count).
+the codebase holds an enormous amount of code. Go through all of it piece
+by piece and ask, for each part, whether it is solved too complicatedly,
+whether it is over-engineered, and whether less complex code that is
+easier to understand, easier to read and cleaner would solve it too,
+with less code in the end. Look at the architecture patterns of each
+system and whether they fit, and refactor and clean up where they do not.
+One kind of finding he named in particular: specific architecture and
+specific code for cases that, realistically, never need treating. This
+comes after the todos queued now (helper processes, view height, crate
+count).
 
 ## The yardstick
 
@@ -32,9 +35,9 @@ Jakob's guidance from the same night, for reviews and for agents:
   against benefit, and the goal is to avoid unnecessarily complex code
   and unnecessary amounts of code.
 
-The binding principle of the earlier review still holds: lines saved are
-a result, never the goal; structure, understandability and cleanliness
-come first.
+The binding principle of the earlier review still holds: structure,
+understandability and cleanliness come first, and simpler, clearer code
+that is also shorter is the aim.
 
 ## Open before it starts
 
