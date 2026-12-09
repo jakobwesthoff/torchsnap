@@ -503,6 +503,6 @@ For information, changes to decided points of the SQL todo (no answer needed unl
 
 - Relates to: [Run gadget SQL in a helper process so a statement can be stopped for good](01M7Z8WH0599Y3F6FBFASW40BH-run-gadget-sql-in-a-helper-process-so-a-statement-can-be-stopped-for.md), the second user of the mechanism
 - Relates to: [Authenticate the compiled-component cache before unsafe deserialization](01KWH4J9BPTRAYF451YZD2145J-authenticate-the-compiled-component-cache-before-unsafe-deserialization.md), the MAC is computed over the helper's answer bytes
-- Relates to: [CachedComponent re-acquire trusts a cache file that can vanish or go stale](01KWFZ4KKAQ7SPWNM2NCKET1GF-cachedcomponent-re-acquire-trusts-a-cache-file-that-can-vanish-or-go.md), step 1 of the plan
+- Relates to: [The compile cache name hashes the engine's compatibility with DefaultHasher](01KWFZ4KKAQ7SPWNM2NCKET1GF-the-compile-cache-name-hashes-the-engines-compatibility-with.md), what step 1 left of its todo; the engine hash moves in step 3
 - Relates to: [Compile the gadgets of a first start one at a time](01M95CHXBRZ3BBQSEHGAC49RHP-compile-the-gadgets-of-a-first-start-one-at-a-time.md), made unnecessary by this
 - Relates to: [Decide whether a gadget view call does less work per keystroke](01M9BJ5A6PXFPAX6JFKJ1GKV4J-decide-whether-a-gadget-view-call-does-less-work-per-keystroke.md), option 3 (Cranelift)

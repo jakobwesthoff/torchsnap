@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A gadget's view asks for the full height by setting its root's least
   height to 100 %.
 
+### Fixed
+
+- A gadget that is turned off and on again compiles again when its
+  compiled file went missing in between, instead of failing to start until
+  Torchsnap restarts. A gadget under development whose WASM was rebuilt in
+  between starts with the new build.
+
 ## [0.17.0] - 2026-12-09
 
 Torchsnap 0.17 brings a new engine. The launcher and every other window

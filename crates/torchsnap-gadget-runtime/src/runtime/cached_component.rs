@@ -10,13 +10,14 @@
 // in-memory residency. Delegates compilation and
 // instantiation to `WasmRuntime`.
 //
-// On first `acquire()`, the component is either deserialized
-// from a cached `.cwasm` file (cache hit) or compiled from
-// the gadget source's WASM bytes, serialized to disk, and
-// deserialized back as a file-backed (mmap'd) component
-// (cache miss). `release()` drops the in-memory component
-// without removing the cache file, so the next `acquire()`
-// is a cheap deserialization.
+// An `acquire()` of a component that is not in memory reads the
+// gadget source's WASM bytes and hashes them into the name of
+// its `.cwasm` file. It maps that file (cache hit), or compiles
+// the bytes into the file and maps it then (cache miss), so the
+// compiled code always lives in a file-backed (mmap'd)
+// component. `release()` drops the in-memory component and
+// keeps the file, so the next `acquire()` is a cache hit unless
+// the file went away or the WASM changed.
 //
 // Preparing a component writes one `gadget.compile` console
 // record when it ends. The steps it ran are fields of that record,
@@ -61,19 +62,7 @@ pub struct CachedComponent {
     /// flow through this handle.
     console: Log,
     cache_dir: PathBuf,
-    /// Populated on first `acquire()` and retained across
-    /// release/re-acquire cycles so the cache path is known
-    /// without re-reading WASM bytes or re-hashing.
-    resolved: Option<ResolvedCache>,
     component: Option<Component>,
-}
-
-/// Cached state from the first `acquire()` — the resolved
-/// cache file path. Survives `release()` so re-acquire can
-/// skip the hash computation and go straight to
-/// `deserialize_file`.
-struct ResolvedCache {
-    cache_path: PathBuf,
 }
 
 impl CachedComponent {
@@ -98,7 +87,6 @@ impl CachedComponent {
             gadget_id,
             console,
             cache_dir,
-            resolved: None,
             component: None,
         }
     }
@@ -106,15 +94,11 @@ impl CachedComponent {
     /// Ensure the compiled component is loaded into memory
     /// and return a reference to it.
     ///
-    /// First call: reads WASM bytes from the gadget source,
-    /// checks the disk cache, compiles on miss, and stores
-    /// the file-backed component.
-    ///
-    /// Subsequent calls with component still loaded: returns
-    /// the existing reference immediately.
-    ///
-    /// After `release()`: re-deserializes from the cache file
-    /// without re-reading WASM bytes or re-hashing.
+    /// With the component in memory, returns it at once. Otherwise
+    /// reads the WASM bytes from the gadget source, maps their cache
+    /// file or compiles them into it on a miss, and keeps the
+    /// file-backed component; after a `release()` too, so a cache file
+    /// that vanished or a rebuilt WASM is a miss like any other.
     ///
     /// Writes one `gadget.compile` record unless the component
     /// is already in memory. Production code goes through
@@ -218,26 +202,7 @@ impl CachedComponent {
             return Ok(Origin::Resident);
         }
 
-        let (component, outcome) = match &self.resolved {
-            Some(resolved) => {
-                // Re-acquire after release: cache file is
-                // guaranteed to exist from the first acquire.
-                let component = op
-                    .try_time("deserialize", || {
-                        self.runtime.deserialize_component(&resolved.cache_path)
-                    })
-                    .context("re-acquire component from cache")?;
-                (component, Origin::ReAcquire)
-            }
-            None => {
-                // First acquire: resolve hash, check disk,
-                // compile on miss.
-                let (component, cache_path, outcome) = self.first_acquire(op)?;
-                self.resolved = Some(ResolvedCache { cache_path });
-                (component, outcome)
-            }
-        };
-
+        let (component, outcome) = self.load(op)?;
         self.component = Some(component);
         op.field("cache", outcome.label());
         Ok(outcome)
@@ -245,9 +210,8 @@ impl CachedComponent {
 
     /// Resolve the cache path from WASM content + engine
     /// hashes, check disk for a hit, compile on miss.
-    /// Returns the loaded component, the cache path and where the
-    /// component came from.
-    fn first_acquire(&self, op: &Operation) -> anyhow::Result<(Component, PathBuf, Origin)> {
+    /// Returns the loaded component and where it came from.
+    fn load(&self, op: &Operation) -> anyhow::Result<(Component, Origin)> {
         let wasm_bytes = op
             .try_time("read", || self.source.read_wasm())
             .context("read WASM bytes from gadget source")?;
@@ -263,7 +227,7 @@ impl CachedComponent {
             }) {
                 Ok(component) => {
                     prune_stale_entries(&self.cache_dir, &filename, &self.console);
-                    return Ok((component, cache_path, Origin::Hit));
+                    return Ok((component, Origin::Hit));
                 }
                 Err(e) => {
                     self.console.write(
@@ -278,20 +242,14 @@ impl CachedComponent {
             }
         }
 
-        // Cache miss: compile → serialize → drop heap copy →
-        // deserialize from file.
-        let heap_component = op
-            .try_time("compile", || self.runtime.compile(&wasm_bytes))
+        // Cache miss: the compile yields the bytes of the cache file,
+        // which is written and then mapped, so the compiled code is
+        // never loaded from the heap.
+        let compiled = op
+            .try_time("compile", || self.runtime.precompile(&wasm_bytes))
             .context("compile WASM component")?;
 
         let cwasm_bytes = op.try_time("write", || -> anyhow::Result<usize> {
-            let serialized = WasmRuntime::serialize_component(&heap_component)
-                .context("serialize compiled component")?;
-
-            // Explicitly free the heap-allocated compiled image
-            // before deserializing the file-backed version.
-            drop(heap_component);
-
             std::fs::create_dir_all(&self.cache_dir).context("create compile-cache directory")?;
 
             // Writers of one directory may be other test or app processes,
@@ -302,14 +260,17 @@ impl CachedComponent {
                 .suffix(".tmp")
                 .tempfile_in(&self.cache_dir)
                 .context("create a temp file in the compile-cache directory")?;
-            std::io::Write::write_all(&mut staging, &serialized)
+            std::io::Write::write_all(&mut staging, &compiled)
                 .context("write serialized component to temp file")?;
             staging
                 .persist(&cache_path)
                 .map_err(|error| error.error)
                 .context("rename temp file to cache entry")?;
-            Ok(serialized.len())
+            Ok(compiled.len())
         })?;
+        // The bytes are in the file now; they go before the file is mapped,
+        // so the two copies do not add up.
+        drop(compiled);
         op.field("cwasm_bytes", cwasm_bytes);
 
         let component = op
@@ -320,7 +281,7 @@ impl CachedComponent {
 
         prune_stale_entries(&self.cache_dir, &filename, &self.console);
 
-        Ok((component, cache_path, Origin::Miss))
+        Ok((component, Origin::Miss))
     }
 }
 
@@ -329,8 +290,6 @@ impl CachedComponent {
 enum Origin {
     /// Already in memory, nothing was done.
     Resident,
-    /// Deserialized from the compile cache after a `release()`.
-    ReAcquire,
     /// Deserialized from the compile cache.
     Hit,
     /// Compiled and written to the compile cache.
@@ -341,7 +300,6 @@ impl Origin {
     fn label(self) -> &'static str {
         match self {
             Origin::Resident => "resident",
-            Origin::ReAcquire => "re-acquire",
             Origin::Hit => "cache-hit",
             Origin::Miss => "cache-miss",
         }

@@ -8,7 +8,7 @@
 // Wraps the wasmtime `Engine` (one per process) and nothing
 // else. Provides three operations:
 //
-// - `compile(wasm_bytes)` → `Component`
+// - `precompile(wasm_bytes)` → the bytes of a compiled component
 // - `deserialize_component(path)` → `Component`
 // - `instantiate(gadget_id, component, &Log)`
 //   → `WasmGadgetInstance`
@@ -127,32 +127,22 @@ impl WasmRuntime {
     /// Deserialize a compiled component from a cache file.
     ///
     /// The file must contain bytes previously produced by
-    /// `Component::serialize()` for the same `Engine`
-    /// configuration. This is the cache-hit path used by
-    /// `CachedComponent`.
+    /// [`Self::precompile`] for the same `Engine`
+    /// configuration. This is the path `CachedComponent` loads
+    /// every component through.
     ///
     /// # Safety
     ///
     /// `Component::deserialize_file` is `unsafe` because it
     /// trusts the serialized byte stream. The caller must
     /// ensure the file was written by us from
-    /// `Component::serialize()` for an equivalent engine.
+    /// [`Self::precompile`] for an equivalent engine.
     pub fn deserialize_component(&self, path: &std::path::Path) -> anyhow::Result<Component> {
         // SAFETY: caller guarantees the file was written by
-        // `Component::serialize()` for this engine config.
+        // `precompile` for this engine config.
         unsafe { Component::deserialize_file(&self.engine, path) }
             .map_err(into_anyhow)
             .context("deserialize compiled component")
-    }
-
-    /// Serialize a compiled component to bytes suitable for
-    /// `deserialize_file`. Wraps the wasmtime API to keep
-    /// all wasmtime interactions behind `WasmRuntime`.
-    pub fn serialize_component(component: &Component) -> anyhow::Result<Vec<u8>> {
-        component
-            .serialize()
-            .map_err(into_anyhow)
-            .context("serialize compiled component")
     }
 
     /// Compute a hex string representing the engine's
@@ -169,14 +159,19 @@ impl WasmRuntime {
         format!("{:016x}", hasher.finish())
     }
 
-    /// Compile WASM bytes into a wasmtime `Component`.
-    ///
-    /// The returned `Component` is heap-allocated. Callers
-    /// that want file-backed (mmap'd) components should use
-    /// `CachedComponent`, which calls this method on cache
-    /// miss, serializes the result to disk, and deserializes
-    /// back as a file-backed component.
-    pub fn compile(&self, wasm_bytes: &[u8]) -> anyhow::Result<Component> {
+    /// Compile WASM bytes into the bytes of a compiled component, which
+    /// `deserialize_component` maps once they are in a file. The compiled
+    /// code is never loaded from the heap.
+    pub fn precompile(&self, wasm_bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
+        self.engine
+            .precompile_component(wasm_bytes)
+            .map_err(CompileFailed::wrap)
+    }
+
+    /// Compile WASM bytes into a heap-allocated `Component`, for tests
+    /// that instantiate a fixture without a cache file.
+    #[cfg(test)]
+    pub(crate) fn compile(&self, wasm_bytes: &[u8]) -> anyhow::Result<Component> {
         Component::new(&self.engine, wasm_bytes).map_err(CompileFailed::wrap)
     }
 
@@ -198,8 +193,7 @@ impl WasmRuntime {
             if dir.join("fixture.cwasm").exists() {
                 return;
             }
-            let component = self.compile(wasm_bytes).expect("the fixture compiles");
-            let bytes = Self::serialize_component(&component).expect("the fixture serializes");
+            let bytes = self.precompile(wasm_bytes).expect("the fixture compiles");
             let partial = dir.join(format!("fixture.cwasm.{}", std::process::id()));
             std::fs::write(&partial, bytes).expect("the compiled fixture is written");
             std::fs::rename(&partial, dir.join("fixture.cwasm"))

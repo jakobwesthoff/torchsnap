@@ -8,7 +8,8 @@
 // Architecture:
 //
 //   WasmRuntime (one per app, stateless service)
-//    ├── compile(wasm_bytes) → Component
+//    ├── precompile(wasm_bytes) → the bytes of a .cwasm file
+//    ├── deserialize_component(path) → Component
 //    └── instantiate(gadget_id, &component, &Log)
 //                                   → WasmGadgetInstance
 //

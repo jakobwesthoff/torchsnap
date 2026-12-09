@@ -70,7 +70,6 @@ fn new_is_cheap_no_disk_io() {
     );
 
     assert!(cached.component.is_none());
-    assert!(cached.resolved.is_none());
     assert!(!gadget_data.join("compile-cache").exists());
 }
 
@@ -203,12 +202,7 @@ fn corrupt_cache_file_triggers_recompile() {
             gadget_data.join("compile-cache"),
         );
         cached.acquire().expect("first acquire");
-        cached
-            .resolved
-            .as_ref()
-            .expect("resolved")
-            .cache_path
-            .clone()
+        cache_path_of(&runtime, &source, &gadget_data)
     };
 
     // Corrupt the cache file.
@@ -296,7 +290,6 @@ fn release_drops_component() {
 
     cached.release();
     assert!(cached.component.is_none());
-    assert!(cached.resolved.is_some(), "resolved path survives release");
 }
 
 #[test]
@@ -351,34 +344,68 @@ fn acquire_twice_is_idempotent() {
     cached.acquire().expect("second");
 }
 
+/// A cache file that went away between a release and the next acquire is
+/// a cache miss: the gadget compiles again instead of failing for good.
 #[test]
-fn acquire_after_release_with_deleted_cache_file_fails() {
+fn an_acquire_after_release_recompiles_a_cache_file_that_is_gone() {
     let runtime = test_runtime();
     let source = minimal_source();
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let gadget_data = tmp.path().join("gadget-home/test");
-
+    let (log, collector) = collecting_console();
     let mut cached = CachedComponent::new(
-        runtime,
-        quiet_console(),
-        source,
+        Arc::clone(&runtime),
+        log,
+        Arc::clone(&source),
         gadget_data.join("compile-cache"),
     );
     cached.acquire().expect("first acquire");
-
-    let cache_path = cached
-        .resolved
-        .as_ref()
-        .expect("resolved")
-        .cache_path
-        .clone();
+    let cache_path = cache_path_of(&runtime, &source, &gadget_data);
     cached.release();
     std::fs::remove_file(&cache_path).expect("delete cache file");
 
-    assert!(
-        cached.acquire().is_err(),
-        "re-acquire should fail when cache file is deleted"
+    cached.acquire().expect("the acquire compiles again");
+
+    assert!(cache_path.is_file(), "the cache file is written again");
+    let last = written(&collector).pop().expect("a record per acquire");
+    assert_eq!(last.message, "Compiled minimal-gadget (cache-miss)");
+}
+
+/// A developer rebuilds the WASM of a gadget in a directory and turns it
+/// off and on: the next acquire reads the new bytes and compiles them.
+#[test]
+fn an_acquire_after_release_takes_a_rebuilt_component() {
+    use torchsnap_gadget_services::gadget_source::source::DirectorySource;
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let gadget_dir = tmp.path().join("minimal-gadget");
+    std::fs::create_dir_all(&gadget_dir).expect("create gadget dir");
+    for file in ["manifest.toml", "minimal_gadget.wasm"] {
+        std::fs::copy(
+            fixtures.join("minimal-gadget").join(file),
+            gadget_dir.join(file),
+        )
+        .expect("copy the fixture");
+    }
+    let source: Arc<dyn GadgetSource + Send + Sync> =
+        Arc::new(DirectorySource::open(gadget_dir.clone()).expect("open the copy"));
+    let runtime = test_runtime();
+    let cache_dir = tmp.path().join("compile-cache");
+    let mut cached = CachedComponent::new(
+        Arc::clone(&runtime),
+        quiet_console(),
+        Arc::clone(&source),
+        cache_dir.clone(),
     );
+    cached.acquire().expect("first acquire");
+    cached.release();
+
+    let rebuilt = std::fs::read(fixtures.join("stdout-gadget/stdout_gadget.wasm"))
+        .expect("another component");
+    std::fs::write(gadget_dir.join("minimal_gadget.wasm"), &rebuilt).expect("rebuild");
+    cached.acquire().expect("acquire after the rebuild");
+
+    assert_eq!(names_in(&cache_dir), [cache_filename(&runtime, &rebuilt)]);
 }
 
 // ---- instantiate -----------------------------------------
@@ -449,12 +476,19 @@ fn warm_cache(runtime: &Arc<WasmRuntime>, gadget_data: &std::path::Path) -> Path
         gadget_data.join("compile-cache"),
     );
     warmup.acquire().expect("warmup acquire");
-    warmup
-        .resolved
-        .as_ref()
-        .expect("resolved set after first acquire")
-        .cache_path
-        .clone()
+    cache_path_of(runtime, &minimal_source(), gadget_data)
+}
+
+/// The cache file of `source` in the compile cache below `gadget_data`.
+fn cache_path_of(
+    runtime: &WasmRuntime,
+    source: &Arc<dyn GadgetSource + Send + Sync>,
+    gadget_data: &std::path::Path,
+) -> PathBuf {
+    let wasm = source.read_wasm().expect("read wasm");
+    gadget_data
+        .join("compile-cache")
+        .join(cache_filename(runtime, &wasm))
 }
 
 #[test]
@@ -506,8 +540,10 @@ fn a_cache_hit_reads_and_deserializes_but_neither_compiles_nor_writes() {
     );
 }
 
+/// After a release the next acquire reads and hashes the WASM again, so it
+/// finds the cache file the WASM has now.
 #[test]
-fn a_re_acquire_after_release_only_deserializes() {
+fn an_acquire_after_release_reads_the_wasm_and_hits_the_cache() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let (mut cached, collector) = collecting_component(test_runtime(), tmp.path().to_path_buf());
     cached.acquire().expect("first");
@@ -517,8 +553,39 @@ fn a_re_acquire_after_release_only_deserializes() {
     let records = written(&collector);
     assert_eq!(records.len(), 2, "one record per acquire that did work");
     let second = &records[1];
-    assert_eq!(second.message, "Compiled minimal-gadget (re-acquire)");
-    assert_eq!(field_names(second), ["deserialize", "cache"]);
+    assert_eq!(second.message, "Compiled minimal-gadget (cache-hit)");
+    assert_eq!(
+        field_names(second),
+        ["read", "wasm_bytes", "deserialize", "cache"]
+    );
+}
+
+/// The cache file holds what wasmtime's `precompile_component` returns for
+/// the WASM, written as it is.
+#[test]
+fn a_miss_writes_the_bytes_precompile_component_returns() {
+    let runtime = test_runtime();
+    let source = minimal_source();
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let mut cached = CachedComponent::new(
+        Arc::clone(&runtime),
+        quiet_console(),
+        Arc::clone(&source),
+        tmp.path().join("compile-cache"),
+    );
+
+    cached.acquire().expect("compiles");
+
+    let wasm = source.read_wasm().expect("read wasm");
+    let expected = runtime
+        .engine()
+        .precompile_component(&wasm)
+        .expect("the fixture compiles");
+    let written = std::fs::read(cache_path_of(&runtime, &source, tmp.path())).expect("the file");
+    assert!(
+        written == expected,
+        "the cache file differs from precompile_component's bytes"
+    );
 }
 
 #[test]
