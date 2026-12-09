@@ -1247,11 +1247,7 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
             ])
         }));
     }
-    let mut detail = kit_column(Column::new(parts));
-    if let Primitive::Div(div) = &mut detail {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = Size::Points(0.0);
-    }
+    let detail = column(0.0, parts);
     list_with_detail(ListWithDetail {
         share: Share::TwoFifths,
         ..ListWithDetail::new(List::new("history", line("History"), rows), Some(detail))
