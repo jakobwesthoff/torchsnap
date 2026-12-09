@@ -254,6 +254,35 @@ fn a_pre_release_sorts_below_its_release() {
 }
 
 #[test]
+fn an_installed_pre_release_is_offered_its_stable_release() {
+    let feed = feed(static_feed("0.17.0", &["darwin-aarch64"])).unwrap();
+    assert!(matches!(
+        feed.decide(&v("0.17.0-beta.5"), MACOS_15, "aarch64"),
+        Ok(Decision::Available(_))
+    ));
+}
+
+#[test]
+fn an_installed_pre_release_is_not_offered_an_older_pre_release() {
+    let feed = feed(static_feed("0.17.0-beta.4", &["darwin-aarch64"])).unwrap();
+    assert_eq!(
+        feed.decide(&v("0.17.0-beta.5"), MACOS_15, "aarch64")
+            .unwrap(),
+        Decision::UpToDate
+    );
+}
+
+#[test]
+fn an_installed_pre_release_is_up_to_date_against_the_same_pre_release() {
+    let feed = feed(static_feed("0.17.0-beta.5", &["darwin-aarch64"])).unwrap();
+    assert_eq!(
+        feed.decide(&v("0.17.0-beta.5"), MACOS_15, "aarch64")
+            .unwrap(),
+        Decision::UpToDate
+    );
+}
+
+#[test]
 fn prefers_the_installer_specific_platform_key() {
     let feed = feed(static_feed(
         "0.17.0",
