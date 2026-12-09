@@ -94,6 +94,36 @@ What remains:
   signed bundle, and one cold start of the signed bundle on an empty
   profile with `footprint` of the app 60 s after it. The unsigned headless
   example measured 24.5 MB cold idle (ADR 74).
+- GPUI 0.3.0 from crates.io (ADR 75, built and tested on Linux only).
+  Nothing of its Apple code could be built on Linux.
+  - `cargo build` of `gpui_platform_apple` and `gpui_platform_macos`,
+    also offline with a warm cache and in CI. In the registry there is no
+    sibling `../gpui`, so the build script of `gpui_platform_apple` finds
+    the shader sources through `cargo metadata`.
+  - `just fullcycle` (with `bundle-smoke`, which Linux has no recipe for)
+    and `just test-visual` with the macOS references. The Linux
+    references did not move, but the per-window glyph cache (#67917),
+    `zed-font-kit` from crates.io and the Metal changes can shift pixels.
+    Review a moved reference as PNG before `just test-visual-update`.
+  - `just test-control` (feature `window-screenshot`); its
+    `the_settings_window_opens_on_the_requested_section` asserts the
+    section right after `window.open`, which now answers once the window
+    is shown.
+  - `just bundle`, `just sign-bundle`, `just notarize-app` (needs the
+    notarization credentials), `just docs-gallery`.
+  - By hand: launcher hotkey show and dismiss with no title bar flash
+    (the panel is prepared in the build closure), the launcher on a second
+    display, the settings, welcome, update and console windows, the tray
+    items, text field IME composition and a click during it (#67975),
+    VoiceOver on the text field.
+  - By hand: a gadget shortcut that opens a view in the hidden launcher,
+    also with Reduce motion on: no frame of the result list shows before
+    the view. A flash becomes a todo of its own.
+  - The CHANGELOG entry of the move names no user-visible GPUI change
+    yet; add those the session confirms, such as the IME fix (#67975).
+  - The minimum macOS stays 12.0: the build script of
+    `gpui_platform_apple` passes `-mmacosx-version-min=12.0`. Check the
+    bundle binary's `LC_BUILD_VERSION`.
 
 ## Done when
 
