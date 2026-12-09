@@ -127,8 +127,7 @@ Open questions for the design discussion:
   search, or a manual "grant access" button in Settings?
 - The per-gadget grant is settled by the gadget API plan: consent for a
   privileged host service is a manifest permission shown in the install
-  review, for every gadget (decision Q35, architecture section 15 in the
-  GPUI rewrite logbook's `plans/gadget-ui2/architecture.md`).
+  review, for every gadget (decision Q35, section 15 of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild").
 
 ### Tests and docs (required before merge)
 

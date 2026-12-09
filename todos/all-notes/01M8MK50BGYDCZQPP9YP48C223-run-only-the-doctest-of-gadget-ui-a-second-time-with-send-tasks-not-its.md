@@ -16,7 +16,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, performance]
 - `gadgets/gadget-ui/src/cmd.rs` (from line 260): under `send-tasks`, `Work<T>` gains `+ Send` and `MaybeSend` requires `Send`. Nothing else in the crate reads the feature (`rg send-tasks gadgets/gadget-ui`).
 - `TaskBounds` in the same file carries a `cfg_attr` doctest: `compile_fail` with the feature (a future holding an `Rc` across an await is refused), a passing doctest without it. That doctest is what the second run exists for.
 - The root workspace builds the library with `send-tasks` anyway (`torchsnap-gadget-runtime`, `-builtin-gadgets`, `-gadget-services` and `-gadget-host` turn it on), and clippy lints it there. The unit tests contain no `Send` assertion (`rg Send gadgets/gadget-ui/src/*_tests.rs` finds none).
-- Cost in the gate log `20261129T214206-image-key-full.log` (Linux logbook): the second invocation compiled `torchsnap-gadget-ui` again for 4.85 s (line 10250-10251), then ran 123 tests in 0.15 s and the doctest in 0.03 s.
+- Cost in the gate log of 2026-11-29 21:42: the second invocation compiled `torchsnap-gadget-ui` again for 4.85 s (line 10250-10251), then ran 123 tests in 0.15 s and the doctest in 0.03 s.
 
 ## Why it is worth less than it costs
 

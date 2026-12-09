@@ -10,7 +10,7 @@ impact: low
 Manifest `[settings]` defaults accept TOML datetimes, which have no JSON equivalent. Such a default reaches the gadget as an unexpected JSON object, with no diagnostic for the author. The intended behavior is undecided.
 
 ## Problem
-Read in the code, rechecked on R3's branch `rw-r3async` (2026-11-20). No test pins the datetime case.
+Read in the code, rechecked on 2026-11-20. No test pins the datetime case.
 
 Manifest `[settings]` defaults are stored as raw `HashMap<String, toml::Value>` and documented as "arbitrary JSON-compatible types" (the `settings` field of `Manifest` in `gadgets/gadget-manifest/src/lib.rs`). TOML has a first-class datetime type that JSON lacks, and nothing at parse time rejects it:
 

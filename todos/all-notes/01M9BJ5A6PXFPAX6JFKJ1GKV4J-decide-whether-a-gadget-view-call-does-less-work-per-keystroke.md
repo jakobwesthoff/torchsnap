@@ -91,12 +91,7 @@ helps.
 
 ## Sources
 
-The rewrite logbook on mother,
-`~/playground/2026_11_25_torchsnap-rewrite-linux/design/rank-redesign/`:
-`mac-results.md` (the Mac tables), `mac-gap.md` and `mac-gap-data/` (the
-warm and cold benches, the probe patch, raw data), `bench-matcher/` (the
-benchmark harness). The compiler comparison is in `design/engine-memory/`
-(`results.md`, `mac-results.md`).
+Attached to this todo: `rank-redesign-mac-results.md` (the Mac tables), `rank-redesign-mac-gap.md` (the warm and cold benches and the probe), `rank-redesign-proposal.md`, and for the compiler comparison `engine-memory-results.md` and `engine-memory-mac-results.md`. The benchmark harness and the raw data are not kept.
 
 ## Revisit when
 

@@ -41,7 +41,7 @@ Small. Only test code. The stale-reference tests in `harness_tests.rs` now cover
 
 ## To assess
 
-- Has any of the meta tests caught a real mistake during the rewrite? The logbook's failure lists would show it.
+- Has any of the meta tests caught a real mistake during the rewrite? The gate failure lists of the rewrite would show it.
 - Is the planted-pixel test per crate wanted as a canary for the harness (for example a renderer that silently returns blank images)? One canary in `torchsnap-ui` would do for both crates.
 
 ## Lead's pre-assessment (2026-11-30)

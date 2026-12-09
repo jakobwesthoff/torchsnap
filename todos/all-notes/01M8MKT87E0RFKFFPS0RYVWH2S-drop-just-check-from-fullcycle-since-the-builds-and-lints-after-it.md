@@ -17,7 +17,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling]
 - `just/gadgets.just` line 16, `build-gadgets`, run first by `test-workspace`: `cargo build --release --target wasm32-wasip2` for each of the eight gadgets, which compiles `gadget-sdk`, `gadget-ui` and `ui-kit` for wasm with them.
 - `lint-gadgets-clippy` compiles every member, tests included, for the host target.
 - `just/gadgets.just` line 189, `check-wit`: `wasm-tools component wit gadgets/gadget-sdk/wit/ > /dev/null`. `gadgets/gadget-sdk/src/lib.rs` (line 45, `path: "wit"`) and `crates/torchsnap-gadget-runtime/src/bindings.rs` (line 22) parse the same directory at compile time and fail on a WIT error with the parser's message.
-- Cost: `cargo check --workspace` in `gadgets/` took 3.23 s warm in the Mac fullcycle of 2026-11-27 (`logs/mac-20261127/torchsnap-fullcycle.log` in the Linux logbook, line 168); cold it compiles the gadget workspace for wasm in the dev profile, a set of artifacts no other step uses. The lead's Linux gates already leave `just check` out.
+- Cost: `cargo check --workspace` in `gadgets/` took 3.23 s warm in the Mac fullcycle of 2026-11-27; cold it compiles the gadget workspace for wasm in the dev profile, a set of artifacts no other step uses. The lead's Linux gates already leave `just check` out.
 
 ## Why it is worth less than it costs
 

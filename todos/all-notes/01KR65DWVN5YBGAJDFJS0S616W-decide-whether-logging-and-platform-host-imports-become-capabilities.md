@@ -34,7 +34,7 @@ become proper cap types:
   bridge-only (stateless, no permission surface, no runtime state)
 - If yes, create cap types in `caps/` and migrate the bridge
 
-Checked on R3's branch `rw-r3async` (2026-11-20): both imports are still
+Checked on 2026-11-20: both imports are still
 bridge-only (`crates/torchsnap-gadget-runtime/src/runtime/host/logging.rs`, `crates/torchsnap-gadget-runtime/src/runtime/host/platform.rs`),
 now in the `torchsnap:host` package; the interface gate lists them as
 ungated.

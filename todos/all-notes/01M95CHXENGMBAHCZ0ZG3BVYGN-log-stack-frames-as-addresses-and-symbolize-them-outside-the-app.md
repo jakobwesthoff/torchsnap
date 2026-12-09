@@ -14,7 +14,7 @@ At the first warning or error, the log file writer resolves the record's stack i
 
 ## Measurement
 
-Measured on 2026-12-05 on the Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation, its scripts and raw numbers are in the lead logbook `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/memory-2026-12-05/` (`report.md`, `notes-optimize.md`, `notes-attribution.md`). The prototype commits named below sit on the local branch `memopt` in the Mac worktree `~/Development/github/jakobwesthoff/torchsnap-memopt`, cumulative and not production code.
+Measured on 2026-12-05 on the Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation is attached to this todo (`memory-report.md`, `memory-notes-optimize.md`, `memory-notes-attribution.md`). The prototype commits named below are attached as patches (`memopt-0001-*.patch` to `memopt-0006-*.patch`, made against `84e764b6` of 2026-12-05, which is on main), cumulative and not production code.
 
 The history series put the step at 7f924b831 ("Write the stack of warnings of Torchsnap's own code to the log file"): warm idle +5 MB, launcher open +16 MB. Prototype 6fe9b4492 made the resolver return an empty string: warm idle 38 to 33 MB.
 

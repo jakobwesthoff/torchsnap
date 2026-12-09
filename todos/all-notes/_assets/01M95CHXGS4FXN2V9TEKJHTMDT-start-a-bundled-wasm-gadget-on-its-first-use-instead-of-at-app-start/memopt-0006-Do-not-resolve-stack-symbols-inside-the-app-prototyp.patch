@@ -1,0 +1,27 @@
+From 6fe9b44925e0c3ac908c16e040dff706a1f449b3 Mon Sep 17 00:00:00 2001
+From: Jakob Westhoff <jakob@westhoffswelt.de>
+Date: Sat, 5 Dec 2026 14:30:25 +0100
+Subject: [PATCH 6/6] Do not resolve stack symbols inside the app (prototype)
+
+---
+ crates/torchsnap-app/src/file_log.rs | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/crates/torchsnap-app/src/file_log.rs b/crates/torchsnap-app/src/file_log.rs
+index fd43b5bbe..772d5e277 100644
+--- a/crates/torchsnap-app/src/file_log.rs
++++ b/crates/torchsnap-app/src/file_log.rs
+@@ -641,7 +641,9 @@ impl FileSink {
+     /// Starts the writer thread. Dropping the sink closes the queue, lets
+     /// the thread write what is queued and joins it.
+     pub fn start(file: LogFile) -> io::Result<Self> {
+-        Self::start_resolving(file, Box::new(Stack::text))
++        // Prototype: resolving the first stack loads the 6 MB symbol table of the
++        // binary into the process for good.
++        Self::start_resolving(file, Box::new(|_: &Stack| String::new()))
+     }
+ 
+     /// [`start`](Self::start) with the function that turns a stack into
+-- 
+2.56.1
+

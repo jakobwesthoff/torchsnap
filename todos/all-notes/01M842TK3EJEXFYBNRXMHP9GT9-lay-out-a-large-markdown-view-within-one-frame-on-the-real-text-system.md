@@ -46,7 +46,7 @@ A second `draw` of the unchanged window cost the same (markdown 17.4 to 19.8 ms)
 
 The U5 review had concluded "3.7 ms is below 16 ms, no lower markdown cap" from `TestAppContext`, which shapes no glyphs; with real shaping that conclusion does not hold.
 
-The harness (232 lines, an ignored test `shared::gadget_view::appcheck::measure_first_layout_with_the_real_text_system` plus a `#[cfg(test)] mod appcheck;` line, both in code the switch to primitives deleted) is kept in the logbook of the GPUI rewrite run: `plans/appcheck-2026-11-23/appcheck-harness.rs` and `appcheck-harness-mod.diff`; the report is `plans/appcheck-2026-11-23.md`. A new measurement draws a tree with one `markdown` primitive through `torchsnap_ui::primitive::TreeElement`.
+The harness (232 lines, an ignored test `shared::gadget_view::appcheck::measure_first_layout_with_the_real_text_system` plus a `#[cfg(test)] mod appcheck;` line, both in code the switch to primitives deleted) is attached to this todo: `appcheck-harness.rs` and `appcheck-harness-mod.diff`, and the report `appcheck-2026-11-23.md` of the check. A new measurement draws a tree with one `markdown` primitive through `torchsnap_ui::primitive::TreeElement`.
 
 ## Ways (to decide)
 

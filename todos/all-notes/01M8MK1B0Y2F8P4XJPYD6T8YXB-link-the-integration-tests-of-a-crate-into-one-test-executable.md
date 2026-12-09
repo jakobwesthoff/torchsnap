@@ -12,7 +12,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, performance, to
 
 ## Finding
 
-Sizes of the test executables of the last full gate build (`/scratch/jakob/cargo-build/.../debug/deps`, read 2026-11-29):
+Sizes of the test executables of the last full gate build (the build directory of the Linux gate machine, read 2026-11-29):
 
 | Executable | Size | Tests |
 |---|---|---|

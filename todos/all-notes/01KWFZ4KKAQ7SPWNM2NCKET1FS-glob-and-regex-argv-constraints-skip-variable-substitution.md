@@ -10,7 +10,7 @@ Permission rules with `${...}` variables in `glob` or `regex` argv constraints n
 
 ## Problem
 
-Read in the code, not reproduced; unchanged on R3's branch `rw-r3async` (2026-11-20).
+Read in the code, not reproduced; unchanged on 2026-11-20.
 
 `compile_constraint` in `crates/torchsnap-gadget-services/src/gadget_source/argv_matcher.rs` substitutes `${...}` path variables for `literal`, `enum` and `path-under` constraints via `resolver.substitute_variables(...)`. It does NOT substitute them for the `ArgvConstraint::Glob` or `ArgvConstraint::Regex` arms, which are compiled from the raw manifest string.
 

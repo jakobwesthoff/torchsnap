@@ -35,8 +35,7 @@ Verified against the live history snapshot and asserted in
 currently documents the limitation rather than fixing it.
 
 This is the most likely remaining cause of a user reporting "search
-missed my entry", now that the FTS5 escaping bug is fixed on branch
-`clipboard-search-escaping`. Typing a remembered fragment from the
+missed my entry", now that the FTS5 escaping bug is fixed (`0e143c55a`, `build_fts_query` in `crates/torchsnap-builtin-gadgets/src/clipboard/search.rs`). Typing a remembered fragment from the
 middle of a word is a natural habit, and the failure is silent: zero
 results, no indication that the fragment could never have matched.
 

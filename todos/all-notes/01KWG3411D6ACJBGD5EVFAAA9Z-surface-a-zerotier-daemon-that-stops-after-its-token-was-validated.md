@@ -6,7 +6,7 @@ tags: [error-handling]
 ---
 # Surface a ZeroTier daemon that stops after its token was validated
 
-When the ZeroTier daemon stops after the zerotier gadget has validated its token, the gadget keeps showing every remembered network as "Connect", with no warning. Activating one closes the launcher and starts a join against the dead daemon, whose failure only reaches the gadget's console. The reverse case, a daemon that starts after the gadget, is handled by the auth retry. Read in the code of the R3 branch (`rw-r3async`, commit `ec41f2da`, which moved the gadget onto async tasks) on 2026-11-20, not reproduced.
+When the ZeroTier daemon stops after the zerotier gadget has validated its token, the gadget keeps showing every remembered network as "Connect", with no warning. Activating one closes the launcher and starts a join against the dead daemon, whose failure only reaches the gadget's console. The reverse case, a daemon that starts after the gadget, is handled by the auth retry. Read in the code on 2026-11-20, after step R3 moved the gadget onto async tasks (`ec41f2da`), not reproduced.
 
 ## Problem
 

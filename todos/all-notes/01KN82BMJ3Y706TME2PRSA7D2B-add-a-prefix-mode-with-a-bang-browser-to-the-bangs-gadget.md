@@ -22,7 +22,7 @@ Typing `!` alone, or `!` with part of a trigger or service name, should open a b
 
 ## How it fits the new gadget API
 
-- The browser is a `View` with `const PREFIX: Option<&str> = Some("!")` (architecture section 3.1 and 11.4 in the logbook's `plans/gadget-ui2/architecture.md`). The host routes a view prefix without calling `query`, so the resolution of a complete `!g foo bar` has to come from the view (a row for the resolved URL) or from a rule that hands a query with a known trigger and search terms back to `query`; decide this while building it.
+- The browser is a `View` with `const PREFIX: Option<&str> = Some("!")` (sections 3.1 and 11.4 of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild"). The host routes a view prefix without calling `query`, so the resolution of a complete `!g foo bar` has to come from the view (a row for the resolved URL) or from a rule that hands a query with a known trigger and search terms back to `query`; decide this while building it.
 - `.filter_matcher()` on the list (4.3) gives the nucleo matching on trigger and service name that the emoji picker uses, without the gadget filtering itself.
 - Frecency is in place: the result row is built by `url_row` in `gadgets/bangs/src/lib.rs`, called from `query`.
 - Favicons: `website_metadata::favicon_or` answers from the host's cache, as the result row does.

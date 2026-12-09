@@ -22,8 +22,7 @@ since `HttpPermissionsDef`
 (`gadgets/gadget-manifest/src/permissions/http.rs`) carries
 only `origins`. The WIT comment on `http-request` frames the legitimate
 use as local daemons with self-signed certs (Docker over TLS, k3s). That
-is a loopback or private scenario, which matters for the fix. Checked on
-R3's branch `rw-r3async` (2026-11-20), where requests start through
+is a loopback or private scenario, which matters for the fix. Checked on 2026-11-20, where requests start through
 `requests.start-http`, and again at HEAD (2026-12-05, gadget API 0.12.0): the field is still in the WIT (`http-request` in `host.wit`) and the second client is still in `crates/torchsnap-gadget-services/src/caps/http.rs`. In 0.11.0 they start through `http.start` and still carry the flag.
 
 ## Impact

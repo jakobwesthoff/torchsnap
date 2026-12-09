@@ -23,8 +23,7 @@ cached app, so the largest catalog is already the kind this todo worried
 about.
 
 Step R4 of the gadget API rebuild (WASM gadgets publish their catalog
-instead of answering `entries()` per keystroke, logbook
-`plans/rw-r4catalog-plan.md`) keeps this synchronous match, now over the
+instead of answering `entries()` per keystroke, step R4 plan) keeps this synchronous match, now over the
 published lists, and caps a WASM gadget's catalog at 512 entries. Its
 plan names the match cost per keystroke as unmeasured (risk 1). A
 long-lived `Nucleo<T>` fed on publish would fit that model: entries are

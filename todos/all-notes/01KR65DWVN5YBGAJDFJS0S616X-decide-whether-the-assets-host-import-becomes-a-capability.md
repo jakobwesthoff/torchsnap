@@ -23,7 +23,7 @@ This todo covers the `assets` side only:
   Has its own `assets-error` in the WIT (`invalid-path`, `not-found`,
   `io-error`, in the `torchsnap:host` package,
   `gadgets/gadget-sdk/wit/deps/host/host.wit`) with no native Rust
-  equivalent. Unchanged on R3's branch `rw-r3async` (2026-11-20). If `GadgetSource` becomes
+  equivalent. Unchanged on 2026-11-20. If `GadgetSource` becomes
   a cap (see Relations), this bridge host import would delegate to it.
 
 ## TODO

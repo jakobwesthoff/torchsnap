@@ -19,7 +19,7 @@ The GPUI launcher fits its card and its result list to the work area. What is le
 
 ## How the gadget UI design answers the earlier questions
 
-The architecture in the GPUI rewrite logbook (`plans/gadget-ui2/architecture.md`) settles what was open here:
+The gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild" settles what was open here:
 
 - A gadget gets no height through the API. The room is at most 8 rows of 56 points, 448 points, "less on a small work area" (section 4.5). Without a `split` the room scrolls as one and the host keeps the selected stop visible while the user moves through it; with a `split` the list pane scrolls on its own (4.5).
 - The inline view takes its height from its content, 56 to 140 points, and the result list takes the rest of the room in whole rows, at least one (3.2).

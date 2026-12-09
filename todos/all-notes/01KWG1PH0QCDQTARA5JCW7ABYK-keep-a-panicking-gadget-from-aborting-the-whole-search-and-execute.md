@@ -10,7 +10,7 @@ The search path of the host unwraps the `JoinHandle` result of gadget code on th
 
 ## Problem
 
-Four places run gadget code with `spawn_blocking` and unwrap the result with a panic-on-panic `expect` (`crates/torchsnap-gadget-host/src/lib.rs`, checked on R3's branch `rw-r3async`, 2026-11-20, and at HEAD 2026-12-05: `expect` sites at around lines 1651, 2045, 2109 and 2162):
+Four places run gadget code with `spawn_blocking` and unwrap the result with a panic-on-panic `expect` (`crates/torchsnap-gadget-host/src/lib.rs`, checked on 2026-11-20, and at HEAD 2026-12-05: `expect` sites at around lines 1651, 2045, 2109 and 2162):
 
 - prefix search in `GadgetHost::search`: `.expect("prefix search task not panicked")`
 - catalog search in `GadgetHost::search`: `.expect("catalog search task not panicked")`

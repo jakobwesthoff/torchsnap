@@ -10,7 +10,7 @@ tags: [concurrency]
 A panic inside a host import can wedge a gadget permanently, because every later call into that gadget panics on a poisoned lock. The pattern is codebase-wide, and the cost is that the gadget cannot even be disabled until the app restarts.
 
 ## Problem
-Every guest call takes the store with `self.store.lock().expect("store not poisoned")` (`WasmGadgetInstance` in `crates/torchsnap-gadget-runtime/src/runtime/instance.rs`, the two places that lock the store). The same pattern guards the archive mutex (`ArchiveSource` in `crates/torchsnap-gadget-services/src/gadget_source/source.rs`, `expect("archive mutex not poisoned")`). Checked on R3's branch `rw-r3async` (2026-11-20).
+Every guest call takes the store with `self.store.lock().expect("store not poisoned")` (`WasmGadgetInstance` in `crates/torchsnap-gadget-runtime/src/runtime/instance.rs`, the two places that lock the store). The same pattern guards the archive mutex (`ArchiveSource` in `crates/torchsnap-gadget-services/src/gadget_source/source.rs`, `expect("archive mutex not poisoned")`). Checked on 2026-11-20.
 
 If any host-import implementation panics while a guest call holds the store lock (host imports execute inside `call_search`/`call_update` with the lock held), the mutex is poisoned. From then on, every future call into that gadget panics at the `expect`, including `disable()`. That means the gadget cannot even be cleanly shut down or reloaded. One panic converts a single failed call into a permanently wedged gadget.
 

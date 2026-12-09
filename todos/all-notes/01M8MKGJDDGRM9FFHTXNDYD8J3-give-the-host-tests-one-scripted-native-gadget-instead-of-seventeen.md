@@ -24,7 +24,7 @@ Types that implement `Gadget` in test code (`rg 'impl .*Gadget for'` over `crate
 
 ## Why it is worth less than it costs
 
-Each type was the shortest way to the next test at the time. The price is that a test reader meets a new gadget type every few hundred lines and has to read its impls to see which defaults it changes, and that a change to `Gadget` or `ErasedSearch` (`search_ordered` arrived on this branch) is an edit in up to seventeen places.
+Each type was the shortest way to the next test at the time. The price is that a test reader meets a new gadget type every few hundred lines and has to read its impls to see which defaults it changes, and that a change to `Gadget` or `ErasedSearch` (`search_ordered` arrived during the rewrite) is an edit in up to seventeen places.
 
 ## Proposal
 

@@ -1,0 +1,982 @@
+diff --git a/crates/torchsnap-gadget-runtime/Cargo.toml b/crates/torchsnap-gadget-runtime/Cargo.toml
+index 8f3da0d82..5204dedcd 100644
+--- a/crates/torchsnap-gadget-runtime/Cargo.toml
++++ b/crates/torchsnap-gadget-runtime/Cargo.toml
+@@ -54,7 +54,7 @@ torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"]
+ torchsnap-test-support = { path = "../torchsnap-test-support" }
+ httpmock = "0.9"
+ image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
+-rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
++rusqlite = { version = "0.43", features = ["bundled", "hooks", "limits"] }
+ toml = "1.1.2"
+ url = "2"
+ wit-parser = "=0.263.0"
+diff --git a/crates/torchsnap-storage/Cargo.toml b/crates/torchsnap-storage/Cargo.toml
+index 00ffed20c..7d3425b39 100644
+--- a/crates/torchsnap-storage/Cargo.toml
++++ b/crates/torchsnap-storage/Cargo.toml
+@@ -20,8 +20,8 @@ torchsnap-gadget-sql = { version = "0.12.0", path = "../../gadgets/gadget-sql" }
+ anyhow = "1"
+ blake3 = "1.8.3"
+ log = { version = "0.4.35", features = ["kv"] }
+-rusqlite = { version = "0.40", features = ["bundled", "hooks", "limits"] }
+-rusqlite_migration = "2.6"
++rusqlite = { version = "0.43", features = ["bundled", "hooks", "limits"] }
++rusqlite_migration = "2.9"
+ thiserror = "2"
+ tempfile = "3.27.0"
+ 
+diff --git a/crates/torchsnap-storage/src/guest_sql/mod.rs b/crates/torchsnap-storage/src/guest_sql/mod.rs
+index 907722a3e..970354475 100644
+--- a/crates/torchsnap-storage/src/guest_sql/mod.rs
++++ b/crates/torchsnap-storage/src/guest_sql/mod.rs
+@@ -429,7 +429,7 @@ impl GuestDatabase {
+     ) -> Result<usize, GuestSqlError> {
+         self.run(bounds, move |conn, bounds, guest| {
+             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+-            let executed = execute_looking(conn, &sql, &params, guest.clock.schema_look());
++            let executed = execute_looking(&guard, &sql, &params, guest.clock.schema_look());
+             guard.report(executed)
+         })
+     }
+@@ -444,7 +444,7 @@ impl GuestDatabase {
+         self.run(bounds, move |conn, bounds, guest| {
+             let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+             let queried = query_map_looking(
+-                conn,
++                &guard,
+                 &sql,
+                 &params,
+                 Some(bounds),
+@@ -460,8 +460,9 @@ impl GuestDatabase {
+     pub fn vacuum(&self, bounds: StatementBounds) -> Result<(), GuestSqlError> {
+         let max_bytes = self.max_bytes;
+         self.run(bounds, move |conn, bounds, guest| {
+-            let guard = BoundsGuard::install(conn, bounds, Some(guest))?;
+-            let vacuumed = guard.report(torchsnap_gadget_sql::vacuum::vacuum(conn));
++            let mut guard = BoundsGuard::install(conn, bounds, Some(guest))?;
++            let result = torchsnap_gadget_sql::vacuum::vacuum(&mut guard);
++            let vacuumed = guard.report(result);
+             drop(guard);
+             vacuumed?;
+             // A database that was past its bound kept its pages; once the
+@@ -515,7 +516,7 @@ impl GuestDatabase {
+     fn run<T: Send + 'static>(
+         &self,
+         bounds: StatementBounds,
+-        work: impl FnOnce(&Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
++        work: impl FnOnce(&mut Connection, &StatementBounds, GuestStatement<'_>) -> anyhow::Result<T>
+         + Send
+         + 'static,
+     ) -> Result<T, GuestSqlError> {
+@@ -868,7 +869,7 @@ fn open_and_migrate(
+     size::limit_wal(&conn, limits.wal_limit).context("limit the size of the WAL")?;
+     size::bound_for_migrations(&conn, limits.max_bytes, limits.migration_headroom)
+         .context("bound the database's size for its migrations")?;
+-    torchsnap_gadget_sql::restrict(&conn)?;
++    torchsnap_gadget_sql::restrict(&mut conn)?;
+     // The connection holds a pointer to `clock` from here; the worker drops
+     // the connection before its `clock`.
+     busy::install(&conn, clock).context("install the wait for a lock")?;
+@@ -907,7 +908,7 @@ fn open_and_migrate(
+     )?;
+     // SQLite never lowers the bound below the pages the file has, so what
+     // the migrations added stays and nothing more can be added.
+-    size::bound_as_host(&conn, limits.max_bytes)
++    size::bound_as_host(&mut conn, limits.max_bytes)
+         .context("bound the database's size for the gadget")?;
+     Ok(conn)
+ }
+diff --git a/crates/torchsnap-storage/src/guest_sql/size.rs b/crates/torchsnap-storage/src/guest_sql/size.rs
+index 724a85116..079bb5925 100644
+--- a/crates/torchsnap-storage/src/guest_sql/size.rs
++++ b/crates/torchsnap-storage/src/guest_sql/size.rs
+@@ -38,7 +38,7 @@ pub(super) fn bound_for_migrations(
+ }
+ 
+ /// [`bound`] on a connection whose gadget authorizer refuses the pragmas.
+-pub(super) fn bound_as_host(conn: &Connection, max_bytes: u64) -> anyhow::Result<()> {
++pub(super) fn bound_as_host(conn: &mut Connection, max_bytes: u64) -> anyhow::Result<()> {
+     as_host(conn, |conn| bound(conn, max_bytes))
+ }
+ 
+@@ -63,7 +63,7 @@ pub struct SizeBounds {
+ 
+ /// Reads the bounds of a gadget's connection.
+ #[cfg(any(test, feature = "test-support"))]
+-pub(super) fn read(conn: &Connection) -> anyhow::Result<SizeBounds> {
++pub(super) fn read(conn: &mut Connection) -> anyhow::Result<SizeBounds> {
+     as_host(conn, |conn| {
+         let value = |schema, pragma| -> anyhow::Result<i64> {
+             conn.pragma_query_value(Some(schema), pragma, |row| row.get(0))
+diff --git a/crates/torchsnap-storage/src/guest_sql/tests.rs b/crates/torchsnap-storage/src/guest_sql/tests.rs
+index 57eb2971a..c219334f3 100644
+--- a/crates/torchsnap-storage/src/guest_sql/tests.rs
++++ b/crates/torchsnap-storage/src/guest_sql/tests.rs
+@@ -1650,7 +1650,7 @@ unsafe extern "C" fn link_entered(
+ #[test]
+ fn a_chain_of_loop_free_triggers_stops_when_it_enters_the_next_trigger() {
+     let dir = tempfile::tempdir().expect("create temp dir");
+-    let conn = crate::raw_connection(&dir.path().join("plain.sqlite3"));
++    let mut conn = crate::raw_connection(&dir.path().join("plain.sqlite3"));
+     // SAFETY: the open connection, no data, a callback that only counts.
+     let registered = unsafe {
+         rusqlite::ffi::sqlite3_create_function_v2(
+diff --git a/crates/torchsnap-storage/src/sql_storage.rs b/crates/torchsnap-storage/src/sql_storage.rs
+index 28e6984d9..911354af6 100644
+--- a/crates/torchsnap-storage/src/sql_storage.rs
++++ b/crates/torchsnap-storage/src/sql_storage.rs
+@@ -415,9 +415,9 @@ impl SqlStorage {
+         params: &[SqlValue],
+         bounds: &StatementBounds,
+     ) -> Result<usize> {
+-        let conn = self.connection();
+-        let guard = BoundsGuard::install(&conn, bounds, None)?;
+-        let result = execute_on(&conn, sql, params);
++        let mut conn = self.connection();
++        let guard = BoundsGuard::install(&mut conn, bounds, None)?;
++        let result = execute_on(&guard, sql, params);
+         guard.report(result)
+     }
+ 
+@@ -429,9 +429,9 @@ impl SqlStorage {
+         bounds: &StatementBounds,
+         f: impl FnMut(&SqlRow) -> Result<T>,
+     ) -> Result<Vec<T>> {
+-        let conn = self.connection();
+-        let guard = BoundsGuard::install(&conn, bounds, None)?;
+-        let result = query_map_on(&conn, sql, params, Some(bounds), f);
++        let mut conn = self.connection();
++        let guard = BoundsGuard::install(&mut conn, bounds, None)?;
++        let result = query_map_on(&guard, sql, params, Some(bounds), f);
+         guard.report(result)
+     }
+ 
+@@ -659,9 +659,10 @@ pub(super) fn open_confined(db_path: &std::path::Path) -> Result<Connection> {
+     if let Some(parent) = db_path.parent() {
+         std::fs::create_dir_all(parent).context("create database directory")?;
+     }
+-    let conn = Connection::open(db_path).with_context(|| format!("open {}", db_path.display()))?;
++    let mut conn =
++        Connection::open(db_path).with_context(|| format!("open {}", db_path.display()))?;
+     configure_connection(&conn).context("configure database connection")?;
+-    torchsnap_gadget_sql::confine::confine_connection(&conn)
++    torchsnap_gadget_sql::confine::confine_connection(&mut conn)
+         .context("confine database connection")?;
+     Ok(conn)
+ }
+@@ -887,7 +888,7 @@ impl InstalledBounds {
+     /// worker of a gadget's database sets it for a statement its caller
+     /// gave up.
+     fn install(
+-        conn: &Connection,
++        conn: &mut Connection,
+         bounds: &StatementBounds,
+         guest: Option<GuestStatement<'_>>,
+     ) -> Result<Self> {
+@@ -935,7 +936,7 @@ impl InstalledBounds {
+     }
+ 
+     /// Put the connection's limits back and take the deadline off.
+-    fn remove(&self, conn: &Connection) {
++    fn remove(&self, conn: &mut Connection) {
+         if let Some(slot) = &self.clock {
+             slot.set(None);
+         }
+@@ -968,16 +969,18 @@ impl InstalledBounds {
+ /// [`InstalledBounds`] for the length of one statement on a connection
+ /// that stays borrowed meanwhile, with the limits on the size of the
+ /// statement itself. Migrations do not get those: a migration that seeds a
+-/// table may compile larger than any statement a call sends.
++/// table may compile larger than any statement a call sends. The guard
++/// holds the connection exclusively and lends it out through `Deref` and
++/// `DerefMut`, as the handlers it installs need `&mut Connection`.
+ pub(super) struct BoundsGuard<'conn> {
+-    conn: &'conn Connection,
++    conn: &'conn mut Connection,
+     installed: InstalledBounds,
+     previous_limits: Vec<(Limit, i32)>,
+ }
+ 
+ impl<'conn> BoundsGuard<'conn> {
+     pub(super) fn install(
+-        conn: &'conn Connection,
++        conn: &'conn mut Connection,
+         bounds: &StatementBounds,
+         guest: Option<GuestStatement<'_>>,
+     ) -> Result<Self> {
+@@ -1001,6 +1004,20 @@ impl<'conn> BoundsGuard<'conn> {
+     }
+ }
+ 
++impl std::ops::Deref for BoundsGuard<'_> {
++    type Target = Connection;
++
++    fn deref(&self) -> &Connection {
++        self.conn
++    }
++}
++
++impl std::ops::DerefMut for BoundsGuard<'_> {
++    fn deref_mut(&mut self) -> &mut Connection {
++        self.conn
++    }
++}
++
+ impl Drop for BoundsGuard<'_> {
+     fn drop(&mut self) {
+         restore_limits(self.conn, &self.previous_limits);
+diff --git a/crates/torchsnap-storage/src/sql_storage_tests.rs b/crates/torchsnap-storage/src/sql_storage_tests.rs
+index 855cd2ae0..790abcce2 100644
+--- a/crates/torchsnap-storage/src/sql_storage_tests.rs
++++ b/crates/torchsnap-storage/src/sql_storage_tests.rs
+@@ -563,7 +563,7 @@ fn attach_limit_stops_attach_without_the_authorizer() {
+     let storage = items_storage(&dir);
+     let other = dir.path().join("other.sqlite3");
+ 
+-    let conn = storage.connection();
++    let mut conn = storage.connection();
+     conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+         .expect("remove the authorizer");
+     let err = execute_on(
+@@ -1320,13 +1320,13 @@ fn a_deadline_that_cannot_be_installed_leaves_the_connection_as_it_was() {
+     let owned = open_confined(&dir.path().join("storage.sqlite3")).expect("open");
+     // SAFETY: `owned` outlives the borrowed connection, which closes
+     // nothing.
+-    let borrowed = unsafe { Connection::from_handle(owned.handle()) }.expect("borrow");
++    let mut borrowed = unsafe { Connection::from_handle(owned.handle()) }.expect("borrow");
+     let length = owned.limit(Limit::SQLITE_LIMIT_LENGTH).expect("read");
+     let cut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+     let clock = std::sync::Arc::new(ClockSlot::default());
+ 
+     let error = InstalledBounds::install(
+-        &borrowed,
++        &mut borrowed,
+         &bounds_in(10_000, 4096),
+         Some(GuestStatement {
+             cut: &cut,
+diff --git a/gadgets/gadget-sdk/Cargo.toml b/gadgets/gadget-sdk/Cargo.toml
+index f2c7e7002..2ca446a52 100644
+--- a/gadgets/gadget-sdk/Cargo.toml
++++ b/gadgets/gadget-sdk/Cargo.toml
+@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+ torchsnap-gadget-ui = { version = "0.12.0", path = "../gadget-ui" }
+ torchsnap-gadget-ui-host = { version = "0.12.0", path = "../gadget-ui-host", optional = true }
+-rusqlite = { version = "0.40", default-features = false, features = ["bundled", "limits"], optional = true }
++rusqlite = { version = "0.43", default-features = false, features = ["bundled", "limits"], optional = true }
+ torchsnap-gadget-sql = { version = "0.12.0", path = "../gadget-sql", optional = true }
+ torchsnap-gadget-manifest = { version = "0.12.0", path = "../gadget-manifest", optional = true }
+ toml = { version = "1.2", optional = true }
+diff --git a/gadgets/gadget-sql/Cargo.toml b/gadgets/gadget-sql/Cargo.toml
+index 5190b939f..eef9828f6 100644
+--- a/gadgets/gadget-sql/Cargo.toml
++++ b/gadgets/gadget-sql/Cargo.toml
+@@ -13,7 +13,7 @@ description = "What a gadget's SQL may use: the allowlists, the function replace
+ 
+ [target.'cfg(not(target_family = "wasm"))'.dependencies]
+ anyhow = "1"
+-rusqlite = { version = "0.40", default-features = false, features = ["bundled", "hooks", "limits"] }
++rusqlite = { version = "0.43", default-features = false, features = ["bundled", "hooks", "limits"] }
+ torchsnap-gadget-ui = { version = "0.12.0", path = "../gadget-ui" }
+ 
+ [lints.clippy]
+diff --git a/gadgets/gadget-sql/src/confine.rs b/gadgets/gadget-sql/src/confine.rs
+index c1cca739b..e759ca498 100644
+--- a/gadgets/gadget-sql/src/confine.rs
++++ b/gadgets/gadget-sql/src/confine.rs
+@@ -46,7 +46,7 @@ const PROCESS_WIDE_PRAGMAS: &[&str] = &[
+ /// Deny attaches, detaches and process-wide pragmas, allow no
+ /// attached database at all as a second barrier should the
+ /// authorizer ever be missing, and turn on defensive mode.
+-pub fn confine_connection(conn: &Connection) -> Result<()> {
++pub fn confine_connection(conn: &mut Connection) -> Result<()> {
+     conn.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)
+         .context("limit attached databases")?;
+     conn.authorizer(Some(authorize))
+diff --git a/gadgets/gadget-sql/src/internal_index/tests.rs b/gadgets/gadget-sql/src/internal_index/tests.rs
+index d62c46af8..f7d6e3e10 100644
+--- a/gadgets/gadget-sql/src/internal_index/tests.rs
++++ b/gadgets/gadget-sql/src/internal_index/tests.rs
+@@ -10,9 +10,9 @@ use crate::statement::prepare_one;
+ /// A connection with the confinement and the rules of a gadget's, as the
+ /// host and the SDK's fake open one.
+ fn gadget_connection() -> Connection {
+-    let conn = Connection::open_in_memory().expect("an in-memory database opens");
+-    crate::confine::confine_connection(&conn).expect("the confinement installs");
+-    crate::restrict(&conn).expect("the gadget's rules install");
++    let mut conn = Connection::open_in_memory().expect("an in-memory database opens");
++    crate::confine::confine_connection(&mut conn).expect("the confinement installs");
++    crate::restrict(&mut conn).expect("the gadget's rules install");
+     conn
+ }
+ 
+@@ -202,14 +202,14 @@ fn a_refused_statement_leaves_nothing_for_the_next_one() {
+ 
+ #[test]
+ fn a_migration_that_indexes_an_internal_table_fails_and_leaves_no_trace() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let migrations = [(
+         "1",
+         "CREATE VIRTUAL TABLE notes USING fts5(body);
+          CREATE INDEX burn ON notes_data(length(hex(block)));",
+     )];
+ 
+-    let failed = crate::migrate::run(&conn, &migrations, &|| false).expect_err("it is refused");
++    let failed = crate::migrate::run(&mut conn, &migrations, &|| false).expect_err("it is refused");
+ 
+     let text = format!("{failed:#}");
+     assert!(text.contains(REFUSED), "{text}");
+@@ -225,7 +225,7 @@ fn a_migration_that_indexes_an_internal_table_fails_and_leaves_no_trace() {
+ 
+ #[test]
+ fn a_migration_that_indexes_what_is_not_internal_runs() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let migrations = [(
+         "1",
+         "CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT);
+@@ -233,7 +233,7 @@ fn a_migration_that_indexes_what_is_not_internal_runs() {
+          CREATE INDEX docs_body ON docs(length(body));",
+     )];
+ 
+-    crate::migrate::run(&conn, &migrations, &|| false).expect("the migration runs");
++    crate::migrate::run(&mut conn, &migrations, &|| false).expect("the migration runs");
+ }
+ 
+ // =========================================================
+@@ -469,14 +469,14 @@ fn a_rename_that_makes_an_indexed_table_an_internal_one_is_found_after_it_ran()
+ /// before, with a trigger on it, becomes one when the virtual table is made.
+ #[test]
+ fn a_virtual_table_that_makes_no_tables_takes_over_a_table_with_a_trigger() {
+-    let conn = Connection::open_in_memory().expect("open");
++    let mut conn = Connection::open_in_memory().expect("open");
+     conn.execute_batch(
+         "CREATE VIRTUAL TABLE ft USING fts5(body);
+          CREATE TABLE v_data (id INTEGER PRIMARY KEY, value BLOB);
+          CREATE TRIGGER burn AFTER INSERT ON v_data BEGIN SELECT 1; END",
+     )
+     .expect("a plain table takes the trigger while no virtual table has the name");
+-    crate::restrict(&conn).expect("the gadget's rules install");
++    crate::restrict(&mut conn).expect("the gadget's rules install");
+ 
+     let refused = ran(&conn, "CREATE VIRTUAL TABLE v USING fts5vocab(ft, row)")
+         .expect_err("the vocabulary table makes v_data an internal table");
+@@ -487,13 +487,13 @@ fn a_virtual_table_that_makes_no_tables_takes_over_a_table_with_a_trigger() {
+ 
+ #[test]
+ fn a_statement_that_changes_no_schema_asks_nothing_of_the_schema() {
+-    let conn = Connection::open_in_memory().expect("open");
++    let mut conn = Connection::open_in_memory().expect("open");
+     conn.execute_batch(
+         "CREATE VIRTUAL TABLE notes USING fts5(body);
+          CREATE INDEX burn ON notes_data(block);",
+     )
+     .expect("a connection without the gadget's rules creates it");
+-    crate::restrict(&conn).expect("the gadget's rules install");
++    crate::restrict(&mut conn).expect("the gadget's rules install");
+ 
+     ran(&conn, "SELECT 1").expect("no schema change");
+     ran(&conn, "INSERT INTO notes(body) VALUES ('hello')").expect("no schema change");
+@@ -516,7 +516,7 @@ fn what_is_changed_in_the_schema_of_a_gadget_by_each_kind_of_statement_is_looked
+         "DROP TABLE docs",
+         "CREATE VIRTUAL TABLE other USING fts5(body)",
+     ] {
+-        let conn = Connection::open_in_memory().expect("open");
++        let mut conn = Connection::open_in_memory().expect("open");
+         conn.execute_batch(
+             "CREATE TABLE docs (a, c);
+              CREATE INDEX docs_a ON docs(c);
+@@ -524,7 +524,7 @@ fn what_is_changed_in_the_schema_of_a_gadget_by_each_kind_of_statement_is_looked
+              CREATE INDEX burn ON notes_data(block);",
+         )
+         .expect("a connection without the gadget's rules creates it");
+-        crate::restrict(&conn).expect("the gadget's rules install");
++        crate::restrict(&mut conn).expect("the gadget's rules install");
+ 
+         let refused = ran(&conn, change).expect_err(change);
+ 
+@@ -558,7 +558,7 @@ fn a_temporary_trigger_on_an_internal_table_of_main_is_found() {
+ 
+ #[test]
+ fn a_migration_that_makes_a_table_an_internal_one_fails_and_leaves_no_trace() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let migrations = [(
+         "1",
+         "CREATE VIRTUAL TABLE bar USING fts3(body);
+@@ -567,7 +567,7 @@ fn a_migration_that_makes_a_table_an_internal_one_fails_and_leaves_no_trace() {
+          ALTER TABLE bar RENAME TO foo;",
+     )];
+ 
+-    let failed = crate::migrate::run(&conn, &migrations, &|| false).expect_err("it is refused");
++    let failed = crate::migrate::run(&mut conn, &migrations, &|| false).expect_err("it is refused");
+ 
+     let text = format!("{failed:#}");
+     assert!(
+diff --git a/gadgets/gadget-sql/src/lib.rs b/gadgets/gadget-sql/src/lib.rs
+index bc8cf5de6..eba0eede4 100644
+--- a/gadgets/gadget-sql/src/lib.rs
++++ b/gadgets/gadget-sql/src/lib.rs
+@@ -34,7 +34,7 @@ use rusqlite::limits::Limit;
+ /// the functions it may not call, the allowlists and the depth of
+ /// triggers. It comes after the pragmas the host sets itself, which the
+ /// allowlists refuse.
+-pub fn restrict(conn: &Connection) -> anyhow::Result<()> {
++pub fn restrict(conn: &mut Connection) -> anyhow::Result<()> {
+     // Before the allowlists, which refuse `pragma_function_list`, and after
+     // the open, when FTS and R*Tree have registered their functions.
+     overrides::install(conn).context("replace the functions a gadget may not call")?;
+diff --git a/gadgets/gadget-sql/src/migrate.rs b/gadgets/gadget-sql/src/migrate.rs
+index 013c7cf75..0f222601b 100644
+--- a/gadgets/gadget-sql/src/migrate.rs
++++ b/gadgets/gadget-sql/src/migrate.rs
+@@ -33,7 +33,7 @@ use crate::limits::{MIGRATION_SIZE_LIMITS, MigrationTooLarge};
+ /// that `conn` has not run yet, and stops before the next statement once
+ /// `stop` says so. `conn` carries the gadget's authorizer before and after.
+ pub fn run(
+-    conn: &Connection,
++    conn: &mut Connection,
+     migrations: &[(&str, &str)],
+     stop: &dyn Fn() -> bool,
+ ) -> anyhow::Result<()> {
+@@ -98,7 +98,7 @@ fn applied(conn: &Connection, declared: usize) -> anyhow::Result<usize> {
+ /// Runs the migrations of `migrations` that have not run in a transaction
+ /// of its own and sets `user_version` to their count, or rolls back.
+ fn migrate(
+-    conn: &Connection,
++    conn: &mut Connection,
+     migrations: &[(&str, &str)],
+     stop: &dyn Fn() -> bool,
+ ) -> anyhow::Result<()> {
+@@ -112,7 +112,7 @@ fn migrate(
+ }
+ 
+ fn run_pending(
+-    conn: &Connection,
++    conn: &mut Connection,
+     migrations: &[(&str, &str)],
+     stop: &dyn Fn() -> bool,
+ ) -> anyhow::Result<()> {
+@@ -183,7 +183,7 @@ fn run_file(conn: &Connection, sql: &str, stop: &dyn Fn() -> bool) -> anyhow::Re
+ /// Rolls back the migrations' transaction if it is still open and returns
+ /// `error`. A rollback that fails adds its error: closing the connection,
+ /// which a failed open does, rolls back as well.
+-fn roll_back(conn: &Connection, error: anyhow::Error) -> anyhow::Error {
++fn roll_back(conn: &mut Connection, error: anyhow::Error) -> anyhow::Error {
+     if conn.is_autocommit() {
+         return error;
+     }
+@@ -198,7 +198,7 @@ fn roll_back(conn: &Connection, error: anyhow::Error) -> anyhow::Error {
+ }
+ 
+ /// Puts the host's authorizer on `conn`, which allows transaction control.
+-fn as_host(conn: &Connection) -> anyhow::Result<()> {
++fn as_host(conn: &mut Connection) -> anyhow::Result<()> {
+     conn.authorizer(Some(crate::confine::authorize))
+         .context("install the host's SQL authorizer")
+ }
+diff --git a/gadgets/gadget-sql/src/migrate/tests.rs b/gadgets/gadget-sql/src/migrate/tests.rs
+index 3c2d79f9b..b04cef727 100644
+--- a/gadgets/gadget-sql/src/migrate/tests.rs
++++ b/gadgets/gadget-sql/src/migrate/tests.rs
+@@ -9,18 +9,18 @@ use super::run as run_stoppable;
+ use crate::limits::{MAX_MIGRATION_INSTRUCTIONS, MIGRATION_TOO_LARGE, MigrationTooLarge};
+ 
+ /// [`run_stoppable`] with nothing that stops it, as the SDK's fake runs.
+-fn run(conn: &Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()> {
++fn run(conn: &mut Connection, migrations: &[(&str, &str)]) -> anyhow::Result<()> {
+     run_stoppable(conn, migrations, &|| false)
+ }
+ 
+ /// A connection with the confinement and the rules of a gadget's, as the
+ /// host and the SDK's fake open one.
+ fn gadget_connection() -> Connection {
+-    let conn = Connection::open_in_memory().expect("an in-memory database opens");
++    let mut conn = Connection::open_in_memory().expect("an in-memory database opens");
+     conn.pragma_update(None, "foreign_keys", true)
+         .expect("foreign_keys is a plain pragma");
+-    crate::confine::confine_connection(&conn).expect("the confinement installs");
+-    crate::restrict(&conn).expect("the gadget's rules install");
++    crate::confine::confine_connection(&mut conn).expect("the confinement installs");
++    crate::restrict(&mut conn).expect("the gadget's rules install");
+     conn
+ }
+ 
+@@ -53,10 +53,10 @@ fn assert_gadget_rules_are_back(conn: &Connection) {
+ 
+ #[test]
+ fn pending_migrations_run_in_one_transaction_and_count_in_user_version() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     run(
+-        &conn,
++        &mut conn,
+         &[
+             ("a.sql", "CREATE TABLE a (x);"),
+             ("b.sql", "CREATE TABLE b (y);"),
+@@ -72,11 +72,11 @@ fn pending_migrations_run_in_one_transaction_and_count_in_user_version() {
+ 
+ #[test]
+ fn migrations_that_ran_do_not_run_again() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let first = ("a.sql", "CREATE TABLE a (x);");
+-    run(&conn, &[first]).expect("the first runs");
++    run(&mut conn, &[first]).expect("the first runs");
+ 
+-    run(&conn, &[first, ("b.sql", "CREATE TABLE b (y);")]).expect("only the second runs");
++    run(&mut conn, &[first, ("b.sql", "CREATE TABLE b (y);")]).expect("only the second runs");
+ 
+     assert_eq!(tables(&conn), ["a", "b"]);
+     assert_eq!(user_version(&conn), 2);
+@@ -84,11 +84,11 @@ fn migrations_that_ran_do_not_run_again() {
+ 
+ #[test]
+ fn no_pending_migration_begins_no_transaction() {
+-    let conn = gadget_connection();
+-    run(&conn, &[]).expect("nothing to run");
++    let mut conn = gadget_connection();
++    run(&mut conn, &[]).expect("nothing to run");
+     conn.execute_batch("BEGIN").expect("the gadget begins one");
+ 
+-    run(&conn, &[]).expect("still nothing to run");
++    run(&mut conn, &[]).expect("still nothing to run");
+ 
+     assert!(
+         !conn.is_autocommit(),
+@@ -99,10 +99,10 @@ fn no_pending_migration_begins_no_transaction() {
+ 
+ #[test]
+ fn a_failing_migration_names_itself_and_rolls_back_the_ones_before() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     let error = run(
+-        &conn,
++        &mut conn,
+         &[
+             ("a.sql", "CREATE TABLE a (x);"),
+             ("b.sql", "SELECT no_such_function();"),
+@@ -122,10 +122,10 @@ fn a_failing_migration_names_itself_and_rolls_back_the_ones_before() {
+ /// A migration that runs `control` after creating a table is refused and
+ /// keeps nothing.
+ fn assert_refused(control: &str) {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     let error = run(
+-        &conn,
++        &mut conn,
+         &[(
+             "a.sql",
+             &format!("CREATE TABLE early (x); {control}; CREATE TABLE late (y);"),
+@@ -162,10 +162,10 @@ fn a_migration_cannot_begin() {
+ 
+ #[test]
+ fn a_migration_may_use_savepoints() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     run(
+-        &conn,
++        &mut conn,
+         &[(
+             "a.sql",
+             "SAVEPOINT s; CREATE TABLE undone (x); ROLLBACK TO s; RELEASE s; \
+@@ -181,10 +181,10 @@ fn a_migration_may_use_savepoints() {
+ /// The host's `user_version` is the last word, whatever a migration set.
+ #[test]
+ fn a_migration_that_sets_user_version_is_counted_by_the_host() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     run(
+-        &conn,
++        &mut conn,
+         &[("a.sql", "CREATE TABLE a (x); PRAGMA user_version = 9;")],
+     )
+     .expect("runs");
+@@ -194,10 +194,10 @@ fn a_migration_that_sets_user_version_is_counted_by_the_host() {
+ 
+ #[test]
+ fn a_database_ahead_of_the_declared_migrations_is_refused() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     conn.execute_batch("PRAGMA user_version = 3").expect("set");
+ 
+-    let error = run(&conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("ahead");
++    let error = run(&mut conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("ahead");
+ 
+     assert!(
+         error
+@@ -210,10 +210,10 @@ fn a_database_ahead_of_the_declared_migrations_is_refused() {
+ 
+ #[test]
+ fn a_negative_user_version_is_refused() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     conn.execute_batch("PRAGMA user_version = -1").expect("set");
+ 
+-    let error = run(&conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("negative");
++    let error = run(&mut conn, &[("a.sql", "CREATE TABLE a (x);")]).expect_err("negative");
+ 
+     assert!(error.to_string().contains("user_version -1"), "{error:#}");
+     assert!(tables(&conn).is_empty());
+@@ -223,10 +223,10 @@ fn a_negative_user_version_is_refused() {
+ /// commit, which rolls them back.
+ #[test]
+ fn a_commit_that_fails_rolls_the_migrations_back() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     let error = run(
+-        &conn,
++        &mut conn,
+         &[(
+             "a.sql",
+             "PRAGMA defer_foreign_keys = ON; \
+@@ -332,16 +332,16 @@ fn every_workspace_migration_and_a_seed_of_2000_rows_fit_the_limit_eight_times()
+             .map(String::as_str)
+             .zip(files.iter().map(String::as_str))
+             .collect();
+-        run(&gadget_connection(), &named).unwrap_or_else(|error| panic!("{gadget}: {error:#}"));
++        run(&mut gadget_connection(), &named).unwrap_or_else(|error| panic!("{gadget}: {error:#}"));
+     }
+ }
+ 
+ #[test]
+ fn a_migration_statement_past_the_instruction_limit_fails_as_too_large() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     // Two instructions a row: about 40 000.
+-    let error = run(&conn, &[("seed.sql", &seed(20_000))]).expect_err("too large");
++    let error = run(&mut conn, &[("seed.sql", &seed(20_000))]).expect_err("too large");
+ 
+     assert!(
+         error.downcast_ref::<MigrationTooLarge>().is_some(),
+@@ -358,16 +358,16 @@ fn a_migration_statement_past_the_instruction_limit_fails_as_too_large() {
+ /// migrations' do not stay on the connection.
+ #[test]
+ fn the_limits_of_the_migrations_are_lifted_afterwards() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let limits = |conn: &Connection| {
+         [Limit::SQLITE_LIMIT_VDBE_OP, Limit::SQLITE_LIMIT_SQL_LENGTH]
+             .map(|limit| conn.limit(limit).expect("read a limit"))
+     };
+     let before = limits(&conn);
+ 
+-    run(&conn, &[("a.sql", "CREATE TABLE a (x);")]).expect("runs");
++    run(&mut conn, &[("a.sql", "CREATE TABLE a (x);")]).expect("runs");
+     let failed = run(
+-        &conn,
++        &mut conn,
+         &[
+             ("a.sql", "CREATE TABLE a (x);"),
+             ("b.sql", "SELECT no_such_function();"),
+@@ -382,7 +382,7 @@ fn the_limits_of_the_migrations_are_lifted_afterwards() {
+ /// from where it said so.
+ #[test]
+ fn the_migrations_stop_before_the_statement_where_stop_says_so() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let asked = std::cell::Cell::new(0);
+     let stop = || {
+         asked.set(asked.get() + 1);
+@@ -390,7 +390,7 @@ fn the_migrations_stop_before_the_statement_where_stop_says_so() {
+     };
+ 
+     let error = run_stoppable(
+-        &conn,
++        &mut conn,
+         &[(
+             "a.sql",
+             "CREATE TABLE first (x); CREATE TABLE second (x); CREATE TABLE third (x);",
+@@ -414,10 +414,10 @@ fn the_migrations_stop_before_the_statement_where_stop_says_so() {
+ /// a migration runs and its rows are not read.
+ #[test]
+ fn a_query_in_a_migration_runs_once() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     run(
+-        &conn,
++        &mut conn,
+         &[(
+             "a.sql",
+             "CREATE TABLE a (x); SELECT * FROM a; PRAGMA table_info(a); INSERT INTO a VALUES (1);",
+@@ -475,12 +475,12 @@ fn a_connection_runs_no_migration_another_committed_while_it_waited() {
+     let second = std::thread::spawn({
+         let path = path.clone();
+         move || {
+-            let conn = Connection::open(&path).expect("open the file");
++            let mut conn = Connection::open(&path).expect("open the file");
+             conn.busy_handler(Some(note_the_wait))
+                 .expect("install the busy handler");
+-            crate::confine::confine_connection(&conn).expect("the confinement installs");
+-            crate::restrict(&conn).expect("the gadget's rules install");
+-            run(&conn, &[seed]).map_err(|error| format!("{error:#}"))
++            crate::confine::confine_connection(&mut conn).expect("the confinement installs");
++            crate::restrict(&mut conn).expect("the gadget's rules install");
++            run(&mut conn, &[seed]).map_err(|error| format!("{error:#}"))
+         }
+     });
+     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+@@ -514,10 +514,10 @@ fn a_connection_runs_no_migration_another_committed_while_it_waited() {
+ /// run while the file counted as run.
+ #[test]
+ fn a_migration_with_a_nul_byte_is_refused_before_it_runs() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     let error = run(
+-        &conn,
++        &mut conn,
+         &[("a.sql", "CREATE TABLE early (x);\0CREATE TABLE late (y);")],
+     )
+     .expect_err("refused");
+@@ -536,10 +536,10 @@ fn a_migration_with_a_nul_byte_is_refused_before_it_runs() {
+ /// pending migration runs.
+ #[test]
+ fn a_migration_that_names_an_alter_function_is_refused() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+ 
+     let error = run(
+-        &conn,
++        &mut conn,
+         &[
+             ("a.sql", "CREATE TABLE a (x);"),
+             (
+diff --git a/gadgets/gadget-sql/src/size.rs b/gadgets/gadget-sql/src/size.rs
+index 58bcdc4da..8009f8d4f 100644
+--- a/gadgets/gadget-sql/src/size.rs
++++ b/gadgets/gadget-sql/src/size.rs
+@@ -52,7 +52,7 @@ pub fn page_size(conn: &Connection, schema: &str) -> anyhow::Result<u64> {
+ /// Runs `work` with the gadget's authorizer off and puts it back
+ /// afterwards, also when `work` failed.
+ pub fn as_host<T>(
+-    conn: &Connection,
++    conn: &mut Connection,
+     work: impl FnOnce(&Connection) -> anyhow::Result<T>,
+ ) -> anyhow::Result<T> {
+     conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>)
+diff --git a/gadgets/gadget-sql/src/vacuum.rs b/gadgets/gadget-sql/src/vacuum.rs
+index a49adc2c2..b143d1578 100644
+--- a/gadgets/gadget-sql/src/vacuum.rs
++++ b/gadgets/gadget-sql/src/vacuum.rs
+@@ -25,18 +25,21 @@ use crate::limits::MIGRATION_SIZE_LIMITS;
+ /// the WAL back. The statement runs under whatever bounds the caller put
+ /// on `conn`; the copy back into the database and the checkpoint after it
+ /// are steps no deadline stops, in time that grows with the database.
+-pub fn vacuum(conn: &Connection) -> anyhow::Result<()> {
++pub fn vacuum(conn: &mut Connection) -> anyhow::Result<()> {
+     vacuum_with(conn, crate::policy::authorize_vacuum)
+ }
+ 
+ /// [`vacuum`] with `authorizer` in place of the VACUUM's own, for a test
+ /// that watches what SQLite asks.
+-pub(crate) fn vacuum_with<F>(conn: &Connection, authorizer: F) -> anyhow::Result<()>
++pub(crate) fn vacuum_with<F>(conn: &mut Connection, authorizer: F) -> anyhow::Result<()>
+ where
+     F: FnMut(AuthContext<'_>) -> Authorization + Send + 'static,
+ {
+-    let scope = Scope::enter(conn, authorizer)?;
+-    let vacuumed = conn.execute_batch("VACUUM").context("vacuum the database");
++    let mut scope = Scope::enter(conn, authorizer)?;
++    let vacuumed = scope
++        .connection()
++        .execute_batch("VACUUM")
++        .context("vacuum the database");
+     let left = scope.leave();
+     vacuumed?;
+     left?;
+@@ -48,7 +51,7 @@ where
+     // asks for no frame counts.
+     let _checkpointed = unsafe {
+         ffi::sqlite3_wal_checkpoint_v2(
+-            conn.handle(),
++            scope.connection().handle(),
+             c"main".as_ptr(),
+             ffi::SQLITE_CHECKPOINT_TRUNCATE,
+             std::ptr::null_mut(),
+@@ -62,13 +65,13 @@ where
+ /// leaves or is dropped: the attach limit, the size limits of a statement
+ /// and the authorizer.
+ struct Scope<'conn> {
+-    conn: &'conn Connection,
++    conn: &'conn mut Connection,
+     previous: Vec<(Limit, i32)>,
+     left: bool,
+ }
+ 
+ impl<'conn> Scope<'conn> {
+-    fn enter<F>(conn: &'conn Connection, authorizer: F) -> anyhow::Result<Self>
++    fn enter<F>(conn: &'conn mut Connection, authorizer: F) -> anyhow::Result<Self>
+     where
+         F: FnMut(AuthContext<'_>) -> Authorization + Send + 'static,
+     {
+@@ -84,22 +87,29 @@ impl<'conn> Scope<'conn> {
+         let lifted =
+             std::iter::once((Limit::SQLITE_LIMIT_ATTACHED, 1)).chain(MIGRATION_SIZE_LIMITS);
+         for (limit, value) in lifted {
+-            let previous = conn
++            let previous = scope
++                .conn
+                 .set_limit(limit, value)
+                 .with_context(|| format!("set {limit:?} for the VACUUM"))?;
+             scope.previous.push((limit, previous));
+         }
+-        conn.authorizer(Some(authorizer))
++        scope
++            .conn
++            .authorizer(Some(authorizer))
+             .context("install the VACUUM's authorizer")?;
+         Ok(scope)
+     }
+ 
+-    fn leave(mut self) -> anyhow::Result<()> {
++    fn connection(&self) -> &Connection {
++        self.conn
++    }
++
++    fn leave(&mut self) -> anyhow::Result<()> {
+         self.left = true;
+         self.restore()
+     }
+ 
+-    fn restore(&self) -> anyhow::Result<()> {
++    fn restore(&mut self) -> anyhow::Result<()> {
+         let authorizer = self
+             .conn
+             .authorizer(Some(crate::policy::authorize_guest))
+diff --git a/gadgets/gadget-sql/src/vacuum/tests.rs b/gadgets/gadget-sql/src/vacuum/tests.rs
+index f9248f9f1..a1baed11a 100644
+--- a/gadgets/gadget-sql/src/vacuum/tests.rs
++++ b/gadgets/gadget-sql/src/vacuum/tests.rs
+@@ -15,9 +15,9 @@ use crate::limits::STATEMENT_SIZE_LIMITS;
+ /// size limits of a call's statement, as the host and the SDK's fake open
+ /// one.
+ fn gadget_connection() -> Connection {
+-    let conn = Connection::open_in_memory().expect("an in-memory database opens");
+-    crate::confine::confine_connection(&conn).expect("the confinement installs");
+-    crate::restrict(&conn).expect("the gadget's rules install");
++    let mut conn = Connection::open_in_memory().expect("an in-memory database opens");
++    crate::confine::confine_connection(&mut conn).expect("the confinement installs");
++    crate::restrict(&mut conn).expect("the gadget's rules install");
+     for (limit, value) in STATEMENT_SIZE_LIMITS {
+         conn.set_limit(limit, value).expect("set a statement limit");
+     }
+@@ -62,12 +62,12 @@ fn assert_gadget_rules_hold(conn: &Connection) {
+ 
+ #[test]
+ fn a_vacuum_drops_the_free_pages() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     database_with_free_pages(&conn);
+     let pages_before = pragma(&conn, "page_count");
+     assert!(pragma(&conn, "freelist_count") > 0);
+ 
+-    vacuum(&conn).expect("the VACUUM runs");
++    vacuum(&mut conn).expect("the VACUUM runs");
+ 
+     assert_eq!(pragma(&conn, "freelist_count"), 0);
+     assert!(pragma(&conn, "page_count") < pages_before);
+@@ -80,10 +80,10 @@ fn a_vacuum_drops_the_free_pages() {
+ 
+ #[test]
+ fn a_gadgets_attach_stays_refused_after_a_vacuum() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     database_with_free_pages(&conn);
+ 
+-    vacuum(&conn).expect("the VACUUM runs");
++    vacuum(&mut conn).expect("the VACUUM runs");
+ 
+     assert_gadget_rules_hold(&conn);
+ }
+@@ -92,11 +92,11 @@ fn a_gadgets_attach_stays_refused_after_a_vacuum() {
+ /// all the same.
+ #[test]
+ fn a_failed_vacuum_restores_the_attach_limit_and_the_authorizer() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     database_with_free_pages(&conn);
+     conn.execute_batch("BEGIN").expect("begin");
+ 
+-    let failed = vacuum(&conn).expect_err("a transaction is open");
++    let failed = vacuum(&mut conn).expect_err("a transaction is open");
+ 
+     assert!(
+         format!("{failed:#}").contains("cannot VACUUM from within a transaction"),
+@@ -110,24 +110,24 @@ fn a_failed_vacuum_restores_the_attach_limit_and_the_authorizer() {
+ /// migration may have written one longer than a call's statement may be.
+ #[test]
+ fn a_vacuum_whose_schema_holds_a_long_create_runs() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let columns = (0..80_000)
+         .map(|column| format!("column_with_a_long_name_{column:05}"))
+         .collect::<Vec<_>>()
+         .join(", ");
+     let create = format!("CREATE TABLE wide_names (body, \"{columns}\");");
+     assert!(create.len() > 2 * 1024 * 1024, "{}", create.len());
+-    crate::migrate::run(&conn, &[("long.sql", &create)], &|| false).expect("the migration runs");
++    crate::migrate::run(&mut conn, &[("long.sql", &create)], &|| false).expect("the migration runs");
+     database_with_free_pages(&conn);
+ 
+-    vacuum(&conn).expect("the VACUUM runs");
++    vacuum(&mut conn).expect("the VACUUM runs");
+ 
+     assert_eq!(pragma(&conn, "freelist_count"), 0);
+ }
+ 
+ #[test]
+ fn the_vacuums_authorizer_allows_only_an_attach_of_the_empty_name() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     let seen = Arc::new(Mutex::new(Vec::new()));
+     let decided = Arc::clone(&seen);
+     conn.authorizer(Some(move |ctx: rusqlite::hooks::AuthContext<'_>| {
+@@ -169,12 +169,12 @@ fn the_vacuums_authorizer_allows_only_an_attach_of_the_empty_name() {
+ /// name, and no detach and no pragma.
+ #[test]
+ fn a_vacuum_asks_only_for_its_own_attach() {
+-    let conn = gadget_connection();
++    let mut conn = gadget_connection();
+     database_with_free_pages(&conn);
+     let seen = Arc::new(Mutex::new(Vec::new()));
+     let asked = Arc::clone(&seen);
+ 
+-    vacuum_with(&conn, move |ctx| {
++    vacuum_with(&mut conn, move |ctx| {
+         match ctx.action {
+             AuthAction::Attach { filename } => asked
+                 .lock()
+@@ -206,7 +206,7 @@ fn a_vacuum_asks_only_for_its_own_attach() {
+ /// pins the VACUUM on its own.
+ #[test]
+ fn a_vacuum_over_a_schema_that_names_an_alter_function_fails_safely() {
+-    let planted = Connection::open_in_memory().expect("an in-memory database opens");
++    let mut planted = Connection::open_in_memory().expect("an in-memory database opens");
+     planted
+         .execute_batch(
+             "PRAGMA writable_schema = ON;
+@@ -218,10 +218,10 @@ fn a_vacuum_over_a_schema_that_names_an_alter_function_fails_safely() {
+              PRAGMA writable_schema = OFF;",
+         )
+         .expect("plant the schema");
+-    crate::confine::confine_connection(&planted).expect("the confinement installs");
+-    crate::restrict(&planted).expect("the gadget's rules install");
++    crate::confine::confine_connection(&mut planted).expect("the confinement installs");
++    crate::restrict(&mut planted).expect("the gadget's rules install");
+ 
+-    let failed = vacuum(&planted).expect_err("the schema names an internal function");
++    let failed = vacuum(&mut planted).expect_err("the schema names an internal function");
+ 
+     assert!(
+         format!("{failed:#}").contains("sqlite_drop_column"),

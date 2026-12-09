@@ -12,7 +12,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 
 ## Finding
 
-The file (1454 lines, 26 tests, 2.9 s summed in the gate log `20261129T200459-ar-lead.log`; it needs `just build-gadgets stage-bundled-gadgets` before the root tests, see todo `01M8MK3QBJFZ54YENSRQD8BKVE`). Its header: "The search tests pin what each gadget answers to a search, so a change to how an answer travels from the component shows as a changed row."
+The file (1454 lines, 26 tests, 2.9 s summed in the lead's gate log of 2026-11-29 20:04; it needs `just build-gadgets stage-bundled-gadgets` before the root tests, see todo `01M8MK3QBJFZ54YENSRQD8BKVE`). Its header: "The search tests pin what each gadget answers to a search, so a change to how an answer travels from the component shows as a changed row."
 
 Tests that pin a gadget's own logic, each with the gadget test that covers the same behaviour:
 

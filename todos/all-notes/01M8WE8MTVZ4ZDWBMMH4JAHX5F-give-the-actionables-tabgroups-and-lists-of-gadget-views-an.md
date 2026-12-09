@@ -7,7 +7,7 @@ tags: [accessibility, gpui-rewrite]
 ---
 # Give the actionables, tabgroups and lists of gadget views an accessibility role
 
-The renderer of gadget view trees gives an accessibility role only to the overlay's dialog (`crates/torchsnap-ui/src/primitive/overlay.rs:96`) and to markdown links (`crates/torchsnap-ui/src/markdown/view.rs:175`, also roles for the document, lists and code blocks there). Actionables, tabgroups and lists get none. Found by the architecture review of the view keyboard focus on 2026-12-02 (logbook `design/keyboard-focus/review.md`, finding h); Jakob asked for this todo in asqr round 170.
+The renderer of gadget view trees gives an accessibility role only to the overlay's dialog (`crates/torchsnap-ui/src/primitive/overlay.rs:96`) and to markdown links (`crates/torchsnap-ui/src/markdown/view.rs:175`, also roles for the document, lists and code blocks there). Actionables, tabgroups and lists get none. Found by the architecture review of the view keyboard focus on 2026-12-02 (finding h); Jakob asked for this todo in asqr round 170.
 
 ## Problem
 

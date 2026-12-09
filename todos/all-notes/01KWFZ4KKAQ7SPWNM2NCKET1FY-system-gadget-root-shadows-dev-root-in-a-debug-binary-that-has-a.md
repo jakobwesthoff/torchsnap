@@ -11,7 +11,7 @@ When a debug binary finds a resource directory with a `gadgets/` folder, a bundl
 
 ## Problem
 
-Read in the code on 2026-11-16, not run; unchanged on R3's branch `rw-r3async` (2026-11-20). `enumerate_search_roots` in `crates/torchsnap-gadget-services/src/gadget_source/discovery.rs` returns the roots in the order System, Dev, User, and `load_wasm_gadgets` in `crates/torchsnap-gadget-host/src/gadget_loader.rs` lets the first root that registers a gadget id win. The module comment and a test state this.
+Read in the code on 2026-11-16, not run; unchanged on 2026-11-20. `enumerate_search_roots` in `crates/torchsnap-gadget-services/src/gadget_source/discovery.rs` returns the roots in the order System, Dev, User, and `load_wasm_gadgets` in `crates/torchsnap-gadget-host/src/gadget_loader.rs` lets the first root that registers a gadget id win. The module comment and a test state this.
 
 The System root exists only when the platform has a resource directory with a `gadgets/` folder (`gadget_resource_dir` in `crates/torchsnap-app/src/adapters/core.rs`). `MacResources::resource_dir` (`crates/torchsnap-platform/src/macos/resources.rs`) returns the directory `TORCHSNAP_RESOURCE_DIR` names, or `Contents/Resources` when the binary sits in `Contents/MacOS`. The checkout fallback of that type serves `resolve`, not `resource_dir`.
 

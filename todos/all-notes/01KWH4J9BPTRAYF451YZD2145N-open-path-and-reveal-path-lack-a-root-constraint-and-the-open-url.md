@@ -21,7 +21,7 @@ Backend chain: `OpenerCap::open_path` and `OpenerCap::reveal_path` in
 that the path is absolute (`check_absolute`), then call the platform
 backend (the host binding `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` only forwards to the cap) in `crates/torchsnap-platform/src/macos/opener.rs`. The unsupported
 backend is `crates/torchsnap-platform/src/unsupported/opener.rs`. Checked
-against the macOS backend on R3's branch `rw-r3async` (2026-11-20):
+against the macOS backend on 2026-11-20:
 `MacOpener` runs `/usr/bin/open -- <path>` (`open_path_via`),
 `/usr/bin/open -- <url>` (`open_url_via`) and `/usr/bin/open -R -- <path>`
 (`reveal_path_via`). The URL or path is one argv token after the

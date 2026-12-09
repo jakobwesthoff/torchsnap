@@ -9,7 +9,7 @@ tags: [testing]
 
 Building the test fixtures (`just build-test-fixtures`) printed warnings
 that predate the U7 work of 2026-11-23 (seen in its lockstep runs, present
-at gpui-rewrite be7a2a33). The unused `use torchsnap_gadget_sdk::model;`
+at be7a2a33). The unused `use torchsnap_gadget_sdk::model;`
 lines of `async-view-gadget`, `bad-views-gadget`, `collection-gadget`,
 `collection-plain-gadget` and `views-gadget` are gone (checked 2026-12-01;
 the commit that removed them is not identified and predates `cff0b20f`).

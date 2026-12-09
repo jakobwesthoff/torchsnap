@@ -9,7 +9,7 @@ Three kinds of author mistake in a gadget manifest still pass the parse and surf
 
 ## Problem
 
-Checked against `gadgets/gadget-manifest/src/` on branch `rw-u7` (2026-11-23).
+Checked against `gadgets/gadget-manifest/src/` on 2026-11-23.
 
 1. Unknown keys inside the tables other than the root, `[gadget]`, `[permissions]` and `[settings-page]` are ignored without a word: `[storage]` (a `[storage.kv]` table), `[storage.sql]` and `[shortcuts.<id>]` entries. `[schedules]` and `[[tasks]]` are no longer tables of the manifest: the manifest is refused by name with a text that points to `Sub::every` (`ManifestError::PeriodicWorkMoved`). `[storage.sql]` alone is the grant of the database (no `sql-storage` key). `Manifest::unknown_keys` in `lib.rs` looks only at the root and `[gadget]`; these were left silent on purpose when the warning came in, so extending it is a decision, not a bug fix.
 2. Icon strings without the exact `heroicons:` prefix fall through to the `Asset` path variant (the `GadgetIcon` deserializer in `lib.rs`). A typo like `heroicon:beaker` becomes an asset path. It then surfaces later as a confusing "reading gadget file `heroicon:beaker`" load error, or as a missing icon, depending on the caller.

@@ -1,0 +1,191 @@
+From af0c443798f5b5eb3b90426bfb4a53cce12269f0 Mon Sep 17 00:00:00 2001
+From: Jakob Westhoff <jakob@westhoffswelt.de>
+Date: Sat, 5 Dec 2026 13:47:49 +0100
+Subject: [PATCH 1/6] Probe: build gpui from a local copy that traces Metal
+ allocations
+
+---
+ Cargo.lock | 18 ------------------
+ Cargo.toml | 21 +++++++++++++++++++++
+ 2 files changed, 21 insertions(+), 18 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 8d3d7a888..c9d10e6c6 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -586,7 +586,6 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
+ [[package]]
+ name = "bench_metrics"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "criterion",
+@@ -1673,7 +1672,6 @@ dependencies = [
+ [[package]]
+ name = "derive_refineable"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "proc-macro2",
+  "quote",
+@@ -2678,7 +2676,6 @@ dependencies = [
+ [[package]]
+ name = "gpui"
+ version = "0.2.2"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "accesskit",
+  "anyhow",
+@@ -2748,7 +2745,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_apple"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "async-task",
+@@ -2786,7 +2782,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_ios"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "block2 0.6.2",
+@@ -2807,7 +2802,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_linux"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "accesskit",
+  "anyhow",
+@@ -2833,7 +2827,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_macos"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "accesskit",
+  "accesskit_macos",
+@@ -2872,7 +2865,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_macros"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "heck 0.5.0",
+  "proc-macro2",
+@@ -2883,7 +2875,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_platform"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "console_error_panic_hook",
+@@ -2899,7 +2890,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_shared_string"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "schemars",
+  "serde",
+@@ -2909,7 +2899,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_util"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "log",
+@@ -2920,7 +2909,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_web"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "async-channel",
+@@ -2950,7 +2938,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_wgpu"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "bytemuck",
+@@ -2977,7 +2964,6 @@ dependencies = [
+ [[package]]
+ name = "gpui_windows"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "accesskit",
+  "accesskit_windows",
+@@ -3272,7 +3258,6 @@ dependencies = [
+ [[package]]
+ name = "http_client"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "anyhow",
+  "bytes",
+@@ -5857,7 +5842,6 @@ dependencies = [
+ [[package]]
+ name = "refineable"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "derive_refineable",
+ ]
+@@ -6256,7 +6240,6 @@ dependencies = [
+ [[package]]
+ name = "scheduler"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "async-task",
+  "backtrace",
+@@ -6810,7 +6793,6 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+ [[package]]
+ name = "sum_tree"
+ version = "0.1.0"
+-source = "git+https://github.com/zed-industries/zed?rev=2ef6b6b415f0c2c76484b4b08fd54501533432e0#2ef6b6b415f0c2c76484b4b08fd54501533432e0"
+ dependencies = [
+  "heapless",
+  "rayon",
+diff --git a/Cargo.toml b/Cargo.toml
+index 45f61f21f..cb8583753 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -94,3 +94,24 @@ debug = "none"
+ 
+ [profile.mutants.package."*"]
+ opt-level = 1
++
++# memopt probe: local copy of the pinned zed checkout with Metal allocation tracing
++[patch."https://github.com/zed-industries/zed"]
++bench_metrics = { path = "/Users/jakob/gpui-memopt/crates/bench_metrics" }
++gpui = { path = "/Users/jakob/gpui-memopt/crates/gpui" }
++gpui_apple = { path = "/Users/jakob/gpui-memopt/crates/gpui_apple" }
++gpui_ios = { path = "/Users/jakob/gpui-memopt/crates/gpui_ios" }
++gpui_linux = { path = "/Users/jakob/gpui-memopt/crates/gpui_linux" }
++gpui_macos = { path = "/Users/jakob/gpui-memopt/crates/gpui_macos" }
++gpui_macros = { path = "/Users/jakob/gpui-memopt/crates/gpui_macros" }
++gpui_platform = { path = "/Users/jakob/gpui-memopt/crates/gpui_platform" }
++gpui_shared_string = { path = "/Users/jakob/gpui-memopt/crates/gpui_shared_string" }
++gpui_util = { path = "/Users/jakob/gpui-memopt/crates/gpui_util" }
++gpui_web = { path = "/Users/jakob/gpui-memopt/crates/gpui_web" }
++gpui_wgpu = { path = "/Users/jakob/gpui-memopt/crates/gpui_wgpu" }
++gpui_windows = { path = "/Users/jakob/gpui-memopt/crates/gpui_windows" }
++http_client = { path = "/Users/jakob/gpui-memopt/crates/http_client" }
++refineable = { path = "/Users/jakob/gpui-memopt/crates/refineable" }
++scheduler = { path = "/Users/jakob/gpui-memopt/crates/scheduler" }
++sum_tree = { path = "/Users/jakob/gpui-memopt/crates/sum_tree" }
++derive_refineable = { path = "/Users/jakob/gpui-memopt/crates/refineable/derive_refineable" }
+-- 
+2.56.1
+

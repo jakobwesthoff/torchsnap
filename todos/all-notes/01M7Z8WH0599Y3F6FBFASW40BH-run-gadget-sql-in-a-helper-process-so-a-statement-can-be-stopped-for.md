@@ -12,7 +12,7 @@ Each gadget's SQL connection lives on a thread of its own, `torchsnap-sql`. When
 
 ## Problem
 
-Measured tails of one call on 16 MiB values (debug build with SQLite at opt-level 1, Apple M4 Pro; logbook `plans/sqlrules-measure-tails-release.log`): `trim` about 100 h, `unhex` about 11.6 h, `json_patch` about 8 h (the measured points, 162 ms at 64 KiB and 691 ms at 128 KiB, put it nearer 3 h), `instr` and `replace` about 22 min, `like`/`glob` about 14 min (ADR 0045). SQLite checks the progress handler and an interrupt only at loop ends and row returns, so one long instruction cannot be stopped, and a statement of 16 384 instructions can chain thousands of such calls.
+Measured tails of one call on 16 MiB values (debug build with SQLite at opt-level 1, Apple M4 Pro): `trim` about 100 h, `unhex` about 11.6 h, `json_patch` about 8 h (the measured points, 162 ms at 64 KiB and 691 ms at 128 KiB, put it nearer 3 h), `instr` and `replace` about 22 min, `like`/`glob` about 14 min (ADR 0045). SQLite checks the progress handler and an interrupt only at loop ends and row returns, so one long instruction cannot be stopped, and a statement of 16 384 instructions can chain thousands of such calls.
 
 While a given-up worker runs it holds one core, up to the 128 MiB of its connection (`crates/torchsnap-storage/src/guest_sql/alloc.rs`), possibly the write lock, and sorter spills and temp tables on disk. The gadget's database does not open again until it ends: turning the gadget on fails with "the gadget's previous SQL statement is still ending" (`crates/torchsnap-gadget-services/src/caps/sql_storage.rs`), shown as a card note by sqlrules commit 6. The app and other gadgets are not affected.
 
@@ -130,4 +130,4 @@ Not part of this work: `sqlite3_hard_heap_limit64` per helper instead of the per
 5. Encoding: serde with postcard, after the licence check of the exact versions.
 6. When: the next round, after everything on the current list (round 7 of the GPUI rewrite) is done. Jakob, verbatim: "horizon ist nicht someday, sondern wenn wir alles was wir aktuell noch in der liste der abzuarbeitenden dingen haben abgearbeitet haben. also quasi für die nächste runde, die wir dann planen".
 
-The full analysis with file and line references is in the logbook of the GPUI rewrite run, `plans/sqlproc-analysis.md` (2026-11-23).
+

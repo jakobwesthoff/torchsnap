@@ -8,7 +8,7 @@ tags: [gpui-rewrite, ux]
 ---
 # Search again when a gadget publishes a new catalog
 
-Raised in the plan review of step R4 on 2026-11-20 (plan `rw-r4catalog-plan.md` in the GPUI rewrite logbook, D7 and finding O9); re-read against the code on 2026-11-29. A gadget publishes its catalog entries and the host matches them against each query without calling the gadget. When a gadget publishes a new list while the launcher shows results, the change appears only at the next keystroke. The behaviour is still missing.
+Raised in the plan review of step R4 on 2026-11-20 (decision D7 and finding O9 of that review); re-read against the code on 2026-11-29. A gadget publishes its catalog entries and the host matches them against each query without calling the gadget. When a gadget publishes a new list while the launcher shows results, the change appears only at the next keystroke. The behaviour is still missing.
 
 ## Goal
 

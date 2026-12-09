@@ -130,17 +130,10 @@ frecency history (`find` reads `used_emoji` twice per key).
 
 ## Where the work is
 
-- Branch `emoji-index` on the private remote, commit 603c14604 (on main
-  of 2026-12-08): the `search` module as designed, with words, index,
-  hits, order and highlights written and tested; `search::find`, which
-  joins them, is a stub (33 of 70 tests passed). The renames of asqr 250
-  are not done yet. Work in progress, not reviewed.
-- Branch `emoji-index-proto` on the private remote, 215e393bc: the
-  measured prototype with the `old-search` feature and the native bench.
-- The full spec, the review ledger (26 findings, 19 distinct) and the
-  measurements are in the Linux logbook of 2026-12-08,
-  `design/emoji-index/` and `design/emoji-latency/`, outside the
-  repository.
+- `emoji-index-0001-*.patch`: the measured prototype with the `old-search` feature and the native bench (one commit).
+- `emoji-index-0002-*.patch`: work in progress on top of it, the `search` module as designed, with words, index, hits, order and highlights written and tested; `search::find`, which joins them, is a stub (33 of 70 tests passed). The renames of asqr 250 are not done yet. Not reviewed, stopped, not merged.
+- Both patches are made against `31fcafcf0` (main of 2026-12-07) and touch `gadgets/emoji-picker` and `gadgets/Cargo.lock` only; the gadget has changed since (API cuts 0.14 and 0.15), so expect conflicts in `lib.rs` and `tests.rs`. Apply them with `git am`.
+- The full spec (`emoji-index-spec.md`), the review ledger (26 findings, 19 distinct, `emoji-index-review-ledger.md`) and the measurements (`emoji-index-mac-results.md`, `emoji-latency-report.md`) are attached to this todo.
 
 ## Revisit when
 

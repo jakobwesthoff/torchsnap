@@ -8,11 +8,11 @@ tags: [gpui-rewrite, testing, tooling]
 ---
 # Build the test fixture wasm files the same in every worktree
 
-Found on 2026-11-22 in the u5rest analysis (logbook `plans/u5rest-fixtures-8c509fb1.log`). The committed fixture modules under `crates/torchsnap-gadget-runtime/tests/fixtures/*/*.wasm` are rebuilt by `just build-test-fixtures` (`just/gadgets.just`). When the recipe runs in a checkout at another absolute path, every fixture that links `gadget-sdk` comes out different, so each rebuild in a worktree shows all SDK fixtures as changed in `git status` and in review.
+Found on 2026-11-22 in the u5rest analysis. The committed fixture modules under `crates/torchsnap-gadget-runtime/tests/fixtures/*/*.wasm` are rebuilt by `just build-test-fixtures` (`just/gadgets.just`). When the recipe runs in a checkout at another absolute path, every fixture that links `gadget-sdk` comes out different, so each rebuild in a worktree shows all SDK fixtures as changed in `git status` and in review.
 
 ## Problem
 
-Each fixture is a crate outside any workspace that depends on `gadgets/gadget-sdk` by path. Cargo derives `-C metadata` from the package id, and the package id of a path dependency holds its absolute path. The metadata changes the crate disambiguators and the `.llvm.<hash>` suffixes in the wasm name section, so the bytes differ although the code is the same. Read from the log of the u5rest run (2026-11-22); the build output there names `.../torchsnap-rw-u5rest/gadgets/gadget-sdk`. Seen again on 2026-11-24 (logbook `plans/rw-u7-check-afb49ca6.log`, "git status after builds"): a rebuild in a detached worktree under a scratchpad path changed eight committed fixtures, while the same rebuild in the worktree that built them left `git status` clean.
+Each fixture is a crate outside any workspace that depends on `gadgets/gadget-sdk` by path. Cargo derives `-C metadata` from the package id, and the package id of a path dependency holds its absolute path. The metadata changes the crate disambiguators and the `.llvm.<hash>` suffixes in the wasm name section, so the bytes differ although the code is the same. Read from the log of the u5rest run (2026-11-22), whose build output names the checkout's absolute path under `gadgets/gadget-sdk`. Seen again on 2026-11-24: a rebuild in a detached worktree under a scratchpad path changed eight committed fixtures, while the same rebuild in the worktree that built them left `git status` clean.
 
 ## Impact
 

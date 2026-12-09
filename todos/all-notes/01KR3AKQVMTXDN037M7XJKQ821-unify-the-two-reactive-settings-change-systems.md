@@ -43,7 +43,7 @@ host.handle_setting_changed(key, value);  // path 2
   `setting_changed()` callback, a design gap, not a fundamental
   constraint.
 
-## What step R3 adds (branch `rw-r3async`)
+## What step R3 adds
 
 Each gadget slot's `CoalescingDispatcher<SlotChange>` carries three
 kinds of change (`SlotChange` in `crates/torchsnap-gadget-host/src/lib.rs`):

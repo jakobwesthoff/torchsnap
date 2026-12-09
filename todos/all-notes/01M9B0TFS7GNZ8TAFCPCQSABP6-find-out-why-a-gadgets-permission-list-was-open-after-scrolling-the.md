@@ -18,8 +18,7 @@ pt from the window's top left corner, which after the scroll lies on the
 row of the Open URL disclosure. Jakob asked for this todo in asqr round
 242 ("Todo zum Nachstellen").
 
-Picture: logbook of the Linux rewrite work,
-`design/mac-checks-2026-12-08/shots/03-settings-gadgets-end.png`.
+Picture: attached to this todo as `03-settings-gadgets-end.png`.
 
 ## What is known
 

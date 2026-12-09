@@ -21,7 +21,7 @@ stop or quit.
 
 ## What the gadget runtime offers today
 
-Checked on R3's branch `rw-r3async` (2026-11-20), the async step of the
+Checked on 2026-11-20, the async step of the
 GPUI rewrite's gadget plan:
 
 - The world `gadget` (`gadgets/gadget-sdk/wit/torchsnap-gadget.wit`,

@@ -33,7 +33,7 @@ A single gadget that fails to load or enable is already visible:
 
 The launcher notice is built in `Launcher::gadget_problems` and
 `Launcher::refresh_notice` (`crates/torchsnap-app/src/windows/launcher/mod.rs`,
-checked on R3's branch `rw-r3async`, 2026-11-20). Several problems fold
+checked on 2026-11-20). Several problems fold
 into one line by kind: "N gadgets could not be loaded", "N gadgets
 failed to start", "N gadgets failed to start or load", the crash text,
 or "N gadgets have a problem".

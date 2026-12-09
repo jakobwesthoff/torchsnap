@@ -1,0 +1,11 @@
+diff --git a/crates/torchsnap-app/src/shared/gadget_view/mod.rs b/crates/torchsnap-app/src/shared/gadget_view/mod.rs
+index ea9447e7..de59a4f9 100644
+--- a/crates/torchsnap-app/src/shared/gadget_view/mod.rs
++++ b/crates/torchsnap-app/src/shared/gadget_view/mod.rs
+@@ -1312,3 +1312,6 @@ fn positions(highlights: &[u32]) -> Vec<usize> {
+ #[cfg(test)]
+ #[path = "tests.rs"]
+ mod tests;
++
++#[cfg(test)]
++mod appcheck;

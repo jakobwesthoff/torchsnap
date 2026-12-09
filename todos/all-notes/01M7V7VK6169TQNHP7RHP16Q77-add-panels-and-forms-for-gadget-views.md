@@ -8,7 +8,7 @@ tags: [gpui-rewrite, api-design, ux, security]
 ---
 # Add panels and forms for gadget views
 
-Parked option from the gadget UI design (2026-11-20), outside the plan's step sequence. Gadget UI appears only in the launcher. A panel would be a window of its own that stays when the launcher hides, opened only by a user action and drawn with host chrome. Forms (fields with host-held drafts and a submit) would come with it, since the launcher's one text field is the query. The design is `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook (section 3.4, with 3.1, 4.6, 9.4 and 10.5); the parts it cites (runtime 4, components 3, trust 4) describe it in full.
+Parked option from the gadget UI design (2026-11-20), outside the plan's step sequence. Gadget UI appears only in the launcher. A panel would be a window of its own that stays when the launcher hides, opened only by a user action and drawn with host chrome. Forms (fields with host-held drafts and a submit) would come with it, since the launcher's one text field is the query. The design is in the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild" (section 3.4, with 3.1, 4.6, 9.4 and 10.5); the parts it cites (runtime 4, components 3, trust 4) describe it in full.
 
 ## Scope
 

@@ -8,7 +8,7 @@ tags: [dependencies]
 ---
 # Stay on evalexpr 11.3.1 and keep nanoexpr as the candidate for a later switch
 
-The calculator gadget (`gadgets/calculator`) evaluates expressions with `evalexpr = { version = "=11.3.1", default-features = false }`. evalexpr 12.0.0 to 14.0.0 are AGPL-3.0-only; 11.3.1 and 11.3.0 are MIT, and there is no MIT release above 11.3.1. ADR 0036 and `tools/tests/test_evalexpr_pin.py` record and enforce the pin. This todo parks the matter after the research of 2026-12-09, so the findings survive: the full report sits in Jakob's logbook, which is outside this repository, hence the essentials below.
+The calculator gadget (`gadgets/calculator`) evaluates expressions with `evalexpr = { version = "=11.3.1", default-features = false }`. evalexpr 12.0.0 to 14.0.0 are AGPL-3.0-only; 11.3.1 and 11.3.0 are MIT, and there is no MIT release above 11.3.1. ADR 0036 and `tools/tests/test_evalexpr_pin.py` record and enforce the pin. This todo parks the matter after the research of 2026-12-09, so the findings survive. The essentials are below.
 
 ## Decisions
 

@@ -14,7 +14,7 @@ Found by the sqlfake review (finding 5, 2026-11-21), pre-existing at `d0a643f4` 
 
 `gadgets/gadget-sdk/Cargo.toml` has the feature `testing = ["dep:rusqlite", "dep:toml", "dep:url", ...]`. Every gadget enables it through its dev-dependency (`torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }`, for example `gadgets/hello-world/Cargo.toml`). `cargo-about` drops dev edges but keeps the features they unified, so the optional crates stay in the graph it reads. `tools/generate-licences` runs `cargo about` once per workspace manifest.
 
-Evidence: `cargo tree --target wasm32-wasip2 -e normal -i rusqlite --workspace` in `gadgets/` prints nothing, and the test `test_sqlite_is_listed_with_the_app_only`, written on the sqlfake branch for `tools/tests/test_generate_licences.py` (it is not in this tree yet), failed with "rusqlite in the gadget part" (logbook `plans/sqlfake-red-licences.log`, 2026-11-21). That test is the guard for the right outcome: SQLite belongs to the app part only.
+Evidence: `cargo tree --target wasm32-wasip2 -e normal -i rusqlite --workspace` in `gadgets/` prints nothing, and the test `test_sqlite_is_listed_with_the_app_only`, written in the sqlfake review for `tools/tests/test_generate_licences.py` (it is not in this tree), failed with "rusqlite in the gadget part" on 2026-11-21. That test is the guard for the right outcome: SQLite belongs to the app part only.
 
 ## Impact
 

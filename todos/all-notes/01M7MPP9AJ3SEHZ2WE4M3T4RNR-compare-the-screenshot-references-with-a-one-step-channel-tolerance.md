@@ -11,7 +11,7 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-2 at
 
 ## Measured and decided
 
-Run on a second Mac on 2026-11-17 (Apple M1, macOS 27.0 26A428, Xcode 27.0, at `663c8ff6`; the reference machine is an M4 Pro on macOS 27.0.1). The torchsnap-ui suite matched all 214 references exactly. The torchsnap-app suite matched 24 of 25; `welcome-welcome-light` differed in 2 of 1 331 200 pixels by one channel step each (248 against 247, x 352 and 927, y 719), antialiasing. Raw result in the rewrite logbook, `plans/second-mac-result-2026-11-17/`.
+Run on a second Mac on 2026-11-17 (Apple M1, macOS 27.0 26A428, Xcode 27.0, at `663c8ff6`; the reference machine is an M4 Pro on macOS 27.0.1). The torchsnap-ui suite matched all 214 references exactly. The torchsnap-app suite matched 24 of 25; `welcome-welcome-light` differed in 2 of 1 331 200 pixels by one channel step each (248 against 247, x 352 and 927, y 719), antialiasing. 
 
 Jakob decided on 2026-11-17 (asqr 01M7NMTG72R6BRHDB2FFERJPEF): every reference compares with a channel tolerance of 1 and a pixel fraction of 0, so a pixel counts as equal when no channel differs by more than one step.
 

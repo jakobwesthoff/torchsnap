@@ -1,0 +1,43 @@
+From b26ce8a46a647eb6b9ca44d682832542e5f201e2 Mon Sep 17 00:00:00 2001
+From: Jakob Westhoff <jakob@westhoffswelt.de>
+Date: Sat, 5 Dec 2026 14:23:34 +0100
+Subject: [PATCH 5/6] Stop blinking the text caret after five seconds
+
+---
+ crates/torchsnap-ui/src/text/text_field.rs | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/crates/torchsnap-ui/src/text/text_field.rs b/crates/torchsnap-ui/src/text/text_field.rs
+index af270ab8e..ad76713f6 100644
+--- a/crates/torchsnap-ui/src/text/text_field.rs
++++ b/crates/torchsnap-ui/src/text/text_field.rs
+@@ -344,6 +344,10 @@ const MASK_CHAR: char = '\u{2022}';
+ 
+ const CURSOR_WIDTH: Pixels = px(1.5);
+ const BLINK_INTERVAL: Duration = Duration::from_millis(500);
++/// A caret that has blinked this many times without an edit or a move stays
++/// solid. A blinking caret redraws the window twice a second for as long as
++/// it is focused, which keeps the GPU driver's memory pool resident.
++const BLINKS_BEFORE_SOLID: u32 = 10;
+ 
+ /// Tells a field what to show in place of its text, given the field's
+ /// current text. See [`TextField::set_preview_source`].
+@@ -629,12 +633,13 @@ impl TextField {
+         self.cursor_visible = true;
+         self.blinking = true;
+         self.blink_task = cx.spawn(async move |this, cx| {
+-            loop {
++            for blink in 1..=BLINKS_BEFORE_SOLID {
+                 cx.background_executor().timer(BLINK_INTERVAL).await;
++                let last = blink == BLINKS_BEFORE_SOLID;
+                 // The update fails once the entity is gone, which ends the loop.
+                 if this
+                     .update(cx, |field, cx| {
+-                        field.cursor_visible = !field.cursor_visible;
++                        field.cursor_visible = last || !field.cursor_visible;
+                         cx.notify();
+                     })
+                     .is_err()
+-- 
+2.56.1
+

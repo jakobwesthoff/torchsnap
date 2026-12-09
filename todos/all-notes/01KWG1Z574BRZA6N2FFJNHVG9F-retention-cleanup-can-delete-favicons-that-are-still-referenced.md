@@ -9,7 +9,7 @@ The website-metadata retention pass can delete a favicon file that a cached meta
 
 ## Problem
 
-Read in the code; not confirmed at runtime (checked 2026-11-20 against R3's branch `rw-r3async`).
+Read in the code; not confirmed at runtime (checked 2026-11-20).
 
 The retention job that `start_retention` registers with `RecurringWork` in `crates/torchsnap-gadget-services/src/network/website_metadata/mod.rs` runs `WebsiteMetadataService::retention_pass` every `RETENTION_INTERVAL` (30 minutes): `cache::evict_expired` returns the favicon keys of the remaining rows, and `FaviconStore::cleanup` (`favicon_store.rs`) deletes every stored file whose key is not among them.
 

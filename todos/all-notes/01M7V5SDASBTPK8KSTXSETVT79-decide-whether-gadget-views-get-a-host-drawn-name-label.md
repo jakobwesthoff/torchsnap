@@ -25,9 +25,7 @@ Without the chip the gadget UI design relies on these protections: the
 search field, the frame and the footer are drawn only by the host;
 gadget UI has no masked or secret input fields; gadgets use the host's
 tones only, no own colours; no key caps in gadget content; a gadget's
-messages show in the footer with the gadget's name in front. The design
-is in the logbook of the rewrite (`plans/gadget-ui2/architecture.md`,
-trust section) until it becomes an ADR.
+messages show in the footer with the gadget's name in front. The design is in the trust section of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild", until it becomes an ADR.
 
 ## Options
 

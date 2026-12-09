@@ -1,0 +1,121 @@
+From a3eaa4cee5b3f3504df126aae8241431c23ce7d8 Mon Sep 17 00:00:00 2001
+From: Jakob Westhoff <jakob@westhoffswelt.de>
+Date: Sat, 5 Dec 2026 14:01:48 +0100
+Subject: [PATCH 2/6] Return free malloc memory after the start and after each
+ dismiss
+
+---
+ crates/torchsnap-app/src/lib.rs               |  1 +
+ crates/torchsnap-app/src/main.rs              |  7 ++-
+ crates/torchsnap-app/src/memory_relief.rs     | 47 +++++++++++++++++++
+ .../src/windows/launcher/session.rs           |  3 ++
+ 4 files changed, 57 insertions(+), 1 deletion(-)
+ create mode 100644 crates/torchsnap-app/src/memory_relief.rs
+
+diff --git a/crates/torchsnap-app/src/lib.rs b/crates/torchsnap-app/src/lib.rs
+index d29ffd44f..317525098 100644
+--- a/crates/torchsnap-app/src/lib.rs
++++ b/crates/torchsnap-app/src/lib.rs
+@@ -17,6 +17,7 @@ pub mod install;
+ pub mod interaction;
+ pub mod keymap;
+ pub mod log;
++pub mod memory_relief;
+ pub mod models;
+ pub mod platform;
+ pub mod ports;
+diff --git a/crates/torchsnap-app/src/main.rs b/crates/torchsnap-app/src/main.rs
+index 770dc2248..1e8180a97 100644
+--- a/crates/torchsnap-app/src/main.rs
++++ b/crates/torchsnap-app/src/main.rs
+@@ -16,7 +16,7 @@
+ 
+ use gpui::WindowingRequest;
+ use torchsnap_app::start::{self, AppStart};
+-use torchsnap_app::{bridge, single_instance, update};
++use torchsnap_app::{bridge, memory_relief, single_instance, update};
+ 
+ fn main() {
+     if let Some(code) = update::verify_mode() {
+@@ -37,6 +37,11 @@ fn main() {
+     let application = bridge::on_reopen(application);
+ 
+     application.run(|cx| {
++        // The start compiles and draws a lot once; the memory it frees stays
++        // in the footprint until it is handed back.
++        for seconds in [4, 9, 20] {
++            memory_relief::relieve_after(std::time::Duration::from_secs(seconds));
++        }
+         // A start that cannot go on ends the process itself, after it has
+         // told the user (`start::AppStart::start_failed`): an alert opened
+         // from inside this closure would run while the `App` is borrowed.
+diff --git a/crates/torchsnap-app/src/memory_relief.rs b/crates/torchsnap-app/src/memory_relief.rs
+new file mode 100644
+index 000000000..00384f4db
+--- /dev/null
++++ b/crates/torchsnap-app/src/memory_relief.rs
+@@ -0,0 +1,47 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++//! Hands the free pages of macOS's malloc zones back to the system.
++//!
++//! The allocator keeps pages that a finished burst of work freed (the
++//! compile of a gadget, a launcher window) mapped and counted in the
++//! process's `phys_footprint` until memory pressure makes it return them.
++//! An app that is idle most of the time asks for the return itself after a
++//! burst.
++
++use std::time::Duration;
++
++#[cfg(target_os = "macos")]
++unsafe extern "C" {
++    /// `malloc_zone_pressure_relief(NULL, 0)` asks every zone to release as
++    /// much free memory as it can and returns the bytes released.
++    fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
++}
++
++/// Releases the free memory of every malloc zone now and returns the bytes
++/// released.
++#[cfg(target_os = "macos")]
++pub fn relieve() -> usize {
++    // SAFETY: a null zone means every zone, a goal of 0 means as much as
++    // possible; the call takes no pointers it would read or write.
++    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) }
++}
++
++#[cfg(not(target_os = "macos"))]
++pub fn relieve() -> usize {
++    0
++}
++
++/// Releases the free memory once, `delay` from now, on a thread of its own
++/// so the caller never waits for the zones' locks.
++pub fn relieve_after(delay: Duration) {
++    std::thread::Builder::new()
++        .name("memory-relief".to_owned())
++        .spawn(move || {
++            std::thread::sleep(delay);
++            let released = relieve();
++            log::debug!("released {released} bytes of free malloc memory");
++        })
++        .expect("a thread can be spawned at this point");
++}
+diff --git a/crates/torchsnap-app/src/windows/launcher/session.rs b/crates/torchsnap-app/src/windows/launcher/session.rs
+index 4bd4b4ef5..2e934d593 100644
+--- a/crates/torchsnap-app/src/windows/launcher/session.rs
++++ b/crates/torchsnap-app/src/windows/launcher/session.rs
+@@ -172,6 +172,9 @@ fn hide_window(reset: bool, cx: &mut App) -> bool {
+         mascot_lifecycle::remember(&shown, cx);
+     }
+     fade::close_faded(WindowId::Launcher, cx);
++    // The window's drawables and the frames it drew are freed by now; the
++    // allocator keeps their pages until it is asked to return them.
++    crate::memory_relief::relieve_after(std::time::Duration::from_millis(1500));
+     if !reset && let Some(query) = query {
+         let session_model = session(cx).session.clone();
+         session_model.update(cx, |session, cx| session.keep_query(query, cx));
+-- 
+2.56.1
+

@@ -1,0 +1,2311 @@
+From 603c1460428946eb3f9a9ccce4d060752ca7ddff Mon Sep 17 00:00:00 2001
+From: Jakob Westhoff <jakob@westhoffswelt.de>
+Date: Tue, 8 Dec 2026 16:37:38 +0100
+Subject: [PATCH 2/2] Work in progress: emoji word index (stopped, not merged)
+
+---
+ gadgets/Cargo.lock                            |   1 +
+ gadgets/emoji-picker/Cargo.toml               |   7 +-
+ gadgets/emoji-picker/src/bench.rs             | 142 ------
+ gadgets/emoji-picker/src/index.rs             | 422 ------------------
+ gadgets/emoji-picker/src/lib.rs               | 275 +-----------
+ gadgets/emoji-picker/src/search/highlights.rs |  47 ++
+ gadgets/emoji-picker/src/search/hits.rs       |  84 ++++
+ gadgets/emoji-picker/src/search/index.rs      | 162 +++++++
+ gadgets/emoji-picker/src/search/mod.rs        |  66 +++
+ gadgets/emoji-picker/src/search/order.rs      | 138 ++++++
+ gadgets/emoji-picker/src/search/query.rs      |  76 ++++
+ gadgets/emoji-picker/src/search/tests.rs      | 370 +++++++++++++++
+ gadgets/emoji-picker/src/search/words.rs      | 131 ++++++
+ gadgets/emoji-picker/src/tests.rs             |  91 ++--
+ 14 files changed, 1140 insertions(+), 872 deletions(-)
+ delete mode 100644 gadgets/emoji-picker/src/bench.rs
+ delete mode 100644 gadgets/emoji-picker/src/index.rs
+ create mode 100644 gadgets/emoji-picker/src/search/highlights.rs
+ create mode 100644 gadgets/emoji-picker/src/search/hits.rs
+ create mode 100644 gadgets/emoji-picker/src/search/index.rs
+ create mode 100644 gadgets/emoji-picker/src/search/mod.rs
+ create mode 100644 gadgets/emoji-picker/src/search/order.rs
+ create mode 100644 gadgets/emoji-picker/src/search/query.rs
+ create mode 100644 gadgets/emoji-picker/src/search/tests.rs
+ create mode 100644 gadgets/emoji-picker/src/search/words.rs
+
+diff --git a/gadgets/Cargo.lock b/gadgets/Cargo.lock
+index fa54cf6ea..0212e4264 100644
+--- a/gadgets/Cargo.lock
++++ b/gadgets/Cargo.lock
+@@ -187,6 +187,7 @@ dependencies = [
+ name = "emoji-picker-gadget"
+ version = "0.2.0"
+ dependencies = [
++ "nucleo-matcher",
+  "serde",
+  "serde_json",
+  "torchsnap-gadget-sdk",
+diff --git a/gadgets/emoji-picker/Cargo.toml b/gadgets/emoji-picker/Cargo.toml
+index bafda67c0..dfe9abe94 100644
+--- a/gadgets/emoji-picker/Cargo.toml
++++ b/gadgets/emoji-picker/Cargo.toml
+@@ -11,6 +11,9 @@ license = "MPL-2.0"
+ torchsnap-gadget-sdk = { path = "../gadget-sdk" }
+ serde = { version = "1.0", features = ["derive"] }
+ serde_json = "1.0.149"
++# Lowercasing and accent folding of the search words
++# (`chars::to_lower_case`, `chars::normalize`).
++nucleo-matcher = "0.3.1"
+ 
+ [dev-dependencies]
+ torchsnap-gadget-sdk = { path = "../gadget-sdk", features = ["testing"] }
+@@ -18,7 +21,3 @@ torchsnap-gadget-ui = { path = "../gadget-ui" }
+ 
+ [lib]
+ crate-type = ["cdylib"]
+-
+-[features]
+-# The fuzzy search of `ui::rank` instead of the word index.
+-old-search = []
+diff --git a/gadgets/emoji-picker/src/bench.rs b/gadgets/emoji-picker/src/bench.rs
+deleted file mode 100644
+index 1d967799b..000000000
+--- a/gadgets/emoji-picker/src/bench.rs
++++ /dev/null
+@@ -1,142 +0,0 @@
+-// This Source Code Form is subject to the terms of the Mozilla Public
+-// License, v. 2.0. If a copy of the MPL was not distributed with this
+-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-
+-// =========================================================
+-// Native timing and memory of the word index against the fuzzy search.
+-//
+-// Run in release mode, alone, so no other test thread allocates:
+-//   cargo test --release --target <host> -p emoji-picker-gadget \
+-//       --lib index_bench -- --nocapture
+-// =========================================================
+-
+-use std::alloc::{GlobalAlloc, Layout, System};
+-use std::sync::atomic::{AtomicUsize, Ordering};
+-use std::time::{Duration, Instant};
+-
+-use torchsnap_gadget_sdk::testing;
+-
+-use crate::index::{Index, query_words};
+-use crate::{EmojiPickerPlugin, find_fuzzy, find_indexed, parse_emoji_data};
+-
+-/// Counts the bytes the heap holds, the most it held and every byte ever
+-/// asked for, so a test can tell what a step keeps and what it passes
+-/// through.
+-struct Counting;
+-
+-static LIVE: AtomicUsize = AtomicUsize::new(0);
+-static PEAK: AtomicUsize = AtomicUsize::new(0);
+-static TOTAL: AtomicUsize = AtomicUsize::new(0);
+-
+-fn grew(by: usize) {
+-    let live = LIVE.fetch_add(by, Ordering::Relaxed) + by;
+-    PEAK.fetch_max(live, Ordering::Relaxed);
+-    TOTAL.fetch_add(by, Ordering::Relaxed);
+-}
+-
+-// SAFETY: every call is forwarded to `System`; the counters only observe.
+-unsafe impl GlobalAlloc for Counting {
+-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+-        grew(layout.size());
+-        unsafe { System.alloc(layout) }
+-    }
+-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+-        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+-        unsafe { System.dealloc(ptr, layout) }
+-    }
+-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+-        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+-        grew(new_size);
+-        unsafe { System.realloc(ptr, layout, new_size) }
+-    }
+-}
+-
+-#[global_allocator]
+-static ALLOCATOR: Counting = Counting;
+-
+-/// Starts a measured step: the live bytes now, with the peak and the total
+-/// reset to them.
+-fn begin() -> usize {
+-    let live = LIVE.load(Ordering::Relaxed);
+-    PEAK.store(live, Ordering::Relaxed);
+-    TOTAL.store(0, Ordering::Relaxed);
+-    live
+-}
+-
+-/// Best and median of `runs` runs of `step`.
+-fn time<T>(runs: usize, mut step: impl FnMut() -> T) -> (Duration, Duration) {
+-    let mut times: Vec<Duration> = (0..runs)
+-        .map(|_| {
+-            let start = Instant::now();
+-            std::hint::black_box(step());
+-            start.elapsed()
+-        })
+-        .collect();
+-    times.sort();
+-    (times[0], times[runs / 2])
+-}
+-
+-#[test]
+-fn index_bench() {
+-    let mut gadget = testing::start::<EmojiPickerPlugin>().expect("the emoji picker starts");
+-    testing::with_gadget(&mut gadget, |picker| {
+-        let catalogue = &picker.catalogue;
+-        let entries = &catalogue.entries;
+-
+-        // ----- index build: time, bytes kept, peak -----
+-        let (best, median) = time(20, || Index::build(entries));
+-        let base = begin();
+-        let index = Index::build(entries);
+-        let kept = LIVE.load(Ordering::Relaxed).saturating_sub(base);
+-        let peak = PEAK.load(Ordering::Relaxed).saturating_sub(base);
+-        println!(
+-            "BUILD best {:.2} ms, median {:.2} ms; kept {} bytes ({} by length, {} distinct words); peak during build {} bytes",
+-            best.as_secs_f64() * 1e3,
+-            median.as_secs_f64() * 1e3,
+-            kept,
+-            index.bytes(),
+-            index.distinct_words(),
+-            peak
+-        );
+-        drop(index);
+-
+-        // The parsed catalogue, for scale.
+-        let base = begin();
+-        let parsed = parse_emoji_data();
+-        println!(
+-            "PARSE catalogue keeps {} bytes, peak {}",
+-            LIVE.load(Ordering::Relaxed).saturating_sub(base),
+-            PEAK.load(Ordering::Relaxed).saturating_sub(base)
+-        );
+-        drop(parsed);
+-
+-        // ----- queries -----
+-        for query in ["k", "ki", "kiss", "e", "smile", "heart", "red heart", "kss", "art"] {
+-            let words = query_words(query);
+-            let new_count = find_indexed(catalogue, query).len();
+-            let old_count = find_fuzzy(catalogue, query).len();
+-            let (old_best, old_median) = time(20, || find_fuzzy(catalogue, query));
+-            let (new_best, new_median) = time(20, || find_indexed(catalogue, query));
+-            let (search_best, search_median) =
+-                time(20, || catalogue.index.search(&words, entries.len()));
+-
+-            let base = begin();
+-            std::hint::black_box(find_fuzzy(catalogue, query));
+-            let old_total = TOTAL.load(Ordering::Relaxed);
+-            let old_peak = PEAK.load(Ordering::Relaxed).saturating_sub(base);
+-            begin();
+-            std::hint::black_box(find_indexed(catalogue, query));
+-            let new_total = TOTAL.load(Ordering::Relaxed);
+-            let new_peak = PEAK.load(Ordering::Relaxed).saturating_sub(base);
+-            println!(
+-                "QUERY {query:?}: old {old_count} hits best {:.3} ms median {:.3} ms, allocates {old_total} bytes (peak {old_peak}); new {new_count} hits best {:.3} ms median {:.3} ms (index search alone best {:.3} median {:.3}), allocates {new_total} bytes (peak {new_peak})",
+-                old_best.as_secs_f64() * 1e3,
+-                old_median.as_secs_f64() * 1e3,
+-                new_best.as_secs_f64() * 1e3,
+-                new_median.as_secs_f64() * 1e3,
+-                search_best.as_secs_f64() * 1e3,
+-                search_median.as_secs_f64() * 1e3,
+-            );
+-        }
+-    });
+-}
+diff --git a/gadgets/emoji-picker/src/index.rs b/gadgets/emoji-picker/src/index.rs
+deleted file mode 100644
+index 54e164251..000000000
+--- a/gadgets/emoji-picker/src/index.rs
++++ /dev/null
+@@ -1,422 +0,0 @@
+-// This Source Code Form is subject to the terms of the Mozilla Public
+-// License, v. 2.0. If a copy of the MPL was not distributed with this
+-// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-
+-// =========================================================
+-// Word index of the emoji catalogue
+-//
+-// Every word of an entry's shortcodes, name and keywords, lowercased,
+-// in one sorted list of distinct words. Each word carries the entries
+-// it comes from and the field it comes from. A query is split into
+-// words and each of them has to hit a word of the entry. There is no
+-// fuzzy matching: a hit is a word that starts with the query word or,
+-// for a long enough query word, contains it.
+-// =========================================================
+-
+-use crate::EmojiData;
+-
+-/// Query words of at least this many characters also hit inside a word
+-/// (`art` finds `heart`). Shorter ones hit word starts only, as inside a
+-/// word they would match nearly everything.
+-pub(crate) const IN_WORD_MIN_CHARS: usize = 3;
+-
+-/// The field a word comes from, best first. The order is the ranking.
+-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+-#[repr(u8)]
+-enum Field {
+-    Shortcode = 0,
+-    Name = 1,
+-    Keyword = 2,
+-}
+-
+-/// How a query word met a word, best first.
+-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+-#[repr(u32)]
+-enum Hit {
+-    WholeWord = 0,
+-    WordStart = 1,
+-    InWord = 2,
+-}
+-
+-// A posting packs the entry, the field and, for a shortcode, which of the
+-// entry's shortcodes it is, so the index holds 4 bytes per word of an
+-// entry and no per-entry copy of any text.
+-const SHORTCODE_BITS: u32 = 8;
+-const FIELD_BITS: u32 = 2;
+-const SHORTCODE_MASK: u32 = (1 << SHORTCODE_BITS) - 1;
+-const FIELD_MASK: u32 = (1 << FIELD_BITS) - 1;
+-
+-fn pack(entry: usize, field: Field, shortcode: usize) -> u32 {
+-    let shortcode = shortcode.min(SHORTCODE_MASK as usize) as u32;
+-    ((entry as u32) << (SHORTCODE_BITS + FIELD_BITS)) | ((field as u32) << SHORTCODE_BITS) | shortcode
+-}
+-
+-fn unpack(posting: u32) -> (usize, Field, usize) {
+-    let field = match (posting >> SHORTCODE_BITS) & FIELD_MASK {
+-        0 => Field::Shortcode,
+-        1 => Field::Name,
+-        _ => Field::Keyword,
+-    };
+-    (
+-        (posting >> (SHORTCODE_BITS + FIELD_BITS)) as usize,
+-        field,
+-        (posting & SHORTCODE_MASK) as usize,
+-    )
+-}
+-
+-/// The sorted distinct words and their postings, in four flat buffers.
+-#[derive(Default)]
+-pub(crate) struct Index {
+-    /// All words one after the other in sorted order.
+-    text: String,
+-    /// `word_ends[i]` is where word `i` ends in `text`.
+-    word_ends: Vec<u32>,
+-    /// `posting_ends[i]` is where the postings of word `i` end.
+-    posting_ends: Vec<u32>,
+-    postings: Vec<u32>,
+-}
+-
+-/// The words of `text` as the index and the highlights see them: runs of
+-/// letters and digits.
+-fn words_of(text: &str) -> impl Iterator<Item = (usize, &str)> {
+-    let mut chars = text.char_indices().peekable();
+-    std::iter::from_fn(move || {
+-        while chars.next_if(|(_, c)| !c.is_alphanumeric()).is_some() {}
+-        let (start, _) = *chars.peek()?;
+-        let mut end = start;
+-        while let Some((at, c)) = chars.next_if(|(_, c)| c.is_alphanumeric()) {
+-            end = at + c.len_utf8();
+-        }
+-        Some((start, &text[start..end]))
+-    })
+-}
+-
+-impl Index {
+-    /// Indexes the entries that have a shortcode: an entry without one has
+-    /// no title to show, so the grid never lists it.
+-    pub(crate) fn build(entries: &[EmojiData]) -> Index {
+-        let mut pairs: Vec<(String, u32)> = Vec::new();
+-        for (entry_index, entry) in entries.iter().enumerate() {
+-            if entry.shortcodes.is_empty() {
+-                continue;
+-            }
+-            for (code_index, code) in entry.shortcodes.iter().enumerate() {
+-                // A shortcode splits at `_` only: `+1` and `-1` are words.
+-                for part in code.split('_').filter(|part| !part.is_empty()) {
+-                    pairs.push((
+-                        part.to_lowercase(),
+-                        pack(entry_index, Field::Shortcode, code_index),
+-                    ));
+-                }
+-            }
+-            for (_, word) in words_of(&entry.label) {
+-                pairs.push((word.to_lowercase(), pack(entry_index, Field::Name, 0)));
+-            }
+-            for tag in &entry.tags {
+-                for (_, word) in words_of(tag) {
+-                    pairs.push((word.to_lowercase(), pack(entry_index, Field::Keyword, 0)));
+-                }
+-            }
+-        }
+-        pairs.sort_unstable();
+-        pairs.dedup();
+-
+-        let mut index = Index::default();
+-        for (word, posting) in &pairs {
+-            let is_new = index.word_count() == 0 || index.word(index.word_count() - 1) != word;
+-            if is_new {
+-                if index.word_count() > 0 {
+-                    index.posting_ends.push(index.postings.len() as u32);
+-                }
+-                index.text.push_str(word);
+-                index.word_ends.push(index.text.len() as u32);
+-            }
+-            index.postings.push(*posting);
+-        }
+-        if index.word_count() > 0 {
+-            index.posting_ends.push(index.postings.len() as u32);
+-        }
+-        index.text.shrink_to_fit();
+-        index.word_ends.shrink_to_fit();
+-        index.posting_ends.shrink_to_fit();
+-        index.postings.shrink_to_fit();
+-        index
+-    }
+-
+-    fn word_count(&self) -> usize {
+-        self.word_ends.len()
+-    }
+-
+-    fn word(&self, i: usize) -> &str {
+-        let start = if i == 0 { 0 } else { self.word_ends[i - 1] as usize };
+-        &self.text[start..self.word_ends[i] as usize]
+-    }
+-
+-    fn postings_of(&self, i: usize) -> &[u32] {
+-        let start = if i == 0 { 0 } else { self.posting_ends[i - 1] as usize };
+-        &self.postings[start..self.posting_ends[i] as usize]
+-    }
+-
+-    /// The first word that is not smaller than `word`.
+-    fn lower_bound(&self, word: &str) -> usize {
+-        let (mut low, mut high) = (0, self.word_count());
+-        while low < high {
+-            let mid = low + (high - low) / 2;
+-            if self.word(mid) < word {
+-                low = mid + 1;
+-            } else {
+-                high = mid;
+-            }
+-        }
+-        low
+-    }
+-
+-    /// Bytes the index holds, by length.
+-    #[cfg(test)]
+-    pub(crate) fn bytes(&self) -> usize {
+-        self.text.len() + 4 * (self.word_ends.len() + self.posting_ends.len() + self.postings.len())
+-    }
+-
+-    #[cfg(test)]
+-    pub(crate) fn distinct_words(&self) -> usize {
+-        self.word_count()
+-    }
+-}
+-
+-// =========================================================
+-// Search
+-// =========================================================
+-
+-/// One entry that every query word hit.
+-pub(crate) struct Found {
+-    pub(crate) entry: usize,
+-    /// Higher is better, before the frecency bonus.
+-    pub(crate) score: u32,
+-    /// The shortcode a query word hit, the best one; the first when only
+-    /// the name or the keywords were hit.
+-    pub(crate) shortcode: usize,
+-}
+-
+-/// A rank that sorts as the order asks: how the word was hit, then the
+-/// field, then the shorter word first. Lower is better.
+-fn rank(hit: Hit, field: Field, word_len: usize) -> u32 {
+-    (hit as u32) * 10_000 + (field as u32) * 1_000 + word_len.min(999) as u32
+-}
+-
+-const NO_HIT: u32 = u32::MAX;
+-
+-/// The words of a query, lowercased. `_` separates them as it does in a
+-/// shortcode.
+-pub(crate) fn query_words(query: &str) -> Vec<String> {
+-    query
+-        .split(|c: char| c.is_whitespace() || c == '_')
+-        .filter(|word| !word.is_empty())
+-        .map(str::to_lowercase)
+-        .collect()
+-}
+-
+-impl Index {
+-    /// The entries every word of `words` hits. Empty for no words.
+-    pub(crate) fn search(&self, words: &[String], entry_count: usize) -> Vec<Found> {
+-        if words.is_empty() {
+-            return Vec::new();
+-        }
+-        // Per entry: the sum of the best rank of each query word, and the
+-        // best shortcode hit seen so far as (rank, shortcode).
+-        let mut total: Vec<u32> = vec![0; entry_count];
+-        let mut title: Vec<(u32, u8)> = vec![(NO_HIT, 0); entry_count];
+-        let mut best: Vec<u32> = vec![NO_HIT; entry_count];
+-
+-        for word in words {
+-            best.fill(NO_HIT);
+-            let in_word = word.chars().count() >= IN_WORD_MIN_CHARS;
+-
+-            // Prefix hits: the words from the lower bound on that start with
+-            // the query word are one run.
+-            let first = self.lower_bound(word);
+-            let mut at = first;
+-            while at < self.word_count() && self.word(at).starts_with(word.as_str()) {
+-                let hit = if self.word(at).len() == word.len() {
+-                    Hit::WholeWord
+-                } else {
+-                    Hit::WordStart
+-                };
+-                self.record(at, hit, &mut best, &mut title);
+-                at += 1;
+-            }
+-            if in_word {
+-                for i in 0..self.word_count() {
+-                    // The prefix run is done; a word before or after it
+-                    // that merely contains the query word is an in-word hit.
+-                    if (first..at).contains(&i) {
+-                        continue;
+-                    }
+-                    if self.word(i).contains(word.as_str()) {
+-                        self.record(i, Hit::InWord, &mut best, &mut title);
+-                    }
+-                }
+-            }
+-            for (sum, &rank) in total.iter_mut().zip(&best) {
+-                *sum = if *sum == NO_HIT || rank == NO_HIT {
+-                    NO_HIT
+-                } else {
+-                    *sum + rank
+-                };
+-            }
+-        }
+-
+-        total
+-            .iter()
+-            .enumerate()
+-            .filter(|&(_, &sum)| sum != NO_HIT)
+-            .map(|(entry, &sum)| Found {
+-                entry,
+-                score: 1_000_000 - sum.min(1_000_000),
+-                shortcode: title[entry].1 as usize,
+-            })
+-            .collect()
+-    }
+-
+-    /// Notes the postings of word `at`, hit as `hit`, in `best` (the
+-    /// entry's best rank for this query word) and `title`.
+-    fn record(&self, at: usize, hit: Hit, best: &mut [u32], title: &mut [(u32, u8)]) {
+-        let len = self.word(at).len();
+-        for &posting in self.postings_of(at) {
+-            let (entry, field, shortcode) = unpack(posting);
+-            let rank = rank(hit, field, len);
+-            best[entry] = best[entry].min(rank);
+-            if field == Field::Shortcode && rank < title[entry].0 {
+-                title[entry] = (rank, shortcode as u8);
+-            }
+-        }
+-    }
+-}
+-
+-// =========================================================
+-// Highlights
+-// =========================================================
+-
+-/// UTF-16 offsets of the characters of `text` that a query word hit: the
+-/// start of each word that starts with the query word, or the stretch
+-/// inside a word for a long enough query word. Ascending.
+-pub(crate) fn highlights(text: &str, words: &[String]) -> Vec<u32> {
+-    // Offsets count UTF-16 units of `text`; the lowercase form is compared,
+-    // and a character is assumed to keep its length when lowercased.
+-    let mut marked: Vec<(usize, usize)> = Vec::new();
+-    let lower = text.to_lowercase();
+-    for (start, word) in words_of(&lower) {
+-        for query in words {
+-            let found = if word.starts_with(query.as_str()) {
+-                Some(start)
+-            } else if query.chars().count() >= IN_WORD_MIN_CHARS {
+-                word.find(query.as_str()).map(|at| start + at)
+-            } else {
+-                None
+-            };
+-            if let Some(at) = found {
+-                marked.push((at, at + query.len()));
+-            }
+-        }
+-    }
+-    let mut offsets = Vec::new();
+-    let mut utf16 = 0u32;
+-    for (at, c) in lower.char_indices() {
+-        if marked.iter().any(|&(from, to)| (from..to).contains(&at)) {
+-            for unit in 0..c.len_utf16() as u32 {
+-                offsets.push(utf16 + unit);
+-            }
+-        }
+-        utf16 += c.len_utf16() as u32;
+-    }
+-    offsets
+-}
+-
+-// =========================================================
+-// Tests
+-// =========================================================
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-    use crate::{Catalogue, parse_emoji_data};
+-
+-    fn catalogue() -> Catalogue {
+-        Catalogue::new(parse_emoji_data())
+-    }
+-
+-    fn search(catalogue: &Catalogue, query: &str) -> Vec<Found> {
+-        let mut found = catalogue
+-            .index
+-            .search(&query_words(query), catalogue.entries.len());
+-        found.sort_by(|a, b| b.score.cmp(&a.score).then(a.entry.cmp(&b.entry)));
+-        found
+-    }
+-
+-    #[test]
+-    fn kiss_finds_the_counted_emoji() {
+-        let catalogue = catalogue();
+-        assert_eq!(search(&catalogue, "kiss").len(), 21);
+-    }
+-
+-    #[test]
+-    fn letters_spread_over_a_word_find_nothing() {
+-        let catalogue = catalogue();
+-        assert!(search(&catalogue, "kss").is_empty());
+-    }
+-
+-    #[test]
+-    fn every_query_word_has_to_hit() {
+-        let catalogue = catalogue();
+-        let found = search(&catalogue, "red heart");
+-        // Red heart and anatomical heart (keyword `red`) are the two hearts
+-        // that carry `red` as a word. `heart on fire` is the third because
+-        // its keyword `sacred` contains `red`, which a query word of
+-        // IN_WORD_MIN_CHARS characters hits inside a word.
+-        assert_eq!(found.len(), 3);
+-    }
+-
+-    /// Whether some word of the entry starts with `prefix`.
+-    fn has_word_starting(entry: &EmojiData, prefix: &str) -> bool {
+-        entry
+-            .shortcodes
+-            .iter()
+-            .flat_map(|code| code.split('_'))
+-            .chain(words_of(&entry.label).map(|(_, word)| word))
+-            .chain(entry.tags.iter().flat_map(|tag| words_of(tag).map(|(_, word)| word)))
+-            .any(|word| word.to_lowercase().starts_with(prefix))
+-    }
+-
+-    #[test]
+-    fn a_word_start_ranks_above_a_hit_inside_a_word() {
+-        let catalogue = catalogue();
+-        let found = search(&catalogue, "art");
+-        let starts: Vec<bool> = found
+-            .iter()
+-            .map(|f| has_word_starting(&catalogue.entries[f.entry], "art"))
+-            .collect();
+-        let first_inside = starts
+-            .iter()
+-            .position(|&starts| !starts)
+-            .expect("emoji with only `heart` in them are found too");
+-        assert!(first_inside > 0, "some emoji have a word starting with art");
+-        assert!(starts[first_inside..].iter().all(|&starts| !starts));
+-    }
+-
+-    #[test]
+-    fn a_short_query_word_hits_word_starts_only() {
+-        let catalogue = catalogue();
+-        // `ea` is shorter than IN_WORD_MIN_CHARS, so `heart` does not count.
+-        let found = search(&catalogue, "ea");
+-        assert!(
+-            found
+-                .iter()
+-                .all(|f| has_word_starting(&catalogue.entries[f.entry], "ea"))
+-        );
+-    }
+-
+-    #[test]
+-    fn highlights_mark_the_hit_part() {
+-        assert_eq!(highlights("red heart", &query_words("art")), vec![6, 7, 8]);
+-        assert_eq!(highlights("kiss_mark", &query_words("mar")), vec![5, 6, 7]);
+-    }
+-}
+diff --git a/gadgets/emoji-picker/src/lib.rs b/gadgets/emoji-picker/src/lib.rs
+index 5752a3e24..6e6c22aec 100644
+--- a/gadgets/emoji-picker/src/lib.rs
++++ b/gadgets/emoji-picker/src/lib.rs
+@@ -9,8 +9,8 @@
+ // moves through with all four arrows, and under it a caption
+ // line with the selected emoji's shortcode and name, the
+ // query's matches marked. What is typed after ":"
+-// filters the grid by shortcode, name and keyword, with two
+-// passes: shortcode hits rank above name and keyword hits.
++// filters the grid by the words of shortcode, name and
++// keywords (`search`).
+ // Enter copies the emoji to the clipboard through the
+ // `clipboard::write-text` host import.
+ //
+@@ -24,11 +24,10 @@
+ // records each copied emoji. The picker reads the records
+ // back through `frecency::top-items`: the empty query shows
+ // the most used emoji first, and a typed query lifts a used
+-// emoji by its frecency score.
++// emoji above the equally good matches.
+ // =========================================================
+ 
+ use std::cmp::Reverse;
+-use std::sync::atomic::{AtomicBool, Ordering};
+ use std::collections::HashMap;
+ use std::ops::Range;
+ use std::sync::Arc;
+@@ -52,7 +51,9 @@ struct EmojiPickerPlugin {
+ 
+ define_gadget!(EmojiPickerPlugin, views: [PickerView]);
+ 
+-mod index;
++mod search;
++
++use search::{Found, Query};
+ 
+ // =========================================================
+ // Tunables
+@@ -65,10 +66,6 @@ mod index;
+ /// order instead.
+ const MIN_FRECENCY_ITEMS: usize = 2;
+ 
+-/// Score bonus added to shortcode-match hits so they rank
+-/// above keyword-only hits for the same query.
+-const SHORTCODE_SCORE_BONUS: u32 = 100;
+-
+ // =========================================================
+ // Embedded data
+ //
+@@ -216,114 +213,6 @@ fn parse_emoji_data() -> Vec<EmojiData> {
+     data
+ }
+ 
+-// =========================================================
+-// Two-pass matching for a typed query
+-//
+-// Both passes run `ui::rank`, the matcher and configuration of
+-// the host's catalog: shortcodes first, then name and keywords
+-// of the entries no shortcode matched. `prefer_prefix` in that
+-// configuration keeps shortcodes that start with the query
+-// (`hug` finds `hugs`) above mid-word matches like `shrug`.
+-// =========================================================
+-
+-/// One entry's match, before the frecency bonus.
+-#[cfg(any(test, feature = "old-search"))]
+-struct EmojiMatch {
+-    score: u32,
+-    /// The shortcode that matched best, which becomes the title; the
+-    /// first one for a name or keyword match.
+-    shortcode_idx: usize,
+-    /// UTF-16 offsets into the title `:<shortcode>:`, for a shortcode
+-    /// match.
+-    title_highlights: Vec<u32>,
+-    /// UTF-16 offsets into the name, for a name match.
+-    subtitle_highlights: Vec<u32>,
+-}
+-
+-/// Every entry with a shortcode that `query` matches, by entry index,
+-/// unranked. `None` when the query filters and ranks nothing, as one of
+-/// only whitespace or matcher syntax (`^`, `!`) does: the matcher then
+-/// keeps every shortcode at score 0.
+-#[cfg(any(test, feature = "old-search"))]
+-fn match_entries(query: &str, entries: &[EmojiData]) -> Option<HashMap<usize, EmojiMatch>> {
+-    // ---------------------------------------------------------
+-    // Pass 1: each shortcode on its own, keyed by its place in
+-    // `codes`. An entry can carry several (`grinning` and
+-    // `grinning_face`); the best one becomes the title.
+-    // ---------------------------------------------------------
+-    let codes: Vec<(usize, usize)> = entries
+-        .iter()
+-        .enumerate()
+-        .flat_map(|(index, entry)| (0..entry.shortcodes.len()).map(move |code| (index, code)))
+-        .collect();
+-    let rows = codes.iter().enumerate().map(|(key, &(index, code))| {
+-        ui::item::<Never>(key.to_string(), entries[index].shortcodes[code].as_str())
+-    });
+-    let ranked = ui::rank(query, rows);
+-    // A match scores above 0, so every shortcode kept at 0 means the
+-    // query asked for nothing.
+-    if ranked.len() == codes.len() && ranked.first().is_none_or(|row| row.score == 0) {
+-        return None;
+-    }
+-
+-    let mut matched: HashMap<usize, EmojiMatch> = HashMap::new();
+-    for row in ranked {
+-        let (index, code) = codes[row_index(&row.item)];
+-        // `rank` puts the best first and keeps the given order on equal
+-        // scores, so an entry's first row is its best shortcode, the
+-        // earlier one on a tie.
+-        matched.entry(index).or_insert_with(|| EmojiMatch {
+-            score: row.score + SHORTCODE_SCORE_BONUS,
+-            shortcode_idx: code,
+-            // The title puts a ":", one UTF-16 unit, before the shortcode.
+-            title_highlights: row
+-                .item
+-                .title_highlight_offsets()
+-                .iter()
+-                .map(|offset| offset + 1)
+-                .collect(),
+-            subtitle_highlights: Vec::new(),
+-        });
+-    }
+-
+-    // ---------------------------------------------------------
+-    // Pass 2: name and keywords of the entries no shortcode
+-    // matched. `rank` matches the name alone first and lights it.
+-    // A query whose words spread over name and keywords matches
+-    // their joined text and lights nothing, as only the name
+-    // shows.
+-    // ---------------------------------------------------------
+-    let rest: Vec<ui::Item<Never>> = entries
+-        .iter()
+-        .enumerate()
+-        .filter(|(index, entry)| !entry.shortcodes.is_empty() && !matched.contains_key(index))
+-        .map(|(index, entry)| {
+-            ui::item(index.to_string(), entry.label.as_str())
+-                .keywords(entry.tags.iter().map(String::as_str))
+-        })
+-        .collect();
+-    for row in ui::rank(query, rest) {
+-        matched.insert(
+-            row_index(&row.item),
+-            EmojiMatch {
+-                score: row.score,
+-                shortcode_idx: 0,
+-                title_highlights: Vec::new(),
+-                subtitle_highlights: row.item.title_highlight_offsets().to_vec(),
+-            },
+-        );
+-    }
+-    Some(matched)
+-}
+-
+-/// The index a pass gave a row as its key.
+-#[cfg(any(test, feature = "old-search"))]
+-fn row_index(row: &ui::Item<Never>) -> usize {
+-    row.key()
+-        .parse()
+-        .expect("each pass keys its rows by an index")
+-}
+-
+ /// What a picker session searches: the parsed entries and, for the emoji
+ /// a row can show, the entry each one is.
+ struct Catalogue {
+@@ -331,9 +220,8 @@ struct Catalogue {
+     /// Emoji character to entry index. Only entries with a shortcode are
+     /// in it: an entry without one has no title to show.
+     by_emoji: HashMap<String, usize>,
+-    /// The word index the search reads; empty in a build with the fuzzy
+-    /// search (`old-search`).
+-    index: index::Index,
++    /// The words of the entries, for the search.
++    index: search::Index,
+ }
+ 
+ impl Catalogue {
+@@ -344,12 +232,7 @@ impl Catalogue {
+             .filter(|(_, entry)| !entry.shortcodes.is_empty())
+             .map(|(index, entry)| (entry.emoji.clone(), index))
+             .collect();
+-        let before = memory_pages();
+-        #[cfg(not(feature = "old-search"))]
+-        let index = index::Index::build(&entries);
+-        #[cfg(feature = "old-search")]
+-        let index = index::Index::default();
+-        debug!("wasm memory pages before index build: {before}, after: {}", memory_pages());
++        let index = search::Index::build(&entries);
+         Catalogue {
+             entries,
+             by_emoji,
+@@ -411,107 +294,15 @@ fn used_emoji(catalogue: &Catalogue) -> Vec<(usize, u32)> {
+     used
+ }
+ 
+-// =========================================================
+-// What the grid shows
+-// =========================================================
+-
+-/// One cell of the grid: the entry, which of its shortcodes is the title,
+-/// and the highlights as UTF-16 offsets into the title and the name.
+-struct Found {
+-    index: usize,
+-    shortcode: usize,
+-    title_highlights: Vec<u32>,
+-    subtitle_highlights: Vec<u32>,
+-}
+-
+-impl Found {
+-    /// The entry under its first shortcode, nothing lit.
+-    fn plain(index: usize) -> Self {
+-        Found {
+-            index,
+-            shortcode: 0,
+-            title_highlights: Vec::new(),
+-            subtitle_highlights: Vec::new(),
+-        }
+-    }
+-}
+-
+-/// Pages of 64 KiB of the guest's linear memory; 0 off WASM.
+-fn memory_pages() -> usize {
+-    #[cfg(target_arch = "wasm32")]
+-    {
+-        core::arch::wasm32::memory_size(0)
+-    }
+-    #[cfg(not(target_arch = "wasm32"))]
+-    {
+-        0
+-    }
+-}
+-
+-static FIRST_SEARCH_LOGGED: AtomicBool = AtomicBool::new(false);
+-
+-/// The cells for `query`, in the order the grid shows them.
+-fn find(catalogue: &Catalogue, query: &str) -> Vec<Found> {
+-    #[cfg(feature = "old-search")]
+-    let found = find_fuzzy(catalogue, query);
+-    #[cfg(not(feature = "old-search"))]
+-    let found = find_indexed(catalogue, query);
+-    if !query.trim().is_empty() && !FIRST_SEARCH_LOGGED.swap(true, Ordering::Relaxed) {
+-        debug!("wasm memory pages after first search: {}", memory_pages());
+-    }
+-    found
+-}
+-
+-/// The cells for `query` from the word index.
+-#[cfg(any(test, not(feature = "old-search")))]
+-fn find_indexed(catalogue: &Catalogue, query: &str) -> Vec<Found> {
++/// The cells for what is typed after ":", in the order the grid shows
++/// them.
++fn find(catalogue: &Catalogue, text: &str) -> Vec<Found> {
+     let used = used_emoji(catalogue);
+-    let words = index::query_words(query);
+-    if words.is_empty() {
+-        return browse(catalogue, &used);
+-    }
+-    let bonus: HashMap<usize, u32> = used.into_iter().collect();
+-    let mut hits = catalogue.index.search(&words, catalogue.entries.len());
+-    for hit in &mut hits {
+-        hit.score = hit
+-            .score
+-            .saturating_add(bonus.get(&hit.entry).copied().unwrap_or(0));
+-    }
+-    hits.sort_by(|a, b| b.score.cmp(&a.score).then(a.entry.cmp(&b.entry)));
+-    hits.into_iter()
+-        .map(|hit| {
+-            let entry = &catalogue.entries[hit.entry];
+-            let code = entry.shortcodes.get(hit.shortcode).map_or("", String::as_str);
+-            // The title puts a ":", one UTF-16 unit, before the shortcode.
+-            let title_highlights = index::highlights(code, &words)
+-                .into_iter()
+-                .map(|offset| offset + 1)
+-                .collect();
+-            Found {
+-                index: hit.entry,
+-                shortcode: hit.shortcode,
+-                title_highlights,
+-                subtitle_highlights: index::highlights(&entry.label, &words),
+-            }
+-        })
+-        .collect()
+-}
+-
+-/// The cells for `query` from the fuzzy matcher.
+-#[cfg(any(test, feature = "old-search"))]
+-fn find_fuzzy(catalogue: &Catalogue, query: &str) -> Vec<Found> {
+-    let used = used_emoji(catalogue);
+-    // A blank query needs no row for every shortcode to tell.
+-    let matched = if query.trim().is_empty() {
+-        None
+-    } else {
+-        match_entries(query, &catalogue.entries)
+-    };
+-    let Some(matched) = matched else {
++    let Some(query) = Query::parse(text) else {
+         return browse(catalogue, &used);
+     };
+-    let bonus: HashMap<usize, u32> = used.into_iter().collect();
+-    rank_matches(matched, &bonus)
++    let frecency: HashMap<usize, u32> = used.into_iter().collect();
++    search::find(&catalogue.index, &query, &catalogue.entries, &frecency)
+ }
+ 
+ /// The empty query: the used emoji once there are enough of them, else
+@@ -529,31 +320,6 @@ fn browse(catalogue: &Catalogue, used: &[(usize, u32)]) -> Vec<Found> {
+         .collect()
+ }
+ 
+-/// The matches best first. An emoji's frecency score in `bonus` adds to
+-/// its match score, as the host adds it to search rows, so the emoji the
+-/// user picks rise. The entry index breaks ties, which keeps the order
+-/// the same on every search (`matched` is a `HashMap`).
+-#[cfg(any(test, feature = "old-search"))]
+-fn rank_matches(matched: HashMap<usize, EmojiMatch>, bonus: &HashMap<usize, u32>) -> Vec<Found> {
+-    let mut ranked: Vec<(u32, Found)> = matched
+-        .into_iter()
+-        .map(|(index, found)| {
+-            let score = found
+-                .score
+-                .saturating_add(bonus.get(&index).copied().unwrap_or(0));
+-            let cell = Found {
+-                index,
+-                shortcode: found.shortcode_idx,
+-                title_highlights: found.title_highlights,
+-                subtitle_highlights: found.subtitle_highlights,
+-            };
+-            (score, cell)
+-        })
+-        .collect();
+-    ranked.sort_by(|(a_score, a), (b_score, b)| b_score.cmp(a_score).then(a.index.cmp(&b.index)));
+-    ranked.into_iter().map(|(_, cell)| cell).collect()
+-}
+-
+ // =========================================================
+ // The picker view, behind ":"
+ // =========================================================
+@@ -662,7 +428,7 @@ impl PickerView {
+             .and_then(|key| {
+                 self.matches
+                     .iter()
+-                    .find(|found| entries[found.index].emoji == key)
++                    .find(|found| entries[found.entry].emoji == key)
+             })
+             .or_else(|| self.matches.first())
+     }
+@@ -709,7 +475,7 @@ fn grid_pane(grid: ui::Primitive<PickerMsg>) -> ui::Primitive<PickerMsg> {
+ /// no room for a name in its cells, and the line stays in sight however
+ /// far the grid scrolls.
+ fn caption(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
+-    let entry = &entries[found.index];
++    let entry = &entries[found.entry];
+     let line = |text: &str, color: Color, highlights: &[u32]| {
+         ui::Primitive::from(TextProps {
+             text: ui::Block::sanitized(text),
+@@ -746,7 +512,7 @@ fn caption(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
+                 Color::Text,
+                 &found.title_highlights,
+             ),
+-            line(&entry.label, Color::TextMuted, &found.subtitle_highlights),
++            line(&entry.label, Color::TextMuted, &found.name_highlights),
+         ],
+         ..DivProps::default()
+     })
+@@ -757,7 +523,7 @@ fn caption(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
+ /// a screen reader says. Enter (the primary slot), a click and Cmd+C (the
+ /// copy slot) copy the emoji.
+ fn cell(entries: &[EmojiData], found: &Found) -> ui::Primitive<PickerMsg> {
+-    let entry = &entries[found.index];
++    let entry = &entries[found.entry];
+     let copy = PickerMsg::Copy(entry.emoji.clone());
+     let emoji = ui::Primitive::from(IconProps {
+         icon: Icon::Emoji(entry.emoji.clone()),
+@@ -834,6 +600,3 @@ impl Gadget for EmojiPickerPlugin {
+ 
+ #[cfg(test)]
+ mod tests;
+-
+-#[cfg(test)]
+-mod bench;
+diff --git a/gadgets/emoji-picker/src/search/highlights.rs b/gadgets/emoji-picker/src/search/highlights.rs
+new file mode 100644
+index 000000000..2f51b0f82
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/highlights.rs
+@@ -0,0 +1,47 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++use std::ops::Range;
++
++/// The UTF-16 offsets of the characters of `text` inside any of `parts`
++/// (ranges of characters), ascending and each once. The host refuses
++/// offsets that are not strictly ascending, and the hit parts of several
++/// query words overlap (`kiss kissing`).
++pub(super) fn highlights(text: &str, parts: impl IntoIterator<Item = Range<usize>>) -> Vec<u32> {
++    let parts: Vec<Range<usize>> = parts.into_iter().collect();
++    let mut offsets = Vec::new();
++    let mut offset: u32 = 0;
++    for (position, character) in text.chars().enumerate() {
++        let units = character.len_utf16() as u32;
++        if parts.iter().any(|part| part.contains(&position)) {
++            offsets.extend(offset..offset + units);
++        }
++        offset += units;
++    }
++    offsets
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn overlapping_parts_light_each_character_once_in_order() {
++        assert_eq!(
++            highlights("kissing_heart", [8..13, 0..4, 0..7]),
++            [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12]
++        );
++    }
++
++    #[test]
++    fn offsets_count_utf16_units() {
++        // `é` is one unit, the emoji two.
++        assert_eq!(highlights("é😀ab", [1..3]), [1, 2, 3]);
++    }
++
++    #[test]
++    fn no_parts_light_nothing() {
++        assert!(highlights("crab", []).is_empty());
++    }
++}
+diff --git a/gadgets/emoji-picker/src/search/hits.rs b/gadgets/emoji-picker/src/search/hits.rs
+new file mode 100644
+index 000000000..7f275b699
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/hits.rs
+@@ -0,0 +1,84 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// =========================================================
++// Hits
++//
++// Where the words of a query meet the indexed words. A query
++// word hits an indexed word that starts with it, found by a
++// binary search for the run of such words, and, from
++// `IN_WORD_MIN_CHARS` characters on, one that contains it
++// further in, found by a scan over the distinct words.
++// =========================================================
++
++use std::ops::Range;
++
++use super::index::{Index, Reference};
++use super::query::Query;
++
++/// How a query word meets an indexed word. The order is the ranking.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
++pub(super) enum HitKind {
++    /// The query word is the indexed word.
++    WholeWord,
++    /// The indexed word starts with the query word.
++    Prefix,
++    /// The indexed word contains the query word, not at its start.
++    InWord,
++}
++
++/// One query word meeting one occurrence of an indexed word.
++pub(super) struct Hit {
++    /// The query word's position in the query.
++    pub(super) query_word: usize,
++    pub(super) kind: HitKind,
++    pub(super) reference: Reference,
++    /// Characters of the indexed word.
++    pub(super) word_length: usize,
++    /// The characters of the reference's text the query word covers.
++    pub(super) part: Range<usize>,
++}
++
++/// Every hit of every word of `query`, ordered by entry.
++pub(super) fn hits(index: &Index, query: &Query) -> Vec<Hit> {
++    let mut hits = Vec::new();
++    for (query_word, word) in query.words().iter().enumerate() {
++        let mut add = |indexed: usize, kind: HitKind, position_in_word: usize| {
++            let word_length = index.word(indexed).chars().count();
++            for reference in index.references(indexed) {
++                let start = usize::from(reference.start) + position_in_word;
++                hits.push(Hit {
++                    query_word,
++                    kind,
++                    reference: *reference,
++                    word_length,
++                    part: start..start + word.length,
++                });
++            }
++        };
++
++        let starting = index.words_starting_with(&word.text);
++        for indexed in starting.clone() {
++            let kind = if index.word(indexed) == word.text {
++                HitKind::WholeWord
++            } else {
++                HitKind::Prefix
++            };
++            add(indexed, kind, 0);
++        }
++        if word.is_short() {
++            continue;
++        }
++        // A word outside the run does not start with the query word, so
++        // the first place it contains it lies further in.
++        for indexed in (0..index.word_count()).filter(|indexed| !starting.contains(indexed)) {
++            let text = index.word(indexed);
++            if let Some(byte) = text.find(&word.text) {
++                add(indexed, HitKind::InWord, text[..byte].chars().count());
++            }
++        }
++    }
++    hits.sort_by_key(|hit| hit.reference.entry);
++    hits
++}
+diff --git a/gadgets/emoji-picker/src/search/index.rs b/gadgets/emoji-picker/src/search/index.rs
+new file mode 100644
+index 000000000..a4a590705
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/index.rs
+@@ -0,0 +1,162 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// =========================================================
++// The word index
++//
++// One sorted list of the distinct words of every entry's
++// shortcodes, name and keywords. Each word carries a reference
++// to every place it occurs. The index is built once when the
++// gadget starts and holds about 0.15 MB, so it lives in memory
++// and needs neither storage nor a version.
++// =========================================================
++
++use std::ops::Range;
++
++use crate::EmojiData;
++
++use super::words::words;
++
++/// The part of an entry a word comes from. The order is the ranking: a
++/// shortcode hit counts most, a keyword hit least.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
++pub(super) enum Field {
++    Shortcode,
++    Name,
++    Keyword,
++}
++
++/// One occurrence of a word: in which entry, which field and, for a
++/// shortcode, which of the entry's shortcodes, and where the word starts
++/// in that text. The narrow integers keep a reference at 6 bytes; the
++/// catalogue has under 2000 entries, at most 4 shortcodes to an entry and
++/// no text of 50 characters.
++#[derive(Debug, Clone, Copy)]
++pub(super) struct Reference {
++    pub(super) entry: u16,
++    pub(super) field: Field,
++    /// The shortcode's position in the entry's list; 0 for a name or
++    /// keyword word.
++    pub(super) shortcode: u8,
++    /// Characters from the start of the shortcode, name or keyword.
++    pub(super) start: u8,
++}
++
++const _: () = assert!(size_of::<Reference>() == 6);
++
++/// The distinct words in sorted order and their references, in four flat
++/// buffers: one allocation each instead of two for every one of the 4000
++/// and more words.
++pub(crate) struct Index {
++    /// Every word one after the other, in sorted order.
++    text: String,
++    /// Word `i` is `text[word_bounds[i]..word_bounds[i + 1]]`.
++    word_bounds: Vec<u32>,
++    references: Vec<Reference>,
++    /// The references of word `i` are
++    /// `references[reference_bounds[i]..reference_bounds[i + 1]]`.
++    reference_bounds: Vec<u32>,
++}
++
++impl Index {
++    /// Indexes every entry that has a shortcode. An entry without one has
++    /// no title to show, so the grid never lists it.
++    pub(crate) fn build(entries: &[EmojiData]) -> Index {
++        let mut occurrences: Vec<(String, Reference)> = Vec::new();
++        for (entry_index, entry) in entries.iter().enumerate() {
++            if entry.shortcodes.is_empty() {
++                continue;
++            }
++            let entry_index =
++                u16::try_from(entry_index).expect("the catalogue has under 65536 entries");
++            let mut add = |text: &str, field: Field, shortcode: usize| {
++                for word in words(text) {
++                    let reference = Reference {
++                        entry: entry_index,
++                        field,
++                        shortcode: u8::try_from(shortcode)
++                            .expect("an entry has a handful of shortcodes"),
++                        start: u8::try_from(word.start)
++                            .expect("no catalogue text has 256 characters"),
++                    };
++                    occurrences.push((word.text, reference));
++                }
++            };
++            for (position, shortcode) in entry.shortcodes.iter().enumerate() {
++                add(shortcode, Field::Shortcode, position);
++            }
++            add(&entry.label, Field::Name, 0);
++            for tag in &entry.tags {
++                add(tag, Field::Keyword, 0);
++            }
++        }
++        // A stable sort by the word alone keeps each word's references in
++        // catalogue order.
++        occurrences.sort_by(|(left, _), (right, _)| left.cmp(right));
++
++        let mut index = Index {
++            text: String::new(),
++            word_bounds: vec![0],
++            references: Vec::with_capacity(occurrences.len()),
++            reference_bounds: vec![0],
++        };
++        for occurrences_of_word in occurrences.chunk_by(|(left, _), (right, _)| left == right) {
++            index.text.push_str(&occurrences_of_word[0].0);
++            index.word_bounds.push(bound(index.text.len()));
++            index
++                .references
++                .extend(occurrences_of_word.iter().map(|(_, reference)| *reference));
++            index.reference_bounds.push(bound(index.references.len()));
++        }
++        index.text.shrink_to_fit();
++        index.word_bounds.shrink_to_fit();
++        index.reference_bounds.shrink_to_fit();
++        index
++    }
++
++    pub(super) fn word_count(&self) -> usize {
++        self.word_bounds.len() - 1
++    }
++
++    pub(super) fn word(&self, word: usize) -> &str {
++        &self.text[self.word_bounds[word] as usize..self.word_bounds[word + 1] as usize]
++    }
++
++    pub(super) fn references(&self, word: usize) -> &[Reference] {
++        &self.references
++            [self.reference_bounds[word] as usize..self.reference_bounds[word + 1] as usize]
++    }
++
++    /// The words that start with `prefix`. They stand together in the
++    /// sorted list, from the first word not below `prefix` on.
++    pub(super) fn words_starting_with(&self, prefix: &str) -> Range<usize> {
++        let (mut low, mut high) = (0, self.word_count());
++        while low < high {
++            let middle = low + (high - low) / 2;
++            if self.word(middle) < prefix {
++                low = middle + 1;
++            } else {
++                high = middle;
++            }
++        }
++        let mut end = low;
++        while end < self.word_count() && self.word(end).starts_with(prefix) {
++            end += 1;
++        }
++        low..end
++    }
++
++    /// Bytes the index holds in its buffers.
++    #[cfg(test)]
++    pub(super) fn bytes(&self) -> usize {
++        self.text.capacity()
++            + size_of::<u32>() * (self.word_bounds.capacity() + self.reference_bounds.capacity())
++            + size_of::<Reference>() * self.references.capacity()
++    }
++}
++
++/// A position in one of the index's buffers, which stay far below 4 GiB.
++fn bound(position: usize) -> u32 {
++    u32::try_from(position).expect("the index's buffers stay below 4 GiB")
++}
+diff --git a/gadgets/emoji-picker/src/search/mod.rs b/gadgets/emoji-picker/src/search/mod.rs
+new file mode 100644
+index 000000000..818f04635
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/mod.rs
+@@ -0,0 +1,66 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// =========================================================
++// Search
++//
++// The picker finds emoji by words: every word of the query
++// has to hit a word of an entry's shortcodes, name or
++// keywords, as the whole word, its start or, from three
++// characters on, a part inside it. Scattered letters find
++// nothing. The words live in an index built once when the
++// gadget starts, so a key press costs a binary search and,
++// for a longer word, one scan over the distinct words.
++// =========================================================
++
++mod highlights;
++mod hits;
++mod index;
++mod order;
++mod query;
++mod words;
++
++use std::collections::HashMap;
++
++use crate::EmojiData;
++
++pub(crate) use index::Index;
++pub(crate) use query::Query;
++
++/// One cell of the grid: the entry, which of its shortcodes is the title,
++/// and the highlights as UTF-16 offsets into the title `:<shortcode>:` and
++/// into the name.
++pub(crate) struct Found {
++    pub(crate) entry: usize,
++    pub(crate) shortcode: usize,
++    pub(crate) title_highlights: Vec<u32>,
++    pub(crate) name_highlights: Vec<u32>,
++}
++
++impl Found {
++    /// The entry under its first shortcode, nothing lit.
++    pub(crate) fn plain(entry: usize) -> Found {
++        Found {
++            entry,
++            shortcode: 0,
++            title_highlights: Vec::new(),
++            name_highlights: Vec::new(),
++        }
++    }
++}
++
++/// The entries every word of `query` hits, best first. `frecency` holds
++/// the scores of the used emoji by entry.
++pub(crate) fn find(
++    index: &Index,
++    query: &Query,
++    entries: &[EmojiData],
++    frecency: &HashMap<usize, u32>,
++) -> Vec<Found> {
++    let _ = (index, query, entries, frecency);
++    Vec::new()
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/gadgets/emoji-picker/src/search/order.rs b/gadgets/emoji-picker/src/search/order.rs
+new file mode 100644
+index 000000000..ac41a2aa4
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/order.rs
+@@ -0,0 +1,138 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// =========================================================
++// Order
++//
++// Which matched entry comes first, and which of an entry's
++// shortcodes is its title. Entries compare by one key whose
++// parts are sums over the query words, so the order does not
++// depend on the order of the query words: `grinning face` and
++// `face grinning` list the same emoji in the same order.
++// =========================================================
++
++use std::cmp::Reverse;
++
++use super::hits::{Hit, HitKind};
++use super::index::Field;
++use super::query::Query;
++
++/// How well a query word hits: the kind of hit, then the field, then the
++/// hit word's length, each lower first.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
++pub(super) struct Grade {
++    kind: HitKind,
++    field: Field,
++    word_length: usize,
++}
++
++impl Grade {
++    fn of(hit: &Hit, query: &Query) -> Grade {
++        // A short query word does not tell a whole word from a prefix, and
++        // the hit word's length does not count. Otherwise the two-letter
++        // country codes win as whole words (`flag_ro` gives `ro`, `St.`
++        // gives `st`), and `ro` puts the Romanian flag before the rocket.
++        if query.words()[hit.query_word].is_short() {
++            return Grade {
++                kind: HitKind::Prefix,
++                field: hit.reference.field,
++                word_length: 0,
++            };
++        }
++        Grade {
++            kind: hit.kind,
++            field: hit.reference.field,
++            word_length: hit.word_length,
++        }
++    }
++}
++
++/// For each query word, its best grade among `hits`; `None` for a query
++/// word none of them hits.
++pub(super) fn best_grades<'a>(
++    query: &Query,
++    hits: impl IntoIterator<Item = &'a Hit>,
++) -> Vec<Option<Grade>> {
++    let mut best: Vec<Option<Grade>> = vec![None; query.words().len()];
++    for hit in hits {
++        let grade = Grade::of(hit, query);
++        let slot = &mut best[hit.query_word];
++        if slot.is_none_or(|known| grade < known) {
++            *slot = Some(grade);
++        }
++    }
++    best
++}
++
++/// The key a matched entry sorts by. The first part that differs decides,
++/// lower first; the parts stand in the order they count.
++#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
++pub(super) struct Rank {
++    /// The query is one of the entry's shortcodes (`heart` for ❤️ before
++    /// `heart_eyes`).
++    exact_shortcode: Reverse<bool>,
++    /// The sum of the query words' best kinds of hit.
++    kinds: usize,
++    /// The sum of the fields of the query words' best hits.
++    fields: usize,
++    /// How much the user picks the emoji. It comes after the three parts
++    /// above, so a much-used emoji rises among equal matches but never
++    /// passes a better one.
++    frecency: Reverse<u32>,
++    /// The sum of the lengths of the hit words: `snow` ranks `snowman`
++    /// before `snowboarder`.
++    word_lengths: usize,
++    /// The entry's position in the catalogue.
++    entry: usize,
++}
++
++impl Rank {
++    pub(super) fn new(
++        exact_shortcode: bool,
++        grades: &[Grade],
++        frecency: u32,
++        entry: usize,
++    ) -> Rank {
++        Rank {
++            exact_shortcode: Reverse(exact_shortcode),
++            kinds: grades.iter().map(|grade| grade.kind as usize).sum(),
++            fields: grades.iter().map(|grade| grade.field as usize).sum(),
++            frecency: Reverse(frecency),
++            word_lengths: grades.iter().map(|grade| grade.word_length).sum(),
++            entry,
++        }
++    }
++}
++
++/// The shortcode to show as an entry's title when none is the query
++/// itself: the one that hits the most query words, then the one with the
++/// best kinds of hit, then the earliest. With no shortcode hit, the first.
++pub(super) fn title_shortcode(query: &Query, hits: &[Hit]) -> usize {
++    let hits_in = |shortcode: usize| {
++        hits.iter().filter(move |hit| {
++            hit.reference.field == Field::Shortcode
++                && usize::from(hit.reference.shortcode) == shortcode
++        })
++    };
++    let mut shortcodes: Vec<usize> = hits
++        .iter()
++        .filter(|hit| hit.reference.field == Field::Shortcode)
++        .map(|hit| usize::from(hit.reference.shortcode))
++        .collect();
++    shortcodes.sort_unstable();
++    shortcodes.dedup();
++    shortcodes
++        .into_iter()
++        .min_by_key(|&shortcode| {
++            let grades = best_grades(query, hits_in(shortcode));
++            let words_hit = grades.iter().flatten().count();
++            let kinds: usize = grades
++                .iter()
++                .flatten()
++                .map(|grade| grade.kind as usize)
++                .sum();
++            (Reverse(words_hit), kinds, shortcode)
++        })
++        .unwrap_or(0)
++}
+diff --git a/gadgets/emoji-picker/src/search/query.rs b/gadgets/emoji-picker/src/search/query.rs
+new file mode 100644
+index 000000000..4c12d35b9
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/query.rs
+@@ -0,0 +1,76 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// =========================================================
++// The query
++//
++// What is typed after ":", split into words by the same rule
++// as the index. `:` separates words, so the `:shortcode:` a
++// selected cell puts into the search field reads as the
++// shortcode's words. There is no matcher syntax: `^` and `!`
++// are words like any other.
++// =========================================================
++
++use super::words::words;
++
++/// Query words of at least this many characters also hit inside a word
++/// (`art` finds `heart`). At two characters an in-word hit is mostly a
++/// chance pair of letters: `an` starts a word in 187 emoji and sits
++/// inside a word in 640 more.
++const IN_WORD_MIN_CHARS: usize = 3;
++
++pub(crate) struct Query {
++    words: Vec<QueryWord>,
++    /// The words' texts in sorted order, to compare with a shortcode's.
++    sorted_texts: Vec<String>,
++}
++
++pub(super) struct QueryWord {
++    pub(super) text: String,
++    /// In characters, as `IN_WORD_MIN_CHARS` counts.
++    pub(super) length: usize,
++}
++
++impl QueryWord {
++    /// A short word hits word starts only.
++    pub(super) fn is_short(&self) -> bool {
++        self.length < IN_WORD_MIN_CHARS
++    }
++}
++
++impl Query {
++    /// The query of `text`, `None` when it has no words, as an empty
++    /// field or one of only whitespace.
++    pub(crate) fn parse(text: &str) -> Option<Query> {
++        let words: Vec<QueryWord> = words(text)
++            .into_iter()
++            .map(|word| QueryWord {
++                length: word.text.chars().count(),
++                text: word.text,
++            })
++            .collect();
++        if words.is_empty() {
++            return None;
++        }
++        let mut sorted_texts: Vec<String> = words.iter().map(|word| word.text.clone()).collect();
++        sorted_texts.sort_unstable();
++        Some(Query {
++            words,
++            sorted_texts,
++        })
++    }
++
++    pub(super) fn words(&self) -> &[QueryWord] {
++        &self.words
++    }
++
++    /// Whether the query is `shortcode` in some word order: `face cat` is
++    /// the shortcode `cat_face`.
++    pub(super) fn is_shortcode(&self, shortcode: &str) -> bool {
++        let mut shortcode_texts: Vec<String> =
++            words(shortcode).into_iter().map(|word| word.text).collect();
++        shortcode_texts.sort_unstable();
++        shortcode_texts == self.sorted_texts
++    }
++}
+diff --git a/gadgets/emoji-picker/src/search/tests.rs b/gadgets/emoji-picker/src/search/tests.rs
+new file mode 100644
+index 000000000..2861657dd
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/tests.rs
+@@ -0,0 +1,370 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// The counts of the examples come from `count.py` of the design notes,
++// which applies the same word rule to the embedded catalogue. The order
++// rules run against small hand-made catalogues, so each test shows the
++// one rule it is about.
++
++use std::collections::HashMap;
++use std::sync::LazyLock;
++
++use super::words::words;
++use super::*;
++use crate::{Catalogue, parse_emoji_data};
++
++static CATALOGUE: LazyLock<Catalogue> = LazyLock::new(|| Catalogue::new(parse_emoji_data()));
++
++/// What `text` finds in the embedded catalogue, with no emoji used.
++fn found_for(text: &str) -> Vec<Found> {
++    let query = Query::parse(text).expect("the query has words");
++    find(
++        &CATALOGUE.index,
++        &query,
++        &CATALOGUE.entries,
++        &HashMap::new(),
++    )
++}
++
++/// The emoji `text` finds in the embedded catalogue, best first.
++fn emoji_for(text: &str) -> Vec<&'static str> {
++    found_for(text)
++        .iter()
++        .map(|found| CATALOGUE.entries[found.entry].emoji.as_str())
++        .collect()
++}
++
++/// Whether a word of the entry's shortcodes, name or keywords starts with
++/// `prefix`.
++fn has_word_starting(entry: &EmojiData, prefix: &str) -> bool {
++    let mut texts = entry
++        .shortcodes
++        .iter()
++        .chain([&entry.label])
++        .chain(&entry.tags);
++    texts.any(|text| words(text).iter().any(|word| word.text.starts_with(prefix)))
++}
++
++/// An entry of a hand-made catalogue.
++fn entry(emoji: &str, label: &str, shortcodes: &[&str], tags: &[&str]) -> EmojiData {
++    EmojiData {
++        emoji: emoji.to_owned(),
++        label: label.to_owned(),
++        shortcodes: shortcodes.iter().map(|code| (*code).to_owned()).collect(),
++        tags: tags.iter().map(|tag| (*tag).to_owned()).collect(),
++        group: None,
++        order: None,
++    }
++}
++
++/// The emoji `text` finds in `entries`, best first; `used` holds the
++/// frecency scores by entry.
++fn emoji_in(entries: &[EmojiData], text: &str, used: &[(usize, u32)]) -> Vec<String> {
++    let query = Query::parse(text).expect("the query has words");
++    let frecency: HashMap<usize, u32> = used.iter().copied().collect();
++    find(&Index::build(entries), &query, entries, &frecency)
++        .iter()
++        .map(|found| entries[found.entry].emoji.clone())
++        .collect()
++}
++
++// ----- the index -------------------------------------------
++
++#[test]
++fn the_index_holds_the_counted_distinct_words() {
++    assert_eq!(CATALOGUE.index.word_count(), 4431);
++}
++
++#[test]
++fn a_text_without_words_is_no_query() {
++    assert!(Query::parse("").is_none());
++    assert!(Query::parse("  \t ").is_none());
++    assert!(Query::parse("::").is_none());
++}
++
++// ----- the spec's examples ---------------------------------
++
++#[test]
++fn kiss_finds_the_21_emoji_with_a_word_starting_with_it() {
++    let found = found_for("kiss");
++    assert_eq!(found.len(), 21);
++    assert!(
++        found
++            .iter()
++            .all(|found| has_word_starting(&CATALOGUE.entries[found.entry], "kiss"))
++    );
++}
++
++#[test]
++fn letters_scattered_over_a_word_find_nothing() {
++    assert!(emoji_for("kss").is_empty());
++}
++
++#[test]
++fn every_query_word_has_to_hit() {
++    // `heart on fire` comes third: its keyword `sacred` holds `red`
++    // inside a word.
++    assert_eq!(
++        emoji_for("red heart"),
++        ["❤\u{fe0f}", "🫀", "❤\u{fe0f}\u{200d}🔥"]
++    );
++}
++
++#[test]
++fn a_word_start_ranks_above_a_hit_inside_a_word() {
++    let found = found_for("art");
++    assert_eq!(found.len(), 102);
++    let starts: Vec<bool> = found
++        .iter()
++        .map(|found| has_word_starting(&CATALOGUE.entries[found.entry], "art"))
++        .collect();
++    assert_eq!(starts.iter().filter(|&&starts| starts).count(), 9);
++    assert!(starts[..9].iter().all(|&starts| starts), "{starts:?}");
++}
++
++#[test]
++fn the_examples_find_their_emoji_first() {
++    for (query, emoji) in [
++        ("heart", "❤\u{fe0f}"),
++        ("face cat", "🐱"),
++        ("fire", "🔥"),
++        ("-1", "👎"),
++        (":kissing_heart:", "😘"),
++        ("heart kissing", "😘"),
++    ] {
++        assert_eq!(emoji_for(query).first(), Some(&emoji), "for {query:?}");
++    }
++    assert_eq!(emoji_for("+1"), ["👍"]);
++    assert_eq!(emoji_for("turkiye"), ["🇹🇷"]);
++}
++
++#[test]
++fn o_clock_finds_the_twelve_clock_faces_typed_either_way() {
++    for query in ["o'clock", "o\u{2019}clock"] {
++        let found = found_for(query);
++        assert_eq!(found.len(), 12, "for {query:?}");
++        assert!(found.iter().all(|found| {
++            CATALOGUE.entries[found.entry]
++                .label
++                .ends_with("o\u{2019}clock")
++        }));
++    }
++}
++
++#[test]
++fn a_one_letter_query_finds_word_starts_only() {
++    let found = found_for("k");
++    assert_eq!(found.len(), 114);
++    assert!(
++        found
++            .iter()
++            .all(|found| has_word_starting(&CATALOGUE.entries[found.entry], "k"))
++    );
++}
++
++#[test]
++fn an_exclamation_mark_is_a_word_like_any_other() {
++    let found = emoji_for("!");
++    for emoji in ["‼\u{fe0f}", "⁉\u{fe0f}", "❕", "❗"] {
++        assert!(found.contains(&emoji), "{emoji} in {found:?}");
++    }
++    assert!(
++        found_for("!")
++            .iter()
++            .all(|found| has_word_starting(&CATALOGUE.entries[found.entry], "!"))
++    );
++}
++
++#[test]
++fn the_order_of_the_query_words_does_not_matter() {
++    assert_eq!(emoji_for("grinning face"), emoji_for("face grinning"));
++}
++
++#[test]
++fn short_query_words_put_no_country_flag_first() {
++    for query in ["st", "ro"] {
++        let first = found_for(query)
++            .into_iter()
++            .next()
++            .unwrap_or_else(|| panic!("{query:?} finds emoji"));
++        let label = &CATALOGUE.entries[first.entry].label;
++        assert!(
++            !label.starts_with("flag:"),
++            "{query:?} puts {label:?} first"
++        );
++    }
++}
++
++// ----- the order rules -------------------------------------
++
++#[test]
++fn the_query_as_a_shortcode_comes_first() {
++    let entries = [
++        entry("🚒", "fire engine", &["fire_engine"], &[]),
++        entry("🔥", "fire", &["fire"], &[]),
++        entry("🐱", "cat face", &["cat_face"], &[]),
++    ];
++    assert_eq!(emoji_in(&entries, "fire", &[]), ["🔥", "🚒"]);
++    // In any word order.
++    assert_eq!(emoji_in(&entries, "face cat", &[]), ["🐱"]);
++}
++
++#[test]
++fn a_whole_word_ranks_above_a_prefix_above_a_part_inside_a_word() {
++    let entries = [
++        entry("1", "one", &["bobcat"], &[]),
++        entry("2", "two", &["catnip"], &[]),
++        entry("3", "three", &["cat_toy"], &[]),
++    ];
++    assert_eq!(emoji_in(&entries, "cat", &[]), ["3", "2", "1"]);
++}
++
++#[test]
++fn a_shortcode_hit_ranks_above_a_name_hit_above_a_keyword_hit() {
++    let entries = [
++        entry("1", "one", &["one"], &["lamp"]),
++        entry("2", "lamp", &["two"], &[]),
++        entry("3", "three", &["lamp_three"], &[]),
++    ];
++    assert_eq!(emoji_in(&entries, "lamp", &[]), ["3", "2", "1"]);
++}
++
++#[test]
++fn a_used_emoji_rises_within_its_grade_but_never_passes_a_better_match() {
++    let entries = [
++        entry("1", "one", &["smile"], &[]),
++        entry("2", "two", &["smiley"], &[]),
++        entry("3", "smiling", &["three"], &[]),
++    ];
++    assert_eq!(emoji_in(&entries, "smi", &[]), ["1", "2", "3"]);
++    assert_eq!(
++        emoji_in(&entries, "smi", &[(1, 5), (2, 500)]),
++        ["2", "1", "3"]
++    );
++}
++
++#[test]
++fn a_shorter_hit_word_ranks_first() {
++    let entries = [
++        entry("1", "one", &["snowboarder"], &[]),
++        entry("2", "two", &["snowman"], &[]),
++    ];
++    assert_eq!(emoji_in(&entries, "snow", &[]), ["2", "1"]);
++}
++
++#[test]
++fn the_catalogue_order_breaks_a_tie() {
++    let entries = [
++        entry("1", "one", &["star_one"], &[]),
++        entry("2", "two", &["star_two"], &[]),
++    ];
++    assert_eq!(emoji_in(&entries, "star", &[]), ["1", "2"]);
++}
++
++#[test]
++fn a_short_query_word_hits_no_part_inside_a_word() {
++    let entries = [entry("1", "one", &["heart"], &[])];
++    assert!(emoji_in(&entries, "ea", &[]).is_empty());
++    assert_eq!(emoji_in(&entries, "ear", &[]), ["1"]);
++}
++
++#[test]
++fn a_short_query_word_tells_no_whole_word_from_a_prefix() {
++    // Without the rule `ro` would put the flag, a whole-word hit, first.
++    let entries = [
++        entry("🚀", "rocket", &["rocket"], &[]),
++        entry("🇷🇴", "flag: Romania", &["flag_ro"], &[]),
++    ];
++    assert_eq!(emoji_in(&entries, "ro", &[]), ["🚀", "🇷🇴"]);
++}
++
++#[test]
++fn separators_in_a_label_make_whole_words() {
++    // `man` is a whole word of `kiss: woman, man`, so it ranks above the
++    // prefix of `mango` though the mango comes first in the catalogue.
++    let entries = [
++        entry("🥭", "mango", &["mango_fruit"], &[]),
++        entry(
++            "👩\u{200d}❤\u{fe0f}\u{200d}💋\u{200d}👨",
++            "kiss: woman, man",
++            &["couple_kiss"],
++            &[],
++        ),
++    ];
++    assert_eq!(
++        emoji_in(&entries, "man", &[])[0],
++        "👩\u{200d}❤\u{fe0f}\u{200d}💋\u{200d}👨"
++    );
++}
++
++// ----- titles and highlights -------------------------------
++
++/// The title shortcode and the highlights `text` gives `emoji`.
++fn cell_for(text: &str, emoji: &str) -> (String, Vec<u32>, Vec<u32>) {
++    let found = found_for(text)
++        .into_iter()
++        .find(|found| CATALOGUE.entries[found.entry].emoji == emoji)
++        .unwrap_or_else(|| panic!("{text:?} finds {emoji}"));
++    let shortcode = CATALOGUE.entries[found.entry].shortcodes[found.shortcode].clone();
++    (shortcode, found.title_highlights, found.name_highlights)
++}
++
++#[test]
++fn the_shortcode_hitting_the_most_query_words_is_the_title() {
++    assert_eq!(cell_for("grinning_face", "😀").0, "grinning_face");
++    assert_eq!(cell_for("grinning", "😀").0, "grinning");
++    assert_eq!(cell_for("heart kissing", "😘").0, "kissing_heart");
++}
++
++#[test]
++fn without_a_shortcode_hit_the_title_is_the_first_shortcode() {
++    // Spiral shell: shortcode `shell`, name `spiral shell`.
++    assert_eq!(
++        cell_for("spiral", "🐚"),
++        ("shell".to_owned(), vec![], vec![0, 1, 2, 3, 4, 5])
++    );
++}
++
++#[test]
++fn highlights_join_the_parts_of_all_query_words_in_order() {
++    // `:kissing_heart:` and `face blowing a kiss`: `kiss` and `kissing`
++    // overlap in the title, `kiss` alone lights the name.
++    assert_eq!(
++        cell_for("kiss kissing", "😘"),
++        (
++            "kissing_heart".to_owned(),
++            vec![1, 2, 3, 4, 5, 6, 7],
++            vec![15, 16, 17, 18]
++        )
++    );
++    assert_eq!(
++        cell_for("heart kissing", "😘"),
++        (
++            "kissing_heart".to_owned(),
++            vec![1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13],
++            vec![]
++        )
++    );
++}
++
++#[test]
++fn a_keyword_hit_lights_nothing() {
++    // `face with spiral eyes` has the keyword `woozy`.
++    assert_eq!(
++        cell_for("spiral woozy", "😵\u{200d}💫"),
++        (
++            "face_with_spiral_eyes".to_owned(),
++            vec![11, 12, 13, 14, 15, 16],
++            vec![10, 11, 12, 13, 14, 15]
++        )
++    );
++}
++
++#[test]
++fn an_in_word_hit_lights_its_part_of_the_word() {
++    assert_eq!(
++        cell_for("art", "❤\u{fe0f}"),
++        ("heart".to_owned(), vec![3, 4, 5], vec![6, 7, 8])
++    );
++}
+diff --git a/gadgets/emoji-picker/src/search/words.rs b/gadgets/emoji-picker/src/search/words.rs
+new file mode 100644
+index 000000000..3204c322a
+--- /dev/null
++++ b/gadgets/emoji-picker/src/search/words.rs
+@@ -0,0 +1,131 @@
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at https://mozilla.org/MPL/2.0/.
++
++// =========================================================
++// Words
++//
++// The one rule that turns text into words, for the index and
++// for the query alike, so a typed word and an indexed word
++// compare as equals.
++// =========================================================
++
++use nucleo_matcher::chars;
++
++/// One word of a text, folded, and where it starts in that text.
++#[derive(Debug, PartialEq)]
++pub(super) struct Word {
++    pub(super) text: String,
++    /// Characters from the start of the text, not bytes: folding keeps
++    /// one character for one, so this counts the same in the text and
++    /// in its folded words.
++    pub(super) start: usize,
++}
++
++/// The words of `text`, lowercased and folded.
++///
++/// Whitespace, `_`, `-`, `,`, `:` and `.` separate words, so the label
++/// `kiss: woman, man` gives `kiss`, `woman` and `man`, and `10:00` gives
++/// `10` and `00`. Every other character stays in its word (`!!`, `!?`,
++/// `o'clock`). A `-` directly before a digit at the start of a word
++/// belongs to the word, which keeps the shortcode `-1` whole; `+` is no
++/// separator, so `+1` stays whole anyway.
++pub(super) fn words(text: &str) -> Vec<Word> {
++    let mut words = Vec::new();
++    let mut current = String::new();
++    let mut start = 0;
++    let mut characters = text.chars().map(fold).enumerate().peekable();
++    while let Some((at, character)) = characters.next() {
++        let starts_a_number = character == '-'
++            && current.is_empty()
++            && characters
++                .peek()
++                .is_some_and(|(_, next)| next.is_ascii_digit());
++        if is_separator(character) && !starts_a_number {
++            if !current.is_empty() {
++                words.push(Word {
++                    text: std::mem::take(&mut current),
++                    start,
++                });
++            }
++            continue;
++        }
++        if current.is_empty() {
++            start = at;
++        }
++        current.push(character);
++    }
++    if !current.is_empty() {
++        words.push(Word {
++            text: current,
++            start,
++        });
++    }
++    words
++}
++
++fn is_separator(character: char) -> bool {
++    character.is_whitespace() || matches!(character, '_' | '-' | ',' | ':' | '.')
++}
++
++/// One character lowercased and folded: accented Latin letters become
++/// their base letter (`türkiye` matches `turkiye`), and the typographic
++/// apostrophe of the catalogue (U+2019) becomes the one a keyboard types.
++/// Both steps map one character to one, so positions in a text stay
++/// valid for its folded words.
++fn fold(character: char) -> char {
++    match chars::to_lower_case(character) {
++        '\u{2019}' => '\'',
++        lower => chars::normalize(lower),
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn texts(text: &str) -> Vec<String> {
++        words(text).into_iter().map(|word| word.text).collect()
++    }
++
++    #[test]
++    fn separators_split_and_every_other_character_stays() {
++        assert_eq!(texts("kiss: woman, man"), ["kiss", "woman", "man"]);
++        assert_eq!(texts("10:00"), ["10", "00"]);
++        assert_eq!(texts("St. Lucia"), ["st", "lucia"]);
++        assert_eq!(
++            texts("face_with-tears\tof  joy"),
++            ["face", "with", "tears", "of", "joy"]
++        );
++        assert_eq!(texts("!! !? o'clock ON!"), ["!!", "!?", "o'clock", "on!"]);
++    }
++
++    #[test]
++    fn a_sign_before_a_digit_at_a_word_start_belongs_to_the_word() {
++        assert_eq!(texts("+1"), ["+1"]);
++        assert_eq!(texts("-1"), ["-1"]);
++        assert_eq!(texts("thumbs_-1"), ["thumbs", "-1"]);
++        // Inside a word `-` still separates, and before a letter too.
++        assert_eq!(texts("t-1000 -x"), ["t", "1000", "x"]);
++    }
++
++    #[test]
++    fn letters_are_lowercased_and_folded_one_for_one() {
++        assert_eq!(texts("Türkiye CRÊPE"), ["turkiye", "crepe"]);
++        assert_eq!(texts("o\u{2019}clock"), ["o'clock"]);
++    }
++
++    #[test]
++    fn a_word_knows_its_start_in_characters() {
++        // `é` is two bytes but one character.
++        let found = words("café au lait");
++        let starts: Vec<usize> = found.iter().map(|word| word.start).collect();
++        assert_eq!(starts, [0, 5, 8]);
++    }
++
++    #[test]
++    fn text_without_words_gives_none() {
++        assert!(words("").is_empty());
++        assert!(words("  _ :: ").is_empty());
++    }
++}
+diff --git a/gadgets/emoji-picker/src/tests.rs b/gadgets/emoji-picker/src/tests.rs
+index 83e5ae277..9ce47197e 100644
+--- a/gadgets/emoji-picker/src/tests.rs
++++ b/gadgets/emoji-picker/src/tests.rs
+@@ -256,7 +256,7 @@ fn the_picker_opens_on_a_grid_of_every_emoji_with_a_shortcode() {
+ }
+ 
+ #[test]
+-fn typing_crab_puts_the_crab_first_and_names_it_in_the_caption_with_its_shortcode_lit() {
++fn typing_crab_puts_the_crab_first_and_names_it_in_the_caption_with_its_words_lit() {
+     let gadget = started();
+     let mut session = picker(&gadget, "");
+     let _ = session.query("crab");
+@@ -397,31 +397,16 @@ fn a_selection_the_grid_does_not_hold_leaves_the_caption_on_the_first_match() {
+ 
+ #[test]
+ fn a_name_match_is_lit_in_the_caption_name() {
+-    let mut gadget = started();
+-    // An emoji `spiral` finds through its name, not a shortcode.
+-    let (emoji, label, lit) = testing::with_gadget(&mut gadget, |picker| {
+-        let entries = &picker.catalogue.entries;
+-        let matched = match_entries("spiral", entries).expect("\"spiral\" asks for something");
+-        let mut by_name: Vec<(usize, Vec<u32>)> = matched
+-            .into_iter()
+-            .filter(|(_, found)| !found.subtitle_highlights.is_empty())
+-            .map(|(index, found)| (index, found.subtitle_highlights))
+-            .collect();
+-        by_name.sort();
+-        let (index, lit) = by_name.into_iter().next().expect("a name match");
+-        (
+-            entries[index].emoji.clone(),
+-            entries[index].label.clone(),
+-            lit,
+-        )
+-    });
++    // The spiral shell's name holds `spiral`, its shortcode `shell` not.
++    let gadget = started();
+     let mut session = picker(&gadget, "spiral");
+ 
+-    let _ = session.select(Some(&emoji));
++    let _ = session.select(Some("🐚"));
+ 
+-    let (title, name) = caption_of(&session);
+-    assert_eq!(title.highlights, Vec::<u32>::new());
+-    assert_eq!((name.text, name.highlights), (label, lit));
++    assert_eq!(
++        caption_of(&session),
++        caption(":shell:", vec![], "spiral shell", vec![0, 1, 2, 3, 4, 5])
++    );
+ }
+ 
+ #[test]
+@@ -522,39 +507,47 @@ fn a_host_without_frecency_gets_the_browse_order() {
+ }
+ 
+ #[test]
+-fn a_query_the_matcher_reads_as_empty_shows_the_recent_emoji() {
++fn a_query_of_only_whitespace_shows_the_recent_emoji() {
+     let gadget = started();
+     Fakes::current().set_frecency(
+         true,
+         vec![used("view:picker:🚀", 9), used("view:picker:🦀", 5)],
+     );
+     let mut session = picker(&gadget, "");
+-    // PROTOTYPE: "^" and "!" were matcher syntax; the word index reads
+-    // them as words nothing hits.
+-    for query in ["   "] {
+-        let _ = session.query(query);
+-        assert_eq!(keys(&session), ["🚀", "🦀"], "for {query:?}");
+-    }
++    let _ = session.query("   ");
++    assert_eq!(keys(&session), ["🚀", "🦀"]);
+ }
+ 
+ #[test]
+-fn a_used_emoji_rises_for_a_typed_query() {
++fn a_used_emoji_does_not_pass_a_better_match() {
+     let gadget = started();
++    Fakes::current().set_frecency(true, vec![used("view:picker:😄", 500)]);
+     let session = picker(&gadget, "grinning");
+     assert_eq!(
+         session.item_keys().first().map(String::as_str),
+         Some("😀"),
+-        "the shortcode `grinning` matches best"
++        "the shortcode `grinning` stays first"
+     );
++}
++
++#[test]
++fn a_used_emoji_rises_among_equal_matches() {
++    // `smi` starts the shortcodes `smile` of 😄 and `smiley` of 😃; the
++    // shorter word ranks first until 😃 is used.
++    let gadget = started();
++    let position = |session: &TestSession<PickerView>, emoji: &str| {
++        keys(session)
++            .iter()
++            .position(|key| key == emoji)
++            .unwrap_or_else(|| panic!("`smi` finds {emoji}"))
++    };
++    let session = picker(&gadget, "smi");
++    assert!(position(&session, "😄") < position(&session, "😃"));
+     session.close();
+ 
+-    Fakes::current().set_frecency(true, vec![used("view:picker:😄", 500)]);
+-    let session = picker(&gadget, "grinning");
+-    assert_eq!(
+-        session.item_keys().first().map(String::as_str),
+-        Some("😄"),
+-        "the used emoji comes first"
+-    );
++    Fakes::current().set_frecency(true, vec![used("view:picker:😃", 5)]);
++    let session = picker(&gadget, "smi");
++    assert!(position(&session, "😃") < position(&session, "😄"));
+ }
+ 
+ // ----- copying ---------------------------------------------
+@@ -608,15 +601,13 @@ fn a_query_without_matches_shows_the_empty_state() {
+ 
+ // ----- what reaches the host -------------------------------
+ 
+-// PROTOTYPE: the old test read the scores of `match_entries`; the word
+-// index has its own, so the expected order is that of `find_indexed`.
+ #[test]
+-fn a_one_letter_query_sends_the_best_scoring_matches_first() {
++fn a_one_letter_query_sends_the_best_matches_first() {
+     let mut gadget = started();
+     let best: Vec<String> = testing::with_gadget(&mut gadget, |picker| {
+-        find_indexed(&picker.catalogue, "s")
++        find(&picker.catalogue, "s")
+             .into_iter()
+-            .map(|found| picker.catalogue.entries[found.index].emoji.clone())
++            .map(|found| picker.catalogue.entries[found.entry].emoji.clone())
+             .collect()
+     });
+     assert!(best.len() > MAX_LIST_ITEMS, "{} matches", best.len());
+@@ -683,12 +674,16 @@ fn the_matching_shortcode_is_the_title() {
+ fn a_shortcode_match_lights_the_shortcode_after_the_colon() {
+     assert_eq!(
+         cell_for("pizza", "🍕"),
+-        (":pizza:".to_owned(), vec![1, 2, 3, 4, 5], vec![0, 1, 2, 3, 4])
++        (
++            ":pizza:".to_owned(),
++            vec![1, 2, 3, 4, 5],
++            vec![0, 1, 2, 3, 4]
++        )
+     );
+ }
+ 
+-// PROTOTYPE: replaces the old test of a match spread over name and
+-// keywords, which the word index does not make.
++// The letters of `pizza` lie spread over the name and the keywords of the
++// face with spiral eyes (`spiral`, `dizzy`); no word of it holds them.
+ #[test]
+ fn a_query_word_is_not_matched_across_name_and_keywords() {
+     let gadget = started();
+@@ -824,7 +819,7 @@ fn the_picker_builds_cells_only_for_the_excerpt_the_sdk_sends() {
+         .collect();
+     let expected: Vec<String> = picker.matches[900..905]
+         .iter()
+-        .map(|found| picker.catalogue.entries[found.index].emoji.clone())
++        .map(|found| picker.catalogue.entries[found.entry].emoji.clone())
+         .collect();
+     assert_eq!(sent, expected);
+ }
+-- 
+2.56.1
+

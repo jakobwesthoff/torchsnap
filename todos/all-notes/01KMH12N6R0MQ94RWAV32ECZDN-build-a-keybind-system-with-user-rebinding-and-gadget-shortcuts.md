@@ -53,8 +53,7 @@ What remains is user overrides for the in-app keys, the conflict rules for gadge
 ADR 0006 defers these. The gadget UI design decided one part for
 gadget views: shortcuts on a view's gadget actions come only from an
 allowlist (Cmd, Ctrl or Alt held, not a host key, at most 16 per
-surface; Q18 in `plans/gadget-ui2/architecture.md` of the GPUI rewrite
-logbook, section 9.8), built in step U4 (the todo "Add launcher views
+surface; Q18, section 9.8 of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild"), built in step U4 (the todo "Add launcher views
 with lists driven by gadget sessions"). A rule for user rebinding of
 those keys should match it. Points raised so far for result rows, none
 decided:

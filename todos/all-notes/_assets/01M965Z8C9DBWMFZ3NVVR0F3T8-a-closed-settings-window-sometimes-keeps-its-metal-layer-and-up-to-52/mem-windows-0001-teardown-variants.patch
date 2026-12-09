@@ -1,0 +1,102 @@
+From fa57a001afd276c212ab192cd0c40b9fa7fdde2f Mon Sep 17 00:00:00 2001
+From: Jakob Westhoff <jakob@westhoffswelt.de>
+Date: Sun, 6 Dec 2026 18:57:14 +0100
+Subject: [PATCH] Prototype teardown variants of the settings window behind
+ TS_TEARDOWN
+
+---
+ crates/torchsnap-app/src/shell/registry.rs | 74 ++++++++++++++++++++++
+ 1 file changed, 74 insertions(+)
+
+diff --git a/crates/torchsnap-app/src/shell/registry.rs b/crates/torchsnap-app/src/shell/registry.rs
+index 594736fb5..013426772 100644
+--- a/crates/torchsnap-app/src/shell/registry.rs
++++ b/crates/torchsnap-app/src/shell/registry.rs
+@@ -445,10 +445,84 @@ pub fn close(id: WindowId, cx: &mut App) -> bool {
+     {
+         return false;
+     }
++    if let Some(variant) = TeardownVariant::from_environment()
++        && id == WindowId::Settings
++    {
++        close_with_teardown(id, variant, cx);
++        return true;
++    }
+     force_close(id, cx);
+     true
+ }
+ 
++// =========================================================
++// Teardown prototypes (memory investigation, not for main)
++// =========================================================
++
++/// How the settings window is torn down when `TS_TEARDOWN` names a
++/// variant. The launcher keeps presenting frames while it fades out and is
++/// removed after the fade; the settings window is removed in the turn that
++/// closes it, with its last frame presented seconds earlier. Each variant
++/// gives the settings window part of the launcher's sequence, so one bundle
++/// can measure them all against the unchanged close.
++#[derive(Clone, Copy)]
++enum TeardownVariant {
++    /// Removal 150 ms after the close, no frames in between. Separates the
++    /// effect of a delay from the effect of the frames.
++    Delay,
++    /// A redraw every 16 ms for 150 ms, then removal. The window keeps
++    /// presenting up to the removal as the fading launcher does.
++    Frames,
++    /// One redraw, then removal 20 ms later: the removal follows a frame
++    /// that was presented a moment before.
++    OneFrame,
++}
++
++impl TeardownVariant {
++    fn from_environment() -> Option<Self> {
++        match std::env::var("TS_TEARDOWN").as_deref() {
++            Ok("delay") => Some(Self::Delay),
++            Ok("frames") => Some(Self::Frames),
++            Ok("oneframe") => Some(Self::OneFrame),
++            _ => None,
++        }
++    }
++
++    /// The redraw interval and the number of redraws before the removal.
++    fn schedule(self) -> (Duration, u32) {
++        let frame = Duration::from_millis(16);
++        match self {
++            Self::Delay => (Duration::from_millis(150), 0),
++            Self::Frames => (frame, 9),
++            Self::OneFrame => (Duration::from_millis(20), 1),
++        }
++    }
++}
++
++/// Moves the window `id` to `closing` like a fade does, redraws it as the
++/// variant says and removes it once the schedule ends.
++fn close_with_teardown(id: WindowId, variant: TeardownVariant, cx: &mut App) {
++    let Some(handle) = registry(cx).open.remove(&id) else {
++        return;
++    };
++    let (interval, redraws) = variant.schedule();
++    let timer = cx.spawn(async move |cx| {
++        for _ in 0..redraws {
++            cx.update(|cx| {
++                torchsnap_ui::released::ignore_released(
++                    handle.update(cx, |_, window, _| window.refresh()),
++                );
++            });
++            cx.background_executor().timer(interval).await;
++        }
++        if redraws == 0 {
++            cx.background_executor().timer(interval).await;
++        }
++        cx.update(|cx| finish_close(id, End::Timer, cx));
++    });
++    registry(cx).closing.insert(id, Closing { handle, timer });
++}
++
+ /// Closes the window `id` whatever its `may_close` says: quit, and a
+ /// window that finished its job. A window that is fading out is removed
+ /// at once.
+-- 
+2.56.1
+

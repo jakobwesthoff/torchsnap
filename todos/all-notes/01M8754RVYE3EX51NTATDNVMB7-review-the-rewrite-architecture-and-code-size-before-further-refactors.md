@@ -52,14 +52,12 @@ assets, lockfiles or generated files. Test code includes modules
 declared under a test cfg, such as the screenshot modules
 (then `#[cfg(all(test, feature = "visual-tests"))]`, now `#[cfg(test)]`). The first count missed
 those, and braces inside string literals ended some test modules early;
-together it reported about 8 100 test lines as production code. The
-corrected Rust figures come from `crate_lines.py` in the logbook's
-`plans/archreview-scripts/`. The non-Rust lines are from the first
+together it reported about 8 100 test lines as production code. The corrected Rust figures come from the script `crate_lines.py`, attached to this todo. The non-Rust lines are from the first
 count.
 
 - Before the rewrite (merge-base 20fb412a, 2026-11-15): about 35 400
   lines (Rust 21 549, of it `src-tauri` 17 670; TypeScript/JS 12 575).
-- `gpui-rewrite` 9657fa5d: about 107 200 lines (Rust 105 288), about
+- The rewrite at 9657fa5d: about 107 200 lines (Rust 105 288), about
   3.0 times.
 - torchsnap-core 35 814, torchsnap-app 27 041, torchsnap-ui 14 158,
   gadget-ui 8 743, gadget-sdk 5 987 (was 641), torchsnap-platform 4 050,
@@ -72,7 +70,7 @@ count.
   scroll 1 104, svg_policy 874, list 696, overlay 590.
 - torchsnap-core has about 161 000 Rust lines in all, tests included.
 
-## What Jakob said (2026-11-24, paraphrased; verbatim in the logbook)
+## What Jakob said (2026-11-24, paraphrased)
 
 - We may build a lot ourselves that a maintained library could do, and
   pay for it with maintenance and our own bugs.

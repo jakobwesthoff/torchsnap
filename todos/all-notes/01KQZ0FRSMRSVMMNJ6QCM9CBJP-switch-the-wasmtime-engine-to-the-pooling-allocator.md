@@ -89,7 +89,7 @@ size (32) should be well above the current gadget count (7 built-in + WASM).
 - `crates/torchsnap-gadget-runtime/Cargo.toml`: wasmtime 51 is built with
   `default-features = false` and only `async`, `component-model` and `winch`, so the
   `pooling-allocator` feature (a default feature of wasmtime) is off and has to
-  be added; checked on R3's branch `rw-r3async` (2026-11-20).
+  be added; checked on 2026-11-20.
 
 ## Tests
 

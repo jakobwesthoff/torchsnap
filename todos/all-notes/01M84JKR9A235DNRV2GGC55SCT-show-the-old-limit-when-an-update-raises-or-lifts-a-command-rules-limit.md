@@ -29,4 +29,4 @@ The lead's recommendation in asqr 01M84J4PDDCDJDTRZYRT6WYD7Y was the first ("was
 
 ## Relations
 
-- Relates to: ADR 0021 (show the limits of a command rule in the install review), its "known limit" paragraph, and `plans/doc-notes/reviewbounds.md` in the run's logbook.
+- Relates to: ADR 0021 (show the limits of a command rule in the install review), its "known limit" paragraph.

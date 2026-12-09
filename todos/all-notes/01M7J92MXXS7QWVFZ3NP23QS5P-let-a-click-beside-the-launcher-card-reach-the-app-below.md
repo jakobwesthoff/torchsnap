@@ -8,11 +8,11 @@ tags: [gpui-rewrite, ux]
 ---
 # Let a click beside the launcher card reach the app below
 
-A click beside the launcher card dismisses the launcher but does not reach the window below it, so the user needs a second click to hit what they aimed at (confirmed on screen by Jakob, 2026-12-08). A plan for macOS exists; Jakob decided on 2026-12-08 (asqr round 271) to keep it out of 0.17: it is more work and more risk (a fast move and click) than he wants before the release. The full plan with a code sketch is in the logbook, `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/launcher-click-through/plan.md` (on mother); the parts needed to start are below.
+A click beside the launcher card dismisses the launcher but does not reach the window below it, so the user needs a second click to hit what they aimed at (confirmed on screen by Jakob, 2026-12-08). A plan for macOS exists; Jakob decided on 2026-12-08 (asqr round 271) to keep it out of 0.17: it is more work and more risk (a fast move and click) than he wants before the release. The full plan with a code sketch is attached to this todo (`click-through-plan.md`); the parts needed to start are below.
 
 ## Why the click is swallowed
 
-The launcher window is transparent and larger than the card: mascot headroom, room for the tallest card, the shadow pad (`crates/torchsnap-app/src/windows/launcher/mod.rs`, `window_height`). WindowServer hit-tests the whole window frame, whatever the alpha. Measured on 2026-11-16 (release build of 43ba1cc8, logbook `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/benchmarks/timing-2026-11-16/`): with `setOpaque(false)` and `NSColor::clearColor()` in `prepare_panel` a probe window below got 0 clicks. GPUI never sets `ignoresMouseEvents`; its `hitTest:` override only routes presses between views of one window. The root's `on_mouse_down` handler dismisses on the clear area.
+The launcher window is transparent and larger than the card: mascot headroom, room for the tallest card, the shadow pad (`crates/torchsnap-app/src/windows/launcher/mod.rs`, `window_height`). WindowServer hit-tests the whole window frame, whatever the alpha. Measured on 2026-11-16 (release build of 43ba1cc8): with `setOpaque(false)` and `NSColor::clearColor()` in `prepare_panel` a probe window below got 0 clicks. GPUI never sets `ignoresMouseEvents`; its `hitTest:` override only routes presses between views of one window. The root's `on_mouse_down` handler dismisses on the clear area.
 
 ## Plan
 

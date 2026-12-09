@@ -1,0 +1,107 @@
+diff --git a/crates/torchsnap-app/src/shell/registry.rs b/crates/torchsnap-app/src/shell/registry.rs
+index 594736fb5..1b7fa33e9 100644
+--- a/crates/torchsnap-app/src/shell/registry.rs
++++ b/crates/torchsnap-app/src/shell/registry.rs
+@@ -559,6 +559,16 @@ fn before_remove(id: WindowId, handle: AnyWindowHandle, cx: &mut App) {
+ /// `disallowed-methods` allows GPUI's `remove_window` nowhere else), so
+ /// the registry's view of what is open stays true.
+ fn remove_window(window: &mut Window) {
++    if let Some(platform) = MainThreadPlatform::current()
++        && let Some(handle) = platform.window.handle_of(window)
++    {
++        torchsnap_platform::macos::window::spike_before_remove(handle);
++    }
++    spike_remove(window);
++    torchsnap_platform::macos::window::spike_after_remove();
++}
++
++fn spike_remove(window: &mut Window) {
+     #[expect(
+         clippy::disallowed_methods,
+         reason = "the registry is the one place that removes a window"
+diff --git a/crates/torchsnap-platform/src/macos/window.rs b/crates/torchsnap-platform/src/macos/window.rs
+index 553ca0797..5c1bbacf1 100644
+--- a/crates/torchsnap-platform/src/macos/window.rs
++++ b/crates/torchsnap-platform/src/macos/window.rs
+@@ -163,3 +163,81 @@ impl NativeWindow for MacWindow {
+         NSScreen::mainScreen(self.mtm).map_or(2.0, |screen| screen.backingScaleFactor())
+     }
+ }
++
++
++// SPIKE (temporary): variants for releasing the drawables of a closed window.
++unsafe extern "C" {
++    static _dispatch_main_q: std::ffi::c_void;
++    fn dispatch_async_f(
++        queue: *const std::ffi::c_void,
++        context: *mut std::ffi::c_void,
++        work: extern "C" fn(*mut std::ffi::c_void),
++    );
++}
++
++pub fn spike_before_remove(handle: RawWindowHandle) {
++    let Ok(variant) = std::env::var("TS_EXP") else { return };
++    let RawWindowHandle::AppKit(appkit) = handle else { return };
++    let view: &NSView = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
++    match variant.as_str() {
++        "size" => unsafe {
++            let layer: *mut objc2::runtime::AnyObject = objc2::msg_send![view, layer];
++            if !layer.is_null() {
++                let _: () = objc2::msg_send![layer, setDrawableSize: NSSize::new(1.0, 1.0)];
++            }
++        },
++        "noanim" => {
++            if let Some(window) = view.window() {
++                window.setAnimationBehavior(NSWindowAnimationBehavior::None);
++            }
++        }
++        "orderout" => {
++            if let Some(window) = view.window() {
++                window.orderOut(None);
++            }
++        }
++        _ => {}
++    }
++}
++
++extern "C" fn spike_run(_: *mut std::ffi::c_void) {
++    let Ok(variant) = std::env::var("TS_EXP") else { return };
++    unsafe {
++        match variant.as_str() {
++            "flush" => {
++                let cls = objc2::runtime::AnyClass::get(c"CATransaction").expect("QuartzCore is linked");
++                let _: () = objc2::msg_send![cls, flush];
++            }
++            "event" => {
++                let Some(mtm) = MainThreadMarker::new() else { return };
++                let event = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
++                    objc2_app_kit::NSEventType::ApplicationDefined,
++                    NSPoint::new(0.0, 0.0),
++                    objc2_app_kit::NSEventModifierFlags::empty(),
++                    0.0,
++                    0,
++                    None,
++                    0,
++                    0,
++                    0,
++                );
++                if let Some(event) = event {
++                    NSApplication::sharedApplication(mtm).postEvent_atStart(&event, true);
++                }
++            }
++            _ => {}
++        }
++    }
++}
++
++pub fn spike_after_remove() {
++    if std::env::var("TS_EXP").is_err() {
++        return;
++    }
++    std::thread::spawn(|| {
++        for delay_ms in [150u64, 1000] {
++            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
++            unsafe { dispatch_async_f(&raw const _dispatch_main_q, std::ptr::null_mut(), spike_run) };
++        }
++    });
++}

@@ -16,7 +16,7 @@ The three largest gadgets are dominated by dependency code rather than their own
 The three largest gadgets in the workspace are dominated by
 dependency code, not their own logic. Release `.wasm` sizes as
 `just build-gadget` copied them into each gadget directory, measured
-on 2026-12-05 at the head of `gpui-rewrite`; the measurements of
+on 2026-12-05; the measurements of
 2026-11-20 and 2026-10-21 are in brackets, in that order:
 
 | gadget         | size               | own dependencies besides the SDK     |

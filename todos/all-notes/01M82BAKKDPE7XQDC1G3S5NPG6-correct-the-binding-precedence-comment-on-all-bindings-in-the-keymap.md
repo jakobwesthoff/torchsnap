@@ -30,10 +30,7 @@ window binding that would silently lose.
   context such as `"Launcher"` therefore loses to the earlier global
   one whenever its context is not the deepest on the focus path, for
   example while a `TextField` inside the window has focus.
-- Checked with a probe in the learning session
-  (`~/playground/2026_11_20_gpui-learning-session/research/probes/keys-probe.rs`,
-  test `later_shallow_binding_against_earlier_context_free`): the
-  earlier context-free binding wins.
+- Checked on 2026-11-20 with a probe test (`later_shallow_binding_against_earlier_context_free`) in a GPUI learning session: the earlier context-free binding wins.
 
 No window rebinds an app key today (comparison of 2026-11-22), so
 there is no bug to fix, only the comment.

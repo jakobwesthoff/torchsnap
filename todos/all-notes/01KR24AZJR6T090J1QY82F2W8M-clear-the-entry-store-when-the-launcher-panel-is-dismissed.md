@@ -24,8 +24,7 @@ field (`crates/torchsnap-gadget-host/src/lib.rs`) and clears it only at
 the start of each search (`entry_store.begin_search`).
 
 When the launcher is dismissed without a new search, the entries stay in
-memory until the next search starts. Still so at the head of
-`gpui-rewrite` (2026-12-05): `begin_search` and `clear_inline` are the
+memory until the next search starts. Still so on 2026-12-05: `begin_search` and `clear_inline` are the
 only clearing calls in `entry_store.rs`. The entry store also holds the
 winning inline view (`InlineSlot`, `insert_inline`), which makes the
 residue larger.

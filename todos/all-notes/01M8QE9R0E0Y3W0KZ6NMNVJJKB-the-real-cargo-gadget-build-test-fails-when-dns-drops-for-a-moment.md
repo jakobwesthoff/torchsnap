@@ -20,4 +20,4 @@ Let the test build offline from what the workspace already fetched: run its carg
 
 ## Workaround until then
 
-Run the test alone again (`cargo nextest run -p torchsnap-gadget-tool -E 'test(a_gadget_outside_the_repository_builds_stamps_and_packs_with_the_real_cargo)'`); the logbook's `tools/checks/real-build-once.sh` does that.
+Run the test alone again (`cargo nextest run -p torchsnap-gadget-tool -E 'test(a_gadget_outside_the_repository_builds_stamps_and_packs_with_the_real_cargo)'`).

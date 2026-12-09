@@ -33,7 +33,7 @@ line 610 and `layout/permission_list.rs` line 188; `ProgressBar` in
 `Button` in the welcome and update windows; `Modal` in
 `windows/settings/install/modal.rs` line 98.
 
-The naming survey (finding 3, `design/naming-refactor/plan.md`) already
+The naming survey (finding 3) already
 merged the twin enums (`ButtonVariant` into `ButtonKind`, `ControlSize`
 into `ButtonSize`, the two `PULSE_PERIOD`s) and the colour roles.
 This todo is about the components themselves: after that rename there

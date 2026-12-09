@@ -19,7 +19,7 @@ layout out.
 
 ## What is left
 
-Counted with `rg` on `gpui-rewrite`, 2026-12-05 (the count of 2026-12-01 was 45, 43 call sites and 36 in 22 files; it dropped slightly):
+Counted with `rg` on 2026-12-05 (the count of 2026-12-01 was 45, 43 call sites and 36 in 22 files; it dropped slightly):
 
 - `.flex_col()` appears 42 times in 33 `.rs` files of `crates/`. Two of them are in
   `flex.rs` itself, so 40 call sites remain to convert to `v_flex()`.

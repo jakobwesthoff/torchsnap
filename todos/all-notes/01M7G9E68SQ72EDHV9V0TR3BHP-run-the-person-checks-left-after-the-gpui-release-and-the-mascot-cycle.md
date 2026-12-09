@@ -8,7 +8,7 @@ tags: [gpui-rewrite, accessibility, memory, testing]
 ---
 # Run the person checks left after the GPUI release and the mascot-cycle check
 
-The first GPUI release, 0.17.0, shipped on 2026-12-09 and no check below gated it. What remains are the person checks listed under Scope and the mascot-cycle check of the memory item. Several need Jakob at the machine, a second monitor, VoiceOver or a throwaway macOS user account, so they are scheduled by the lead because only one Torchsnap instance may run at a time (shared profile, `control.sock`, global hotkey). LOG is `/Users/jakob/playground/2026_11_15_torchsnap-gpui-launcher-experiment/`; PKG (waves 7), ARCH, REL (section 12 and 14), DOCS are the plan files named in the plan todo.
+The first GPUI release, 0.17.0, shipped on 2026-12-09 and no check below gated it. What remains are the person checks listed under Scope and the mascot-cycle check of the memory item. Several need Jakob at the machine, a second monitor, VoiceOver or a throwaway macOS user account, so they are scheduled by the lead because only one Torchsnap instance may run at a time (shared profile, `control.sock`, global hotkey). PKG (wave 7), ARCH, REL (sections 12 and 14) and DOCS are the plan documents named in the plan todo.
 
 ## Scope
 

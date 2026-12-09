@@ -13,7 +13,7 @@ The manifest parser has the boolean opt-ins (`clipboard`, `website-metadata`, `p
 
 Already documented:
 
-- torchsnap-docs (branches `next` and `gpui-rewrite`): `src/content/docs/development/manifest.mdx` lists the flags, and `interfaces/imports.mdx` says "Requires permission `clipboard = true`" and "`frecency = true`" in each section.
+- torchsnap-docs: `src/content/docs/development/manifest.mdx` lists the flags, and `interfaces/imports.mdx` says "Requires permission `clipboard = true`" and "`frecency = true`" in each section.
 - The WIT's package comment (`gadgets/gadget-sdk/wit/deps/host/host.wit`, lines 5-9) names `clipboard` as gated by the manifest and refused at load.
 - `docs/api/gadget-development.md`: the permission table (around line 2670) lists `clipboard = true`, and the clipboard section (around line 2867) says "Needs `[permissions] clipboard = true`".
 

@@ -176,7 +176,7 @@ the documented same-user trust assumption. If the RSS and latency budget
 tolerates it, prefer recompile-always, which removes the `unsafe` outright.
 
 ## Key files
-Every symbol was checked on R3's branch `rw-r3async` (2026-11-20); the paths are the current ones.
+Every symbol was checked on 2026-11-20; the paths are the current ones.
 - `crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `WasmRuntime::deserialize_component`: the `unsafe` deserialize.
 - `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, `CachedComponent::first_acquire` (load,
   corrupt-only recompile, directory creation) and `cache_filename`

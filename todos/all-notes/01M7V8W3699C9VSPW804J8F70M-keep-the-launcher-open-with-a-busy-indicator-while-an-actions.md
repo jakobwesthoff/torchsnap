@@ -11,7 +11,7 @@ tags: [ux, gpui-rewrite]
 From the gadget UI design round 2 (2026-11-20). Before step R3 of the
 gadget API plan, an action such as `awake 1h` or joining a ZeroTier
 network froze the launcher until its work was done and then closed it.
-R3 (merged; its branch `rw-r3async` is gone) moved that work into tasks with the simpler
+R3 (merged) moved that work into tasks with the simpler
 behaviour the maintainer decided to start with: the action answers
 `dismiss` at once and runs its work with `Cmd::run`, so the launcher
 closes at Enter and an error goes only to the gadget's console. He asked
@@ -19,7 +19,7 @@ for this todo to do it "better" later.
 
 ## Today, after R3
 
-Read on 2026-11-20 in R3's worktree (`6a1320a5`) and again at the head of `gpui-rewrite` on 2026-12-05:
+Read on 2026-11-20 (`6a1320a5`) and again on 2026-12-05:
 
 - awake: `Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])`
   where `work` is a `Cmd::run` (`gadgets/awake/src/lib.rs`, test
@@ -55,8 +55,7 @@ gadget-scope request is running", which R3 does not keep, and a rule
 for typing meanwhile: a key moves the stamp counter, so `gadget_effects`
 drops the task's later `dismiss` and `show-message`. The gadgets would
 then stop returning `dismiss` from the action and return it from the
-task instead. Design: `plans/gadget-ui2/architecture.md` in the GPUI
-rewrite logbook, open point O4 and section 6.6, until it becomes an ADR.
+task instead. Design: open point O4 and section 6.6 of the gadget UI architecture document attached to the todo "Finish the declarative gadget API and gadget UI rebuild", until it becomes an ADR.
 
 ## Revisit when
 

@@ -53,7 +53,7 @@ Instruments (2026-12-06, at the Mac's screen; how to set it up is in `docs/devel
 
 ## Material
 
-In the lead logbook `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/memory-2026-12-05/`: `notes-windows.md`, `notes-instruments.md` and `notes-teardown.md` (every run with its commands and numbers), the raw data and scripts in `attribution-data/` (`windows-*.out`, `windows-spike.patch`, `teardown-variants.patch`, `teardown/`, `instruments/` with the interposer `rtrace.c`, the lldb scripts, the run logs and `detach-variants.patch`) and `windows-scripts/`; the Instruments runs in `instruments-gui/` (the channel messages in `to-lead/`, the run logs, `commits-compare.txt`, `record-settings-layer.sh`). The Animation Hitches trace of the stuck close is on the Mac at `~/scratch/ts-instruments/settings-layer-commits.trace` (922 MB). The spike commits are on the Forgejo backup `private`, branches `mem-windows` (teardown variants) and `memopt`.
+Attached to this todo: `memory-notes-windows.md`, `memory-notes-instruments.md` and `memory-notes-teardown.md` (every run with its commands and numbers), the spike patches `windows-spike.patch` and `teardown-variants.patch`, the teardown spike as a commit (`mem-windows-0001-*.patch`, made against `cce737eaf` of 2026-12-06) and the memory prototypes of the earlier investigation (`memopt-0001-*.patch` to `memopt-0006-*.patch`, against `84e764b6` of 2026-12-05). Both bases are on main. The Animation Hitches trace of the stuck close (922 MB) and the raw run data are not kept.
 
 ## Relations
 

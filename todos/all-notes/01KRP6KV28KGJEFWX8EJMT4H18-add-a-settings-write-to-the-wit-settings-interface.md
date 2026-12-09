@@ -6,7 +6,7 @@ tags: [api-design]
 ---
 # Add a settings write to the WIT settings interface
 
-The WIT `settings` interface only has `get`, so WASM gadgets cannot write settings programmatically (the `settings` interface of the `torchsnap:host` package, `gadgets/gadget-sdk/wit/deps/host/host.wit`; still only `get` on R3's branch `rw-r3async`, 2026-11-20, and no gadget effect writes a setting either). Writes come from the GPUI settings window, which goes through the host settings store in `crates/torchsnap-base/src/settings/store.rs`. This todo adds `set: func(key: string, value: string)` to the `settings` interface, so gadgets can update their own settings from the backend.
+The WIT `settings` interface only has `get`, so WASM gadgets cannot write settings programmatically (the `settings` interface of the `torchsnap:host` package, `gadgets/gadget-sdk/wit/deps/host/host.wit`; still only `get` on 2026-11-20, and no gadget effect writes a setting either). Writes come from the GPUI settings window, which goes through the host settings store in `crates/torchsnap-base/src/settings/store.rs`. This todo adds `set: func(key: string, value: string)` to the `settings` interface, so gadgets can update their own settings from the backend.
 
 The host already scopes reads to `gadgets.<id>.*`, and the same scoping applies to writes.
 

@@ -29,7 +29,7 @@ all resources a gadget receives should flow through `ProvisionedCaps`.
 - Migrate the WASM bridge to consume it from `ProvisionedCaps` instead of
   holding it directly (the bridge sets `GadgetState.gadget_source` in
   `crates/torchsnap-gadget-runtime/src/runtime/state.rs` at enable and clears
-  it in `clear_caps`; checked on R3's branch `rw-r3async`, 2026-11-20)
+  it in `clear_caps`; checked on 2026-11-20)
 - Consider whether native gadgets could benefit from asset loading for bundled
   resources
 

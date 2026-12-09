@@ -23,4 +23,4 @@ Add a `FrecencyCap` struct that wraps `GadgetFrecency` and exposes only the cont
 
 ## Same pattern elsewhere
 
-`SettingsCap` (`crates/torchsnap-gadget-services/src/caps/settings.rs`) and `IconCacheCap` (`crates/torchsnap-gadget-services/src/caps/icon_cache.rs`) are type aliases of the same kind (checked 2026-11-17 and again on R3's branch, 2026-11-20). Convert them in the same change so the caps follow one shape.
+`SettingsCap` (`crates/torchsnap-gadget-services/src/caps/settings.rs`) and `IconCacheCap` (`crates/torchsnap-gadget-services/src/caps/icon_cache.rs`) are type aliases of the same kind (checked 2026-11-17 and again on 2026-11-20). Convert them in the same change so the caps follow one shape.

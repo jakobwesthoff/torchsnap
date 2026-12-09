@@ -24,7 +24,7 @@ first two) and `gadgets/gadget-manifest/src/vars.rs` (the third):
   subset test below across the two crates.
 
 All three are `impl PathResolver for ...` blocks; still the same at HEAD
-(2026-12-05; first checked on R3's branch `rw-r3async` on 2026-11-20).
+(2026-12-05; first checked on 2026-11-20).
 
 `ParseTimeResolver` is the parse-time gate for manifests
 (validators run before a `GadgetPaths` exists). Adding a new

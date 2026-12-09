@@ -7,7 +7,7 @@ tags: [gpui-rewrite, api-design]
 ---
 # Finish the declarative gadget API and gadget UI rebuild
 
-Coordinates what remains of the rebuild of the gadget API and the introduction of gadget-drawn UI in the launcher, as designed in `plans/gadget-ui2/architecture.md` in the GPUI rewrite logbook (sections 1, 2, 14). Each remaining step is its own todo that points at this one with a *Part of* line.
+Coordinates what remains of the rebuild of the gadget API and the introduction of gadget-drawn UI in the launcher, as designed in the architecture document attached to this todo (`gadget-ui2-architecture.md`, sections 1, 2, 14). Each remaining step is its own todo that points at this one with a *Part of* line.
 
 ## Goal
 
@@ -25,7 +25,7 @@ The target picture (architecture sections 1, 2 and 14.3):
 
 ## Steps
 
-Steps 1 to 12 of architecture 14.1 are done on `gpui-rewrite` (checked 2026-12-01): the spike, the new interface, the guest bounds, gadget state as a value, the settings actions, async and subscriptions, results as a tree with the inline view, the published catalog, the removal of the legacy interfaces, launcher views with lists, large collections with the grid and the detail pane, and async tasks in views, closed with their step todos (ADR 0026 and the gadget ADRs from 0035 on, renumbered by the ADR consolidation of 2026-12-05). The gadget API 0.11 lockstep (U7) merged on 2026-11-24 and the packages are at 0.12.0 now. The clipboard history and the `=` view are launcher views again.
+Steps 1 to 12 of architecture 14.1 are done (checked 2026-12-01): the spike, the new interface, the guest bounds, gadget state as a value, the settings actions, async and subscriptions, results as a tree with the inline view, the published catalog, the removal of the legacy interfaces, launcher views with lists, large collections with the grid and the detail pane, and async tasks in views, closed with their step todos (ADR 0026 and the gadget ADRs from 0035 on, renumbered by the ADR consolidation of 2026-12-05). The gadget API 0.11 lockstep (U7) merged on 2026-11-24 and the packages are at 0.12.0 now. The clipboard history and the `=` view are launcher views again.
 
 One step remains: third-party readiness, both packages 1.0.0 (the todo that makes both gadget packages 1.0.0 with the additive-only promise). The plan closes when that step lands.
 
@@ -35,6 +35,6 @@ Panels and forms and a revisit of the gadget chip are later options outside this
 
 ## Docs
 
-Each step writes a doc note (what users and gadget authors see, what the docs must say) to `plans/doc-notes/<slug>.md` in the GPUI rewrite logbook. After the last step, one docs pass turns every note of the rebuild into torchsnap-docs todos and checks every gadget todo already in torchsnap-docs `gpui-rewrite` against the new API: rewritten, merged or closed. The rebuild overtakes at least the todos on the logging API for WIT 0.3.0, the `shortcut-pressed` export, the manifest `api` field, the gadget development setup and the gadget views. Haiku agents do the analysis of which todo the rebuild overtakes and how; sonnet agents rewrite the todos (decided 2026-11-20, maintainer).
+Each step writes a doc note (what users and gadget authors see, what the docs must say). After the last step, one docs pass turns every note of the rebuild into torchsnap-docs todos and checks every gadget todo already filed in torchsnap-docs against the new API: rewritten, merged or closed. The rebuild overtakes at least the todos on the logging API for WIT 0.3.0, the `shortcut-pressed` export, the manifest `api` field, the gadget development setup and the gadget views. Haiku agents do the analysis of which todo the rebuild overtakes and how; sonnet agents rewrite the todos (decided 2026-11-20, maintainer).
 
-The in-repo author docs (`docs/api/`, `docs/Gadget-Architecture/`) were rewritten for gadget API 0.5.0 after R3 (branch `rw-docs`, merged in `1911e7b2` and on `gpui-rewrite` since `24b1e05b`), and brought up to API 0.8.0 once U3, R4 and R6 had landed (branch `rw-docsland`). The later steps (U4 to U7) do not edit them: each marks the passages its change affects with a `<!-- docs-rewrite: changes with <step> -->` comment and writes its doc note. The docs pass after the last step rewrites the marked passages and turns the doc notes into the torchsnap-docs work.
+The in-repo author docs (`docs/api/`, `docs/Gadget-Architecture/`) were rewritten for gadget API 0.5.0 after R3 (merged in `1911e7b2`, on main since `24b1e05b`), and brought up to API 0.8.0 once U3, R4 and R6 had landed. The later steps (U4 to U7) do not edit them: each marks the passages its change affects with a `<!-- docs-rewrite: changes with <step> -->` comment and writes its doc note. The docs pass after the last step rewrites the marked passages and turns the doc notes into the torchsnap-docs work.

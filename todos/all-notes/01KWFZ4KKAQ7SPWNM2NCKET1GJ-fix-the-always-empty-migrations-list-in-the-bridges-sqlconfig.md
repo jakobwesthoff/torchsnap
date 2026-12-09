@@ -11,8 +11,7 @@ The bridge builds its `SqlConfig` with a `migrations` list that is always empty,
 ## Problem
 `WasmGadgetBridge::new` builds its `SqlConfig` with an
 always-empty migrations vector (`WasmGadgetBridge::new` in
-`crates/torchsnap-gadget-runtime/src/bridge.rs`; still so on R3's branch
-`rw-r3async`, 2026-11-20):
+`crates/torchsnap-gadget-runtime/src/bridge.rs`; still so on 2026-11-20):
 
 ```rust
 let sql_config = match manifest.storage.as_ref().and_then(|s| s.sql.as_ref()) {

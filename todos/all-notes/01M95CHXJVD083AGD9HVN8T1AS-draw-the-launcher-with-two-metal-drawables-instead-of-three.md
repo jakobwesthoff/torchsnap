@@ -14,7 +14,7 @@ GPUI sets `maximumDrawableCount` 3 on every window's CAMetalLayer (`gpui_apple` 
 
 ## Measurement
 
-Measured on 2026-12-05 on the Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation, its scripts and raw numbers are in the lead logbook `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/memory-2026-12-05/` (`report.md`, `notes-optimize.md`, `notes-attribution.md`). The prototype commits named below sit on the local branch `memopt` in the Mac worktree `~/Development/github/jakobwesthoff/torchsnap-memopt`, cumulative and not production code.
+Measured on 2026-12-05 on the Mac (Apple M4 Pro, macOS 27.0.1, release build of 84e764b6), `phys_footprint`; the whole investigation is attached to this todo (`memory-report.md`, `memory-notes-optimize.md`, `memory-notes-attribution.md`). The prototype commits named below are attached as patches (`memopt-0001-*.patch` to `memopt-0006-*.patch`, made against `84e764b6` of 2026-12-05, which is on main), cumulative and not production code.
 
 With an env-gated patch of a vendored zed copy (`TS_DRAWABLES=2`), the open launcher measured 190 instead of 201 MB; one drawable aborts the process. The bigger part of the open launcher's memory is the GPU driver's pool (114 MB), which does not depend on the drawable count or size.
 

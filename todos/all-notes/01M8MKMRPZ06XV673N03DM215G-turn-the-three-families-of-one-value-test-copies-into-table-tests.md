@@ -12,7 +12,7 @@ A scan of the 8205 test names of the root workspace's gate run for families of t
 
 ## Finding
 
-The scan grouped test names by crate, module and all but the last two words, over `logs/20261129T200459-ar-lead.log` in the Linux logbook; families of four or more:
+The scan grouped test names by crate, module and all but the last two words, over the lead's gate log of 2026-11-29 20:04; families of four or more:
 
 - `crates/torchsnap-storage/src/guest_sql/overrides_on_a_connection_tests.rs`: `a_default_cannot_reach_sqlite_rename_column`, `_rename_table`, `_rename_test`, `_drop_column`, `_rename_quotefix`, `_drop_constraint`, `_fail`, `_add_constraint`, `_find_constraint` and `a_default_cannot_make_sqlite_drop_column_read_past_the_schemas` (from line 263). Each opens a temporary directory, calls `open_with_default_written_before(&dir, "<function call>")` and `assert_schema_names(.., "<function name>")`. Only the SQL text and the name change.
 - `crates/torchsnap-gadget-services/src/gadget_source/source_tests.rs`: `file_exists_rejects_traversal_path`, `_absolute_path`, `_backslash_path`, `_empty_path`, `_nul_byte_path`, `_windows_drive_letter` for `DirectorySource`, and `archive_file_exists_rejects_traversal_path`, `_absolute_path`, `_backslash_path`, `_empty_path` for `ArchiveSource`. Each builds a gadget, calls `file_exists(<bad path>)` and checks that the error text contains one word. The archive side lacks the NUL-byte and drive-letter cases, which a shared list would either add or make visible as a choice.

@@ -19,7 +19,7 @@ From rusqlite 0.41 on, `Connection::authorizer` and `Connection::progress_handle
 - The gadget SDK's SQL fake (`gadgets/gadget-sdk/src/testing/host.rs`, `manifest.rs`) shares an `Rc<Connection>` between handles; it needs `Rc<RefCell<_>>` and a rework of `sized`, which holds the connection while a statement runs.
 - The bundled SQLite moves with rusqlite: check the gadget SQL rules (`gadget-sql`'s allowed statements, FTS5 refusal of ADR 55) against its release notes.
 
-A partial patch that makes the root workspace compile (982 lines, including the Cargo.toml edits; the SDK fake does not compile yet) is in the logbook: `/home/jakob/playground/2026_11_25_torchsnap-rewrite-linux/design/deps-2026-12/rusqlite-0.43-partial.patch`; the report beside it has the details.
+A partial patch that makes the root workspace compile (982 lines, including the Cargo.toml edits; the SDK fake does not compile yet) is attached to this todo (`rusqlite-0.43-partial.patch`).
 
 ## Findings of the 2026-12-09 dependency survey
 

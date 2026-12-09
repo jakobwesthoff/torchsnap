@@ -22,7 +22,7 @@ exists (`crates/torchsnap-builtin-gadgets/src/clipboard/view.rs`), so the
 result is visible in the app. Code checked at base `58eff3b4` on
 2026-11-20; `clipboard_fts` still has no `tokenize=` argument (2026-12-01).
 
-Related work already done (branch `clipboard-search-escaping`): FTS5
+Related work already done (`0e143c55a`, `89419c039`, `9d3b63d5b`): FTS5
 query escaping, recency ordering, and a search error state. Those fixed
 how the query is *built*; this todo is about what the index *contains*.
 

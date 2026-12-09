@@ -56,8 +56,7 @@ The bulk of this work (URL parsing, download, trust) is
 platform-independent. That is why this is one todo with platform notes
 rather than a macOS/Linux split.
 
-Every path and symbol above was checked on the `gpui-rewrite` branch on
-2026-11-20.
+Every path and symbol above was checked on 2026-11-20.
 
 ## Decisions (2026-09-24)
 
