@@ -33,6 +33,15 @@ fn every_source_fills_a_box_of_its_size(cx: &mut TestAppContext) {
     }
 }
 
+#[gpui::test]
+fn a_drawn_heroicon_is_found_by_its_path(cx: &mut TestAppContext) {
+    let (_, cx) = crate::test_support::probe(cx, || {
+        Icon::hero(&HeroIconAssets::new(), "check").into_any_element()
+    });
+    assert!(cx.debug_bounds("heroicons/check.svg").is_some());
+    assert!(cx.debug_bounds("heroicons/x-mark.svg").is_none());
+}
+
 #[test]
 fn an_unknown_name_shows_the_fallback() {
     let icon = Icon::hero(&HeroIconAssets::new(), "no-such-icon");

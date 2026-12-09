@@ -37,6 +37,27 @@ fn a_click_copies_the_text_and_shows_copied(cx: &mut TestAppContext) {
     assert!(shows_copied(cx));
 }
 
+fn shows_glyph(cx: &mut VisualTestContext, path: &'static str) -> bool {
+    cx.debug_bounds(path).is_some()
+}
+
+#[gpui::test]
+fn the_label_follows_a_clipboard_that_turns_into_a_check_mark_while_copied(
+    cx: &mut TestAppContext,
+) {
+    const CLIPBOARD: &str = "heroicons/clipboard-document.svg";
+    const CHECK: &str = "heroicons/check.svg";
+    let (_, cx) = probe(cx, || target(copy_button("key")));
+    assert!(shows_glyph(cx, CLIPBOARD));
+    assert!(!shows_glyph(cx, CHECK));
+    click_selector(cx, "copy-idle");
+    assert!(shows_glyph(cx, CHECK));
+    assert!(!shows_glyph(cx, CLIPBOARD));
+    cx.executor().advance_clock(COPIED_DURATION);
+    cx.run_until_parked();
+    assert!(shows_glyph(cx, CLIPBOARD), "the clipboard returns");
+}
+
 #[gpui::test]
 fn enter_and_space_copy_too(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || target(copy_button("key")));

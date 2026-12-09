@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, ImageSource, IntoElement, ParentElement, Pixels, RenderImage, RenderOnce,
-    SharedString, Styled, Window, div, img, px, svg,
+    AnyElement, App, ImageSource, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderImage, RenderOnce, SharedString, Styled, Window, div, img, px, svg,
 };
 
 use crate::assets::{FALLBACK_ICON_PATH, HeroIconAssets, hero_icon_path};
@@ -104,8 +104,10 @@ impl RenderOnce for Icon {
         let side = self.side(&theme.metrics);
         let emoji_font = self.emoji_font_size(&theme.metrics);
         let inner: AnyElement = match self.source {
+            // Tests find a drawn Heroicon by its asset path.
             IconSource::Hero(path) => svg()
-                .path(path)
+                .path(path.clone())
+                .debug_selector(move || path.to_string())
                 .size(side)
                 .text_color(color)
                 .into_any_element(),

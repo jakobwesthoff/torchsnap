@@ -51,6 +51,41 @@ fn an_icon_button_is_a_square_of_its_height(cx: &mut TestAppContext) {
     );
 }
 
+fn copy_with_icon() -> Button {
+    Button::with_icon(
+        "copy",
+        Icon::hero(&HeroIconAssets::new(), "clipboard-document").size(crate::theme::IconStep::Sm),
+        "Copy",
+    )
+}
+
+#[test]
+fn a_button_with_an_icon_is_named_by_its_label() {
+    assert_eq!(
+        copy_with_icon().accessible(),
+        &Accessible::labelled(Role::Button, "Copy")
+    );
+}
+
+/// The icon opens the button at its padding, keeps its height, and the
+/// label follows it.
+#[gpui::test]
+fn the_icon_sits_before_the_label_at_the_padding(cx: &mut TestAppContext) {
+    let plain = probe(cx, || target(Button::new("copy", "Copy").small())).1;
+    let plain = plain.debug_bounds("target").expect("laid out");
+    let (_, cx) = probe(cx, || target(copy_with_icon().small()));
+    let button = cx.debug_bounds("target").expect("laid out");
+    let icon = cx
+        .debug_bounds("heroicons/clipboard-document.svg")
+        .expect("the icon is drawn");
+    assert_eq!(f32::from(icon.left() - button.left()), 10.0);
+    assert_eq!(button.size.height, plain.size.height);
+    assert!(
+        button.size.width > plain.size.width + icon.size.width,
+        "the label follows the icon"
+    );
+}
+
 #[gpui::test]
 fn a_click_runs_the_handler_once(cx: &mut TestAppContext) {
     let count = Count::default();

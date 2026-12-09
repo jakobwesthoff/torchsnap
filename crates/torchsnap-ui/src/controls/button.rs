@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `Button` control: a label or an icon that runs a handler.
+//! The `Button` control: a label, an icon or both that runs a handler.
 
 use std::rc::Rc;
 
@@ -26,6 +26,7 @@ use crate::text::label::ScaleStyled;
 enum Content {
     Label(SharedString),
     Icon(Icon),
+    IconLabel(Icon, SharedString),
 }
 
 #[derive(IntoElement)]
@@ -71,6 +72,18 @@ impl Button {
             id.into(),
             Content::Icon(icon),
             Accessible::labelled(Role::Button, aria_label),
+        )
+    }
+
+    /// A button showing `icon` before its `label`. The label is the
+    /// accessible name, as with [`Button::new`]; the icon keeps its own
+    /// colour, as with [`Button::icon`].
+    pub fn with_icon(id: impl Into<ElementId>, icon: Icon, label: impl Into<SharedString>) -> Self {
+        let label = label.into();
+        Self::build(
+            id.into(),
+            Content::IconLabel(icon, label.clone()),
+            Accessible::labelled(Role::Button, label),
         )
     }
 
@@ -207,6 +220,9 @@ impl RenderOnce for Button {
         match self.content {
             Content::Label(label) => button = button.px(px(padding)).child(label),
             Content::Icon(icon) => button = button.w(height).child(icon),
+            Content::IconLabel(icon, label) => {
+                button = button.px(px(padding)).gap(px(6.)).child(icon).child(label);
+            }
         }
         let disabled = self.accessible.disabled;
         if !disabled {

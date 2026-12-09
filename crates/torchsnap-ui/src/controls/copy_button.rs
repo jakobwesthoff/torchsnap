@@ -5,9 +5,9 @@
 //! The `CopyButton`: puts a given text on the clipboard and shows a
 //! confirmation for a moment. A window of an app without text
 //! selection gives every copyable value one of these.
-//! It is a text button, or with [`CopyButton::icon`] a clipboard icon that
-//! turns into a check mark, for a place where a labelled button is too
-//! heavy.
+//! It shows a clipboard icon that turns into a check mark while the copy
+//! is confirmed, before its label, or with [`CopyButton::icon`] alone, for
+//! a place where a labelled button is too heavy.
 
 use std::time::Duration;
 use torchsnap_ui_kit::components::ButtonKind;
@@ -50,7 +50,7 @@ pub struct CopyButton {
     ring_group: Option<(RingGroup, usize)>,
 }
 
-/// The icon of an icon button: a Heroicon of the `sm` step.
+/// The icon of the button: a Heroicon of the `sm` step.
 fn glyph(name: &str, color: Color) -> Icon {
     Icon::hero(&HeroIconAssets::new(), name)
         .size(IconStep::Sm)
@@ -58,8 +58,8 @@ fn glyph(name: &str, color: Color) -> Icon {
 }
 
 impl CopyButton {
-    /// A button showing `label` that copies `text`, then shows
-    /// `copied_label` for [`COPIED_DURATION`].
+    /// A button showing a clipboard icon and `label` that copies `text`,
+    /// then shows a check mark and `copied_label` for [`COPIED_DURATION`].
     pub fn new(
         id: impl Into<ElementId>,
         text: impl Into<SharedString>,
@@ -86,9 +86,8 @@ impl CopyButton {
         self
     }
 
-    /// Shows a clipboard icon in place of the label, a check mark while the
-    /// copy is confirmed. The labels stay the button's accessible name and
-    /// its tooltip.
+    /// Shows the icon without the label. The labels stay the button's
+    /// accessible name and its tooltip.
     #[must_use]
     pub fn icon(mut self) -> Self {
         self.icon = true;
@@ -126,16 +125,16 @@ impl RenderOnce for CopyButton {
             (self.label, "copy-idle")
         };
         let button_id = (self.id.clone(), "button");
+        let (name, color) = if copied {
+            ("check", Color::Accent(Step::of(9)))
+        } else {
+            ("clipboard-document", Color::TextMuted)
+        };
+        let glyph = glyph(name, color);
         let button = if self.icon {
-            let (name, color) = if copied {
-                ("check", Color::Accent(Step::of(9)))
-            } else {
-                ("clipboard-document", Color::TextMuted)
-            };
-            let glyph = glyph(name, color);
             Button::icon(button_id, glyph, label.clone())
         } else {
-            Button::new(button_id, label.clone())
+            Button::with_icon(button_id, glyph, label.clone())
         }
         .kind(ButtonKind::Quiet)
         .with_size(self.size)
