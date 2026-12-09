@@ -168,6 +168,37 @@ fn banded(look: &Style) -> bool {
     look.fill == Some(Color::Selection)
 }
 
+/// Each header label of the grid in tree order, with whether the label is
+/// in the accent and whether the bar under it is filled with it. A header
+/// cell is the one box that holds a text and a box beside it.
+fn headers(session: &TestSession<MonthView>) -> Vec<(String, bool, bool)> {
+    let accent = Color::Accent(Step::of(11));
+    let mut found = Vec::new();
+    session.tree().walk(&mut |node| {
+        if let ui::Primitive::Div(cell) = node
+            && let [ui::Primitive::Text(label), ui::Primitive::Div(bar)] = cell.children.as_slice()
+        {
+            found.push((
+                label.text.as_str().to_owned(),
+                label.color == accent,
+                bar.look.base.fill == Some(accent),
+            ));
+        }
+    });
+    found
+}
+
+/// The headers with `marked` as the one in the accent and underlined.
+fn headers_marking(marked: Option<&str>) -> Vec<(String, bool, bool)> {
+    ["CW", "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+        .into_iter()
+        .map(|name| {
+            let today = Some(name) == marked;
+            (name.to_owned(), today, today)
+        })
+        .collect()
+}
+
 #[test]
 fn the_banner_writes_today_out_in_english_by_default() {
     let gadget = testing::start_with::<Calendar>(|fakes| {
@@ -245,6 +276,26 @@ fn another_month_marks_today_only_where_its_weeks_reach_it() {
     // December.
     let session = opened_on(date(2026, 12, 30), "en", "+1");
     assert_eq!(marked(&session, ringed), [vec!["30"]]);
+}
+
+#[test]
+fn todays_weekday_is_accented_and_underlined_in_the_header() {
+    // 9 December 2026 is a Wednesday.
+    let session = opened_on(date(2026, 12, 9), "en", "");
+    assert_eq!(headers(&session), headers_marking(Some("We")));
+}
+
+#[test]
+fn the_header_marks_today_only_where_the_weeks_reach_it() {
+    let session = opened_on(date(2026, 12, 9), "en", "+1");
+    assert_eq!(headers(&session), headers_marking(None));
+    let session = opened_on(date(2026, 12, 9), "en", "2027-03");
+    assert_eq!(headers(&session), headers_marking(None));
+
+    // As the band and the ring, the mark follows today into the first
+    // week of January 2027, which holds Wednesday 30 December.
+    let session = opened_on(date(2026, 12, 30), "en", "+1");
+    assert_eq!(headers(&session), headers_marking(Some("We")));
 }
 
 #[test]

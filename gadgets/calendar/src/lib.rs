@@ -8,7 +8,8 @@
 // Typing "cal " opens a month calendar. A band at the top writes
 // today out with its ISO week and its day of the year; under it
 // the month's weeks, Monday first, in square cells with the ISO
-// week numbers in front. Today is a ring and its week a band.
+// week numbers in front. Today is a ring, its week a band and its
+// weekday's name in the header accented and underlined.
 //
 // The text after the prefix picks the month: "3" is March of
 // this year, "2027-02" a month of any year, "+1" and "-12" count
@@ -306,6 +307,28 @@ const HEADER_HEIGHT: f32 = 24.0;
 const TITLE_HEIGHT: f32 = 28.0;
 /// Sunday's place in a week that starts on Monday.
 const SUNDAY: usize = 6;
+/// The bar under today's weekday name.
+const UNDERLINE_WIDTH: f32 = 14.0;
+const UNDERLINE_HEIGHT: f32 = 2.0;
+
+/// A name above the grid's columns in a cell of `width`, with the slot of
+/// the bar under it. The bar shows when `underlined`. Every label keeps
+/// the slot, so the names of a row stand at one height whichever of them
+/// carries the bar.
+fn header_label(width: f32, name: &str, weight: Weight, color: Color, underlined: bool) -> Node {
+    let mut bar = centred(UNDERLINE_WIDTH, UNDERLINE_HEIGHT, Vec::new());
+    if underlined {
+        bar.look.base = Style {
+            fill: Some(Color::Accent(Step::of(11))),
+            radius: Some(Radius::Full),
+            ..Style::default()
+        };
+    }
+    let name = text(name, TextSize::Xs, weight, color);
+    let mut cell = centred(width, HEADER_HEIGHT, vec![name, Node::from(bar)]);
+    cell.layout.gap = Space::Points(3.0);
+    Node::from(cell)
+}
 
 impl MonthView {
     /// Today written out with its week and its day of the year. It stays
@@ -376,30 +399,37 @@ impl MonthView {
         title.layout.padding.left = Space::Points(8.0);
         title.sizing.size.height = Size::Points(TITLE_HEIGHT);
 
-        let label = |width, name: &str, weight, color| {
-            let name = text(name, TextSize::Xs, weight, color);
-            Node::from(centred(width, HEADER_HEIGHT, vec![name]))
-        };
-        let mut header = vec![label(
+        // Today's weekday is marked in the header wherever the band of its
+        // week shows, a paged month's grid included.
+        let weeks = weeks_of(self.month);
+        let todays_column = weeks
+            .iter()
+            .any(|week| week.contains(&self.today))
+            .then(|| self.today.weekday().num_days_from_monday() as usize);
+        let mut header = vec![header_label(
             WEEK_WIDTH,
             self.texts.week,
             Weight::Regular,
             Color::TextMuted,
+            false,
         )];
         for (weekday, name) in self.texts.weekdays_short.into_iter().enumerate() {
-            let color = if weekday == SUNDAY {
+            let today = todays_column == Some(weekday);
+            let color = if today {
+                Color::Accent(Step::of(11))
+            } else if weekday == SUNDAY {
                 Color::Danger(Step::of(11))
             } else {
                 Color::Text
             };
-            header.push(label(CELL, name, Weight::Semibold, color));
+            header.push(header_label(CELL, name, Weight::Semibold, color, today));
         }
 
         let mut rows = vec![
             Node::from(title),
             Node::from(flex(Axis::Horizontal, 0.0, header)),
         ];
-        rows.extend(weeks_of(self.month).into_iter().map(|week| self.week(week)));
+        rows.extend(weeks.into_iter().map(|week| self.week(week)));
         let mut grid = column(rows);
         grid.sizing.size.width = Size::Points(WEEK_WIDTH + 7.0 * CELL);
         grid.sizing.shrink = 0.0;
