@@ -32,6 +32,7 @@ macro_rules! say {
 mod checks {
     use std::ffi::c_void;
     use std::ptr::NonNull;
+    use std::time::{Duration, Instant};
 
     use objc2::MainThreadMarker;
     use objc2::rc::Retained;
@@ -42,7 +43,7 @@ mod checks {
         NSView, NSWindow, NSWindowAnimationBehavior, NSWindowButton, NSWindowCollectionBehavior,
         NSWindowStyleMask,
     };
-    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    use objc2_foundation::{NSDate, NSPoint, NSRect, NSRunLoop, NSSize};
     use raw_window_handle::{AppKitWindowHandle, RawWindowHandle, WebWindowHandle};
     use torchsnap_platform::macos::window::MacWindow;
     use torchsnap_platform::{NativeWindow, PlatformError, Rect};
@@ -428,6 +429,14 @@ mod checks {
     // set_regular_activation
     // =========================================================
 
+    /// How long the Accessory check waits for the policy to read back.
+    /// Under load, with many test processes starting at once in a GUI
+    /// session, macOS applies the switch a little later: in 2,000
+    /// parallel runs (2026-12-09) 39 read back Prohibited at first and
+    /// Accessory after at most 33 ms. The wait turns the main run loop, so a
+    /// late switch passes and one that never lands still fails.
+    const POLICY_SETTLE: Duration = Duration::from_secs(1);
+
     fn set_regular_activation_false_selects_accessory(mtm: MainThreadMarker) {
         let app = NSApplication::sharedApplication(mtm);
         let start = app.activationPolicy();
@@ -443,7 +452,13 @@ mod checks {
 
         MacWindow::new(mtm).set_regular_activation(false);
 
-        let after = app.activationPolicy();
+        let called = Instant::now();
+        let mut after = app.activationPolicy();
+        while after != NSApplicationActivationPolicy::Accessory && called.elapsed() < POLICY_SETTLE
+        {
+            NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
+            after = app.activationPolicy();
+        }
         app.setActivationPolicy(start);
         assert_eq!(
             after,
