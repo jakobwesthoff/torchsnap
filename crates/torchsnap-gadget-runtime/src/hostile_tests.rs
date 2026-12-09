@@ -22,7 +22,7 @@ use super::*;
 use crate::runtime::WasmRuntime;
 use torchsnap_base::console::Level;
 use torchsnap_base::console::testing::collecting_console;
-use torchsnap_gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
 use crate::runtime::lane::{MAX_UNDELIVERED, NOTIFY_DELAY};
 use crate::runtime::requests::{MAX_RUNNING_NETWORK_REQUESTS, MAX_WAITING_NETWORK_REQUESTS};
@@ -31,17 +31,17 @@ use torchsnap_gadget_ui::limits::{
 };
 
 type Opened = (
-    torchsnap_host_api::views::ViewMessage,
+    torchsnap_gadget_services::host_api::views::ViewMessage,
     torchsnap_base::console::Collector,
 );
 
 /// Capabilities that let the fixture import `http`: one origin that no
 /// request of these tests reaches.
-fn hostile_caps(origin: &str) -> Arc<torchsnap_caps::ProvisionedCaps> {
-    Arc::new(torchsnap_caps::ProvisionedCaps {
-        http: Some(Arc::new(torchsnap_caps::HttpCap::new(vec![
-            origin.to_owned(),
-        ]))),
+fn hostile_caps(origin: &str) -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
+    Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+        http: Some(Arc::new(torchsnap_gadget_services::caps::HttpCap::new(
+            vec![origin.to_owned()],
+        ))),
         ..test_caps_inner()
     })
 }
@@ -83,9 +83,9 @@ fn open_hostile(
     bridge: &WasmGadgetBridge,
     argument: &str,
 ) -> (
-    torchsnap_host_api::views::SessionId,
+    torchsnap_gadget_services::host_api::views::SessionId,
     Views,
-    torchsnap_host_api::views::ViewMessage,
+    torchsnap_gadget_services::host_api::views::ViewMessage,
 ) {
     let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
     let id = Gadget::view_sessions(bridge)
@@ -105,8 +105,12 @@ fn first_of(argument: &str) -> Opened {
 
 /// What an update message says: whether a tree was accepted, why one was
 /// refused, and what the image store holds.
-fn outcome_of(message: &torchsnap_host_api::views::ViewMessage) -> (bool, Option<String>) {
-    let torchsnap_host_api::views::ViewMessage::Update { tree, refused, .. } = message else {
+fn outcome_of(
+    message: &torchsnap_gadget_services::host_api::views::ViewMessage,
+) -> (bool, Option<String>) {
+    let torchsnap_gadget_services::host_api::views::ViewMessage::Update { tree, refused, .. } =
+        message
+    else {
         panic!("an update, got {message:?}");
     };
     (tree.is_some(), refused.clone())
@@ -160,7 +164,7 @@ fn a_tree_nested_past_the_parsers_limit_is_refused_and_the_session_stays_open() 
     // The session is open: a message after the refusal gets its update.
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Message("count".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Message("count".into()),
         None,
     );
     let next = next_view_message(&mut received);
@@ -179,7 +183,9 @@ fn a_search_answer_nested_past_the_parsers_limit_shows_nothing_and_says_why() {
         !matches!(
             answer,
             Some(GadgetResponse::WithInline {
-                inline: torchsnap_host_api::commands::types::InlineAnswer::Offer(_),
+                inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(
+                    _
+                ),
                 ..
             })
         ),
@@ -241,9 +247,11 @@ fn a_list_of_the_most_rows_is_accepted_and_one_more_is_refused() {
 
 #[test]
 fn an_image_of_the_most_bytes_is_kept_and_one_byte_more_is_not() {
-    let big = torchsnap_host_api::views::ImageSource::Key("big".into());
-    let images = |message: &torchsnap_host_api::views::ViewMessage| {
-        let torchsnap_host_api::views::ViewMessage::Update { images, .. } = message else {
+    let big = torchsnap_gadget_services::host_api::views::ImageSource::Key("big".into());
+    let images = |message: &torchsnap_gadget_services::host_api::views::ViewMessage| {
+        let torchsnap_gadget_services::host_api::views::ViewMessage::Update { images, .. } =
+            message
+        else {
             panic!("an update, got {message:?}");
         };
         images.contains_key(&big)
@@ -295,7 +303,7 @@ fn a_search_answer_with_bidirectional_controls_is_refused_as_well() {
     let answer = bridge.search("hx:bidi", None);
 
     let Some(GadgetResponse::WithInline {
-        inline: torchsnap_host_api::commands::types::InlineAnswer::Refused(reason),
+        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Refused(reason),
         ..
     }) = answer
     else {
@@ -338,7 +346,9 @@ fn a_catalog_over_the_cap_is_refused_and_the_gadget_is_told() {
     let mut publish = |count: usize| {
         sessions.send(
             id,
-            torchsnap_host_api::views::UiEvent::Message(format!("publish:{count}")),
+            torchsnap_gadget_services::host_api::views::UiEvent::Message(format!(
+                "publish:{count}"
+            )),
             None,
         );
         format!("{:?}", next_view_message(&mut received))
@@ -397,7 +407,7 @@ fn a_view_update_that_loops_is_cut_and_the_gadget_is_turned_off() {
 
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Message("loop".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Message("loop".into()),
         None,
     );
 
@@ -449,7 +459,7 @@ fn turning_the_gadget_off_while_its_view_loops_returns_near_the_teardown_limit()
     let lane = bridge.lane().expect("lane");
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Message("loop".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Message("loop".into()),
         None,
     );
     assert!(
@@ -483,7 +493,7 @@ fn a_gadget_that_notifies_its_view_two_hundred_times_is_held_to_a_queue_and_told
 
     sessions.send(
         id,
-        torchsnap_host_api::views::UiEvent::Message("storm".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Message("storm".into()),
         None,
     );
     // The host says so for each notify it dropped, in the storm's call.
@@ -502,7 +512,7 @@ fn a_gadget_that_notifies_its_view_two_hundred_times_is_held_to_a_queue_and_told
     let mut taken_by_now = || -> usize {
         sessions.send(
             id,
-            torchsnap_host_api::views::UiEvent::Message("count".into()),
+            torchsnap_gadget_services::host_api::views::UiEvent::Message("count".into()),
             None,
         );
         let mut shown = String::new();
@@ -548,7 +558,7 @@ fn requests_from_a_view_update_start_up_to_the_cap_and_refuse_the_rest() {
 
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Message(format!(
+        torchsnap_gadget_services::host_api::views::UiEvent::Message(format!(
             "http:{}:{}",
             server.url("/slow"),
             allowed + 4
@@ -644,7 +654,7 @@ fn the_images_a_view_keeps_live_stay_within_the_budget() {
 
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Message(format!(
+        torchsnap_gadget_services::host_api::views::UiEvent::Message(format!(
             "images:{}:{MAX_IMAGE_BYTES}",
             fit + 1
         )),
@@ -652,7 +662,8 @@ fn the_images_a_view_keeps_live_stay_within_the_budget() {
     );
 
     let message = next_view_message(&mut received);
-    let torchsnap_host_api::views::ViewMessage::Update { images, .. } = &message else {
+    let torchsnap_gadget_services::host_api::views::ViewMessage::Update { images, .. } = &message
+    else {
         panic!("an update, got {message:?}");
     };
     let held: u64 = images.values().map(|bytes| bytes.len() as u64).sum();
@@ -661,8 +672,8 @@ fn the_images_a_view_keeps_live_stay_within_the_budget() {
 }
 
 /// The request to open the view `hx` with `argument`.
-fn open_request(argument: &str) -> torchsnap_host_api::views::OpenView {
-    torchsnap_host_api::views::OpenView {
+fn open_request(argument: &str) -> torchsnap_gadget_services::host_api::views::OpenView {
+    torchsnap_gadget_services::host_api::views::OpenView {
         surface: Default::default(),
         view: "hx".into(),
         argument: Some(argument.into()),

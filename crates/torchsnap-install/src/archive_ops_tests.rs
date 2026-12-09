@@ -130,7 +130,7 @@ fn startup_processing_deletes_state_settings_and_marker() {
 #[test]
 fn startup_processing_deletes_the_usage_history_of_the_gadget() {
     use torchsnap_base::settings::notifier::SettingsNotifier;
-    use torchsnap_host_api::frecency::FrecencyStore;
+    use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 
     let (root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");

@@ -58,16 +58,18 @@ use torchsnap_gadget_ui::View;
 
 use crate::platform::clipboard::ClipboardPlatform;
 use torchsnap_base::settings::SettingsInit;
-use torchsnap_caps::{CapRequest, ProvisionedCaps};
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
-use torchsnap_host_api::views::{ErasedUi, ViewHost};
+use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, EntryActions, NativeOutcome,
+};
+use torchsnap_gadget_services::host_api::views::{ErasedUi, ViewHost};
 
 use self::schema::PLUGIN_ID;
 use self::storage::SharedState;
 use self::view::{ClipboardViews, HistoryMsg, HistoryView, PreviewBook, StateCell};
 use self::watcher::WatcherHandler;
 
-use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 
 /// How often the retention cleanup runs to delete expired entries.
 /// Chosen to be infrequent enough to be negligible, but frequent enough
@@ -338,8 +340,8 @@ pub fn gadget_id() -> &'static GadgetId {
     &schema::ID
 }
 
-pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
-    torchsnap_host_api::gadget_contract::GadgetMetadata {
+pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
+    torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
         id: PLUGIN_ID,
         label: "Clipboard",
         description: "Clipboard history with search and paste",
@@ -359,13 +361,17 @@ impl Gadget for ClipboardGadget {
         default_settings(settings)
     }
 
-    fn shortcuts(&self) -> Vec<torchsnap_host_api::gadget_contract::GadgetShortcut> {
-        vec![torchsnap_host_api::gadget_contract::GadgetShortcut {
-            id: "open-clipboard".into(),
-            label: "Open Clipboard History".into(),
-            default_shortcut: "CmdOrCtrl+Shift+V".into(),
-            settings_key: "shortcut.open-clipboard".into(),
-        }]
+    fn shortcuts(
+        &self,
+    ) -> Vec<torchsnap_gadget_services::host_api::gadget_contract::GadgetShortcut> {
+        vec![
+            torchsnap_gadget_services::host_api::gadget_contract::GadgetShortcut {
+                id: "open-clipboard".into(),
+                label: "Open Clipboard History".into(),
+                default_shortcut: "CmdOrCtrl+Shift+V".into(),
+                settings_key: "shortcut.open-clipboard".into(),
+            },
+        ]
     }
 
     fn settings_page(&self) -> Option<torchsnap_base::settings::page::SettingsPage> {

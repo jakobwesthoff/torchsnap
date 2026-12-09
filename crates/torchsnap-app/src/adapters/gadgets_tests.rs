@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::ids::gid;
-use torchsnap_gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
 use std::sync::LazyLock;
 
@@ -111,8 +111,8 @@ fn the_icon_file_is_read_under_the_icon_size_limit() {
 
 #[test]
 fn an_icon_entry_that_declares_an_absurd_size_is_read_without_panicking() {
-    use torchsnap_gadget_source::source::ArchiveSource;
-    use torchsnap_gadget_source::test_helpers::write_archive_declaring;
+    use torchsnap_gadget_services::gadget_source::source::ArchiveSource;
+    use torchsnap_gadget_services::gadget_source::test_helpers::write_archive_declaring;
 
     let manifest = r#"
             [gadget]
@@ -208,7 +208,7 @@ fn the_port_reads_by_gadget_id_and_knows_no_other() {
     let dir = gadget_dir("icon.png", &[("icon.png", b"picture")]);
     let source: Arc<dyn GadgetSource> =
         Arc::new(DirectorySource::open(dir.path()).expect("the gadget opens"));
-    let registry = torchsnap_gadget_source::source_registry::new_registry();
+    let registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
     registry
         .write()
         .expect("nothing else holds the registry")
@@ -246,11 +246,11 @@ use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_builtin_gadgets::{ErasedSearch, Gadget, GadgetEffectSink};
 use torchsnap_gadget_host::ProvisioningContext;
-use torchsnap_host_api::commands::types::NativeOutcome;
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes};
-use torchsnap_images::icons::IconCache;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, HostNotes};
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 /// A native gadget that claims the search prefix `pr`, keeps what the
 /// host hands it for reporting problems and notes, and answers the
@@ -345,7 +345,7 @@ fn host_fixture() -> HostFixture {
     let fake = torchsnap_platform::fake::Fake::new();
     let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
     let (events, received) = broadcast::channel(8);
-    let services: Arc<dyn torchsnap_host_api::host::HostServices> =
+    let services: Arc<dyn torchsnap_gadget_services::host_api::host::HostServices> =
         Arc::new(crate::adapters::host_services::GpuiHostServices::new(
             AppDirs {
                 home_dir: dir.path().into(),
@@ -385,7 +385,7 @@ fn host_fixture() -> HostFixture {
     host.initialize_and_start(context);
     let port = CoreGadgets::new(
         Arc::new(host),
-        torchsnap_gadget_source::source_registry::new_registry(),
+        torchsnap_gadget_services::gadget_source::source_registry::new_registry(),
         events,
     );
     HostFixture {

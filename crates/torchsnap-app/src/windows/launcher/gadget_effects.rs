@@ -9,7 +9,7 @@
 use gpui::App;
 use torchsnap_builtin_gadgets::UserStamp;
 use torchsnap_gadget_runtime::manifest::GadgetId;
-use torchsnap_host_api::commands::types::Effect;
+use torchsnap_gadget_services::host_api::commands::types::Effect;
 
 use super::session;
 

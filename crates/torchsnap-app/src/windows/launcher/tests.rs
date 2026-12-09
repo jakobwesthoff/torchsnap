@@ -2288,7 +2288,7 @@ fn typing_and_moving_the_selection_are_interactions(cx: &mut TestAppContext) {
 
 fn apply_background(
     stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
-    effects: Vec<torchsnap_host_api::commands::types::Effect>,
+    effects: Vec<torchsnap_gadget_services::host_api::commands::types::Effect>,
     cx: &mut TestAppContext,
 ) {
     cx.update(|cx| gadget_effects::apply(&gid("calc"), stamp, effects, cx));
@@ -2302,7 +2302,7 @@ fn a_dismiss_with_the_stamp_of_the_latest_interaction_hides_the_launcher(cx: &mu
 
     apply_background(
         Some(stamp),
-        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
+        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
         cx,
     );
 
@@ -2318,7 +2318,7 @@ fn a_dismiss_after_a_later_interaction_leaves_the_launcher(cx: &mut TestAppConte
 
     apply_background(
         Some(stamp),
-        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
+        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
         cx,
     );
 
@@ -2331,7 +2331,7 @@ fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
 
     apply_background(
         None,
-        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
+        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
         cx,
     );
 
@@ -2342,7 +2342,7 @@ fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
 fn an_effect_a_background_call_cannot_have_is_dropped_with_the_rest_applied(
     cx: &mut TestAppContext,
 ) {
-    use torchsnap_host_api::commands::types::Effect;
+    use torchsnap_gadget_services::host_api::commands::types::Effect;
     let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
     let stamp = interactions(cx).bump();
 
@@ -2379,8 +2379,10 @@ fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
     apply_background(
         Some(stamp),
         vec![
-            torchsnap_host_api::commands::types::Effect::Dismiss,
-            torchsnap_host_api::commands::types::Effect::ShowMessage("done".into()),
+            torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
+            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
+                "done".into(),
+            ),
         ],
         cx,
     );
@@ -2400,8 +2402,10 @@ fn a_launcher_shown_again_ignores_the_stamp_taken_before_it_was_hidden(cx: &mut 
     apply_background(
         Some(stamp),
         vec![
-            torchsnap_host_api::commands::types::Effect::Dismiss,
-            torchsnap_host_api::commands::types::Effect::ShowMessage("late".into()),
+            torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss,
+            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
+                "late".into(),
+            ),
         ],
         cx,
     );
@@ -2469,9 +2473,11 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
     let stamp = interactions(cx).bump();
     apply_background(
         Some(stamp),
-        vec![torchsnap_host_api::commands::types::Effect::ShowMessage(
-            "lookup failed".into(),
-        )],
+        vec![
+            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
+                "lookup failed".into(),
+            ),
+        ],
         cx,
     );
 
@@ -2486,9 +2492,11 @@ fn a_message_without_a_live_stamp_never_reaches_the_footer(cx: &mut TestAppConte
     let stale = counter.bump();
     counter.bump();
     let message = || {
-        vec![torchsnap_host_api::commands::types::Effect::ShowMessage(
-            "late".into(),
-        )]
+        vec![
+            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
+                "late".into(),
+            ),
+        ]
     };
 
     apply_background(None, message(), cx);
@@ -2505,9 +2513,11 @@ fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(cx: &mut 
     let stamp = interactions(cx).bump();
     apply_background(
         Some(stamp),
-        vec![torchsnap_host_api::commands::types::Effect::ShowMessage(
-            "lookup failed".into(),
-        )],
+        vec![
+            torchsnap_gadget_services::host_api::commands::types::Effect::ShowMessage(
+                "lookup failed".into(),
+            ),
+        ],
         cx,
     );
 

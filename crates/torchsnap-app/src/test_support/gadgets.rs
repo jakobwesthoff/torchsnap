@@ -14,7 +14,7 @@ use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use torchsnap_gadget_host::LoadFailure;
 use torchsnap_gadget_runtime::manifest::GadgetId;
-use torchsnap_gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 
 use gpui::{App, AppContext as _, Entity};
 

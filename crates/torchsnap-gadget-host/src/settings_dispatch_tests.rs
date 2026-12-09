@@ -11,7 +11,7 @@ use tokio::sync::broadcast;
 
 use super::*;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
-use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 
 fn change(key: &str, value: Value) -> SettingChange {
     SettingChange {

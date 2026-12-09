@@ -10,10 +10,10 @@ use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
-use torchsnap_caps::OpenerCap;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
-use torchsnap_host_api::commands::types::Action;
-use torchsnap_host_api::host::HostError;
+use torchsnap_gadget_services::caps::OpenerCap;
+use torchsnap_gadget_services::host_api::commands::types::Action;
+use torchsnap_gadget_services::host_api::host::HostError;
 
 #[test]
 fn app_opens_on_enter_and_reveals_on_cmd_enter() {
@@ -283,10 +283,12 @@ fn a_relative_id_is_refused_before_the_opener_runs() {
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let backend = |calls: &Arc<std::sync::atomic::AtomicUsize>| -> Box<_> {
         let calls = Arc::clone(calls);
-        Box::new(move |_: &str, _: &torchsnap_host_api::host::OpenLimit| {
-            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Ok(())
-        })
+        Box::new(
+            move |_: &str, _: &torchsnap_gadget_services::host_api::host::OpenLimit| {
+                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Ok(())
+            },
+        )
     };
     let opener = OpenerCap::from_closures(
         OpenerPermissionsDef {
@@ -739,7 +741,9 @@ fn a_retry_stamp_further_ahead_than_the_retry_interval_is_ignored() {
 /// `discover`. A call that does not wait reaches it at once.
 const NO_CALL_WINDOW: Duration = Duration::from_millis(300);
 
-fn rescan(gadget: &AppLauncherGadget) -> torchsnap_host_api::gadget_contract::SettingsActionReply {
+fn rescan(
+    gadget: &AppLauncherGadget,
+) -> torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply {
     gadget
         .settings_action("rescan")
         .expect("the page's action answers")

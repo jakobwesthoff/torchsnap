@@ -29,8 +29,8 @@ use crate::gadget_notes::{GadgetNotes, NOTE_WINDOW};
 
 use crate::timer_set::{Fire, TimerSet};
 use torchsnap_base::recurring::RecurringWork;
-use torchsnap_host_api::user_stamp::UserStamp;
-use torchsnap_host_api::views::{
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_gadget_services::host_api::views::{
     Activated, CallKind, CollectionExcerpt, EndReason, HostView, ImageSource, LinkRefused,
     MAX_SESSIONS, MAX_WOKEN, OpenRefused, OpenView, QueuedEvent, SessionId, SessionOutcome,
     TreeReply, UiEvent, UiQueued, UpdateEntry, ViewActions, ViewImages, ViewMessage, ViewSink,
@@ -1351,7 +1351,7 @@ fn subscribe(
     timers: &SessionTimers,
     id: SessionId,
     slot: &mut SessionSlot,
-    reply: &torchsnap_host_api::views::SessionReply,
+    reply: &torchsnap_gadget_services::host_api::views::SessionReply,
 ) -> Vec<String> {
     let set = slot
         .subscribed
@@ -1553,7 +1553,7 @@ struct Answered {
 fn publish(
     id: SessionId,
     slot: &mut SessionSlot,
-    reply: torchsnap_host_api::views::SessionReply,
+    reply: torchsnap_gadget_services::host_api::views::SessionReply,
     entry: UpdateEntry,
     answered: Answered,
 ) -> (ViewMessage, Judged) {

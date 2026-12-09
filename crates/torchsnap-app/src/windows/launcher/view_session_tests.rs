@@ -26,7 +26,7 @@ use torchsnap_ui_kit::{Icon, Slot};
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
 use torchsnap_base::error::SharedError;
 use torchsnap_builtin_gadgets::UserStamp;
-use torchsnap_host_api::views::ParsedMarkdown;
+use torchsnap_gadget_services::host_api::views::ParsedMarkdown;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui_kit::components::{List, ListEntry, Subtitle, list, list_entry};
 use torchsnap_ui_kit::primitives::{DivProps, ImageSource, TextProps};

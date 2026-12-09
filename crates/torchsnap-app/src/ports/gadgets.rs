@@ -16,7 +16,7 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use torchsnap_builtin_gadgets::{PrefixClaim, SettingsActionReply};
 use torchsnap_gadget_host::LoadFailure;
-use torchsnap_gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 
 /// What a settings page's stats item shows: a display-only tree of
 /// primitives.

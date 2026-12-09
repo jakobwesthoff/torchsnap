@@ -45,7 +45,7 @@ fn search(instance: &WasmGadgetInstance, query: &str) -> anyhow::Result<()> {
         .search(
             query,
             None,
-            torchsnap_host_api::entry_store::SearchOrder::Latest,
+            torchsnap_gadget_services::host_api::entry_store::SearchOrder::Latest,
         )
         .map(|_| ())
 }
@@ -249,18 +249,18 @@ struct ClipboardGate {
 
 impl ClipboardGate {
     /// The default test capabilities with this gate as the clipboard.
-    fn caps() -> (Arc<torchsnap_caps::ProvisionedCaps>, Self) {
+    fn caps() -> (Arc<torchsnap_gadget_services::caps::ProvisionedCaps>, Self) {
         let (arrive, arrived) = std::sync::mpsc::channel();
         let (pass, passes) = std::sync::mpsc::channel::<()>();
         let passes = std::sync::Mutex::new(passes);
         let defaults = GadgetState::default_for_test().caps().clone();
-        let caps = Arc::new(torchsnap_caps::ProvisionedCaps {
+        let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
             opener: defaults.opener.clone(),
             http: defaults.http.clone(),
             filesystem: defaults.filesystem.clone(),
             command: defaults.command.clone(),
-            clipboard: Some(Arc::new(torchsnap_caps::ClipboardCap::new(Box::new(
-                move |_text| {
+            clipboard: Some(Arc::new(
+                torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(move |_text| {
                     torchsnap_base::best_effort::discard(arrive.send(()), "the test may be over");
                     torchsnap_base::best_effort::discard(
                         passes
@@ -270,8 +270,8 @@ impl ClipboardGate {
                         "a test that failed lets the write go on its own",
                     );
                     Ok(())
-                },
-            )))),
+                })),
+            )),
             sql_storage: defaults.sql_storage.clone(),
             website_metadata: defaults.website_metadata.clone(),
             icon_cache: defaults.icon_cache.clone(),
@@ -506,7 +506,7 @@ fn a_looping_enable_reaches_settings_with_the_time_limit() {
         answers_within_ten_seconds(move || instance.enable()).expect_err("enable never returns");
 
     let message = error
-        .downcast_ref::<torchsnap_host_api::gadget_contract::GadgetMessage>()
+        .downcast_ref::<torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage>()
         .unwrap_or_else(|| panic!("no gadget message in {error:#}"));
     assert!(message.0.contains("time limit"), "{}", message.0);
 }
@@ -622,7 +622,7 @@ fn instance_recorded_under(
 /// [`instance_recorded_under`] with `caps`.
 fn instance_recorded_with(
     limits: GuestLimits,
-    caps: Arc<torchsnap_caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> (
     Arc<WasmRuntime>,
     WasmGadgetInstance,
@@ -665,7 +665,8 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
     let (_runtime, instance, collector) = instance_recorded_with(slow_search_limits(), caps);
     // The reports reach the card through the host's notes, whose changes
     // the test hears, so it waits for the report instead of for time.
-    let notes = Arc::new(torchsnap_host_api::gadget_status::ProblemNotes::default());
+    let notes =
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
     let (changed, changes) = std::sync::mpsc::channel();
     let changed = std::sync::Mutex::new(changed);
     notes.set_on_change(move || {
@@ -674,11 +675,13 @@ fn a_search_past_its_slow_time_is_reported_and_so_is_its_end() {
             "the test may be over",
         );
     });
-    instance.set_host_notes(torchsnap_host_api::gadget_status::HostNotes::new(
-        &gid("bounds-gadget"),
-        Arc::clone(&notes),
-        collector.log(),
-    ));
+    instance.set_host_notes(
+        torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
+            &gid("bounds-gadget"),
+            Arc::clone(&notes),
+            collector.log(),
+        ),
+    );
     let instance = Arc::new(instance);
 
     let writing = Arc::clone(&instance);

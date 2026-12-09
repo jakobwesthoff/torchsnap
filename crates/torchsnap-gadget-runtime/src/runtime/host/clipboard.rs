@@ -11,7 +11,7 @@
 // =========================================================
 
 use crate::bindings;
-use torchsnap_caps::ClipboardCapError;
+use torchsnap_gadget_services::caps::ClipboardCapError;
 
 use super::super::GadgetState;
 

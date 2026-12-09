@@ -17,7 +17,7 @@ use anyhow::{Context as _, Result};
 use clipboard_rs::{ClipboardContext, ClipboardHandler};
 
 use crate::platform::clipboard::ClipboardPlatform;
-use torchsnap_host_api::views::ViewHost;
+use torchsnap_gadget_services::host_api::views::ViewHost;
 
 use super::WatcherLifecycle;
 use super::formats;

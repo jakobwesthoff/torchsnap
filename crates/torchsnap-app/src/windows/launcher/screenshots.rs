@@ -21,7 +21,7 @@ use gpui::{
     size,
 };
 use image::RgbaImage;
-use torchsnap_host_api::views::ParsedMarkdown;
+use torchsnap_gadget_services::host_api::views::ParsedMarkdown;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;

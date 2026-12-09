@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 
 use torchsnap_gadget_manifest::Manifest;
-use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_gadget_services::gadget_source::source::{ArchiveSource, GadgetSource};
 
 /// Largest archive file accepted for installation. Bundled gadgets
 /// are well under 1 MiB, so this leaves wide headroom while bounding

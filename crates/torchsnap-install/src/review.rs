@@ -19,7 +19,7 @@ use std::sync::Arc;
 use super::decision::{InstallDecision, VersionRelation};
 use super::provenance::Provenance;
 use torchsnap_gadget_manifest::{ArgvConstraint, GadgetId, Manifest, PermissionsDef};
-use torchsnap_gadget_source::source::GadgetSource;
+use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 
 // =========================================================
 // Permissions
@@ -89,8 +89,8 @@ impl CommandLimits {
         max_stdin_bytes: Option<u64>,
     ) -> Self {
         Self {
-            timeout_ms: torchsnap_caps::timeout_ceiling_ms(timeout_ms_max),
-            output_bytes: torchsnap_caps::output_ceiling_bytes(max_output_bytes),
+            timeout_ms: torchsnap_gadget_services::caps::timeout_ceiling_ms(timeout_ms_max),
+            output_bytes: torchsnap_gadget_services::caps::output_ceiling_bytes(max_output_bytes),
             stdin_bytes: max_stdin_bytes,
         }
     }
@@ -308,7 +308,7 @@ pub fn private_place(origin: &str) -> Option<PrivatePlace> {
     .to_canonical();
     if ip.is_loopback() {
         Some(PrivatePlace::ThisMachine)
-    } else if torchsnap_network::is_private(ip) {
+    } else if torchsnap_gadget_services::network::is_private(ip) {
         Some(PrivatePlace::LocalNetwork)
     } else {
         None

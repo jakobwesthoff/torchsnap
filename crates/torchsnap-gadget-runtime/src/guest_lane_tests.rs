@@ -40,8 +40,8 @@ fn an_event_with_a_caller_has_no_label() {
 
 // ----- markdown links ---------------------------------------------------
 
-use torchsnap_caps::OpenerCap;
-use torchsnap_host_api::views::LinkRefused;
+use torchsnap_gadget_services::caps::OpenerCap;
+use torchsnap_gadget_services::host_api::views::LinkRefused;
 
 /// Views whose opener takes `schemes` and reports each opened URL.
 fn opening_views(schemes: &[&str]) -> (ViewTrees, std::sync::mpsc::Receiver<String>) {

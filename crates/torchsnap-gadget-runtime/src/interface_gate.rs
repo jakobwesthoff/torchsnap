@@ -23,7 +23,7 @@ use torchsnap_gadget_manifest::GadgetId;
 use wasmtime::Engine;
 use wasmtime::component::Component;
 
-use torchsnap_caps::ProvisionedCaps;
+use torchsnap_gadget_services::caps::ProvisionedCaps;
 
 // =========================================================
 // Constants

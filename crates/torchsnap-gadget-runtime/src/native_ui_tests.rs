@@ -9,8 +9,10 @@ use torchsnap_gadget_manifest::test_support::gid;
 
 use super::*;
 use torchsnap_base::console::Collector;
-use torchsnap_host_api::views::native::testing::{Notes, NotesMsg, NotesView, action, request};
-use torchsnap_host_api::views::{UiEvent, ViewHost, ViewMessage};
+use torchsnap_gadget_services::host_api::views::native::testing::{
+    Notes, NotesMsg, NotesView, action, request,
+};
+use torchsnap_gadget_services::host_api::views::{UiEvent, ViewHost, ViewMessage};
 
 type Messages = tokio::sync::mpsc::UnboundedReceiver<ViewMessage>;
 
@@ -147,7 +149,7 @@ fn a_panic_in_a_native_view_ends_its_session_as_failed() {
     assert!(matches!(
         next(&mut messages),
         ViewMessage::Ended {
-            reason: torchsnap_host_api::views::EndReason::Failed,
+            reason: torchsnap_gadget_services::host_api::views::EndReason::Failed,
             ..
         }
     ));
@@ -199,7 +201,7 @@ fn stop_ends_the_sessions_and_closes_each_opened_view_once() {
     assert!(matches!(
         next(&mut messages),
         ViewMessage::Ended {
-            reason: torchsnap_host_api::views::EndReason::Disabled,
+            reason: torchsnap_gadget_services::host_api::views::EndReason::Disabled,
             ..
         }
     ));
@@ -278,14 +280,14 @@ fn a_view_whose_close_panics_leaves_a_warning_and_the_stop_ends() {
 #[test]
 fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let services = Arc::new(torchsnap_host_api::host::testing::RecordingHost::rooted_at(
-        dir.path(),
-    ));
+    let services = Arc::new(
+        torchsnap_gadget_services::host_api::host::testing::RecordingHost::rooted_at(dir.path()),
+    );
     let views = super::NativeViews::new(
-        Arc::new(torchsnap_host_api::views::ViewHost::<
-            torchsnap_host_api::views::native::testing::NotesView,
+        Arc::new(torchsnap_gadget_services::host_api::views::ViewHost::<
+            torchsnap_gadget_services::host_api::views::native::testing::NotesView,
         >::new(
-            torchsnap_host_api::views::native::testing::Notes::with(&[]),
+            torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&[]),
         )),
         &gid("notes"),
         torchsnap_base::console::Collector::new(true).log(),
@@ -299,7 +301,7 @@ fn a_native_gadget_s_views_may_open_any_link_the_link_rule_passes() {
 
 // ----- tasks -----
 
-use torchsnap_host_api::views::native::testing::PlannedTask;
+use torchsnap_gadget_services::host_api::views::native::testing::PlannedTask;
 
 fn sessions(rig: &Rig) -> Arc<dyn ViewSessions> {
     rig.views.sessions().expect("a started gadget has sessions")
@@ -433,7 +435,7 @@ type Applied = Arc<
     Mutex<
         Vec<(
             String,
-            Option<torchsnap_host_api::user_stamp::UserStamp>,
+            Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
             Vec<Effect>,
         )>,
     >,
@@ -448,7 +450,7 @@ impl GadgetEffectSink for RecordingSink {
     fn apply(
         &self,
         gadget_id: &GadgetId,
-        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
         effects: Vec<Effect>,
     ) {
         self.applied
@@ -478,7 +480,7 @@ fn recording_sink() -> (
 fn target_with(
     collector: &Collector,
     sink: Option<Arc<dyn GadgetEffectSink>>,
-    opener: Option<Arc<torchsnap_caps::OpenerCap>>,
+    opener: Option<Arc<torchsnap_gadget_services::caps::OpenerCap>>,
 ) -> (NativeUiTarget, Arc<Notes>) {
     let notes = Notes::with(&["milk", "bread"]);
     let host = Arc::new(ViewHost::<NotesView>::new(Arc::clone(&notes)));
@@ -528,7 +530,9 @@ fn a_warning_of_a_native_view_call_reaches_the_gadgets_console() {
     assert_eq!(record.gadget.as_deref(), Some("notes"));
     assert_eq!(
         record.threads,
-        [torchsnap_host_api::views::session_thread(id)],
+        [torchsnap_gadget_services::host_api::views::session_thread(
+            id
+        )],
         "the warning is about the session whose call raised it"
     );
 }
@@ -551,7 +555,9 @@ fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
         [
             (
                 "about a view",
-                vec![torchsnap_host_api::views::session_thread(SessionId(4))]
+                vec![torchsnap_gadget_services::host_api::views::session_thread(
+                    SessionId(4)
+                )]
             ),
             ("about the gadget", vec![]),
         ]
@@ -623,13 +629,13 @@ fn a_native_gadget_opens_links_through_its_opener_only_for_granted_schemes() {
     let link = |url: &str| torchsnap_gadget_ui::link::parse(url).expect("a valid link");
     assert_eq!(
         target.open_link(&link("https://example.com")),
-        Err(torchsnap_host_api::views::LinkRefused::Denied),
+        Err(torchsnap_gadget_services::host_api::views::LinkRefused::Denied),
         "no opener, no link"
     );
 
     let (opened, heard) = std::sync::mpsc::channel();
     let opened = Mutex::new(opened);
-    let opener = torchsnap_caps::OpenerCap::from_closures(
+    let opener = torchsnap_gadget_services::caps::OpenerCap::from_closures(
         torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
             schemes: vec!["https".into()],
             open_path: false,
@@ -653,7 +659,7 @@ fn a_native_gadget_opens_links_through_its_opener_only_for_granted_schemes() {
     );
     assert_eq!(
         target.open_link(&link("http://example.com")),
-        Err(torchsnap_host_api::views::LinkRefused::Denied)
+        Err(torchsnap_gadget_services::host_api::views::LinkRefused::Denied)
     );
     assert!(heard.try_recv().is_err());
 }

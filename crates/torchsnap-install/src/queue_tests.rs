@@ -11,8 +11,8 @@ use crate::staging::StagingArea;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
-use torchsnap_gadget_source::test_helpers::{
+use torchsnap_gadget_services::gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_gadget_services::gadget_source::test_helpers::{
     archive_with_manifest, write_archive, write_archive_without_manifest,
 };
 

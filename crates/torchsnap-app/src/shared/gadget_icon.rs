@@ -47,7 +47,7 @@ fn picture(icon: &GadgetIconRef) -> Picture<'_> {
 }
 
 /// The largest `data:` URL the app reads, the one core passes on.
-pub use torchsnap_host_api::commands::types::MAX_DATA_URL_BYTES;
+pub use torchsnap_gadget_services::host_api::commands::types::MAX_DATA_URL_BYTES;
 
 /// The image bytes inside a `data:image/...` URL, base64 or percent-encoded.
 /// `None` for any other kind of URL, a base64 payload that does not decode
@@ -81,7 +81,7 @@ pub fn data_url_bytes(url: &str) -> Option<Vec<u8>> {
 
 /// The largest icon file the app decodes. A manifest icon is a small
 /// picture; a bigger file is refused instead of decoded.
-pub use torchsnap_host_api::commands::types::MAX_ICON_FILE_BYTES as MAX_FILE_BYTES;
+pub use torchsnap_gadget_services::host_api::commands::types::MAX_ICON_FILE_BYTES as MAX_FILE_BYTES;
 
 /// The longest side of an icon picture the app decodes, checked from the
 /// file's header before any pixel is decoded.

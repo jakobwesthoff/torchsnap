@@ -6,8 +6,10 @@ use super::*;
 use global_hotkey::hotkey::HotKey as Shortcut;
 use torchsnap_base::settings::memory::MemorySettings;
 use torchsnap_gadget_manifest::test_support::{entry as address, gid};
-use torchsnap_host_api::commands::types::{Action, CatalogEntry, EntryActions, NativeOutcome};
-use torchsnap_host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::commands::types::{
+    Action, CatalogEntry, EntryActions, NativeOutcome,
+};
+use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 use torchsnap_ui_kit::Slot;
 
 // ---- LoadFailure -----------------------------------------
@@ -218,7 +220,7 @@ fn greeting_entry() -> CatalogEntry {
 /// that builds a bridge over this content and compiled before the first of
 /// them gets it.
 fn shared_compile_cache(
-    source: &Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>,
+    source: &Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
 ) -> std::path::PathBuf {
     let wasm = source.read_wasm().unwrap_or_default();
     torchsnap_test_support::compile_cache::dir_for(&wasm, |dir| {
@@ -236,11 +238,12 @@ fn shared_compile_cache(
 /// The committed catalog-gadget fixture, enabled: it publishes the same
 /// entry at enable.
 fn catalog_fixture(dir: &std::path::Path) -> torchsnap_gadget_runtime::bridge::WasmGadgetBridge {
-    use torchsnap_gadget_source::source::GadgetSource;
+    use torchsnap_gadget_services::gadget_source::source::GadgetSource;
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../torchsnap-gadget-runtime/tests/fixtures/catalog-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
-        torchsnap_gadget_source::source::DirectorySource::open(&fixture).expect("open the fixture"),
+        torchsnap_gadget_services::gadget_source::source::DirectorySource::open(&fixture)
+            .expect("open the fixture"),
     );
     let compile_cache = shared_compile_cache(&source);
     let bridge = torchsnap_gadget_runtime::bridge::WasmGadgetBridge::new(
@@ -1143,8 +1146,8 @@ fn slot_aggregation_produces_expected_source_map() {
 // next gadget.
 // -------------------------------------------------------
 
-fn no_caps() -> Arc<torchsnap_caps::ProvisionedCaps> {
-    Arc::new(torchsnap_caps::ProvisionedCaps {
+fn no_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
+    Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
         opener: None,
         http: None,
         filesystem: None,
@@ -1484,7 +1487,7 @@ pub(crate) mod setting_dispatch {
         /// as a gadget does that saves its state.
         disable_takes: std::time::Duration,
         /// Native views the host runs while the gadget runs.
-        ui: Option<Arc<dyn torchsnap_host_api::views::ErasedUi>>,
+        ui: Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>>,
     }
 
     impl Default for RecordingGadget {
@@ -1575,7 +1578,10 @@ pub(crate) mod setting_dispatch {
             (self, control)
         }
 
-        fn with_views(mut self, ui: Arc<dyn torchsnap_host_api::views::ErasedUi>) -> Self {
+        fn with_views(
+            mut self,
+            ui: Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>,
+        ) -> Self {
             self.ui = Some(ui);
             self
         }
@@ -1622,7 +1628,7 @@ pub(crate) mod setting_dispatch {
             self.has_disable
         }
 
-        fn ui(&self) -> Option<Arc<dyn torchsnap_host_api::views::ErasedUi>> {
+        fn ui(&self) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ErasedUi>> {
             self.ui.clone()
         }
 
@@ -2384,11 +2390,12 @@ pub(crate) mod setting_dispatch {
         gadget: RecordingGadget,
     ) -> (
         RecordingGadget,
-        Arc<torchsnap_host_api::views::native::testing::Notes>,
+        Arc<torchsnap_gadget_services::host_api::views::native::testing::Notes>,
     ) {
-        let notes = torchsnap_host_api::views::native::testing::Notes::with(&["milk"]);
-        let host = torchsnap_host_api::views::ViewHost::<
-            torchsnap_host_api::views::native::testing::NotesView,
+        let notes =
+            torchsnap_gadget_services::host_api::views::native::testing::Notes::with(&["milk"]);
+        let host = torchsnap_gadget_services::host_api::views::ViewHost::<
+            torchsnap_gadget_services::host_api::views::native::testing::NotesView,
         >::new(Arc::clone(&notes));
         (gadget.with_views(Arc::new(host)), notes)
     }
@@ -2396,25 +2403,28 @@ pub(crate) mod setting_dispatch {
     /// Open the notes view on the slot's lane; its sink's receiver.
     fn open_notes(
         slot: &GadgetSlot,
-    ) -> tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage> {
+    ) -> tokio::sync::mpsc::UnboundedReceiver<torchsnap_gadget_services::host_api::views::ViewMessage>
+    {
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         slot.view_sessions()
             .expect("a running native gadget has sessions")
             .open(
-                torchsnap_host_api::views::native::testing::request("notes", ""),
+                torchsnap_gadget_services::host_api::views::native::testing::request("notes", ""),
                 sink,
             )
             .expect("opens");
         assert!(matches!(
             next_view_message(&mut messages),
-            torchsnap_host_api::views::ViewMessage::Update { .. }
+            torchsnap_gadget_services::host_api::views::ViewMessage::Update { .. }
         ));
         messages
     }
 
     fn next_view_message(
-        messages: &mut tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage>,
-    ) -> torchsnap_host_api::views::ViewMessage {
+        messages: &mut tokio::sync::mpsc::UnboundedReceiver<
+            torchsnap_gadget_services::host_api::views::ViewMessage,
+        >,
+    ) -> torchsnap_gadget_services::host_api::views::ViewMessage {
         torchsnap_base::runtime::block_on(async {
             tokio::time::timeout(GATE_TIMEOUT, messages.recv())
                 .await
@@ -2444,8 +2454,8 @@ pub(crate) mod setting_dispatch {
 
         assert!(matches!(
             next_view_message(&mut messages),
-            torchsnap_host_api::views::ViewMessage::Ended {
-                reason: torchsnap_host_api::views::EndReason::Disabled,
+            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
+                reason: torchsnap_gadget_services::host_api::views::EndReason::Disabled,
                 ..
             }
         ));
@@ -2459,9 +2469,11 @@ pub(crate) mod setting_dispatch {
     /// receiver, and the sender that releases the call.
     fn hold_a_notes_call(
         slot: &GadgetSlot,
-        notes: &torchsnap_host_api::views::native::testing::Notes,
+        notes: &torchsnap_gadget_services::host_api::views::native::testing::Notes,
     ) -> (
-        tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage>,
+        tokio::sync::mpsc::UnboundedReceiver<
+            torchsnap_gadget_services::host_api::views::ViewMessage,
+        >,
         std_mpsc::Sender<()>,
     ) {
         let sessions = slot
@@ -2470,7 +2482,7 @@ pub(crate) mod setting_dispatch {
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         let id = sessions
             .open(
-                torchsnap_host_api::views::native::testing::request("notes", ""),
+                torchsnap_gadget_services::host_api::views::native::testing::request("notes", ""),
                 sink,
             )
             .expect("opens");
@@ -2478,7 +2490,7 @@ pub(crate) mod setting_dispatch {
         let (entered, release) = notes.hold_next_update();
         sessions.send(
             id,
-            torchsnap_host_api::views::UiEvent::Query("m".into()),
+            torchsnap_gadget_services::host_api::views::UiEvent::Query("m".into()),
             None,
         );
         entered.recv_timeout(GATE_TIMEOUT).expect("the call runs");
@@ -2538,8 +2550,8 @@ pub(crate) mod setting_dispatch {
 
         assert!(matches!(
             next_view_message(&mut messages),
-            torchsnap_host_api::views::ViewMessage::Ended {
-                reason: torchsnap_host_api::views::EndReason::Disabled,
+            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
+                reason: torchsnap_gadget_services::host_api::views::EndReason::Disabled,
                 ..
             }
         ));

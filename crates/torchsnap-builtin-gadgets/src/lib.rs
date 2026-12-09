@@ -19,4 +19,4 @@ pub mod system_preferences;
 #[cfg(test)]
 mod view_names_tests;
 
-pub use torchsnap_host_api::gadget_contract::*;
+pub use torchsnap_gadget_services::host_api::gadget_contract::*;

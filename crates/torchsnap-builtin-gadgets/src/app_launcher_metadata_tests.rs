@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::metadata;
-use torchsnap_host_api::gadget_contract::GadgetMetadata;
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata;
 
 #[test]
 fn strings_are_the_ones_settings_lists() {

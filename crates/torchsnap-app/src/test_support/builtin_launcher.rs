@@ -28,11 +28,11 @@ use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_builtin_gadgets::clipboard::{ClipboardGadget, SeededEntry};
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_gadget_source::source::GadgetSourceKind;
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_host_api::host::HostServices;
-use torchsnap_images::icons::IconCache;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::Platform;
 
 use super::local_services::Site;
@@ -243,7 +243,8 @@ impl BuiltinLauncher {
                 .context("register the clipboard gadget over its seeded history")?,
             Native::None => {}
         }
-        let source_registry = torchsnap_gadget_source::source_registry::new_registry();
+        let source_registry =
+            torchsnap_gadget_services::gadget_source::source_registry::new_registry();
         if !wasm.is_empty() {
             let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new()
                 .context("create the WASM runtime")?;

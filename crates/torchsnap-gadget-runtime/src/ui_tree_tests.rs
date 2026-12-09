@@ -8,11 +8,11 @@ use torchsnap_ui_kit::Icon;
 
 use super::*;
 use crate::test_trees::{entries as list_of, entry, text, tree_json};
+use torchsnap_gadget_services::host_api::views::TreeReply;
 use torchsnap_gadget_ui::Scored;
 use torchsnap_gadget_ui::ui;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::model;
-use torchsnap_host_api::views::TreeReply;
 
 fn rows_tree(rows: Vec<Scored<&'static str>>) -> TreeJson {
     model::encode_results(&rows, |command| Ok((*command).to_owned())).tree
@@ -460,7 +460,7 @@ fn take_view_as(tree: &Value, root: Root) -> ConvertedView {
     let intake = crate::view_markdown::MarkdownIntake::default();
     let mut markdown = |nodes: &[(String, &str)]| {
         intake.take(
-            torchsnap_host_api::views::SessionId(1),
+            torchsnap_gadget_services::host_api::views::SessionId(1),
             nodes,
             &mut Vec::new(),
         )

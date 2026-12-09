@@ -4,7 +4,7 @@
 
 use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_host_api::views::CollectionExcerpt;
+use torchsnap_gadget_services::host_api::views::CollectionExcerpt;
 
 /// `trapped_because` for a call that hit no bound.
 fn trapped(op: &Operation, step: &'static str, trap: wasmtime::Error) -> anyhow::Error {
@@ -18,7 +18,7 @@ fn guest_trapped(error: wasmtime::Error) -> anyhow::Error {
 
 // ---- slow-call reports and the gadget's card --------------
 
-use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
+use torchsnap_gadget_services::host_api::gadget_status::{HostNoteKind, HostNotes, ProblemNotes};
 
 /// A report whose notes reach `notes` for the gadget "slowpoke".
 fn report_on(notes: &Arc<ProblemNotes>) -> (SlowReport, torchsnap_base::console::Collector) {

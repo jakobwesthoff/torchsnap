@@ -152,7 +152,8 @@ fn the_real_finder_icon_is_at_least_as_large_as_the_icon_cache_stores() {
         icon.width(),
         icon.height()
     );
-    let processed = torchsnap_images::icons::process_icon(icon).expect("the cache processes it");
+    let processed = torchsnap_gadget_services::images::icons::process_icon(icon)
+        .expect("the cache processes it");
     let stored = image::load_from_memory(&processed).expect("a WebP");
     assert_eq!((stored.width(), stored.height()), (256, 256));
 }

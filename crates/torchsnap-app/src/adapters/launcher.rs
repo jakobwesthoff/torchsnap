@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The real host: `torchsnap-gadget-host`'s gadget host and `torchsnap-network`'s favicon store behind the launcher's `LauncherPort` trait.
+//! The real host: `torchsnap-gadget-host`'s gadget host and `torchsnap-gadget-services`'s favicon store behind the launcher's `LauncherPort` trait.
 //!
 //! Searches run on the core's tokio runtime. Their messages are converted
 //! to the UI's types on the way out: UTF-16 match offsets become char
@@ -18,18 +18,22 @@ use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
 use torchsnap_gadget_host::GadgetHost;
 use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
-use torchsnap_gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_host_api::commands::types::{self as core_types, Effect, ResultSource};
-use torchsnap_host_api::host::HostServices;
-use torchsnap_host_api::sinks::{ResultSink, SinkClosed};
-use torchsnap_images::icons::IconCache;
-use torchsnap_images::image_pool;
-use torchsnap_network::website_metadata::favicon_store::FaviconStore;
-use torchsnap_network::website_metadata::favicon_url::{
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
+use torchsnap_gadget_services::host_api::commands::types::{
+    self as core_types, Effect, ResultSource,
+};
+use torchsnap_gadget_services::host_api::host::HostServices;
+use torchsnap_gadget_services::host_api::sinks::{ResultSink, SinkClosed};
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::images::image_pool;
+use torchsnap_gadget_services::network::website_metadata::favicon_store::FaviconStore;
+use torchsnap_gadget_services::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 
-use torchsnap_host_api::views::{self as core_views, OpenRefused, SessionId, UiEvent};
+use torchsnap_gadget_services::host_api::views::{
+    self as core_views, OpenRefused, SessionId, UiEvent,
+};
 
 use crate::ports::launcher::{
     Action, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route, SearchHandle,

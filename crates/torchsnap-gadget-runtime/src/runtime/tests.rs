@@ -301,7 +301,7 @@ fn a_successful_search_writes_no_record() {
         .search(
             "foo",
             None,
-            torchsnap_host_api::entry_store::SearchOrder::Latest,
+            torchsnap_gadget_services::host_api::entry_store::SearchOrder::Latest,
         )
         .expect("search");
     let written: Vec<_> = collector.records().into_iter().skip(1).collect();
@@ -349,7 +349,7 @@ const ASSETS_GADGET_WASM: &[u8] =
 // =========================================================
 
 fn compile_opener_http_fixture(
-    caps: Arc<torchsnap_caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = test_runtime();
     let component = runtime
@@ -372,14 +372,14 @@ fn opener_permitted_scheme_calls_writer() {
     let called_url_clone = called_url.clone();
 
     let (_runtime, instance) =
-        compile_opener_http_fixture(Arc::new(torchsnap_caps::ProvisionedCaps {
-            opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
+        compile_opener_http_fixture(Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+            opener: Some(Arc::new(torchsnap_gadget_services::caps::OpenerCap::from_closures(
                 torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                     schemes: vec!["https".into()],
                     open_path: false,
                     reveal_path: false,
                 },
-                Box::new(move |url: &str, _: &torchsnap_host_api::host::OpenLimit| {
+                Box::new(move |url: &str, _: &torchsnap_gadget_services::host_api::host::OpenLimit| {
                     *called_url_clone.lock().expect("not poisoned") = Some(url.to_string());
                     Ok(())
                 }),
@@ -406,17 +406,21 @@ fn opener_permitted_scheme_calls_writer() {
 #[test]
 fn opener_forbidden_scheme_returns_error() {
     let (_runtime, instance) =
-        compile_opener_http_fixture(Arc::new(torchsnap_caps::ProvisionedCaps {
-            opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
-                    schemes: vec!["https".into()],
-                    open_path: false,
-                    reveal_path: false,
-                },
-                Box::new(|_: &str, _: &torchsnap_host_api::host::OpenLimit| Ok(())),
-                Box::new(|_, _| Ok(())),
-                Box::new(|_, _| Ok(())),
-            ))),
+        compile_opener_http_fixture(Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+            opener: Some(Arc::new(
+                torchsnap_gadget_services::caps::OpenerCap::from_closures(
+                    torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
+                        schemes: vec!["https".into()],
+                        open_path: false,
+                        reveal_path: false,
+                    },
+                    Box::new(
+                        |_: &str, _: &torchsnap_gadget_services::host_api::host::OpenLimit| Ok(()),
+                    ),
+                    Box::new(|_, _| Ok(())),
+                    Box::new(|_, _| Ok(())),
+                ),
+            )),
             ..test_caps_inner()
         }));
 
@@ -443,20 +447,24 @@ fn opener_http_fixture_with_slow_opener(
     let component = runtime
         .compile(OPENER_HTTP_GADGET_WASM)
         .expect("compile opener-http fixture");
-    let caps = Arc::new(torchsnap_caps::ProvisionedCaps {
-        opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-            torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
-                schemes: vec!["https".into()],
-                open_path: false,
-                reveal_path: false,
-            },
-            Box::new(move |_: &str, _: &torchsnap_host_api::host::OpenLimit| {
-                std::thread::sleep(wait);
-                Ok(())
-            }),
-            Box::new(|_, _| Ok(())),
-            Box::new(|_, _| Ok(())),
-        ))),
+    let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+        opener: Some(Arc::new(
+            torchsnap_gadget_services::caps::OpenerCap::from_closures(
+                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
+                    schemes: vec!["https".into()],
+                    open_path: false,
+                    reveal_path: false,
+                },
+                Box::new(
+                    move |_: &str, _: &torchsnap_gadget_services::host_api::host::OpenLimit| {
+                        std::thread::sleep(wait);
+                        Ok(())
+                    },
+                ),
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
+            ),
+        )),
         ..test_caps_inner()
     });
     let instance = runtime
@@ -526,14 +534,14 @@ fn an_opener_that_returns_within_the_limit_lets_the_call_end() {
 fn build_test_metadata_service(
     server: &httpmock::MockServer,
 ) -> (
-    Arc<torchsnap_network::website_metadata::WebsiteMetadataService>,
+    Arc<torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService>,
     tempfile::TempDir,
     torchsnap_base::settings::notifier::SettingsNotifier,
 ) {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
     let server_base = server.base_url();
-    let svc = torchsnap_network::website_metadata::WebsiteMetadataService::new(
+    let svc = torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService::new(
         tmp.path().to_path_buf(),
         &notifier,
         30,
@@ -545,7 +553,7 @@ fn build_test_metadata_service(
 }
 
 fn compile_website_metadata_fixture(
-    caps: Arc<torchsnap_caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> (Arc<WasmRuntime>, WasmGadgetInstance) {
     let runtime = test_runtime();
     let component = runtime
@@ -594,16 +602,19 @@ async fn website_metadata_lookup_returns_a_hit_once_the_cache_is_filled() {
     });
 
     let (svc, _tmp, _notifier) = build_test_metadata_service(&server);
-    let cap = Arc::new(torchsnap_caps::WebsiteMetadataCap::new(svc));
+    let cap = Arc::new(torchsnap_gadget_services::caps::WebsiteMetadataCap::new(
+        svc,
+    ));
     cap.fetch_async(domain)
         .expect("a valid domain")
         .await
         .expect("an answer");
-    let (_runtime, instance) =
-        compile_website_metadata_fixture(Arc::new(torchsnap_caps::ProvisionedCaps {
+    let (_runtime, instance) = compile_website_metadata_fixture(Arc::new(
+        torchsnap_gadget_services::caps::ProvisionedCaps {
             website_metadata: Some(cap),
             ..test_caps_inner()
-        }));
+        },
+    ));
     instance.enable().expect("enable");
 
     let result = instance
@@ -629,11 +640,14 @@ async fn website_metadata_lookup_returns_pending_on_a_cold_miss_and_fetches_noth
     });
 
     let (svc, _tmp, _notifier) = build_test_metadata_service(&server);
-    let (_runtime, instance) =
-        compile_website_metadata_fixture(Arc::new(torchsnap_caps::ProvisionedCaps {
-            website_metadata: Some(Arc::new(torchsnap_caps::WebsiteMetadataCap::new(svc))),
+    let (_runtime, instance) = compile_website_metadata_fixture(Arc::new(
+        torchsnap_gadget_services::caps::ProvisionedCaps {
+            website_metadata: Some(Arc::new(
+                torchsnap_gadget_services::caps::WebsiteMetadataCap::new(svc),
+            )),
             ..test_caps_inner()
-        }));
+        },
+    ));
     instance.enable().expect("enable");
 
     let result = instance
@@ -662,11 +676,14 @@ fn website_metadata_lookup_without_the_grant_returns_other() {
 async fn website_metadata_invalid_domain_returns_invalid_domain_error() {
     let server = httpmock::MockServer::start();
     let (svc, _tmp, _notifier) = build_test_metadata_service(&server);
-    let (_runtime, instance) =
-        compile_website_metadata_fixture(Arc::new(torchsnap_caps::ProvisionedCaps {
-            website_metadata: Some(Arc::new(torchsnap_caps::WebsiteMetadataCap::new(svc))),
+    let (_runtime, instance) = compile_website_metadata_fixture(Arc::new(
+        torchsnap_gadget_services::caps::ProvisionedCaps {
+            website_metadata: Some(Arc::new(
+                torchsnap_gadget_services::caps::WebsiteMetadataCap::new(svc),
+            )),
             ..test_caps_inner()
-        }));
+        },
+    ));
     instance.enable().expect("enable");
 
     let result = instance
@@ -692,8 +709,8 @@ async fn website_metadata_invalid_domain_returns_invalid_domain_error() {
 /// Build the default `ProvisionedCaps` value for tests (not wrapped in
 /// `Arc`). Tests that need to override a single field use struct update
 /// syntax against this function.
-fn test_caps_inner() -> torchsnap_caps::ProvisionedCaps {
-    use torchsnap_caps::*;
+fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedCaps {
+    use torchsnap_gadget_services::caps::*;
     ProvisionedCaps {
         opener: Some(Arc::new(OpenerCap::from_closures(
             OpenerPermissionsDef {
@@ -728,15 +745,15 @@ fn test_caps_inner() -> torchsnap_caps::ProvisionedCaps {
     }
 }
 
-fn test_caps() -> Arc<torchsnap_caps::ProvisionedCaps> {
+fn test_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
     Arc::new(test_caps_inner())
 }
 
 fn make_gadget_source_dir() -> (
     tempfile::TempDir,
-    Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>,
+    Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
 ) {
-    use torchsnap_gadget_source::source::DirectorySource;
+    use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path();
@@ -760,13 +777,13 @@ api = "0.14"
     std::fs::create_dir_all(root.join("data")).expect("mkdir data");
     std::fs::write(root.join("data/payload.bin"), [0u8, 1, 2, 3, 255]).expect("write payload");
 
-    let src: Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync> =
+    let src: Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(root).expect("open"));
     (dir, src)
 }
 
 fn state_with_source(
-    src: Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>,
+    src: Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
 ) -> GadgetState {
     GadgetState {
         gadget_source: Some(src),
@@ -777,7 +794,7 @@ fn state_with_source(
 /// An archive whose entry `damaged.txt` has a broken local header, so
 /// the central directory still lists it but opening it fails.
 fn state_with_damaged_archive() -> (tempfile::TempDir, GadgetState) {
-    use torchsnap_gadget_source::source::ArchiveSource;
+    use torchsnap_gadget_services::gadget_source::source::ArchiveSource;
 
     let manifest = r#"
 [gadget]
@@ -789,7 +806,7 @@ wasm = "gadget.wasm"
 icon = "heroicons:beaker"
 api = "0.14"
 "#;
-    let (dir, path) = torchsnap_gadget_source::test_helpers::write_archive(
+    let (dir, path) = torchsnap_gadget_services::gadget_source::test_helpers::write_archive(
         manifest,
         &[("gadget.wasm", b"wasm"), ("damaged.txt", b"hello")],
     );
@@ -802,8 +819,9 @@ api = "0.14"
     bytes[name_at - 30..name_at - 26].copy_from_slice(b"XXXX");
     std::fs::write(&path, bytes).expect("write the damaged archive");
 
-    let source: Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync> =
-        Arc::new(ArchiveSource::open(&path).expect("the manifest is intact"));
+    let source: Arc<
+        dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync,
+    > = Arc::new(ArchiveSource::open(&path).expect("the manifest is intact"));
     (dir, state_with_source(source))
 }
 
@@ -1058,8 +1076,9 @@ fn compile_assets_fixture() -> (Arc<WasmRuntime>, WasmGadgetInstance) {
 /// does in production: `DirectorySource::open` on the gadget
 /// root, wrapped in an `Arc`, then stashed on the instance
 /// via `set_gadget_source`.
-fn assets_fixture_source() -> Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync> {
-    use torchsnap_gadget_source::source::DirectorySource;
+fn assets_fixture_source()
+-> Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync> {
+    use torchsnap_gadget_services::gadget_source::source::DirectorySource;
     let fixture_root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/assets-gadget");
     Arc::new(DirectorySource::open(fixture_root).expect("open assets fixture"))

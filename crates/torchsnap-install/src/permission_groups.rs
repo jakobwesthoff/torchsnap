@@ -234,10 +234,10 @@ fn duration_text(ms: u64) -> String {
 /// than the host's own, `None` when the rule limits nothing beyond them.
 fn limits_text(limits: &CommandLimits) -> Option<String> {
     let mut parts = Vec::new();
-    if limits.timeout_ms < torchsnap_caps::timeout_ceiling_ms(None) {
+    if limits.timeout_ms < torchsnap_gadget_services::caps::timeout_ceiling_ms(None) {
         parts.push(duration_text(limits.timeout_ms));
     }
-    if limits.output_bytes < torchsnap_caps::output_ceiling_bytes(None) {
+    if limits.output_bytes < torchsnap_gadget_services::caps::output_ceiling_bytes(None) {
         parts.push(format!(
             "{} of output per stream",
             size_text(limits.output_bytes)

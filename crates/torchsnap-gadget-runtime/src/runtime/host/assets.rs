@@ -13,7 +13,7 @@
 // =========================================================
 
 use crate::bindings;
-use torchsnap_gadget_source::source;
+use torchsnap_gadget_services::gadget_source::source;
 
 use super::super::GadgetState;
 

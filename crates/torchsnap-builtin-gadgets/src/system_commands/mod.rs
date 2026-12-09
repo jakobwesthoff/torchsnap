@@ -18,12 +18,14 @@ pub const LABEL: &str = "System Commands";
 use std::sync::{Arc, LazyLock};
 
 use serde::{Deserialize, Serialize};
-use torchsnap_caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
 
 use crate::platform::scripts::ScriptRunner;
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
-use torchsnap_host_api::gadget_contract::{Gadget, Search};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, EntryActions, NativeOutcome,
+};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 
 // =========================================================
 // SystemCommand Trait

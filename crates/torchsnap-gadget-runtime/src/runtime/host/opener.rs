@@ -15,8 +15,8 @@
 use std::time::Instant;
 
 use crate::bindings;
-use torchsnap_caps::OpenerCapError;
-use torchsnap_host_api::host::OpenLimit;
+use torchsnap_gadget_services::caps::OpenerCapError;
+use torchsnap_gadget_services::host_api::host::OpenLimit;
 
 use super::super::GadgetState;
 

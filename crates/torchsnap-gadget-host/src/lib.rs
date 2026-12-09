@@ -41,29 +41,31 @@ use torchsnap_base::settings::{SettingsInit, SettingsStore};
 use torchsnap_base::unicode::Utf16Positions;
 use torchsnap_gadget_manifest::{EntryRef, GadgetId, ItemId};
 use torchsnap_gadget_runtime::gadget_notes::GadgetNotes;
-use torchsnap_gadget_source::source::GadgetSourceKind;
-use torchsnap_host_api::commands::types::{
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::host_api::commands::types::{
     Effect, GadgetResponse, HostEffect, InlineAnswer, InlineOffer, InlineView, ResultSource,
     ScoredEntry, SearchMessage, SourcedEntry,
 };
-use torchsnap_host_api::entry_store::{
+use torchsnap_gadget_services::host_api::entry_store::{
     EntryStore, InlineUnresolved, SearchGeneration, SearchOrder,
 };
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_host_api::gadget_contract::{CrashHook, Gadget, GadgetEffectSink, PrefixClaim};
-use torchsnap_host_api::gadget_status::{
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::gadget_contract::{
+    CrashHook, Gadget, GadgetEffectSink, PrefixClaim,
+};
+use torchsnap_gadget_services::host_api::gadget_status::{
     CrashNotes, EnableFailures, ProblemNotes, StatusAnnouncer,
 };
-use torchsnap_host_api::host::{HostEvent, HostServices, ShortcutRegistration};
-use torchsnap_host_api::inline_pool::InlinePool;
-use torchsnap_host_api::shortcuts::{
+use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices, ShortcutRegistration};
+use torchsnap_gadget_services::host_api::inline_pool::InlinePool;
+use torchsnap_gadget_services::host_api::shortcuts::{
     LAUNCHER_SETTINGS_KEY, Shortcut, ShortcutPlan, ShortcutProblem, ShortcutProblems,
     ShortcutRequest, plan_shortcuts,
 };
-use torchsnap_host_api::sinks::ResultSink;
-use torchsnap_host_api::user_stamp::UserStamp;
-use torchsnap_images::icons::IconCache;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::host_api::sinks::ResultSink;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 use lifecycle::{StartRecords, apply_enabled_setting, retry_with, start_gadget};
 use search_refresh::{RefreshHub, Searched};
@@ -152,7 +154,7 @@ struct InlineState {
 /// Construct a gadget from its provisioned caps and wrap it in a slot
 /// that reports to the host through `links`.
 fn build_slot<G, F>(
-    caps: Arc<torchsnap_caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
     factory: F,
     source_kind: GadgetSourceKind,
     links: SlotLinks,
@@ -160,7 +162,7 @@ fn build_slot<G, F>(
 ) -> anyhow::Result<GadgetSlot>
 where
     G: Gadget + 'static,
-    F: FnOnce(Arc<torchsnap_caps::ProvisionedCaps>) -> anyhow::Result<G>,
+    F: FnOnce(Arc<torchsnap_gadget_services::caps::ProvisionedCaps>) -> anyhow::Result<G>,
 {
     let gadget = factory(caps).context("construct the gadget")?;
     Ok(GadgetSlot::new(
@@ -224,7 +226,7 @@ fn dispatch_shortcut(
 fn report_problem(problems: &ProblemNotes, gadget_id: &GadgetId, text: String) {
     problems.record(
         gadget_id,
-        torchsnap_host_api::gadget_status::clean_problem_text(&text),
+        torchsnap_gadget_services::host_api::gadget_status::clean_problem_text(&text),
     );
 }
 
@@ -572,12 +574,13 @@ impl GadgetSlot {
         let enabled = Arc::new(AtomicBool::new(true));
         let running = Arc::new(AtomicBool::new(false));
         let shutting_down = Arc::new(AtomicBool::new(false));
-        let host_notes = torchsnap_host_api::gadget_status::HostNotes::new(
+        let host_notes = torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
             gadget.id(),
             Arc::clone(&problems),
             console.for_gadget(gadget.id().as_str()),
         );
-        torchsnap_images::image_pool::ImagePool::shared().watch_gadget(host_notes.clone());
+        torchsnap_gadget_services::images::image_pool::ImagePool::shared()
+            .watch_gadget(host_notes.clone());
         gadget.set_host_notes(host_notes);
         gadget.set_crash_hook(crash_hook(
             gadget.id().clone(),
@@ -674,7 +677,9 @@ impl GadgetSlot {
         }
     }
 
-    fn view_sessions(&self) -> Option<Arc<dyn torchsnap_host_api::views::ViewSessions>> {
+    fn view_sessions(
+        &self,
+    ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
         match &self.native {
             Some(native) => native.sessions(),
             None => self.gadget.view_sessions(),
@@ -770,7 +775,7 @@ impl GadgetSlot {
                             &self.running,
                             &self.failures,
                             &StartRecords {
-                                pool: torchsnap_images::image_pool::ImagePool::shared(),
+                                pool: torchsnap_gadget_services::images::image_pool::ImagePool::shared(),
                                 crashes: &self.crashes,
                                 problems: &self.problems,
                             },
@@ -999,7 +1004,7 @@ pub struct GadgetHost {
     /// The display names of the gadgets that ship with the app, as the
     /// loader reserved them, also those of a bundled gadget that failed
     /// to load.
-    bundled_names: Vec<torchsnap_host_api::gadget_name::ProtectedName>,
+    bundled_names: Vec<torchsnap_gadget_services::host_api::gadget_name::ProtectedName>,
     load_failures: Vec<LoadFailure>,
     /// Where the host's own records go. Off until the app hands in
     /// the collector's handle with `set_console`.
@@ -1119,14 +1124,16 @@ impl GadgetHost {
     /// so the install review refuses them too.
     pub fn set_bundled_names(
         &mut self,
-        names: Vec<torchsnap_host_api::gadget_name::ProtectedName>,
+        names: Vec<torchsnap_gadget_services::host_api::gadget_name::ProtectedName>,
     ) {
         self.bundled_names = names;
     }
 
     /// The display names reserved for the bundled gadgets, whether or not
     /// each loaded.
-    pub fn bundled_names(&self) -> &[torchsnap_host_api::gadget_name::ProtectedName] {
+    pub fn bundled_names(
+        &self,
+    ) -> &[torchsnap_gadget_services::host_api::gadget_name::ProtectedName] {
         &self.bundled_names
     }
 
@@ -1311,17 +1318,17 @@ impl GadgetHost {
     /// `gadget_archive` pointing to an empty path).
     pub(crate) fn build_provisioned_caps(
         gadget_id: &GadgetId,
-        requests: &[torchsnap_caps::CapRequest],
+        requests: &[torchsnap_gadget_services::caps::CapRequest],
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
         console: &Log,
-    ) -> anyhow::Result<Arc<torchsnap_caps::ProvisionedCaps>> {
+    ) -> anyhow::Result<Arc<torchsnap_gadget_services::caps::ProvisionedCaps>> {
         use anyhow::Context;
         use std::path::PathBuf;
         use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
         use torchsnap_base::settings::GadgetSettings;
-        use torchsnap_caps::*;
-        use torchsnap_host_api::frecency::GadgetFrecency;
+        use torchsnap_gadget_services::caps::*;
+        use torchsnap_gadget_services::host_api::frecency::GadgetFrecency;
 
         let mut caps = ProvisionedCaps {
             opener: None,
@@ -1478,7 +1485,7 @@ impl GadgetHost {
     pub fn register_with_caps<G, F>(
         &mut self,
         gadget_id: &GadgetId,
-        requests: Vec<torchsnap_caps::CapRequest>,
+        requests: Vec<torchsnap_gadget_services::caps::CapRequest>,
         ctx: &ProvisioningContext,
         source_path: Option<&std::path::Path>,
         factory: F,
@@ -1486,7 +1493,7 @@ impl GadgetHost {
     ) -> anyhow::Result<()>
     where
         G: Gadget + 'static,
-        F: FnOnce(Arc<torchsnap_caps::ProvisionedCaps>) -> anyhow::Result<G>,
+        F: FnOnce(Arc<torchsnap_gadget_services::caps::ProvisionedCaps>) -> anyhow::Result<G>,
     {
         let caps =
             Self::build_provisioned_caps(gadget_id, &requests, ctx, source_path, &self.console)
@@ -1708,8 +1715,10 @@ impl GadgetHost {
     /// order of the notes' kinds. Read by the Settings gadget pages.
     pub fn host_notes(
         &self,
-    ) -> std::collections::BTreeMap<GadgetId, Vec<torchsnap_host_api::gadget_status::HostNote>>
-    {
+    ) -> std::collections::BTreeMap<
+        GadgetId,
+        Vec<torchsnap_gadget_services::host_api::gadget_status::HostNote>,
+    > {
         self.problem_notes.host_notes()
     }
 
@@ -2274,7 +2283,7 @@ impl GadgetHost {
     fn sessions_of(
         &self,
         gadget: &GadgetId,
-    ) -> Option<Arc<dyn torchsnap_host_api::views::ViewSessions>> {
+    ) -> Option<Arc<dyn torchsnap_gadget_services::host_api::views::ViewSessions>> {
         let slot = self
             .slots
             .iter()
@@ -2287,10 +2296,13 @@ impl GadgetHost {
     pub fn open_view(
         &self,
         gadget: &GadgetId,
-        request: torchsnap_host_api::views::OpenView,
-        sink: torchsnap_host_api::views::ViewSink,
-    ) -> Result<torchsnap_host_api::views::SessionId, torchsnap_host_api::views::OpenRefused> {
-        use torchsnap_host_api::views::OpenRefused;
+        request: torchsnap_gadget_services::host_api::views::OpenView,
+        sink: torchsnap_gadget_services::host_api::views::ViewSink,
+    ) -> Result<
+        torchsnap_gadget_services::host_api::views::SessionId,
+        torchsnap_gadget_services::host_api::views::OpenRefused,
+    > {
+        use torchsnap_gadget_services::host_api::views::OpenRefused;
         let slot = self
             .slots
             .iter()
@@ -2308,8 +2320,8 @@ impl GadgetHost {
     pub fn send_view(
         &self,
         gadget: &GadgetId,
-        session: torchsnap_host_api::views::SessionId,
-        event: torchsnap_host_api::views::UiEvent,
+        session: torchsnap_gadget_services::host_api::views::SessionId,
+        event: torchsnap_gadget_services::host_api::views::UiEvent,
         stamp: Option<UserStamp>,
     ) -> Option<u64> {
         self.sessions_of(gadget)?.send(session, event, stamp)
@@ -2323,7 +2335,7 @@ impl GadgetHost {
     pub fn activate_view(
         &self,
         gadget: &GadgetId,
-        session: torchsnap_host_api::views::SessionId,
+        session: torchsnap_gadget_services::host_api::views::SessionId,
         version: u64,
         path: &str,
         slot: Slot,
@@ -2357,7 +2369,7 @@ impl GadgetHost {
     pub fn report_view_painted(
         &self,
         gadget: &GadgetId,
-        session: torchsnap_host_api::views::SessionId,
+        session: torchsnap_gadget_services::host_api::views::SessionId,
         version: u64,
     ) {
         if let Some(sessions) = self.sessions_of(gadget) {
@@ -2366,12 +2378,12 @@ impl GadgetHost {
     }
 
     /// The launcher shows `excerpt` of `gadget`'s session's collection, as
-    /// [`torchsnap_host_api::views::ViewSessions::want_excerpt`] takes it.
+    /// [`torchsnap_gadget_services::host_api::views::ViewSessions::want_excerpt`] takes it.
     pub fn want_view_excerpt(
         &self,
         gadget: &GadgetId,
-        session: torchsnap_host_api::views::SessionId,
-        excerpt: torchsnap_host_api::views::CollectionExcerpt,
+        session: torchsnap_gadget_services::host_api::views::SessionId,
+        excerpt: torchsnap_gadget_services::host_api::views::CollectionExcerpt,
     ) {
         if let Some(sessions) = self.sessions_of(gadget) {
             sessions.want_excerpt(session, excerpt);
@@ -2384,14 +2396,17 @@ impl GadgetHost {
     pub fn open_view_link(
         &self,
         gadget: &GadgetId,
-        session: torchsnap_host_api::views::SessionId,
+        session: torchsnap_gadget_services::host_api::views::SessionId,
         version: u64,
         path: &str,
         index: usize,
         stamp: UserStamp,
-    ) -> Result<torchsnap_gadget_ui::link::ValidLink, torchsnap_host_api::views::LinkRefused> {
+    ) -> Result<
+        torchsnap_gadget_ui::link::ValidLink,
+        torchsnap_gadget_services::host_api::views::LinkRefused,
+    > {
         self.sessions_of(gadget)
-            .ok_or(torchsnap_host_api::views::LinkRefused::NotOpen)?
+            .ok_or(torchsnap_gadget_services::host_api::views::LinkRefused::NotOpen)?
             .open_link(session, version, path, index, stamp)
     }
 
@@ -2401,7 +2416,7 @@ impl GadgetHost {
     pub fn dismiss_view_overlay(
         &self,
         gadget: &GadgetId,
-        session: torchsnap_host_api::views::SessionId,
+        session: torchsnap_gadget_services::host_api::views::SessionId,
         version: u64,
         path: &str,
         stamp: UserStamp,
@@ -2412,7 +2427,11 @@ impl GadgetHost {
     }
 
     /// End `gadget`'s session.
-    pub fn close_view(&self, gadget: &GadgetId, session: torchsnap_host_api::views::SessionId) {
+    pub fn close_view(
+        &self,
+        gadget: &GadgetId,
+        session: torchsnap_gadget_services::host_api::views::SessionId,
+    ) {
         if let Some(sessions) = self.sessions_of(gadget) {
             sessions.close(session);
         }
@@ -2661,7 +2680,8 @@ impl GadgetHost {
         &self,
         source: &GadgetId,
         item: &str,
-    ) -> anyhow::Result<torchsnap_host_api::gadget_contract::SettingsActionReply> {
+    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
+    {
         find_dispatch_target(&self.slots, source)?
             .gadget
             .settings_action(item)
@@ -2848,7 +2868,7 @@ enum Unresolved {
 /// records, only an item's action counts, and opening its settings
 /// inspects the item rather than using it.
 fn view_frecency_key(
-    activated: &torchsnap_host_api::views::Activated,
+    activated: &torchsnap_gadget_services::host_api::views::Activated,
     slot: Slot,
     records: bool,
 ) -> Option<ItemId> {
@@ -2864,7 +2884,7 @@ fn view_frecency_key(
 /// `view:<view>:<key>`, so a row whose key starts with it would count for
 /// the item of a view of that name.
 fn records_use(item_id: &ItemId) -> bool {
-    !torchsnap_host_api::frecency::is_view_item(item_id.as_str())
+    !torchsnap_gadget_services::host_api::frecency::is_view_item(item_id.as_str())
 }
 
 /// Resolve the command in `slot` of the stored entry and record the

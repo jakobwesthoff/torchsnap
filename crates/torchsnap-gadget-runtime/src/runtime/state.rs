@@ -23,7 +23,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::published_catalog::PublishedCatalog;
 use torchsnap_base::console::{Log, OpId};
-use torchsnap_caps::ProvisionedCaps;
+use torchsnap_gadget_services::caps::ProvisionedCaps;
 
 use super::epoch::CallBudget;
 use super::guest_output::GuestOutputs;
@@ -51,8 +51,9 @@ pub struct GadgetState {
     /// Gadget source for asset resolution. Set by the bridge in
     /// enable(), cleared in clear_caps(). Lives here (not on
     /// caps) because it's a WASM bridge concern, not a capability.
-    pub(crate) gadget_source:
-        Option<Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>>,
+    pub(crate) gadget_source: Option<
+        Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
+    >,
     /// This instance's connection to the gadget's database, opened from
     /// the SQL cap by the bridge before the guest's `enable()` and closed
     /// in `clear_caps()`. Each instance has its own, so a transaction one
@@ -98,7 +99,7 @@ pub struct GadgetState {
     pub(crate) notify: Option<Notify>,
 }
 
-pub(crate) use torchsnap_host_api::views::Notify;
+pub(crate) use torchsnap_gadget_services::host_api::views::Notify;
 
 impl GadgetState {
     /// Build a fresh `GadgetState` with the given caps.
@@ -167,54 +168,68 @@ impl GadgetState {
 
         let wasi = WasiCtxBuilder::new().build();
         let caps = Arc::new(ProvisionedCaps {
-            opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
-                    schemes: Vec::new(),
-                    open_path: false,
-                    reveal_path: false,
-                },
-                Box::new(|_, _| {
-                    Err(torchsnap_host_api::host::HostError::OpenUrl(
-                        "opener not initialized".into(),
-                    ))
-                }),
-                Box::new(|_, _| {
-                    Err(torchsnap_host_api::host::HostError::OpenPath(
-                        "opener not initialized".into(),
-                    ))
-                }),
-                Box::new(|_, _| {
-                    Err(torchsnap_host_api::host::HostError::RevealPath(
-                        "opener not initialized".into(),
-                    ))
-                }),
+            opener: Some(Arc::new(
+                torchsnap_gadget_services::caps::OpenerCap::from_closures(
+                    torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
+                        schemes: Vec::new(),
+                        open_path: false,
+                        reveal_path: false,
+                    },
+                    Box::new(|_, _| {
+                        Err(
+                            torchsnap_gadget_services::host_api::host::HostError::OpenUrl(
+                                "opener not initialized".into(),
+                            ),
+                        )
+                    }),
+                    Box::new(|_, _| {
+                        Err(
+                            torchsnap_gadget_services::host_api::host::HostError::OpenPath(
+                                "opener not initialized".into(),
+                            ),
+                        )
+                    }),
+                    Box::new(|_, _| {
+                        Err(
+                            torchsnap_gadget_services::host_api::host::HostError::RevealPath(
+                                "opener not initialized".into(),
+                            ),
+                        )
+                    }),
+                ),
+            )),
+            http: Some(Arc::new(torchsnap_gadget_services::caps::HttpCap::new(
+                Vec::new(),
             ))),
-            http: Some(Arc::new(torchsnap_caps::HttpCap::new(Vec::new()))),
             filesystem: None,
             command: None,
-            clipboard: Some(Arc::new(torchsnap_caps::ClipboardCap::new(Box::new(
-                |_| {
-                    Err(torchsnap_host_api::host::HostError::Clipboard(
-                        "clipboard not initialized".into(),
-                    ))
-                },
-            )))),
+            clipboard: Some(Arc::new(
+                torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_| {
+                    Err(
+                        torchsnap_gadget_services::host_api::host::HostError::Clipboard(
+                            "clipboard not initialized".into(),
+                        ),
+                    )
+                })),
+            )),
             sql_storage: None,
             website_metadata: None,
             icon_cache: None,
             settings: None,
             frecency: None,
-            path_resolver: Some(Arc::new(torchsnap_caps::PathResolverCap::new(Arc::new(
-                torchsnap_base::paths::GadgetPaths {
-                    platform: Arc::new(torchsnap_base::paths::PlatformPaths {
-                        home: std::path::PathBuf::from("/tmp/test-home"),
-                        xdg_config: std::path::PathBuf::from("/tmp/test-xdg-config"),
-                        xdg_data: std::path::PathBuf::from("/tmp/test-xdg-data"),
-                    }),
-                    gadget_data: std::path::PathBuf::from("/tmp/test-gadget-data"),
-                    gadget_archive: std::path::PathBuf::from("/tmp/test-gadget-archive"),
-                },
-            )))),
+            path_resolver: Some(Arc::new(
+                torchsnap_gadget_services::caps::PathResolverCap::new(Arc::new(
+                    torchsnap_base::paths::GadgetPaths {
+                        platform: Arc::new(torchsnap_base::paths::PlatformPaths {
+                            home: std::path::PathBuf::from("/tmp/test-home"),
+                            xdg_config: std::path::PathBuf::from("/tmp/test-xdg-config"),
+                            xdg_data: std::path::PathBuf::from("/tmp/test-xdg-data"),
+                        }),
+                        gadget_data: std::path::PathBuf::from("/tmp/test-gadget-data"),
+                        gadget_archive: std::path::PathBuf::from("/tmp/test-gadget-archive"),
+                    },
+                )),
+            )),
         });
         let console = torchsnap_base::console::Collector::new(false).log();
         GadgetState::new(

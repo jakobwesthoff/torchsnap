@@ -23,12 +23,16 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use torchsnap_base::console::Log;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
-use torchsnap_caps::{CapRequest, CommandCap, FilesystemCap, HttpCap, ProvisionedCaps};
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::runtime::{CachedComponent, WasmRuntime};
-use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource, GadgetSourceKind};
-use torchsnap_gadget_source::source_registry::GadgetSourceRegistry;
+use torchsnap_gadget_services::caps::{
+    CapRequest, CommandCap, FilesystemCap, HttpCap, ProvisionedCaps,
+};
+use torchsnap_gadget_services::gadget_source::source::{
+    ArchiveSource, GadgetSource, GadgetSourceKind,
+};
+use torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry;
 
 /// What stands in for the capabilities of a gadget that reach out of the
 /// process. Everything else is what the host provisions.

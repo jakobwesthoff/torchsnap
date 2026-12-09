@@ -12,8 +12,8 @@ use futures::StreamExt as _;
 use futures::stream::BoxStream;
 use tokio::sync::broadcast;
 use torchsnap_gadget_host::GadgetHost;
-use torchsnap_host_api::host::HostEvent;
-use torchsnap_host_api::shortcuts::ShortcutProblem;
+use torchsnap_gadget_services::host_api::host::HostEvent;
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 
 use crate::bridge::pump::{self, Broadcast};
 use crate::ports::shortcuts::ShortcutsPort;

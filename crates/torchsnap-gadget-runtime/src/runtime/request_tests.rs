@@ -19,8 +19,10 @@ use torchsnap_gadget_manifest::test_support::gid;
 use crate::bindings::exports::torchsnap::gadget::gadget_events::GadgetUpdate;
 use crate::bindings::torchsnap::gadget::ui_types::Effect;
 use torchsnap_base::console::testing::quiet_console;
-use torchsnap_caps::{CommandCap, HttpCap, ProvisionedCaps, WebsiteMetadataCap};
-use torchsnap_gadget_source::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
+use torchsnap_gadget_services::caps::{CommandCap, HttpCap, ProvisionedCaps, WebsiteMetadataCap};
+use torchsnap_gadget_services::gadget_source::argv_matcher::{
+    CompiledArgvConstraint, CompiledCommandRule,
+};
 
 use super::WasmRuntime;
 use super::clock::Clock;
@@ -386,7 +388,7 @@ fn a_granted_command_runs_and_its_exit_code_reaches_the_gadget() {
 #[test]
 fn a_granted_metadata_lookup_completes() {
     use torchsnap_base::settings::notifier::SettingsNotifier;
-    use torchsnap_network::website_metadata::WebsiteMetadataService;
+    use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
     let server = httpmock::MockServer::start();
     let _page = server.mock(|when, then| {

@@ -30,7 +30,7 @@ use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, ImageReader, Limits};
 use torchsnap_gadget_ui::limits::MAX_IMAGE_BYTES;
 
-use torchsnap_images::image_pool::{DecodeSource, ImagePool, PoolJob};
+use torchsnap_gadget_services::images::image_pool::{DecodeSource, ImagePool, PoolJob};
 
 use super::schema::ID;
 
@@ -163,7 +163,7 @@ impl Previews {
             decode: Arc::new(read_preview),
             deadline: Arc::new(|| {
                 Box::pin(tokio::time::sleep(
-                    torchsnap_images::image_pool::HUNG_THRESHOLD,
+                    torchsnap_gadget_services::images::image_pool::HUNG_THRESHOLD,
                 ))
             }),
         }

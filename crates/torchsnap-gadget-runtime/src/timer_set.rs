@@ -22,8 +22,8 @@ use super::bindings::torchsnap::gadget::ui_types::{
     Subscription, TimerPlacement as WireTimerPlacement,
 };
 use torchsnap_base::recurring::{AfterRun, Placement, RecurringRun, RecurringWork};
+use torchsnap_gadget_services::host_api::views::ViewSubscription;
 use torchsnap_gadget_ui::TimerPlacement;
-use torchsnap_host_api::views::ViewSubscription;
 
 impl From<&Subscription> for ViewSubscription {
     fn from(subscription: &Subscription) -> Self {

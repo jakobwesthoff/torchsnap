@@ -271,31 +271,7 @@ const CRATE_RULES: &[CrateRule] = &[
         direct_bans: CORE_FAMILY_DIRECT_BANS,
     },
     CrateRule {
-        name: "torchsnap-host-api",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
-        name: "torchsnap-images",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
-        name: "torchsnap-network",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
-        name: "torchsnap-gadget-source",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
-        name: "torchsnap-caps",
+        name: "torchsnap-gadget-services",
         transitive_bans: CORE_FAMILY_BANS,
         may_use: &[],
         direct_bans: CORE_FAMILY_DIRECT_BANS,
@@ -390,11 +366,11 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
 
 /// The `torchsnap-*` crates each crate of the core family may depend on
 /// directly, which is the layering of ADR 33: `base` (with the console and
-/// the settings) at the bottom, `storage` above it, then the host
-/// contract (`host-api`), the services built on it (`images`, `network`,
-/// `caps`), the runtime and the built-in gadgets and, on top of all, the
-/// gadget host. `updates`, `control` and
-/// `install` are leaves that nothing in the family depends on. A crate
+/// the settings) at the bottom, `storage` above it, then
+/// `gadget-services` (the host contract, the gadget sources, the
+/// capabilities, images and network), the runtime and the built-in gadgets
+/// and, on top of all, the gadget host. `updates`, `control` and `install`
+/// are leaves that nothing in the family depends on. A crate
 /// may not depend on one that sits above it, and a dependency that is not
 /// listed is a new edge that needs a decision.
 const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
@@ -408,68 +384,28 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "torchsnap-gadget-source",
-        &["torchsnap-base", "torchsnap-gadget-manifest"],
-    ),
-    (
-        "torchsnap-host-api",
+        "torchsnap-gadget-services",
         &[
             "torchsnap-base",
             "torchsnap-gadget-manifest",
+            "torchsnap-gadget-sql",
             "torchsnap-gadget-ui",
             "torchsnap-gadget-ui-host",
             "torchsnap-markdown",
             "torchsnap-storage",
             "torchsnap-ui-kit",
-        ],
-    ),
-    (
-        "torchsnap-images",
-        &[
-            "torchsnap-base",
-            "torchsnap-gadget-manifest",
-            "torchsnap-host-api",
-            "torchsnap-storage",
-        ],
-    ),
-    (
-        "torchsnap-network",
-        &[
-            "torchsnap-base",
-            "torchsnap-host-api",
-            "torchsnap-images",
-            "torchsnap-storage",
-            "torchsnap-ui-kit",
-        ],
-    ),
-    (
-        "torchsnap-caps",
-        &[
-            "torchsnap-base",
-            "torchsnap-gadget-manifest",
-            "torchsnap-gadget-source",
-            "torchsnap-gadget-sql",
-            "torchsnap-gadget-ui",
-            "torchsnap-host-api",
-            "torchsnap-images",
-            "torchsnap-network",
-            "torchsnap-storage",
         ],
     ),
     (
         "torchsnap-gadget-runtime",
         &[
             "torchsnap-base",
-            "torchsnap-caps",
             "torchsnap-gadget-manifest",
-            "torchsnap-gadget-source",
+            "torchsnap-gadget-services",
             "torchsnap-gadget-sql",
             "torchsnap-gadget-ui",
             "torchsnap-gadget-ui-host",
-            "torchsnap-host-api",
-            "torchsnap-images",
             "torchsnap-markdown",
-            "torchsnap-network",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
@@ -478,11 +414,9 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         "torchsnap-builtin-gadgets",
         &[
             "torchsnap-base",
-            "torchsnap-caps",
             "torchsnap-gadget-manifest",
+            "torchsnap-gadget-services",
             "torchsnap-gadget-ui",
-            "torchsnap-host-api",
-            "torchsnap-images",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
@@ -493,17 +427,13 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-base",
             // The gadget loader registers the built-in gadgets.
             "torchsnap-builtin-gadgets",
-            "torchsnap-caps",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-runtime",
-            "torchsnap-gadget-source",
+            "torchsnap-gadget-services",
             "torchsnap-gadget-ui",
             // The gadget host checks every gadget's stats tree, WASM or
             // native, at one point.
             "torchsnap-gadget-ui-host",
-            "torchsnap-host-api",
-            "torchsnap-images",
-            "torchsnap-network",
             "torchsnap-storage",
             "torchsnap-ui-kit",
         ],
@@ -517,11 +447,8 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         "torchsnap-install",
         &[
             "torchsnap-base",
-            "torchsnap-caps",
             "torchsnap-gadget-manifest",
-            "torchsnap-gadget-source",
-            "torchsnap-host-api",
-            "torchsnap-network",
+            "torchsnap-gadget-services",
         ],
     ),
 ];
@@ -680,19 +607,19 @@ mod planted {
 
     #[test]
     fn a_dependency_against_the_layering_is_caught() {
-        let graph = graph(&[("torchsnap-base", "torchsnap-caps")]);
+        let graph = graph(&[("torchsnap-base", "torchsnap-gadget-services")]);
         assert_eq!(
             layering_violations(&graph, CORE_FAMILY_LAYERS),
-            ["torchsnap-base depends on torchsnap-caps, which its layer does not allow"]
+            ["torchsnap-base depends on torchsnap-gadget-services, which its layer does not allow"]
         );
     }
 
     #[test]
     fn a_core_family_crate_linking_objc2_directly_is_caught() {
-        let graph = graph(&[("torchsnap-caps", "objc2-app-kit")]);
+        let graph = graph(&[("torchsnap-gadget-services", "objc2-app-kit")]);
         assert_eq!(
             dependency_violations(&graph, CRATE_RULES),
-            ["torchsnap-caps depends directly on objc2-app-kit (banned: objc2*)"]
+            ["torchsnap-gadget-services depends directly on objc2-app-kit (banned: objc2*)"]
         );
     }
 

@@ -124,11 +124,9 @@ lint-workspace-colours:
         *) exit 2 ;;
     esac
 
-# The `test-support` features of `torchsnap-caps`, `torchsnap-base`,
-# `torchsnap-gadget-runtime`, `torchsnap-gadget-host`, `torchsnap-storage`,
-# `torchsnap-host-api`, `torchsnap-images`, `torchsnap-network`,
-# `torchsnap-gadget-source` and
-# `torchsnap-builtin-gadgets` build test seams into
+# The `test-support` features of `torchsnap-gadget-services`,
+# `torchsnap-base`, `torchsnap-gadget-runtime`, `torchsnap-gadget-host`,
+# `torchsnap-storage` and `torchsnap-builtin-gadgets` build test seams into
 # code that guards the gadget sandbox (a filesystem cap that reads below a
 # test root, a command cap with a test's search path, a plain connection
 # past the guards of a gadget's database, a settings store that never
@@ -146,7 +144,7 @@ lint-workspace-colours:
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
-    for crate in torchsnap-caps torchsnap-gadget-runtime torchsnap-gadget-host torchsnap-base torchsnap-storage torchsnap-host-api torchsnap-images torchsnap-network torchsnap-gadget-source torchsnap-builtin-gadgets; do
+    for crate in torchsnap-gadget-services torchsnap-gadget-runtime torchsnap-gadget-host torchsnap-base torchsnap-storage torchsnap-builtin-gadgets; do
         tree="$(cargo tree --workspace --exclude "$crate" --all-features --edges normal,build --target all --invert "$crate" --format '{p} [{f}]' --prefix none)"
         first="$(sed -n 1p <<<"$tree")"
         case "$first" in

@@ -47,20 +47,22 @@ use torchsnap_base::settings::page::SettingsPage;
 use torchsnap_base::settings::{
     Durability, FileSettingsStore, GadgetSettings, SettingsInit, SettingsStore,
 };
-use torchsnap_caps::{
-    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, PathResolverCap,
-    ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
-};
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
-use torchsnap_gadget_source::source::{ArchiveSource, DirectorySource, GadgetSource};
+use torchsnap_gadget_services::caps::{
+    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, PathResolverCap,
+    ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
+};
+use torchsnap_gadget_services::gadget_source::source::{
+    ArchiveSource, DirectorySource, GadgetSource,
+};
+use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, GadgetFrecency};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
+use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui_host::{Caps, FromWire, Root};
-use torchsnap_host_api::frecency::{FrecencyStore, GadgetFrecency};
-use torchsnap_host_api::gadget_contract::{Gadget, SettingsActionReply};
-use torchsnap_host_api::host::{HostError, OpenLimit};
-use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_ui_kit::Primitive;
 
 // =========================================================
@@ -614,8 +616,8 @@ fn the_bangs_page_declares_the_refresh_action_without_running_it() {
 // response) must not change any of them.
 // =========================================================
 
-use torchsnap_host_api::commands::types::{GadgetResponse, ScoredEntry};
-use torchsnap_host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::commands::types::{GadgetResponse, ScoredEntry};
+use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 
 /// The bundled gadgets whose search this file pins. A gadget added to
 /// `gadgets/bundled.toml` fails the guard below until it gets pins here.
@@ -771,8 +773,8 @@ fn first_view_tree(
     bridge: &WasmGadgetBridge,
     view: &str,
     query: &str,
-) -> std::sync::Arc<torchsnap_host_api::views::ViewTree> {
-    use torchsnap_host_api::views::{OpenView, ViewMessage};
+) -> std::sync::Arc<torchsnap_gadget_services::host_api::views::ViewTree> {
+    use torchsnap_gadget_services::host_api::views::{OpenView, ViewMessage};
     let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
     Gadget::view_sessions(bridge)
         .expect("a running gadget with views has sessions")
@@ -846,7 +848,7 @@ fn member_line(member: &Primitive<String>) -> String {
 fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
     match ErasedSearch::search(bridge, query, None)? {
         GadgetResponse::WithInline {
-            inline: torchsnap_host_api::commands::types::InlineAnswer::Offer(offer),
+            inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
             ..
         } => Some(offer.title),
         _ => None,
@@ -1012,9 +1014,9 @@ fn the_emoji_picker_view_lists_the_recent_emoji_in_frecency_order() {
 /// the session runs it as the launcher asks for it.
 #[test]
 fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
-    use torchsnap_host_api::commands::types::Effect;
-    use torchsnap_host_api::gadget_contract::UserStamp;
-    use torchsnap_host_api::views::{OpenView, ViewMessage};
+    use torchsnap_gadget_services::host_api::commands::types::Effect;
+    use torchsnap_gadget_services::host_api::gadget_contract::UserStamp;
+    use torchsnap_gadget_services::host_api::views::{OpenView, ViewMessage};
     use torchsnap_ui_kit::Slot;
 
     with_enabled_gadget_in("emoji-picker", |bridge, data| {
@@ -1081,7 +1083,7 @@ fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
 /// row, with a backend, is pinned in `awake_with_a_backend` below.
 #[test]
 fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() {
-    use torchsnap_host_api::commands::types::Effect;
+    use torchsnap_gadget_services::host_api::commands::types::Effect;
 
     with_enabled_gadget("awake", |bridge| {
         assert_eq!(answered_rows(bridge, "awake", None), None);
@@ -1240,9 +1242,9 @@ fn bangs_answers_from_the_bundled_bang_list() {
 /// is the only program on the command cap's search path
 /// (`CommandCap::with_search_path`), so neither the test machine's
 /// `/Applications` nor its running Amphetamine decides anything. Both
-/// seams exist only with the `test-support` feature of `torchsnap-caps`,
-/// which this crate's dev-dependency turns on, and awake looks for a
-/// backend on macOS only.
+/// seams exist only with the `test-support` feature of
+/// `torchsnap-gadget-services`, which this crate's dev-dependency turns
+/// on, and awake looks for a backend on macOS only.
 ///
 /// The icon cache stays unprovisioned. The host resolves awake's
 /// `app-icon` through the system's application lookup, which answers
@@ -1257,10 +1259,10 @@ mod awake_with_a_backend {
 
     use torchsnap_base::console::{Collector, Level, Log};
     use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
-    use torchsnap_caps::CommandCap;
     use torchsnap_gadget_manifest::GadgetId;
-    use torchsnap_host_api::commands::types::Effect;
-    use torchsnap_host_api::gadget_contract::{GadgetEffectSink, UserStamp};
+    use torchsnap_gadget_services::caps::CommandCap;
+    use torchsnap_gadget_services::host_api::commands::types::Effect;
+    use torchsnap_gadget_services::host_api::gadget_contract::{GadgetEffectSink, UserStamp};
 
     use super::*;
 

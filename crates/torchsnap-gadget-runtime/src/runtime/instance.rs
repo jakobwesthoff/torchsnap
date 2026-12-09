@@ -22,7 +22,7 @@ use wasmtime::Store;
 
 use crate::published_catalog::PublishedCatalog;
 use torchsnap_base::console::{Level, Log, Operation};
-use torchsnap_host_api::gadget_contract::GadgetMessage;
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
 
 use super::epoch::{AbortSignal, CallTiming, RunningCall};
 use super::exports::{GadgetExports, missing_export};
@@ -37,8 +37,8 @@ use crate::bindings::exports::torchsnap::gadget::query as wit_query;
 use crate::bindings::exports::torchsnap::gadget::ui as wit_ui;
 use crate::bindings::torchsnap::gadget::ui_types;
 use std::sync::PoisonError;
-use torchsnap_host_api::gadget_status::HostNoteKind;
-use torchsnap_host_api::views::{
+use torchsnap_gadget_services::host_api::gadget_status::HostNoteKind;
+use torchsnap_gadget_services::host_api::views::{
     HostView, OpenView, QueuedEvent, SessionId, UiEvent, UiQueued, session_thread,
 };
 
@@ -72,7 +72,12 @@ pub struct WasmGadgetInstance {
     /// The newest search call in host order this instance was asked,
     /// as its generation and its sequence inside that generation. A pair
     /// cannot be raised atomically, so a lock holds it.
-    newest_search: Mutex<Option<(torchsnap_host_api::entry_store::SearchGeneration, u64)>>,
+    newest_search: Mutex<
+        Option<(
+            torchsnap_gadget_services::host_api::entry_store::SearchGeneration,
+            u64,
+        )>,
+    >,
     /// Told when a search has compared its order with the newest one,
     /// before it waits for the store. Set by the slot that builds the
     /// instance.
@@ -210,7 +215,10 @@ impl WasmGadgetInstance {
     }
 
     /// Reports the instance's slow calls on the gadget's card.
-    pub(crate) fn set_host_notes(&self, notes: torchsnap_host_api::gadget_status::HostNotes) {
+    pub(crate) fn set_host_notes(
+        &self,
+        notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes,
+    ) {
         self.slow_report.set_host_notes(notes);
     }
 
@@ -261,7 +269,9 @@ impl WasmGadgetInstance {
     /// by the bridge at `enable()`.
     pub fn set_gadget_source(
         &self,
-        source: std::sync::Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>,
+        source: std::sync::Arc<
+            dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync,
+        >,
     ) {
         self.with_state_mut(|state| state.gadget_source = Some(source));
     }
@@ -486,7 +496,7 @@ pub(super) fn describe_duration(duration: Duration) -> String {
 /// once the host handed over its notes, otherwise in its console.
 pub(crate) struct SlowReport {
     console: Log,
-    notes: std::sync::OnceLock<torchsnap_host_api::gadget_status::HostNotes>,
+    notes: std::sync::OnceLock<torchsnap_gadget_services::host_api::gadget_status::HostNotes>,
     /// False once the instance left its slot. A call of an old instance
     /// that ends after a new one started must not touch the new one's note,
     /// and one that never ends must not keep a note on a gadget that is
@@ -505,7 +515,10 @@ impl SlowReport {
     }
 
     /// Puts the reports on the gadget's card from now on.
-    pub(crate) fn set_host_notes(&self, notes: torchsnap_host_api::gadget_status::HostNotes) {
+    pub(crate) fn set_host_notes(
+        &self,
+        notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes,
+    ) {
         torchsnap_base::best_effort::discard(
             self.notes.set(notes),
             "the bridge hands the handle once per instance",
@@ -935,7 +948,7 @@ impl WasmGadgetInstance {
             .map(|item| ui_types::CollectionState {
                 key_path: item.key_path.clone(),
                 start: 0,
-                count: torchsnap_host_api::views::REMEMBERED_EXCERPT,
+                count: torchsnap_gadget_services::host_api::views::REMEMBERED_EXCERPT,
                 selected: Some(item.key.clone()),
                 visible: None,
             })
@@ -1183,7 +1196,7 @@ impl WasmGadgetInstance {
     /// take back the view on screen. The launcher's per-search
     /// generation check would discard the stale result anyway,
     /// and running it would hold up the current query.
-    /// [`SearchOrder::Latest`](torchsnap_host_api::entry_store::SearchOrder)
+    /// [`SearchOrder::Latest`](torchsnap_gadget_services::host_api::entry_store::SearchOrder)
     /// is neither recorded nor skipped.
     ///
     /// A search runs per keystroke in every gadget, so a call that
@@ -1196,10 +1209,10 @@ impl WasmGadgetInstance {
         &self,
         query: &str,
         matched_prefix: Option<&str>,
-        order: torchsnap_host_api::entry_store::SearchOrder,
+        order: torchsnap_gadget_services::host_api::entry_store::SearchOrder,
     ) -> anyhow::Result<Option<(crate::ui_tree::SearchAnswer, bool)>> {
         use crate::ui_tree::SearchAnswer;
-        use torchsnap_host_api::entry_store::SearchOrder;
+        use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
 
         // A component without the export offers nothing, so an empty answer
         // takes nothing back.

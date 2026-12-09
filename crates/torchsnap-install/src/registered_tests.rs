@@ -4,8 +4,8 @@
 
 use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_source::source::ArchiveSource;
-use torchsnap_gadget_source::test_helpers::archive_with_manifest;
+use torchsnap_gadget_services::gadget_source::source::ArchiveSource;
+use torchsnap_gadget_services::gadget_source::test_helpers::archive_with_manifest;
 
 #[test]
 fn user_gadgets_carry_their_manifest_and_source_form() {

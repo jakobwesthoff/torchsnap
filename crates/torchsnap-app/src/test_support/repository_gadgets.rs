@@ -14,7 +14,7 @@ use std::path::Path;
 use serde_json::Value;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_runtime::manifest::Manifest;
-use torchsnap_gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
 

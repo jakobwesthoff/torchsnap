@@ -17,7 +17,7 @@ use crate::runtime::lane::{Event, Queued};
 use crate::runtime::requests::Stamp;
 use torchsnap_base::console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_source::source::DirectorySource;
+use torchsnap_gadget_services::gadget_source::source::DirectorySource;
 use torchsnap_gadget_ui::Effect;
 
 /// The probe of a bridge in a test: a start that reaches a window runs
@@ -115,7 +115,7 @@ pub(super) fn shared_compile_cache(
     })
 }
 
-pub(super) fn test_caps() -> Arc<torchsnap_caps::ProvisionedCaps> {
+pub(super) fn test_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
     Arc::new(test_caps_inner())
 }
 
@@ -148,7 +148,7 @@ fn test_bridge(fixture: &str, app_data_dir: &std::path::Path) -> anyhow::Result<
 fn test_bridge_with_caps(
     fixture: &str,
     app_data_dir: &std::path::Path,
-    caps: Arc<torchsnap_caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> anyhow::Result<WasmGadgetBridge> {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
     let source: Arc<dyn GadgetSource + Send + Sync> = Arc::new(
@@ -170,40 +170,48 @@ fn test_bridge_with_caps(
 
 /// Build caps for a bridge for tests that verify SQL storage across
 /// enable cycles. Reads SQL storage from the bridge's provisioned caps.
-fn build_test_caps(bridge: &WasmGadgetBridge) -> Arc<torchsnap_caps::ProvisionedCaps> {
+fn build_test_caps(
+    bridge: &WasmGadgetBridge,
+) -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
     test_caps_with_sql(bridge.slot.caps.sql_storage.clone())
 }
 
 fn test_caps_with_sql(
-    sql_storage: Option<Arc<torchsnap_caps::SqlStorageCap>>,
-) -> Arc<torchsnap_caps::ProvisionedCaps> {
-    Arc::new(torchsnap_caps::ProvisionedCaps {
+    sql_storage: Option<Arc<torchsnap_gadget_services::caps::SqlStorageCap>>,
+) -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
+    Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
         sql_storage,
         ..test_caps_inner()
     })
 }
 
-pub(super) fn test_caps_inner() -> torchsnap_caps::ProvisionedCaps {
-    torchsnap_caps::ProvisionedCaps {
-        opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_closures(
-            torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
-                schemes: vec![],
-                open_path: false,
-                reveal_path: false,
-            },
-            Box::new(|_, _| Ok(())),
-            Box::new(|_, _| Ok(())),
-            Box::new(|_, _| Ok(())),
+pub(super) fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedCaps {
+    torchsnap_gadget_services::caps::ProvisionedCaps {
+        opener: Some(Arc::new(
+            torchsnap_gadget_services::caps::OpenerCap::from_closures(
+                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
+                    schemes: vec![],
+                    open_path: false,
+                    reveal_path: false,
+                },
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
+                Box::new(|_, _| Ok(())),
+            ),
+        )),
+        http: Some(Arc::new(torchsnap_gadget_services::caps::HttpCap::new(
+            vec![],
         ))),
-        http: Some(Arc::new(torchsnap_caps::HttpCap::new(vec![]))),
         filesystem: None,
-        command: Some(Arc::new(torchsnap_caps::CommandCap::from_compiled_rules(
-            Vec::new(),
-            std::env::temp_dir(),
-        ))),
-        clipboard: Some(Arc::new(torchsnap_caps::ClipboardCap::new(Box::new(
-            |_| Ok(()),
-        )))),
+        command: Some(Arc::new(
+            torchsnap_gadget_services::caps::CommandCap::from_compiled_rules(
+                Vec::new(),
+                std::env::temp_dir(),
+            ),
+        )),
+        clipboard: Some(Arc::new(
+            torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_| Ok(()))),
+        )),
         sql_storage: None,
         website_metadata: None,
         icon_cache: None,
@@ -408,17 +416,17 @@ fn enabled_bridge(fixture: &str, dir: &std::path::Path) -> WasmGadgetBridge {
 /// A gadget id, the stamp value and the effects one `apply` carried.
 type Applied = (
     String,
-    Option<torchsnap_host_api::user_stamp::UserStamp>,
+    Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     Vec<Effect>,
 );
 
 struct RecordingSink(Mutex<std::sync::mpsc::Sender<Applied>>);
 
-impl torchsnap_host_api::gadget_contract::GadgetEffectSink for RecordingSink {
+impl torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink for RecordingSink {
     fn apply(
         &self,
         gadget_id: &GadgetId,
-        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
         effects: Vec<Effect>,
     ) {
         self.0
@@ -608,18 +616,19 @@ fn async_bridge_edited(
     edit: impl FnOnce(&mut crate::manifest::Manifest),
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
     let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
-    let service = torchsnap_network::website_metadata::WebsiteMetadataService::new(
-        dir.join("metadata"),
-        &notifier,
-        30,
-    )
-    .expect("construct the metadata service");
-    let caps = Arc::new(torchsnap_caps::ProvisionedCaps {
-        website_metadata: Some(Arc::new(torchsnap_caps::WebsiteMetadataCap::new(Arc::new(
-            service,
-        )))),
+    let service =
+        torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService::new(
+            dir.join("metadata"),
+            &notifier,
+            30,
+        )
+        .expect("construct the metadata service");
+    let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+        website_metadata: Some(Arc::new(
+            torchsnap_gadget_services::caps::WebsiteMetadataCap::new(Arc::new(service)),
+        )),
         http: Some(Arc::new(
-            torchsnap_caps::HttpCap::open_to_private_addresses(vec!["*".into()]),
+            torchsnap_gadget_services::caps::HttpCap::open_to_private_addresses(vec!["*".into()]),
         )),
         ..test_caps_inner()
     });
@@ -654,9 +663,9 @@ fn requests_bridge(
     dir: &std::path::Path,
     context: Log,
 ) -> (WasmGadgetBridge, std::sync::mpsc::Receiver<Applied>) {
-    let caps = Arc::new(torchsnap_caps::ProvisionedCaps {
+    let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
         http: Some(Arc::new(
-            torchsnap_caps::HttpCap::open_to_private_addresses(vec!["*".into()]),
+            torchsnap_gadget_services::caps::HttpCap::open_to_private_addresses(vec!["*".into()]),
         )),
         ..test_caps_inner()
     });
@@ -686,7 +695,7 @@ fn requests_bridge(
 fn a_stamped_shortcut_lends_its_stamp_to_the_request_it_starts() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = requests_bridge("sdk-requests-gadget", tmp.path(), quiet_console());
-    let stamp = torchsnap_host_api::user_stamp::UserStamp {
+    let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 9,
         user_event_at: std::time::Instant::now(),
     };
@@ -846,14 +855,14 @@ fn a_stamped_action_lends_its_stamp_to_the_request_it_starts() {
     });
     let tmp = tempfile::tempdir().expect("tempdir");
     let (bridge, receiver) = async_bridge(tmp.path());
-    let stamp = torchsnap_host_api::user_stamp::UserStamp {
+    let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 7,
         user_event_at: std::time::Instant::now(),
     };
     let command =
         serde_json::json!({ "Do": format!("http-dismiss:{}", server.url("/")) }).to_string();
 
-    torchsnap_host_api::gadget_contract::ErasedSearch::execute_stamped(
+    torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch::execute_stamped(
         &bridge,
         &command,
         Some(stamp),
@@ -1129,10 +1138,12 @@ fn a_gadget_without_views_describes_none() {
 // ----- view sessions through the lane --------------------------
 
 pub(super) type Views =
-    tokio::sync::mpsc::UnboundedReceiver<torchsnap_host_api::views::ViewMessage>;
+    tokio::sync::mpsc::UnboundedReceiver<torchsnap_gadget_services::host_api::views::ViewMessage>;
 
 /// The next message of a session, waited for on the lane's thread.
-pub(super) fn next_view_message(received: &mut Views) -> torchsnap_host_api::views::ViewMessage {
+pub(super) fn next_view_message(
+    received: &mut Views,
+) -> torchsnap_gadget_services::host_api::views::ViewMessage {
     torchsnap_base::runtime::block_on(async {
         tokio::time::timeout(std::time::Duration::from_secs(10), received.recv())
             .await
@@ -1141,8 +1152,10 @@ pub(super) fn next_view_message(received: &mut Views) -> torchsnap_host_api::vie
     })
 }
 
-pub(super) fn item_keys(message: &torchsnap_host_api::views::ViewMessage) -> Vec<String> {
-    let torchsnap_host_api::views::ViewMessage::Update {
+pub(super) fn item_keys(
+    message: &torchsnap_gadget_services::host_api::views::ViewMessage,
+) -> Vec<String> {
+    let torchsnap_gadget_services::host_api::views::ViewMessage::Update {
         tree: Some(tree), ..
     } = message
     else {
@@ -1154,12 +1167,14 @@ pub(super) fn item_keys(message: &torchsnap_host_api::views::ViewMessage) -> Vec
 /// The key path of the collection fixture's list.
 const LETTERS: &str = "letters";
 
-fn open_list(bridge: &WasmGadgetBridge) -> (torchsnap_host_api::views::SessionId, Views) {
+fn open_list(
+    bridge: &WasmGadgetBridge,
+) -> (torchsnap_gadget_services::host_api::views::SessionId, Views) {
     let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
     let id = Gadget::view_sessions(bridge)
         .expect("an enabled gadget has sessions")
         .open(
-            torchsnap_host_api::views::OpenView {
+            torchsnap_gadget_services::host_api::views::OpenView {
                 surface: Default::default(),
                 view: "list".into(),
                 argument: None,
@@ -1188,24 +1203,26 @@ fn open_letters(
     bridge: &WasmGadgetBridge,
     remembered: Option<&str>,
 ) -> (
-    torchsnap_host_api::views::SessionId,
+    torchsnap_gadget_services::host_api::views::SessionId,
     Views,
-    torchsnap_host_api::views::ViewMessage,
+    torchsnap_gadget_services::host_api::views::ViewMessage,
 ) {
     let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
     let id = Gadget::view_sessions(bridge)
         .expect("an enabled gadget has sessions")
         .open(
-            torchsnap_host_api::views::OpenView {
+            torchsnap_gadget_services::host_api::views::OpenView {
                 surface: Default::default(),
                 view: "letters".into(),
                 argument: None,
                 query: String::new(),
                 stamp: None,
                 rebuild: false,
-                remembered: remembered.map(|key| torchsnap_host_api::views::RememberedItem {
-                    key_path: LETTERS.to_owned(),
-                    key: key.to_owned(),
+                remembered: remembered.map(|key| {
+                    torchsnap_gadget_services::host_api::views::RememberedItem {
+                        key_path: LETTERS.to_owned(),
+                        key: key.to_owned(),
+                    }
                 }),
             },
             sink,
@@ -1215,8 +1232,8 @@ fn open_letters(
     (id, received, first)
 }
 
-fn offset_of(message: &torchsnap_host_api::views::ViewMessage) -> u32 {
-    let torchsnap_host_api::views::ViewMessage::Update {
+fn offset_of(message: &torchsnap_gadget_services::host_api::views::ViewMessage) -> u32 {
+    let torchsnap_gadget_services::host_api::views::ViewMessage::Update {
         tree: Some(tree), ..
     } = message
     else {
@@ -1225,8 +1242,11 @@ fn offset_of(message: &torchsnap_host_api::views::ViewMessage) -> u32 {
     tree.collection(LETTERS).expect("the list").offset
 }
 
-fn excerpt(start: u32, count: u32) -> torchsnap_host_api::views::CollectionExcerpt {
-    torchsnap_host_api::views::CollectionExcerpt {
+fn excerpt(
+    start: u32,
+    count: u32,
+) -> torchsnap_gadget_services::host_api::views::CollectionExcerpt {
+    torchsnap_gadget_services::host_api::views::CollectionExcerpt {
         key_path: LETTERS.to_owned(),
         start,
         count,
@@ -1252,17 +1272,16 @@ fn an_excerpt_ask_reaches_the_guest_and_its_tree_answers_it() {
     // A call for another reason keeps the excerpt where it is.
     sessions.send(
         id,
-        torchsnap_host_api::views::UiEvent::Selected(Some(torchsnap_gadget_ui::Selection::new(
-            "letters",
-            "letter 5001",
-        ))),
+        torchsnap_gadget_services::host_api::views::UiEvent::Selected(Some(
+            torchsnap_gadget_ui::Selection::new("letters", "letter 5001"),
+        )),
         None,
     );
     let kept = next_view_message(&mut received);
     assert!(
         matches!(
             &kept,
-            torchsnap_host_api::views::ViewMessage::Update { tree: None, .. }
+            torchsnap_gadget_services::host_api::views::ViewMessage::Update { tree: None, .. }
         ),
         "the same excerpt, so the same tree: {kept:?}"
     );
@@ -1276,7 +1295,7 @@ fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
     Gadget::view_sessions(&bridge)
         .expect("an enabled gadget has sessions")
         .open(
-            torchsnap_host_api::views::OpenView {
+            torchsnap_gadget_services::host_api::views::OpenView {
                 surface: Default::default(),
                 view: "pictures".into(),
                 argument: None,
@@ -1288,19 +1307,21 @@ fn image_bytes_from_the_guest_are_kept_within_the_limit_for_one_image() {
             sink,
         )
         .expect("opens");
-    let torchsnap_host_api::views::ViewMessage::Update { tree, images, .. } =
+    let torchsnap_gadget_services::host_api::views::ViewMessage::Update { tree, images, .. } =
         next_view_message(&mut received)
     else {
         panic!("the first tree");
     };
     assert!(tree.is_some());
-    let small = torchsnap_host_api::views::ImageSource::Key("small".into());
+    let small = torchsnap_gadget_services::host_api::views::ImageSource::Key("small".into());
     assert_eq!(
         images.get(&small).map(|bytes| &**bytes),
         Some(&[1u8, 2, 3][..])
     );
     assert!(
-        !images.contains_key(&torchsnap_host_api::views::ImageSource::Key("large".into())),
+        !images.contains_key(
+            &torchsnap_gadget_services::host_api::views::ImageSource::Key("large".into())
+        ),
         "one byte over 8 MiB is refused"
     );
     let refused = collector
@@ -1316,7 +1337,7 @@ fn a_search_inline_from_the_guest_carries_its_package_picture_and_its_links_as_t
     let (bridge, collector) = collecting_bridge("images-gadget", tmp.path());
 
     let Some(GadgetResponse::WithInline {
-        inline: torchsnap_host_api::commands::types::InlineAnswer::Offer(offer),
+        inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::Offer(offer),
         results: None,
     }) = bridge.search("anything", None)
     else {
@@ -1375,22 +1396,25 @@ fn next_record_matching(
 
 #[test]
 fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow() {
-    use torchsnap_host_api::views::LinkRefused;
+    use torchsnap_gadget_services::host_api::views::LinkRefused;
     const WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
     let tmp = tempfile::tempdir().expect("tempdir");
-    let host = Arc::new(torchsnap_host_api::host::testing::RecordingHost::rooted_at(
-        tmp.path(),
-    ));
-    let caps = Arc::new(torchsnap_caps::ProvisionedCaps {
-        opener: Some(Arc::new(torchsnap_caps::OpenerCap::from_services(
-            Arc::clone(&host) as Arc<dyn torchsnap_host_api::host::HostServices>,
-            torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
-                schemes: vec!["https".into()],
-                open_path: false,
-                reveal_path: false,
-            },
-        ))),
+    let host = Arc::new(
+        torchsnap_gadget_services::host_api::host::testing::RecordingHost::rooted_at(tmp.path()),
+    );
+    let caps = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+        opener: Some(Arc::new(
+            torchsnap_gadget_services::caps::OpenerCap::from_services(
+                Arc::clone(&host)
+                    as Arc<dyn torchsnap_gadget_services::host_api::host::HostServices>,
+                torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
+                    schemes: vec!["https".into()],
+                    open_path: false,
+                    reveal_path: false,
+                },
+            ),
+        )),
         ..test_caps_inner()
     });
     let (bridge, collector) = collecting_bridge_with("images-gadget", tmp.path(), caps);
@@ -1398,7 +1422,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     let (sink, mut received) = tokio::sync::mpsc::unbounded_channel();
     let id = sessions
         .open(
-            torchsnap_host_api::views::OpenView {
+            torchsnap_gadget_services::host_api::views::OpenView {
                 surface: Default::default(),
                 view: "notes".into(),
                 argument: None,
@@ -1410,7 +1434,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
             sink,
         )
         .expect("opens");
-    let torchsnap_host_api::views::ViewMessage::Update {
+    let torchsnap_gadget_services::host_api::views::ViewMessage::Update {
         version,
         tree: Some(tree),
         ..
@@ -1444,7 +1468,7 @@ fn markdown_links_from_the_guest_open_only_as_the_link_rule_and_the_opener_allow
     assert_eq!(target_of("apple"), None);
     assert_eq!(target_of("plain"), None, "the opener grants https only");
 
-    let user = || torchsnap_host_api::user_stamp::UserStamp {
+    let user = || torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 1,
         user_event_at: std::time::Instant::now(),
     };
@@ -1497,7 +1521,7 @@ fn open_then_update_then_close_reach_the_gadget_in_order() {
 
     sessions.send(
         id,
-        torchsnap_host_api::views::UiEvent::Query("mi".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Query("mi".into()),
         None,
     );
     assert_eq!(item_keys(&next_view_message(&mut received)), ["milk"]);
@@ -1509,7 +1533,7 @@ fn open_then_update_then_close_reach_the_gadget_in_order() {
     assert_eq!(
         sessions.send(
             id,
-            torchsnap_host_api::views::UiEvent::Query("x".into()),
+            torchsnap_gadget_services::host_api::views::UiEvent::Query("x".into()),
             None
         ),
         None
@@ -1525,7 +1549,7 @@ fn a_trapping_view_call_crashes_the_gadget_and_ends_the_session_once() {
 
     Gadget::view_sessions(&bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Action("\"Panic\"".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Action("\"Panic\"".into()),
         None,
     );
 
@@ -1533,8 +1557,8 @@ fn a_trapping_view_call_crashes_the_gadget_and_ends_the_session_once() {
     assert!(
         matches!(
             ended,
-            torchsnap_host_api::views::ViewMessage::Ended {
-                reason: torchsnap_host_api::views::EndReason::Crashed,
+            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
+                reason: torchsnap_gadget_services::host_api::views::EndReason::Crashed,
                 ..
             }
         ),
@@ -1559,8 +1583,8 @@ fn disable_ends_every_session_once_and_pays_the_close_it_owes() {
     assert!(
         matches!(
             ended,
-            torchsnap_host_api::views::ViewMessage::Ended {
-                reason: torchsnap_host_api::views::EndReason::Disabled,
+            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
+                reason: torchsnap_gadget_services::host_api::views::EndReason::Disabled,
                 ..
             }
         ),
@@ -1583,8 +1607,8 @@ fn quit_after_shutdown_began_still_ends_the_sessions_once() {
     assert!(
         matches!(
             ended,
-            torchsnap_host_api::views::ViewMessage::Ended {
-                reason: torchsnap_host_api::views::EndReason::Disabled,
+            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
+                reason: torchsnap_gadget_services::host_api::views::EndReason::Disabled,
                 ..
             }
         ),
@@ -1610,7 +1634,7 @@ fn quit_after_shutdown_began_closes_an_open_session_once() {
 
     assert!(matches!(
         next_view_message(&mut received),
-        torchsnap_host_api::views::ViewMessage::Ended { .. }
+        torchsnap_gadget_services::host_api::views::ViewMessage::Ended { .. }
     ));
     assert!(received.try_recv().is_err(), "one end only");
     assert_eq!(closes_and_disables(&collector), ["close", "disable"]);
@@ -1636,12 +1660,12 @@ fn closes_and_disables(collector: &torchsnap_base::console::Collector) -> Vec<&'
 fn open_view(
     bridge: &WasmGadgetBridge,
     view: &str,
-) -> (torchsnap_host_api::views::SessionId, Views) {
+) -> (torchsnap_gadget_services::host_api::views::SessionId, Views) {
     let (sink, received) = tokio::sync::mpsc::unbounded_channel();
     let id = Gadget::view_sessions(bridge)
         .expect("an enabled gadget has sessions")
         .open(
-            torchsnap_host_api::views::OpenView {
+            torchsnap_gadget_services::host_api::views::OpenView {
                 surface: Default::default(),
                 view: view.into(),
                 argument: None,
@@ -1666,15 +1690,15 @@ fn a_crash_ends_every_session_as_crashed_without_close() {
 
     Gadget::view_sessions(&bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Action("\"Panic\"".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Action("\"Panic\"".into()),
         None,
     );
     let ended = next_view_message(&mut received);
     assert!(
         matches!(
             ended,
-            torchsnap_host_api::views::ViewMessage::Ended {
-                reason: torchsnap_host_api::views::EndReason::Crashed,
+            torchsnap_gadget_services::host_api::views::ViewMessage::Ended {
+                reason: torchsnap_gadget_services::host_api::views::EndReason::Crashed,
                 ..
             }
         ),
@@ -1719,7 +1743,7 @@ fn disable_calls_no_close_for_a_session_whose_open_never_ran() {
 
     assert!(matches!(
         next_view_message(&mut received),
-        torchsnap_host_api::views::ViewMessage::Ended { .. }
+        torchsnap_gadget_services::host_api::views::ViewMessage::Ended { .. }
     ));
     assert_eq!(closes_and_disables(&collector), ["disable"]);
 }
@@ -1745,7 +1769,7 @@ fn spin_the_list(bridge: &WasmGadgetBridge) -> Views {
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
     Gadget::view_sessions(bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Action("\"Spin\"".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Action("\"Spin\"".into()),
         None,
     );
     let instance = bridge.current_instance().expect("an instance");
@@ -1803,7 +1827,7 @@ fn a_view_close_that_loops_at_a_turn_off_is_cut_at_the_teardown_limit() {
     let lane = bridge.lane().expect("lane");
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Action("\"StickOnClose\"".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Action("\"StickOnClose\"".into()),
         None,
     );
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
@@ -2210,7 +2234,7 @@ pub(super) fn collecting_bridge(
 pub(super) fn collecting_bridge_with(
     fixture: &str,
     dir: &std::path::Path,
-    caps: Arc<torchsnap_caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
 ) -> (WasmGadgetBridge, torchsnap_base::console::Collector) {
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join(fixture);
     let source: Arc<dyn GadgetSource + Send + Sync> =
@@ -2449,7 +2473,7 @@ fn answered(response: &Option<GadgetResponse>) -> bool {
     matches!(
         response,
         Some(GadgetResponse::WithInline {
-            inline: torchsnap_host_api::commands::types::InlineAnswer::None,
+            inline: torchsnap_gadget_services::host_api::commands::types::InlineAnswer::None,
             results: None,
         })
     )
@@ -2458,7 +2482,7 @@ fn answered(response: &Option<GadgetResponse>) -> bool {
 /// The orders of three searches of the host, oldest first: two of one
 /// generation, then the keystroke search of the next one.
 fn three_host_orders() -> [SearchOrder; 3] {
-    let store = torchsnap_host_api::entry_store::EntryStore::new();
+    let store = torchsnap_gadget_services::host_api::entry_store::EntryStore::new();
     let earlier = store.begin_search();
     let later = store.begin_search();
     [
@@ -2807,10 +2831,10 @@ fn new_builds_app_icon_resolver_iff_icon_cache_provisioned() {
     let without_cache = test_bridge("minimal-gadget", tmp.path()).expect("bridge construction");
     assert!(!without_cache.has_app_icon_resolver());
 
-    let caps_with_cache = Arc::new(torchsnap_caps::ProvisionedCaps {
-        icon_cache: Some(Arc::new(torchsnap_caps::IconCacheCap::new(
-            tmp.path().join("icon-cache"),
-        ))),
+    let caps_with_cache = Arc::new(torchsnap_gadget_services::caps::ProvisionedCaps {
+        icon_cache: Some(Arc::new(
+            torchsnap_gadget_services::caps::IconCacheCap::new(tmp.path().join("icon-cache")),
+        )),
         ..test_caps_inner()
     });
     let with_cache = test_bridge_with_caps("minimal-gadget", tmp.path(), caps_with_cache)
@@ -2944,7 +2968,9 @@ migrations = []
         requests
             .into_iter()
             .find_map(|request| match request {
-                torchsnap_caps::CapRequest::SqlStorage { config } => Some(config.max_bytes),
+                torchsnap_gadget_services::caps::CapRequest::SqlStorage { config } => {
+                    Some(config.max_bytes)
+                }
                 _ => None,
             })
             .expect("a SQL storage request")
@@ -2963,7 +2989,7 @@ migrations = []
 
 /// The cap requests of a gadget directory that holds the minimal
 /// component and `manifest_tail` after the `[gadget]` table.
-fn requests_for_manifest(manifest_tail: &str) -> Vec<torchsnap_caps::CapRequest> {
+fn requests_for_manifest(manifest_tail: &str) -> Vec<torchsnap_gadget_services::caps::CapRequest> {
     let tmp = tempfile::tempdir().expect("tempdir");
     let gadget_dir = tmp.path().join("requests-gadget");
     std::fs::create_dir_all(&gadget_dir).expect("mkdir");
@@ -2993,9 +3019,10 @@ fn requests_for_manifest(manifest_tail: &str) -> Vec<torchsnap_caps::CapRequest>
 fn a_storage_table_alone_asks_for_sql_storage() {
     let requests = requests_for_manifest("\n[storage.sql]\nmigrations = []\n");
     assert!(
-        requests
-            .iter()
-            .any(|request| matches!(request, torchsnap_caps::CapRequest::SqlStorage { .. })),
+        requests.iter().any(|request| matches!(
+            request,
+            torchsnap_gadget_services::caps::CapRequest::SqlStorage { .. }
+        )),
         "{} requests",
         requests.len()
     );
@@ -3004,11 +3031,10 @@ fn a_storage_table_alone_asks_for_sql_storage() {
 #[test]
 fn a_manifest_without_a_storage_table_asks_for_no_sql_storage() {
     let requests = requests_for_manifest("");
-    assert!(
-        !requests
-            .iter()
-            .any(|request| matches!(request, torchsnap_caps::CapRequest::SqlStorage { .. })),
-    );
+    assert!(!requests.iter().any(|request| matches!(
+        request,
+        torchsnap_gadget_services::caps::CapRequest::SqlStorage { .. }
+    )),);
 }
 
 #[test]
@@ -3016,15 +3042,17 @@ fn every_wasm_gadget_asks_for_settings_and_frecency() {
     for tail in ["", "\n[permissions]\nclipboard = true\n"] {
         let requests = requests_for_manifest(tail);
         assert!(
-            requests
-                .iter()
-                .any(|request| matches!(request, torchsnap_caps::CapRequest::Settings)),
+            requests.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::Settings
+            )),
             "{tail:?}: no settings request"
         );
         assert!(
-            requests
-                .iter()
-                .any(|request| matches!(request, torchsnap_caps::CapRequest::Frecency)),
+            requests.iter().any(|request| matches!(
+                request,
+                torchsnap_gadget_services::caps::CapRequest::Frecency
+            )),
             "{tail:?}: no frecency request"
         );
     }
@@ -3033,16 +3061,15 @@ fn every_wasm_gadget_asks_for_settings_and_frecency() {
 #[test]
 fn the_app_icons_key_asks_for_the_icon_cache() {
     let with = requests_for_manifest("\n[permissions]\napp-icons = true\n");
-    assert!(
-        with.iter()
-            .any(|request| matches!(request, torchsnap_caps::CapRequest::IconCache))
-    );
+    assert!(with.iter().any(|request| matches!(
+        request,
+        torchsnap_gadget_services::caps::CapRequest::IconCache
+    )));
     let without = requests_for_manifest("");
-    assert!(
-        !without
-            .iter()
-            .any(|request| matches!(request, torchsnap_caps::CapRequest::IconCache))
-    );
+    assert!(!without.iter().any(|request| matches!(
+        request,
+        torchsnap_gadget_services::caps::CapRequest::IconCache
+    )));
 }
 
 #[test]
@@ -3125,7 +3152,7 @@ fn guest_enable_failure_carries_the_gadgets_message() {
 
     assert_eq!(
         error
-            .downcast_ref::<torchsnap_host_api::gadget_contract::GadgetMessage>()
+            .downcast_ref::<torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage>()
             .map(|m| m.0.as_str()),
         Some("failing-enable-gadget: enable() intentionally fails")
     );
@@ -4053,10 +4080,12 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
     assert_eq!(greet.keywords, ["hello", "greet", "test"]);
     assert_eq!(
         greet.actions.primary,
-        Some(torchsnap_host_api::commands::types::Action::labeled(
-            "Run",
-            "\"Greet\"".to_owned()
-        ))
+        Some(
+            torchsnap_gadget_services::host_api::commands::types::Action::labeled(
+                "Run",
+                "\"Greet\"".to_owned()
+            )
+        )
     );
     bridge.disable();
 }
@@ -4371,7 +4400,7 @@ fn a_late_action_answer_shows_its_line_and_drops_what_needs_its_caller() {
         |bridge| bridge.with_lane_answer_margin(std::time::Duration::from_millis(100)),
     );
     let applied = recording_sink(&bridge);
-    let stamp = torchsnap_host_api::user_stamp::UserStamp {
+    let stamp = torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 7,
         user_event_at: std::time::Instant::now(),
     };
@@ -5468,11 +5497,13 @@ migrations = ["migrations/001_init.sql"]
         .join(gadget_id)
         .join("sql")
         .join("storage.sqlite3");
-    let caps = test_caps_with_sql(Some(Arc::new(torchsnap_caps::SqlStorageCap::new(
-        db_path,
-        migration_contents,
-        std::time::Duration::from_secs(10),
-    ))));
+    let caps = test_caps_with_sql(Some(Arc::new(
+        torchsnap_gadget_services::caps::SqlStorageCap::new(
+            db_path,
+            migration_contents,
+            std::time::Duration::from_secs(10),
+        ),
+    )));
 
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
@@ -5548,11 +5579,13 @@ fn sql_transaction_bridge_on(
     let fixture_path = std::path::Path::new(FIXTURE_ROOT).join("sql-transaction-gadget");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
-    let caps = test_caps_with_sql(Some(Arc::new(torchsnap_caps::SqlStorageCap::new(
-        app_data.join("storage.sqlite3"),
-        vec![migration],
-        limit,
-    ))));
+    let caps = test_caps_with_sql(Some(Arc::new(
+        torchsnap_gadget_services::caps::SqlStorageCap::new(
+            app_data.join("storage.sqlite3"),
+            vec![migration],
+            limit,
+        ),
+    )));
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
@@ -5724,11 +5757,13 @@ fn sql_fixture_bridge(
         .expect("read the migration");
     let source: Arc<dyn GadgetSource + Send + Sync> =
         Arc::new(DirectorySource::open(&fixture_path).expect("open fixture"));
-    let caps = test_caps_with_sql(Some(Arc::new(torchsnap_caps::SqlStorageCap::new(
-        app_data.join("storage.sqlite3"),
-        vec![migration],
-        std::time::Duration::from_secs(10),
-    ))));
+    let caps = test_caps_with_sql(Some(Arc::new(
+        torchsnap_gadget_services::caps::SqlStorageCap::new(
+            app_data.join("storage.sqlite3"),
+            vec![migration],
+            std::time::Duration::from_secs(10),
+        ),
+    )));
     let (context, collector) = collecting_console();
     let compile_cache = shared_compile_cache(&source);
     let bridge = WasmGadgetBridge::new(
@@ -6427,7 +6462,7 @@ fn migrating_bridge(
     torchsnap_base::console::Collector,
     Arc<HandTimers>,
 ) {
-    let storage = Arc::new(torchsnap_caps::SqlStorageCap::new(
+    let storage = Arc::new(torchsnap_gadget_services::caps::SqlStorageCap::new(
         tmp.join("storage.sqlite3"),
         migrations,
         limit,
@@ -6679,14 +6714,15 @@ fn noted_bridge(
     limits: crate::runtime::limits::GuestLimits,
 ) -> (
     Arc<WasmGadgetBridge>,
-    Arc<torchsnap_host_api::gadget_status::ProblemNotes>,
+    Arc<torchsnap_gadget_services::host_api::gadget_status::ProblemNotes>,
 ) {
     let (bridge, collector, _causes) =
         cutting_bridge_under(tmp, WasmRuntime::with_limits(limits).expect("runtime"));
-    let notes = Arc::new(torchsnap_host_api::gadget_status::ProblemNotes::default());
+    let notes =
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
     Gadget::set_host_notes(
         &*bridge,
-        torchsnap_host_api::gadget_status::HostNotes::new(
+        torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
             &gid("bounds-gadget"),
             Arc::clone(&notes),
             collector.log(),
@@ -6695,13 +6731,15 @@ fn noted_bridge(
     (bridge, notes)
 }
 
-fn slow_note_of(notes: &torchsnap_host_api::gadget_status::ProblemNotes) -> Option<String> {
+fn slow_note_of(
+    notes: &torchsnap_gadget_services::host_api::gadget_status::ProblemNotes,
+) -> Option<String> {
     notes
         .host_notes()
         .get("bounds-gadget")
         .and_then(|kept| {
             kept.iter()
-                .find(|note| note.kind == torchsnap_host_api::gadget_status::HostNoteKind::SlowCall)
+                .find(|note| note.kind == torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall)
         })
         .map(|note| note.text.clone())
 }
@@ -6765,7 +6803,7 @@ fn a_crash_at_the_backstop_leaves_no_slow_note() {
 #[test]
 fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let storage = Arc::new(torchsnap_caps::SqlStorageCap::new(
+    let storage = Arc::new(torchsnap_gadget_services::caps::SqlStorageCap::new(
         tmp.path().join("storage.sqlite3"),
         Vec::new(),
         std::time::Duration::from_secs(10),
@@ -6788,10 +6826,11 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
     assert!(bridge.host_notes().is_none());
     assert!(storage.host_notes().is_none());
 
-    let notes = Arc::new(torchsnap_host_api::gadget_status::ProblemNotes::default());
+    let notes =
+        Arc::new(torchsnap_gadget_services::host_api::gadget_status::ProblemNotes::default());
     Gadget::set_host_notes(
         &bridge,
-        torchsnap_host_api::gadget_status::HostNotes::new(
+        torchsnap_gadget_services::host_api::gadget_status::HostNotes::new(
             &gid("lifecycle-only-gadget"),
             Arc::clone(&notes),
             torchsnap_base::console::Collector::new(true).log(),
@@ -6801,11 +6840,11 @@ fn the_host_notes_handle_reaches_the_gadgets_sql_storage() {
         .host_notes()
         .expect("the storage has the handle")
         .set(
-            torchsnap_host_api::gadget_status::HostNoteKind::SqlWorker,
+            torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SqlWorker,
             "A worker runs on",
         );
     bridge.host_notes().expect("the bridge has the handle").set(
-        torchsnap_host_api::gadget_status::HostNoteKind::SlowCall,
+        torchsnap_gadget_services::host_api::gadget_status::HostNoteKind::SlowCall,
         "Its calls are slow",
     );
     assert_eq!(notes.host_notes()["lifecycle-only-gadget"].len(), 2);
@@ -6918,7 +6957,7 @@ fn eventually(limit: std::time::Duration, mut condition: impl FnMut() -> bool) -
 struct RecordedLinks {
     honoured: Mutex<
         Vec<(
-            Option<torchsnap_host_api::user_stamp::UserStamp>,
+            Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
             Vec<Effect>,
         )>,
     >,
@@ -6937,7 +6976,7 @@ impl SlotLinks for RecordedLinks {
 
     fn honour(
         &self,
-        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
         op: Option<torchsnap_base::console::OpId>,
         effects: Vec<Effect>,
     ) {
@@ -6963,7 +7002,7 @@ impl TargetRig {
     fn honoured(
         &self,
     ) -> Vec<(
-        Option<torchsnap_host_api::user_stamp::UserStamp>,
+        Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
         Vec<Effect>,
     )> {
         std::mem::take(
@@ -7071,8 +7110,8 @@ fn update_of(effects: Vec<crate::bindings::torchsnap::gadget::ui_types::Effect>)
     }
 }
 
-fn fresh_stamp() -> torchsnap_host_api::user_stamp::UserStamp {
-    torchsnap_host_api::user_stamp::UserStamp {
+fn fresh_stamp() -> torchsnap_gadget_services::host_api::user_stamp::UserStamp {
+    torchsnap_gadget_services::host_api::user_stamp::UserStamp {
         value: 1,
         user_event_at: std::time::Instant::now(),
     }
@@ -7081,7 +7120,7 @@ fn fresh_stamp() -> torchsnap_host_api::user_stamp::UserStamp {
 #[test]
 fn a_view_call_the_gadget_answers_with_an_error_is_the_sessions_error() {
     let rig = target_rig("minimal-gadget", true);
-    let request = torchsnap_host_api::views::OpenView {
+    let request = torchsnap_gadget_services::host_api::views::OpenView {
         surface: Default::default(),
         view: "list".into(),
         argument: None,
@@ -7091,9 +7130,10 @@ fn a_view_call_the_gadget_answers_with_an_error_is_the_sessions_error() {
         remembered: None,
     };
 
-    let outcome = rig
-        .target
-        .open_session(torchsnap_host_api::views::SessionId(7), &request);
+    let outcome = rig.target.open_session(
+        torchsnap_gadget_services::host_api::views::SessionId(7),
+        &request,
+    );
 
     assert_eq!(
         outcome.reply.err().as_deref(),
@@ -7395,7 +7435,7 @@ fn a_close_the_guest_never_finishes_reports_the_failure_to_the_slot() {
     let lane = bridge.lane().expect("lane");
     Gadget::view_sessions(&*bridge).expect("sessions").send(
         id,
-        torchsnap_host_api::views::UiEvent::Action("\"StickOnClose\"".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Action("\"StickOnClose\"".into()),
         None,
     );
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
@@ -7472,7 +7512,7 @@ fn the_open_the_updates_and_the_close_of_a_session_are_in_its_thread() {
     let (first, _first_received) = open_list(&bridge);
     sessions.send(
         first,
-        torchsnap_host_api::views::UiEvent::Query("x".into()),
+        torchsnap_gadget_services::host_api::views::UiEvent::Query("x".into()),
         None,
     );
     assert!(lane.wait_idle(std::time::Duration::from_secs(10)));
@@ -7661,7 +7701,7 @@ fn the_effect_drops_of_a_view_call_join_its_operation() {
     };
 
     rig.target.session_outcome(
-        torchsnap_host_api::views::SessionId(1),
+        torchsnap_gadget_services::host_api::views::SessionId(1),
         crate::runtime::instance::Traced {
             result: Ok(Ok(update)),
             op: Some(op),
@@ -7767,8 +7807,10 @@ fn the_warning_for_a_timer_tick_the_gadget_could_not_take_is_in_the_thread_of_th
 fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
     let rig = target_rig("minimal-gadget", true);
 
-    rig.target
-        .warn_session(torchsnap_host_api::views::SessionId(4), "about a view");
+    rig.target.warn_session(
+        torchsnap_gadget_services::host_api::views::SessionId(4),
+        "about a view",
+    );
     rig.target.warn("about the gadget");
 
     let threads: Vec<_> = collected(&rig, "gadget.lane")
@@ -7780,8 +7822,8 @@ fn a_warning_about_a_session_is_in_its_thread_and_any_other_is_in_none() {
         [
             (
                 "about a view".to_owned(),
-                vec![torchsnap_host_api::views::session_thread(
-                    torchsnap_host_api::views::SessionId(4)
+                vec![torchsnap_gadget_services::host_api::views::session_thread(
+                    torchsnap_gadget_services::host_api::views::SessionId(4)
                 )]
             ),
             ("about the gadget".to_owned(), vec![]),

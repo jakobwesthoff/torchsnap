@@ -50,14 +50,14 @@ use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_runtime::manifest::GadgetId;
-use torchsnap_host_api::commands::types::SearchMessage;
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_host_api::host::{
+use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::host::{
     HostError, HostEvent, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
 };
-use torchsnap_host_api::sinks::SinkClosed;
-use torchsnap_images::icons::IconCache;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::host_api::sinks::SinkClosed;
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 /// The discoveries of a process without a desktop: they find nothing.
 struct NoDesktop;
@@ -179,7 +179,7 @@ impl HostServices for HeadlessServices {
     fn show_launcher_with_gadget_view(
         &self,
         _gadget_id: &GadgetId,
-        _request: torchsnap_host_api::commands::types::ViewRequest,
+        _request: torchsnap_gadget_services::host_api::commands::types::ViewRequest,
     ) {
     }
     fn register_shortcuts(
@@ -384,7 +384,7 @@ fn main() -> anyhow::Result<()> {
         NoDesktop,
         Arc::new(NoDesktop),
     );
-    let source_registry = torchsnap_gadget_source::source_registry::new_registry();
+    let source_registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,
         &Collector::new(false).log(),

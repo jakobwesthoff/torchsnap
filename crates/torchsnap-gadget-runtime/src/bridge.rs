@@ -24,9 +24,11 @@ use torchsnap_gadget_ui::ViewInfo;
 
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_base::settings::page::SHORTCUT_KEY_PREFIX;
-use torchsnap_host_api::commands::types::{CatalogEntry, GadgetResponse, NativeOutcome};
-use torchsnap_host_api::entry_store::SearchOrder;
-use torchsnap_host_api::gadget_contract::{ErasedSearch, Gadget, GadgetShortcut};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, GadgetResponse, NativeOutcome,
+};
+use torchsnap_gadget_services::host_api::entry_store::SearchOrder;
+use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, Gadget, GadgetShortcut};
 
 use super::manifest::prefix_rules::{self, PrefixContext};
 use super::manifest::{Manifest, api};
@@ -44,8 +46,8 @@ use super::runtime::lane::{Event, GadgetLane, LaneConfig, LaneError, LaneTarget,
 use super::runtime::requests::RequestTable;
 use super::runtime::{CachedComponent, SqlConfig, WasmGadgetInstance, WasmRuntime};
 use super::start_probe::{StartProbe, Unobserved};
-use torchsnap_gadget_source::source::GadgetSource;
-use torchsnap_host_api::views::{EndReason, ViewSessions};
+use torchsnap_gadget_services::gadget_source::source::GadgetSource;
+use torchsnap_gadget_services::host_api::views::{EndReason, ViewSessions};
 
 // =========================================================
 // WasmGadgetBridge
@@ -96,7 +98,7 @@ pub struct WasmGadgetBridge {
     /// `None` otherwise, in which case `AppIcon` entries are
     /// dropped with a warning when the catalog is read and when a
     /// search answer is converted.
-    app_icon_resolver: Option<torchsnap_images::icons::AppIconResolver>,
+    app_icon_resolver: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
     /// The live guest instance and what tears it down.
     slot: Arc<InstanceSlot>,
     /// Console handle whose records are about this gadget.
@@ -310,7 +312,7 @@ struct InstanceSlot {
     /// Mints the ids of the gadget's view sessions across its instances.
     session_ids: Arc<AtomicU64>,
     /// Resolves the app icons of the gadget's views.
-    view_icons: Option<torchsnap_images::icons::AppIconResolver>,
+    view_icons: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
     /// The gadget's package, which the views' trees name image files of.
     view_files: Arc<dyn GadgetSource + Send + Sync>,
     gadget_name: String,
@@ -326,7 +328,7 @@ struct InstanceSlot {
     /// `WasmGadgetInstance`'s inner store mutex is what
     /// serializes guest calls.
     instance: Mutex<Option<Arc<WasmGadgetInstance>>>,
-    caps: Arc<torchsnap_caps::ProvisionedCaps>,
+    caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
     /// Console handle whose records are about this gadget.
     console: Log,
     /// Set when a crash took the instance, cleared when the next one is
@@ -334,12 +336,14 @@ struct InstanceSlot {
     /// expected tail of the crash.
     crashed: AtomicBool,
     /// Where the host wants to hear about a crash.
-    crash_hook: std::sync::OnceLock<torchsnap_host_api::gadget_contract::CrashHook>,
+    crash_hook:
+        std::sync::OnceLock<torchsnap_gadget_services::host_api::gadget_contract::CrashHook>,
     /// The host's notes about the gadget, for host code of its runtime.
-    host_notes: std::sync::OnceLock<torchsnap_host_api::gadget_status::HostNotes>,
+    host_notes: std::sync::OnceLock<torchsnap_gadget_services::host_api::gadget_status::HostNotes>,
     /// Where the effects of the gadget's background calls go.
-    effect_sink:
-        std::sync::OnceLock<Arc<dyn torchsnap_host_api::gadget_contract::GadgetEffectSink>>,
+    effect_sink: std::sync::OnceLock<
+        Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
+    >,
     /// Numbers the requests of every instance this slot builds, so a request
     /// id never repeats and an old instance cannot reach a newer table.
     request_ids: Arc<AtomicU64>,
@@ -654,7 +658,7 @@ impl SlotLinks for InstanceSlot {
 
     fn honour(
         &self,
-        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
         op: Option<torchsnap_base::console::OpId>,
         effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
@@ -698,9 +702,9 @@ impl WasmGadgetBridge {
     pub fn cap_requests_from_manifest(
         manifest: &Manifest,
         source: &dyn GadgetSource,
-    ) -> anyhow::Result<Vec<torchsnap_caps::CapRequest>> {
+    ) -> anyhow::Result<Vec<torchsnap_gadget_services::caps::CapRequest>> {
         use anyhow::Context;
-        use torchsnap_caps::CapRequest;
+        use torchsnap_gadget_services::caps::CapRequest;
 
         let mut requests = Vec::new();
 
@@ -760,7 +764,7 @@ impl WasmGadgetBridge {
                 migration_contents.push(text);
             }
             requests.push(CapRequest::SqlStorage {
-                config: torchsnap_caps::SqlStorageConfig {
+                config: torchsnap_gadget_services::caps::SqlStorageConfig {
                     migrations: migration_contents,
                     max_bytes: sql_def.database_bytes(),
                 },
@@ -851,7 +855,7 @@ impl WasmGadgetBridge {
         source: Arc<dyn GadgetSource + Send + Sync>,
         app_data_dir: &std::path::Path,
         compile_cache: std::path::PathBuf,
-        caps: Arc<torchsnap_caps::ProvisionedCaps>,
+        caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
     ) -> anyhow::Result<Self> {
         let gadget_id = manifest.gadget.id.clone();
         let console = log.for_gadget(gadget_id.as_str());
@@ -870,18 +874,16 @@ impl WasmGadgetBridge {
 
         let cached = CachedComponent::new(runtime, log, Arc::clone(&source), compile_cache);
 
-        let app_icon_resolver = caps
-            .icon_cache
-            .as_ref()
-            .map(|cache| torchsnap_images::icons::AppIconResolver::new(Arc::clone(cache)));
+        let app_icon_resolver = caps.icon_cache.as_ref().map(|cache| {
+            torchsnap_gadget_services::images::icons::AppIconResolver::new(Arc::clone(cache))
+        });
 
         let slot = Arc::new(InstanceSlot {
             gadget_id: gadget_id.clone(),
             session_ids: Arc::new(AtomicU64::new(0)),
-            view_icons: caps
-                .icon_cache
-                .as_ref()
-                .map(|cache| torchsnap_images::icons::AppIconResolver::new(Arc::clone(cache))),
+            view_icons: caps.icon_cache.as_ref().map(|cache| {
+                torchsnap_gadget_services::images::icons::AppIconResolver::new(Arc::clone(cache))
+            }),
             view_files: Arc::clone(&source),
             gadget_name: manifest.gadget.name.clone(),
             cached: Mutex::new(cached),
@@ -946,7 +948,9 @@ impl WasmGadgetBridge {
     }
 
     /// The host's notes about this gadget, once the host handed them over.
-    pub fn host_notes(&self) -> Option<&torchsnap_host_api::gadget_status::HostNotes> {
+    pub fn host_notes(
+        &self,
+    ) -> Option<&torchsnap_gadget_services::host_api::gadget_status::HostNotes> {
         self.slot.host_notes.get()
     }
 
@@ -1017,7 +1021,7 @@ impl WasmGadgetBridge {
         &self,
         call: &str,
         event: Event,
-        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<GuestUpdate> {
         let (Some(instance), Some(lane)) = (self.current_instance(), self.slot.lane()) else {
             self.log_dispatched_while_disabled(&format!("{call}()"));
@@ -1153,7 +1157,7 @@ impl WasmGadgetBridge {
     /// says how it ended.
     fn open_database(
         &self,
-        cap: &torchsnap_caps::SqlStorageCap,
+        cap: &torchsnap_gadget_services::caps::SqlStorageCap,
     ) -> anyhow::Result<torchsnap_storage::GuestDatabase> {
         // No other operation spans the open: the guest's `enable` starts
         // after it. This one holds the migration notes together with the
@@ -1497,7 +1501,8 @@ impl Gadget for WasmGadgetBridge {
     fn settings_action(
         &self,
         item: &str,
-    ) -> anyhow::Result<torchsnap_host_api::gadget_contract::SettingsActionReply> {
+    ) -> anyhow::Result<torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply>
+    {
         let update = self.run_alone(
             "settings_action",
             Event::SettingsAction(item.to_owned()),
@@ -1527,13 +1532,18 @@ impl Gadget for WasmGadgetBridge {
                 text
             }
         });
-        Ok(torchsnap_host_api::gadget_contract::SettingsActionReply {
-            message,
-            notice: None,
-        })
+        Ok(
+            torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply {
+                message,
+                notice: None,
+            },
+        )
     }
 
-    fn set_crash_hook(&self, hook: torchsnap_host_api::gadget_contract::CrashHook) {
+    fn set_crash_hook(
+        &self,
+        hook: torchsnap_gadget_services::host_api::gadget_contract::CrashHook,
+    ) {
         torchsnap_base::best_effort::discard(
             self.slot.crash_hook.set(hook),
             "the host installs one hook per gadget; a second install is ignored",
@@ -1542,7 +1552,7 @@ impl Gadget for WasmGadgetBridge {
 
     /// Keeps the handle for the bridge's own host code and hands it to
     /// the gadget's SQL storage, which notes a worker that outlives a call.
-    fn set_host_notes(&self, notes: torchsnap_host_api::gadget_status::HostNotes) {
+    fn set_host_notes(&self, notes: torchsnap_gadget_services::host_api::gadget_status::HostNotes) {
         if let Some(storage) = &self.slot.caps.sql_storage {
             storage.set_host_notes(notes.clone());
         }
@@ -1562,7 +1572,7 @@ impl Gadget for WasmGadgetBridge {
 
     fn set_effect_sink(
         &self,
-        sink: Arc<dyn torchsnap_host_api::gadget_contract::GadgetEffectSink>,
+        sink: Arc<dyn torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink>,
     ) {
         torchsnap_base::best_effort::discard(
             self.slot.effect_sink.set(sink),
@@ -1609,7 +1619,7 @@ impl Gadget for WasmGadgetBridge {
     fn handle_shortcut_stamped(
         &self,
         shortcut_id: &str,
-        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone(
             "handle_shortcut",
@@ -1661,7 +1671,7 @@ impl ErasedSearch for WasmGadgetBridge {
         let resolver = self
             .app_icon_resolver
             .as_ref()
-            .map(|r| r as &dyn torchsnap_images::icons::ResolveAppIcon);
+            .map(|r| r as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon);
         catalog
             .snapshot(|entries| {
                 super::bindings::resolve_catalog_entries_asset_icons(
@@ -1680,7 +1690,7 @@ impl ErasedSearch for WasmGadgetBridge {
     fn execute_stamped(
         &self,
         command: &str,
-        stamp: Option<torchsnap_host_api::user_stamp::UserStamp>,
+        stamp: Option<torchsnap_gadget_services::host_api::user_stamp::UserStamp>,
     ) -> anyhow::Result<NativeOutcome> {
         let update = self.run_alone("execute", Event::Action(command.to_owned()), stamp)?;
         Ok(outcome_of(update.update.effects, &self.console, update.op))
@@ -1735,9 +1745,9 @@ impl ErasedSearch for WasmGadgetBridge {
                     answer,
                     &self.gadget_id,
                     self.inline_permitted(),
-                    self.app_icon_resolver
-                        .as_ref()
-                        .map(|r| r as &dyn torchsnap_images::icons::ResolveAppIcon),
+                    self.app_icon_resolver.as_ref().map(|r| {
+                        r as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
+                    }),
                 );
                 // The package files of an inline view come through the
                 // intake of the instance's views, so a search and a view

@@ -35,12 +35,12 @@ use super::runtime::requests::{Completion, RequestId, RequestOwner, RequestTable
 use super::timer_set::{Fire, TimerSet};
 use super::ui_tree::convert_view;
 use torchsnap_base::recurring::RecurringWork;
-use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_host_api::user_stamp::UserStamp;
-use torchsnap_host_api::views::{
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_gadget_services::host_api::views::{
     HostView, OpenView, SessionId, SessionOutcome, SessionReply, TreeReply, UiQueued,
     session_thread,
 };
+use torchsnap_gadget_ui::wire::TreeJson;
 
 pub(crate) type GuestLane = GadgetLane<GuestTarget>;
 
@@ -68,7 +68,7 @@ pub(crate) struct GuestUpdate {
 /// markdown, and the opener of its links.
 pub(crate) struct ViewTrees {
     pub(crate) gadget_id: GadgetId,
-    pub(crate) app_icons: Option<torchsnap_images::icons::AppIconResolver>,
+    pub(crate) app_icons: Option<torchsnap_gadget_services::images::icons::AppIconResolver>,
     /// Checks the image bytes of the views' calls and reads the package
     /// files their trees name.
     pub(crate) images: super::view_images::ImageIntake,
@@ -76,7 +76,7 @@ pub(crate) struct ViewTrees {
     pub(crate) markdown: super::view_markdown::MarkdownIntake,
     /// Opens the views' markdown links: the gadget's opener, which holds
     /// the schemes its manifest grants. `None` opens no link.
-    pub(crate) opener: Option<Arc<torchsnap_caps::OpenerCap>>,
+    pub(crate) opener: Option<Arc<torchsnap_gadget_services::caps::OpenerCap>>,
     /// The sessions shown on a settings page, whose trees are checked for
     /// what a page can hold.
     pub(crate) settings_sessions: std::sync::Mutex<std::collections::HashSet<SessionId>>,
@@ -298,7 +298,7 @@ impl GuestTarget {
                 subscriptions: update
                     .subscriptions
                     .iter()
-                    .map(torchsnap_host_api::views::ViewSubscription::from)
+                    .map(torchsnap_gadget_services::host_api::views::ViewSubscription::from)
                     .collect(),
                 images,
                 wake: update.wake.iter().copied().map(SessionId).collect(),
@@ -341,10 +341,9 @@ pub(crate) fn take_view(
         tree,
         views.root_of(id),
         &views.gadget_id,
-        views
-            .app_icons
-            .as_ref()
-            .map(|resolver| resolver as &dyn torchsnap_images::icons::ResolveAppIcon),
+        views.app_icons.as_ref().map(|resolver| {
+            resolver as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon
+        }),
         &mut markdown,
     );
     for warning in markdown_warnings {
@@ -395,17 +394,17 @@ pub(crate) fn open_view_link(
     views: &ViewTrees,
     console: &Log,
     link: &torchsnap_gadget_ui::link::ValidLink,
-) -> Result<(), torchsnap_host_api::views::LinkRefused> {
+) -> Result<(), torchsnap_gadget_services::host_api::views::LinkRefused> {
     let opener = views
         .opener
         .as_ref()
         .filter(|opener| opener.permits_url(link.url()))
-        .ok_or(torchsnap_host_api::views::LinkRefused::Denied)?;
+        .ok_or(torchsnap_gadget_services::host_api::views::LinkRefused::Denied)?;
     let opener = Arc::clone(opener);
     let console = console.clone();
     let url = link.url().to_owned();
     torchsnap_base::runtime::spawn_blocking(move || {
-        let limit = torchsnap_host_api::host::OpenLimit {
+        let limit = torchsnap_gadget_services::host_api::host::OpenLimit {
             deadline: Some(std::time::Instant::now() + LINK_OPEN_TIMEOUT),
             cancel: None,
         };
@@ -626,7 +625,7 @@ impl LaneTarget for GuestTarget {
     fn open_link(
         &self,
         link: &torchsnap_gadget_ui::link::ValidLink,
-    ) -> Result<(), torchsnap_host_api::views::LinkRefused> {
+    ) -> Result<(), torchsnap_gadget_services::host_api::views::LinkRefused> {
         open_view_link(&self.views, &self.console, link)
     }
 

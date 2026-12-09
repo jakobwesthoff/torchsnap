@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use serde_json::{Value, json};
-use torchsnap_host_api::shortcuts::ShortcutProblem;
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::theme::{Metrics, Theme};
 use torchsnap_updates::welcome::{

@@ -36,12 +36,12 @@ use super::clock::Clock;
 use super::requests::{RequestId, Stamp};
 use crate::gadget_notes::GadgetNotes;
 use torchsnap_base::console::OpId;
-use torchsnap_gadget_ui::link::ValidLink;
-use torchsnap_host_api::views::{
+use torchsnap_gadget_services::host_api::views::{
     Activated, CollectionExcerpt, EndReason, HostView, LinkRefused, MAX_WOKEN, OpenRefused,
     OpenView, QueuedEvent, SessionId, SessionOutcome, TaskSignal, UiEvent, UiQueued, ViewSessions,
     ViewSink,
 };
+use torchsnap_gadget_ui::link::ValidLink;
 
 #[path = "lane_sessions.rs"]
 mod sessions;

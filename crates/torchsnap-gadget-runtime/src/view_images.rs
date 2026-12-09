@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use torchsnap_gadget_ui::limits::{MAX_IMAGE_BYTES, MAX_LIVE_IMAGE_BYTES};
 use torchsnap_ui_kit::primitives::ImageSource;
 
-use torchsnap_host_api::views::SessionId;
+use torchsnap_gadget_services::host_api::views::SessionId;
 
 /// Reads a file of the gadget's package, refusing one longer than the cap.
 pub(crate) type AssetFiles = Arc<dyn Fn(&str, u64) -> anyhow::Result<Vec<u8>> + Send + Sync>;

@@ -29,11 +29,11 @@ use torchsnap_ui_kit::{Actions, Icon, InlineTree, Primitive};
 
 use super::bindings::resolve_entry_icon;
 use torchsnap_base::unicode::Utf16Positions;
-use torchsnap_host_api::commands::types::{
+use torchsnap_gadget_services::host_api::commands::types::{
     Action, EntryActions, GadgetResponse, InlineAnswer, InlineOffer, ScoredEntry,
 };
-use torchsnap_host_api::views::{ParsedMarkdown, ViewTree};
-use torchsnap_images::icons::ResolveAppIcon;
+use torchsnap_gadget_services::host_api::views::{ParsedMarkdown, ViewTree};
+use torchsnap_gadget_services::images::icons::ResolveAppIcon;
 
 /// The tables of one search answer, as lifted from the guest.
 #[derive(Debug, Clone, Default)]
@@ -265,7 +265,7 @@ pub(crate) type ParseMarkdown<'a> = dyn FnMut(&[(String, &str)]) -> ParsedMarkdo
 
 /// What the host makes of a view's tree.
 pub(crate) struct ConvertedView {
-    pub(crate) tree: torchsnap_host_api::views::TreeReply,
+    pub(crate) tree: torchsnap_gadget_services::host_api::views::TreeReply,
     /// Icons that failed the gate.
     pub(crate) warnings: Vec<String>,
     /// What the check refused, one line each.
@@ -284,7 +284,7 @@ pub(crate) fn convert_view(
     app_icons: Option<&dyn ResolveAppIcon>,
     markdown: &mut ParseMarkdown<'_>,
 ) -> ConvertedView {
-    use torchsnap_host_api::views::TreeReply;
+    use torchsnap_gadget_services::host_api::views::TreeReply;
     let mut warnings = Vec::new();
     let mut ui_records = Vec::new();
     let primitive = match Primitive::<String>::from_wire(tree, root, &Caps::HOST) {

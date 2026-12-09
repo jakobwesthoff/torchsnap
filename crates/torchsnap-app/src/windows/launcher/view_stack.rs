@@ -18,7 +18,7 @@ use gpui::{App, Context, Focusable as _, Window};
 use torchsnap_base::settings::keys;
 use torchsnap_builtin_gadgets::UserStamp;
 use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
-use torchsnap_host_api::commands::types::ViewRequest;
+use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
 
 use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
 use super::view::ViewOpening;

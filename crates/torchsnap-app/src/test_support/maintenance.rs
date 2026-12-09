@@ -16,8 +16,8 @@ use std::sync::Arc;
 use gpui::{App, AppContext as _, Entity, Global};
 use tempfile::TempDir;
 use torchsnap_base::settings::notifier::SettingsNotifier;
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_storage::{FileStorage, SqlStorage, SqlValue, StorageKey};
 
 use crate::adapters::core::open_settings;

@@ -10,8 +10,8 @@ use super::*;
 use crate::decision::{InstallDecision, VersionRelation};
 use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
-use torchsnap_gadget_source::test_helpers::archive_with_manifest;
+use torchsnap_gadget_services::gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_gadget_services::gadget_source::test_helpers::archive_with_manifest;
 
 fn manifest(version: &str, extra: &str) -> Manifest {
     Manifest::parse(&format!(

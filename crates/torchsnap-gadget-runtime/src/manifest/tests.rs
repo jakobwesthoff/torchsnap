@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_gadget_source::test_helpers::minimal;
+use torchsnap_gadget_services::gadget_source::test_helpers::minimal;
 
 // =====================================================
 // Permissions: `[storage.sql]` is the grant of the database

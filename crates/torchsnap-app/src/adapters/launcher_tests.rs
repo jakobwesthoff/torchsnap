@@ -9,7 +9,7 @@ use torchsnap_ui_kit::Slot;
 use super::*;
 use crate::ports::launcher::ViewTree;
 use torchsnap_gadget_runtime::manifest::ItemId;
-use torchsnap_host_api::commands::types::ViewRequest;
+use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
 
 #[test]
 fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
@@ -28,8 +28,8 @@ fn an_action_that_cannot_be_undone_reaches_the_launcher_so() {
 
 #[test]
 fn the_favicons_of_one_website_decode_in_that_websites_share() {
-    use torchsnap_images::image_pool::DecodeSource;
-    use torchsnap_network::website_metadata::favicon_url::host_favicon_url;
+    use torchsnap_gadget_services::images::image_pool::DecodeSource;
+    use torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url;
     use torchsnap_storage::StorageKey;
     let fixture = fixture(&[]);
     for url in [
@@ -49,8 +49,8 @@ fn the_favicons_of_one_website_decode_in_that_websites_share() {
 
 #[test]
 fn a_favicon_the_store_does_not_know_decodes_in_the_share_of_its_file() {
-    use torchsnap_images::image_pool::DecodeSource;
-    use torchsnap_network::website_metadata::favicon_url::host_favicon_url;
+    use torchsnap_gadget_services::images::image_pool::DecodeSource;
+    use torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url;
     use torchsnap_storage::StorageKey;
     let fixture = fixture(&[]);
     let key = StorageKey::new("https://unseen.example/i.svg").to_string();
@@ -95,7 +95,7 @@ fn an_icon_file_that_cannot_be_opened_is_logged_with_the_cause() {
 
 #[test]
 fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
-    let entry = torchsnap_host_api::commands::types::ScoredEntry {
+    let entry = torchsnap_gadget_services::host_api::commands::types::ScoredEntry {
         id: "e1".into(),
         title: "Weather".into(),
         subtitle: None,
@@ -103,7 +103,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
         score: 10,
         title_positions: torchsnap_base::unicode::Utf16Positions::empty(),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions::empty(),
-        actions: torchsnap_host_api::commands::types::EntryActions::new(),
+        actions: torchsnap_gadget_services::host_api::commands::types::EntryActions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
         source: gid("weather"),
@@ -121,7 +121,7 @@ fn a_refresh_of_the_core_reaches_the_launcher_as_a_refresh_of_its_source() {
 
 #[test]
 fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
-    let entry = torchsnap_host_api::commands::types::ScoredEntry {
+    let entry = torchsnap_gadget_services::host_api::commands::types::ScoredEntry {
         id: "e1".into(),
         title: "🙂ab".into(),
         subtitle: Some("x🙂y".into()),
@@ -129,7 +129,7 @@ fn the_match_positions_reach_the_launcher_as_the_host_counts_them_in_utf16() {
         score: 10,
         title_positions: torchsnap_base::unicode::Utf16Positions(vec![2, 3]),
         subtitle_positions: torchsnap_base::unicode::Utf16Positions(vec![3]),
-        actions: torchsnap_host_api::commands::types::EntryActions::new(),
+        actions: torchsnap_gadget_services::host_api::commands::types::EntryActions::new(),
     };
     let message = core_types::SearchMessage::Refreshed {
         source: gid("smileys"),
@@ -367,8 +367,8 @@ fn many_effects_the_launcher_cannot_show_write_one_warn_per_kind_with_the_count(
 
 use std::sync::Arc;
 
-use torchsnap_gadget_source::source::{DirectorySource, GadgetSource};
-use torchsnap_gadget_source::source_registry::new_registry;
+use torchsnap_gadget_services::gadget_source::source::{DirectorySource, GadgetSource};
+use torchsnap_gadget_services::gadget_source::source_registry::new_registry;
 
 fn encoded(side: u32, format: image::ImageFormat) -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(side, side, image::Rgba([10, 20, 30, 255]));
@@ -587,8 +587,8 @@ fn a_gadget_icon_file_is_read_under_the_icon_size_limit() {
 
 #[test]
 fn a_gadget_icon_entry_that_declares_an_absurd_size_gives_none_without_panicking() {
-    use torchsnap_gadget_source::source::ArchiveSource;
-    use torchsnap_gadget_source::test_helpers::write_archive_declaring;
+    use torchsnap_gadget_services::gadget_source::source::ArchiveSource;
+    use torchsnap_gadget_services::gadget_source::test_helpers::write_archive_declaring;
 
     let fixture = fixture(&[]);
     let png = encoded(8, image::ImageFormat::Png);
@@ -732,12 +732,12 @@ use torchsnap_base::app_dirs::AppDirs;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_builtin_gadgets::{ErasedSearch, Gadget};
 use torchsnap_gadget_host::ProvisioningContext;
-use torchsnap_gadget_source::source::GadgetSourceKind;
-use torchsnap_host_api::commands::types::{
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::host_api::commands::types::{
     Action, CatalogEntry, EntryActions, GadgetResponse, NativeOutcome,
 };
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 /// A gadget with one entry whose action succeeds or fails as its
 /// command says.
@@ -852,7 +852,7 @@ fn launcher_over<G: Gadget + 'static>(
         services,
         metadata.favicon_store(),
         icon_cache,
-        torchsnap_gadget_source::source_registry::new_registry(),
+        torchsnap_gadget_services::gadget_source::source_registry::new_registry(),
     );
     runtime::block_on(host.search(query, sink));
     (launcher, dir)
@@ -1113,7 +1113,7 @@ fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
 // ---- views ----
 
 use crate::ports::launcher::{EndReason, OpenRefused, OpenViewRequest, UpdateEntry, ViewInput};
-use torchsnap_host_api::views as core_views;
+use torchsnap_gadget_services::host_api::views as core_views;
 
 fn stamp() -> torchsnap_builtin_gadgets::UserStamp {
     torchsnap_builtin_gadgets::UserStamp {
@@ -1369,7 +1369,7 @@ fn an_excerpt_the_list_needs_reaches_the_host_in_its_terms() {
 // The port over a real host with native views
 // ---------------------------------------------------------
 
-use torchsnap_host_api::views::{ErasedUi, ViewHost};
+use torchsnap_gadget_services::host_api::views::{ErasedUi, ViewHost};
 
 /// What the view code of the test gadgets heard, in order. The lane
 /// runs the code on its own thread, so a test waits for a line.
@@ -1818,7 +1818,7 @@ fn a_closed_session_takes_no_more_input() {
 
 #[test]
 fn a_favicon_decodes_in_its_websites_share_and_any_other_icon_in_its_gadgets() {
-    use torchsnap_network::website_metadata::favicon_url::host_favicon_url;
+    use torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url;
     use torchsnap_storage::StorageKey;
     let (launcher, _heard, _dir) = launcher_with_items();
     let url = "https://cdn.example.com/a.svg";
@@ -1982,7 +1982,7 @@ impl ErasedSearch for GatedGadget {
                 .expect("the test releases the search");
         }
         Some(GadgetResponse::Results(vec![
-            torchsnap_host_api::commands::types::ScoredEntry {
+            torchsnap_gadget_services::host_api::commands::types::ScoredEntry {
                 id: "answer".into(),
                 title: "Answer".into(),
                 subtitle: None,

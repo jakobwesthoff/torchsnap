@@ -13,7 +13,7 @@
 use crate::bindings;
 use crate::bindings::torchsnap::host::http::{Host, HttpError};
 use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
-use torchsnap_caps::{HttpCapError, HttpMethod, HttpRequest, HttpResponse};
+use torchsnap_gadget_services::caps::{HttpCapError, HttpMethod, HttpRequest, HttpResponse};
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work};

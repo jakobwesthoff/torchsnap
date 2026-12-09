@@ -33,16 +33,16 @@ use std::time::{Duration, Instant};
 use torchsnap_base::console::Collector;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_base::settings::{Durability, FileSettingsStore, GadgetSettings, SettingsStore};
-use torchsnap_caps::{
-    CapRequest, ClipboardCap, FilesystemCap, HttpCap, ProvisionedCaps, SqlStorageCap,
-};
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
-use torchsnap_gadget_source::source::{DirectorySource, GadgetSource};
-use torchsnap_host_api::gadget_contract::Gadget;
-use torchsnap_host_api::host::testing::{PickBehaviour, RecordingHost};
-use torchsnap_host_api::views::{
+use torchsnap_gadget_services::caps::{
+    CapRequest, ClipboardCap, FilesystemCap, HttpCap, ProvisionedCaps, SqlStorageCap,
+};
+use torchsnap_gadget_services::gadget_source::source::{DirectorySource, GadgetSource};
+use torchsnap_gadget_services::host_api::gadget_contract::Gadget;
+use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, RecordingHost};
+use torchsnap_gadget_services::host_api::views::{
     CollectionExcerpt, OpenView, SessionId, UiEvent, ViewMessage, ViewSessions,
 };
 

@@ -16,7 +16,10 @@ use super::super::GadgetState;
 impl bindings::torchsnap::gadget::ui_host::Host for GadgetState {
     fn notify(&mut self, session: Option<u64>, message: String) {
         match &self.notify {
-            Some(notify) => notify(session.map(torchsnap_host_api::views::SessionId), &message),
+            Some(notify) => notify(
+                session.map(torchsnap_gadget_services::host_api::views::SessionId),
+                &message,
+            ),
             None => {
                 let log = self.console.with_op(self.current_op);
                 torchsnap_base::record!(log, Debug, "gadget.ui"; "the gadget has no lane yet, the notify is dropped");

@@ -11,12 +11,12 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext;
-use torchsnap_gadget_source::source::GadgetSourceKind;
-use torchsnap_gadget_source::source_registry::new_registry;
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_host_api::host::testing::RecordingHost;
-use torchsnap_images::icons::IconCache;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::gadget_source::source_registry::new_registry;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 const MINIMAL_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -845,7 +845,7 @@ fn a_bundled_copy_that_fails_to_load_keeps_its_name_from_a_user_gadget() {
 
 #[test]
 fn the_host_keeps_the_names_reserved_for_bundled_gadgets_loaded_or_not() {
-    use torchsnap_host_api::gadget_name::ProtectedName;
+    use torchsnap_gadget_services::host_api::gadget_name::ProtectedName;
 
     let mut fixture = fixture();
     let resources = fixture.dir.path().join("resources");
@@ -1411,7 +1411,7 @@ fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
         torchsnap_builtin_gadgets::system_commands::LABEL,
     ];
     assert_eq!(
-        torchsnap_host_api::gadget_name::NATIVE_GADGET_LABELS,
+        torchsnap_gadget_services::host_api::gadget_name::NATIVE_GADGET_LABELS,
         reported
     );
 }

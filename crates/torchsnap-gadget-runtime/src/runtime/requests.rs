@@ -32,7 +32,7 @@ use crate::bindings::torchsnap::host::website_metadata::{LookupResult, WebsiteMe
 
 use super::clock::Clock;
 use super::limits::GuestExport;
-use torchsnap_host_api::views::SessionId;
+use torchsnap_gadget_services::host_api::views::SessionId;
 
 pub(crate) type RequestId = u64;
 
@@ -58,7 +58,7 @@ pub(crate) const MAX_WAITING_NETWORK_REQUESTS: usize = 32;
 const MAX_SLEEPS: usize = 16;
 /// How many bytes of outcomes the gadget may leave untaken.
 const MAX_HELD_BYTES: usize = 32 * 1024 * 1024;
-pub(crate) use torchsnap_host_api::user_stamp::UserStamp as Stamp;
+pub(crate) use torchsnap_gadget_services::host_api::user_stamp::UserStamp as Stamp;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -89,7 +89,12 @@ pub(crate) enum Outcome {
     Metadata(Result<LookupResult, WebsiteMetadataError>),
     Slept,
     /// The file the user chose, opened, `None` when they cancelled.
-    Pick(Result<Option<torchsnap_caps::PickedFile>, torchsnap_caps::PickCapError>),
+    Pick(
+        Result<
+            Option<torchsnap_gadget_services::caps::PickedFile>,
+            torchsnap_gadget_services::caps::PickCapError,
+        >,
+    ),
 }
 
 /// How the table ends a request the gadget cancels.

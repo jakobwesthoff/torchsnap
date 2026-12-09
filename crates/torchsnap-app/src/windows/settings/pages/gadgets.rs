@@ -31,7 +31,7 @@ use gpui::{
 };
 use serde_json::json;
 use torchsnap_gadget_runtime::manifest::GadgetId;
-use torchsnap_gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
 use torchsnap_install::permission_groups::{PermissionGroup, Platform, group_permissions};

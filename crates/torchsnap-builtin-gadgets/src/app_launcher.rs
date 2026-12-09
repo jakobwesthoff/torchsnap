@@ -38,18 +38,20 @@ use anyhow::Context;
 
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use torchsnap_base::time::now_unix_seconds;
-use torchsnap_caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
-use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
-use torchsnap_images::icons::IconCache;
+use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, EntryActions, NativeOutcome,
+};
+use torchsnap_gadget_services::host_api::host::{OPEN_TIMEOUT, OpenLimit};
+use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_storage::StorageKey;
 
-use torchsnap_host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::gadget_contract::Search;
 
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
-use torchsnap_host_api::gadget_contract::{Gadget, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
 
 /// How long before the cached app list is considered stale and
 /// a background refresh is triggered.
@@ -379,7 +381,7 @@ fn extract_icons(
             app.bundle_id.as_deref().unwrap_or("")
         ));
 
-        let source_mtime = torchsnap_images::icons::source_mtime(&app.path);
+        let source_mtime = torchsnap_gadget_services::images::icons::source_mtime(&app.path);
 
         if let Some(path) = icon_cache.ensure_icon(&ID, &key, source_mtime, || {
             discovery
@@ -400,8 +402,8 @@ pub fn gadget_id() -> &'static GadgetId {
     &ID
 }
 
-pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
-    torchsnap_host_api::gadget_contract::GadgetMetadata {
+pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
+    torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
         id: "app-launcher",
         label: "App Launcher",
         description: "Search and launch installed applications",

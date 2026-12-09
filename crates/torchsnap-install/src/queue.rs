@@ -149,7 +149,7 @@ fn command_rule_problem(context: &QueueContext, manifest: &Manifest) -> Option<S
         gadget_data: context.installer.paths().home(gadget_id),
         gadget_archive: context.installer.paths().archive(gadget_id),
     };
-    torchsnap_caps::check_command_rules(rules, &paths, &paths.gadget_data)
+    torchsnap_gadget_services::caps::check_command_rules(rules, &paths, &paths.gadget_data)
         .err()
         .map(|e| format!("{e:#}"))
 }

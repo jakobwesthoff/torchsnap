@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::App;
-use torchsnap_images::image_pool::ImagePool;
+use torchsnap_gadget_services::images::image_pool::ImagePool;
 
 use crate::bridge::call::{BlockingPool, Dispatch, JobRunner};
 

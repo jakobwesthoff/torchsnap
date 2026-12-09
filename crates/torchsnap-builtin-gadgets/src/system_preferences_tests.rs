@@ -12,11 +12,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
-use torchsnap_host_api::gadget_contract::SettingsActionReply;
-use torchsnap_host_api::host::HostError;
+use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
+use torchsnap_gadget_services::host_api::host::HostError;
 
-use torchsnap_caps::OpenerCap;
-use torchsnap_host_api::commands::types::Action;
+use torchsnap_gadget_services::caps::OpenerCap;
+use torchsnap_gadget_services::host_api::commands::types::Action;
 
 #[test]
 fn pane_opens_on_enter() {
@@ -70,13 +70,15 @@ fn gadget_with(discovery: FakeDiscovery) -> (SystemPreferencesGadget, Arc<Mutex<
             open_path: false,
             reveal_path: false,
         },
-        Box::new(move |url: &str, _: &torchsnap_host_api::host::OpenLimit| {
-            recorder
-                .lock()
-                .expect("recorder not poisoned")
-                .push(url.to_string());
-            Ok(())
-        }),
+        Box::new(
+            move |url: &str, _: &torchsnap_gadget_services::host_api::host::OpenLimit| {
+                recorder
+                    .lock()
+                    .expect("recorder not poisoned")
+                    .push(url.to_string());
+                Ok(())
+            },
+        ),
         Box::new(|_, _| Err(HostError::OpenPath("open_path unused".into()))),
         Box::new(|_, _| Err(HostError::RevealPath("reveal_path unused".into()))),
     );

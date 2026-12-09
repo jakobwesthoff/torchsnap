@@ -24,8 +24,8 @@ use super::runtime::clock::{Clock, SystemClock};
 use super::runtime::lane::{Called, GadgetLane, LaneConfig, LaneTarget, Queued};
 use super::runtime::requests::RequestId;
 use torchsnap_base::console::{Level, Log, OpId};
-use torchsnap_host_api::gadget_contract::GadgetEffectSink;
-use torchsnap_host_api::views::{
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetEffectSink;
+use torchsnap_gadget_services::host_api::views::{
     EndReason, ErasedUi, HostView, NativeEvent, NativeReply, OpenView, QueuedEvent, SessionId,
     SessionOutcome, SessionReply, TreeReply, UiQueued, ViewSessions, session_thread,
 };
@@ -134,7 +134,7 @@ impl LaneTarget for NativeUiTarget {
     fn open_link(
         &self,
         link: &torchsnap_gadget_ui::link::ValidLink,
-    ) -> Result<(), torchsnap_host_api::views::LinkRefused> {
+    ) -> Result<(), torchsnap_gadget_services::host_api::views::LinkRefused> {
         open_view_link(&self.views, &self.console, link)
     }
 
@@ -193,7 +193,7 @@ pub fn native_lane(
     gadget_id: &GadgetId,
     console: Log,
     sink: Option<Arc<dyn GadgetEffectSink>>,
-    opener: Option<Arc<torchsnap_caps::OpenerCap>>,
+    opener: Option<Arc<torchsnap_gadget_services::caps::OpenerCap>>,
     session_ids: Arc<AtomicU64>,
     timers: Arc<dyn super::runtime::lane::Timers>,
 ) -> Arc<NativeLane> {
@@ -247,7 +247,7 @@ pub struct NativeViews {
     session_ids: Arc<AtomicU64>,
     sink: Mutex<Option<Arc<dyn GadgetEffectSink>>>,
     /// Opens the views' markdown links.
-    opener: Mutex<Option<Arc<torchsnap_caps::OpenerCap>>>,
+    opener: Mutex<Option<Arc<torchsnap_gadget_services::caps::OpenerCap>>>,
     lane: Mutex<Option<Arc<NativeLane>>>,
     described: RwLock<Arc<[ViewInfo]>>,
 }
@@ -274,8 +274,11 @@ impl NativeViews {
     /// What opens the views' markdown links from the next start on. A
     /// native gadget is part of the app, so its views may open any link the
     /// link rule passes, which are `http` and `https` ones.
-    pub fn set_link_opener(&self, services: Arc<dyn torchsnap_host_api::host::HostServices>) {
-        let opener = torchsnap_caps::OpenerCap::from_services(
+    pub fn set_link_opener(
+        &self,
+        services: Arc<dyn torchsnap_gadget_services::host_api::host::HostServices>,
+    ) {
+        let opener = torchsnap_gadget_services::caps::OpenerCap::from_services(
             services,
             torchsnap_gadget_manifest::permissions::OpenerPermissionsDef {
                 schemes: vec!["http".into(), "https".into()],

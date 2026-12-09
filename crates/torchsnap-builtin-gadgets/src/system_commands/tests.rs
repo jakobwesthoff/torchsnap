@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_host_api::commands::types::Action;
+use torchsnap_gadget_services::host_api::commands::types::Action;
 use torchsnap_ui_kit::Icon;
 
 /// A script runner for tests that never reach a script. Only the macOS

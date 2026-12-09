@@ -12,7 +12,9 @@
 use super::pending::{PendingChange, PendingChanges};
 use super::registered::{RegisteredGadgets, Registration};
 use torchsnap_gadget_manifest::{GadgetId, Manifest};
-use torchsnap_host_api::gadget_name::{ProtectedName, check_display_name, fixed_protected_names};
+use torchsnap_gadget_services::host_api::gadget_name::{
+    ProtectedName, check_display_name, fixed_protected_names,
+};
 
 #[derive(Debug)]
 pub enum InstallDecision {

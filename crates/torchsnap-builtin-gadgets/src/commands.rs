@@ -17,8 +17,10 @@ use torchsnap_ui_kit::Icon;
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
 
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
-use torchsnap_host_api::gadget_contract::{Gadget, Search};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, EntryActions, NativeOutcome,
+};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 
 /// The name no WASM gadget may take: the host's own commands (Quit,
 /// Settings, Developer Tools).

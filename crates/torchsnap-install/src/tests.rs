@@ -6,8 +6,8 @@ use super::*;
 use crate::registered::Registration;
 use torchsnap_gadget_manifest::Manifest;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource};
-use torchsnap_gadget_source::test_helpers::{
+use torchsnap_gadget_services::gadget_source::source::{ArchiveSource, GadgetSource};
+use torchsnap_gadget_services::gadget_source::test_helpers::{
     archive_with_manifest, write_archive_without_manifest,
 };
 
@@ -217,7 +217,7 @@ fn install_rejects_a_name_that_looks_like_an_installed_gadget_and_publishes_noth
             icon = "heroicons:beaker"
             api = "0.14"
         "#;
-    let (_second, renamed) = torchsnap_gadget_source::test_helpers::write_archive(
+    let (_second, renamed) = torchsnap_gadget_services::gadget_source::test_helpers::write_archive(
         manifest,
         &[("gadget.wasm", b"fake wasm")],
     );

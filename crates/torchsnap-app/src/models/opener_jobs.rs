@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use gpui::{App, Task};
 use torchsnap_base::error::SharedError;
-use torchsnap_host_api::host::OPEN_TIMEOUT;
+use torchsnap_gadget_services::host_api::host::OPEN_TIMEOUT;
 use torchsnap_platform::{OpenLimit, Opener, PlatformResult};
 
 use crate::bridge::call::BlockingPool;

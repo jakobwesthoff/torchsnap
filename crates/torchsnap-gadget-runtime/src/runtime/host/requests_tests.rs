@@ -15,8 +15,10 @@ use crate::bindings::torchsnap::host::http::{
 use crate::runtime::clock::FakeClock;
 use crate::runtime::requests::RequestAccess;
 use torchsnap_base::console::{Collector, FileRecord, Level, ThreadKey, ThreadKind};
-use torchsnap_caps::{CommandCap, HttpCap};
-use torchsnap_gadget_source::argv_matcher::{CompiledArgvConstraint, CompiledCommandRule};
+use torchsnap_gadget_services::caps::{CommandCap, HttpCap};
+use torchsnap_gadget_services::gadget_source::argv_matcher::{
+    CompiledArgvConstraint, CompiledCommandRule,
+};
 
 /// A state allowed to start requests whose console is off and whose
 /// log file collects what the host writes. The collector must outlive
@@ -311,7 +313,7 @@ fn a_start_refusal_arrives_typed_for_stdin_over_the_rules_bound() {
                 argv: vec![],
                 cwd: None,
                 env: vec![],
-                bounds: torchsnap_gadget_source::argv_matcher::RuleBounds {
+                bounds: torchsnap_gadget_services::gadget_source::argv_matcher::RuleBounds {
                     max_stdin_bytes: Some(4),
                     ..Default::default()
                 },
@@ -540,7 +542,7 @@ fn state_for(owner: Option<RequestOwner>) -> (GadgetState, Arc<RequestTable>) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_in_a_session_call_belongs_to_the_session() {
-    let session = torchsnap_host_api::views::SessionId(1);
+    let session = torchsnap_gadget_services::host_api::views::SessionId(1);
     let (mut state, table) = state_for(Some(RequestOwner::Session(session)));
     state.start_sleep(60_000).expect("the session may sleep");
     assert_eq!(table.open_requests(), 1);
@@ -555,7 +557,7 @@ async fn a_start_in_a_gadget_call_survives_the_close_of_a_session() {
     let (mut state, table) = state_for(Some(RequestOwner::Gadget));
     state.start_sleep(60_000).expect("the gadget may sleep");
 
-    table.close_owner(torchsnap_host_api::views::SessionId(1));
+    table.close_owner(torchsnap_gadget_services::host_api::views::SessionId(1));
 
     assert_eq!(table.open_requests(), 1);
 }
@@ -572,7 +574,7 @@ fn a_start_in_a_call_with_no_owner_is_refused() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_for_a_session_that_ended_is_refused_with_its_reason() {
-    let session = torchsnap_host_api::views::SessionId(1);
+    let session = torchsnap_gadget_services::host_api::views::SessionId(1);
     let (mut state, table) = state_for(Some(RequestOwner::Session(session)));
     table.close_owner(session);
 
@@ -591,7 +593,7 @@ async fn a_start_for_a_session_that_ended_is_refused_with_its_reason() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_foreign_request_id_behaves_like_a_made_up_one() {
     let (mut state, table) = state_for(Some(RequestOwner::Session(
-        torchsnap_host_api::views::SessionId(1),
+        torchsnap_gadget_services::host_api::views::SessionId(1),
     )));
     state.start_sleep(60_000).expect("starts");
     let (other, _completions) = {

@@ -35,8 +35,8 @@ use wasmtime::component::Component;
 use super::WasmGadgetInstance;
 use super::engine::WasmRuntime;
 use torchsnap_base::console::{Level, Log, Operation};
-use torchsnap_gadget_source::source::GadgetSource;
-use torchsnap_host_api::gadget_contract::GadgetMessage;
+use torchsnap_gadget_services::gadget_source::source::GadgetSource;
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
 
 /// Where the compiled files of a gadget live: `compile-cache` in the
 /// gadget's home.
@@ -150,7 +150,7 @@ impl CachedComponent {
     /// each step cost, "from cold to running".
     pub fn instantiate(
         &mut self,
-        caps: std::sync::Arc<torchsnap_caps::ProvisionedCaps>,
+        caps: std::sync::Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
     ) -> anyhow::Result<WasmGadgetInstance> {
         let op = self.console.op("gadget.compile");
         match self.instantiate_inner(caps, &op) {
@@ -167,7 +167,7 @@ impl CachedComponent {
 
     fn instantiate_inner(
         &mut self,
-        caps: std::sync::Arc<torchsnap_caps::ProvisionedCaps>,
+        caps: std::sync::Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
         op: &Operation,
     ) -> anyhow::Result<WasmGadgetInstance> {
         self.acquire_or_explain(op)?;

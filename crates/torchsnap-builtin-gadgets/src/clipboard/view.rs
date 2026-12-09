@@ -33,7 +33,7 @@ use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
 use torchsnap_ui_kit::{Action, Actions, Icon};
 
 use crate::platform::clipboard::ClipboardPlatform;
-use torchsnap_host_api::views::ViewHost;
+use torchsnap_gadget_services::host_api::views::ViewHost;
 
 use super::formats::captured_to_clipboard_contents;
 use super::preview::{Preview, PreviewJob, Previews};

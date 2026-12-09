@@ -130,7 +130,7 @@ fn the_effects_of_a_background_call_go_to_the_main_thread(cx: &mut TestAppContex
     services.apply_gadget_effects(
         &gid("calc"),
         None,
-        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
+        vec![torchsnap_gadget_services::host_api::commands::types::Effect::Dismiss],
     );
 
     assert_eq!(recorder.received(), 0, "nothing runs on the calling thread");
@@ -615,7 +615,7 @@ fn a_shortcuts_view_is_shown_from_the_main_thread(cx: &mut TestAppContext) {
 
     services.show_launcher_with_gadget_view(
         &gid("calculator"),
-        torchsnap_host_api::commands::types::ViewRequest::named("calc").query("2"),
+        torchsnap_gadget_services::host_api::commands::types::ViewRequest::named("calc").query("2"),
     );
 
     // No launcher window exists here, so the view finds none to show
@@ -686,7 +686,7 @@ fn emit_reaches_the_models_broadcast() {
 /// platform queues for the test to answer.
 fn ask_for_a_file(
     cx: &mut TestAppContext,
-) -> tokio::sync::oneshot::Receiver<torchsnap_host_api::host::PickedPath> {
+) -> tokio::sync::oneshot::Receiver<torchsnap_gadget_services::host_api::host::PickedPath> {
     let (main_thread, mut recorder) = MainThread::recording();
     let (services, _received) = services(&Fake::new(), main_thread);
     let panel = services.pick_file("Choose");

@@ -12,7 +12,7 @@
 
 use crate::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use std::sync::Arc;
-use torchsnap_host_api::commands::types::{CatalogEntry, NativeOutcome};
+use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_ui_kit::Icon;
 
 use crate::platform::scripts::ScriptRunner;

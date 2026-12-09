@@ -161,7 +161,7 @@ impl LauncherPort for CorePort {
         &self,
         owner: &GadgetId,
         icon: &Icon,
-    ) -> torchsnap_images::image_pool::DecodeSource {
+    ) -> torchsnap_gadget_services::images::image_pool::DecodeSource {
         self.core.decode_source(owner, icon)
     }
 

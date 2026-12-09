@@ -4,7 +4,7 @@
 
 use super::PLUGIN_ID;
 use super::metadata;
-use torchsnap_host_api::gadget_contract::GadgetMetadata;
+use torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata;
 
 #[test]
 fn strings_are_the_ones_settings_lists() {

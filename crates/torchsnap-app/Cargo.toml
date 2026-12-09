@@ -52,13 +52,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 torchsnap-control = { path = "../torchsnap-control" }
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-builtin-gadgets = { path = "../torchsnap-builtin-gadgets" }
-torchsnap-caps = { path = "../torchsnap-caps" }
+torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }
 torchsnap-gadget-host = { path = "../torchsnap-gadget-host" }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime" }
-torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
-torchsnap-host-api = { path = "../torchsnap-host-api" }
-torchsnap-images = { path = "../torchsnap-images" }
-torchsnap-network = { path = "../torchsnap-network" }
 torchsnap-storage = { path = "../torchsnap-storage" }
 torchsnap-gadget-ui = { path = "../../gadgets/gadget-ui" }
 torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }
@@ -77,13 +73,11 @@ torchsnap-ui = { path = "../torchsnap-ui", features = ["test-support"] }
 tempfile = "3"
 minisign = "0.10.0"
 tar = { version = "0.4.46", default-features = false }
-torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
-torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
+torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 # The integration tests use the crate's own test-support items, such as
 # `crash::install_without_frames`. Written by hand: `cargo add` refuses a
 # crate as its own dependency.
 torchsnap-app = { path = ".", features = ["test-support"] }
-torchsnap-network = { path = "../torchsnap-network", features = ["test-support"] }
 torchsnap-builtin-gadgets = { path = "../torchsnap-builtin-gadgets", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 

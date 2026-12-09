@@ -224,7 +224,7 @@ async fn a_full_image_pool_answers_pool_full_at_once(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
     let (hold, _arrivals) = Gate::new();
-    let held: Vec<_> = (0..torchsnap_images::image_pool::MAX_PENDING)
+    let held: Vec<_> = (0..torchsnap_gadget_services::images::image_pool::MAX_PENDING)
         .map(|_| {
             let hold = hold.clone();
             private
@@ -312,7 +312,7 @@ async fn run_port_words_a_lost_job_with_the_given_sentence(cx: &mut TestAppConte
 /// source has places of its own.
 #[gpui::test]
 async fn decodes_of_one_source_share_their_waiting_places(cx: &mut TestAppContext) {
-    use torchsnap_images::image_pool::MAX_WAITING_PER_SOURCE;
+    use torchsnap_gadget_services::images::image_pool::MAX_WAITING_PER_SOURCE;
     cx.executor().allow_parking();
     let private = PrivatePool::new(1);
     let (gate, arrivals) = Gate::new();

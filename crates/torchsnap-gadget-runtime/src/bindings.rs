@@ -81,7 +81,7 @@ impl torchsnap::gadget::ui_types::Host for GadgetState {}
 // `query` is a guest export from the host's perspective, so its
 // generated module lives under `exports::`.
 use exports::torchsnap::gadget::query as wit;
-use torchsnap_host_api::commands::types as native;
+use torchsnap_gadget_services::host_api::commands::types as native;
 
 // =========================================================
 // Frecency: host → WIT
@@ -94,8 +94,10 @@ use torchsnap_host_api::commands::types as native;
 // the WIT boundary directly.
 // =========================================================
 
-impl From<torchsnap_host_api::frecency::FrecencyItem> for torchsnap::host::frecency::FrecencyItem {
-    fn from(item: torchsnap_host_api::frecency::FrecencyItem) -> Self {
+impl From<torchsnap_gadget_services::host_api::frecency::FrecencyItem>
+    for torchsnap::host::frecency::FrecencyItem
+{
+    fn from(item: torchsnap_gadget_services::host_api::frecency::FrecencyItem) -> Self {
         torchsnap::host::frecency::FrecencyItem {
             key: item.item_id.into(),
             score: item.score,
@@ -267,8 +269,8 @@ pub(crate) fn lift_search_response(
 // the icon is dropped and a warning is recorded.
 // =========================================================
 
-use torchsnap_images::icons::ResolveAppIcon;
-use torchsnap_network::website_metadata::favicon_url::{
+use torchsnap_gadget_services::images::icons::ResolveAppIcon;
+use torchsnap_gadget_services::network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
 

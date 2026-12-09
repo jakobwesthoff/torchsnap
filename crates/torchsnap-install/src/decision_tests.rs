@@ -288,8 +288,10 @@ fn a_replaced_gadgets_new_name_is_what_counts() {
 fn the_names_of_bundled_gadgets_are_protected_too() {
     use std::collections::HashMap;
     use std::sync::Arc;
-    use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource, GadgetSourceKind};
-    use torchsnap_gadget_source::test_helpers::archive_with_manifest;
+    use torchsnap_gadget_services::gadget_source::source::{
+        ArchiveSource, GadgetSource, GadgetSourceKind,
+    };
+    use torchsnap_gadget_services::gadget_source::test_helpers::archive_with_manifest;
 
     let (_dir, archive) = archive_with_manifest("calculator", "1.0.0", "");
     let source: Arc<dyn GadgetSource> =

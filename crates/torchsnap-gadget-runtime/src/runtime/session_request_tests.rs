@@ -26,9 +26,9 @@ use torchsnap_gadget_ui::Effect;
 use crate::guest_lane::{GuestLane, GuestTarget, LaneLink, SlotLinks, TickSource, ViewTrees};
 use torchsnap_base::console::Collector;
 use torchsnap_base::console::testing::quiet_console;
-use torchsnap_caps::HttpCap;
-use torchsnap_host_api::user_stamp::UserStamp;
-use torchsnap_host_api::views::{
+use torchsnap_gadget_services::caps::HttpCap;
+use torchsnap_gadget_services::host_api::user_stamp::UserStamp;
+use torchsnap_gadget_services::host_api::views::{
     OpenView, SessionId, UiEvent, ViewMessage, ViewSessions, ViewSink,
 };
 
@@ -454,7 +454,7 @@ fn a_sleep_then_dismiss_in_a_call_without_user_events_is_dropped_with_a_record()
 
     let answered = until(&mut messages, |message| {
         matches!(message, ViewMessage::Update { stamp: None, entry, .. }
-            if *entry == torchsnap_host_api::views::UpdateEntry::Update)
+            if *entry == torchsnap_gadget_services::host_api::views::UpdateEntry::Update)
     });
     let ViewMessage::Update { effects, .. } = answered else {
         unreachable!("matched above");
@@ -512,8 +512,9 @@ fn a_completion_after_the_stamp_expired_carries_no_stamp_and_its_select_is_dropp
     rig.mock("/page", 200);
     let (session, mut messages) = rig.open(None, None);
     let old = stamp(&rig.clock, 7);
-    rig.clock
-        .advance(torchsnap_host_api::user_stamp::UserStamp::TTL + Duration::from_millis(1));
+    rig.clock.advance(
+        torchsnap_gadget_services::host_api::user_stamp::UserStamp::TTL + Duration::from_millis(1),
+    );
 
     rig.act(
         session,
@@ -523,7 +524,7 @@ fn a_completion_after_the_stamp_expired_carries_no_stamp_and_its_select_is_dropp
 
     let answered = until(&mut messages, |message| {
         matches!(message, ViewMessage::Update { entry, stamp: None, .. }
-            if *entry == torchsnap_host_api::views::UpdateEntry::Update)
+            if *entry == torchsnap_gadget_services::host_api::views::UpdateEntry::Update)
             && rig.lane.wait_idle(WAIT_TIMEOUT)
             && rig
                 .records()

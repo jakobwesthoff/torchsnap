@@ -227,7 +227,7 @@ impl WasmRuntime {
         gadget_id: &GadgetId,
         component: &Component,
         log: &Log,
-        caps: Arc<torchsnap_caps::ProvisionedCaps>,
+        caps: Arc<torchsnap_gadget_services::caps::ProvisionedCaps>,
     ) -> anyhow::Result<WasmGadgetInstance> {
         let mut linker = Linker::<GadgetState>::new(&self.engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)

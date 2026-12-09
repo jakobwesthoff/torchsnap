@@ -99,7 +99,7 @@ impl Arrivals {
 /// next job is refused.
 pub struct FullImagePool {
     gate: Arc<Gate>,
-    held: Vec<torchsnap_images::image_pool::PoolJob<()>>,
+    held: Vec<torchsnap_gadget_services::images::image_pool::PoolJob<()>>,
     pool: crate::test_support::pools::PrivatePool,
 }
 
@@ -111,7 +111,7 @@ impl Default for FullImagePool {
 
 impl FullImagePool {
     pub fn new() -> Self {
-        Self::holding(torchsnap_images::image_pool::MAX_PENDING)
+        Self::holding(torchsnap_gadget_services::images::image_pool::MAX_PENDING)
     }
 
     /// A pool of two threads that holds `count` jobs: with two, the next

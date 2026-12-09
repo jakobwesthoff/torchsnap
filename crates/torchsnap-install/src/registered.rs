@@ -13,8 +13,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use torchsnap_gadget_manifest::{GadgetId, Manifest};
-use torchsnap_gadget_source::source::{GadgetSource, GadgetSourceKind};
-use torchsnap_host_api::gadget_name::ProtectedName;
+use torchsnap_gadget_services::gadget_source::source::{GadgetSource, GadgetSourceKind};
+use torchsnap_gadget_services::host_api::gadget_name::ProtectedName;
 
 /// How a gadget id was registered at startup.
 #[derive(Debug, Clone)]

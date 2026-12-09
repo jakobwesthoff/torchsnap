@@ -16,7 +16,7 @@ use anyhow::Context;
 use image::DynamicImage;
 use torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform;
 use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
-use torchsnap_images::icons::AppLookup;
+use torchsnap_gadget_services::images::icons::AppLookup;
 use torchsnap_platform::{ApplicationLookup, Clipboard, Icons, Scripts};
 
 use super::discovery::file_icon;

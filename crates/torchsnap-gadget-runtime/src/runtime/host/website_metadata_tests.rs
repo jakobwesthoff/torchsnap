@@ -16,10 +16,10 @@ use tempfile::TempDir;
 use crate::bindings::torchsnap::host::website_metadata as wit;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_base::settings::notifier::SettingsNotifier;
-use torchsnap_caps::{
+use torchsnap_gadget_services::caps::{
     ClipboardCap, HttpCap, OpenerCap, PathResolverCap, ProvisionedCaps, WebsiteMetadataCap,
 };
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 
 struct ShimEnv {
     server: MockServer,
@@ -49,28 +49,36 @@ fn make_env(enabled: bool) -> ShimEnv {
                 reveal_path: false,
             },
             Box::new(|_, _| {
-                Err(torchsnap_host_api::host::HostError::OpenUrl(
-                    "opener not initialized".into(),
-                ))
+                Err(
+                    torchsnap_gadget_services::host_api::host::HostError::OpenUrl(
+                        "opener not initialized".into(),
+                    ),
+                )
             }),
             Box::new(|_, _| {
-                Err(torchsnap_host_api::host::HostError::OpenPath(
-                    "opener not initialized".into(),
-                ))
+                Err(
+                    torchsnap_gadget_services::host_api::host::HostError::OpenPath(
+                        "opener not initialized".into(),
+                    ),
+                )
             }),
             Box::new(|_, _| {
-                Err(torchsnap_host_api::host::HostError::RevealPath(
-                    "opener not initialized".into(),
-                ))
+                Err(
+                    torchsnap_gadget_services::host_api::host::HostError::RevealPath(
+                        "opener not initialized".into(),
+                    ),
+                )
             }),
         ))),
         http: Some(Arc::new(HttpCap::new(Vec::new()))),
         filesystem: None,
         command: None,
         clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_| {
-            Err(torchsnap_host_api::host::HostError::Clipboard(
-                "clipboard not initialized".into(),
-            ))
+            Err(
+                torchsnap_gadget_services::host_api::host::HostError::Clipboard(
+                    "clipboard not initialized".into(),
+                ),
+            )
         })))),
         sql_storage: None,
         website_metadata: if enabled {
@@ -347,7 +355,7 @@ async fn an_invalid_domain_is_recorded_with_the_domain() {
 fn only_an_asset_icon_is_a_favicon_reference_for_the_gadget() {
     let hit = |favicon| {
         wit::LookupResult::from(LookupResult::Hit(
-            torchsnap_network::website_metadata::WebsiteMetadata {
+            torchsnap_gadget_services::network::website_metadata::WebsiteMetadata {
                 title: Some("Title".into()),
                 description: None,
                 favicon,

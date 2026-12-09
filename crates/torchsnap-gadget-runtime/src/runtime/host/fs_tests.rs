@@ -9,7 +9,7 @@ use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
 use torchsnap_base::console::Collector;
 use torchsnap_base::paths::ParseTimeResolver;
-use torchsnap_caps::FilesystemCap;
+use torchsnap_gadget_services::caps::FilesystemCap;
 
 fn state_with_an_empty_allowlist(collector: &Collector) -> GadgetState {
     let mut state = state_with_console(collector);
@@ -201,7 +201,7 @@ async fn the_same_file_reads_in_gadget_events_update_and_in_a_view_call() {
 
 #[test]
 fn a_filesystem_error_reaches_the_guest_in_its_own_case() {
-    use torchsnap_caps::FilesystemCapError;
+    use torchsnap_gadget_services::caps::FilesystemCapError;
 
     assert!(matches!(
         Wit::from(FilesystemCapError::Denied("denied".into())),
@@ -403,7 +403,7 @@ mod pick {
     use super::*;
     use bindings::torchsnap::host::filesystem::PickError;
     use bindings::torchsnap::host::requests::StartError;
-    use torchsnap_host_api::host::testing::{PickBehaviour, RecordingHost};
+    use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, RecordingHost};
 
     use crate::runtime::clock::FakeClock;
 

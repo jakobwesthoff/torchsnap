@@ -9,7 +9,7 @@ use torchsnap_gadget_manifest::test_support::gid;
 use super::*;
 use crate::manifest::api;
 use crate::runtime::WasmRuntime;
-use torchsnap_caps::*;
+use torchsnap_gadget_services::caps::*;
 
 const MINIMAL_GADGET_WASM: &[u8] =
     include_bytes!("../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
@@ -271,12 +271,13 @@ fn a_gadget_that_only_sleeps_imports_requests_and_nothing_gated() {
 fn async_caps() -> (ProvisionedCaps, tempfile::TempDir) {
     let (mut caps, dir) = full_caps();
     let notifier = torchsnap_base::settings::notifier::SettingsNotifier::new();
-    let service = torchsnap_network::website_metadata::WebsiteMetadataService::new(
-        dir.path().to_path_buf(),
-        &notifier,
-        30,
-    )
-    .expect("construct the metadata service");
+    let service =
+        torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService::new(
+            dir.path().to_path_buf(),
+            &notifier,
+            30,
+        )
+        .expect("construct the metadata service");
     caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::new(service))));
     (caps, dir)
 }

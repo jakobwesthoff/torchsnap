@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use gpui::{Context, Task};
-use torchsnap_host_api::shortcuts::ShortcutProblem;
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 
 use crate::bridge::pump;
 use crate::ports::shortcuts::ShortcutsPort;

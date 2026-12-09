@@ -81,7 +81,10 @@ fn stderr_takes_torchsnap_from_info_and_dependencies_from_warn() {
 
 #[test]
 fn the_collector_takes_torchsnap_at_every_level_and_dependencies_from_warn() {
-    assert_eq!(sink_threshold("torchsnap_images::icons"), Level::Trace);
+    assert_eq!(
+        sink_threshold("torchsnap_gadget_services::images::icons"),
+        Level::Trace
+    );
     assert_eq!(sink_threshold("gpui::window"), Level::Warn);
 }
 
@@ -92,7 +95,7 @@ fn a_collecting_logger_forwards_by_the_collector_rule() {
     write(
         &logger,
         Level::Trace,
-        "torchsnap_images::icons",
+        "torchsnap_gadget_services::images::icons",
         "own trace",
     );
     write(&logger, Level::Debug, "wasmtime", "dependency debug");
@@ -103,7 +106,7 @@ fn a_collecting_logger_forwards_by_the_collector_rule() {
         [
             (
                 Level::Trace,
-                "torchsnap_images::icons".into(),
+                "torchsnap_gadget_services::images::icons".into(),
                 "own trace".into()
             ),
             (Level::Warn, "wasmtime".into(), "dependency warn".into()),
@@ -272,7 +275,7 @@ fn the_logger_answers_enabled_by_the_chosen_level() {
     let own = |level| {
         Metadata::builder()
             .level(level)
-            .target("torchsnap_images::icons")
+            .target("torchsnap_gadget_services::images::icons")
             .build()
     };
 
@@ -300,7 +303,7 @@ fn with_the_file_off_nothing_is_written_and_no_file_is_created() {
     for level in [Level::Error, Level::Warn, Level::Trace] {
         let own = Metadata::builder()
             .level(level)
-            .target("torchsnap_images::icons")
+            .target("torchsnap_gadget_services::images::icons")
             .build();
         assert!(!logger.enabled(&own), "{level}");
     }
@@ -394,7 +397,7 @@ fn a_record_with_key_values_is_visited_once_by_the_logger() {
     logger.log(
         &Record::builder()
             .level(Level::Warn)
-            .target("torchsnap_images::icons")
+            .target("torchsnap_gadget_services::images::icons")
             .args(format_args!("icon extraction failed"))
             .key_values(&pairs)
             .build(),
@@ -1765,7 +1768,7 @@ fn a_log_crate_warn_shows_its_key_values_query_included() {
 fn a_log_crate_record_about_a_gadget_names_it_like_a_host_record_does() {
     let record = Record::builder()
         .level(Level::Warn)
-        .target("torchsnap_images::icons")
+        .target("torchsnap_gadget_services::images::icons")
         .args(format_args!("icon extraction failed"))
         .key_values(&[("gadget", "emoji"), ("size", "32")])
         .build();
@@ -1774,7 +1777,7 @@ fn a_log_crate_record_about_a_gadget_names_it_like_a_host_record_does() {
 
     assert_eq!(
         line,
-        "2026-11-18T10:00:00+01:00 WARN torchsnap_images::icons [gadget:emoji]: icon extraction failed size=32"
+        "2026-11-18T10:00:00+01:00 WARN torchsnap_gadget_services::images::icons [gadget:emoji]: icon extraction failed size=32"
     );
 }
 
@@ -1863,8 +1866,18 @@ fn a_collecting_logger_captures_errors_and_warnings_and_nothing_below() {
     let _serial = stack_serial();
     let (logger, sink) = collecting_logger();
 
-    write(&logger, Level::Trace, "torchsnap_images::icons", "trace");
-    write(&logger, Level::Info, "torchsnap_images::icons", "info");
+    write(
+        &logger,
+        Level::Trace,
+        "torchsnap_gadget_services::images::icons",
+        "trace",
+    );
+    write(
+        &logger,
+        Level::Info,
+        "torchsnap_gadget_services::images::icons",
+        "info",
+    );
     write(&logger, Level::Warn, "wasmtime", "dependency warn");
     write(&logger, Level::Error, "torchsnap_app::tray", "error");
 
@@ -1970,7 +1983,7 @@ fn a_warning_about_a_gadget_carries_no_stack() {
     logger.log(
         &Record::builder()
             .level(Level::Warn)
-            .target("torchsnap_images::icons")
+            .target("torchsnap_gadget_services::images::icons")
             .args(format_args!("icon extraction failed"))
             .key_values(&[("gadget", "emoji")])
             .build(),

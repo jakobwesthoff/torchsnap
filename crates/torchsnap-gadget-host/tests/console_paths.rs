@@ -17,8 +17,8 @@ const HANDLE_PATHS: &[&str] = &[
     "torchsnap-gadget-runtime/src",
     "torchsnap-gadget-host/src/gadget_loader.rs",
     "torchsnap-gadget-host/src/lib.rs",
-    "torchsnap-gadget-source/src",
-    "torchsnap-caps/src",
+    "torchsnap-gadget-services/src/gadget_source",
+    "torchsnap-gadget-services/src/caps",
 ];
 
 fn rust_files(path: &Path, files: &mut Vec<PathBuf>) {

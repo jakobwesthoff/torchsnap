@@ -13,13 +13,9 @@ test-support = []
 
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
-torchsnap-caps = { path = "../torchsnap-caps" }
+torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime" }
-torchsnap-host-api = { path = "../torchsnap-host-api" }
-torchsnap-images = { path = "../torchsnap-images" }
-torchsnap-network = { path = "../torchsnap-network" }
 torchsnap-storage = { path = "../torchsnap-storage" }
-torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-builtin-gadgets = { path = "../torchsnap-builtin-gadgets" }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }
 torchsnap-gadget-ui = { version = "0.14.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
@@ -37,18 +33,14 @@ torchsnap-gadget-ui-host = { version = "0.14.0", path = "../../gadgets/gadget-ui
 
 [dev-dependencies]
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
-torchsnap-images = { path = "../torchsnap-images", features = ["test-support"] }
+torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["test-support"] }
-torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
 torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
-torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
-torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 global-hotkey = "0.8"
 image = { version = "0.25.10", default-features = false, features = ["webp", "ico", "png"] }
 tempfile = "3.27.0"
 torchsnap-control = { path = "../torchsnap-control" }
-torchsnap-network = { path = "../torchsnap-network", features = ["test-support"] }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 wit-parser = "=0.263.0"
 

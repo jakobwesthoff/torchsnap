@@ -17,8 +17,8 @@ use super::*;
 use crate::bindings::resolve_catalog_entries_asset_icons;
 use torchsnap_base::console::{Collector, Record};
 use torchsnap_gadget_manifest::GadgetId;
-use torchsnap_host_api::commands::types::{Action, EntryActions};
-use torchsnap_images::icons::ResolveAppIcon;
+use torchsnap_gadget_services::host_api::commands::types::{Action, EntryActions};
+use torchsnap_gadget_services::images::icons::ResolveAppIcon;
 
 // ---- helpers ------------------------------------------------
 

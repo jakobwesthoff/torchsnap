@@ -13,8 +13,10 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use torchsnap_host_api::gadget_contract::{Gadget, GadgetMessage};
-use torchsnap_host_api::gadget_status::{CrashNotes, EnableFailures, ProblemNotes};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, GadgetMessage};
+use torchsnap_gadget_services::host_api::gadget_status::{
+    CrashNotes, EnableFailures, ProblemNotes,
+};
 
 /// Start `gadget` and keep its failure, if any. Returns whether
 /// `enable()` failed.
@@ -99,7 +101,7 @@ fn start_with(
 /// what a start or stop of the gadget brings up to date.
 pub(super) struct StartRecords<'a> {
     /// Where a start frees the places the gadget's hung decodes held.
-    pub(super) pool: &'a torchsnap_images::image_pool::ImagePool,
+    pub(super) pool: &'a torchsnap_gadget_services::images::image_pool::ImagePool,
     pub(super) crashes: &'a CrashNotes,
     pub(super) problems: &'a ProblemNotes,
 }

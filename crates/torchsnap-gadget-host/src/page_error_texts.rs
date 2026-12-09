@@ -9,7 +9,7 @@
 use torchsnap_gadget_manifest::Manifest;
 
 use super::LoadFailure;
-use torchsnap_gadget_source::test_helpers::minimal;
+use torchsnap_gadget_services::gadget_source::test_helpers::minimal;
 
 /// `[settings]` with one key of each default type.
 const SETTINGS: &str = "[settings]\nflag = true\ndays = 30\nratio = 0.5\nname = \"\"\nmode = \"full\"\n\

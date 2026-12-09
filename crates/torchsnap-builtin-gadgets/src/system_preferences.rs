@@ -33,14 +33,16 @@ use torchsnap_gadget_manifest::{GadgetId, ItemId};
 use anyhow::Context;
 
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
-use torchsnap_caps::{CapRequest, ProvisionedCaps};
-use torchsnap_host_api::commands::types::{CatalogEntry, EntryActions, NativeOutcome};
-use torchsnap_host_api::host::{OPEN_TIMEOUT, OpenLimit};
-use torchsnap_images::icons::IconCache;
+use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
+use torchsnap_gadget_services::host_api::commands::types::{
+    CatalogEntry, EntryActions, NativeOutcome,
+};
+use torchsnap_gadget_services::host_api::host::{OPEN_TIMEOUT, OpenLimit};
+use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_storage::StorageKey;
 
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
-use torchsnap_host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
+use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 
 /// The id of the settings page's rescan button.
 /// The id of the gadget, built once from a literal that follows the id rule.
@@ -201,8 +203,8 @@ pub fn gadget_id() -> &'static GadgetId {
     &ID
 }
 
-pub fn metadata() -> torchsnap_host_api::gadget_contract::GadgetMetadata {
-    torchsnap_host_api::gadget_contract::GadgetMetadata {
+pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
+    torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
         id: "system-preferences",
         label: "System Settings",
         description: "Search and open macOS System Settings panes",

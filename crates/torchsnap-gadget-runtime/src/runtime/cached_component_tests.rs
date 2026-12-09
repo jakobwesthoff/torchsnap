@@ -11,14 +11,14 @@ fn test_runtime() -> Arc<WasmRuntime> {
 }
 
 fn minimal_source() -> Arc<dyn GadgetSource + Send + Sync> {
-    use torchsnap_gadget_source::source::DirectorySource;
+    use torchsnap_gadget_services::gadget_source::source::DirectorySource;
     let fixture_root =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal-gadget");
     Arc::new(DirectorySource::open(fixture_root).expect("open minimal fixture"))
 }
 
-fn test_caps() -> Arc<torchsnap_caps::ProvisionedCaps> {
-    use torchsnap_caps::*;
+fn test_caps() -> Arc<torchsnap_gadget_services::caps::ProvisionedCaps> {
+    use torchsnap_gadget_services::caps::*;
     Arc::new(ProvisionedCaps {
         opener: Some(Arc::new(OpenerCap::from_closures(
             OpenerPermissionsDef {
@@ -580,7 +580,7 @@ fn a_corrupt_cache_writes_a_warn_record_about_the_gadget() {
 /// A gadget directory whose component is not valid WASM, built
 /// from the minimal fixture's manifest.
 fn invalid_component_source(root: &Path) -> Arc<dyn GadgetSource + Send + Sync> {
-    use torchsnap_gadget_source::source::DirectorySource;
+    use torchsnap_gadget_services::gadget_source::source::DirectorySource;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/minimal-gadget");
     let gadget_dir = root.join("invalid-gadget");
     std::fs::create_dir_all(&gadget_dir).expect("create gadget dir");
@@ -596,7 +596,7 @@ fn invalid_component_source(root: &Path) -> Arc<dyn GadgetSource + Send + Sync> 
 
 fn shown_message(error: &anyhow::Error) -> &str {
     &error
-        .downcast_ref::<torchsnap_host_api::gadget_contract::GadgetMessage>()
+        .downcast_ref::<torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage>()
         .unwrap_or_else(|| panic!("no GadgetMessage in the chain: {error:#}"))
         .0
 }

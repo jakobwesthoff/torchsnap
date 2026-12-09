@@ -22,7 +22,7 @@ use torchsnap_gadget_ui::link::{self, ValidLink};
 use torchsnap_gadget_ui_host::model::Caps;
 use torchsnap_markdown::{Block, Document, Inline};
 
-use torchsnap_host_api::views::{ParsedMarkdown, SessionId};
+use torchsnap_gadget_services::host_api::views::{ParsedMarkdown, SessionId};
 
 /// A parsed node: its source's hash, the document with the targets the
 /// link rule refused removed, and its links in document order.

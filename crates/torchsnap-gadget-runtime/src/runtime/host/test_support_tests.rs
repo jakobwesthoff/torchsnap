@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use torchsnap_base::console::{Collector, Level, Record};
-use torchsnap_caps::ProvisionedCaps;
+use torchsnap_gadget_services::caps::ProvisionedCaps;
 
 use super::GadgetState;
 

@@ -21,7 +21,7 @@ use gpui::{
     SharedString, Stateful, Styled as _, Subscription, Window, div, px,
 };
 use serde_json::Value;
-use torchsnap_host_api::shortcuts::ShortcutProblem;
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::shortcut_recorder::{
     KeySource, RecorderText, ShortcutRecorder, ShortcutRecorderEvent,

@@ -4,8 +4,8 @@
 
 use super::*;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
-use torchsnap_caps::PathResolverCap;
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_services::caps::PathResolverCap;
 
 struct QuietClipboard;
 
@@ -293,8 +293,8 @@ fn a_preview() -> preview::Preview {
 #[test]
 fn the_shortcut_opens_a_history_that_follows_new_copies() {
     use torchsnap_gadget_runtime::native_ui::NativeViews;
+    use torchsnap_gadget_services::host_api::views::{OpenView, ViewMessage};
     use torchsnap_gadget_ui::Effect;
-    use torchsnap_host_api::views::{OpenView, ViewMessage};
 
     let dir = tempfile::tempdir().expect("tempdir");
     let (gadget, _) = enabled(dir.path());

@@ -13,12 +13,8 @@ test-support = []
 
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
-torchsnap-caps = { path = "../torchsnap-caps" }
-torchsnap-host-api = { path = "../torchsnap-host-api" }
-torchsnap-images = { path = "../torchsnap-images" }
-torchsnap-network = { path = "../torchsnap-network" }
+torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }
 torchsnap-storage = { path = "../torchsnap-storage" }
-torchsnap-gadget-source = { path = "../torchsnap-gadget-source" }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }
 torchsnap-gadget-sql = { version = "0.14.0", path = "../../gadgets/gadget-sql" }
 torchsnap-gadget-ui = { version = "0.14.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }
@@ -43,10 +39,7 @@ libc = "0.2.186"
 torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 serde = { version = "1.0.228", features = ["derive"] }
-torchsnap-caps = { path = "../torchsnap-caps", features = ["test-support"] }
-torchsnap-gadget-source = { path = "../torchsnap-gadget-source", features = ["test-support"] }
-torchsnap-host-api = { path = "../torchsnap-host-api", features = ["test-support"] }
-torchsnap-network = { path = "../torchsnap-network", features = ["test-support"] }
+torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 httpmock = "0.9"

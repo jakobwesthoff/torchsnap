@@ -16,7 +16,7 @@ use wasmtime::error::Context as _;
 
 use crate::bindings;
 use crate::bindings::torchsnap::host::requests::{RequestId, StartError};
-use torchsnap_caps::{FileMetadata, FilesystemCapError, OpenedFile, PickCapError};
+use torchsnap_gadget_services::caps::{FileMetadata, FilesystemCapError, OpenedFile, PickCapError};
 
 use super::super::GadgetState;
 use super::super::requests::{Kind, Outcome, Stop, Work};

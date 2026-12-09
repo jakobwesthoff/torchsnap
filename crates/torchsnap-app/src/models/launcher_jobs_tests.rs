@@ -10,7 +10,7 @@ use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::TestAppContext;
 use torchsnap_base::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
-use torchsnap_images::image_pool::{DecodeSource, HUNG_THRESHOLD};
+use torchsnap_gadget_services::images::image_pool::{DecodeSource, HUNG_THRESHOLD};
 
 use super::*;
 use crate::ports::launcher::{IconBytes, SearchHandle, SearchSink};
@@ -306,8 +306,11 @@ fn icon(path: &str) -> Icon {
 
 /// Holds the threads of `pool` and the room it has left, so that no
 /// further job gets a thread.
-fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<torchsnap_images::image_pool::PoolJob<()>> {
-    (0..torchsnap_images::image_pool::MAX_PENDING)
+fn fill(
+    pool: PrivatePool,
+    gate: &Arc<Gate>,
+) -> Vec<torchsnap_gadget_services::images::image_pool::PoolJob<()>> {
+    (0..torchsnap_gadget_services::images::image_pool::MAX_PENDING)
         .map(|_| {
             let gate = gate.clone();
             pool.pool()

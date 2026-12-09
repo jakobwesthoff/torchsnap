@@ -10,8 +10,8 @@ use std::sync::Arc;
 use torchsnap_gadget_manifest::test_support::gid;
 
 use serde_json::{Value, json};
+use torchsnap_gadget_services::host_api::views::{SessionId, TreeReply, ViewTree};
 use torchsnap_gadget_ui::wire::TreeJson;
-use torchsnap_host_api::views::{SessionId, TreeReply, ViewTree};
 
 use crate::ui_tree::convert_view;
 use crate::view_markdown::MarkdownIntake;

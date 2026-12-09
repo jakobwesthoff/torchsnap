@@ -8,7 +8,7 @@ use super::*;
 use crate::clipboard::formats::CapturedFormat;
 use crate::clipboard::schema::MIGRATION_001;
 use crate::clipboard::view::ClipboardViews;
-use torchsnap_host_api::views::ErasedUi;
+use torchsnap_gadget_services::host_api::views::ErasedUi;
 use torchsnap_storage::{FileStorage, SqlStorage};
 
 struct QuietClipboard;

@@ -9,9 +9,9 @@ use bindings::torchsnap::host::opener::{Host, OpenerError as Wit};
 use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
 use torchsnap_base::console::Collector;
-use torchsnap_caps::OpenerCap;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
-use torchsnap_host_api::host::HostError;
+use torchsnap_gadget_services::caps::OpenerCap;
+use torchsnap_gadget_services::host_api::host::HostError;
 
 fn state_with_opener(collector: &Collector, schemes: &[&str]) -> GadgetState {
     let mut state = state_with_console(collector);

@@ -18,12 +18,12 @@ use torchsnap_base::error::Chain;
     clippy::disallowed_types,
     reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0039)"
 )]
-use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 #[expect(
     clippy::disallowed_types,
     reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0039)"
 )]
-use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::{Alert, AlertLevel, Alerts, MainThreadPlatform};
 use torchsnap_updates::welcome::WelcomeState;
 

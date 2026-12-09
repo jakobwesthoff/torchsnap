@@ -26,8 +26,8 @@ disallowed-types = [
     { path = "torchsnap_gadget_host::GadgetHost", reason = "a core handle; only adapters/ may name it" },
     { path = "torchsnap_base::settings::FileSettingsStore", reason = "a core handle; only adapters/ may name it" },
     { path = "torchsnap_base::settings::notifier::SettingsNotifier", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_host_api::frecency::FrecencyStore", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_images::icons::IconCache", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_network::website_metadata::WebsiteMetadataService", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_network::website_metadata::favicon_store::FaviconStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_gadget_services::host_api::frecency::FrecencyStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_gadget_services::images::icons::IconCache", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_gadget_services::network::website_metadata::favicon_store::FaviconStore", reason = "a core handle; only adapters/ may name it" },
 ]

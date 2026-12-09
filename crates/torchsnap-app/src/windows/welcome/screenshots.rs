@@ -16,7 +16,7 @@ use gpui::{
 use image::RgbaImage;
 use serde_json::json;
 use torchsnap_base::error::SharedError;
-use torchsnap_host_api::shortcuts::ShortcutProblem;
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;

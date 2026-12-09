@@ -15,15 +15,17 @@ const GATE_TIMEOUT: Duration = Duration::from_secs(10);
 
 use super::*;
 use torchsnap_base::console::Collector;
-use torchsnap_host_api::commands::types::NativeOutcome;
-use torchsnap_host_api::gadget_contract::ErasedSearch;
-use torchsnap_host_api::gadget_status::HostNoteKind;
-use torchsnap_host_api::gadget_status::notes_of;
+use torchsnap_gadget_services::host_api::commands::types::NativeOutcome;
+use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
+use torchsnap_gadget_services::host_api::gadget_status::HostNoteKind;
+use torchsnap_gadget_services::host_api::gadget_status::notes_of;
 
 /// A pool of its own, so that a test never shares places or hung decodes
 /// with a test running at the same time.
-fn idle_pool() -> torchsnap_images::image_pool::ImagePool {
-    torchsnap_images::image_pool::ImagePool::new(torchsnap_images::image_pool::IMAGE_DECODE_THREADS)
+fn idle_pool() -> torchsnap_gadget_services::images::image_pool::ImagePool {
+    torchsnap_gadget_services::images::image_pool::ImagePool::new(
+        torchsnap_gadget_services::images::image_pool::IMAGE_DECODE_THREADS,
+    )
 }
 
 /// A gadget whose `enable()` fails with `enable_error` when set,
@@ -285,7 +287,7 @@ fn turning_a_failed_gadget_off_clears_the_failure_without_disable() {
 
 #[test]
 fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
-    use torchsnap_images::image_pool::{DecodeSource, PoolRefused};
+    use torchsnap_gadget_services::images::image_pool::{DecodeSource, PoolRefused};
     let gadget = TestGadget::new();
     let pool = idle_pool();
     let source = DecodeSource::Gadget(gadget.id().to_owned());
@@ -344,7 +346,7 @@ fn turning_a_gadget_on_gives_it_the_picture_places_its_hung_decodes_held() {
 
 #[test]
 fn turning_a_gadget_on_leaves_the_hung_decodes_of_another_pool_held() {
-    use torchsnap_images::image_pool::{DecodeSource, PoolRefused};
+    use torchsnap_gadget_services::images::image_pool::{DecodeSource, PoolRefused};
     let gadget = TestGadget::new();
     let pool = idle_pool();
     let source = DecodeSource::Gadget(gadget.id().to_owned());

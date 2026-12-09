@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::runtime::clock::Clock as _;
-use torchsnap_host_api::views::SessionReply;
+use torchsnap_gadget_services::host_api::views::SessionReply;
 use torchsnap_ui_kit::Slot;
 
 fn quiet() -> ViewSink {
@@ -240,7 +240,7 @@ use std::sync::Arc;
 /// A view with an actionable beside a list, a row with two slots, an
 /// overlay with a dismiss command and a markdown link. `tag` goes into
 /// every command, so trees of two gadgets tell their commands apart.
-fn tree(tag: &str) -> Arc<torchsnap_host_api::views::ViewTree> {
+fn tree(tag: &str) -> Arc<torchsnap_gadget_services::host_api::views::ViewTree> {
     use serde_json::json;
     let actionable = |key: &str, actions: serde_json::Value| {
         json!({ "actionable": { "key": key, "label": key, "actions": actions,
@@ -1049,7 +1049,9 @@ fn a_held_back_failure_line_writes_no_record() {
 // ----- the collection excerpt ------------------------------------------
 
 use serde_json::Value;
-use torchsnap_host_api::views::{CollectionExcerpt, HostView, RememberedItem, ViewTree};
+use torchsnap_gadget_services::host_api::views::{
+    CollectionExcerpt, HostView, RememberedItem, ViewTree,
+};
 
 /// An excerpt of the list keyed `letters`.
 fn excerpt(start: u32, count: u32) -> CollectionExcerpt {
@@ -1465,7 +1467,7 @@ fn mib(count: usize) -> Arc<[u8]> {
 fn images_after(
     sessions: &mut Sessions,
     outcome: SessionOutcome,
-) -> torchsnap_host_api::views::ViewImages {
+) -> torchsnap_gadget_services::host_api::views::ViewImages {
     sessions.send(SessionId(1), tick("t"), None);
     let work = sessions.take_work(SessionId(1)).expect("an update");
     match sessions
@@ -1477,7 +1479,7 @@ fn images_after(
     }
 }
 
-fn keys_of(images: &torchsnap_host_api::views::ViewImages) -> Vec<String> {
+fn keys_of(images: &torchsnap_gadget_services::host_api::views::ViewImages) -> Vec<String> {
     let mut keys: Vec<String> = images
         .keys()
         .map(|key| match key {

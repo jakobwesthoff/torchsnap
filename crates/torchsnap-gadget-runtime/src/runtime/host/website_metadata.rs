@@ -14,8 +14,8 @@
 // =========================================================
 
 use crate::bindings;
-use torchsnap_caps::WebsiteMetadataCapError;
-use torchsnap_network::website_metadata::LookupResult;
+use torchsnap_gadget_services::caps::WebsiteMetadataCapError;
+use torchsnap_gadget_services::network::website_metadata::LookupResult;
 use torchsnap_ui_kit::Icon;
 
 use super::super::GadgetState;

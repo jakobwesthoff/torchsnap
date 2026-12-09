@@ -40,7 +40,7 @@ pub fn register_builtin_gadgets(
             prov_ctx,
             None,
             |_caps| Ok(torchsnap_builtin_gadgets::commands::BuiltInCommandsGadget),
-            torchsnap_gadget_source::source::GadgetSourceKind::Builtin,
+            torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -56,7 +56,7 @@ pub fn register_builtin_gadgets(
                     caps, scripts,
                 ))
             },
-            torchsnap_gadget_source::source::GadgetSourceKind::Builtin,
+            torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -75,7 +75,7 @@ pub fn register_builtin_gadgets(
                     ),
                 )
             },
-            torchsnap_gadget_source::source::GadgetSourceKind::Builtin,
+            torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -94,7 +94,7 @@ pub fn register_builtin_gadgets(
                     ),
                 )
             },
-            torchsnap_gadget_source::source::GadgetSourceKind::Builtin,
+            torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
     outcomes.push((
@@ -110,7 +110,7 @@ pub fn register_builtin_gadgets(
                     caps, clipboard,
                 ))
             },
-            torchsnap_gadget_source::source::GadgetSourceKind::Builtin,
+            torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
 
@@ -120,7 +120,7 @@ pub fn register_builtin_gadgets(
                 host.console(),
                 Error,
                 "gadget.load",
-                source = format!("{:?}", torchsnap_gadget_source::source::GadgetSourceKind::Builtin);
+                source = format!("{:?}", torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin);
                 "Could not register the built-in gadget {id}: {error:#}"
             );
             host.record_load_failure(load_failure(name.to_owned(), None, error));
@@ -132,7 +132,7 @@ pub fn register_builtin_gadgets(
 // WASM Gadget Loader
 //
 // Scans every configured search root (see
-// `torchsnap_gadget_source::discovery`) for gadget archives and directory-form
+// `torchsnap_gadget_services::gadget_source::discovery`) for gadget archives and directory-form
 // gadgets, instantiates each one once, and registers it with
 // the `GadgetHost` tagged with its `GadgetSourceKind`.
 //
@@ -152,13 +152,13 @@ pub fn register_builtin_gadgets(
 // name to protect.
 //
 // Per-root precedence (archive-over-directory) is owned by
-// `torchsnap_gadget_source::discovery::scan_gadget_entries`.
+// `torchsnap_gadget_services::gadget_source::discovery::scan_gadget_entries`.
 // =========================================================
 
 pub fn load_wasm_gadgets(
     host: &mut crate::GadgetHost,
     console: &torchsnap_base::console::Log,
-    source_registry: &torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
+    source_registry: &torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
     prov_ctx: &crate::ProvisioningContext,
@@ -180,7 +180,7 @@ fn load_wasm_gadgets_listing(
     bundled: BundledGadgets,
     host: &mut crate::GadgetHost,
     console: &torchsnap_base::console::Log,
-    source_registry: &torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
+    source_registry: &torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &std::path::Path,
     resource_dir: Option<&std::path::Path>,
     prov_ctx: &crate::ProvisioningContext,
@@ -188,15 +188,17 @@ fn load_wasm_gadgets_listing(
     let runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime> =
         torchsnap_gadget_runtime::runtime::WasmRuntime::new().context("create the WASM runtime")?;
 
-    let roots =
-        torchsnap_gadget_source::discovery::enumerate_search_roots(resource_dir, app_data_dir);
+    let roots = torchsnap_gadget_services::gadget_source::discovery::enumerate_search_roots(
+        resource_dir,
+        app_data_dir,
+    );
 
     let mut loaded_ids: std::collections::HashSet<GadgetId> = std::collections::HashSet::new();
     let mut count: usize = 0;
 
     // The roots of bundled gadgets come before the User root, so their
     // names are protected by the time the user's gadgets are checked.
-    let mut protected = torchsnap_host_api::gadget_name::fixed_protected_names();
+    let mut protected = torchsnap_gadget_services::host_api::gadget_name::fixed_protected_names();
     let fixed_name_count = protected.len();
     let mut ctx = GadgetLoadContext::new(
         bundled,
@@ -209,29 +211,32 @@ fn load_wasm_gadgets_listing(
     );
 
     for (source_kind, root) in roots {
-        for path in torchsnap_gadget_source::discovery::scan_gadget_entries(&root) {
+        for path in torchsnap_gadget_services::gadget_source::discovery::scan_gadget_entries(&root)
+        {
             // Open the source once. On any error — corrupt
             // archive, missing manifest, failing path guard —
             // log and move on so one broken gadget does not
             // prevent the rest from loading.
-            let source: Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync> =
-                match open_gadget_source(&path) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        log_loader_error(console, &path, source_kind, &e);
-                        let name = path.file_name().map_or_else(
-                            || path.display().to_string(),
-                            |n| n.to_string_lossy().into_owned(),
-                        );
-                        ctx.host
-                            .record_load_failure(load_failure(name, Some(&path), e));
-                        continue;
-                    }
-                };
+            let source: Arc<
+                dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync,
+            > = match open_gadget_source(&path) {
+                Ok(s) => s,
+                Err(e) => {
+                    log_loader_error(console, &path, source_kind, &e);
+                    let name = path.file_name().map_or_else(
+                        || path.display().to_string(),
+                        |n| n.to_string_lossy().into_owned(),
+                    );
+                    ctx.host
+                        .record_load_failure(load_failure(name, Some(&path), e));
+                    continue;
+                }
+            };
 
             let id = &source.manifest().gadget.id;
             let display_name = source.manifest().gadget.name.as_str();
-            if source_kind == torchsnap_gadget_source::source::GadgetSourceKind::User
+            if source_kind
+                == torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::User
                 && ctx.bundled_ids.contains(id)
             {
                 let error = anyhow::anyhow!(
@@ -245,9 +250,11 @@ fn load_wasm_gadgets_listing(
                 ));
                 continue;
             }
-            if let Err(error) =
-                torchsnap_host_api::gadget_name::check_display_name(display_name, id, &protected)
-            {
+            if let Err(error) = torchsnap_gadget_services::host_api::gadget_name::check_display_name(
+                display_name,
+                id,
+                &protected,
+            ) {
                 let error = anyhow::Error::new(error).context("refuse the gadget's display name");
                 log_loader_error(console, &path, source_kind, &error);
                 ctx.host.record_load_failure(load_failure(
@@ -305,10 +312,12 @@ fn load_wasm_gadgets_listing(
             // a bundled gadget that fails to load still owns its name, so
             // a user gadget cannot pass for it in its place.
             if source_kind.ships_with_app(&gadget_id, &ctx.bundled_ids) {
-                protected.push(torchsnap_host_api::gadget_name::ProtectedName::new(
-                    Some(&gadget_id),
-                    &name,
-                ));
+                protected.push(
+                    torchsnap_gadget_services::host_api::gadget_name::ProtectedName::new(
+                        Some(&gadget_id),
+                        &name,
+                    ),
+                );
             }
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
@@ -343,7 +352,7 @@ fn load_wasm_gadgets_listing(
 /// How a gadget's prefixes relate to the bundled gadgets'.
 fn prefix_context_for(
     ctx: &GadgetLoadContext,
-    source_kind: torchsnap_gadget_source::source::GadgetSourceKind,
+    source_kind: torchsnap_gadget_services::gadget_source::source::GadgetSourceKind,
     gadget_id: &GadgetId,
 ) -> torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext {
     use torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext;
@@ -400,15 +409,17 @@ pub fn bundled_gadget_ids() -> Vec<GadgetId> {
 /// WASM compile in `WasmGadgetBridge::new`.
 fn open_gadget_source(
     path: &std::path::Path,
-) -> anyhow::Result<Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>> {
+) -> anyhow::Result<
+    Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
+> {
     if path.is_dir() {
         Ok(Arc::new(
-            torchsnap_gadget_source::source::DirectorySource::open(path)
+            torchsnap_gadget_services::gadget_source::source::DirectorySource::open(path)
                 .context("open the gadget directory")?,
         ))
     } else {
         Ok(Arc::new(
-            torchsnap_gadget_source::source::ArchiveSource::open(path)
+            torchsnap_gadget_services::gadget_source::source::ArchiveSource::open(path)
                 .context("open the gadget archive")?,
         ))
     }
@@ -429,7 +440,7 @@ fn load_failure(
 fn log_loader_error(
     console: &torchsnap_base::console::Log,
     path: &std::path::Path,
-    source_kind: torchsnap_gadget_source::source::GadgetSourceKind,
+    source_kind: torchsnap_gadget_services::gadget_source::source::GadgetSourceKind,
     error: &anyhow::Error,
 ) {
     torchsnap_base::record!(
@@ -457,7 +468,8 @@ struct GadgetLoadContext<'a> {
     runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime>,
     host: &'a mut crate::GadgetHost,
     console: &'a torchsnap_base::console::Log,
-    source_registry: &'a torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
+    source_registry:
+        &'a torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &'a std::path::Path,
     prov_ctx: &'a crate::ProvisioningContext,
 }
@@ -468,7 +480,7 @@ impl<'a> GadgetLoadContext<'a> {
         runtime: Arc<torchsnap_gadget_runtime::runtime::WasmRuntime>,
         host: &'a mut crate::GadgetHost,
         console: &'a torchsnap_base::console::Log,
-        source_registry: &'a torchsnap_gadget_source::source_registry::GadgetSourceRegistry,
+        source_registry: &'a torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
         app_data_dir: &'a std::path::Path,
         prov_ctx: &'a crate::ProvisioningContext,
     ) -> Self {
@@ -487,8 +499,8 @@ impl<'a> GadgetLoadContext<'a> {
 
 fn load_single_wasm_gadget(
     ctx: &mut GadgetLoadContext,
-    source: Arc<dyn torchsnap_gadget_source::source::GadgetSource + Send + Sync>,
-    source_kind: torchsnap_gadget_source::source::GadgetSourceKind,
+    source: Arc<dyn torchsnap_gadget_services::gadget_source::source::GadgetSource + Send + Sync>,
+    source_kind: torchsnap_gadget_services::gadget_source::source::GadgetSourceKind,
 ) -> anyhow::Result<GadgetId> {
     let gadget_id = source.manifest().gadget.id.clone();
     let manifest = source.manifest().clone();

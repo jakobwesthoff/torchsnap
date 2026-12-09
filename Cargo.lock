@@ -7315,18 +7315,14 @@ dependencies = [
  "torchsnap-app",
  "torchsnap-base",
  "torchsnap-builtin-gadgets",
- "torchsnap-caps",
  "torchsnap-control",
  "torchsnap-gadget-host",
  "torchsnap-gadget-runtime",
- "torchsnap-gadget-source",
+ "torchsnap-gadget-services",
  "torchsnap-gadget-ui",
  "torchsnap-gadget-ui-host",
- "torchsnap-host-api",
- "torchsnap-images",
  "torchsnap-install",
  "torchsnap-markdown",
- "torchsnap-network",
  "torchsnap-platform",
  "torchsnap-storage",
  "torchsnap-test-support",
@@ -7381,44 +7377,15 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "torchsnap-base",
- "torchsnap-caps",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-runtime",
+ "torchsnap-gadget-services",
  "torchsnap-gadget-ui",
  "torchsnap-gadget-ui-host",
- "torchsnap-host-api",
- "torchsnap-images",
  "torchsnap-storage",
  "torchsnap-test-support",
  "torchsnap-ui-kit",
  "ulid",
-]
-
-[[package]]
-name = "torchsnap-caps"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "globset",
- "httpmock",
- "image",
- "libc",
- "reqwest",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "toml 1.2.3+spec-1.1.0",
- "torchsnap-base",
- "torchsnap-gadget-manifest",
- "torchsnap-gadget-source",
- "torchsnap-gadget-sql",
- "torchsnap-gadget-ui",
- "torchsnap-host-api",
- "torchsnap-images",
- "torchsnap-network",
- "torchsnap-storage",
- "torchsnap-test-support",
- "url",
 ]
 
 [[package]]
@@ -7454,16 +7421,12 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "torchsnap-base",
  "torchsnap-builtin-gadgets",
- "torchsnap-caps",
  "torchsnap-control",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-runtime",
- "torchsnap-gadget-source",
+ "torchsnap-gadget-services",
  "torchsnap-gadget-ui",
  "torchsnap-gadget-ui-host",
- "torchsnap-host-api",
- "torchsnap-images",
- "torchsnap-network",
  "torchsnap-storage",
  "torchsnap-test-support",
  "torchsnap-ui-kit",
@@ -7504,16 +7467,12 @@ dependencies = [
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "torchsnap-base",
- "torchsnap-caps",
  "torchsnap-gadget-manifest",
- "torchsnap-gadget-source",
+ "torchsnap-gadget-services",
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "torchsnap-gadget-ui-host",
- "torchsnap-host-api",
- "torchsnap-images",
  "torchsnap-markdown",
- "torchsnap-network",
  "torchsnap-storage",
  "torchsnap-test-support",
  "torchsnap-ui-kit",
@@ -7527,19 +7486,41 @@ dependencies = [
 ]
 
 [[package]]
-name = "torchsnap-gadget-source"
+name = "torchsnap-gadget-services"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "base64 0.23.1",
+ "global-hotkey",
  "globset",
+ "httpmock",
+ "image",
+ "infer",
  "libc",
+ "log",
+ "percent-encoding",
  "regex",
+ "reqwest",
+ "scraper",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
  "torchsnap-base",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-sql",
+ "torchsnap-gadget-ui",
+ "torchsnap-gadget-ui-host",
+ "torchsnap-markdown",
+ "torchsnap-storage",
  "torchsnap-test-support",
+ "torchsnap-ui-kit",
+ "unicode-normalization",
+ "unicode-security",
+ "unicode-segmentation",
+ "url",
  "zip",
 ]
 
@@ -7590,47 +7571,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "torchsnap-host-api"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "global-hotkey",
- "log",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "torchsnap-base",
- "torchsnap-gadget-manifest",
- "torchsnap-gadget-ui",
- "torchsnap-gadget-ui-host",
- "torchsnap-markdown",
- "torchsnap-storage",
- "torchsnap-test-support",
- "torchsnap-ui-kit",
- "unicode-normalization",
- "unicode-security",
- "unicode-segmentation",
-]
-
-[[package]]
-name = "torchsnap-images"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "image",
- "log",
- "tempfile",
- "tokio",
- "torchsnap-base",
- "torchsnap-gadget-manifest",
- "torchsnap-host-api",
- "torchsnap-storage",
- "torchsnap-test-support",
-]
-
-[[package]]
 name = "torchsnap-install"
 version = "0.0.0"
 dependencies = [
@@ -7642,11 +7582,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "torchsnap-base",
- "torchsnap-caps",
  "torchsnap-gadget-manifest",
- "torchsnap-gadget-source",
- "torchsnap-host-api",
- "torchsnap-network",
+ "torchsnap-gadget-services",
  "torchsnap-test-support",
  "ulid",
  "url",
@@ -7662,33 +7599,6 @@ version = "0.0.0"
 dependencies = [
  "comrak",
  "torchsnap-link",
-]
-
-[[package]]
-name = "torchsnap-network"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "httpmock",
- "image",
- "infer",
- "log",
- "percent-encoding",
- "reqwest",
- "scraper",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "torchsnap-base",
- "torchsnap-host-api",
- "torchsnap-images",
- "torchsnap-storage",
- "torchsnap-test-support",
- "torchsnap-ui-kit",
- "url",
 ]
 
 [[package]]

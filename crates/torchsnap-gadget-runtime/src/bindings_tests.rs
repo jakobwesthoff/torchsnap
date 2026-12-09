@@ -167,7 +167,7 @@ fn a_host_record_converts_field_by_field() {
         max_body_bytes: Some(6),
         insecure_tls: true,
     };
-    let native: torchsnap_caps::HttpRequest = request.into();
+    let native: torchsnap_gadget_services::caps::HttpRequest = request.into();
     assert_eq!(native.url, "https://a.test/");
     assert_eq!(native.timeout_ms, Some(5));
     assert_eq!(native.max_body_bytes, Some(6));
@@ -181,12 +181,12 @@ fn a_host_record_converts_field_by_field() {
         timeout_ms: Some(7),
         max_output_bytes: Some(8),
     };
-    let native: torchsnap_caps::CommandOptions = options.into();
+    let native: torchsnap_gadget_services::caps::CommandOptions = options.into();
     assert_eq!(native.args, ["a"]);
     assert_eq!(native.timeout_ms, Some(7));
 
     // What the host sends.
-    let response: http::HttpResponse = torchsnap_caps::HttpResponse {
+    let response: http::HttpResponse = torchsnap_gadget_services::caps::HttpResponse {
         status: 200,
         headers: vec![],
         body: vec![1],
@@ -194,7 +194,7 @@ fn a_host_record_converts_field_by_field() {
     .into();
     assert_eq!(response.status, 200);
 
-    let result: command::CommandResult = torchsnap_caps::CommandResult {
+    let result: command::CommandResult = torchsnap_gadget_services::caps::CommandResult {
         exit_code: Some(0),
         signal: None,
         stdout: vec![],
@@ -204,7 +204,7 @@ fn a_host_record_converts_field_by_field() {
     .into();
     assert_eq!(result.exit_code, Some(0));
 
-    let metadata: filesystem::FileMetadata = torchsnap_caps::FileMetadata {
+    let metadata: filesystem::FileMetadata = torchsnap_gadget_services::caps::FileMetadata {
         size: 3,
         modified_unix_ms: 4,
         is_symlink: false,
@@ -213,8 +213,8 @@ fn a_host_record_converts_field_by_field() {
     assert_eq!((metadata.size_bytes, metadata.modified_unix_ms), (3, 4));
 
     let hit: website_metadata::LookupResult =
-        torchsnap_network::website_metadata::LookupResult::Hit(
-            torchsnap_network::website_metadata::WebsiteMetadata {
+        torchsnap_gadget_services::network::website_metadata::LookupResult::Hit(
+            torchsnap_gadget_services::network::website_metadata::WebsiteMetadata {
                 title: Some("t".into()),
                 description: None,
                 favicon: torchsnap_ui_kit::Icon::AssetIcon("f".into()),
@@ -226,11 +226,12 @@ fn a_host_record_converts_field_by_field() {
     };
     assert_eq!(entry.title.as_deref(), Some("t"));
 
-    let item: frecency::FrecencyItem = torchsnap_host_api::frecency::FrecencyItem {
-        item_id: "k".into(),
-        score: 9,
-    }
-    .into();
+    let item: frecency::FrecencyItem =
+        torchsnap_gadget_services::host_api::frecency::FrecencyItem {
+            item_id: "k".into(),
+            score: 9,
+        }
+        .into();
     assert_eq!(item.key, "k");
 }
 
@@ -536,9 +537,9 @@ fn non_asset_icon_variants_are_untouched() {
 
 #[test]
 fn a_data_url_over_the_size_limit_is_dropped_with_a_warning() {
-    let mut slot = Some(torchsnap_ui_kit::Icon::DataUrl(
-        "x".repeat(torchsnap_host_api::commands::types::MAX_DATA_URL_BYTES + 1),
-    ));
+    let mut slot = Some(torchsnap_ui_kit::Icon::DataUrl("x".repeat(
+        torchsnap_gadget_services::host_api::commands::types::MAX_DATA_URL_BYTES + 1,
+    )));
     let mut warnings = Vec::new();
     resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
     assert_eq!(slot, None);
@@ -548,7 +549,7 @@ fn a_data_url_over_the_size_limit_is_dropped_with_a_warning() {
 
 #[test]
 fn a_data_url_at_the_size_limit_passes_unchanged() {
-    let url = "x".repeat(torchsnap_host_api::commands::types::MAX_DATA_URL_BYTES);
+    let url = "x".repeat(torchsnap_gadget_services::host_api::commands::types::MAX_DATA_URL_BYTES);
     let mut slot = Some(torchsnap_ui_kit::Icon::DataUrl(url.clone()));
     let mut warnings = Vec::new();
     resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
@@ -569,7 +570,10 @@ fn host_favicon_url_passes_through_unchanged() {
     // the `command-line` HeroIcon fallback for every URL/
     // bang result.
     let key = torchsnap_storage::StorageKey::new("https://example.test/icon.png");
-    let original = torchsnap_network::website_metadata::favicon_url::host_favicon_url(&key, "webp");
+    let original =
+        torchsnap_gadget_services::network::website_metadata::favicon_url::host_favicon_url(
+            &key, "webp",
+        );
     let original = original.as_str();
     let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(original.into()));
     let mut warnings = Vec::new();

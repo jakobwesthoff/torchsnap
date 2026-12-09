@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use torchsnap_base::settings::page::{Item, Section as PageSection, SettingsPage};
-use torchsnap_host_api::shortcuts::ShortcutProblem;
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::Platform;
 
 use super::*;

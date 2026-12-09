@@ -30,8 +30,8 @@ use gpui::PathPromptOptions;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_base::app_dirs::AppDirs;
-use torchsnap_host_api::host::OpenLimit as HostOpenLimit;
-use torchsnap_host_api::host::{
+use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
+use torchsnap_gadget_services::host_api::host::{
     HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration,
 };
 use torchsnap_platform::{
@@ -260,7 +260,7 @@ impl HostServices for GpuiHostServices {
     fn show_launcher_with_gadget_view(
         &self,
         gadget_id: &GadgetId,
-        request: torchsnap_host_api::commands::types::ViewRequest,
+        request: torchsnap_gadget_services::host_api::commands::types::ViewRequest,
     ) {
         let gadget = gadget_id.clone();
         self.main_thread.post(move |cx| {
@@ -314,7 +314,7 @@ impl HostServices for GpuiHostServices {
         &self,
         gadget_id: &GadgetId,
         stamp: Option<UserStamp>,
-        effects: Vec<torchsnap_host_api::commands::types::Effect>,
+        effects: Vec<torchsnap_gadget_services::host_api::commands::types::Effect>,
     ) {
         let gadget_id = gadget_id.clone();
         self.main_thread.post(move |cx| {

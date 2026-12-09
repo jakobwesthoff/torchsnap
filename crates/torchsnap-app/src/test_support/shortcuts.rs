@@ -11,7 +11,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use gpui::{App, AppContext as _, Entity};
-use torchsnap_host_api::shortcuts::ShortcutProblem;
+use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 
 use crate::models::shortcuts::ShortcutsModel;
 use crate::ports::shortcuts::ShortcutsPort;

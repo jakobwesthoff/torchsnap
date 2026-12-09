@@ -49,7 +49,7 @@ fn a_notify_with_a_lane_reaches_it_with_the_session_and_the_message() {
         *seen.lock().expect("never poisoned"),
         [
             (
-                Some(torchsnap_host_api::views::SessionId(3)),
+                Some(torchsnap_gadget_services::host_api::views::SessionId(3)),
                 "changed".to_owned()
             ),
             (None, "all".to_owned()),

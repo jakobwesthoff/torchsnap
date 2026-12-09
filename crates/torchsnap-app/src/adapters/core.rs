@@ -30,11 +30,11 @@ use torchsnap_control as control;
 use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_host_api::frecency::FrecencyStore;
-use torchsnap_host_api::host::{HostEvent, HostServices};
-use torchsnap_images::icons::IconCache;
+use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
+use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices};
+use torchsnap_gadget_services::images::icons::IconCache;
+use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService;
 use torchsnap_install::RegisteredGadgets;
-use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::{Platform, ResourceName, Resources};
 use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState};
 
@@ -381,7 +381,7 @@ pub fn start(
         clipboard_marks,
         scripts,
     );
-    let source_registry = torchsnap_gadget_source::source_registry::new_registry();
+    let source_registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,
         &collector.log(),

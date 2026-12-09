@@ -10,7 +10,9 @@ use std::time::Instant;
 
 use super::*;
 use crate::runtime::clock::FakeClock;
-use torchsnap_host_api::views::{QueuedEvent, SessionReply, TreeReply, ViewMessage};
+use torchsnap_gadget_services::host_api::views::{
+    QueuedEvent, SessionReply, TreeReply, ViewMessage,
+};
 
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -2097,11 +2099,13 @@ fn a_discarded_result_still_applies_its_wake_but_not_its_subscriptions() {
     rig.fake.answer_sessions_with(SessionOutcome {
         reply: Ok(SessionReply {
             wake: vec![SessionId(2)],
-            subscriptions: vec![torchsnap_host_api::views::ViewSubscription::Every {
-                key: "t".into(),
-                milliseconds: 1_000,
-                placement: torchsnap_gadget_ui::TimerPlacement::Exactly,
-            }],
+            subscriptions: vec![
+                torchsnap_gadget_services::host_api::views::ViewSubscription::Every {
+                    key: "t".into(),
+                    milliseconds: 1_000,
+                    placement: torchsnap_gadget_ui::TimerPlacement::Exactly,
+                },
+            ],
             ..SessionReply::default()
         }),
         wake_gadget: false,
@@ -2682,7 +2686,7 @@ fn wake_gadget_runs_one_gadget_scope_update_without_events() {
 
 // ----- subscriptions and notify ---------------------------------------
 
-use torchsnap_host_api::views::ViewSubscription;
+use torchsnap_gadget_services::host_api::views::ViewSubscription;
 
 fn subscribing(subscriptions: Vec<ViewSubscription>) -> SessionOutcome {
     SessionOutcome {

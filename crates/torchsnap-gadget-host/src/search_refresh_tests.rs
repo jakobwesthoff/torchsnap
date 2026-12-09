@@ -221,7 +221,7 @@ fn a_sink() -> Arc<dyn ResultSink> {
 #[test]
 fn an_answer_of_another_search_is_not_recorded() {
     let hub = RefreshHub::new();
-    let store = torchsnap_host_api::entry_store::EntryStore::new();
+    let store = torchsnap_gadget_services::host_api::entry_store::EntryStore::new();
     let older = store.begin_search();
     let newer = store.begin_search();
     hub.begin(newer, a_sink());
@@ -246,7 +246,8 @@ fn an_answer_of_another_search_is_not_recorded() {
 #[test]
 fn an_answer_without_a_search_on_screen_is_not_recorded() {
     let hub = RefreshHub::new();
-    let generation = torchsnap_host_api::entry_store::EntryStore::new().begin_search();
+    let generation =
+        torchsnap_gadget_services::host_api::entry_store::EntryStore::new().begin_search();
 
     hub.record(generation, &gid("weather"), "paris", None);
 
