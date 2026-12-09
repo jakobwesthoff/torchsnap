@@ -23,8 +23,9 @@ use torchsnap_gadget_manifest::GadgetId;
 
 use anyhow::Context as _;
 
+use torchsnap_helper_compile::{EngineHash, engine_config};
 use wasmtime::component::{Component, HasSelf, Linker};
-use wasmtime::{Config, Engine, Store, Strategy, UpdateDeadline};
+use wasmtime::{Engine, Store, UpdateDeadline};
 use wasmtime_wasi::WasiCtxBuilder;
 
 use crate::bindings;
@@ -82,21 +83,9 @@ impl WasmRuntime {
 
     /// Create a runtime that holds every instance it builds to `limits`.
     pub(crate) fn with_limits(limits: GuestLimits) -> anyhow::Result<Arc<Self>> {
-        let mut config = Config::new();
-        config.wasm_component_model(true);
-        // Winch is a single-pass compiler that produces ~60% less
-        // compiled code than Cranelift, cutting idle RSS from ~242 MB
-        // to ~110 MB with 7 gadgets loaded. See ADR 0017.
-        config.strategy(Strategy::Winch);
-        // Gadget code may use the wide-arithmetic proposal's 128-bit integer
-        // instructions, as the 0.16.0 release promised; Winch leaves the
-        // proposal off unless the engine asks for it.
-        config.wasm_wide_arithmetic(true);
-        // The deadline that stops a guest that computes too long, which
-        // needs the compiled code to check the epoch.
-        config.epoch_interruption(true);
-
-        let engine = Engine::new(&config)
+        // The compile helper builds its engine from the same config, so
+        // the two engines report one hash.
+        let engine = Engine::new(&engine_config())
             .map_err(into_anyhow)
             .context("create wasmtime engine")?;
 
@@ -145,18 +134,10 @@ impl WasmRuntime {
             .context("deserialize compiled component")
     }
 
-    /// Compute a hex string representing the engine's
-    /// precompile compatibility configuration. Two engines
-    /// produce compatible serialized components iff their
-    /// compatibility hashes match.
-    pub fn precompile_compatibility_hex(&self) -> String {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::{Hash, Hasher};
-        let mut hasher = DefaultHasher::new();
-        self.engine
-            .precompile_compatibility_hash()
-            .hash(&mut hasher);
-        format!("{:016x}", hasher.finish())
+    /// The engine's precompile compatibility, which names the cache files
+    /// and which the compile helper must report.
+    pub fn engine_hash(&self) -> EngineHash {
+        torchsnap_helper_compile::engine_hash(&self.engine)
     }
 
     /// Compile WASM bytes into the bytes of a compiled component, which
@@ -187,7 +168,7 @@ impl WasmRuntime {
     /// none.
     #[cfg(test)]
     pub(crate) fn compile_shared(&self, wasm_bytes: &[u8]) -> Component {
-        let compatibility = self.precompile_compatibility_hex();
+        let EngineHash(compatibility) = self.engine_hash();
         let key = [wasm_bytes, compatibility.as_bytes()].concat();
         let dir = torchsnap_test_support::compile_cache::dir_for(&key, |dir| {
             if dir.join("fixture.cwasm").exists() {

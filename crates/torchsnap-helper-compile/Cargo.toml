@@ -1,0 +1,16 @@
+[package]
+name = "torchsnap-helper-compile"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's compile helper: the helper kind that compiles gadget components in a process of its own, the wasmtime configuration the app and the helper share, and the torchsnap-helper-compile binary"
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_bytes = "0.11.19"
+torchsnap-base = { path = "../torchsnap-base" }
+wasmtime = { version = "51.0", default-features = false, features = ["async", "component-model", "winch"] }
+
+[lints]
+workspace = true

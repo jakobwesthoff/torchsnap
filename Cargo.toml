@@ -12,6 +12,7 @@ members = [
     "crates/torchsnap-control",
     "crates/torchsnap-install",
     "crates/torchsnap-base",
+    "crates/torchsnap-helper-compile",
     "crates/torchsnap-storage",
     "crates/torchsnap-gadget-services",
     "crates/torchsnap-gadget-runtime",

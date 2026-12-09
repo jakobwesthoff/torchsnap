@@ -18,6 +18,20 @@ const ADD128_MODULE: &[u8] = &[
     0x0a, 0x0e, 0x01, 0x0c, 0x00, 0x20, 0x00, 0x20, 0x01, 0x20, 0x02, 0x20, 0x03, 0xfc, 0x13, 0x0b,
 ];
 
+/// The compile helper compiles for an engine of `engine_config`, so the
+/// runtime's engine must report that engine's hash.
+#[test]
+fn the_runtime_reports_the_hash_of_the_shared_engine_config() {
+    let runtime = WasmRuntime::new().expect("the runtime builds");
+    let shared = wasmtime::Engine::new(&torchsnap_helper_compile::engine_config())
+        .expect("the shared config is valid");
+
+    assert_eq!(
+        runtime.engine_hash(),
+        torchsnap_helper_compile::engine_hash(&shared)
+    );
+}
+
 /// Gadget code may use the 128-bit integer instructions; the 0.16.0
 /// release promised it, and Winch leaves the proposal off unless the
 /// engine asks for it.

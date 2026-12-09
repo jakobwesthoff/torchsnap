@@ -315,7 +315,7 @@ impl Origin {
 /// Format: `<blake3_of_wasm>.<engine_compat_hash>.cwasm`
 fn cache_filename(runtime: &WasmRuntime, wasm_bytes: &[u8]) -> String {
     let wasm_hash = blake3::hash(wasm_bytes).to_hex();
-    let engine_hash = runtime.precompile_compatibility_hex();
+    let engine_hash = runtime.engine_hash().0;
     format!("{wasm_hash}.{engine_hash}.cwasm")
 }
 

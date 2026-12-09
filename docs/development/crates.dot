@@ -6,7 +6,7 @@ digraph crates {
   edge [arrowsize=0.7, penwidth=1.2];
   "torchsnap-app" [label=<<b>app</b><br/><font point-size="11">windows, models, adapters, binary</font>>, fillcolor="#dbe8fb", color="#3b6fb6"];
   "torchsnap-architecture" [label=<<b>architecture</b><br/><font point-size="11">the architecture test</font>>, fillcolor="#eeeeee", color="#777777"];
-  "torchsnap-base" [label=<<b>base</b><br/><font point-size="11">errors, paths, console, settings</font>>, fillcolor="#fde7cf", color="#b8661a"];
+  "torchsnap-base" [label=<<b>base</b><br/><font point-size="11">errors, paths, console, settings, helpers</font>>, fillcolor="#fde7cf", color="#b8661a"];
   "torchsnap-builtin-gadgets" [label=<<b>builtin-gadgets</b><br/><font point-size="11">the gadgets compiled in</font>>, fillcolor="#fde7cf", color="#b8661a"];
   "torchsnap-control" [label=<<b>control</b><br/><font point-size="11">control server (socket)</font>>, fillcolor="#fff4c2", color="#a08400"];
   "torchsnap-gadget-host" [label=<<b>gadget-host</b><br/><font point-size="11">every gadget: search, actions, loader</font>>, fillcolor="#fde7cf", color="#b8661a"];
@@ -17,6 +17,7 @@ digraph crates {
   "torchsnap-gadget-tool" [label=<<b>gadget-tool</b><br/><font point-size="11">cargo torchsnap</font>>, fillcolor="#eeeeee", color="#777777"];
   "torchsnap-gadget-ui" [label=<<b>gadget-ui</b><br/><font point-size="11">the model of gadget UI</font>>, fillcolor="#d9f2df", color="#2f8a4a"];
   "torchsnap-gadget-ui-host" [label=<<b>gadget-ui-host</b><br/><font point-size="11">checks a gadget&#x27;s UI tree</font>>, fillcolor="#d9f2df", color="#2f8a4a"];
+  "torchsnap-helper-compile" [label=<<b>helper-compile</b><br/><font point-size="11">compiles gadgets in a helper process</font>>, fillcolor="#fde7cf", color="#b8661a"];
   "torchsnap-install" [label=<<b>install</b><br/><font point-size="11">gadget installation</font>>, fillcolor="#fff4c2", color="#a08400"];
   "torchsnap-link" [label=<<b>link</b><br/><font point-size="11">the link rule</font>>, fillcolor="#d9f2df", color="#2f8a4a"];
   "torchsnap-markdown" [label=<<b>markdown</b><br/><font point-size="11">Markdown subset parser</font>>, fillcolor="#dbe8fb", color="#3b6fb6"];
@@ -39,6 +40,7 @@ digraph crates {
   "torchsnap-gadget-host" -> "torchsnap-builtin-gadgets" [color="#b8661a"];
   "torchsnap-gadget-host" -> "torchsnap-gadget-runtime" [color="#b8661a"];
   "torchsnap-gadget-runtime" -> "torchsnap-gadget-services" [color="#b8661a"];
+  "torchsnap-gadget-runtime" -> "torchsnap-helper-compile" [color="#b8661a"];
   "torchsnap-gadget-services" -> "torchsnap-gadget-ui-host" [color="#b8661a"];
   "torchsnap-gadget-services" -> "torchsnap-markdown" [color="#b8661a"];
   "torchsnap-gadget-services" -> "torchsnap-storage" [color="#b8661a"];
@@ -47,6 +49,7 @@ digraph crates {
   "torchsnap-gadget-ui" -> "torchsnap-link" [color="#2f8a4a"];
   "torchsnap-gadget-ui" -> "torchsnap-ui-kit" [color="#2f8a4a"];
   "torchsnap-gadget-ui-host" -> "torchsnap-gadget-ui" [color="#2f8a4a"];
+  "torchsnap-helper-compile" -> "torchsnap-base" [color="#b8661a"];
   "torchsnap-install" -> "torchsnap-gadget-services" [color="#a08400"];
   "torchsnap-markdown" -> "torchsnap-link" [color="#3b6fb6"];
   "torchsnap-storage" -> "torchsnap-base" [color="#b8661a"];

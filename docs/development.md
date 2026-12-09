@@ -36,10 +36,11 @@ member of the root workspace needs a group and a line in `CRATES` of
 
 | Crate | Holds | A crate of its own because |
 |-------|-------|----------------------------|
-| `torchsnap-base` | Error chains, best-effort helpers, panic marks, paths, app directories, bounded file reads, text search, the runtime handle. `console`: the dev console and log file records, `Log`, `record!`, the collector. `settings`: the store behind `settings.json`, the typed keys, the change notifier. | It is the bottom layer of the host logic and depends on no other crate of it, so every crate above can use it, the leaves too. |
+| `torchsnap-base` | Error chains, best-effort helpers, panic marks, paths, app directories, bounded file reads, text search, the runtime handle. `console`: the dev console and log file records, `Log`, `record!`, the collector. `settings`: the store behind `settings.json`, the typed keys, the change notifier. `helper`: helper processes, their protocol and their supervisor. | It is the bottom layer of the host logic and depends on no other crate of it, so every crate above can use it, the leaves too. |
 | `torchsnap-storage` | Sharded file storage, SQLite storage and the guarded database of a gadget (`GuestDatabase`). | It is the layer above `base`. It and `gadget-sql` are the only crates that link `rusqlite`. |
 | `torchsnap-gadget-services` | What the host gives a gadget. `host_api`: the contract with the gadgets (the `Gadget` trait, commands, views, host services, frecency, status notes). `images`: decode pool, icon cache, application icons. `network`: the guarded HTTP client, website metadata. `gadget_source`: a gadget's files and path safety. `caps`: the capabilities a gadget can be granted. | It is the layer above `storage` that the WASM runtime and the built-in gadgets both take, and `install` too. |
-| `torchsnap-gadget-runtime` | The runtime of WASM gadgets: the wasmtime host, the host imports, lanes, the bridge, and the fixtures its tests load. | It is the only crate that links wasmtime. Only `gadget-host` and the app depend on it, and `builtin-gadgets` in its tests. |
+| `torchsnap-gadget-runtime` | The runtime of WASM gadgets: the wasmtime host, the host imports, lanes, the bridge, and the fixtures its tests load. | It runs the gadgets on wasmtime. Only `gadget-host` and the app depend on it, and `builtin-gadgets` in its tests. |
+| `torchsnap-helper-compile` | The compile helper: the helper kind that compiles a gadget component, the wasmtime configuration the app and the helper share, and the `torchsnap-helper-compile` binary. | The helper binary links only what compiling needs: `base` and wasmtime, no GPUI. The architecture test holds every `torchsnap-helper-*` crate to its row in `CORE_FAMILY_LAYERS`. |
 | `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. | It sits beside the runtime, and neither depends on the other. The app implements its platform traits over `torchsnap-platform`. |
 | `torchsnap-gadget-host` | Registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and `gadget_loader`, which registers the built-in gadgets and loads the WASM gadgets. | It is the top layer, the one crate of the host logic that depends on both kinds of gadget. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, state machine) and the welcome state. | It is a leaf: no crate of the host logic depends on it, and it depends on `base` alone. |
@@ -145,6 +146,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-storage`](../crates/torchsnap-storage/README.md)
 - [`torchsnap-gadget-services`](../crates/torchsnap-gadget-services/README.md)
 - [`torchsnap-gadget-runtime`](../crates/torchsnap-gadget-runtime/README.md)
+- [`torchsnap-helper-compile`](../crates/torchsnap-helper-compile/README.md)
 - [`torchsnap-builtin-gadgets`](../crates/torchsnap-builtin-gadgets/README.md)
 - [`torchsnap-gadget-host`](../crates/torchsnap-gadget-host/README.md)
 - [`torchsnap-install`](../crates/torchsnap-install/README.md)

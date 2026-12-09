@@ -7473,6 +7473,7 @@ dependencies = [
  "torchsnap-gadget-sql",
  "torchsnap-gadget-ui",
  "torchsnap-gadget-ui-host",
+ "torchsnap-helper-compile",
  "torchsnap-markdown",
  "torchsnap-storage",
  "torchsnap-test-support",
@@ -7569,6 +7570,16 @@ dependencies = [
  "serde_path_to_error",
  "torchsnap-gadget-ui",
  "torchsnap-ui-kit",
+]
+
+[[package]]
+name = "torchsnap-helper-compile"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_bytes",
+ "torchsnap-base",
+ "wasmtime",
 ]
 
 [[package]]

@@ -15,6 +15,7 @@ test-support = []
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }
 torchsnap-storage = { path = "../torchsnap-storage" }
+torchsnap-helper-compile = { path = "../torchsnap-helper-compile" }
 torchsnap-gadget-manifest = { version = "0.14.0", path = "../../gadgets/gadget-manifest" }
 torchsnap-gadget-sql = { version = "0.14.0", path = "../../gadgets/gadget-sql" }
 torchsnap-gadget-ui = { version = "0.14.0", path = "../../gadgets/gadget-ui", features = ["send-tasks"] }

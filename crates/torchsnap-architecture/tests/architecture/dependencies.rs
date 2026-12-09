@@ -405,6 +405,8 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
             "torchsnap-gadget-sql",
             "torchsnap-gadget-ui",
             "torchsnap-gadget-ui-host",
+            // The engine configuration it shares with the compile helper.
+            "torchsnap-helper-compile",
             "torchsnap-markdown",
             "torchsnap-storage",
             "torchsnap-ui-kit",
@@ -439,6 +441,8 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
     ("torchsnap-updates", &["torchsnap-base"]),
+    // A helper kind sits on `base`, whose `helper` module serves it.
+    ("torchsnap-helper-compile", &["torchsnap-base"]),
     (
         "torchsnap-control",
         &["torchsnap-base", "torchsnap-gadget-manifest"],
@@ -452,6 +456,41 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
 ];
+
+/// The crates of the helper kinds: `torchsnap-helper-<name>`.
+const HELPER_CRATES: &str = "torchsnap-helper-*";
+
+/// What a helper crate may reach: the crates of its row in
+/// [`CORE_FAMILY_LAYERS`] and what those depend on, and no GPUI crate. A
+/// helper process links only what its kind needs, so a helper crate needs
+/// a row of its own, and a new one is covered without an edit here.
+fn helper_crate_violations(graph: &Graph, layers: &[(&str, &[&str])]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for name in graph.keys().filter(|name| matches_ban(name, HELPER_CRATES)) {
+        let Some((_, row)) = layers.iter().find(|(layer, _)| layer == name) else {
+            violations.push(format!("{name} has no row in CORE_FAMILY_LAYERS"));
+            continue;
+        };
+        let allowed: BTreeSet<String> = row
+            .iter()
+            .flat_map(|dep| {
+                let mut reached = transitive(graph, dep);
+                reached.insert((*dep).to_owned());
+                reached
+            })
+            .collect();
+        for dep in transitive(graph, name) {
+            if matches_ban(&dep, "gpui*")
+                || (matches_ban(&dep, "torchsnap-*") && !allowed.contains(&dep))
+            {
+                violations.push(format!(
+                    "{name} depends on {dep}, which a helper crate may not reach"
+                ));
+            }
+        }
+    }
+    violations
+}
 
 /// The direct normal dependencies of a crate of the core family that its
 /// row in [`CORE_FAMILY_LAYERS`] does not list.
@@ -498,6 +537,10 @@ fn the_resolved_graph_keeps_every_dependency_rule() {
         let rules = [
             ("layering", layering_violations(&graph, CORE_FAMILY_LAYERS)),
             ("test support", test_support_users(&graph)),
+            (
+                "helper crates",
+                helper_crate_violations(&graph, CORE_FAMILY_LAYERS),
+            ),
             ("direction", dependency_violations(&graph, CRATE_RULES)),
         ];
         for (rule, broken) in rules {
@@ -596,6 +639,35 @@ mod planted {
         assert_eq!(
             violations,
             ["torchsnap-gadget-host depends on gpui_macos (banned: gpui*)"]
+        );
+    }
+
+    #[test]
+    fn a_helper_crate_reaching_past_its_row_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-helper-compile", "torchsnap-base"),
+            ("torchsnap-base", "torchsnap-gadget-manifest"),
+            ("torchsnap-helper-compile", "torchsnap-storage"),
+            ("torchsnap-helper-compile", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = helper_crate_violations(&graph, CORE_FAMILY_LAYERS);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-helper-compile depends on gpui, which a helper crate may not reach",
+                "torchsnap-helper-compile depends on torchsnap-storage, which a helper crate may not reach",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_helper_crate_without_a_row_is_caught() {
+        let graph = graph(&[("torchsnap-helper-new", "torchsnap-base")]);
+        assert_eq!(
+            helper_crate_violations(&graph, CORE_FAMILY_LAYERS),
+            ["torchsnap-helper-new has no row in CORE_FAMILY_LAYERS"]
         );
     }
 
