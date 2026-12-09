@@ -279,10 +279,12 @@ fn clipboard_history() -> Tree {
         scroll_area("checklist", vec![content]).scrolled_by_search_field(),
         footer,
     ])));
-    list_with_detail(ListWithDetail {
+    // The history takes the whole area however few clips it lists, as the
+    // Clipboard Manager's does, which gives the pane its height.
+    whole_area(list_with_detail(ListWithDetail {
         share: Share::TwoFifths,
         ..ListWithDetail::new(list, Some(detail))
-    })
+    }))
 }
 
 // =========================================================

@@ -206,8 +206,20 @@ fn padding(x: f32, y: f32) -> Edges<f32> {
     }
 }
 
+/// `tree`, the view's root `div`, asking for the launcher's whole view
+/// area with a least height of 100 % (ADR 71), so a spacer in it has room
+/// to push what follows to the area's bottom or into its middle.
+fn whole_area(mut tree: Tree) -> Tree {
+    if let Primitive::Div(root) = &mut tree {
+        root.sizing.min.height = Size::Fraction(1.0);
+    }
+    tree
+}
+
 /// `tree`, a `div`, taking the height its parent has left, so what it
-/// holds can stand at the bottom of the view.
+/// holds can stand at the parent's bottom. The parent needs a height of
+/// its own to leave, such as the detail pane of a view that asks for the
+/// whole area.
 fn fill_height(mut tree: Tree) -> Tree {
     if let Primitive::Div(div) = &mut tree {
         div.sizing.grow = 1.0;
@@ -273,6 +285,8 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
         .unwrap_or_else(|refusal| panic!("scene {}: {refusal}", scene.name));
     let radius = Rc::new(Cell::new(0.0));
     let radius_in_drive = Rc::clone(&radius);
+    let card_bounds = Rc::new(Cell::new(None));
+    let card_bounds_in_drive = Rc::clone(&card_bounds);
     let snappy = Figure::load(FigureSpec::DEFAULT);
     let shown = snappy.prepared.clone();
     let window = capture(Scene::new(
@@ -375,9 +389,21 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
                 cx.advance_clock(torchsnap_ui::loading::LOADING_DELAY);
             }
             cx.run_until_parked();
+            let card = handle
+                .update(cx, |launcher, _, _| launcher.card_bounds.get())
+                .expect("the window is open")
+                .expect("the card was drawn");
+            card_bounds_in_drive.set(Some(card));
         },
     ));
-    card_with_snappy(window, radius.get(), &snappy)
+    // A view shorter than the area leaves the card shorter than the window,
+    // so the picture is cut where the card ends.
+    rows::card_picture(rows::LauncherCapture {
+        window,
+        radius: radius.get(),
+        card: card_bounds.get().expect("the drive read the card's bounds"),
+        figure: snappy,
+    })
 }
 
 /// `update`, a view's update, with `images` as the bytes the gadget sends

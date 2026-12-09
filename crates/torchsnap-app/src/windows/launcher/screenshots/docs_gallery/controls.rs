@@ -312,20 +312,17 @@ pub(super) const EMPTY_STATE: GalleryScene =
     GalleryScene::new("controls-empty-state", "emoji flux", "emoji ", no_results);
 
 /// What a list shows when it has nothing: an icon, a title and a hint,
-/// centred in the room of the view.
+/// centred in the view's whole area.
 fn no_results() -> Tree {
-    column(
-        0.0,
-        vec![
-            spacer(),
-            empty_state(EmptyState {
-                icon: Some(hero("magnifying-glass")),
-                description: Some(line("Check the spelling or search for a shorter word.")),
-                ..EmptyState::new(line("No emoji match \"flux\""))
-            }),
-            spacer(),
-        ],
-    )
+    whole_area(kit_column(Column::new(vec![
+        spacer(),
+        empty_state(EmptyState {
+            icon: Some(hero("magnifying-glass")),
+            description: Some(line("Check the spelling or search for a shorter word.")),
+            ..EmptyState::new(line("No emoji match \"flux\""))
+        }),
+        spacer(),
+    ])))
 }
 
 // =========================================================
@@ -421,23 +418,16 @@ fn crate_search() -> Tree {
             })
         })
         .collect::<Vec<_>>();
-    column(
-        0.0,
-        vec![
-            fill_height(kit_column(Column::new(vec![list(List::new(
-                "crates",
-                line("Crates"),
-                rows,
-            ))]))),
-            kit_column(Column {
-                padding: Edges {
-                    top: 8.0,
-                    right: 20.0,
-                    bottom: 12.0,
-                    left: 20.0,
-                },
-                ..Column::new(vec![status_line("6 of 1 204 matches, sorted by relevance")])
-            }),
-        ],
-    )
+    kit_column(Column::new(vec![
+        list(List::new("crates", line("Crates"), rows)),
+        kit_column(Column {
+            padding: Edges {
+                top: 8.0,
+                right: 20.0,
+                bottom: 12.0,
+                left: 20.0,
+            },
+            ..Column::new(vec![status_line("6 of 1 204 matches, sorted by relevance")])
+        }),
+    ]))
 }

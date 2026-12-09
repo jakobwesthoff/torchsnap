@@ -76,7 +76,7 @@ fn release_summary() -> Tree {
             }),
         ],
     );
-    fill_height(kit_column(Column {
+    whole_area(kit_column(Column {
         gap: 20.0,
         padding: padding(28.0, 24.0),
         ..Column::new(vec![
