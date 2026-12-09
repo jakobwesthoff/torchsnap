@@ -5,7 +5,7 @@ runs when one is read.
 
 ## How it works
 
-The host (`torchsnap-core`) and the gadget SDK's test harness parse a
+The host crates and the gadget SDK's test harness parse a
 manifest with the same function, `Manifest::parse`. A gadget's own tests
 therefore refuse the manifest the host refuses, with the host's text. The
 tool `cargo torchsnap` reads manifests the same way.

@@ -59,7 +59,7 @@ mascots are off.
 **Occasions file and conditions.** `assets/mascot/occasions.json` lists
 per occasion its seasonal group, a condition name and a whole-number
 share from 1 to 100; the list's order is the priority. The file only
-names conditions. `crates/torchsnap-core/src/mascot/conditions.rs` is the registry: per name
+names conditions. `crates/torchsnap-app/src/mascot/conditions.rs` is the registry: per name
 a short description and a function of the time. A new kind of
 timing is new code. The order and shares are:
 

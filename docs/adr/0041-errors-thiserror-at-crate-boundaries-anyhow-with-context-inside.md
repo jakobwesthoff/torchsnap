@@ -50,7 +50,7 @@ text is made, and a cause is never flattened into a `String` on the way.
   does not print its source. Sentences for users are made by the view or
   by a `sentence()` method, not by `Display`.
 - Log lines and copied details carry the whole chain: `{:#}` for
-  `anyhow::Error`, `torchsnap_core::error::Chain` for other errors.
+  `anyhow::Error`, `torchsnap_base::error::Chain` for other errors.
 - State that views keep holds the real error as `SharedError`, a newtype
   over `Arc<anyhow::Error>` that compares by identity. The view renders
   it when it draws.

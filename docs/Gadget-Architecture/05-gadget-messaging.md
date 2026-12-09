@@ -19,7 +19,7 @@ settings window
     │   GadgetsPort::stats(id, item) / GadgetsPort::settings_action(id, item)
     ▼
 crates/torchsnap-app/src/adapters/gadgets.rs
-    │   torchsnap_core::runtime::spawn_blocking
+    │   torchsnap_base::runtime::spawn_blocking
     ▼
 GadgetHost::stats(source, item) / GadgetHost::settings_action(source, item)
     │   match by gadget id (source); stats checks the tree it gets back

@@ -6,15 +6,16 @@ Strike a key, light the way. A keyboard-driven launcher with sandboxed
 WebAssembly Gadgets.
 
 Torchsnap is a desktop application written in Rust. Its windows are
-built with GPUI, and the code is split into four crates:
-`torchsnap-core` (host logic), `torchsnap-platform` (operating system
-services), `torchsnap-ui` (components and theme) and `torchsnap-app`
-(windows and the `torchsnap` binary), plus `torchsnap-markdown`, the
-Markdown parser core and ui share, see ADR 0033. Gadgets are WASM
-components targeting `wasm32-wasip2`, distributed as single-file
-`.torchsnap` archives. `torchsnap-core` loads them at runtime via
-`wasmtime`, mediates every host capability through a manifest-declared
-permission model, and streams search results to the launcher.
+built with GPUI, and the code is split into the host crates (the host
+logic, from `torchsnap-base` up to `torchsnap-gadget-host`),
+`torchsnap-platform` (operating system services), `torchsnap-ui`
+(components and theme) and `torchsnap-app` (windows and the `torchsnap`
+binary), plus `torchsnap-markdown`, the Markdown parser the host and ui
+share, see ADR 0033. Gadgets are WASM components targeting
+`wasm32-wasip2`, distributed as single-file `.torchsnap` archives. The
+host crates load them at runtime via `wasmtime`, mediate every host
+capability through a manifest-declared permission model, and stream
+search results to the launcher.
 
 The primary supported platform today is macOS.
 
@@ -90,8 +91,8 @@ first time `cargo` runs in the repository.
 
 Torchsnap uses [`just`](https://github.com/casey/just) as its task
 runner. The app is one Cargo workspace at the repository root (the
-crates `torchsnap-core`, `torchsnap-platform`, `torchsnap-markdown`,
-`torchsnap-ui` and `torchsnap-app`); gadgets are a second workspace in `gadgets/`, built
+host crates, `torchsnap-platform`, `torchsnap-markdown`, `torchsnap-ui`
+and `torchsnap-app`); gadgets are a second workspace in `gadgets/`, built
 with plain `cargo build --release` against the `wasm32-wasip2` target.
 `cargo-component` is **not** used. WIT inspection and formatting use
 `wasm-tools`.
@@ -266,7 +267,7 @@ and lldb cannot map it to source; frames in dependencies keep them. To
 build the tests with full debug info anyway, set
 `CARGO_PROFILE_TEST_SPLIT_DEBUGINFO` for that build:
 
-    CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=unpacked cargo test -p torchsnap-core
+    CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=unpacked cargo test -p torchsnap-gadget-host
 
 `CARGO_PROFILE_DEV_DEBUG=true` adds variable info (`.cargo/config.toml`).
 

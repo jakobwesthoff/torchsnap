@@ -39,7 +39,7 @@ does not stop the others.
 
 Each capability's error has a `guest_message()`, the text a gadget reads.
 The mapping of these errors to the WIT errors of a gadget lives in
-`torchsnap-core`'s WASM host.
+`torchsnap-gadget-runtime`'s WASM host (`runtime/host/`).
 
 The `test-support` feature adds `FilesystemCap::below_root`, which reads below
 a test root, `CommandCap::with_search_path`, which gives the command cap a

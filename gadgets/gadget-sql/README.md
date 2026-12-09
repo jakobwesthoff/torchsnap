@@ -6,7 +6,7 @@ size bound of a gadget's database.
 
 ## How it works
 
-The host (`torchsnap-core`) and the SQL fake of the gadget SDK's `testing`
+The host crates and the SQL fake of the gadget SDK's `testing`
 feature both call these functions on their own connection. A gadget's
 tests therefore meet the rules the host keeps.
 

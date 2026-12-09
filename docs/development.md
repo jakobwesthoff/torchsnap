@@ -17,7 +17,6 @@ and `cargo torchsnap pack`).
 
 | Crate | Holds |
 |-------|-------|
-| `torchsnap-core` | The facade and composition root of the host: `gadget_loader`, mascot selection and the modules of the crates below under their former paths. No UI toolkit. |
 | `torchsnap-base` | The foundation of the host crates: error chains, best-effort helpers, panic marks, path resolution, app directories, bounded file reads, text search, the runtime handle. |
 | `torchsnap-console` | The dev console and log file records: `Log`, `record!`, the collector and the console view. |
 | `torchsnap-storage` | Sharded file storage and SQLite storage, with the guarded database of a gadget. |
@@ -29,7 +28,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-caps` | The capabilities a gadget can be granted: opener, HTTP, filesystem, command, clipboard, SQL storage and the others. |
 | `torchsnap-gadget-runtime` | The runtime for WASM gadgets: wasmtime host, host API, lanes, bridge and the fixtures its tests load. |
 | `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. |
-| `torchsnap-gadget-host` | The gadget host: registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets. |
+| `torchsnap-gadget-host` | The gadget host: registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and `gadget_loader`, which registers the built-in gadgets and loads the WASM gadgets. |
 | `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace and uninstall. |
 | `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
 | `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
@@ -37,7 +36,7 @@ and `cargo torchsnap pack`).
 | `torchsnap-platform` | One trait per operating system service, a recording fake, an `Unsupported` implementation and the macOS implementation. |
 | `torchsnap-markdown` | The Markdown subset parsed into blocks, with the link rule. No UI toolkit. |
 | `torchsnap-ui` | GPUI components, theme, text editing and the Markdown view. |
-| `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge and the `torchsnap` binary. |
+| `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge, the mascot selection and the `torchsnap` binary. |
 
 Each crate has a README for a first look: what it is, how it works and
 where to start. Gadget authors find one in each gadget directory too.
@@ -84,8 +83,8 @@ dependencies count, not dev-dependencies and build-dependencies.
 
 | Crate | Must not depend on, even transitively | Must not depend on directly |
 |-------|---------------------------------------|-----------------------------|
-| `torchsnap-core` and every crate split out of it | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
-| `torchsnap-platform` | `gpui*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
+| every crate of the core family | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
+| `torchsnap-platform` | `gpui*`, `torchsnap-gadget-host`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-markdown` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` | |
 | `torchsnap-link` | `gpui*`, every `torchsnap-*` crate | |
 | `torchsnap-ui` | every `torchsnap-*` crate but `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
@@ -104,7 +103,7 @@ ban is on direct dependencies only.
 
 The crates of the core family depend directly only on the crates of their row
 in `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`), which is the
-layering of ADR 0033: `base` at the bottom, `torchsnap-core` on top, and
+layering of ADR 0033: `base` at the bottom, `torchsnap-gadget-host` on top, and
 `updates`, `control` and `install` as leaves. A new dependency between them
 fails the test until its row names it.
 
@@ -201,12 +200,12 @@ a scan for colour literals, then the test-support check, then
 
 - `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
   `clippy.toml` next to their manifest. Clippy reads it for that crate
-  when run from the root. `torchsnap-core` and `torchsnap-markdown` have
-  none.
+  when run from the root. The crates of the core family and
+  `torchsnap-markdown` have none.
 - All three disallow `std::process::Command::{status, output, spawn}`,
   `std::thread::sleep`, `std::sync::mpsc::Receiver::{recv, recv_timeout}`,
   `tokio::time::sleep` and the macros `println!`, `eprintln!` and `dbg!`.
-  The app also disallows `torchsnap_core::runtime::block_on` and the
+  The app also disallows `torchsnap_base::runtime::block_on` and the
   core handle types (`GadgetHost`, `FileSettingsStore`,
   `SettingsNotifier`, `FrecencyStore`, `IconCache`,
   `WebsiteMetadataService`, `FaviconStore`). Only
@@ -216,7 +215,7 @@ a scan for colour literals, then the test-support check, then
   it cannot fail.
 - `let_underscore_must_use`, `map_err_ignore` and `unused_result_ok` are
   denied in all five crates, tests included. A result nobody needs goes
-  through `torchsnap_core::best_effort::discard` (with the reason),
+  through `torchsnap_base::best_effort::discard` (with the reason),
   `best_effort::remove_file` or `remove_dir_all` (leftovers), or
   `torchsnap_ui::released::ignore_released` (an update of a view that may
   be gone). The lints do not see an `Option` dropped with `.ok()`; a
@@ -431,7 +430,7 @@ writes records follows these points.
 |----------|--------|
 | `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascot export and the bundled gadgets from, by default the one it was built from. A release build has no checkout fallback. |
 | `TORCHSNAP_RESOURCE_DIR` | A directory laid out like `Contents/Resources`, read before the bundle's own. For a binary that runs outside a bundle. |
-| `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: the tests of `torchsnap-core` that load the built gadgets fail for a gadget without a build instead of skipping it. `just test` and `just coverage` set it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
+| `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: the tests of `torchsnap-gadget-runtime` and the app that load the built gadgets fail for a gadget without a build instead of skipping it. `just test` and `just coverage` set it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
 | `TORCHSNAP_BANG_URL` | Read by `just asset-bang-data`: the URL it downloads the bang database from, instead of `https://duckduckgo.com/bang.js`. The recipe tests point it at a local server. |
 | `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
 | `TORCHSNAP_GPUI_QUERY` | The text that is put into the search input after that first show. Read only together with `TORCHSNAP_GPUI_SHOW`. |
@@ -953,7 +952,7 @@ hold. A scene is a `DocsWindow` and a line in `site_windows!` in
   frecency store and a website metadata cache with invented usage, and the
   maintenance model reads them. The statistics of the gadgets are scripted
   with `FakeGadgets::script_stats`. The clipboard's block comes from
-  `torchsnap_core::gadgets::clipboard::statistics_block`, the function the
+  `torchsnap_builtin_gadgets::clipboard::statistics_block`, the function the
   gadget builds its answer with, and its page from `declared_settings_page`.
 - A permission list opens through `StartOpenPermissions`, a test-only global
   the Gadgets page reads when a row first draws, since an offscreen window

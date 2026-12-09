@@ -29,7 +29,7 @@ Five gadgets, one module each:
 `platform` holds the traits these gadgets take: `AppDiscovery`,
 `SettingsDiscovery`, `ClipboardPlatform` and `ScriptRunner`. The embedding
 application implements them over the operating system and hands them to
-`register_builtin_gadgets` of `torchsnap-core`. This crate links no
+`register_builtin_gadgets` of `torchsnap-gadget-host`. This crate links no
 operating system framework itself.
 
 ## Getting started
@@ -55,4 +55,4 @@ operating system framework itself.
    ```
 
 3. Add a native gadget by writing a module that implements `Gadget` and
-   `Search`, and register it in `torchsnap-core`'s `gadget_loader`.
+   `Search`, and register it in `torchsnap-gadget-host`'s `gadget_loader`.

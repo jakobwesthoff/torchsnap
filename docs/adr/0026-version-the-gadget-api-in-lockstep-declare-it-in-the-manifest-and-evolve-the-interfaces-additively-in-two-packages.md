@@ -185,7 +185,7 @@ carry it.
 manifest of every gadget and every test fixture, and `all-keys.toml`. The
 gadget UI tree is not part of it (ADR 50). A copy of the last release lives in
 `gadgets/released-api/`. Every `just test` compares the live contract with
-it (`crates/torchsnap-core/tests/api_compatibility`).
+it (`crates/torchsnap-gadget-host/tests/api_compatibility`).
 
 **The rules.** A finding is named `<rule> <path>`.
 

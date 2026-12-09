@@ -1,8 +1,8 @@
 # Logging System
 
 Torchsnap collects flat log records from three kinds of writers: WASM
-gadgets, host code in `torchsnap-core` and the other crates. One
-collector in `torchsnap-core` takes every record and keeps them in a
+gadgets, host code in the host crates and the rest of the app. One
+collector in `torchsnap-console` takes every record and keeps them in a
 bounded in-memory buffer that the developer console reads (ADR 0037).
 A release build also writes records to a log file (ADR 0040), warn and
 error by default and down to the level the Developer page sets. The page

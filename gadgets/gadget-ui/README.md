@@ -5,7 +5,7 @@ search answers with. It has no WIT types.
 
 ## How it works
 
-The host (`torchsnap-core`) and the gadget SDK both need to agree on these
+The host crates and the gadget SDK both need to agree on these
 values without a WIT boundary in between. The SDK encodes them into the
 generated bindings, and core decodes the bindings back into them.
 

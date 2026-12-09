@@ -3,7 +3,7 @@
 The operating system services Torchsnap uses, each behind a trait. It
 has a macOS implementation, a recording fake for tests and an
 `unsupported` implementation that refuses every call. It depends on
-neither GPUI nor `torchsnap-core`.
+neither GPUI nor a crate of the core family.
 
 ## How it works
 

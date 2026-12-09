@@ -35,7 +35,7 @@ server (`with_url_builder`, `with_favicon_store`) and a `Debug` for
 
 ## Getting started
 
-1. Build a client, as the HTTP capability of `torchsnap-core` does. The grant of a gadget limits its redirects and its
+1. Build a client, as the HTTP capability of `torchsnap-caps` does. The grant of a gadget limits its redirects and its
    addresses.
 
    ```rust

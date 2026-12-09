@@ -2,7 +2,7 @@
 
 Torchsnap gadgets are sandboxed WebAssembly components built against
 the `gadget` world in `gadgets/gadget-sdk/wit/torchsnap-gadget.wit`.
-The host (the `torchsnap-core` crate) loads them at runtime, mediates
+The host (`torchsnap-gadget-host` and the crates below it) loads them at runtime, mediates
 every capability they reach for, and streams their search results to
 the launcher.
 
@@ -131,7 +131,7 @@ The contract is the WIT of both packages,
 of every gadget and every test fixture. The gadget UI tree is not part of
 it (ADR 0050). The released copy of the contract
 is `gadgets/released-api/`, and every `just test` compares the live
-contract with it (`crates/torchsnap-core/tests/api_compatibility`). The
+contract with it (`crates/torchsnap-gadget-host/tests/api_compatibility`). The
 rules the check applies are R1 to R6 and M1 to M4, listed in
 `gadgets/released-api/README.md` with the way to accept a break on purpose:
 an entry with a reason in `gadgets/released-api/accepted-breaks.toml`.
@@ -487,7 +487,7 @@ rationale.
 
 ## Logging
 
-Three kinds of writers feed one collector in `torchsnap-core`: gadgets
+Three kinds of writers feed one collector in `torchsnap-console`: gadgets
 through the `logging` import, the gadget runtime in core through a `Log`
 handle, and the other crates through the `log` crate. The collector holds
 a bounded buffer for the developer console and takes nothing while the
@@ -504,7 +504,7 @@ has the record model, the host events, the limits and the file formats.
 generated bindings and puts its own types in front of the raw WIT
 interfaces. The model types it shares with the host (`Cmd`, `Effect`,
 `Sub`, `ui::item`, `QueryResponse`) live in the crate
-`gadgets/gadget-ui/`, which `torchsnap-core` takes as a path dependency
+`gadgets/gadget-ui/`, which the host crates take as a path dependency
 too. The primitives, the shared components, `InlineTree`, `Actions` and
 `Icon` live in `gadgets/ui-kit/` (`torchsnap-ui-kit`), and the decoder
 and the checks of every tree in `gadgets/gadget-ui-host/`, which the

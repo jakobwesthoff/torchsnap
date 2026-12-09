@@ -65,8 +65,8 @@ The GPUI build of Torchsnap is a Cargo workspace at the repository root.
   crate, the model crate and every gadget build on it. It depends on no
   other `torchsnap-*` crate.
 - `torchsnap-app`: windows, models, ports, the adapters over core, the
-  bridge between core's threads and the GPUI foreground, and the binary
-  `torchsnap`.
+  bridge between core's threads and the GPUI foreground, the mascot
+  draw, and the binary `torchsnap`.
 - `torchsnap-gadget-ui` (in `gadgets/gadget-ui`): the model of gadget UI
   that core, the app and the gadget SDK share, which every gadget builds
   for `wasm32-wasip2`. It may depend on `torchsnap-ui-kit` and
@@ -92,11 +92,10 @@ The GPUI build of Torchsnap is a Cargo workspace at the repository root.
 - `torchsnap-markdown`: the Markdown parser that core and the ui crate
   both use, host-only and without GPUI. It may depend on
   `torchsnap-link` and on no other `torchsnap-*` crate.
-- `torchsnap-core`: the facade and the composition root of the host
-  logic, without a UI toolkit. It keeps `gadget_loader` and `mascot` and
-  re-exports the modules of the crates below under their former paths.
-  The app imports `torchsnap-updates`, `torchsnap-control` and
-  `torchsnap-install` directly.
+- The app imports every crate of the host logic by its own name, and no
+  facade crate re-exports them. Amended 2026-12-09: the facade
+  `torchsnap-core` was dropped. Its `gadget_loader` moved to
+  `torchsnap-gadget-host`, its mascot draw to `torchsnap-app`.
 
 The host logic is split into crates named `torchsnap-<module>`, each
 with a `README.md` in its directory:
@@ -114,7 +113,7 @@ with a `README.md` in its directory:
 | `torchsnap-caps` | the capabilities a gadget can be granted |
 | `torchsnap-gadget-runtime` | the WASM gadget runtime with its fixtures |
 | `torchsnap-builtin-gadgets` | the gadgets compiled into the app and the platform traits they take |
-| `torchsnap-gadget-host` | registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets |
+| `torchsnap-gadget-host` | registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and the gadget loader, which registers the built-in gadgets and loads the WASM gadgets |
 | `torchsnap-updates` | the updater and the welcome state |
 | `torchsnap-control` | the control server |
 | `torchsnap-install` | gadget installation |
@@ -128,7 +127,7 @@ row in `CORE_FAMILY_LAYERS`
 on no other. The order from the bottom is `base`, then `console`,
 `storage` and `gadget-source`, then `settings`, `host-api`, then `images`
 then `network`, then `caps`, then `gadget-runtime` and
-`builtin-gadgets`, then `gadget-host` and last `torchsnap-core`.
+`builtin-gadgets`, and last `gadget-host`.
 `updates`, `control` and `install` are leaves that no crate of the
 family depends on. `test-support` depends on no other `torchsnap-*`
 crate and only dev-dependencies name it.
@@ -137,8 +136,8 @@ Allowed dependencies of the other crates:
 
 | Crate | Must not depend on, transitively | Must not depend on, directly |
 |---|---|---|
-| every crate of the core family, `torchsnap-core` included | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
-| `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-core`, `torchsnap-ui`, `torchsnap-app` | |
+| every crate of the core family | `gpui*`, `tauri*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
+| `torchsnap-platform` | `gpui*`, `tauri*`, `torchsnap-gadget-host`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-ui` | `tauri*`, every `torchsnap-*` crate except `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | `tauri*` | `objc2*` |
 | `torchsnap-gadget-ui` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-link` and `torchsnap-ui-kit` | |
@@ -285,7 +284,7 @@ go down.
   is not checked until that target is added to `SHIPPED_TARGETS` in the
   architecture test.
 - An edit in the gadget runtime rebuilds `torchsnap-gadget-runtime`,
-  `torchsnap-gadget-host`, `torchsnap-core` and the app. The tests of
+  `torchsnap-gadget-host` and the app. The tests of
   each crate run alone with `cargo test -p <crate>`.
 - Several items are `pub` instead of `pub(crate)` where another crate of
   the family uses them.

@@ -30,11 +30,12 @@ in a window of 250 ms, and none while the gadget answers a keystroke.
 
 The host knows a gadget only through the contract of `torchsnap-host-api`. A WASM
 gadget arrives as the bridge of `torchsnap-gadget-runtime`, a native one as a
-module of `torchsnap-builtin-gadgets`, and `torchsnap-core`'s `gadget_loader`
-registers both.
+module of `torchsnap-builtin-gadgets`, and `gadget_loader` registers both:
+`register_builtin_gadgets` the built-in gadgets, `load_wasm_gadgets` the WASM
+gadgets from the system, dev and user gadget directories.
 
-The `test-support` feature exposes `GadgetHost::bundled_dev_ids` for the tests
-of `torchsnap-core`. Only dev-dependencies enable it. The time limit of a
+The `test-support` feature exposes `GadgetHost::bundled_dev_ids` to the tests
+of other crates. Only dev-dependencies enable it. The time limit of a
 gadget's database migrations is `ProvisioningContext::migration_limit`; the app
 passes `MIGRATION_TIMEOUT`.
 
@@ -59,4 +60,10 @@ passes `MIGRATION_TIMEOUT`.
 
    ```rust
    host.disable_all();
+   ```
+
+4. Run the host without a window, as `examples/headless.rs` does.
+
+   ```sh
+   cargo run -p torchsnap-gadget-host --example headless
    ```
