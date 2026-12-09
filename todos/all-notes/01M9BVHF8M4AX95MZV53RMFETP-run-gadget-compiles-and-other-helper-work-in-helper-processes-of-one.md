@@ -2,7 +2,6 @@
 title: "Run gadget compiles and other helper work in helper processes of one generic kind"
 kind: feature
 component: gadget-host
-status: blocked
 horizon: next
 origin: discussion
 tags: [memory, api-design, tooling, security]
@@ -19,9 +18,11 @@ RSS stays near 200 MB against 60 MB warm. Cranelift's cold peak is 201 MB
 footprint on the Mac against 114 MB with Winch. The plan below moves the
 compile into a short-lived helper process and builds one generic helper
 mechanism (build, package, ship, spawn, control, feedback) that the SQL
-helper reuses. Jakob decided every open question on 2026-12-09. The work
-starts after the crate restructure, so the helper crates land in the new
-layout.
+helper reuses. Jakob decided every open question on 2026-12-09. The crate
+restructure it waited for landed the same day (`torchsnap-base`,
+`torchsnap-gadget-services`, no `torchsnap-core`); section 2 of the plan
+still names the crates before it, so read `host-api`, `caps`, `console`
+and `settings` as modules of those two crates.
 
 ## Decisions
 
@@ -493,7 +494,6 @@ For information, changes to decided points of the SQL todo (no answer needed unl
 
 ## Relations
 
-- Depends on: [Reduce the root workspace from 24 to 17 crates](01M9DBZ07NVHD9QDMASDK35PJ3-reduce-the-root-workspace-from-24-to-17-crates.md)
 - Relates to: [Run gadget SQL in a helper process so a statement can be stopped for good](01M7Z8WH0599Y3F6FBFASW40BH-run-gadget-sql-in-a-helper-process-so-a-statement-can-be-stopped-for.md), the second user of the mechanism
 - Relates to: [Authenticate the compiled-component cache before unsafe deserialization](01KWH4J9BPTRAYF451YZD2145J-authenticate-the-compiled-component-cache-before-unsafe-deserialization.md), the MAC is computed over the helper's answer bytes
 - Relates to: [CachedComponent re-acquire trusts a cache file that can vanish or go stale](01KWFZ4KKAQ7SPWNM2NCKET1GF-cachedcomponent-re-acquire-trusts-a-cache-file-that-can-vanish-or-go.md), step 1 of the plan

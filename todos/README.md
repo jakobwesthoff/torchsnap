@@ -86,11 +86,10 @@ again before acting on one.
 - `gadget-host`: everything a gadget runs in and against, its memory
   footprint and its architecture: the WASM runtime and the host API
   (`crates/torchsnap-gadget-runtime`), registration, lifecycle and
-  dispatch (`crates/torchsnap-gadget-host`), the host-gadget contract
-  (`crates/torchsnap-host-api`), the capabilities
-  (`crates/torchsnap-caps`), install and uninstall
-  (`crates/torchsnap-install`), gadget sources
-  (`crates/torchsnap-gadget-source`), and the rule crates in `gadgets/`
+  dispatch (`crates/torchsnap-gadget-host`), the host-gadget contract,
+  the capabilities and gadget sources (`host_api`, `caps` and
+  `gadget_source` in `crates/torchsnap-gadget-services`), install and
+  uninstall (`crates/torchsnap-install`), and the rule crates in `gadgets/`
   the host uses: `gadget-manifest`, `gadget-sql`, `gadget-ui`,
   `gadget-ui-host`
 - `gadget-sdk`: the SDK for gadget authors, Rust in `gadgets/gadget-sdk/`
@@ -98,14 +97,14 @@ again before acting on one.
   API in `gadgets/released-api/` and the gadget template in
   `gadgets/template/`
 - `backend`: Rust host code outside the gadget runtime: storage
-  (`crates/torchsnap-storage`), settings (`crates/torchsnap-settings`),
-  the control API (`crates/torchsnap-control`), HTTP and website
-  metadata (`crates/torchsnap-network`), images and icons
-  (`crates/torchsnap-images`), updates (`crates/torchsnap-updates`), the
-  console records (`crates/torchsnap-console`), Markdown
+  (`crates/torchsnap-storage`), settings and the console records
+  (`settings` and `console` in `crates/torchsnap-base`), the control API
+  (`crates/torchsnap-control`), HTTP and website metadata, images and
+  icons (`network` and `images` in `crates/torchsnap-gadget-services`),
+  updates (`crates/torchsnap-updates`), Markdown
   (`crates/torchsnap-markdown`), errors and paths
-  (`crates/torchsnap-base`), the facade `crates/torchsnap-core`, and the
-  bridge and models in `crates/torchsnap-app`
+  (`crates/torchsnap-base`), and the bridge and models in
+  `crates/torchsnap-app`
 - `ui`: the GPUI side: the component crate `crates/torchsnap-ui` and the
   windows of `crates/torchsnap-app` (launcher, settings, console,
   welcome, update), shared UI infrastructure
