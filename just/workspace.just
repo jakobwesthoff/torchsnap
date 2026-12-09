@@ -218,6 +218,15 @@ docs-gallery: stage-bundled-gadgets (build-gadget "zerotier")
 docs-gallery-web: stage-bundled-gadgets
     tools/nextest run -p torchsnap-app --run-ignored only -E 'test(docs_gallery_web)'
 
+# The crate picture of docs/development.md: the crates in layers, from
+# `cargo metadata`, laid out by Graphviz's `dot`. The repository does not
+# pin Graphviz, so its SVG is tracked with the DOT source (ADR 30).
+
+# Redraw the crate picture in docs/development/ (needs Graphviz)
+docs-crate-pictures:
+    tools/draw-crates > docs/development/crates.dot
+    dot -Tsvg docs/development/crates.dot -o docs/development/crates.svg
+
 # The control channel against the built binary, on a throw-away profile.
 # The binary runs with `window-screenshot`, GPUI's `test-support` renderer,
 # so `window.screenshot` works. It starts real GPUI processes and the tests

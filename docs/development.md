@@ -7,30 +7,129 @@ root. Setting up a checkout and the common recipes are in the
 
 ## The crates
 
-The host is split into the crates below (ADR 0033).
-`gadgets/` is a second workspace with its own lockfile. The fixture
-crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are standalone wasm
-crates, each with a `[workspace]` of its own. The root workspace has two
-more members, both tools: `tools/sign-update`, the release signing tool,
-and `tools/gadget-tool`, the gadget author tool (`cargo torchsnap build`
-and `cargo torchsnap pack`).
+The root workspace has 17 members: 15 crates under `crates/` and two
+tools, `tools/gadget-tool` and `tools/sign-update`. They depend on six
+crates of `gadgets/`, a second workspace with its own lockfile. The
+fixture crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are
+standalone wasm crates, each with a `[workspace]` of its own. ADR 0033
+sets the split and its layering.
 
-| Crate | Holds |
-|-------|-------|
-| `torchsnap-base` | The foundation of the host crates: error chains, best-effort helpers, panic marks, path resolution, app directories, bounded file reads, text search, the runtime handle. `console`: the dev console and log file records, `Log`, `torchsnap_base::record!`, the collector and the console view. `settings`: the settings store behind `settings.json`, the table of typed keys, the change notifier and the console start. |
-| `torchsnap-storage` | Sharded file storage and SQLite storage, with the guarded database of a gadget. |
-| `torchsnap-gadget-services` | What the host gives a gadget. `host_api`: the contract between the host and its gadgets (commands, views, host services, the `Gadget` trait, frecency and the status notes). `images`: the image decode pool, the icon cache on disk and the application icons. `network`: the guarded HTTP client and the website metadata service. `gadget_source`: where a gadget's files come from (archive or directory), path safety and the argument rules of commands. `caps`: the capabilities a gadget can be granted (opener, HTTP, filesystem, command, clipboard, SQL storage and the others). |
-| `torchsnap-gadget-runtime` | The runtime for WASM gadgets: wasmtime host, host API, lanes, bridge and the fixtures its tests load. |
-| `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. |
-| `torchsnap-gadget-host` | The gadget host: registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and `gadget_loader`, which registers the built-in gadgets and loads the WASM gadgets. |
-| `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace and uninstall. |
-| `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. |
-| `torchsnap-updates` | The updater (feed, download, signature check, extraction, update state machine) and the welcome state. |
-| `torchsnap-test-support` | Helpers shared by the tests of the crates: a capturing logger, a read-only directory guard and the compile-cache directories that gadget bridge tests share. Dev-dependency only. |
-| `torchsnap-platform` | One trait per operating system service, a recording fake, an `Unsupported` implementation and the macOS implementation. |
-| `torchsnap-markdown` | The Markdown subset parsed into blocks, with the link rule. No UI toolkit. |
-| `torchsnap-ui` | GPUI components, theme, text editing and the Markdown view. |
-| `torchsnap-app` | The windows, their models, the ports and adapters that connect models to core, the main-thread bridge, the mascot selection and the `torchsnap` binary. |
+### What depends on what
+
+![The crates of the root workspace in layers, with the crates of gadgets/ they depend on](development/crates.svg)
+
+An arrow points from a crate to a crate it depends on. The picture
+counts normal dependencies only, resolved for `aarch64-apple-darwin`, as
+the architecture test does. An arrow that a longer path implies is left
+out: the app depends on `torchsnap-base` directly, but the picture draws
+no arrow from `app` to `base`, since `app` reaches it through
+`gadget-host`. `CORE_FAMILY_LAYERS` (below) lists the direct dependencies
+each crate of the host logic may have.
+
+`just docs-crate-pictures` redraws the picture from `cargo metadata`. It
+needs Graphviz (`dot`). Run it after a crate or a dependency between
+crates changed and commit what it writes to `docs/development/`. A new
+member of the root workspace needs a group and a line in `CRATES` of
+`tools/draw-crates`; `just test-tools` fails until it has them.
+
+### What each crate holds
+
+| Crate | Holds | A crate of its own because |
+|-------|-------|----------------------------|
+| `torchsnap-base` | Error chains, best-effort helpers, panic marks, paths, app directories, bounded file reads, text search, the runtime handle. `console`: the dev console and log file records, `Log`, `record!`, the collector. `settings`: the store behind `settings.json`, the typed keys, the change notifier. | It is the bottom layer of the host logic and depends on no other crate of it, so every crate above can use it, the leaves too. |
+| `torchsnap-storage` | Sharded file storage, SQLite storage and the guarded database of a gadget (`GuestDatabase`). | It is the layer above `base`. It and `gadget-sql` are the only crates that link `rusqlite`. |
+| `torchsnap-gadget-services` | What the host gives a gadget. `host_api`: the contract with the gadgets (the `Gadget` trait, commands, views, host services, frecency, status notes). `images`: decode pool, icon cache, application icons. `network`: the guarded HTTP client, website metadata. `gadget_source`: a gadget's files and path safety. `caps`: the capabilities a gadget can be granted. | It is the layer above `storage` that the WASM runtime and the built-in gadgets both take, and `install` too. |
+| `torchsnap-gadget-runtime` | The runtime of WASM gadgets: the wasmtime host, the host imports, lanes, the bridge, and the fixtures its tests load. | It is the only crate that links wasmtime. Only `gadget-host` and the app depend on it, and `builtin-gadgets` in its tests. |
+| `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. | It sits beside the runtime, and neither depends on the other. The app implements its platform traits over `torchsnap-platform`. |
+| `torchsnap-gadget-host` | Registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and `gadget_loader`, which registers the built-in gadgets and loads the WASM gadgets. | It is the top layer, the one crate of the host logic that depends on both kinds of gadget. |
+| `torchsnap-updates` | The updater (feed, download, signature check, extraction, state machine) and the welcome state. | It is a leaf: no crate of the host logic depends on it, and it depends on `base` alone. |
+| `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. | It is a leaf that depends on `base` and `gadget-manifest`. |
+| `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace and uninstall. | It is a leaf that depends on `base`, `gadget-manifest` and `gadget-services`. |
+| `torchsnap-platform` | One trait per operating system service, the macOS implementation, a recording fake and an `Unsupported` implementation. | It is the only crate that links `objc2`, and no crate of the host logic may depend on it. |
+| `torchsnap-markdown` | The Markdown subset parsed into blocks. No UI toolkit. | The ui crate and the host logic both use it, so it depends on neither. Of the product it uses only `torchsnap-link`. |
+| `torchsnap-ui` | GPUI components, the theme, text editing and the Markdown view. | It knows no product: of the `torchsnap-*` crates it may use only `link`, `markdown` and `ui-kit`. |
+| `torchsnap-app` | The windows, their models, the ports and the adapters over the host logic, the main-thread bridge, the mascot selection and the `torchsnap` binary. | It is the program, and the only crate that sees the host logic, `platform` and `ui` together. |
+| `torchsnap-test-support` | Test helpers: a capturing logger, a read-only directory guard, the compile-cache directories of the gadget bridge tests. | It depends on no other `torchsnap-*` crate, so every crate can take it as a dev-dependency, and only dev-dependencies name it. |
+| `torchsnap-architecture` | The architecture rules, as one integration test. | It reads the workspace as files and as `cargo metadata` output and depends on no crate of it. |
+| `torchsnap-gadget-tool` | `cargo torchsnap build` and `cargo torchsnap pack` for gadget authors. | It is a program of its own. Of the product it uses only `gadget-manifest`, to check a manifest with the host's rules. |
+| `torchsnap-sign-update` | Signs the update archive of a release. | It is a program of its own, for releases, and depends on no other `torchsnap-*` crate. |
+| `torchsnap-ui-kit` (`gadgets/ui-kit`) | The layout primitives of gadget UI, the `Ui` trait and the components host and gadgets share, without GPUI. | Every gadget builds it for `wasm32-wasip2` through the SDK, and the host links it. It depends on no other `torchsnap-*` crate. |
+| `torchsnap-link` (`gadgets/link`) | The rule a link target must pass before the host shows or opens it. | Every gadget compiles it through `gadget-ui`, and `markdown` takes it too. |
+| `torchsnap-gadget-ui` (`gadgets/gadget-ui`) | The model of gadget UI: commands, effects, result rows. | The host and every gadget share it. |
+| `torchsnap-gadget-ui-host` (`gadgets/gadget-ui-host`) | The host's side of gadget UI: the validator of an untrusted tree. | No gadget may depend on it (ADR 0050). Only the SDK's `testing` feature names it. |
+| `torchsnap-gadget-sql` (`gadgets/gadget-sql`) | What a gadget's SQL may use: allowlists, function replacements, limits, the size bound. | The host and the SDK's SQL fake share it. |
+| `torchsnap-gadget-manifest` (`gadgets/gadget-manifest`) | The schema and the checks of a gadget's `manifest.toml`. | The host, the SDK's test harness and the author tool share it. |
+
+### One search through the crates
+
+One keystroke in the launcher, through a WASM gadget that reads its
+database. Solid arrows are calls, dashed ones answers.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App as app
+    participant Host as gadget-host
+    participant Runtime as gadget-runtime
+    participant Gadget as WASM gadget
+    participant UiHost as gadget-ui-host
+    participant Services as gadget-services
+    participant Storage as storage
+    Note over App,Storage: When the app starts
+    App->>Host: register built-in gadgets, load WASM gadgets
+    Host->>Services: build each gadget's caps
+    Host->>Runtime: WasmGadgetBridge::new(caps)
+    Note over App,Storage: When a gadget is turned on
+    Runtime->>Services: open the database through the SQL cap
+    Services->>Storage: GuestDatabase::open
+    Note over App,Storage: Every keystroke
+    App->>App: LauncherPort::search
+    App->>Host: GadgetHost::search(query, sink)
+    Host->>Host: route by prefix, or fan out
+    Host->>Runtime: search_ordered
+    Runtime->>Gadget: query.answer()
+    Gadget->>Runtime: query on its sql-storage handle
+    Runtime->>Storage: GuestDatabase::query
+    Storage-->>Runtime: rows
+    Runtime-->>Gadget: rows
+    Gadget-->>Runtime: rows tree as JSON
+    Runtime->>UiHost: check the untrusted tree
+    Runtime-->>Host: GadgetResponse
+    Host-->>App: SearchMessage through the ResultSink
+    App->>App: convert_message, apply_message
+```
+
+The numbers are the diagram's. A path is below the `src/` of the crate
+that runs the step.
+
+| Step | Where |
+|------|-------|
+| 1 | `start` in the app's `adapters/core.rs` calls `register_builtin_gadgets` and `load_wasm_gadgets` in `gadget_loader.rs` of `torchsnap-gadget-host`. |
+| 2 | `register_with_caps` and `build_provisioned_caps` in `lib.rs` build a `caps::ProvisionedCaps`. |
+| 3 | `gadget_loader.rs` creates the `WasmGadgetBridge`, which implements `Gadget`. |
+| 4 | `open_database` in `bridge.rs` calls `SqlStorageCap::open_cut_by`. |
+| 5 | `GuestDatabase::open` in `guest_sql/mod.rs` runs the migrations and keeps the connection on a worker thread. |
+| 6 | `start_search` in `windows/launcher/mod.rs`. |
+| 7 | `CoreLauncher::search` in `adapters/launcher.rs` spawns the search on `torchsnap-base`'s runtime. |
+| 8 | `GadgetHost::search` in `lib.rs`, one `spawn_blocking` per gadget. The entry store drops the answers of an older search. |
+| 9 | `search_ordered` belongs to `ErasedSearch`, the supertrait of `Gadget`, in `host_api/gadget_contract.rs` of `torchsnap-gadget-services`. |
+| 10 | `WasmGadgetInstance::search` in `runtime/instance.rs`, on wasmtime. |
+| 11 | The `sql-storage` host import in `runtime/host/sql.rs` of `torchsnap-gadget-runtime`. |
+| 12 | `GuestDatabase::query` in `guest_sql/mod.rs`, on the worker, under the rules of `torchsnap-gadget-sql`. The runtime holds the `GuestDatabase` itself, so a query does not pass through `torchsnap-gadget-services`. |
+| 15 | The gadget builds the tree with `torchsnap-gadget-ui` and `torchsnap-ui-kit` through the SDK. |
+| 16 | `convert_answer` in `ui_tree.rs` calls `validate_results_with` of `torchsnap-gadget-ui-host`. |
+| 18 | `ResultSink` is in `host_api/sinks.rs` of `torchsnap-gadget-services`. |
+| 19 | `convert_message` in `adapters/launcher.rs`, `apply_message` in `windows/launcher/mod.rs`. |
+
+The SQL import uses the database the bridge opened when the gadget was
+turned on. The HTTP, filesystem, opener and settings imports call the
+gadget's capabilities in `torchsnap-gadget-services` instead:
+the files in `runtime/host/` take them from the instance's `caps`. A
+built-in gadget implements `Search` of `host_api/gadget_contract.rs`, and
+the host calls it through the same `search_ordered`, with no runtime in
+between.
+
+### The crates' READMEs
 
 Each crate has a README for a first look: what it is, how it works and
 where to start. Gadget authors find one in each gadget directory too.
@@ -49,6 +148,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-builtin-gadgets`](../crates/torchsnap-builtin-gadgets/README.md)
 - [`torchsnap-gadget-host`](../crates/torchsnap-gadget-host/README.md)
 - [`torchsnap-install`](../crates/torchsnap-install/README.md)
+- [`torchsnap-architecture`](../crates/torchsnap-architecture/README.md)
 - [`torchsnap-ui-kit`](../gadgets/ui-kit/README.md)
 - [`torchsnap-link`](../gadgets/link/README.md)
 - [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
@@ -58,6 +158,8 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-gadget-sql`](../gadgets/gadget-sql/README.md)
 - [`torchsnap-gadget-tool`](../tools/gadget-tool/README.md)
 - [`torchsnap-sign-update`](../tools/sign-update/README.md)
+
+### The architecture rules
 
 `crates/torchsnap-architecture/` fails when a rule below is
 broken. Each rule is a function over a parsed file (`syn`) or plain data
@@ -71,7 +173,7 @@ dependencies count, not dev-dependencies and build-dependencies.
 
 | Crate | Must not depend on, even transitively | Must not depend on directly |
 |-------|---------------------------------------|-----------------------------|
-| every crate of the core family | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*` |
+| every crate of the core family | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
 | `torchsnap-platform` | `gpui*`, `torchsnap-gadget-host`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-markdown` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` | |
 | `torchsnap-link` | `gpui*`, every `torchsnap-*` crate | |
