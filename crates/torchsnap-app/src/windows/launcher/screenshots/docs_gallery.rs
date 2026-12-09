@@ -653,6 +653,7 @@ macro_rules! view_site_tests {
 view_site_tests! {
     docs_gallery_site_gadget_calculator => views::GADGET_CALCULATOR,
     docs_gallery_site_gadget_emoji_picker => views::GADGET_EMOJI_PICKER,
+    docs_gallery_site_gadget_calendar => views::GADGET_CALENDAR,
     docs_gallery_site_gadget_clipboard_manager => views::GADGET_CLIPBOARD_MANAGER,
 }
 

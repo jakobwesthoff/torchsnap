@@ -17,6 +17,7 @@ gadgets = [
     "open-url",
     "awake",
     "dictionary",
+    "calendar",
 ]
 
 # The search and view prefixes of the bundled gadgets, by id: what each
@@ -29,3 +30,4 @@ gadgets = [
 calculator = ["="]
 emoji-picker = [":"]
 dictionary = ["dict "]
+calendar = ["cal "]

@@ -9,13 +9,13 @@ tags: [ux, dependencies]
 ---
 # Mark public holidays in the calendar gadget
 
-Phase 2 of the calendar gadget: mark public holidays in the month grid,
-for Germany per Bundesland at least, perhaps for other countries. On
-2026-12-09 two research passes collected where such data comes from and
-which sources could be used. Jakob read the summary and parked the
-matter undecided ("Wir gucken uns das später mal irgendwann für das
-Calendar-Gadget vielleicht an"). Nothing below is decided; the
-recommendations are the lead's.
+Phase 2 of the calendar gadget (`gadgets/calendar/`): mark public
+holidays in the month grid, for Germany per Bundesland at least, perhaps
+for other countries. On 2026-12-09 two research passes collected where
+such data comes from and which sources could be used. Jakob read the
+summary and parked the matter undecided ("Wir gucken uns das später mal
+irgendwann für das Calendar-Gadget vielleicht an"). Nothing below is
+decided; the recommendations are the lead's.
 
 ## Where holiday data comes from
 
@@ -86,10 +86,6 @@ nothing that Python `holidays` or Jollyday lack under MIT or Apache.
 - How holidays show in the grid (the round 1 prototype drew them red
   with a dot and listed their names under the grid; Jakob dropped the
   names line for phase 1).
-
-## Relations
-
-- Depends on: [Add a calendar gadget that shows a month behind the prefix cal](01M9DSGJRX9CZF0TCK32T7NER1-add-a-calendar-gadget-that-shows-a-month-behind-the-prefix-cal.md)
 
 ## Revisit when
 

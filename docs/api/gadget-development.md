@@ -4230,3 +4230,97 @@ as the gadget answers `Command::Copy`.
 The full source is at `gadgets/calculator/src/lib.rs`; reading
 it end-to-end is the fastest way to see every piece in
 context.
+
+---
+
+## Worked example: the `calendar` gadget
+
+`gadgets/calendar/` is a small view gadget: one view behind the prefix
+`cal `, no permissions, no storage and no actions. It shows how a view
+reads the host's local date, turns the text after its prefix into its
+state and pages along with the query.
+
+### Manifest
+
+```toml
+# gadgets/calendar/manifest.toml (comments left out)
+[gadget]
+id = "calendar"
+name = "Calendar"
+description = "A month calendar with ISO week numbers"
+version = "0.1.0"
+wasm = "calendar_gadget.wasm"
+icon = "heroicons:calendar-days"
+api = "0.15"
+
+[query]
+root = false
+
+[settings]
+language = "en"
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "choice"
+key = "language"
+label = "Language"
+description = "The language of the month and weekday names."
+options = [
+    { value = "en", label = "English" },
+    { value = "de", label = "Deutsch" },
+]
+```
+
+`root = false` spares the gadget a `query` call for every keystroke typed
+without a prefix, since it answers only behind its view's prefix.
+
+### The view
+
+`open` reads the local date once and the language setting, and `update`
+answers each change of the query by showing the month it names, while
+today stays the day the view opened on:
+
+```rust
+// gadgets/calendar/src/lib.rs (excerpt)
+
+impl View for MonthView {
+    const NAME: &'static str = "month";
+    const TITLE: Option<&'static str> = Some("Calendar");
+    const PREFIX: Option<&'static str> = Some("cal ");
+
+    type Context = Calendar;
+    type Msg = Never;
+
+    fn open(_: &Calendar, request: OpenRequest) -> Result<(Self, Cmd<Never>), String> {
+        let now = time::local_now();
+        let local = now.unix_seconds + i64::from(now.utc_offset_seconds);
+        let today = DateTime::from_timestamp_secs(local)
+            .expect("the host's clock lies within chrono's years")
+            .date_naive();
+        let texts = match settings::get_or("language", String::new()).as_str() {
+            "de" => &GERMAN,
+            _ => &ENGLISH,
+        };
+        let view = MonthView {
+            today,
+            month: month_of(&request.query, today),
+            texts,
+        };
+        Ok((view, Cmd::none()))
+    }
+
+    fn update(&mut self, _: &Calendar, event: Event<Never>) -> Cmd<Never> {
+        if let Event::Query(query) = event {
+            self.month = month_of(&query, self.today);
+        }
+        Cmd::none()
+    }
+```
+
+The dates come from chrono (`default-features = false`, feature `std`),
+which works inside the component: `month_of` and `weeks_of` are plain
+functions over `NaiveDate`, and `iso_week()` and `ordinal()` give the
+week number and the day of the year. The tests set the host's clock with
+`Fakes::set_local_now` and check the tree of the opened view.
+
+The full source is at `gadgets/calendar/src/lib.rs`.

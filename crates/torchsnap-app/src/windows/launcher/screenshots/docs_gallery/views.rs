@@ -89,6 +89,18 @@ pub(super) const GADGET_EMOJI_PICKER: ViewScene = ViewScene {
     figure: FigureSpec::DEFAULT,
 };
 
+/// The month of the day the picture is rendered on, as the gadget reads
+/// the host's clock.
+pub(super) const GADGET_CALENDAR: ViewScene = ViewScene {
+    name: "gadget-calendar",
+    query: "cal ",
+    opening: Opening::Prefix,
+    setup: calendar_setup,
+    seed: |_| Ok(()),
+    moves: &[],
+    figure: FigureSpec::DEFAULT,
+};
+
 pub(super) const GADGET_CLIPBOARD_MANAGER: ViewScene = ViewScene {
     name: "gadget-clipboard-manager",
     query: "",
@@ -157,6 +169,14 @@ pub(super) fn emoji_picker_setup() -> Result<Setup, String> {
     Ok(Setup {
         native: Native::None,
         wasm: vec![WasmGadget::bundled("emoji-picker", Edge::Host)?],
+        ..Setup::native()
+    })
+}
+
+pub(super) fn calendar_setup() -> Result<Setup, String> {
+    Ok(Setup {
+        native: Native::None,
+        wasm: vec![WasmGadget::bundled("calendar", Edge::Host)?],
         ..Setup::native()
     })
 }

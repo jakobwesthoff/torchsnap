@@ -959,6 +959,7 @@ of the process is replaced, by the gadget's `Edge`:
 |---|---|---|
 | `gadget-calculator` | Calculator | Nothing. Its history is written by the gadget's own copy action, run through `execute_inline`, and each record is dated back with one `UPDATE`, since the gadget stamps a record with the moment it writes it. |
 | `gadget-emoji-picker` | Emoji Picker | Nothing. |
+| `gadget-calendar` | Calendar | Nothing. The gadget reads the host's clock, so the picture shows the month of the day it is rendered on. |
 | `gadget-clipboard-manager` | Clipboard (built in) | `ClipboardGadget::seeded` (feature `test-support` of `torchsnap-builtin-gadgets`): the gadget watches the system clipboard through clipboard-rs, which has no seam, so a seeded gadget writes its history through the store's own `store_entry`, dates it back and watches nothing. Otherwise the clipboard of the machine that renders would end up in the picture. |
 | `gadget-open-url` | Open URL | The website metadata service, pointed at a made-up site (`Site` in `test_support/local_services.rs`) that serves torchsnap.app's title and icon. The icon is a copy of the website's `favicon-32.png` (`test_support/fixtures/`). |
 | `gadget-bangs` | Bangs | An HTTP capability that permits no origin, so it downloads nothing, and a site without pages, so the row keeps the gadget's own icon and no third-party favicon. |

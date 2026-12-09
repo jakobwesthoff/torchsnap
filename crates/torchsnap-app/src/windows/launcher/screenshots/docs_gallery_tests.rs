@@ -899,6 +899,22 @@ fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
     }
 }
 
+/// `start` returns once the view that `cal ` opens has drawn a tree that
+/// stays the same.
+#[test]
+fn the_calendar_scene_opens_the_gadgets_month_behind_its_prefix() {
+    let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
+        "calendar",
+        crate::test_support::wasm_gadgets::Edge::Host,
+    ) else {
+        return;
+    };
+
+    let started = views::start(&views::GADGET_CALENDAR);
+
+    assert!(started.is_ok(), "{:?}", started.err());
+}
+
 // =========================================================
 // The Dictionary's picture
 // =========================================================

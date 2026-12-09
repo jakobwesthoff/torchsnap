@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The Calendar gadget shows a month with its ISO week numbers. Type `cal`
+  and a space for this month with today marked; `cal 3`, `cal 2027-02`,
+  `cal +1` or `cal -12` show other months. Its settings switch the names
+  between English and German.
 - For gadget authors: `time::local_now()` (`local-now` in the WIT's
   `platform`) gives the host's time with the offset of the user's time
   zone from UTC, so a gadget can tell the local date. It needs no

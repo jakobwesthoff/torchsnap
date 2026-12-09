@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The bundled gadgets (calculator, emoji-picker, bangs, open-url, awake
-//! and dictionary) as built `.wasm`, loaded through the host's bridge.
+//! The bundled gadgets (calculator, emoji-picker, bangs, open-url, awake,
+//! dictionary and calendar) as built `.wasm`, loaded through the host's
+//! bridge.
 //! `bundled_gadget_pages.rs` only reads their manifests; these tests also
 //! run the component. The settings tests ask what the settings page asks
 //! (`Gadget::stats` and `Gadget::settings_action` with the item's name),
@@ -578,6 +579,30 @@ fn the_dictionary_leaves_the_root_search_and_the_calculator_stays_in_it() {
     });
 }
 
+// =========================================================
+// Calendar
+// =========================================================
+
+#[test]
+fn the_calendar_component_carries_the_page_its_manifest_declares() {
+    with_enabled_gadget("calendar", |bridge| {
+        let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
+        assert_eq!(page, declared_page("calendar"));
+    });
+}
+
+#[test]
+fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
+    with_enabled_gadget("calendar", |bridge| {
+        let views = Gadget::views(bridge);
+        let prefixes: Vec<Option<&str>> = views.iter().map(|view| view.prefix.as_deref()).collect();
+        assert_eq!(prefixes, [Some("cal ")]);
+        assert!(Gadget::search_prefixes(bridge).is_empty());
+        assert!(!Gadget::answers_root_query(bridge));
+        assert!(ErasedSearch::search(bridge, "2027-02", Some("cal ")).is_none());
+    });
+}
+
 #[test]
 fn the_bangs_stats_answer_in_rows_of_label_and_value() {
     with_enabled_gadget("bangs", |bridge| {
@@ -623,8 +648,9 @@ use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 
 /// The bundled gadgets whose search this file pins. A gadget added to
 /// `gadgets/bundled.toml` fails the guard below until it gets pins here.
-/// The dictionary has a view and no search, so its pin is that it answers
-/// none ([`the_dictionary_answers_no_search`]).
+/// The dictionary and the calendar have a view and no search, so their pin
+/// is that they answer none ([`the_dictionary_answers_no_search`],
+/// [`the_calendar_opens_its_view_behind_cal_and_answers_no_search`]).
 const SEARCH_PINNED: &[&str] = &[
     "calculator",
     "emoji-picker",
@@ -632,6 +658,7 @@ const SEARCH_PINNED: &[&str] = &[
     "open-url",
     "awake",
     "dictionary",
+    "calendar",
 ];
 
 /// `gadgets/bundled.toml`: the ids of the bundled gadgets and the search
