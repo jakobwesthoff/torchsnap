@@ -223,7 +223,7 @@ the architecture test enforce this:
 - `CRATE_RULES` in `dependencies.rs` bans every other `torchsnap-*` crate
   for the host crate except `torchsnap-gadget-ui` and `torchsnap-ui-kit`,
   and `torchsnap-gadget-ui` keeps its ban on every `torchsnap-*` crate
-  except the kit, so the model crate cannot reach the host crate. The
+  except the kit and `torchsnap-link`, so the model crate cannot reach the host crate. The
   `torchsnap-*` bans of `torchsnap-ui`, `torchsnap-gadget-sql` and
   `torchsnap-gadget-tool` cover the host crate, as none of their allowed
   lists names it. The host crate is on the rows of `torchsnap-host-api` and

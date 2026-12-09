@@ -19,15 +19,10 @@ mother; the facts each step needs are copied here.
 
 ## Steps
 
-1. **Allowlists in the architecture test.** `torchsnap-ui`,
-   `-markdown`, `-gadget-ui`, `-gadget-ui-host`, `-gadget-sql` and
-   `-gadget-tool` list every other `torchsnap-*` crate as banned, and
-   `rule_gaps` (`crates/torchsnap-architecture/src/dependencies.rs`)
-   fails when a new crate is in neither list. Rewrite each as "no
-   `torchsnap-*` crate except its `*_MAY_USE` list", with a planted
-   test for the new matcher. Update `docs/development.md` (the
-   architecture rules) and ADR 33's paragraph on `rule_gaps`.
-   `CORE_FAMILY_LAYERS` stays a snapshot of the current edges.
+Step 1, allowlists in the architecture test, landed as fece5c024: the
+six leaf rules ban `torchsnap-*` except a `may_use` list, and
+`CORE_FAMILY_LAYERS` stays a snapshot of the current edges.
+
 2. **Drop the facade `torchsnap-core`.** `gadget_loader`
    (with `register_builtin_gadgets`) moves to `torchsnap-gadget-host`
    (new edge gadget-host -> builtin-gadgets, no cycle), the mascot code to
@@ -36,7 +31,8 @@ mother; the facts each step needs are copied here.
    its own name (about 660 `torchsnap_core::` paths). The app's
    `clippy.toml` names handle types through the facade; check that a
    `disallowed-types` path that no longer resolves does not pass
-   silently. Update `CLAUDE.md`'s mascot paths. Check every `--exact`
+   silently. The architecture tests name `torchsnap_core` paths in
+   `imports.rs` and `product_words.rs`. Update `CLAUDE.md`'s mascot paths. Check every `--exact`
    test path of self re-executing tests after the move: after the core
    split four matched nothing silently.
 3. **Merge `base`, `console` and `settings` into `torchsnap-base`**
@@ -62,3 +58,7 @@ workspace and collide with any branch that touches `storage`,
 `gadget-runtime` or the app's imports: do them while no other branch
 is open. A test build of `-p torchsnap-gadget-services` after an edit
 there takes an estimated 62 to 98 s instead of 6 to 30 s for the parts.
+
+## Relations
+
+- Relates to: [Move the service traits the built-in gadgets and the platform crate share into a small trait crate](01M8MJN4F1P8QYT5VGHECMVA8G-move-the-service-traits-the-built-in-gadgets-and-the-platform-crate.md), step 2 must name that crate directly and drop the `platform` re-export of `torchsnap_builtin_gadgets::platform`; whichever lands second takes the other's paths

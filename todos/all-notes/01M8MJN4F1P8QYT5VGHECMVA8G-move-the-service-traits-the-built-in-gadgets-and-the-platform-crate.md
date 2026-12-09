@@ -41,7 +41,7 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 ## Open questions
 
 - Which traits of `torchsnap-platform` belong in the small crate: only the five pairs above, or every service trait? Only what the gadgets and the icon cache name is the smaller cut.
-- The crate-count investigation decides which crates stay; this crate is the one new crate and is decided here.
+- The crate restructure (decided 2026-12-09) keeps `torchsnap-builtin-gadgets` until the WASM move; this crate is the one new crate and is decided here.
 
 ## Decisions
 
@@ -51,7 +51,5 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 ## Relations
 
 - Depends on: [Work out what each native gadget needs to become a WASM gadget](01M8PK5RVBMFC425XYDTZQZ6ZV-work-out-what-each-native-gadget-needs-to-become-a-wasm-gadget.md)
-- Relates to: [Name the host crates directly in the app instead of through the torchsnap-core re-exports](01M8MJJ0W4AKDJZYGG9QJJHB1P-name-the-host-crates-directly-in-the-app-instead-of-through-the.md), the facade todo names crates directly and must name the new trait crate and drop the `platform` re-export of `torchsnap_builtin_gadgets::platform` in `torchsnap-core/src/lib.rs`; whichever lands second takes the other's paths
-- Relates to: [Find out whether the workspace has too many crates, and draw how they fit together](01M8E9EFW954WCE1TR7R8MKENV-find-out-whether-the-workspace-has-too-many-crates-and-draw-how-they.md), this adds one crate
 
 Found by Fable in the review of 2026-11-29 (simplification).

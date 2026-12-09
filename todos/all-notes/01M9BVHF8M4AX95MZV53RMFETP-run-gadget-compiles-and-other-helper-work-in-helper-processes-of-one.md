@@ -59,7 +59,7 @@ v2 was the plan for Jakob's round 279 (kept as `plan-v2.md`). v3 (kept as `plan-
   2. A generic crate `torchsnap-helper`. On the app side it provides `Supervisor<H>` (spawn, handshake, call, kill, close). On the helper side it provides `serve::<H>` (the frame loop, an exit when stdin closes, panic reporting).
   3. One table, `packaging/helpers.toml`. The build recipes, `tools/bundle-app`, `just sign-bundle`, `tools/verify-bundle`, `tools/update-rehearsal` and an architecture test all read it.
 
-  Adding a kind means one crate (a library plus a bin of about five lines), one table row, one `CORE_FAMILY_LAYERS` row and the workspace member. The ban lists of the architecture test cover every helper crate through one glob [S2].
+  Adding a kind means one crate (a library plus a bin of about five lines), one table row, one `CORE_FAMILY_LAYERS` row and the workspace member. The six leaf rules of the architecture test ban `torchsnap-*` with a short `may_use` list, so a helper crate needs no edit there [S2].
 - **Every kind is its own executable** in `Contents/MacOS/torchsnap-helper-<name>` (decided 2026-12-09). It is signed with the hardened runtime and without entitlements, and it links only the dependencies of its kind. This matches the SQL decision of 2026-11-23 and makes the two kinds uniform. Step 0 checks on the Mac, first thing in the package, that the installed 0.17.0 accepts an update with such a nested executable. If it does not, the launch question goes back to Jakob, with the hidden mode of section 8 as the prepared escape hatch [F5].
 - **A helper lives from `start` to `close`.** It may answer many calls in between and keep state across them; one request is in flight per helper. Compile starts one helper per compile. SQL starts one per gadget instance.
 - **What stays per kind.** The generic part stays thin where the two users really differ:
@@ -91,7 +91,7 @@ v2 was the plan for Jakob's round 279 (kept as `plan-v2.md`). v3 (kept as `plan-
 - **Update verification.** The installed app checks a staged update with `codesign --verify --deep --strict -R=<its own designated requirement>` (`crates/torchsnap-platform/src/macos/bundle.rs`, lines 282-311; `MatchRunningApp` in `engine.rs`, line 140). The update rehearsal uses `AnyValid` instead, so a nested executable with another identifier was never tested against the real check [F5].
 - **Packaging.** `tools/bundle-app` copies one binary. `tools/verify-bundle --signed` checks the `runtime` flag and the two entitlements of ADR 0017. `just sign-bundle` makes one `codesign` call; its comment says "Code added later is signed before the bundle, and `--deep` stays out of signing." `tools/list-bundled-gadgets` and `gadgets/bundled.toml` are the pattern for a table that the tools read. `tools/update-rehearsal` builds and signs its own bundles (lines 261-334) [F3].
 - **Building.** `just/bundle.just` builds `-p torchsnap-app --bin torchsnap` (release on line 84, smoke on line 128; `bundle-smoke` runs on macOS only, line 114). `just start` runs `cargo run --package torchsnap-app --bin torchsnap`.
-- **Architecture test.** `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`, line 632) fails until a new `torchsnap-*` crate has a row. `rule_gaps` (lines 539-607) also fails until the crate appears in six ban lists; `matches_ban` accepts a trailing `*` (line 99) [S2]. `check-portable` covers gadget-runtime and storage for Linux and Windows.
+- **Architecture test.** `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`, line 632) fails until a new `torchsnap-*` crate has a row. The six leaf rules ban `torchsnap-*` except their `may_use` lists, so they need no edit for a new crate [S2]. `check-portable` covers gadget-runtime and storage for Linux and Windows.
 - **Re-executing the test binary** is an existing test pattern: `crates/torchsnap-app/tests/crash_hook.rs`, `crates/torchsnap-storage/src/guest_sql/tests.rs` (line 1295). Both read only the exit status and stderr. libtest writes its own lines ("running 1 test") to stdout, which is the frame channel of a helper [S1].
 
 ### 2. The generic mechanism
@@ -110,7 +110,6 @@ v2 was the plan for Jakob's round 279 (kept as `plan-v2.md`). v3 (kept as `plan-
   - `torchsnap-helper` depends on `torchsnap-base` only among the `torchsnap-*` crates, so `best_effort::discard` stays the one exception to the dropped-result lint [O15].
   - A `torchsnap-helper-*` crate may use `torchsnap-helper`, `torchsnap-base` and the crates of its own row. It never uses `gpui*`, `torchsnap-core`, `-platform`, `-ui`, `-app`, `-gadget-runtime`, `-storage` or `-caps`; the SQL kind also never uses wasmtime.
   - Through `torchsnap-base`, tokio is in the helpers' dependency graph, but no helper code uses it. The SQL todo's option A says the helper links "none of GPUI, wasmtime or tokio"; that becomes "uses none of" [O15].
-  - Step 2 adds the glob `torchsnap-helper*` once to the six ban lists of `rule_gaps` [S2]. If the crate session turns those six lists into allowlists (`design/crates/questions.md`, question 3), this step drops.
   - A new test reads `packaging/helpers.toml` and fails when a `torchsnap-helper-*` crate with a bin has no row, or a row names no such crate.
 
 #### 2.2 Rust API
@@ -267,7 +266,7 @@ The tools that read it:
 #### 2.4 Adding a helper kind
 
 1. Create a crate `crates/torchsnap-helper-<name>`: a library with a type that implements `Helper`, the messages, and a `Serve` implementation; a `[[bin]]` with the five-line `main`.
-2. Add one row to `packaging/helpers.toml`, one row to `CORE_FAMILY_LAYERS`, and the workspace member. The ban lists already match it through `torchsnap-helper*`.
+2. Add one row to `packaging/helpers.toml`, one row to `CORE_FAMILY_LAYERS`, and the workspace member. The leaf rules already ban it through `torchsnap-*`.
 3. In the user crate, write `Supervisor::<Kind>::start(&Program::bundled::<Kind>()?, &identity, limits, sink)` and put the policy (deadlines, `max_frame`, failure handling) there.
 4. Write tests with the `test-support` feature (2.6).
 
