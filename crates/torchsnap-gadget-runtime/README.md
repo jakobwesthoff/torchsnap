@@ -15,7 +15,9 @@ memory.
 
 A compile runs in the compile helper, `torchsnap-helper-compile`, which
 the runtime starts for each cache miss and which exits when it has
-answered, so the compiler's memory goes with it. `runtime::Compiler` says
+answered, so the compiler's memory goes with it. The WASM streams from
+the gadget source to the helper, and the compiled component from the
+helper into the cache file, so the app holds neither. `runtime::Compiler` says
 where the helper is: `Compiler::bundled()` finds it next to the running
 executable. At most four compiles run at once, and one may take
 `GuestLimits::compile` (120 s). A helper that cannot be started, or that

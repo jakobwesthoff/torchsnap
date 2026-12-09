@@ -34,7 +34,6 @@ wasmtime-wasi = { version = "51.0", default-features = false, features = ["p2"] 
 wasmtime-wasi-io = "51"
 tempfile = "3.27.0"
 torchsnap-ui-kit = { version = "0.15.0", path = "../../gadgets/ui-kit" }
-serde_bytes = "0.11.19"
 
 [target."cfg(unix)".dev-dependencies]
 libc = "0.2.186"

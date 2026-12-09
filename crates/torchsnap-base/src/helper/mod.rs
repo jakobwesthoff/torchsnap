@@ -14,13 +14,19 @@
 //! The two sides talk over the child's stdio. The helper writes a magic
 //! sequence, then a `Hello` frame with its protocol and identity, then one
 //! answer frame per request. A frame is a `u32` length, little-endian, and
-//! a postcard payload. Stderr carries the helper's diagnostics. A helper
-//! ends when its stdin closes, which also happens when the app dies.
+//! a postcard payload. Each request frame and each answer frame is
+//! followed by a payload section of raw bytes: a `u64` length,
+//! little-endian, and that many bytes, none for a message without payload.
+//! Both sides stream payloads as [`Payload`] readers, so neither has to
+//! hold a whole one; the app never does. Stderr carries the helper's
+//! diagnostics. A helper ends when its stdin closes, which also happens
+//! when the app dies.
 //!
 //! This module holds the mechanism. The deadlines, the frame limits, what
 //! a failure means and the texts a user reads belong to the caller.
 
 use std::fmt::Debug;
+use std::io::{self, Read};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -63,4 +69,36 @@ pub struct Failure {
     /// One value of the kind's own error enum.
     pub code: u16,
     pub text: String,
+}
+
+/// The raw bytes a request or an answer carries besides its message: a
+/// reader that yields exactly `length` bytes. The wire states the length
+/// before the bytes, so it is known up front; a reader that ends before it
+/// fails the call.
+pub struct Payload<'a> {
+    pub reader: Box<dyn Read + 'a>,
+    pub length: u64,
+}
+
+impl<'a> Payload<'a> {
+    pub fn new(reader: impl Read + 'a, length: u64) -> Self {
+        Self {
+            reader: Box::new(reader),
+            length,
+        }
+    }
+
+    /// No bytes, for a message that carries none.
+    pub fn empty() -> Self {
+        Self::new(io::empty(), 0)
+    }
+}
+
+impl Debug for Payload<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Payload")
+            .field("length", &self.length)
+            .finish_non_exhaustive()
+    }
 }

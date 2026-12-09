@@ -544,7 +544,10 @@ then exits with 0, or with 1 and the reason. `tools/verify-bundle
 1. Create the crate `crates/torchsnap-helper-<name>` with a library that
    implements `Helper` (`NAME = "<name>"`, `PROTOCOL`, `Identity`,
    `Request`, `Answer`) and `Serve`, and a `src/main.rs` that calls
-   `torchsnap_base::helper::serve::<YourKind>(server)`.
+   `torchsnap_base::helper::serve::<YourKind>(server)`. Large bytes go
+   as the payload next to a request or an answer rather than into its
+   fields: `Serve::handle` takes and returns them, and
+   `Supervisor::call` streams them from a reader and into a writer.
 2. Add its row to `packaging/helpers.toml`: `name`, `package`
    (`torchsnap-helper-<name>`) and the code signing `identifier`.
    `tools/list-helpers` checks the row, and the recipes, `tools/bundle-app`,

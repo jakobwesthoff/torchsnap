@@ -7457,7 +7457,6 @@ dependencies = [
  "libc",
  "rusqlite",
  "serde",
- "serde_bytes",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -7574,7 +7573,6 @@ name = "torchsnap-helper-compile"
 version = "0.0.0"
 dependencies = [
  "serde",
- "serde_bytes",
  "torchsnap-base",
  "wasmtime",
 ]

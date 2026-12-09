@@ -35,6 +35,12 @@ request and answer types. Each kind is an executable of its own,
 - The app starts a helper with an empty environment and `/` as its working
   directory, and talks to it over its standard input and output in
   length-prefixed postcard frames.
+- After the `Hello`, each request and each answer carries a payload of
+  raw bytes after its frame, with its length in front. Both sides stream
+  payloads from a reader of known length. The app writes an answer's
+  payload into a writer as it arrives, so it never holds a payload in its
+  heap; a helper may read and hold its payloads as it likes. A payload that
+  ends early or runs past its limit ends the call.
 - The helper's first frame is `Hello` with its protocol and identity. A
   helper that does not answer within 10 seconds, or answers with another
   protocol or identity, has not started.
@@ -48,9 +54,16 @@ request and answer types. Each kind is an executable of its own,
 `engine_config()`, the one wasmtime configuration of the app and the
 helper. Its identity is the engine hash, the hash of the engine's
 `precompile_compatibility_hash` that ADR 17 puts into the cache file's
-name. The app sends the WASM bytes; the helper answers with the compiled
-component, which the app writes into the cache file and maps with
-`deserialize_file` as before.
+name. The WASM bytes are the request's payload, and the compiled
+component is the answer's.
+
+- The app hashes the gadget source's WASM for the cache name as a stream.
+  On a miss it reads the source a second time and streams it to the
+  helper.
+- The app streams the compiled component into a temporary file in the
+  cache directory, renames it to the cache name and maps it with
+  `deserialize_file` as before. The helper holds the WASM and the
+  compiled component in its heap and opens no files.
 
 - One helper process per compile, which the app ends after its answer.
   At most `min(available cores, 4)` compile at once.

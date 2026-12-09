@@ -7,9 +7,10 @@ helper mechanism it plugs into is `torchsnap_base::helper`.
 
 ## How it works
 
-The library holds the helper kind `Compile` with its messages
-(`CompileRequest`, `CompileAnswer`) and its identity, `EngineHash`: the
-precompile compatibility of the wasmtime engine as hex. `engine_config()`
+The library holds the helper kind `Compile` and its identity,
+`EngineHash`: the precompile compatibility of the wasmtime engine as hex.
+Its request and answer messages are empty: the WASM is the request's
+payload, and the compiled component the answer's. `engine_config()`
 is the one wasmtime configuration of the app and of the helper; the app's
 `WasmRuntime` builds its engine from it too, so both report the same
 hash and the app maps what the helper compiled. `compile` runs

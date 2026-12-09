@@ -115,8 +115,14 @@ exit status and the end of its stderr. A `Killer` ends a helper from
 another thread. A helper ends by itself when its stdin closes, which also
 happens when the app dies.
 
-The frames are a `u32` length, little-endian, and a postcard payload. A
-frame longer than its limit is refused before it is read.
+The frames are a `u32` length, little-endian, and a postcard message. A
+frame longer than its limit is refused before it is read. After the
+handshake, each request and answer frame is followed by a payload of raw
+bytes: a `u64` length, little-endian, and the bytes. `Supervisor::call`
+streams the request's payload from a reader and the answer's into a
+writer, so the app never holds a payload in memory. `Serve::handle` reads
+the request's payload as a stream too and returns the answer's as a
+`Payload`, a reader with its length.
 
 The `test-support` feature adds `Program::test_binary` and
 `serve_test_entry`: a test re-executes its own binary, and one test of

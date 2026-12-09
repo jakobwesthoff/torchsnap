@@ -6,6 +6,7 @@
 //! re-executed with one of the entry tests below, serves the toy kind
 //! [`Echo`]. No test sleeps; a deadline is the only timer.
 
+use std::io::Cursor;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,12 @@ enum EchoRequest {
     Environment,
     /// Fails with code 7.
     Refuse,
+    /// Answers the length of the request's payload, with that payload
+    /// reversed as the answer's payload.
+    Reverse,
+    /// Writes an answer that announces a payload of 100 bytes, sends 10 of
+    /// them, then blocks for good.
+    StallInPayload,
 }
 
 /// The identity the echo helper sends: `TORCHSNAP_ECHO_IDENTITY`, or
@@ -79,7 +86,39 @@ impl<H: Helper<Identity = String, Request = EchoRequest, Answer = String>> Serve
             .replace("{pid}", &std::process::id().to_string())
     }
 
-    fn handle(&mut self, request: EchoRequest) -> Result<String, Failure> {
+    fn handle(
+        &mut self,
+        request: EchoRequest,
+        payload: &mut dyn Read,
+    ) -> Result<(String, Payload<'static>), Failure> {
+        let text = match request {
+            EchoRequest::Reverse => {
+                let mut reversed = Vec::new();
+                payload
+                    .read_to_end(&mut reversed)
+                    .expect("the request's payload reads");
+                reversed.reverse();
+                let length = reversed.len() as u64;
+                return Ok((
+                    length.to_string(),
+                    Payload::new(Cursor::new(reversed), length),
+                ));
+            }
+            EchoRequest::StallInPayload => {
+                write_part_of_a_payload();
+                loop {
+                    std::thread::park();
+                }
+            }
+            other => self.answer(other)?,
+        };
+        Ok((text, Payload::empty()))
+    }
+}
+
+impl EchoServer {
+    /// The answers that carry no payload.
+    fn answer(&mut self, request: EchoRequest) -> Result<String, Failure> {
         match request {
             EchoRequest::Echo(text) => Ok(text),
             EchoRequest::Count => {
@@ -104,6 +143,7 @@ impl<H: Helper<Identity = String, Request = EchoRequest, Answer = String>> Serve
             EchoRequest::Garbage => {
                 let mut stdout = std::io::stdout().lock();
                 wire::write_frame(&mut stdout, &[0xff, 0xff, 0xff])
+                    .and_then(|()| stdout.write_all(&0u64.to_le_bytes()))
                     .and_then(|()| stdout.flush())
                     .expect("stdout is the supervisor's pipe");
                 Ok("after the garbage".to_owned())
@@ -120,8 +160,24 @@ impl<H: Helper<Identity = String, Request = EchoRequest, Answer = String>> Serve
                 code: 7,
                 text: "refused".to_owned(),
             }),
+            EchoRequest::Reverse | EchoRequest::StallInPayload => {
+                unreachable!("`handle` answers these")
+            }
         }
     }
+}
+
+/// An answer frame, then a payload section that announces 100 bytes and
+/// holds 10.
+fn write_part_of_a_payload() {
+    let answer: Result<String, Failure> = Ok("partial".to_owned());
+    let frame = wire::encode(&FrameRef::<Echo>::Answer(&answer)).expect("an answer encodes");
+    let mut stdout = std::io::stdout().lock();
+    wire::write_frame(&mut stdout, &frame)
+        .and_then(|()| stdout.write_all(&100u64.to_le_bytes()))
+        .and_then(|()| stdout.write_all(&[b'p'; 10]))
+        .and_then(|()| stdout.flush())
+        .expect("stdout is the supervisor's pipe");
 }
 
 fn to_stderr(text: &str) {
@@ -190,7 +246,18 @@ fn program(entry: &str) -> Program {
 }
 
 fn limits() -> Limits {
-    Limits::new(1024 * 1024)
+    Limits::new(1024 * 1024, 4 * 1024 * 1024)
+}
+
+/// A call without payloads, as most tests make.
+trait Ask {
+    fn ask(&mut self, request: &EchoRequest, deadline: Instant) -> Result<String, CallError>;
+}
+
+impl Ask for Supervisor<Echo> {
+    fn ask(&mut self, request: &EchoRequest, deadline: Instant) -> Result<String, CallError> {
+        self.call(request, Payload::empty(), &mut io::sink(), deadline)
+    }
 }
 
 fn start_echo() -> Supervisor<Echo> {
@@ -342,7 +409,7 @@ fn several_calls_answer_in_order_and_the_helper_keeps_its_state() {
         EchoRequest::Count,
     ]
     .iter()
-    .map(|request| supervisor.call(request, generous()).expect("an answer"))
+    .map(|request| supervisor.ask(request, generous()).expect("an answer"))
     .collect();
 
     assert_eq!(answers, ["1", "between", "2", "3"]);
@@ -363,10 +430,10 @@ fn stderr_lines_reach_the_sink_and_the_tail() {
     .expect("starts");
 
     supervisor
-        .call(&EchoRequest::Stderr("first line".to_owned()), generous())
+        .ask(&EchoRequest::Stderr("first line".to_owned()), generous())
         .expect("written");
     supervisor
-        .call(&EchoRequest::Stderr("second line".to_owned()), generous())
+        .ask(&EchoRequest::Stderr("second line".to_owned()), generous())
         .expect("written");
     let ended = supervisor.close(Duration::from_secs(10));
 
@@ -379,10 +446,10 @@ fn a_failure_of_the_helper_is_returned_and_the_helper_serves_on() {
     let mut supervisor = start_echo();
 
     let error = supervisor
-        .call(&EchoRequest::Refuse, generous())
+        .ask(&EchoRequest::Refuse, generous())
         .expect_err("refused");
     let after = supervisor
-        .call(&EchoRequest::Echo("still here".to_owned()), generous())
+        .ask(&EchoRequest::Echo("still here".to_owned()), generous())
         .expect("serves on");
 
     assert!(
@@ -397,7 +464,7 @@ fn a_blocked_helper_is_killed_and_reaped_at_the_deadline() {
     let mut supervisor = start_echo();
 
     let error = supervisor
-        .call(
+        .ask(
             &EchoRequest::Block("blocking".to_owned()),
             Instant::now() + Duration::from_millis(300),
         )
@@ -418,7 +485,7 @@ fn an_aborting_helper_is_a_crash_with_its_signal_and_stderr() {
     let mut supervisor = start_echo();
 
     let error = supervisor
-        .call(&EchoRequest::Abort, generous())
+        .ask(&EchoRequest::Abort, generous())
         .expect_err("it aborts");
 
     let CallError::Crashed(ended) = error else {
@@ -434,7 +501,7 @@ fn a_panicking_helper_is_a_crash_with_the_panic_message() {
     let mut supervisor = start_echo();
 
     let error = supervisor
-        .call(&EchoRequest::Panic, generous())
+        .ask(&EchoRequest::Panic, generous())
         .expect_err("it panics");
 
     let CallError::Crashed(ended) = error else {
@@ -452,7 +519,7 @@ fn a_frame_that_is_no_answer_breaks_the_protocol() {
     let mut supervisor = start_echo();
 
     let error = supervisor
-        .call(&EchoRequest::Garbage, generous())
+        .ask(&EchoRequest::Garbage, generous())
         .expect_err("garbage first");
 
     assert!(matches!(error, CallError::Protocol(..)), "{error:?}");
@@ -463,13 +530,13 @@ fn an_answer_over_the_frame_limit_breaks_the_protocol() {
     let mut supervisor = Supervisor::<Echo>::start(
         &Program::test_binary(ENTRY, &[]),
         &"echo".to_owned(),
-        Limits::new(64 * 1024),
+        Limits::new(64 * 1024, 64 * 1024),
         None,
     )
     .expect("starts");
 
     let error = supervisor
-        .call(&EchoRequest::Large(64 * 1024 + 1), generous())
+        .ask(&EchoRequest::Large(64 * 1024 + 1), generous())
         .expect_err("too large");
 
     let CallError::Protocol(reason, _) = error else {
@@ -487,12 +554,12 @@ fn a_frame_that_arrived_outside_a_call_fails_the_next_call() {
     let mut supervisor = start_echo();
     let (sender, frames) = mpsc::sync_channel(1);
     sender
-        .send(Ok(b"unasked".to_vec()))
+        .send(Ok(Incoming::Frame(b"unasked".to_vec(), 0)))
         .expect("the channel is empty");
     supervisor.frames = Some(frames);
 
     let error = supervisor
-        .call(&EchoRequest::Echo("asked".to_owned()), generous())
+        .ask(&EchoRequest::Echo("asked".to_owned()), generous())
         .expect_err("a frame was waiting");
 
     let CallError::Protocol(reason, _) = error else {
@@ -501,12 +568,152 @@ fn a_frame_that_arrived_outside_a_call_fails_the_next_call() {
     assert_eq!(reason, "a frame arrived outside a call");
 }
 
+/// A piece of a payload that waits when a call begins is broken protocol
+/// like any other item there.
+#[test]
+fn a_payload_piece_that_arrived_outside_a_call_fails_the_next_call() {
+    let mut supervisor = start_echo();
+    let (sender, frames) = mpsc::sync_channel(1);
+    sender
+        .send(Ok(Incoming::Piece(b"unasked".to_vec())))
+        .expect("the channel is empty");
+    supervisor.frames = Some(frames);
+
+    let error = supervisor
+        .ask(&EchoRequest::Echo("asked".to_owned()), generous())
+        .expect_err("a piece was waiting");
+
+    assert!(matches!(error, CallError::Protocol(..)), "{error:?}");
+}
+
+// =========================================================
+// Payloads
+// =========================================================
+
+/// Larger than one piece each way, so both copies loop.
+#[test]
+fn a_payload_goes_to_the_helper_and_its_answer_payload_into_the_sink() {
+    let mut supervisor = start_echo();
+    let sent: Vec<u8> = (0..wire::PAYLOAD_PIECE * 3 + 7).map(|i| i as u8).collect();
+    let mut received = Vec::new();
+
+    let answer = supervisor
+        .call(
+            &EchoRequest::Reverse,
+            Payload::new(sent.as_slice(), sent.len() as u64),
+            &mut received,
+            generous(),
+        )
+        .expect("an answer");
+
+    assert_eq!(answer, sent.len().to_string());
+    let mut reversed = sent;
+    reversed.reverse();
+    assert_eq!(received, reversed);
+}
+
+/// `Echo` reads none of its payload, so the helper skips it all before it
+/// reads the next request.
+#[test]
+fn a_payload_the_helper_leaves_unread_is_skipped() {
+    let mut supervisor = start_echo();
+    let unread = vec![b'u'; wire::PAYLOAD_PIECE * 2 + 3];
+
+    let first = supervisor.call(
+        &EchoRequest::Echo("first".to_owned()),
+        Payload::new(unread.as_slice(), unread.len() as u64),
+        &mut io::sink(),
+        generous(),
+    );
+    let second = supervisor.ask(&EchoRequest::Echo("second".to_owned()), generous());
+
+    assert_eq!(first.expect("an answer"), "first");
+    assert_eq!(second.expect("an answer"), "second");
+}
+
+#[test]
+fn a_payload_source_that_ends_early_fails_the_call_and_the_helper_is_reaped() {
+    let mut supervisor = start_echo();
+    let pid = supervisor.id();
+
+    let error = supervisor
+        .call(
+            &EchoRequest::Reverse,
+            Payload::new(b"four".as_slice(), 10),
+            &mut io::sink(),
+            generous(),
+        )
+        .expect_err("the source is short");
+
+    let CallError::RequestPayload(source) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(source.kind(), io::ErrorKind::UnexpectedEof);
+    #[cfg(unix)]
+    assert!(is_gone(pid), "the helper {pid} is reaped");
+}
+
+/// A sink that takes nothing, as a full disk does.
+struct FullDisk;
+
+impl Write for FullDisk {
+    fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+        Err(io::Error::other("no space left"))
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_sink_that_fails_fails_the_call_and_the_helper_is_reaped() {
+    let mut supervisor = start_echo();
+    let pid = supervisor.id();
+
+    let error = supervisor
+        .call(
+            &EchoRequest::Reverse,
+            Payload::new(b"payload".as_slice(), 7),
+            &mut FullDisk,
+            generous(),
+        )
+        .expect_err("the sink fails");
+
+    let CallError::AnswerPayload(sink) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(sink.to_string(), "no space left");
+    #[cfg(unix)]
+    assert!(is_gone(pid), "the helper {pid} is reaped");
+}
+
+#[test]
+fn the_deadline_also_holds_inside_an_answer_payload() {
+    let mut supervisor = start_echo();
+
+    let error = supervisor
+        .ask(
+            &EchoRequest::StallInPayload,
+            Instant::now() + Duration::from_millis(300),
+        )
+        .expect_err("it stalls");
+
+    let CallError::TimedOut(ended) = error else {
+        panic!("{error:?}");
+    };
+    #[cfg(unix)]
+    {
+        assert_eq!(signal_of(&ended), Some(libc::SIGKILL));
+        assert!(is_gone(supervisor.id()), "no zombie is left");
+    }
+}
+
 #[test]
 fn the_environment_arrives_cleared() {
     let mut supervisor = start_echo();
 
     let names = supervisor
-        .call(&EchoRequest::Environment, generous())
+        .ask(&EchoRequest::Environment, generous())
         .expect("the names");
 
     let mut expected = vec![crate::helper::serve::TEST_ENTRY_VARIABLE.to_owned()];
@@ -541,7 +748,7 @@ fn a_killer_on_another_thread_stops_a_blocked_call() {
     assert!(killer.set(supervisor.killer()).is_ok(), "set once");
 
     let error = supervisor
-        .call(&EchoRequest::Block("blocking".to_owned()), generous())
+        .ask(&EchoRequest::Block("blocking".to_owned()), generous())
         .expect_err("killed");
 
     assert!(matches!(error, CallError::Killed(_)), "{error:?}");
@@ -562,7 +769,7 @@ fn a_killer_after_close_does_nothing() {
 fn close_waits_for_a_helper_that_ends_on_its_own() {
     let mut supervisor = start_echo();
     supervisor
-        .call(&EchoRequest::Echo("work".to_owned()), generous())
+        .ask(&EchoRequest::Echo("work".to_owned()), generous())
         .expect("an answer");
 
     let ended = supervisor.close(Duration::from_secs(10));
@@ -623,8 +830,10 @@ fn the_helper_exits_when_its_stdin_closes_while_a_request_blocks() {
         "blocking".to_owned(),
     )))
     .expect("encodes");
-    wire::write_frame(&mut stdin, &request).expect("the helper reads");
-    stdin.flush().expect("the helper reads");
+    wire::write_frame(&mut stdin, &request)
+        .and_then(|()| stdin.write_all(&0u64.to_le_bytes()))
+        .and_then(|()| stdin.flush())
+        .expect("the helper reads");
     let mut stderr = BufReader::new(child.stderr.take().expect("piped"));
     let mut line = String::new();
     while line.trim_end() != "blocking" {

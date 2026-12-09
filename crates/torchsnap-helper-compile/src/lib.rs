@@ -7,6 +7,10 @@
 //! in a process of its own, so that the compiler's memory goes with that
 //! process. The binary `torchsnap-helper-compile` serves it.
 //!
+//! The WASM bytes are the request's payload and the compiled bytes the
+//! answer's payload, so the app streams them from the gadget source and
+//! into the cache file without holding either.
+//!
 //! [`engine_config`] is the one wasmtime configuration of the app and of
 //! the helper. Both build their engine from it, so the engine hash the
 //! helper reports in its handshake is the app's, and the app can map what
@@ -15,8 +19,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde::{Deserialize, Serialize};
-use serde_bytes::ByteBuf;
-use torchsnap_base::helper::{Failure, Helper, Serve};
+use torchsnap_base::helper::{Failure, Helper, Payload, Serve};
 use wasmtime::{Config, Engine, Strategy, WasmBacktraceDetails};
 
 /// The helper kind that compiles gadget components.
@@ -24,10 +27,12 @@ pub struct Compile;
 
 impl Helper for Compile {
     const NAME: &'static str = "compile";
-    const PROTOCOL: u32 = 1;
+    const PROTOCOL: u32 = 2;
     type Identity = EngineHash;
-    type Request = CompileRequest;
-    type Answer = CompileAnswer;
+    /// The component's WASM bytes are the payload.
+    type Request = ();
+    /// The compiled bytes, the content of the cache file, are the payload.
+    type Answer = ();
 }
 
 /// The engine's precompile compatibility as hex: two engines with the same
@@ -35,19 +40,6 @@ impl Helper for Compile {
 /// files of the compiled components.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EngineHash(pub String);
-
-#[derive(Serialize, Deserialize)]
-pub struct CompileRequest {
-    /// The component as the app read and hashed it.
-    pub wasm: ByteBuf,
-}
-
-#[derive(Serialize, Deserialize)]
-pub struct CompileAnswer {
-    /// What `Engine::precompile_component` returned, the content of the
-    /// cache file.
-    pub compiled: ByteBuf,
-}
 
 /// [`Failure::code`] of a component that does not compile. Its text is
 /// wasmtime's outer message, such as `failed to parse WebAssembly module`.
@@ -141,15 +133,24 @@ impl Serve<Compile> for CompileServer {
         engine_hash(&self.engine)
     }
 
-    fn handle(&mut self, request: CompileRequest) -> Result<CompileAnswer, Failure> {
-        compile(&self.engine, &request.wasm)
-            .map(|compiled| CompileAnswer {
-                compiled: ByteBuf::from(compiled),
-            })
-            .map_err(|error| Failure {
+    /// Reads the whole WASM, then compiles it, and holds both in memory:
+    /// they end with this process.
+    fn handle(
+        &mut self,
+        (): (),
+        wasm: &mut dyn std::io::Read,
+    ) -> Result<((), Payload<'static>), Failure> {
+        let mut bytes = Vec::new();
+        let compiled = wasm
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("read the WASM: {error}"))
+            .and_then(|_| compile(&self.engine, &bytes).map_err(|error| error.to_string()))
+            .map_err(|text| Failure {
                 code: COMPILE_FAILED,
-                text: error.to_string(),
-            })
+                text,
+            })?;
+        let length = compiled.len() as u64;
+        Ok(((), Payload::new(std::io::Cursor::new(compiled), length)))
     }
 }
 

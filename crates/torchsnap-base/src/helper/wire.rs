@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The bytes on a helper's stdin and stdout: the magic that starts the
-//! helper's output, length-prefixed frames, and their postcard payloads.
+//! helper's output, length-prefixed frames, their postcard payloads, and
+//! the raw payload section after each request and answer frame.
 
 use std::io::{self, Read, Write};
 
@@ -32,6 +33,9 @@ pub(crate) enum ReadError {
     /// Refused from the length alone, before any of it is allocated.
     #[error("a frame of {length} bytes, over the limit of {limit}")]
     TooLarge { length: u32, limit: u32 },
+    /// Refused from the length alone, before any of it is read.
+    #[error("a payload of {length} bytes, over the limit of {limit}")]
+    PayloadTooLarge { length: u64, limit: u64 },
     #[error("no handshake within the first {MAX_TEXT_BEFORE_MAGIC} bytes of output")]
     NoMagic,
     #[error("read the stream")]
@@ -110,6 +114,118 @@ pub(crate) fn write_frame(writer: &mut impl Write, payload: &[u8]) -> io::Result
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     writer.write_all(&length.to_le_bytes())?;
     writer.write_all(payload)
+}
+
+/// The bytes a payload section moves at a time, on both sides.
+pub(crate) const PAYLOAD_PIECE: usize = 64 * 1024;
+
+/// Why a payload section could not be written.
+#[derive(Debug)]
+pub(crate) enum PayloadError {
+    /// The payload's reader failed or ended before the announced length.
+    Read(io::Error),
+    /// The other side's pipe took no more.
+    Write(io::Error),
+}
+
+/// Writes a payload section: the `u64` length, little-endian, then exactly
+/// `length` bytes copied from `payload`. The caller flushes.
+pub(crate) fn write_payload(
+    writer: &mut impl Write,
+    payload: &mut dyn Read,
+    length: u64,
+) -> Result<(), PayloadError> {
+    writer
+        .write_all(&length.to_le_bytes())
+        .map_err(PayloadError::Write)?;
+    let mut piece = vec![0u8; PAYLOAD_PIECE];
+    let mut left = length;
+    while left > 0 {
+        let want = usize::try_from(left).map_or(PAYLOAD_PIECE, |left| left.min(PAYLOAD_PIECE));
+        let read = match payload.read(&mut piece[..want]) {
+            Ok(0) => {
+                return Err(PayloadError::Read(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    format!(
+                        "the payload ended after {} of {length} bytes",
+                        length - left
+                    ),
+                )));
+            }
+            Ok(read) => read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(PayloadError::Read(error)),
+        };
+        writer
+            .write_all(&piece[..read])
+            .map_err(PayloadError::Write)?;
+        left -= read as u64;
+    }
+    Ok(())
+}
+
+/// What a reader thread hands on, in the order of the stream: a frame,
+/// then its payload in pieces, so neither side holds a whole payload in
+/// the thread's channel.
+#[derive(Debug)]
+pub(crate) enum Incoming {
+    /// A frame and the length of the payload section after it, 0 for the
+    /// `Hello`, which has none.
+    Frame(Vec<u8>, u64),
+    /// The next piece of that payload, at most [`PAYLOAD_PIECE`] bytes. A
+    /// payload's pieces all come before the next frame.
+    Piece(Vec<u8>),
+}
+
+/// Reads one frame and its payload section and hands them to `send` as
+/// they arrive. `Ok(false)` once `send` refuses, as when the receiving
+/// side is gone. A length over `max_frame` or `max_payload` is refused
+/// before any of it is read.
+pub(crate) fn forward_frame_and_payload(
+    reader: &mut impl Read,
+    max_frame: u32,
+    max_payload: u64,
+    send: &mut dyn FnMut(Incoming) -> bool,
+) -> Result<bool, ReadError> {
+    let frame = read_frame(reader, max_frame)?;
+    let length = read_payload_length(reader, max_payload)?;
+    if !send(Incoming::Frame(frame, length)) {
+        return Ok(false);
+    }
+    let mut left = length;
+    while left > 0 {
+        let piece = read_payload_piece(reader, left)?;
+        left -= piece.len() as u64;
+        if !send(Incoming::Piece(piece)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Reads the length of the payload section that follows a frame. A length
+/// over `limit` is refused before any of the payload is read.
+fn read_payload_length(reader: &mut impl Read, limit: u64) -> Result<u64, ReadError> {
+    let mut length = [0u8; 8];
+    if fill(reader, &mut length)? < length.len() {
+        return Err(ReadError::Truncated);
+    }
+    let length = u64::from_le_bytes(length);
+    if length > limit {
+        return Err(ReadError::PayloadTooLarge { length, limit });
+    }
+    Ok(length)
+}
+
+/// Reads the next piece of a payload of which `left` bytes remain: at most
+/// [`PAYLOAD_PIECE`] bytes, all of them there.
+fn read_payload_piece(reader: &mut impl Read, left: u64) -> Result<Vec<u8>, ReadError> {
+    let size = usize::try_from(left).map_or(PAYLOAD_PIECE, |left| left.min(PAYLOAD_PIECE));
+    let mut piece = vec![0u8; size];
+    if fill(reader, &mut piece)? < size {
+        return Err(ReadError::Truncated);
+    }
+    Ok(piece)
 }
 
 /// A frame as it is read. The variants keep their order for every

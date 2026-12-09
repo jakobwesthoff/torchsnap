@@ -11,12 +11,6 @@ fn engine() -> Engine {
     Engine::new(&engine_config()).expect("the config is valid")
 }
 
-fn request(wasm: &[u8]) -> CompileRequest {
-    CompileRequest {
-        wasm: ByteBuf::from(wasm.to_vec()),
-    }
-}
-
 #[test]
 fn the_server_reports_the_hash_of_an_engine_of_the_shared_config() {
     assert_eq!(
@@ -49,14 +43,17 @@ fn the_engine_hash_is_sixteen_hex_digits() {
 fn the_server_answers_what_precompile_component_returns() {
     let mut server = CompileServer::new();
 
-    let answer = server
-        .handle(request(&ANSWER_COMPONENT))
+    let ((), mut payload) = server
+        .handle((), &mut ANSWER_COMPONENT.as_slice())
         .expect("the component compiles");
+    let mut compiled = Vec::new();
+    std::io::Read::read_to_end(&mut payload.reader, &mut compiled).expect("a cursor reads");
 
     let expected = engine()
         .precompile_component(&ANSWER_COMPONENT)
         .expect("the component compiles");
-    assert!(*answer.compiled == expected, "the bytes differ");
+    assert_eq!(payload.length, expected.len() as u64);
+    assert!(compiled == expected, "the bytes differ");
 }
 
 #[test]
@@ -64,9 +61,8 @@ fn invalid_wasm_fails_with_wasmtimes_outer_message() {
     let mut server = CompileServer::new();
 
     let failure = server
-        .handle(request(b"not a component"))
-        .err()
-        .expect("nothing to compile");
+        .handle((), &mut b"not a component".as_slice())
+        .expect_err("nothing to compile");
 
     assert_eq!(
         failure,

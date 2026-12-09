@@ -6,17 +6,18 @@
 //! compile helper process of its own, one per compile, so the compiler's
 //! peak memory, a crash or a hang ends with that process. A helper that
 //! does not start means a broken installation; the app never compiles in
-//! its own process.
+//! its own process. The WASM streams from the gadget source to the helper
+//! and the compiled bytes from the helper into the cache file, so the app
+//! holds neither.
 
 use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
-use serde_bytes::ByteBuf;
 use torchsnap_base::console::{Collector, Operation};
-use torchsnap_base::helper::{CallError, Ended, Limits, Program, Supervisor};
-use torchsnap_helper_compile::{ANSWER_COMPONENT, Compile, CompileRequest, EngineHash};
+use torchsnap_base::helper::{CallError, Ended, Limits, Payload, Program, Supervisor};
+use torchsnap_helper_compile::{ANSWER_COMPONENT, Compile, EngineHash};
 use wasmtime::Store;
 use wasmtime::component::Linker;
 
@@ -40,9 +41,12 @@ impl Compiler {
     }
 }
 
-/// The largest answer the helper may send. Cranelift's output is about
-/// 2.2 times its input, so a WASM of 64 MiB gives about 140 MiB.
-const MAX_ANSWER: u32 = 256 * 1024 * 1024;
+/// The largest compiled component the helper may send. Cranelift's output
+/// is about 2.2 times its input, so a WASM of 64 MiB gives about 140 MiB.
+const MAX_ANSWER: u64 = 256 * 1024 * 1024;
+
+/// The largest answer frame, which holds no more than a failure's text.
+const MAX_FRAME: u32 = 1024 * 1024;
 
 /// How long a helper that answered has to exit before it is killed.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
@@ -64,33 +68,43 @@ pub(crate) const REINSTALL: &str = "Torchsnap could not start its compiler proce
 #[error("no compile helper next to the app")]
 struct NotInstalled;
 
-/// Compiles `wasm` in a helper started from `program`, which must report
-/// `engine_hash`, and gives it until `limit` from now. The steps
-/// `helper_start` and `compile` and, after a crash, the end of the helper's
-/// stderr go into `op`.
+/// Compiles the `length` bytes `wasm` yields in a helper started from
+/// `program`, which must report `engine_hash`, and writes the compiled
+/// bytes into `cwasm`. The helper has until `limit` from now. The steps
+/// `helper_start` and `compile` and, after a crash, the end of the
+/// helper's stderr go into `op`.
 pub(crate) fn compile_in_helper(
     program: Option<&Program>,
     engine_hash: &EngineHash,
-    wasm: &[u8],
+    wasm: &mut dyn std::io::Read,
+    length: u64,
+    cwasm: &mut dyn std::io::Write,
     limit: Duration,
     op: &Operation,
-) -> anyhow::Result<Vec<u8>> {
+) -> anyhow::Result<()> {
     let mut helper = op.try_time("helper_start", || {
         let program =
             program.ok_or_else(|| CompileFailed::helper(NotInstalled, REINSTALL.to_owned()))?;
-        Supervisor::<Compile>::start(program, engine_hash, Limits::new(MAX_ANSWER), None)
-            .map_err(|error| CompileFailed::helper(error, REINSTALL.to_owned()))
+        Supervisor::<Compile>::start(
+            program,
+            engine_hash,
+            Limits::new(MAX_FRAME, MAX_ANSWER),
+            None,
+        )
+        .map_err(|error| CompileFailed::helper(error, REINSTALL.to_owned()))
     })?;
-    let request = CompileRequest {
-        wasm: ByteBuf::from(wasm.to_vec()),
-    };
-    let answer = op.try_time("compile", || {
+    op.try_time("compile", || {
         helper
-            .call(&request, Instant::now() + limit)
+            .call(
+                &(),
+                Payload::new(wasm, length),
+                cwasm,
+                Instant::now() + limit,
+            )
             .map_err(|error| call_failed(error, limit, op))
     })?;
     helper.close(CLOSE_WAIT);
-    Ok(answer.compiled.into_vec())
+    Ok(())
 }
 
 fn call_failed(error: CallError, limit: Duration, op: &Operation) -> anyhow::Error {
@@ -109,6 +123,10 @@ fn call_failed(error: CallError, limit: Duration, op: &Operation) -> anyhow::Err
             ),
             Some(ended),
         ),
+        CallError::RequestPayload(source) => (format!("read the WASM component: {source}"), None),
+        CallError::AnswerPayload(source) => {
+            (format!("write the compiled component: {source}"), None)
+        }
     };
     if let Some(ended) = ended.filter(|ended| !ended.stderr_tail.is_empty()) {
         op.field("helper_stderr", ended.stderr_tail.as_str());
@@ -134,10 +152,17 @@ fn status(ended: &Ended) -> String {
 /// when this process may not run the code it maps.
 pub fn check_compiler(runtime: &WasmRuntime, dir: &Path) -> anyhow::Result<()> {
     let op = Collector::new(false).log().op("compile.check");
-    let compiled = runtime.precompile(&ANSWER_COMPONENT, &op);
-    op.discard();
     let path = dir.join("answer.cwasm");
-    std::fs::write(&path, compiled?).context("write the compiled check component")?;
+    let mut file = std::fs::File::create(&path).context("create the compiled check component")?;
+    let compiled = runtime.precompile(
+        &mut ANSWER_COMPONENT.as_slice(),
+        ANSWER_COMPONENT.len() as u64,
+        &mut file,
+        &op,
+    );
+    op.discard();
+    compiled?;
+    drop(file);
     let component = runtime.deserialize_component(&path)?;
 
     let mut store = Store::new(runtime.engine(), ());

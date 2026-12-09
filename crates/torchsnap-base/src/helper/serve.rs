@@ -4,24 +4,32 @@
 
 //! The helper's side: the whole `main` of a helper executable.
 
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::process::ExitCode;
 use std::sync::mpsc;
 
-use super::wire::{self, Frame, FrameRef};
-use super::{Failure, Helper};
+use super::wire::{self, Frame, FrameRef, Incoming};
+use super::{Failure, Helper, Payload};
 use crate::best_effort::discard;
 
 /// The work of one helper kind, on the helper's side.
 pub trait Serve<H: Helper> {
     fn identity(&self) -> H::Identity;
-    /// Serves one request. `&mut self`, so a helper that lives for many
-    /// requests keeps its state across them.
-    fn handle(&mut self, request: H::Request) -> Result<H::Answer, Failure>;
+    /// Serves one request with its payload, which arrives as it is read
+    /// and is empty when the request has none, and returns the answer with
+    /// the answer's payload. What `handle` leaves of the request's payload
+    /// is skipped. `&mut self`, so a helper that lives for many requests
+    /// keeps its state across them.
+    fn handle(
+        &mut self,
+        request: H::Request,
+        payload: &mut dyn Read,
+    ) -> Result<(H::Answer, Payload<'static>), Failure>;
 }
 
-/// The largest request a helper reads. The app is trusted; the limit only
-/// keeps a broken length from allocating without bound.
+/// The largest request frame a helper reads. The app is trusted; the limit
+/// only keeps a broken length from allocating without bound. A request's
+/// payload has no limit, as it arrives in pieces.
 const REQUEST_LIMIT: u32 = 512 * 1024 * 1024;
 
 /// How a helper exits when it stops on its own: its stdin ended, which is
@@ -60,7 +68,7 @@ fn run<H: Helper>(mut server: impl Serve<H>) -> u8 {
     if let Err(reason) = out
         .write_all(&wire::MAGIC)
         .map_err(|error| error.to_string())
-        .and_then(|()| write(&mut out, &hello))
+        .and_then(|()| write_hello(&mut out, &hello))
     {
         report(&format!("write the handshake: {reason}"));
         return EXIT_BROKEN;
@@ -68,8 +76,11 @@ fn run<H: Helper>(mut server: impl Serve<H>) -> u8 {
 
     // The reader thread exits the process when stdin ends, so the channel
     // stays open for as long as this loop runs.
-    while let Ok(payload) = requests.recv() {
-        let request = match wire::decode::<H>(&payload) {
+    while let Ok(item) = requests.recv() {
+        let Incoming::Frame(frame, length) = item else {
+            unreachable!("a payload's pieces follow its frame and end before the next")
+        };
+        let request = match wire::decode::<H>(&frame) {
             Ok(Frame::Request(request)) => request,
             Ok(_) => {
                 report("a frame that is not a request");
@@ -80,8 +91,19 @@ fn run<H: Helper>(mut server: impl Serve<H>) -> u8 {
                 return EXIT_BROKEN;
             }
         };
-        let answer = server.handle(request);
-        if let Err(reason) = write(&mut out, &FrameRef::<H>::Answer(&answer)) {
+        let mut payload = Pieces {
+            items: &requests,
+            left: length,
+            piece: io::Cursor::new(Vec::new()),
+        };
+        let handled = server.handle(request, &mut payload);
+        // The next frame starts after this payload's last byte.
+        io::copy(&mut payload, &mut io::sink()).expect("reading the pieces cannot fail");
+        let (answer, answer_payload) = match handled {
+            Ok((answer, answer_payload)) => (Ok(answer), answer_payload),
+            Err(failure) => (Err(failure), Payload::empty()),
+        };
+        if let Err(reason) = write(&mut out, &FrameRef::<H>::Answer(&answer), answer_payload) {
             report(&format!("write an answer: {reason}"));
             return EXIT_BROKEN;
         }
@@ -89,22 +111,25 @@ fn run<H: Helper>(mut server: impl Serve<H>) -> u8 {
     EXIT_BROKEN
 }
 
-/// Reads request frames from stdin on a thread of its own, so the helper
-/// notices the end of stdin while `handle` runs, and exits the process
+/// Reads request frames and their payloads in pieces from stdin on a
+/// thread of its own, so the helper notices the end of stdin while
+/// `handle` runs, once it has taken the payload, and exits the process
 /// there.
-fn read_requests_in_background() -> mpsc::Receiver<Vec<u8>> {
+fn read_requests_in_background() -> mpsc::Receiver<Incoming> {
     let (sender, receiver) = mpsc::sync_channel(1);
     std::thread::Builder::new()
         .name("helper-stdin".to_owned())
         .spawn(move || {
             let mut stdin = BufReader::new(io::stdin().lock());
             loop {
-                match wire::read_frame(&mut stdin, REQUEST_LIMIT) {
-                    Ok(payload) => {
-                        if sender.send(payload).is_err() {
-                            return;
-                        }
-                    }
+                match wire::forward_frame_and_payload(
+                    &mut stdin,
+                    REQUEST_LIMIT,
+                    u64::MAX,
+                    &mut |item| sender.send(item).is_ok(),
+                ) {
+                    Ok(true) => {}
+                    Ok(false) => return,
                     Err(wire::ReadError::Ended) => std::process::exit(i32::from(EXIT_CLOSED)),
                     Err(error) => {
                         report(&format!("read a request: {error}"));
@@ -117,11 +142,54 @@ fn read_requests_in_background() -> mpsc::Receiver<Vec<u8>> {
     receiver
 }
 
-fn write<H: Helper>(out: &mut impl Write, frame: &FrameRef<'_, H>) -> Result<(), String> {
-    let payload = wire::encode(frame).map_err(|error| error.to_string())?;
-    wire::write_frame(out, &payload)
+fn write_hello<H: Helper>(out: &mut impl Write, hello: &FrameRef<'_, H>) -> Result<(), String> {
+    let frame = wire::encode(hello).map_err(|error| error.to_string())?;
+    wire::write_frame(out, &frame)
         .and_then(|()| out.flush())
         .map_err(|error| error.to_string())
+}
+
+/// A request's payload as `handle` reads it: the pieces the stdin thread
+/// sends, `left` bytes of them still to come.
+struct Pieces<'a> {
+    items: &'a mpsc::Receiver<Incoming>,
+    left: u64,
+    piece: io::Cursor<Vec<u8>>,
+}
+
+impl Read for Pieces<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.piece.position() == self.piece.get_ref().len() as u64 && self.left > 0 {
+            // The stdin thread exits the process when stdin ends, so the
+            // channel holds the rest of the payload.
+            let Ok(Incoming::Piece(piece)) = self.items.recv() else {
+                unreachable!("a payload's pieces follow its frame and end before the next")
+            };
+            self.left -= piece.len() as u64;
+            self.piece = io::Cursor::new(piece);
+        }
+        self.piece.read(buffer)
+    }
+}
+
+fn write<H: Helper>(
+    out: &mut impl Write,
+    answer: &FrameRef<'_, H>,
+    mut payload: Payload<'_>,
+) -> Result<(), String> {
+    let frame = wire::encode(answer).map_err(|error| error.to_string())?;
+    wire::write_frame(out, &frame)
+        .map_err(|error| error.to_string())
+        .and_then(|()| {
+            wire::write_payload(out, &mut payload.reader, payload.length).map_err(|error| {
+                match error {
+                    wire::PayloadError::Read(error) | wire::PayloadError::Write(error) => {
+                        error.to_string()
+                    }
+                }
+            })
+        })
+        .and_then(|()| out.flush().map_err(|error| error.to_string()))
 }
 
 /// A line on stderr, the helper's channel for diagnostics.

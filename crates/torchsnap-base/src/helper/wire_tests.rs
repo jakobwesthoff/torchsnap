@@ -139,6 +139,81 @@ fn a_frame_of_zero_bytes_is_refused() {
     assert!(matches!(error, ReadError::Empty), "{error:?}");
 }
 
+// ---- Payload sections ---------------------------------------
+
+/// A frame holding `frame`, then a payload section holding `payload`.
+fn with_payload(frame: &[u8], payload: &[u8]) -> Vec<u8> {
+    let mut bytes = framed(frame);
+    write_payload(&mut bytes, &mut Cursor::new(payload), payload.len() as u64)
+        .expect("a cursor and a Vec take every read and write");
+    bytes
+}
+
+/// What `forward_frame_and_payload` hands on from `bytes`, or why it
+/// stopped.
+fn forwarded(bytes: Vec<u8>, max_payload: u64) -> Result<Vec<Incoming>, ReadError> {
+    let mut items = Vec::new();
+    forward_frame_and_payload(&mut Cursor::new(bytes), 1024, max_payload, &mut |item| {
+        items.push(item);
+        true
+    })?;
+    Ok(items)
+}
+
+#[test]
+fn a_payload_of_several_pieces_survives_the_round_trip() {
+    let payload: Vec<u8> = (0..PAYLOAD_PIECE * 2 + 5).map(|i| i as u8).collect();
+
+    let items = forwarded(with_payload(b"request", &payload), u64::MAX).expect("whole");
+
+    let [Incoming::Frame(frame, length), pieces @ ..] = items.as_slice() else {
+        panic!("{items:?}");
+    };
+    assert_eq!(
+        (frame.as_slice(), *length),
+        (&b"request"[..], payload.len() as u64)
+    );
+    let pieces: Vec<&[u8]> = pieces
+        .iter()
+        .map(|item| match item {
+            Incoming::Piece(piece) => piece.as_slice(),
+            Incoming::Frame(..) => panic!("a frame among the pieces"),
+        })
+        .collect();
+    assert_eq!(pieces.len(), 3);
+    assert_eq!(pieces.concat(), payload);
+}
+
+#[test]
+fn a_payload_length_over_the_limit_is_refused_before_the_payload_is_read() {
+    let bytes = [framed(b"request"), u64::MAX.to_le_bytes().to_vec()].concat();
+
+    let error = forwarded(bytes, 1024).expect_err("too long");
+
+    assert!(
+        matches!(
+            error,
+            ReadError::PayloadTooLarge {
+                length: u64::MAX,
+                limit: 1024
+            }
+        ),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_cut_payload_length_or_a_cut_payload_is_truncated() {
+    let whole = with_payload(b"request", b"four");
+    let cut_length = whole[..whole.len() - 4 - 6].to_vec();
+    let cut_payload = whole[..whole.len() - 2].to_vec();
+
+    for bytes in [cut_length, cut_payload] {
+        let result = forwarded(bytes, 1024);
+        assert!(matches!(result, Err(ReadError::Truncated)), "{result:?}");
+    }
+}
+
 // ---- The magic ----------------------------------------------
 
 fn after(text_before: &[u8], rest: &[u8]) -> Cursor<Vec<u8>> {

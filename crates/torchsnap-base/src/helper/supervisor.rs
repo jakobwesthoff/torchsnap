@@ -13,8 +13,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::wire::{self, Frame, FrameRef, ReadError};
-use super::{Failure, Helper, Program};
+use super::wire::{self, Frame, FrameRef, Incoming, PayloadError, ReadError};
+use super::{Failure, Helper, Payload, Program};
 use crate::best_effort::discard;
 
 /// How long a helper has from its start to its `Hello`, unless the caller
@@ -48,16 +48,21 @@ pub struct Limits {
     /// The largest frame the helper may send; a longer one is refused
     /// before it is read.
     pub max_frame: u32,
+    /// The largest answer payload the helper may send; a longer one is
+    /// refused before it is read.
+    pub max_payload: u64,
     /// The bytes of stderr an [`Ended`] keeps.
     pub stderr_tail: usize,
 }
 
 impl Limits {
-    /// [`HELLO_LIMIT`] and [`STDERR_TAIL`] with the kind's frame limit.
-    pub fn new(max_frame: u32) -> Self {
+    /// [`HELLO_LIMIT`] and [`STDERR_TAIL`] with the kind's frame and
+    /// payload limits.
+    pub fn new(max_frame: u32, max_payload: u64) -> Self {
         Self {
             hello: HELLO_LIMIT,
             max_frame,
+            max_payload,
             stderr_tail: STDERR_TAIL,
         }
     }
@@ -104,6 +109,14 @@ pub enum CallError {
     /// It could not serve the request and lives on.
     #[error(transparent)]
     Failed(Failure),
+    /// The request's payload failed to read or ended before its length;
+    /// the helper was killed.
+    #[error("read the request's payload")]
+    RequestPayload(#[source] io::Error),
+    /// The answer's payload could not be written where the caller wanted
+    /// it; the helper was killed.
+    #[error("write the answer's payload")]
+    AnswerPayload(#[source] io::Error),
 }
 
 /// The child and whether a [`Killer`] stopped it, shared by the
@@ -178,18 +191,18 @@ pub struct Supervisor<H: Helper> {
     pid: u32,
     /// `None` once the supervisor closes it, which asks the helper to end.
     stdin: Option<ChildStdin>,
-    /// The payloads the stdout thread read, or why it stopped. `None` once
-    /// the supervisor stops reading, at its end.
-    frames: Option<Receiver<Result<Vec<u8>, ReadError>>>,
+    /// What the stdout thread read, or why it stopped. `None` once the
+    /// supervisor stops reading, at its end.
+    frames: Option<Receiver<Result<Incoming, ReadError>>>,
     stderr: StderrTail,
     /// Set when `close` ran, so the drop has nothing left to do.
     closed: bool,
     kind: PhantomData<fn() -> H>,
 }
 
-/// What came of waiting for the next frame.
+/// What came of waiting for the next item of the stream.
 enum Next {
-    Frame(Vec<u8>),
+    Item(Incoming),
     /// Stdout ended or could not be read: the helper ended or is ending.
     Ended,
     /// The helper wrote something that is not a frame.
@@ -232,7 +245,7 @@ impl<H: Helper> Supervisor<H> {
             killed: AtomicBool::new(false),
         });
 
-        let threads = read_frames_in_background(stdout, limits.max_frame).and_then(|frames| {
+        let threads = read_frames_in_background(stdout, &limits).and_then(|frames| {
             StderrTail::start(stderr, limits.stderr_tail, stderr_line).map(|tail| (frames, tail))
         });
         let (frames, stderr) = match threads {
@@ -255,14 +268,17 @@ impl<H: Helper> Supervisor<H> {
             kind: PhantomData,
         };
         let deadline = started + limits.hello;
-        match supervisor.next_frame(deadline) {
-            Next::Frame(payload) => match wire::check_hello::<H>(&payload, expect) {
+        match supervisor.next(deadline) {
+            Next::Item(Incoming::Frame(hello, _)) => match wire::check_hello::<H>(&hello, expect) {
                 Ok(()) => Ok(supervisor),
                 Err(mismatch) => Err(StartError::Mismatch {
                     protocol: mismatch.protocol,
                     identity: mismatch.identity,
                 }),
             },
+            Next::Item(Incoming::Piece(_)) => {
+                unreachable!("the stdout thread reads no payload after the Hello")
+            }
             Next::Broken(error) => Err(StartError::Mismatch {
                 protocol: None,
                 identity: error.to_string(),
@@ -280,48 +296,86 @@ impl<H: Helper> Supervisor<H> {
         self.pid
     }
 
-    /// Sends `request` and waits for its answer until `deadline`, when the
-    /// helper is killed. A helper may serve many calls.
+    /// Sends `request` with its `payload` and waits for its answer until
+    /// `deadline`, when the helper is killed. The answer's payload is
+    /// copied into `answer_payload` as it arrives, also for a failure. A
+    /// helper may serve many calls.
     ///
     /// The write of the request is not bounded by the deadline: a helper
     /// reads its stdin all the time, so only a helper bug could block it.
     pub fn call(
         &mut self,
         request: &H::Request,
+        mut payload: Payload<'_>,
+        answer_payload: &mut dyn Write,
         deadline: Instant,
     ) -> Result<H::Answer, CallError> {
-        match self.try_next_frame() {
+        match self.try_next() {
             None => {}
-            Some(Next::Frame(_)) => return Err(self.broken("a frame arrived outside a call")),
+            Some(Next::Item(_)) => return Err(self.broken("a frame arrived outside a call")),
             Some(Next::Broken(error)) => return Err(self.broken(&error.to_string())),
             Some(Next::Ended | Next::TimedOut) => return Err(self.ending(deadline)),
         }
 
-        let payload = match wire::encode(&FrameRef::<H>::Request(request)) {
-            Ok(payload) => payload,
+        let frame = match wire::encode(&FrameRef::<H>::Request(request)) {
+            Ok(frame) => frame,
             Err(error) => return Err(self.broken(&format!("encode the request: {error}"))),
         };
         let stdin = self.stdin.as_mut().expect("stdin stays open until close");
-        if wire::write_frame(stdin, &payload)
-            .and_then(|()| stdin.flush())
-            .is_err()
-        {
+        let sent = wire::write_frame(stdin, &frame)
+            .map_err(PayloadError::Write)
+            .and_then(|()| wire::write_payload(stdin, &mut payload.reader, payload.length))
+            .and_then(|()| stdin.flush().map_err(PayloadError::Write));
+        match sent {
+            Ok(()) => {}
+            Err(PayloadError::Read(error)) => {
+                self.shared.kill_and_reap();
+                return Err(CallError::RequestPayload(error));
+            }
             // The helper's stdin is closed, so it ended or is ending.
-            return Err(self.ending(deadline));
+            Err(PayloadError::Write(_)) => return Err(self.ending(deadline)),
         }
 
-        match self.next_frame(deadline) {
-            Next::Frame(payload) => match wire::decode::<H>(&payload) {
-                Ok(Frame::Answer(Ok(answer))) => Ok(answer),
-                Ok(Frame::Answer(Err(failure))) => Err(CallError::Failed(failure)),
-                Ok(_) => Err(self.broken("a frame that is not an answer")),
-                Err(error) => Err(self.broken(&format!("an undecodable answer: {error}"))),
-            },
-            Next::Ended => Err(self.ending(deadline)),
-            Next::Broken(error) => Err(self.broken(&error.to_string())),
+        let (frame, length) = match self.next(deadline) {
+            Next::Item(Incoming::Frame(frame, length)) => (frame, length),
+            Next::Item(Incoming::Piece(_)) => {
+                unreachable!("a payload's pieces follow its frame and end before the next")
+            }
+            other => return Err(self.failed_wait(other, deadline)),
+        };
+        let mut left = length;
+        while left > 0 {
+            let piece = match self.next(deadline) {
+                Next::Item(Incoming::Piece(piece)) => piece,
+                Next::Item(Incoming::Frame(..)) => {
+                    unreachable!("a payload's pieces follow its frame and end before the next")
+                }
+                other => return Err(self.failed_wait(other, deadline)),
+            };
+            if let Err(error) = answer_payload.write_all(&piece) {
+                self.shared.kill_and_reap();
+                return Err(CallError::AnswerPayload(error));
+            }
+            left -= piece.len() as u64;
+        }
+
+        match wire::decode::<H>(&frame) {
+            Ok(Frame::Answer(Ok(answer))) => Ok(answer),
+            Ok(Frame::Answer(Err(failure))) => Err(CallError::Failed(failure)),
+            Ok(_) => Err(self.broken("a frame that is not an answer")),
+            Err(error) => Err(self.broken(&format!("an undecodable answer: {error}"))),
+        }
+    }
+
+    /// The error of a wait inside a call that brought no item.
+    fn failed_wait(&self, next: Next, deadline: Instant) -> CallError {
+        match next {
+            Next::Item(_) => unreachable!("only a wait without an item fails"),
+            Next::Ended => self.ending(deadline),
+            Next::Broken(error) => self.broken(&error.to_string()),
             Next::TimedOut => {
                 let status = self.shared.kill_and_reap();
-                Err(self.stopped_or(CallError::TimedOut, status))
+                self.stopped_or(CallError::TimedOut, status)
             }
         }
     }
@@ -346,7 +400,7 @@ impl<H: Helper> Supervisor<H> {
         self.ended(status)
     }
 
-    fn next_frame(&mut self, deadline: Instant) -> Next {
+    fn next(&mut self, deadline: Instant) -> Next {
         let frames = self.frames.as_ref().expect("frames are read until close");
         let wait = deadline.saturating_duration_since(Instant::now());
         match frames.recv_timeout(wait) {
@@ -356,8 +410,8 @@ impl<H: Helper> Supervisor<H> {
         }
     }
 
-    /// The frame or the end that arrived since the last call, if any.
-    fn try_next_frame(&mut self) -> Option<Next> {
+    /// The item or the end that arrived since the last call, if any.
+    fn try_next(&mut self) -> Option<Next> {
         let frames = self.frames.as_ref().expect("frames are read until close");
         match frames.try_recv() {
             Ok(read) => Some(Self::classify(read)),
@@ -366,9 +420,9 @@ impl<H: Helper> Supervisor<H> {
         }
     }
 
-    fn classify(read: Result<Vec<u8>, ReadError>) -> Next {
+    fn classify(read: Result<Incoming, ReadError>) -> Next {
         match read {
-            Ok(payload) => Next::Frame(payload),
+            Ok(item) => Next::Item(item),
             Err(ReadError::Ended | ReadError::Io(_)) => Next::Ended,
             Err(error) => Next::Broken(error),
         }
@@ -425,29 +479,39 @@ impl<H: Helper> Drop for Supervisor<H> {
     }
 }
 
-/// Reads the helper's stdout on a thread of its own: the magic, then one
-/// frame after another into a channel of one. The thread ends when the
-/// supervisor stops reading, at the end of stdout and at the first frame
-/// it cannot read, so it never outlives the helper's stdout.
+/// Reads the helper's stdout on a thread of its own into a channel of
+/// one: the magic, the `Hello`, then each answer frame followed by its
+/// payload in pieces, so the app never holds a whole payload. The thread
+/// ends when the supervisor stops reading, at the end of stdout and at the
+/// first item it cannot read, so it never outlives the helper's stdout.
 fn read_frames_in_background(
     stdout: impl Read + Send + 'static,
-    limit: u32,
-) -> io::Result<Receiver<Result<Vec<u8>, ReadError>>> {
+    limits: &Limits,
+) -> io::Result<Receiver<Result<Incoming, ReadError>>> {
+    let (max_frame, max_payload) = (limits.max_frame, limits.max_payload);
     let (sender, receiver) = mpsc::sync_channel(1);
     std::thread::Builder::new()
         .name("helper-stdout".to_owned())
         .spawn(move || {
             let mut stdout = BufReader::new(stdout);
-            if let Err(error) = wire::skip_to_magic(&mut stdout) {
-                discard(sender.send(Err(error)), "the supervisor may be gone");
+            let hello = wire::skip_to_magic(&mut stdout)
+                .and_then(|()| wire::read_frame(&mut stdout, max_frame))
+                .map(|hello| Incoming::Frame(hello, 0));
+            let mut handed_on = hello.is_ok();
+            if sender.send(hello).is_err() {
                 return;
             }
-            loop {
-                let read = wire::read_frame(&mut stdout, limit);
-                let last = read.is_err();
-                if sender.send(read).is_err() || last {
-                    return;
-                }
+            while handed_on {
+                let forwarded = wire::forward_frame_and_payload(
+                    &mut stdout,
+                    max_frame,
+                    max_payload,
+                    &mut |item| sender.send(Ok(item)).is_ok(),
+                );
+                handed_on = forwarded.unwrap_or_else(|error| {
+                    discard(sender.send(Err(error)), "the supervisor may be gone");
+                    false
+                });
             }
         })?;
     Ok(receiver)

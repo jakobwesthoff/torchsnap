@@ -405,7 +405,10 @@ fn an_acquire_after_release_takes_a_rebuilt_component() {
     std::fs::write(gadget_dir.join("minimal_gadget.wasm"), &rebuilt).expect("rebuild");
     cached.acquire().expect("acquire after the rebuild");
 
-    assert_eq!(names_in(&cache_dir), [cache_filename(&runtime, &rebuilt)]);
+    assert_eq!(
+        names_in(&cache_dir),
+        [cache_filename(&runtime, &blake3::hash(&rebuilt))]
+    );
 }
 
 // ---- instantiate -----------------------------------------
@@ -488,7 +491,7 @@ fn cache_path_of(
     let wasm = source.read_wasm().expect("read wasm");
     gadget_data
         .join("compile-cache")
-        .join(cache_filename(runtime, &wasm))
+        .join(cache_filename(runtime, &blake3::hash(&wasm)))
 }
 
 #[test]
@@ -678,8 +681,11 @@ fn a_corrupt_cache_and_a_failing_recompile_say_the_gadget_could_not_be_compiled(
     let wasm = source.read_wasm().expect("read wasm");
     let cache_dir = gadget_data.join("compile-cache");
     std::fs::create_dir_all(&cache_dir).expect("create cache dir");
-    std::fs::write(cache_dir.join(cache_filename(&runtime, &wasm)), b"garbage")
-        .expect("corrupt cache file");
+    std::fs::write(
+        cache_dir.join(cache_filename(&runtime, &blake3::hash(&wasm))),
+        b"garbage",
+    )
+    .expect("corrupt cache file");
 
     let mut cached = CachedComponent::new(
         runtime,
@@ -811,7 +817,7 @@ fn an_acquire_compiles_although_the_old_fixed_temporary_name_is_taken() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let cache_dir = tmp.path().join("compile-cache");
     let wasm = source.read_wasm().expect("wasm bytes");
-    let filename = cache_filename(&runtime, &wasm);
+    let filename = cache_filename(&runtime, &blake3::hash(&wasm));
     std::fs::create_dir_all(cache_dir.join(format!("{filename}.tmp"))).expect("a blocking entry");
 
     let mut cached = CachedComponent::new(runtime, quiet_console(), source, cache_dir.clone());
@@ -829,7 +835,7 @@ fn two_acquires_of_one_content_into_one_directory_both_succeed() {
     let runtime = test_runtime();
     let source = minimal_source();
     let wasm = source.read_wasm().expect("wasm bytes");
-    let filename = cache_filename(&runtime, &wasm);
+    let filename = cache_filename(&runtime, &blake3::hash(&wasm));
 
     for _ in 0..5 {
         let tmp = tempfile::TempDir::new().expect("tempdir");
@@ -907,7 +913,7 @@ fn removing_an_old_temporary_file_keeps_the_compiled_file_of_the_current_content
     let tmp = tempfile::TempDir::new().expect("tempdir");
     let cache_dir = tmp.path().join("compile-cache");
     let wasm = source.read_wasm().expect("wasm bytes");
-    let filename = cache_filename(&runtime, &wasm);
+    let filename = cache_filename(&runtime, &blake3::hash(&wasm));
     let mut first = CachedComponent::new(
         Arc::clone(&runtime),
         quiet_console(),
@@ -959,7 +965,7 @@ use super::super::compiler::REINSTALL;
 use super::super::limits::GuestLimits;
 use std::io::Write as _;
 use torchsnap_base::helper::{Failure, Program, Serve, serve_test_entry};
-use torchsnap_helper_compile::{Compile, CompileAnswer, CompileRequest, CompileServer, EngineHash};
+use torchsnap_helper_compile::{Compile, CompileServer, EngineHash};
 
 const ENTRIES: &str = "runtime::cached_component::tests::";
 
@@ -986,7 +992,11 @@ impl Serve<Compile> for Fault {
         }
     }
 
-    fn handle(&mut self, _request: CompileRequest) -> Result<CompileAnswer, Failure> {
+    fn handle(
+        &mut self,
+        (): (),
+        _wasm: &mut dyn std::io::Read,
+    ) -> Result<((), torchsnap_base::helper::Payload<'static>), Failure> {
         match self {
             Fault::Crash => {
                 torchsnap_base::best_effort::discard(
@@ -1152,6 +1162,67 @@ fn a_component_the_helper_cannot_compile_shows_wasmtimes_outer_message() {
         shown_message(&error),
         "Minimal Test Gadget could not be compiled: compile WASM component: \
          failed to parse WebAssembly module"
+    );
+}
+
+/// The minimal fixture, whose component stream ends 10 bytes before the
+/// length it states, as when the file shrinks while it is read.
+struct ShortSource(Arc<dyn GadgetSource + Send + Sync>);
+
+impl GadgetSource for ShortSource {
+    fn manifest(&self) -> &torchsnap_gadget_manifest::Manifest {
+        self.0.manifest()
+    }
+
+    fn read_file(&self, path: &str) -> anyhow::Result<Vec<u8>> {
+        self.0.read_file(path)
+    }
+
+    fn read_wasm_with(
+        &self,
+        read: &mut dyn FnMut(&mut dyn std::io::Read, u64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.0
+            .read_wasm_with(&mut |wasm, length| read(wasm, length + 10))
+    }
+
+    fn file_exists(&self, path: &str) -> anyhow::Result<bool> {
+        self.0.file_exists(path)
+    }
+
+    fn root_path(&self) -> &Path {
+        self.0.root_path()
+    }
+}
+
+#[test]
+fn a_component_stream_that_ends_early_fails_the_start() {
+    let runtime = helper_runtime("compile_entry", GuestLimits::default());
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let cache_dir = tmp.path().join("compile-cache");
+    let mut cached = CachedComponent::new(
+        runtime,
+        quiet_console(),
+        Arc::new(ShortSource(minimal_source())),
+        cache_dir.clone(),
+    );
+
+    let error = cached.acquire().expect_err("the stream is short");
+
+    let message = shown_message(&error);
+    assert!(
+        message.starts_with(
+            "Minimal Test Gadget could not be compiled: read the WASM component: the payload ended after"
+        ),
+        "{message}"
+    );
+    assert!(cwasm_files(&cache_dir).is_empty());
+    assert!(
+        std::fs::read_dir(&cache_dir)
+            .expect("the compile created the directory")
+            .next()
+            .is_none(),
+        "no temporary file is left"
     );
 }
 

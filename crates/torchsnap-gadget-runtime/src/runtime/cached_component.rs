@@ -10,14 +10,15 @@
 // in-memory residency. Delegates compilation and
 // instantiation to `WasmRuntime`.
 //
-// An `acquire()` of a component that is not in memory reads the
-// gadget source's WASM bytes and hashes them into the name of
-// its `.cwasm` file. It maps that file (cache hit), or compiles
-// the bytes into the file and maps it then (cache miss), so the
-// compiled code always lives in a file-backed (mmap'd)
-// component. `release()` drops the in-memory component and
-// keeps the file, so the next `acquire()` is a cache hit unless
-// the file went away or the WASM changed.
+// An `acquire()` of a component that is not in memory streams
+// the gadget source's WASM bytes through a hash into the name of
+// its `.cwasm` file. It maps that file (cache hit), or streams the
+// bytes to the compiler and its output into the file and maps it
+// then (cache miss), so the compiled code always lives in a
+// file-backed (mmap'd) component and the app never holds the
+// WASM or the compiled bytes. `release()` drops the in-memory
+// component and keeps the file, so the next `acquire()` is a
+// cache hit unless the file went away or the WASM changed.
 //
 // Preparing a component writes one `gadget.compile` console
 // record when it ends. The steps it ran are fields of that record,
@@ -95,7 +96,7 @@ impl CachedComponent {
     /// and return a reference to it.
     ///
     /// With the component in memory, returns it at once. Otherwise
-    /// reads the WASM bytes from the gadget source, maps their cache
+    /// hashes the WASM bytes of the gadget source, maps their cache
     /// file or compiles them into it on a miss, and keeps the
     /// file-backed component; after a `release()` too, so a cache file
     /// that vanished or a rebuilt WASM is a miss like any other.
@@ -212,12 +213,12 @@ impl CachedComponent {
     /// hashes, check disk for a hit, compile on miss.
     /// Returns the loaded component and where it came from.
     fn load(&self, op: &Operation) -> anyhow::Result<(Component, Origin)> {
-        let wasm_bytes = op
-            .try_time("read", || self.source.read_wasm())
+        let (wasm_hash, wasm_bytes) = op
+            .try_time("read", || hash_wasm(self.source.as_ref()))
             .context("read WASM bytes from gadget source")?;
-        op.field("wasm_bytes", wasm_bytes.len());
+        op.field("wasm_bytes", wasm_bytes);
 
-        let filename = cache_filename(&self.runtime, &wasm_bytes);
+        let filename = cache_filename(&self.runtime, &wasm_hash);
         let cache_path = self.cache_dir.join(&filename);
 
         // Try cache hit first.
@@ -242,36 +243,40 @@ impl CachedComponent {
             }
         }
 
-        // Cache miss: the compile yields the bytes of the cache file,
-        // which is written and then mapped, so the compiled code is
-        // never loaded from the heap.
-        let compiled = self
-            .runtime
-            .precompile(&wasm_bytes, op)
+        // Cache miss: the compiled bytes go straight into a temporary
+        // file, which takes the cache name once it is whole and is mapped
+        // then, so the compiled code is never loaded from the heap.
+        //
+        // Writers of one directory may be other test or app processes, so
+        // each writes a file of its own. The name never ends in `.cwasm`:
+        // the prune of a concurrent acquire removes those. A failed compile
+        // drops the file.
+        std::fs::create_dir_all(&self.cache_dir).context("create compile-cache directory")?;
+        let mut staging = tempfile::Builder::new()
+            .prefix(&format!("{filename}."))
+            .suffix(".tmp")
+            .tempfile_in(&self.cache_dir)
+            .context("create a temp file in the compile-cache directory")?;
+        // The source is read a second time, as the hash took the first.
+        self.source
+            .read_wasm_with(&mut |wasm, length| {
+                self.runtime
+                    .precompile(wasm, length, staging.as_file_mut(), op)
+            })
             .context("compile WASM component")?;
 
-        let cwasm_bytes = op.try_time("write", || -> anyhow::Result<usize> {
-            std::fs::create_dir_all(&self.cache_dir).context("create compile-cache directory")?;
-
-            // Writers of one directory may be other test or app processes,
-            // so each writes a file of its own. The name never ends in
-            // `.cwasm`: the prune of a concurrent acquire removes those.
-            let mut staging = tempfile::Builder::new()
-                .prefix(&format!("{filename}."))
-                .suffix(".tmp")
-                .tempfile_in(&self.cache_dir)
-                .context("create a temp file in the compile-cache directory")?;
-            std::io::Write::write_all(&mut staging, &compiled)
-                .context("write serialized component to temp file")?;
+        let cwasm_bytes = op.try_time("write", || -> anyhow::Result<u64> {
+            let length = staging
+                .as_file()
+                .metadata()
+                .context("read the length of the compiled component")?
+                .len();
             staging
                 .persist(&cache_path)
                 .map_err(|error| error.error)
                 .context("rename temp file to cache entry")?;
-            Ok(compiled.len())
+            Ok(length)
         })?;
-        // The bytes are in the file now; they go before the file is mapped,
-        // so the two copies do not add up.
-        drop(compiled);
         op.field("cwasm_bytes", cwasm_bytes);
 
         let component = op
@@ -311,18 +316,33 @@ impl Origin {
 // Free functions
 // =========================================================
 
-/// Compute the cache filename from WASM bytes and runtime config.
+/// The BLAKE3 hash of the source's WASM component and the bytes it took,
+/// read as a stream. A stream shorter than the length the source states
+/// fails the compile, which counts.
+fn hash_wasm(source: &dyn GadgetSource) -> anyhow::Result<(blake3::Hash, u64)> {
+    let mut hasher = blake3::Hasher::new();
+    let mut hashed = 0;
+    source.read_wasm_with(&mut |wasm, length| {
+        hashed = std::io::copy(&mut std::io::Read::take(wasm, length), &mut hasher)
+            .context("read the WASM component")?;
+        Ok(())
+    })?;
+    Ok((hasher.finalize(), hashed))
+}
+
+/// Compute the cache filename from the WASM hash and runtime config.
 ///
 /// Format: `<blake3_of_wasm>.<engine_compat_hash>.cwasm`
-fn cache_filename(runtime: &WasmRuntime, wasm_bytes: &[u8]) -> String {
-    let wasm_hash = blake3::hash(wasm_bytes).to_hex();
+fn cache_filename(runtime: &WasmRuntime, wasm_hash: &blake3::Hash) -> String {
+    let wasm_hash = wasm_hash.to_hex();
     let engine_hash = runtime.engine_hash().0;
     format!("{wasm_hash}.{engine_hash}.cwasm")
 }
 
-/// How long a temporary file is left alone. A write of a compiled
-/// component takes a fraction of a second, so a temporary file older than
-/// this was left by a process that died while writing.
+/// How long a temporary file is left alone. A compile writes into its
+/// temporary file for at most the compile limit, two minutes by default,
+/// so a temporary file older than this was left by a process that died
+/// while writing.
 const TEMPORARY_FILE_GRACE: std::time::Duration = std::time::Duration::from_secs(60 * 60);
 
 /// Remove `.cwasm` files in `cache_dir` that don't match

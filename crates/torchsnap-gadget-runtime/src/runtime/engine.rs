@@ -8,7 +8,8 @@
 // Wraps the wasmtime `Engine` (one per process) and nothing
 // else. Provides three operations:
 //
-// - `precompile(wasm_bytes)` → the bytes of a compiled component
+// - `precompile(wasm, cwasm)` → a compiled component, streamed
+//   into the cache file
 // - `deserialize_component(path)` → `Component`
 // - `instantiate(gadget_id, component, &Log)`
 //   → `WasmGadgetInstance`
@@ -151,32 +152,61 @@ impl WasmRuntime {
         torchsnap_helper_compile::engine_hash(&self.engine)
     }
 
-    /// Compile WASM bytes into the bytes of a compiled component, which
-    /// `deserialize_component` maps once they are in a file. The compiled
-    /// code is never loaded from the heap. The steps go into `op`.
-    pub(crate) fn precompile(&self, wasm_bytes: &[u8], op: &Operation) -> anyhow::Result<Vec<u8>> {
+    /// Compile the `length` bytes of WASM that `wasm` yields into a
+    /// compiled component, written into `cwasm` as it arrives.
+    /// `deserialize_component` maps it once it is in a file,
+    /// so the compiled code is never loaded from the heap, and the app
+    /// holds neither the WASM nor the compiled bytes. The steps go into
+    /// `op`.
+    pub(crate) fn precompile(
+        &self,
+        wasm: &mut dyn std::io::Read,
+        length: u64,
+        cwasm: &mut dyn std::io::Write,
+        op: &Operation,
+    ) -> anyhow::Result<()> {
         match &self.compiler {
             Compiler::Helper(program) => {
                 let _slot = self.compile_slots.take();
                 compile_in_helper(
                     program.as_ref(),
                     &self.engine_hash(),
-                    wasm_bytes,
+                    wasm,
+                    length,
+                    cwasm,
                     self.limits.compile,
                     op,
                 )
             }
             #[cfg(any(test, feature = "test-support"))]
-            Compiler::InProcess => op.try_time("compile", || self.precompile_here(wasm_bytes)),
+            Compiler::InProcess => {
+                op.try_time("compile", || self.precompile_here(wasm, length, cwasm))
+            }
         }
     }
 
-    /// [`Self::precompile`] in this process.
+    /// [`Self::precompile`] in this process, which holds both the WASM and
+    /// the compiled bytes. Only tests compile here.
     #[cfg(any(test, feature = "test-support"))]
-    fn precompile_here(&self, wasm_bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
-        self.engine
-            .precompile_component(wasm_bytes)
-            .map_err(CompileFailed::wrap)
+    fn precompile_here(
+        &self,
+        wasm: &mut dyn std::io::Read,
+        length: u64,
+        cwasm: &mut dyn std::io::Write,
+    ) -> anyhow::Result<()> {
+        use std::io::Read as _;
+
+        let mut bytes = Vec::new();
+        wasm.take(length)
+            .read_to_end(&mut bytes)
+            .context("read the WASM component")?;
+        let compiled = self
+            .engine
+            .precompile_component(&bytes)
+            .map_err(CompileFailed::wrap)?;
+        cwasm
+            .write_all(&compiled)
+            .context("write the compiled component")
     }
 
     /// Compile WASM bytes into a heap-allocated `Component`, for tests
@@ -205,7 +235,8 @@ impl WasmRuntime {
                 return;
             }
             let bytes = self
-                .precompile_here(wasm_bytes)
+                .engine
+                .precompile_component(wasm_bytes)
                 .expect("the fixture compiles");
             let partial = dir.join(format!("fixture.cwasm.{}", std::process::id()));
             std::fs::write(&partial, bytes).expect("the compiled fixture is written");
