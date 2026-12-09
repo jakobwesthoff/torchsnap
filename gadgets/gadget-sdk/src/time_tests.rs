@@ -114,3 +114,17 @@ fn a_fresh_fake_clock_stands_still_between_readings() {
 
     assert_eq!(Instant::now(), Instant::now());
 }
+
+#[test]
+fn the_local_time_is_the_hosts() {
+    let fakes = crate::testing::fakes();
+    fakes.set_local_now(1_796_774_400, -18_000);
+
+    assert_eq!(
+        local_now(),
+        LocalTime {
+            unix_seconds: 1_796_774_400,
+            utc_offset_seconds: -18_000,
+        }
+    );
+}

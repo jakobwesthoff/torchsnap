@@ -821,7 +821,7 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
                 version = "1.0.0"
                 wasm = "gadget.wasm"
                 icon = "heroicons:beaker"
-                api = "0.14"
+                api = "0.15"
                 [[permissions.command]]
                 binary = "git"
                 argv = [{ kind = "enum", values = ["status", "log"] }]

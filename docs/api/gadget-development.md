@@ -13,16 +13,18 @@ gadget exports and the types the exports share (ADR 0026). The Rust SDK
 types in front of them. When this guide and the WIT disagree, the WIT
 wins.
 
-The gadget API is at version 0.14: both packages, the SDK crate
+The gadget API is at version 0.15: both packages, the SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` are
-`0.14.0` (ADR 0026), and a manifest declares `api = "0.14"`. The cut from
-0.13 gave the `full`, `too-large` and `busy` cases of `sql-error` a text,
-like the other cases, so the error of a statement whose failure made
-SQLite roll back the transaction can say so (ADR 0070). A gadget built for
-0.13 does not load: set `api = "0.14"` and build it again against the 0.14
-SDK with `cargo torchsnap build`. Code that matches `SqlError::Full`,
-`TooLarge` or `Busy` matches `Full(_)`, `TooLarge(_)` or `Busy(_)` now.
-The cut from 0.12 to 0.13 added `pick_file`, which asks the user for a
+`0.15.0` (ADR 0026), and a manifest declares `api = "0.15"`. The cut from
+0.14 added `local-now` to `platform` (`time::local_now` in the SDK), the
+host's time with its UTC offset, so a gadget can tell the local date. A
+gadget built for 0.14 does not load: set `api = "0.15"` and build it
+again against the 0.15 SDK with `cargo torchsnap build`. The cut from
+0.13 to 0.14 gave the `full`, `too-large` and `busy` cases of `sql-error`
+a text, like the other cases, so the error of a statement whose failure
+made SQLite roll back the transaction can say so (ADR 0070): code that
+matched `SqlError::Full`, `TooLarge` or `Busy` matches `Full(_)`,
+`TooLarge(_)` or `Busy(_)`. The cut from 0.12 to 0.13 added `pick_file`, which asks the user for a
 file, the manifest table `[query]` with `root = false`, batch statements
 and transactions in `sql-storage` and file readers in `filesystem`. Until the
 packages reach 1.0.0, every change to a package's WIT takes its next
@@ -1902,7 +1904,11 @@ in a task is a [crash](#crashes).
 
 `time::now_unix_ms()` and `time::now_unix_seconds()` read the clock as an
 `i64` count since the Unix epoch. They wait for nothing and need no
-permission. A clock set before 1970 reads as 0.
+permission. A clock set before 1970 reads as 0. They are UTC: the
+component has no time zone. `time::local_now()` asks the host for the
+time with the offset of its time zone from UTC at that instant, so the
+local date and time of day are `unix_seconds + utc_offset_seconds`
+(see [`platform`](#platform)).
 
 ### What a task can await
 
@@ -2594,8 +2600,9 @@ lists the `notify` calls the gadget made, with the session each named.
 answers: the clipboard (`clipboard_text`, `clipboard_writes`,
 `fail_clipboard`), the opener (`opened`, `fail_opener`), settings
 (`set_setting`), frecency (`set_frecency`), files and assets (`put_file`,
-`put_asset`, `assets_read`), the platform and path variables
-(`set_platform`, `set_path_variable`), HTTP (`http_requests`,
+`put_asset`, `assets_read`), the platform, the local time and path
+variables (`set_platform`, `set_local_now`, whose default is the Unix
+epoch in UTC, `set_path_variable`), HTTP (`http_requests`,
 `http_urls`), website metadata (`set_website`), requests
 (`started_requests`, `cancelled_requests`, `refuse_next_start` to make
 the next start of a kind fail with a `StartError`, and `finish_http`,
@@ -2700,7 +2707,7 @@ description = "Short one-liner"
 version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.14"                 # required; written by `cargo torchsnap build`
+api         = "0.15"                 # required; written by `cargo torchsnap build`
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -2716,7 +2723,7 @@ Install an updated version of the gadget.", and the install review
 refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
-the versions: "built for gadget API 0.13, this Torchsnap needs 0.14,
+the versions: "built for gadget API 0.14, this Torchsnap needs 0.15,
 rebuild the gadget against the current SDK". A manifest without `api`
 does not load and says so (ADR 0056). A component that declares the
 host's `api` but imports another version of an interface fails to link
@@ -3790,7 +3797,18 @@ match platform::current_os() {
 }
 ```
 
-No permission required.
+`local-now` (`time::local_now()` in the SDK) is the host's clock with the
+offset of the host's time zone from UTC at that instant. WASI gives a
+component the UTC clock but no time zone:
+
+```rust
+let now = time::local_now();
+let local_seconds = now.unix_seconds + i64::from(now.utc_offset_seconds);
+```
+
+No permission required. Every gadget can therefore learn the user's UTC
+offset without a grant, and a gadget with network access could send it
+out with whatever else it sends.
 
 ### `path_resolver` (WIT `path-resolver`)
 
@@ -3969,7 +3987,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.14"
+api = "0.15"
 
 [permissions]
 clipboard = true

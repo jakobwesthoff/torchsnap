@@ -144,6 +144,28 @@ fn the_platform_is_macos_on_apple_silicon_unless_set() {
     assert!(matches!(platform::current_arch(), Arch::X86_64));
 }
 
+#[test]
+fn the_local_time_is_the_epoch_in_utc_unless_set() {
+    use crate::time::{LocalTime, local_now};
+
+    let fakes = fakes();
+    assert_eq!(
+        local_now(),
+        LocalTime {
+            unix_seconds: 0,
+            utc_offset_seconds: 0,
+        }
+    );
+    fakes.set_local_now(1_796_774_400, 3600);
+    assert_eq!(
+        local_now(),
+        LocalTime {
+            unix_seconds: 1_796_774_400,
+            utc_offset_seconds: 3600,
+        }
+    );
+}
+
 // ---- files, assets, path templates ------------------------
 
 #[test]

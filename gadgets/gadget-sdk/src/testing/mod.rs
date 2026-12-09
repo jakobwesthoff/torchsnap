@@ -198,6 +198,17 @@ impl Fakes {
         });
     }
 
+    /// What `time::local_now` reads: the host's time and its offset from
+    /// UTC. It stays where the test put it.
+    pub fn set_local_now(&self, unix_seconds: i64, utc_offset_seconds: i32) {
+        state::with(|s| {
+            s.local_now = crate::time::LocalTime {
+                unix_seconds,
+                utc_offset_seconds,
+            };
+        });
+    }
+
     /// What `${name}` resolves to in a path template.
     pub fn set_path_variable(&self, name: &str, value: &str) {
         state::with(|s| s.path_variables.insert(name.to_owned(), value.to_owned()));

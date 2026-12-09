@@ -7437,7 +7437,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-manifest"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "globset",
@@ -7530,7 +7530,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-sql"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "rusqlite",
@@ -7539,7 +7539,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-tool"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "cargo_metadata",
  "clap",
@@ -7552,7 +7552,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-ui"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "nucleo-matcher",
  "serde",
@@ -7565,7 +7565,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-gadget-ui-host"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7605,7 +7605,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-link"
-version = "0.14.0"
+version = "0.15.0"
 
 [[package]]
 name = "torchsnap-markdown"
@@ -7707,7 +7707,7 @@ dependencies = [
 
 [[package]]
 name = "torchsnap-ui-kit"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "serde",
  "unicode-normalization",

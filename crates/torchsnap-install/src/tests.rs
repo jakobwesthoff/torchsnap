@@ -215,7 +215,7 @@ fn install_rejects_a_name_that_looks_like_an_installed_gadget_and_publishes_noth
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.14"
+            api = "0.15"
         "#;
     let (_second, renamed) = torchsnap_gadget_services::gadget_source::test_helpers::write_archive(
         manifest,

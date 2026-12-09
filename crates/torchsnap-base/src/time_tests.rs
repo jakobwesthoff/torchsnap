@@ -67,3 +67,34 @@ fn a_time_too_far_ahead_for_an_i64_saturates() {
         assert_eq!(unix_ms(time), i64::MAX);
     }
 }
+
+#[test]
+fn the_local_time_lies_between_two_readings_of_the_system_clock() {
+    let before = system_unix_ms() / 1000;
+    let read = local_now();
+    let after = system_unix_ms() / 1000;
+
+    assert!(
+        (before..=after).contains(&read.unix_seconds),
+        "{} outside {before}..={after}",
+        read.unix_seconds
+    );
+}
+
+/// The offset is the one chrono's `Local` names for that instant, as for
+/// the launcher's `time` primitive.
+#[test]
+fn the_local_offset_is_the_time_zones_offset_at_that_instant() {
+    use chrono::{Offset, TimeZone};
+
+    let read = local_now();
+    let zone = chrono::Local
+        .timestamp_opt(read.unix_seconds, 0)
+        .single()
+        .expect("a Unix time has one local time");
+
+    assert_eq!(
+        read.utc_offset_seconds,
+        zone.offset().fix().local_minus_utc()
+    );
+}

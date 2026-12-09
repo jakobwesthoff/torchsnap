@@ -34,6 +34,30 @@ pub fn now_unix_seconds() -> i64 {
 }
 
 // =========================================================
+// The local time
+// =========================================================
+
+/// The host's time and the offset of its time zone from UTC at that
+/// instant. The local date and time of day are those of
+/// `unix_seconds + utc_offset_seconds` read as UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalTime {
+    pub unix_seconds: i64,
+    pub utc_offset_seconds: i32,
+}
+
+/// The host's time with its UTC offset. The component's own clock
+/// ([`now_unix_ms`]) has no time zone, so the local date comes from
+/// here.
+pub fn local_now() -> LocalTime {
+    let now = crate::imports::platform::local_now();
+    LocalTime {
+        unix_seconds: now.unix_seconds,
+        utc_offset_seconds: now.utc_offset_seconds,
+    }
+}
+
+// =========================================================
 // The monotonic clock
 // =========================================================
 

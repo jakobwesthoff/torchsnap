@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- For gadget authors: `time::local_now()` (`local-now` in the WIT's
+  `platform`) gives the host's time with the offset of the user's time
+  zone from UTC, so a gadget can tell the local date. It needs no
+  permission, so every gadget can learn the UTC offset. Tests set it with
+  `Fakes::set_local_now`.
+
 ### Changed
 
+- For gadget authors: the gadget API is at 0.15. A gadget built for 0.14
+  does not load: set `api = "0.15"` and build it again with
+  `cargo torchsnap build`.
 - A gadget view in the launcher is as tall as what it shows, up to the
   height of a full page of results, and the launcher shrinks with it: the
   Calculator with one answer or the Emoji Picker with a few matches no

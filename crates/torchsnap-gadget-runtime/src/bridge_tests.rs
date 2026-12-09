@@ -2857,7 +2857,7 @@ description = "broken wasm"
 version = "0.0.0"
 wasm = "bad.wasm"
 icon = "heroicons:x-mark"
-api = "0.14"
+api = "0.15"
 "#,
     )
     .expect("write manifest");
@@ -2906,7 +2906,7 @@ description = "missing migration"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.14"
+api = "0.15"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -2951,7 +2951,7 @@ description = "a bound"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.14"
+api = "0.15"
 
 [storage.sql]
 migrations = []
@@ -5476,7 +5476,7 @@ description = "gadget with sql config"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.14"
+api = "0.15"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]
@@ -6329,7 +6329,7 @@ description = "gadget with sql config"
 version = "0.0.0"
 wasm = "minimal_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.14"
+api = "0.15"
 
 [storage.sql]
 migrations = ["migrations/001_init.sql"]

@@ -6,7 +6,7 @@ The host (`torchsnap-gadget-host` and the crates below it) loads them at runtime
 every capability they reach for, and streams their search results to
 the launcher.
 
-The WIT is two packages, both at 0.14.0 (ADR 0026). `torchsnap:host`
+The WIT is two packages, both at 0.15.0 (ADR 0026). `torchsnap:host`
 (`wit/deps/host/host.wit`) holds the services a gadget imports and uses
 no gadget type. `torchsnap:gadget` holds the gadget's exports and the
 types they share. Until the packages reach 1.0.0, each change to a
@@ -15,8 +15,8 @@ gadgets of the `gadgets/` workspace and the test fixtures are rebuilt
 with it (ADR 0026). `HOST_GADGET_API` (`gadgets/gadget-manifest/src/api.rs`)
 holds the version of each package the host registers, and
 `GADGET_PACKAGE_API` is the `major.minor` that a manifest's `api` names,
-`"0.14"`. The Rust SDK crate `torchsnap-gadget-sdk` and the model crate
-`torchsnap-gadget-ui` carry the same version, 0.14.0 (ADR 0026).
+`"0.15"`. The Rust SDK crate `torchsnap-gadget-sdk` and the model crate
+`torchsnap-gadget-ui` carry the same version, 0.15.0 (ADR 0026).
 
 A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
@@ -63,20 +63,20 @@ From `torchsnap-gadget.wit`:
 
 ```
 world gadget {
-  import torchsnap:host/logging@0.14.0;
-  import torchsnap:host/clipboard@0.14.0;
-  import torchsnap:host/sql-storage@0.14.0;
-  import torchsnap:host/frecency@0.14.0;
-  import torchsnap:host/settings@0.14.0;
-  import torchsnap:host/opener@0.14.0;
-  import torchsnap:host/requests@0.14.0;
-  import torchsnap:host/http@0.14.0;
-  import torchsnap:host/filesystem@0.14.0;
-  import torchsnap:host/assets@0.14.0;
-  import torchsnap:host/command@0.14.0;
-  import torchsnap:host/platform@0.14.0;
-  import torchsnap:host/path-resolver@0.14.0;
-  import torchsnap:host/website-metadata@0.14.0;
+  import torchsnap:host/logging@0.15.0;
+  import torchsnap:host/clipboard@0.15.0;
+  import torchsnap:host/sql-storage@0.15.0;
+  import torchsnap:host/frecency@0.15.0;
+  import torchsnap:host/settings@0.15.0;
+  import torchsnap:host/opener@0.15.0;
+  import torchsnap:host/requests@0.15.0;
+  import torchsnap:host/http@0.15.0;
+  import torchsnap:host/filesystem@0.15.0;
+  import torchsnap:host/assets@0.15.0;
+  import torchsnap:host/command@0.15.0;
+  import torchsnap:host/platform@0.15.0;
+  import torchsnap:host/path-resolver@0.15.0;
+  import torchsnap:host/website-metadata@0.15.0;
   import tree;             // type-only
   import ui-types;         // type-only
   import catalog;          // publish (the gadget's always-on entries)
@@ -466,7 +466,7 @@ uses when it starts.
 | `settings` | always | Scoped to `gadgets.<id>.*`; JSON-encoded values. |
 | `frecency` | always | Read-only top-N by score, of the result list or of one view (`top-items(view, limit)`); tracking happens automatically host-side. |
 | `assets` | always | Spatial guarantee: paths validated to stay inside the gadget root. |
-| `platform` | always | OS / arch detection. |
+| `platform` | always | OS / arch detection, the local time with its UTC offset. |
 | `path-resolver` | `[permissions] path-resolver = true` | `${...}` substitution against host-resolved paths. |
 | `sql-storage` | `[storage.sql]` | Per-gadget SQLite at `gadget-home/<id>/sql/storage.sqlite3`. |
 | `opener` | `[permissions.opener]` | Per-capability flags: `schemes`, `open-path`, `reveal-path`. |

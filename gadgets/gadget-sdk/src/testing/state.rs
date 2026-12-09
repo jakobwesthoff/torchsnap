@@ -177,6 +177,8 @@ pub(crate) struct State {
     pub assets_read: Vec<String>,
     pub os: Os,
     pub arch: Arch,
+    /// What `local-now` answers: the Unix epoch in UTC until a test sets it.
+    pub local_now: crate::time::LocalTime,
     pub path_variables: HashMap<String, String>,
     pub http_requests: Vec<HttpRequest>,
     pub website: HashMap<String, LookupResult>,
@@ -241,6 +243,10 @@ impl Default for State {
             assets_read: Vec::new(),
             os: Os::Macos,
             arch: Arch::Aarch64,
+            local_now: crate::time::LocalTime {
+                unix_seconds: 0,
+                utc_offset_seconds: 0,
+            },
             path_variables: HashMap::new(),
             http_requests: Vec::new(),
             website: HashMap::new(),

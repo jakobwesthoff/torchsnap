@@ -30,6 +30,26 @@ pub fn now_unix_seconds() -> i64 {
     now_unix_ms() / 1000
 }
 
+/// The present and the offset of the local time zone from UTC at that
+/// instant, which decides the calendar day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalNow {
+    pub unix_seconds: i64,
+    pub utc_offset_seconds: i32,
+}
+
+/// The system clock and the local time zone, read through chrono's
+/// `Local` like the launcher's `time` primitive, so a gadget's date and
+/// the launcher's agree.
+pub fn local_now() -> LocalNow {
+    use chrono::Offset;
+    let now = chrono::Local::now();
+    LocalNow {
+        unix_seconds: now.timestamp(),
+        utc_offset_seconds: now.offset().fix().local_minus_utc(),
+    }
+}
+
 #[cfg(test)]
 #[path = "time_tests.rs"]
 mod tests;

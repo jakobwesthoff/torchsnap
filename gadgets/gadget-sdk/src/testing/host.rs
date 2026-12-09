@@ -793,6 +793,13 @@ pub mod platform {
     pub fn current_arch() -> Arch {
         state::with(|s| s.arch.clone())
     }
+
+    pub fn local_now() -> LocalTime {
+        state::with(|s| LocalTime {
+            unix_seconds: s.local_now.unix_seconds,
+            utc_offset_seconds: s.local_now.utc_offset_seconds,
+        })
+    }
 }
 
 pub mod path_resolver {

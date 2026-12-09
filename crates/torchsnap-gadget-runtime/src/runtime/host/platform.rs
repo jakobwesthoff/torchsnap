@@ -6,9 +6,9 @@
 // Platform host import
 //
 // Stateless. Returns the host's OS and CPU architecture via
-// `cfg!()` macros at compile time. No permission gate, no
-// setters — the values are informational and don't widen
-// the sandbox.
+// `cfg!()` macros at compile time, and the local time. No
+// permission gate, no setters: the values are informational
+// and don't widen the sandbox.
 // =========================================================
 
 use crate::bindings;
@@ -39,6 +39,14 @@ impl bindings::torchsnap::host::platform::Host for GadgetState {
             Arch::Aarch64
         } else {
             Arch::Other(std::env::consts::ARCH.to_string())
+        }
+    }
+
+    fn local_now(&mut self) -> bindings::torchsnap::host::platform::LocalTime {
+        let now = torchsnap_base::time::local_now();
+        bindings::torchsnap::host::platform::LocalTime {
+            unix_seconds: now.unix_seconds,
+            utc_offset_seconds: now.utc_offset_seconds,
         }
     }
 }
