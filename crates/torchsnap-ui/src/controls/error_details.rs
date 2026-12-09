@@ -2,20 +2,17 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The `ErrorDetails`: the reason of a failure in a box and a button that
-//! copies the full detail, so a person can send it along.
+//! The `ErrorDetails`: the reason of a failure in an error banner and a
+//! button that copies the full detail, so a person can send it along.
 
 use crate::flex::{h_flex, v_flex};
-use crate::text::label::ScaleStyled;
 use gpui::{
-    App, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, div, px,
+    App, InteractiveElement, IntoElement, ParentElement, RenderOnce, SharedString, Styled, Window,
+    div, px,
 };
-use torchsnap_ui_kit::tokens::TextSize;
 
 use super::CopyButton;
-use crate::a11y::{Accessible, Role};
-use crate::theme;
+use crate::layout::banner::{Banner, BannerKind};
 
 #[derive(IntoElement)]
 pub struct ErrorDetails {
@@ -45,28 +42,18 @@ impl ErrorDetails {
             copied_label: copied_label.into(),
         }
     }
-
-    /// The failure interrupts a screen reader and carries the reason as
-    /// its name, since the message is a string child it cannot see.
-    fn accessible(&self) -> Accessible {
-        Accessible::labelled(Role::Alert, self.message.clone())
-    }
 }
 
 impl RenderOnce for ErrorDetails {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let palette = theme::palette(cx);
+    fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        // The error banner gives the reason its colours, its icon and the
+        // alert that interrupts a screen reader.
         let selector = self.id.to_string();
-        let message_box = self
-            .accessible()
-            .apply(div().id(ElementId::from(self.id.clone())))
-            .debug_selector(move || selector)
-            .p(px(12.))
-            .rounded(crate::theme::metrics(cx).radius_md)
-            .bg(palette.surface_subtle)
-            .text_scale_size(TextSize::Md, &crate::theme::metrics(cx))
-            .text_color(palette.text_secondary)
-            .child(self.message);
+        let message_box = div().debug_selector(move || selector).child(Banner::new(
+            self.id.clone(),
+            BannerKind::Error,
+            self.message,
+        ));
         v_flex()
             .gap(px(8.))
             .child(message_box)

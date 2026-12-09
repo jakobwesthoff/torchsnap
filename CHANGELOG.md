@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is open over it.
   A gadget's view asks for the full height by setting its root's least
   height to 100 %.
+- When an update fails, the update window shows the reason in a red error
+  banner instead of a grey box. "Copy details" still copies the full
+  detail.
 
 ### Fixed
 
