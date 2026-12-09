@@ -16,10 +16,13 @@
 
 use gpui::WindowingRequest;
 use torchsnap_app::start::{self, AppStart};
-use torchsnap_app::{bridge, single_instance, update};
+use torchsnap_app::{bridge, helper_check, single_instance, update};
 
 fn main() {
     if let Some(code) = update::verify_mode() {
+        std::process::exit(code);
+    }
+    if let Some(code) = helper_check::run() {
         std::process::exit(code);
     }
     if let Some(code) = single_instance::guard() {

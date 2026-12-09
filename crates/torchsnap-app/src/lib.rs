@@ -13,6 +13,7 @@ pub mod bridge;
 pub mod crash;
 pub mod dock;
 pub mod file_log;
+pub mod helper_check;
 pub mod install;
 pub mod interaction;
 pub mod keymap;

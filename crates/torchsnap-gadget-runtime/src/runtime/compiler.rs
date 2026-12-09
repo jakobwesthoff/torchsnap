@@ -8,15 +8,20 @@
 //! does not start means a broken installation; the app never compiles in
 //! its own process.
 
+use std::path::Path;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use anyhow::Context as _;
 use serde_bytes::ByteBuf;
-use torchsnap_base::console::Operation;
+use torchsnap_base::console::{Collector, Operation};
 use torchsnap_base::helper::{CallError, Ended, Limits, Program, Supervisor};
-use torchsnap_helper_compile::{Compile, CompileRequest, EngineHash};
+use torchsnap_helper_compile::{ANSWER_COMPONENT, Compile, CompileRequest, EngineHash};
+use wasmtime::Store;
+use wasmtime::component::Linker;
 
-use super::CompileFailed;
+use super::engine::WasmRuntime;
+use super::{CompileFailed, into_anyhow};
 
 /// Where compiles run.
 pub enum Compiler {
@@ -121,6 +126,40 @@ fn status(ended: &Ended) -> String {
         Some(code) => format!("exit code {code}"),
         None => ended.status.to_string(),
     }
+}
+
+/// Compiles [`ANSWER_COMPONENT`] with `runtime`'s compiler, maps the
+/// result from a file in `dir` as a gadget's component is mapped, and
+/// calls its export. Only the call runs mapped code, so only it fails
+/// when this process may not run the code it maps.
+pub fn check_compiler(runtime: &WasmRuntime, dir: &Path) -> anyhow::Result<()> {
+    let op = Collector::new(false).log().op("compile.check");
+    let compiled = runtime.precompile(&ANSWER_COMPONENT, &op);
+    op.discard();
+    let path = dir.join("answer.cwasm");
+    std::fs::write(&path, compiled?).context("write the compiled check component")?;
+    let component = runtime.deserialize_component(&path)?;
+
+    let mut store = Store::new(runtime.engine(), ());
+    // The engine checks the epoch; no ticker runs outside a gadget call,
+    // so the deadline is never reached.
+    store.set_epoch_deadline(1);
+    let instance = Linker::new(runtime.engine())
+        .instantiate(&mut store, &component)
+        .map_err(into_anyhow)
+        .context("instantiate the check component")?;
+    let (answer,) = instance
+        .get_typed_func::<(), (u32,)>(&mut store, "answer")
+        .map_err(into_anyhow)
+        .context("find the check component's export")?
+        .call(&mut store, ())
+        .map_err(into_anyhow)
+        .context("run the check component's mapped code")?;
+    anyhow::ensure!(
+        answer == 42,
+        "the check component answered {answer}, not 42"
+    );
+    Ok(())
 }
 
 /// A counting semaphore over the compiles of one runtime.

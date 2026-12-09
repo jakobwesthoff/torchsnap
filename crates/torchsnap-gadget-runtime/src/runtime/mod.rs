@@ -78,7 +78,7 @@ mod session_request_tests;
 mod stdout_tests;
 
 pub use cached_component::{CachedComponent, compile_cache_dir};
-pub use compiler::Compiler;
+pub use compiler::{Compiler, check_compiler};
 pub use engine::WasmRuntime;
 pub use host::fs::FileReaderEntry;
 pub use host::sql::{SqlConfig, SqlHandleEntry, TransactionEntry};
