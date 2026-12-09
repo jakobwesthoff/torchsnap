@@ -37,6 +37,7 @@ futures = "0.3"
 gpui.workspace = true
 gpui_platform.workspace = true
 image = { version = "0.25", default-features = false, features = ["webp", "png", "ico", "jpeg", "gif"] }
+iana-time-zone = "0.1"
 libc = "0.2.191"
 log = { version = "0.4", features = ["kv"] }
 percent-encoding = "2"

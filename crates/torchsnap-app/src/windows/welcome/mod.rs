@@ -238,7 +238,7 @@ impl Welcome {
 fn load_mascot(size: f32, window: &Window, cx: &App) -> Option<Arc<RenderImage>> {
     let store = mascot::open_store(cx.global::<AppState>().platform.resources.as_ref())?;
     let file_size = mascot::file_size_for(size, window.scale_factor());
-    let name = mascot::image_name(torchsnap_core::mascot::pools::ORIGINAL_MASCOT, file_size);
+    let name = mascot::image_name(crate::mascot::pools::ORIGINAL_MASCOT, file_size);
     match mascot::decode(&store, &name, false) {
         Ok(image) => Some(image),
         Err(error) => {

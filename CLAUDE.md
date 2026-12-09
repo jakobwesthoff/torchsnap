@@ -113,7 +113,7 @@ config.
   `assets/mascot/` directory. A new mascot file type that the app reads
   must be added to `tools/build-mascot-pack` and to the pack check in
   `tools/verify-bundle`.
-- `crates/torchsnap-core/src/mascot/pools.rs` builds the pools from each
+- `crates/torchsnap-app/src/mascot/pools.rs` builds the pools from each
   mascot's `group` and `occasions`, the groups' `seasonal` flag and
   `assets/mascot/occasions.json` (order, condition name and share per
   occasion); `selection.rs` draws a character, then one of its

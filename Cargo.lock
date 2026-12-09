@@ -7297,6 +7297,7 @@ dependencies = [
  "gpui",
  "gpui_apple",
  "gpui_platform",
+ "iana-time-zone",
  "image",
  "libc",
  "log",

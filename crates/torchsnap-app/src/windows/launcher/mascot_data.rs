@@ -8,26 +8,26 @@
 //! `timezone-coordinates.json` in the mascot store, plus
 //! `occasions.json`, which ships inside the binary because it is code-side
 //! configuration of the draw (it names the conditions of
-//! `torchsnap_core::mascot::conditions`). The draw itself is core's
-//! `draw_mascot`: this module supplies its data, the clock and the
+//! `crate::mascot::conditions`). The draw itself is
+//! `crate::mascot::selection::draw_mascot`: this module supplies its data, the clock and the
 //! system's time zone.
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context as _, Result};
-use chrono::{DateTime, FixedOffset};
-use torchsnap_core::mascot::conditions::{ConditionContext, holds};
-use torchsnap_core::mascot::nighttime::{TimezoneCoordinates, system_location};
-use torchsnap_core::mascot::pools::{
+use crate::mascot::conditions::{ConditionContext, holds};
+use crate::mascot::nighttime::{TimezoneCoordinates, system_location};
+use crate::mascot::pools::{
     self, GroupInfo, MascotInfo as PoolInfo, ORIGINAL_MASCOT, build_mascot_pools, facts_of,
 };
-use torchsnap_core::mascot::selection::{DrawInput, MascotDraw, MascotFacts, MascotPools};
+use crate::mascot::selection::{DrawInput, MascotDraw, MascotFacts, MascotPools};
+use anyhow::{Context as _, Result};
+use chrono::{DateTime, FixedOffset};
 use torchsnap_platform::MascotStore;
 
 use crate::shared::launcher_parts::mascot::MascotInfo;
 
 /// The occasions in their priority order, named after the conditions of
-/// core's registry.
+/// `crate::mascot::conditions`.
 const OCCASIONS_JSON: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../assets/mascot/occasions.json"
@@ -139,7 +139,7 @@ impl MascotData {
             now,
             location: system_location(&self.time_zones),
         };
-        torchsnap_core::mascot::selection::draw_mascot(DrawInput {
+        crate::mascot::selection::draw_mascot(DrawInput {
             pools: &self.pools,
             mascots: &self.facts,
             holds: &|name| holds(name, &context),

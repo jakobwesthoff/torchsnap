@@ -23,7 +23,7 @@ fn table() -> TimezoneCoordinates {
 /// A local wall-clock time in a zone of the given UTC offset in hours.
 fn at(offset_hours: i32, month: u32, day: u32, hour: u32, minute: u32) -> DateTime<FixedOffset> {
     FixedOffset::east_opt(offset_hours * 3600)
-        .unwrap()
+        .expect("the offset is within a day")
         .with_ymd_and_hms(2026, month, day, hour, minute, 0)
         .unwrap()
 }
@@ -139,7 +139,7 @@ fn a_listed_zone_has_a_location() {
 
 #[test]
 fn a_malformed_table_is_an_error() {
-    let error = TimezoneCoordinates::from_json("[1, 2]").unwrap_err();
+    let error = TimezoneCoordinates::from_json("[1, 2]").expect_err("the table is malformed");
     assert!(error.to_string().contains("time zone table"));
 }
 

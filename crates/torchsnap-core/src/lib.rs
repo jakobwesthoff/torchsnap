@@ -38,4 +38,3 @@ pub use torchsnap_settings as settings;
 pub use torchsnap_storage as storage;
 
 pub use torchsnap_gadget_host::gadget_loader;
-pub mod mascot;

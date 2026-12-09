@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use gpui::Context;
 
-use torchsnap_core::mascot::selection::remember_shown;
+use crate::mascot::selection::remember_shown;
 
 #[derive(Default)]
 pub struct LauncherSession {

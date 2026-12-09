@@ -24,7 +24,7 @@ fn at(
     (year, month, day, hour, minute): (i32, u32, u32, u32, u32),
 ) -> DateTime<FixedOffset> {
     FixedOffset::east_opt(offset_hours * 3600)
-        .unwrap()
+        .expect("the offset is within a day")
         .with_ymd_and_hms(year, month, day, hour, minute, 0)
         .unwrap()
 }
@@ -35,7 +35,7 @@ fn at(
 
 #[test]
 fn every_occasion_names_a_registered_condition_and_every_condition_is_used() {
-    let occasions = parse_occasions(OCCASIONS_JSON).unwrap();
+    let occasions = parse_occasions(OCCASIONS_JSON).expect("the shipped occasions parse");
     for occasion in &occasions {
         assert!(
             condition(&occasion.condition).is_some(),
@@ -53,8 +53,8 @@ fn every_occasion_names_a_registered_condition_and_every_condition_is_used() {
 
 #[test]
 fn every_occasion_names_a_known_seasonal_group_exactly_once() {
-    let occasions = parse_occasions(OCCASIONS_JSON).unwrap();
-    let groups = parse_groups(GROUPS_JSON).unwrap();
+    let occasions = parse_occasions(OCCASIONS_JSON).expect("the shipped occasions parse");
+    let groups = parse_groups(GROUPS_JSON).expect("the shipped groups parse");
     for occasion in &occasions {
         assert!(
             groups.get(&occasion.group).is_some_and(|g| g.seasonal),
@@ -75,7 +75,7 @@ fn every_occasion_names_a_known_seasonal_group_exactly_once() {
 
 #[test]
 fn every_occasion_has_a_whole_percent_share_from_1_to_100() {
-    for occasion in parse_occasions(OCCASIONS_JSON).unwrap() {
+    for occasion in parse_occasions(OCCASIONS_JSON).expect("the shipped occasions parse") {
         assert!((1..=100).contains(&occasion.share), "{}", occasion.group);
     }
 }
@@ -134,7 +134,8 @@ fn an_unregistered_condition_never_holds() {
 // civil dusk around 18:40 and civil dawn around 06:25.
 #[test]
 fn full_moon_night_needs_the_moon_and_the_dark() {
-    let table = crate::mascot::nighttime::TimezoneCoordinates::from_json(TABLE_JSON).unwrap();
+    let table = crate::mascot::nighttime::TimezoneCoordinates::from_json(TABLE_JSON)
+        .expect("the shipped time zone table parses");
     let berlin = table.lookup("Europe/Berlin");
     let cases = [
         ("the night after the full moon", (2026, 3, 3, 23, 0), true),
@@ -160,7 +161,9 @@ fn full_moon_night_needs_the_moon_and_the_dark() {
 #[test]
 fn full_moon_night_describes_both_parts_of_its_window() {
     assert_eq!(
-        condition("full_moon_night").unwrap().description,
+        condition("full_moon_night")
+            .expect("full_moon_night is registered")
+            .description,
         "full moon within 1.5 days, dusk to dawn"
     );
 }

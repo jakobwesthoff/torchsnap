@@ -49,7 +49,11 @@ fn facts(keys: &[&str]) -> BTreeMap<String, MascotFacts> {
             (
                 (*key).to_owned(),
                 MascotFacts {
-                    character: key.split('-').next().unwrap().to_owned(),
+                    character: key
+                        .split('-')
+                        .next()
+                        .expect("a split yields a first piece")
+                        .to_owned(),
                     nsfw: key.ends_with("-nsfw"),
                 },
             )
@@ -63,7 +67,7 @@ fn strings(items: &[&str]) -> Vec<String> {
 
 fn now() -> DateTime<FixedOffset> {
     FixedOffset::east_opt(3600)
-        .unwrap()
+        .expect("the offset is within a day")
         .with_ymd_and_hms(2026, 12, 24, 22, 14, 0)
         .unwrap()
 }

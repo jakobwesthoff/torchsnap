@@ -17,6 +17,7 @@ pub mod install;
 pub mod interaction;
 pub mod keymap;
 pub mod log;
+pub mod mascot;
 pub mod models;
 pub mod platform;
 pub mod ports;

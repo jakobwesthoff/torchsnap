@@ -173,9 +173,9 @@ struct Shipped {
 }
 
 fn shipped() -> Shipped {
-    let data = parse_mascots(MASCOTS_JSON).unwrap();
-    let groups = parse_groups(GROUPS_JSON).unwrap();
-    let occasions = parse_occasions(OCCASIONS_JSON).unwrap();
+    let data = parse_mascots(MASCOTS_JSON).expect("the shipped mascot data parses");
+    let groups = parse_groups(GROUPS_JSON).expect("the shipped groups parse");
+    let occasions = parse_occasions(OCCASIONS_JSON).expect("the shipped occasions parse");
     let pools = build_mascot_pools(&data, &groups, &occasions);
     Shipped {
         data,
@@ -248,7 +248,7 @@ fn a_christmas_draw_on_the_shipped_data_can_pick_a_christmas_costume() {
     let shipped = shipped();
     let mascots = facts_of(&shipped.data);
     let now = FixedOffset::east_opt(3600)
-        .unwrap()
+        .expect("the offset is within a day")
         .with_ymd_and_hms(2026, 12, 24, 12, 0, 0)
         .unwrap();
     let ctx = ConditionContext {
@@ -274,19 +274,19 @@ fn a_christmas_draw_on_the_shipped_data_can_pick_a_christmas_costume() {
 fn malformed_data_is_an_error_naming_the_file() {
     assert!(
         parse_mascots("[]")
-            .unwrap_err()
+            .expect_err("the data is malformed")
             .to_string()
             .contains("mascot data")
     );
     assert!(
         parse_groups("[]")
-            .unwrap_err()
+            .expect_err("the data is malformed")
             .to_string()
             .contains("mascot groups")
     );
     assert!(
         parse_occasions("{}")
-            .unwrap_err()
+            .expect_err("the data is malformed")
             .to_string()
             .contains("occasions")
     );

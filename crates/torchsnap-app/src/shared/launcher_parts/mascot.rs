@@ -6,7 +6,7 @@
 //! where it goes, and its pixels.
 //!
 //! Which variant to show is decided elsewhere: the draw lives in
-//! `torchsnap_core::mascot` and the launcher's lifecycle in
+//! `crate::mascot` and the launcher's lifecycle in
 //! `windows/launcher/mascot_lifecycle.rs`. Placement follows
 //! `src/launcher/placement.ts` at `7181e771`.
 
@@ -63,7 +63,7 @@ pub struct Anchor {
 }
 
 /// The fields of a `mascots.json` entry the launcher reads. The draw's
-/// own view of the same file is `torchsnap_core::mascot::pools`.
+/// own view of the same file is `crate::mascot::pools`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct MascotInfo {
     /// Shown by the info overlay.
