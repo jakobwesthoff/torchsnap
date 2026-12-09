@@ -34,9 +34,7 @@ module of `torchsnap-builtin-gadgets`, and `gadget_loader` registers both:
 `register_builtin_gadgets` the built-in gadgets, `load_wasm_gadgets` the WASM
 gadgets from the system, dev and user gadget directories.
 
-The `test-support` feature exposes `GadgetHost::bundled_dev_ids` to the tests
-of other crates. Only dev-dependencies enable it. The time limit of a
-gadget's database migrations is `ProvisioningContext::migration_limit`; the app
+The time limit of a gadget's database migrations is `ProvisioningContext::migration_limit`; the app
 passes `MIGRATION_TIMEOUT`.
 
 ## Getting started

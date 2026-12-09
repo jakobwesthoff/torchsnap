@@ -1137,7 +1137,7 @@ impl GadgetHost {
         &self.bundled_names
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub fn bundled_dev_ids(&self) -> Vec<GadgetId> {
         self.bundled_dev_ids
             .read()

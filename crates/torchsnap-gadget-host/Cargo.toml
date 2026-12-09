@@ -6,11 +6,6 @@ license = "MPL-2.0"
 publish = false
 description = "The gadget host: registration and lifecycle of all gadgets, settings dispatch, shortcuts, search routing and actions"
 
-[features]
-# What the host's tests of other crates need to reach:
-# `GadgetHost::bundled_dev_ids`. Only dev-dependencies may enable it.
-test-support = []
-
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }
