@@ -51,10 +51,33 @@ The trial `Cargo.lock` has 56 added and 50 removed packages and no git source le
 
 No copyleft and no package without a licence. The MPL-2.0 packages in the lockfile (`cssparser`, `dwrote`, `nucleo-matcher`, `option-ext`, `cbindgen` and others) were there before. The Apple crates need `core-text` 21, `objc2-core-text` 0.3.2 and `pathfinder_geometry` 0.5.1, all permissive and resolved for `aarch64-apple-darwin`. Repeat the check on the final lockfile of the real change, since CLAUDE.md asks for the exact versions that land.
 
+## Design of the asynchronous open (decided 2026-12-09)
+
+Why upstream changed it: Zed PR #66285 made window creation asynchronous so that a window opened from a window callback no longer sees the window stack in a reentrant, wrong state, and so creation can later move off the main thread. The PR names the cost itself: "singleton windows now require the caller to track a pending request". GPUI offers no helper for that; Zed adds one `Pending*` global per window (settings, about, profiler). In 0.3.0, `App::open_window` only spawns a task on the foreground executor that calls the crate-private `open_window_sync` on its next turn.
+
+Ways considered:
+
+- Patch or fork GPUI to make `open_window_sync` public: rejected. It is the kind of API hack the project does not do, and it would drop the upstream reentrancy fix.
+- One pending global per window, as Zed does: rejected. It repeats the same logic in every window.
+- One "opening" state in our registry: chosen. Every window already opens through `registry::open`, so this is solved once for all windows.
+
+The design Jakob agreed to:
+
+- The registry gets a third state per window id beside `open` and `closing`: `opening`, which holds the task of the pending open.
+- The build closure puts the handle into `open` (`window.window_handle()` is available there). It runs synchronously inside the creation, so either the creation never happened or the window is in the registry in the same update. No window can exist that the registry does not know.
+- A second `open` of an id that is `opening` creates no window. It keeps the parameters; the latest request wins (decided). Once the window exists they are applied through `reopen`, the path an already open window takes today.
+- `close` of an id that is `opening` removes the entry, which drops the task; GPUI cancels a dropped pending request, so no window appears.
+- A quit while opening: GPUI refuses the request ("app is quitting"); the registry logs it and clears the entry.
+- What follows the creation (activate the app, bring the window forward, `show_panel`, `sync_close_button`, `count_creation`, `count_shown`) runs in the task's continuation and checks `is_open_window` first, as `present_panel` already does.
+- The control channel's `window_open` (`adapters/control_host.rs`, around line 325) gets a oneshot receiver from the registry and waits on it on the control thread, so it answers only after the window exists or the open failed. The main thread does not block.
+- All other callers keep `open(request, cx) -> Result<(), ShellError>` and fire and forget. Errors known at once (`NotRegistered`, `Unavailable`, `WrongRequest`) stay synchronous; `OpenFailed` is logged by the registry.
+- The control channel's window list does not show an `opening` window as open (decided); `window_open` waits anyway.
+- Tests: an `open` helper in `shell/testing.rs` that opens and parks the executor, so the existing tests change in one place. New tests for a double open while opening, a close while opening, a quit while opening and the control channel waiting.
+
 ## Plan
 
 1. Switch `Cargo.toml` and the manifests, apply the renames, regenerate `Cargo.lock`, repeat the licence check. On Linux, a stub for the open (as in the trial) keeps the tree compiling while step 2 is written.
-2. Make the window open in `registry.rs` asynchronous. Keep the pending request in the registry per window id (the task must stay alive, or the request is cancelled), so a second `open` of the same id while it is pending reopens with the new parameters instead of opening twice, and `close` and quit while pending are defined. Move the code after the call (insert into `open`, `sync_close_button`, `activate_app`, `count_creation`, `count_shown`, `show_panel`) into the continuation. Decide what `open` returns: the synchronous errors (`Unavailable`, `NotRegistered`) can stay, `OpenFailed` arrives later and must be logged and, for the control API (`control_host.rs` line 325), answered once the window exists. Write the tests first (a test for a double open while pending, for a close while pending, for a quit while pending), then move the existing tests to an `open` helper that parks the executor, so the 467 failing tests change in one place.
+2. Make the window open in `registry.rs` asynchronous as described in "Design of the asynchronous open". Write the new tests first, then move the existing tests to the parking `open` helper.
 3. Docs: `Cargo.toml` comment, `docs/development.md`, `ci.yml` comment, `CHANGELOG.md`, the new ADR amending ADR 0033.
 4. `just fullcycle` on Linux, then everything in "On the Mac".
 
@@ -72,7 +95,7 @@ Nothing of the Apple code could be built on Linux. To do there:
 
 ## Risks
 
-- The async open changes ordering at run time: a hotkey pressed twice, a close or quit while a window is pending, a control request that returns before the window exists. The tests of the registry are the guard; they need the new cases first.
+- The async open changes ordering at run time: a hotkey pressed twice, a close or quit while a window is pending, a control request that returns before the window exists. The design above answers each case; the new registry tests are the guard and come first.
 - macOS pixels and build script are unverified (see above).
 - crates.io may lag `main`. A fix that only `main` has needs `[patch.crates-io]` entries for all GPUI crates together, since they pin each other with `=0.3.0`; the repository's workspace version is 0.3.0, so such a patch resolves. The release cadence of the standalone repository is unknown; `gpui` 0.2.2 on crates.io dates from 2025-10-22 and is an older snapshot.
 - Rust: the trial built with `rust-toolchain.toml` as it is (1.100.0).
