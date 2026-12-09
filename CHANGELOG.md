@@ -47,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reason. Without its compiler process, Torchsnap shows each gadget that
   needs a compile as one that could not be compiled and asks for a
   reinstall.
+- Gadgets are compiled with Cranelift instead of Winch. Their code
+  answers a view call 1.3 to 2.4 times faster in our measurements, and
+  the compiler's higher peak memory stays in the compile process. The
+  first start after the update compiles every gadget once more.
 
 ### Fixed
 

@@ -1409,6 +1409,7 @@ dependencies = [
  "libm",
  "log",
  "postcard",
+ "pulley-interpreter",
  "regalloc2",
  "rustc-hash 2.1.4",
  "serde",
@@ -1429,6 +1430,7 @@ dependencies = [
  "cranelift-codegen-shared",
  "cranelift-srcgen",
  "heck 0.5.0",
+ "pulley-interpreter",
 ]
 
 [[package]]
@@ -8304,12 +8306,12 @@ dependencies = [
  "wasmtime-internal-component-macro",
  "wasmtime-internal-component-util",
  "wasmtime-internal-core",
+ "wasmtime-internal-cranelift",
  "wasmtime-internal-fiber",
  "wasmtime-internal-jit-debug",
  "wasmtime-internal-jit-icache-coherence",
  "wasmtime-internal-unwinder",
  "wasmtime-internal-versioned-export-macros",
- "wasmtime-internal-winch",
  "windows-sys 0.61.2",
 ]
 
@@ -8390,6 +8392,7 @@ dependencies = [
  "itertools 0.14.0",
  "log",
  "object",
+ "pulley-interpreter",
  "smallvec",
  "target-lexicon 0.13.6",
  "thiserror 2.0.21",
@@ -8456,23 +8459,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "wasmtime-internal-winch"
-version = "51.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f07ec416bf520709a00c828e1dce34c9887083152046086435a0ae36598c4ae0"
-dependencies = [
- "cranelift-codegen",
- "gimli 0.33.0",
- "log",
- "object",
- "target-lexicon 0.13.6",
- "wasmparser",
- "wasmtime-environ",
- "wasmtime-internal-cranelift",
- "winch-codegen",
 ]
 
 [[package]]
@@ -8816,25 +8802,6 @@ name = "winapi-x86_64-pc-windows-gnu"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
-
-[[package]]
-name = "winch-codegen"
-version = "51.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "14050ef570635a34a6ce87ed33ef2fdbf601f46c3b99289aed8764a16027f620"
-dependencies = [
- "cranelift-assembler-x64",
- "cranelift-codegen",
- "gimli 0.33.0",
- "regalloc2",
- "smallvec",
- "target-lexicon 0.13.6",
- "thiserror 2.0.21",
- "wasmparser",
- "wasmtime-environ",
- "wasmtime-internal-core",
- "wasmtime-internal-cranelift",
-]
 
 [[package]]
 name = "windows"

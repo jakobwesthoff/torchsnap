@@ -34,8 +34,7 @@ fn the_runtime_reports_the_hash_of_the_shared_engine_config() {
 }
 
 /// Gadget code may use the 128-bit integer instructions; the 0.16.0
-/// release promised it, and Winch leaves the proposal off unless the
-/// engine asks for it.
+/// release promised it.
 #[test]
 fn a_gadget_may_use_the_wide_arithmetic_instructions() {
     let runtime =

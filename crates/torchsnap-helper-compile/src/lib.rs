@@ -57,13 +57,13 @@ pub const COMPILE_FAILED: u16 = 1;
 pub fn engine_config() -> Config {
     let mut config = Config::new();
     config.wasm_component_model(true);
-    // Winch is a single-pass compiler that produces ~60% less compiled
-    // code than Cranelift, cutting idle RSS from ~242 MB to ~110 MB with
-    // 7 gadgets loaded. See ADR 0017.
-    config.strategy(Strategy::Winch);
+    // Cranelift's code answers a gadget view call faster than Winch's (1.3 to
+    // 2.4 times in the measurements of 2026-12-08). Its compile peak of
+    // about 200 MB stays in the compile helper, which ends after each
+    // compile. See ADR 74.
+    config.strategy(Strategy::Cranelift);
     // Gadget code may use the wide-arithmetic proposal's 128-bit integer
-    // instructions, as the 0.16.0 release promised; Winch leaves the
-    // proposal off unless the engine asks for it.
+    // instructions, as the 0.16.0 release promised.
     config.wasm_wide_arithmetic(true);
     // The deadline that stops a guest that computes too long, which needs
     // the compiled code to check the epoch.

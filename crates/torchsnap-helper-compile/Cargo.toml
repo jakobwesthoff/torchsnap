@@ -10,7 +10,7 @@ description = "Torchsnap's compile helper: the helper kind that compiles gadget 
 serde = { version = "1.0.228", features = ["derive"] }
 serde_bytes = "0.11.19"
 torchsnap-base = { path = "../torchsnap-base" }
-wasmtime = { version = "51.0", default-features = false, features = ["async", "component-model", "winch"] }
+wasmtime = { version = "51.0", default-features = false, features = ["async", "component-model", "cranelift"] }
 
 [lints]
 workspace = true

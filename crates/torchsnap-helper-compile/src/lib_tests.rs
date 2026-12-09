@@ -25,6 +25,18 @@ fn the_server_reports_the_hash_of_an_engine_of_the_shared_config() {
     );
 }
 
+/// The hash covers the compiler and its flags, so a config that names
+/// Cranelift and is otherwise the shared one hashes the same only when
+/// the shared config compiles with Cranelift too.
+#[test]
+fn the_shared_config_compiles_with_cranelift() {
+    let mut cranelift = engine_config();
+    cranelift.strategy(Strategy::Cranelift);
+    let cranelift = Engine::new(&cranelift).expect("the config is valid");
+
+    assert_eq!(engine_hash(&cranelift), engine_hash(&engine()));
+}
+
 #[test]
 fn the_engine_hash_is_sixteen_hex_digits() {
     let EngineHash(hex) = engine_hash(&engine());

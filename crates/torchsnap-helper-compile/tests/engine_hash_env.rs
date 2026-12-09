@@ -14,22 +14,22 @@ fn hash_of(config: &Config) -> String {
     engine_hash(&Engine::new(config).expect("the config is valid")).0
 }
 
-fn winch_with_wasmtime_defaults() -> Config {
+fn cranelift_with_wasmtime_defaults() -> Config {
     let mut config = Config::new();
-    config.strategy(Strategy::Winch);
+    config.strategy(Strategy::Cranelift);
     config
 }
 
 #[test]
 fn wasmtime_backtrace_details_does_not_change_the_engine_hash() {
     let shared_before = hash_of(&engine_config());
-    let default_before = hash_of(&winch_with_wasmtime_defaults());
+    let default_before = hash_of(&cranelift_with_wasmtime_defaults());
 
     // SAFETY: the only test of this binary, so no other thread reads the
     // environment while it changes.
     unsafe { std::env::set_var("WASMTIME_BACKTRACE_DETAILS", "1") };
     let shared_after = hash_of(&engine_config());
-    let default_after = hash_of(&winch_with_wasmtime_defaults());
+    let default_after = hash_of(&cranelift_with_wasmtime_defaults());
 
     assert_ne!(
         default_before, default_after,

@@ -133,7 +133,7 @@ fn shrinking_charges_nothing() {
 /// A store whose limits are the ones a gadget instance gets.
 fn limited_store() -> wasmtime::Store<GuestLimiter> {
     let mut config = wasmtime::Config::new();
-    config.strategy(wasmtime::Strategy::Winch);
+    config.strategy(wasmtime::Strategy::Cranelift);
     let engine = wasmtime::Engine::new(&config).expect("an engine");
     let mut store = wasmtime::Store::new(&engine, limiter(usize::MAX));
     store.limiter(|limiter| limiter);

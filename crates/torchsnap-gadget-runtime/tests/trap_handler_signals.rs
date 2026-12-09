@@ -120,9 +120,9 @@ mod trap_handler {
         // with SIGCHLD blocked, which would keep every signal away from it.
         mask_sigchld(libc::SIG_UNBLOCK);
 
-        // The crate builds wasmtime with Winch and without Cranelift.
+        // The crate builds wasmtime with Cranelift and without Winch.
         let mut config = wasmtime::Config::new();
-        config.strategy(wasmtime::Strategy::Winch);
+        config.strategy(wasmtime::Strategy::Cranelift);
         let engine = wasmtime::Engine::new(&config).expect("an engine starts the trap handler");
 
         // From here on wasmtime's thread is the only one that can take a
