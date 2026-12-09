@@ -110,7 +110,7 @@ class ApiSnapshotTest(unittest.TestCase):
         self.assertEqual(self.snapshot().returncode, 0)
         self.assertEqual(
             self.log.read_text().splitlines()[0],
-            "cargo test -p torchsnap-core --test api_compatibility -- --exact "
+            "cargo test -p torchsnap-gadget-host --test api_compatibility -- --exact "
             "tests::the_contract_is_compatible_with_the_released_copy",
         )
 

@@ -239,7 +239,7 @@ wit-gadget-package:
 # The released copy of the gadget API, `gadgets/released-api/`, holds the
 # contract of the last release: the WIT tree, the manifest schema and a
 # corpus of manifests. Every `just test` compares the live
-# contract with it (`crates/torchsnap-core/tests/api_compatibility`). The
+# contract with it (`crates/torchsnap-gadget-host/tests/api_compatibility`). The
 # release commit makes the live contract the new copy.
 
 # Check the live gadget API against the released copy, then make it the new copy
@@ -256,7 +256,7 @@ api-snapshot:
     stage=$(mktemp -d "$release.stage.XXXXXX")
     log=$(mktemp)
     trap 'rm -rf "$stage" "$log"' EXIT
-    if ! env -u TORCHSNAP_RELEASED_API cargo test -p torchsnap-core --test api_compatibility -- --exact \
+    if ! env -u TORCHSNAP_RELEASED_API cargo test -p torchsnap-gadget-host --test api_compatibility -- --exact \
         tests::the_contract_is_compatible_with_the_released_copy >"$log" 2>&1; then
         cat "$log" >&2
         exit 1

@@ -203,7 +203,7 @@ release-build version:
             fi
             git archive "$baseline" "$release_api" | tar -x -C "$api_tmp"
             TORCHSNAP_RELEASED_API="$api_tmp/$release_api" \
-                cargo test -p torchsnap-core --test api_compatibility \
+                cargo test -p torchsnap-gadget-host --test api_compatibility \
                 || fail "the gadget API breaks the copy of $baseline_name"
         )
     fi

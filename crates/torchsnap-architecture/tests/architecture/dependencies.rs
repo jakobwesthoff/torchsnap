@@ -523,6 +523,8 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         "torchsnap-gadget-host",
         &[
             "torchsnap-base",
+            // The gadget loader registers the built-in gadgets.
+            "torchsnap-builtin-gadgets",
             "torchsnap-caps",
             "torchsnap-console",
             "torchsnap-gadget-manifest",

@@ -2,7 +2,7 @@
 
 This directory holds the gadget API as the last release shipped it. Every
 `just test` compares the live contract with it
-(`crates/torchsnap-core/tests/api_compatibility`), so a change that breaks
+(`crates/torchsnap-gadget-host/tests/api_compatibility`), so a change that breaks
 a gadget built for the release is refused, or accepted on purpose in
 `accepted-breaks.toml`. Before 1.0 a new minor is a hard cut, which needs
 no entries (see "A new minor before 1.0").

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The gadget UI model crate lives in the `gadgets/` workspace and is a
-//! path dependency of core. This test builds a value of it in the root
+//! path dependency of the gadget host. This test builds a value of it in the root
 //! workspace, so a broken path or a lockfile clash fails here.
 
 use torchsnap_gadget_ui::{Cmd, Effect, Never};

@@ -37,5 +37,5 @@ pub use torchsnap_network as network;
 pub use torchsnap_settings as settings;
 pub use torchsnap_storage as storage;
 
-pub mod gadget_loader;
+pub use torchsnap_gadget_host::gadget_loader;
 pub mod mascot;

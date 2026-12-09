@@ -4,7 +4,7 @@
 
 //! The gadget runtime of core writes its records through the console's
 //! handle, never through the `log` crate and never to the terminal, so
-//! that its records are readable in core's own tests and carry the
+//! that its records are readable in the host crates' own tests and carry the
 //! gadget they are about (ADR 0037). The rest of core uses `log`.
 
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 /// of core.
 const HANDLE_PATHS: &[&str] = &[
     "torchsnap-gadget-runtime/src",
-    "torchsnap-core/src/gadget_loader.rs",
+    "torchsnap-gadget-host/src/gadget_loader.rs",
     "torchsnap-gadget-host/src/lib.rs",
     "torchsnap-gadget-source/src",
     "torchsnap-caps/src",

@@ -9,8 +9,8 @@
 //! control server) and answers one query on the command line.
 //!
 //! ```text
-//! cargo run -p torchsnap-core --example headless -- --data-dir /tmp/headless Settings
-//! cargo run -p torchsnap-core --example headless -- --data-dir /tmp/headless --serve
+//! cargo run -p torchsnap-gadget-host --example headless -- --data-dir /tmp/headless Settings
+//! cargo run -p torchsnap-gadget-host --example headless -- --data-dir /tmp/headless --serve
 //! ```
 //!
 //! `--serve` keeps running and opens `control.sock` in the data
@@ -29,32 +29,35 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use serde_json::json;
+use torchsnap_base::error::SharedError;
+use torchsnap_base::runtime;
+use torchsnap_builtin_gadgets::platform::app_discovery::{
+    AppDiscovery, AppDiscoveryError, DiscoveredApp,
+};
+use torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform;
+use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::platform::settings_discovery::{
+    SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
+};
+use torchsnap_console::Collector;
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry};
-use torchsnap_core::commands::types::SearchMessage;
-use torchsnap_core::console::Collector;
-use torchsnap_core::error::SharedError;
-use torchsnap_core::frecency::FrecencyStore;
-use torchsnap_core::gadget_host::settings_dispatch::spawn_settings_dispatch;
-use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::host::{
+use torchsnap_gadget_host::gadget_loader;
+use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
+use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_host_api::commands::types::SearchMessage;
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_host_api::host::{
     HostError, HostEvent, HostServices, OpenLimit, PickedPath, ShortcutRegistration,
 };
-use torchsnap_core::icons::IconCache;
-use torchsnap_core::network::website_metadata::WebsiteMetadataService;
-use torchsnap_core::platform::app_discovery::{AppDiscovery, AppDiscoveryError, DiscoveredApp};
-use torchsnap_core::platform::clipboard::ClipboardPlatform;
-use torchsnap_core::platform::scripts::ScriptRunner;
-use torchsnap_core::platform::settings_discovery::{
-    SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
-};
-use torchsnap_core::settings::notifier::SettingsNotifier;
-use torchsnap_core::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
-use torchsnap_core::sinks::SinkClosed;
-use torchsnap_core::wasm::manifest::GadgetId;
-use torchsnap_core::{gadget_loader, gadget_source, runtime};
+use torchsnap_host_api::sinks::SinkClosed;
+use torchsnap_images::icons::IconCache;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
 
 /// The discoveries of a process without a desktop: they find nothing.
 struct NoDesktop;
@@ -176,7 +179,7 @@ impl HostServices for HeadlessServices {
     fn show_launcher_with_gadget_view(
         &self,
         _gadget_id: &GadgetId,
-        _request: torchsnap_core::commands::types::ViewRequest,
+        _request: torchsnap_host_api::commands::types::ViewRequest,
     ) {
     }
     fn register_shortcuts(
@@ -186,13 +189,13 @@ impl HostServices for HeadlessServices {
         Ok(BTreeMap::new())
     }
     fn emit(&self, _event: HostEvent) {}
-    fn interaction_stamp(&self) -> Option<torchsnap_core::gadgets::UserStamp> {
+    fn interaction_stamp(&self) -> Option<torchsnap_builtin_gadgets::UserStamp> {
         None
     }
     fn apply_gadget_effects(
         &self,
         gadget_id: &GadgetId,
-        _stamp: Option<torchsnap_core::gadgets::UserStamp>,
+        _stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
         _effects: Vec<torchsnap_gadget_ui::Effect>,
     ) {
         eprintln!("effects of a background call of {gadget_id} dropped: no launcher");
@@ -371,7 +374,7 @@ fn main() -> anyhow::Result<()> {
                 .join("icons"),
         )),
         metadata_service,
-        migration_limit: torchsnap_core::gadget_host::MIGRATION_TIMEOUT,
+        migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
     };
     gadget_loader::register_builtin_gadgets(
         &mut host,
@@ -381,7 +384,7 @@ fn main() -> anyhow::Result<()> {
         NoDesktop,
         Arc::new(NoDesktop),
     );
-    let source_registry = gadget_source::source_registry::new_registry();
+    let source_registry = torchsnap_gadget_source::source_registry::new_registry();
     let loaded = gadget_loader::load_wasm_gadgets(
         &mut host,
         &Collector::new(false).log(),

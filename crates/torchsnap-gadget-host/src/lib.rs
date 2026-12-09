@@ -68,6 +68,9 @@ use torchsnap_settings::{SettingsInit, SettingsStore};
 use lifecycle::{StartRecords, apply_enabled_setting, retry_with, start_gadget};
 use search_refresh::{RefreshHub, Searched};
 
+/// Registers the built-in gadgets and loads the WASM gadgets into a
+/// [`GadgetHost`].
+pub mod gadget_loader;
 mod lifecycle;
 mod search_refresh;
 pub mod settings_dispatch;

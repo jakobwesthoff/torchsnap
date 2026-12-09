@@ -7490,14 +7490,19 @@ dependencies = [
  "anyhow",
  "global-hotkey",
  "globset",
+ "image",
  "log",
  "nucleo-matcher",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",
+ "toml 1.2.3+spec-1.1.0",
  "torchsnap-base",
+ "torchsnap-builtin-gadgets",
  "torchsnap-caps",
  "torchsnap-console",
+ "torchsnap-control",
  "torchsnap-gadget-manifest",
  "torchsnap-gadget-runtime",
  "torchsnap-gadget-source",
@@ -7511,6 +7516,7 @@ dependencies = [
  "torchsnap-test-support",
  "torchsnap-ui-kit",
  "url",
+ "wit-parser",
 ]
 
 [[package]]

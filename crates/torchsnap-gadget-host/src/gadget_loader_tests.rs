@@ -5,18 +5,18 @@
 use std::path::Path;
 
 use super::*;
-use crate::frecency::FrecencyStore;
-use crate::gadget_host::{GadgetHost, ProvisioningContext};
-use crate::gadget_source::source::GadgetSourceKind;
-use crate::gadget_source::source_registry::new_registry;
-use crate::host::testing::RecordingHost;
-use crate::icons::IconCache;
-use crate::network::website_metadata::WebsiteMetadataService;
-use crate::settings::notifier::SettingsNotifier;
-use crate::settings::{Durability, FileSettingsStore, SettingsStore};
-use crate::wasm::manifest::prefix_rules::PrefixContext;
+use crate::{GadgetHost, ProvisioningContext};
 use torchsnap_console::testing::{collecting_console, quiet_console};
 use torchsnap_gadget_manifest::test_support::gid;
+use torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext;
+use torchsnap_gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_source::source_registry::new_registry;
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_host_api::host::testing::RecordingHost;
+use torchsnap_images::icons::IconCache;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_settings::{Durability, FileSettingsStore, SettingsStore};
 
 const MINIMAL_FIXTURE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -26,21 +26,23 @@ const MINIMAL_FIXTURE: &str = concat!(
 /// Registration needs discoveries; these tests never search.
 struct NoApps;
 
-impl crate::platform::app_discovery::AppDiscovery for NoApps {
+impl torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery for NoApps {
     fn discover(
         &self,
     ) -> Result<
-        Vec<crate::platform::app_discovery::DiscoveredApp>,
-        crate::platform::app_discovery::AppDiscoveryError,
+        Vec<torchsnap_builtin_gadgets::platform::app_discovery::DiscoveredApp>,
+        torchsnap_builtin_gadgets::platform::app_discovery::AppDiscoveryError,
     > {
         Ok(Vec::new())
     }
 
     fn icon(
         &self,
-        _app: &crate::platform::app_discovery::DiscoveredApp,
-    ) -> Result<Option<image::DynamicImage>, crate::platform::app_discovery::AppDiscoveryError>
-    {
+        _app: &torchsnap_builtin_gadgets::platform::app_discovery::DiscoveredApp,
+    ) -> Result<
+        Option<image::DynamicImage>,
+        torchsnap_builtin_gadgets::platform::app_discovery::AppDiscoveryError,
+    > {
         Ok(None)
     }
 }
@@ -48,7 +50,7 @@ impl crate::platform::app_discovery::AppDiscovery for NoApps {
 /// Registration needs a clipboard platform and a script runner too.
 struct NoSystem;
 
-impl crate::platform::clipboard::ClipboardPlatform for NoSystem {
+impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform for NoSystem {
     fn is_sensitive(&self) -> bool {
         false
     }
@@ -62,7 +64,7 @@ impl crate::platform::clipboard::ClipboardPlatform for NoSystem {
     }
 }
 
-impl crate::platform::scripts::ScriptRunner for NoSystem {
+impl torchsnap_builtin_gadgets::platform::scripts::ScriptRunner for NoSystem {
     fn run_script(&self, script: &str) -> anyhow::Result<()> {
         anyhow::bail!("no script expected, got {script}")
     }
@@ -70,12 +72,12 @@ impl crate::platform::scripts::ScriptRunner for NoSystem {
 
 struct NoPanes;
 
-impl crate::platform::settings_discovery::SettingsDiscovery for NoPanes {
+impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery for NoPanes {
     fn discover(
         &self,
     ) -> Result<
-        Vec<crate::platform::settings_discovery::SettingsPane>,
-        crate::platform::settings_discovery::SettingsDiscoveryError,
+        Vec<torchsnap_builtin_gadgets::platform::settings_discovery::SettingsPane>,
+        torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError,
     > {
         Ok(Vec::new())
     }
@@ -85,7 +87,7 @@ impl crate::platform::settings_discovery::SettingsDiscovery for NoPanes {
         _source: &Path,
     ) -> Result<
         Option<image::DynamicImage>,
-        crate::platform::settings_discovery::SettingsDiscoveryError,
+        torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError,
     > {
         Ok(None)
     }
@@ -93,9 +95,12 @@ impl crate::platform::settings_discovery::SettingsDiscovery for NoPanes {
     fn pane_url(
         &self,
         pane_id: &str,
-    ) -> Result<String, crate::platform::settings_discovery::SettingsDiscoveryError> {
+    ) -> Result<
+        String,
+        torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError,
+    > {
         Err(
-            crate::platform::settings_discovery::SettingsDiscoveryError::PaneUrl(
+            torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError::PaneUrl(
                 format!("no pane {pane_id}").into(),
             ),
         )
@@ -127,7 +132,7 @@ fn fixture() -> Fixture {
             WebsiteMetadataService::new(dir.path().join("metadata"), &notifier, 30)
                 .expect("metadata service"),
         ),
-        migration_limit: crate::gadget_host::MIGRATION_TIMEOUT,
+        migration_limit: crate::MIGRATION_TIMEOUT,
     };
     Fixture {
         host: GadgetHost::new(store, frecency),
@@ -157,7 +162,7 @@ fn load_context<'a>(fixture: &'a mut Fixture, bundled_ids: &[&str]) -> GadgetLoa
     };
     GadgetLoadContext::new(
         bundled,
-        crate::wasm::runtime::WasmRuntime::new().expect("runtime"),
+        torchsnap_gadget_runtime::runtime::WasmRuntime::new().expect("runtime"),
         &mut fixture.host,
         Box::leak(Box::new(quiet_console())),
         Box::leak(Box::new(new_registry())),
@@ -250,9 +255,11 @@ fn a_user_gadget_may_not_claim_a_prefix_under_a_bundled_one_while_the_bundled_ga
         panic!("a user gadget is not bundled");
     };
 
-    let problem =
-        crate::wasm::manifest::prefix_rules::check_against_bundled(&["=x".to_owned()], &bundled)
-            .expect_err("`=x` sits under the calculator's `=`");
+    let problem = torchsnap_gadget_runtime::manifest::prefix_rules::check_against_bundled(
+        &["=x".to_owned()],
+        &bundled,
+    )
+    .expect_err("`=x` sits under the calculator's `=`");
     assert!(problem.to_string().contains("`=`"), "{problem}");
 }
 
@@ -358,7 +365,7 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
 #[test]
 fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
     let mut fixture = fixture();
-    let collector = crate::console::Collector::new(true);
+    let collector = torchsnap_console::Collector::new(true);
     fixture.host.set_console(collector.log());
     let services = Arc::new(RecordingHost::rooted_at(fixture.dir.path()));
     *services.directory_error.lock().expect("not poisoned") =
@@ -383,12 +390,12 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
         .filter(|record| record.target == "gadget.load")
         .collect();
     assert_eq!(records.len(), 1, "{records:#?}");
-    assert_eq!(records[0].level, crate::console::Level::Error);
+    assert_eq!(records[0].level, torchsnap_console::Level::Error);
     assert_eq!(
         records[0].fields,
         [(
             "source".to_owned(),
-            crate::console::Value::Text("Builtin".to_owned())
+            torchsnap_console::Value::Text("Builtin".to_owned())
         )]
     );
     let message = &records[0].message;
@@ -654,7 +661,7 @@ fn the_bundled_copy_shadows_a_user_copy_of_the_same_id() {
 /// `minimal-gadget` listed as a bundled id.
 fn load_with_minimal_gadget_bundled(
     fixture: &mut Fixture,
-    console: &crate::console::Log,
+    console: &torchsnap_console::Log,
 ) -> anyhow::Result<usize> {
     let resources = fixture.dir.path().join("resources");
     let bundled = BundledGadgets {
@@ -673,7 +680,7 @@ fn load_with_minimal_gadget_bundled(
 }
 
 /// The failure the host recorded for the gadget at `gadgets/<folder>`.
-fn failure_at(fixture: &Fixture, folder: &str) -> Option<crate::gadget_host::LoadFailure> {
+fn failure_at(fixture: &Fixture, folder: &str) -> Option<crate::LoadFailure> {
     let suffix = format!("gadgets/{folder}");
     fixture
         .host
@@ -1056,16 +1063,13 @@ fn a_gadget_the_host_cannot_register_is_recorded_under_its_manifest_name() {
 
 /// Loads the minimal gadget with its display name replaced by `name`
 /// and returns the host's load failure for it, if any.
-fn failure_of_minimal_gadget_named(name: &str) -> Option<crate::gadget_host::LoadFailure> {
+fn failure_of_minimal_gadget_named(name: &str) -> Option<crate::LoadFailure> {
     failure_of_minimal_gadget_replacing("Minimal Test Gadget", name)
 }
 
 /// Loads the minimal gadget with `from` in its manifest replaced by
 /// `to`, and returns the first failure the host recorded.
-fn failure_of_minimal_gadget_replacing(
-    from: &str,
-    to: &str,
-) -> Option<crate::gadget_host::LoadFailure> {
+fn failure_of_minimal_gadget_replacing(from: &str, to: &str) -> Option<crate::LoadFailure> {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
     let manifest = fixture
@@ -1145,7 +1149,7 @@ fn a_gadget_with_an_ordinary_name_still_loads() {
 
 /// Loads the minimal gadget with `extra` appended to its manifest and
 /// returns the one failure the host recorded for it.
-fn failure_of_minimal_gadget_with(extra: &str) -> crate::gadget_host::LoadFailure {
+fn failure_of_minimal_gadget_with(extra: &str) -> crate::LoadFailure {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
     let manifest = fixture
@@ -1227,10 +1231,10 @@ fn loaded_and_shadowed_gadgets_are_no_load_failures() {
 
 // ---- console records -----------------------------------
 
-use crate::console::{Level, Origin, Record, Value};
+use torchsnap_console::{Level, Origin, Record, Value};
 
 /// Everything the scan wrote, without the collector's start note.
-fn written(collector: &crate::console::Collector) -> Vec<Arc<Record>> {
+fn written(collector: &torchsnap_console::Collector) -> Vec<Arc<Record>> {
     collector.records().into_iter().skip(1).collect()
 }
 
@@ -1400,11 +1404,14 @@ fn a_gadget_shadowed_by_an_earlier_root_writes_one_warn_record_about_it() {
 #[test]
 fn the_protected_native_labels_are_the_labels_the_native_gadgets_report() {
     let reported = [
-        crate::gadgets::app_launcher::metadata().label,
-        crate::gadgets::clipboard::metadata().label,
-        crate::gadgets::system_preferences::metadata().label,
-        crate::gadgets::commands::LABEL,
-        crate::gadgets::system_commands::LABEL,
+        torchsnap_builtin_gadgets::app_launcher::metadata().label,
+        torchsnap_builtin_gadgets::clipboard::metadata().label,
+        torchsnap_builtin_gadgets::system_preferences::metadata().label,
+        torchsnap_builtin_gadgets::commands::LABEL,
+        torchsnap_builtin_gadgets::system_commands::LABEL,
     ];
-    assert_eq!(crate::gadget_name::NATIVE_GADGET_LABELS, reported);
+    assert_eq!(
+        torchsnap_host_api::gadget_name::NATIVE_GADGET_LABELS,
+        reported
+    );
 }
