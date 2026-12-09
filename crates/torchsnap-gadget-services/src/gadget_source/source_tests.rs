@@ -1592,3 +1592,72 @@ fn a_migration_takes_sql_as_long_as_the_largest_migration_file() {
         Ok(MAX_ASSET_BYTES)
     );
 }
+
+// ---- Streaming the component ---------------------------------
+
+/// The bytes and the length `read_wasm_with` hands its callback.
+fn streamed(source: &dyn GadgetSource) -> anyhow::Result<(Vec<u8>, u64)> {
+    let mut seen = (Vec::new(), 0);
+    source.read_wasm_with(&mut |reader, length| {
+        reader.read_to_end(&mut seen.0)?;
+        seen.1 = length;
+        Ok(())
+    })?;
+    Ok(seen)
+}
+
+#[test]
+fn an_archive_streams_its_component_with_its_length() {
+    let wasm_bytes = b"\x00asm fake component";
+    let (_dir, path) = write_archive(MINIMAL_MANIFEST, &[("gadget.wasm", wasm_bytes)]);
+    let source = ArchiveSource::open(&path).expect("open");
+
+    let (bytes, length) = streamed(&source).expect("the component streams");
+
+    assert_eq!(bytes, wasm_bytes);
+    assert_eq!(length, wasm_bytes.len() as u64);
+}
+
+#[test]
+fn a_directory_component_past_the_wasm_cap_is_not_streamed() {
+    let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[]);
+    write_sparse(&root.join("gadget.wasm"), MAX_WASM_BYTES + 1);
+    let source = DirectorySource::open(&root).expect("open");
+
+    let error = streamed(&source).expect_err("past the cap");
+
+    assert_eq!(
+        format!("{error:#}"),
+        format!(
+            "gadget file `gadget.wasm` exceeds the {MAX_WASM_BYTES}-byte decompressed size limit"
+        )
+    );
+}
+
+#[test]
+fn an_archive_component_declaring_more_than_the_wasm_cap_is_not_streamed() {
+    let (_dir, path) = write_archive_declaring(
+        MINIMAL_MANIFEST,
+        "gadget.wasm",
+        b"0123456789",
+        MAX_WASM_BYTES + 1,
+    );
+    let source = ArchiveSource::open(&path).expect("open");
+
+    let error = streamed(&source).expect_err("past the cap");
+
+    assert_eq!(
+        format!("{error:#}"),
+        format!(
+            "gadget file `gadget.wasm` exceeds the {MAX_WASM_BYTES}-byte decompressed size limit"
+        )
+    );
+}
+
+#[test]
+fn a_missing_component_is_not_streamed() {
+    let (_dir, root) = make_gadget_dir(MINIMAL_MANIFEST, &[]);
+    let source = DirectorySource::open(&root).expect("open");
+
+    assert!(streamed(&source).is_err());
+}

@@ -200,6 +200,21 @@ pub trait GadgetSource: Send + Sync {
         self.read_file(&self.manifest().gadget.wasm)
     }
 
+    /// Run `read` on the WASM component as a stream, with the length the
+    /// source states for it, so a caller can hash or send the bytes
+    /// without holding them. The stream may end before that length when
+    /// the file changed or the archive is damaged; the caller counts.
+    ///
+    /// The default reads the whole component first. [`ArchiveSource`] and
+    /// [`DirectorySource`] stream it.
+    fn read_wasm_with(
+        &self,
+        read: &mut dyn FnMut(&mut dyn std::io::Read, u64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let bytes = self.read_wasm()?;
+        read(&mut bytes.as_slice(), bytes.len() as u64)
+    }
+
     /// Filesystem path that backs this source — the directory
     /// for `DirectorySource`, the `.torchsnap` archive file for
     /// `ArchiveSource`. Used to populate the `${gadget-archive}`
@@ -355,6 +370,21 @@ impl GadgetSource for DirectorySource {
 
     fn read_wasm(&self) -> anyhow::Result<Vec<u8>> {
         self.read_file_capped(&self.manifest().gadget.wasm, MAX_WASM_BYTES)
+    }
+
+    fn read_wasm_with(
+        &self,
+        read: &mut dyn FnMut(&mut dyn std::io::Read, u64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let path = &self.manifest().gadget.wasm;
+        let failure = format!("read the gadget file `{path}`");
+        let canonical = self
+            .resolve_inside_root(path)?
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+            .with_context(|| failure.clone())?;
+        let (mut file, length) = open_regular_file(&canonical, path, &failure)?;
+        ensure_within_cap(path, length, MAX_WASM_BYTES)?;
+        read(&mut file, length)
     }
 
     fn file_exists(&self, path: &str) -> anyhow::Result<bool> {
@@ -542,6 +572,20 @@ impl GadgetSource for ArchiveSource {
 
     fn read_wasm(&self) -> anyhow::Result<Vec<u8>> {
         self.read_file_capped(&self.manifest().gadget.wasm, MAX_WASM_BYTES)
+    }
+
+    /// The archive stays locked while `read` runs, as the entry borrows it,
+    /// so this gadget's other files wait for the stream, a whole compile
+    /// included.
+    fn read_wasm_with(
+        &self,
+        read: &mut dyn FnMut(&mut dyn std::io::Read, u64) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let path = &self.manifest().gadget.wasm;
+        self.with_entry(path, |entry, declared| {
+            ensure_within_cap(path, declared, MAX_WASM_BYTES)?;
+            read(entry, declared)
+        })
     }
 
     fn file_exists(&self, path: &str) -> anyhow::Result<bool> {
