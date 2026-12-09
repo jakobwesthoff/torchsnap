@@ -8,9 +8,9 @@ tags: [dependencies, migration]
 ---
 # Move GPUI from the Zed repository pin to the standalone gpui 0.3.0
 
-Jakob (2026-12-09) wants to leave the pin in Zed's repository (`Cargo.toml`, `[workspace.dependencies]`, around lines 44 to 51: `gpui`, `gpui_platform`, `gpui_apple`, `gpui_wgpu` at Zed revision `2ef6b6b4`) for the standalone GPUI as soon as possible. This todo holds the analysis of 2026-12-09 and the plan. It was made from a trial in a worktree on Linux: the dependencies pointed at crates.io 0.3.0, the minimum was patched to compile, and the workspace was checked, linted and tested. The trial was thrown away; nothing of it is committed. macOS code could not be compiled there and is judged by reading.
+Jakob (2026-12-09) wants to leave the pin in Zed's repository (`Cargo.toml`, `[workspace.dependencies]`, around lines 44 to 51: `gpui`, `gpui_platform`, `gpui_apple`, `gpui_wgpu` at Zed revision `2ef6b6b4`) for the standalone GPUI as soon as possible. This todo holds the analysis of 2026-12-09 and the plan, which went through an adversarial review on 2026-12-09. It was made from a trial in a worktree on Linux: the dependencies pointed at crates.io 0.3.0, the minimum was patched to compile, and the workspace was checked, linted and tested. The trial was thrown away; nothing of it is committed. macOS code could not be compiled there and is judged by reading.
 
-Verdict: no blocker. The one piece of real work is that window creation became asynchronous. Everything else is renames and docs. About 3 working days, 2 of them on the async change, plus half a day on the Mac.
+Verdict: no blocker. The one piece of real work is that window creation became asynchronous. Everything else is renames and docs. About 4 working days: nearly 3 on the asynchronous open, half a day on the switch and its docs, half a day on the Mac.
 
 ## What changed upstream
 
@@ -53,7 +53,7 @@ No copyleft and no package without a licence. The MPL-2.0 packages in the lockfi
 
 ## Design of the asynchronous open (decided 2026-12-09)
 
-Why upstream changed it: Zed PR #66285 made window creation asynchronous so that a window opened from a window callback no longer sees the window stack in a reentrant, wrong state, and so creation can later move off the main thread. The PR names the cost itself: "singleton windows now require the caller to track a pending request". GPUI offers no helper for that; Zed adds one `Pending*` global per window (settings, about, profiler). In 0.3.0, `App::open_window` only spawns a task on the foreground executor that calls the crate-private `open_window_sync` on its next turn.
+Why upstream changed it: Zed PR #66285 made window creation asynchronous so that a window opened from a window callback no longer sees the window stack in a reentrant, wrong state, and so creation can later move off the main thread. The PR names the cost itself: "singleton windows now require the caller to track a pending request". GPUI offers no helper for that; Zed adds one `Pending*` global per window (settings, about, profiler). In 0.3.0, `App::open_window` only spawns a task on the foreground executor that calls the crate-private `open_window_sync` when it runs.
 
 Ways considered:
 
@@ -63,56 +63,213 @@ Ways considered:
 
 The design Jakob agreed to:
 
-- The registry gets a third state per window id beside `open` and `closing`: `opening`, which holds the task of the pending open.
+- The registry gets a third state per window id beside `open` and `closing`: `opening`, which holds the pending open.
 - The build closure puts the handle into `open` (`window.window_handle()` is available there). It runs synchronously inside the creation, so either the creation never happened or the window is in the registry in the same update. No window can exist that the registry does not know.
 - A second `open` of an id that is `opening` creates no window. It keeps the parameters; the latest request wins (decided). Once the window exists they are applied through `reopen`, the path an already open window takes today.
-- `close` of an id that is `opening` removes the entry, which drops the task; GPUI cancels a dropped pending request, so no window appears.
-- A quit while opening: GPUI refuses the request ("app is quitting"); the registry logs it and clears the entry.
-- What follows the creation (activate the app, bring the window forward, `show_panel`, `sync_close_button`, `count_creation`, `count_shown`) runs in the task's continuation and checks `is_open_window` first, as `present_panel` already does.
-- The control channel's `window_open` (`adapters/control_host.rs`, around line 325) gets a oneshot receiver from the registry and waits on it on the control thread, so it answers only after the window exists or the open failed. The main thread does not block.
+- `close` of an id that is `opening` removes the entry and drops GPUI's creation task before it runs, so no window appears.
+- A quit while opening: the shutdown runs `force_close_all` before `cx.quit()`, which drops every pending open. GPUI's own refusal ("app is quitting") is practically unreachable, since `quitting` is set only inside `App::quit`.
+- What follows the creation (activate the app, bring the window forward, the panel show, `sync_close_button`, `count_creation`, `count_shown`) runs in the continuation and checks `is_open_window` first, as `present_panel` already does.
+- The control channel's `window_open` (`adapters/control_host.rs`, around line 325) waits on a oneshot reply on the control thread, so it answers only after the window is shown or the open failed. The main thread does not block.
 - All other callers keep `open(request, cx) -> Result<(), ShellError>` and fire and forget. Errors known at once (`NotRegistered`, `Unavailable`, `WrongRequest`) stay synchronous; `OpenFailed` is logged by the registry.
 - The control channel's window list does not show an `opening` window as open (decided); `window_open` waits anyway.
-- Tests: an `open` helper in `shell/testing.rs` that opens and parks the executor, so the existing tests change in one place. New tests for a double open while opening, a close while opening, a quit while opening and the control channel waiting.
+- Tests: an `open` helper in `shell/testing.rs` that opens and parks the executor, so the existing tests change in one place.
 
 ## Plan
 
-1. Switch `Cargo.toml` and the manifests, apply the renames, regenerate `Cargo.lock`, repeat the licence check. On Linux, a stub for the open (as in the trial) keeps the tree compiling while step 2 is written.
-2. Make the window open in `registry.rs` asynchronous as described in "Design of the asynchronous open". Write the new tests first, then move the existing tests to the parking `open` helper.
-3. Docs: `Cargo.toml` comment, `docs/development.md`, `ci.yml` comment, `CHANGELOG.md`, the new ADR amending ADR 0033.
-4. `just fullcycle` on Linux, then everything in "On the Mac".
+Each step is one commit, test-first, `just fullcycle` green on Linux. Steps 1 to 4 run on the old pin; step 5 switches the dependency.
 
-Estimate: step 1 half a day, step 2 two days (the design of pending opens, the callers, the test helper), step 3 half a day, step 4 half a day on the Mac. About 3 working days.
+### Facts the plan rests on
+
+- Dropping a `Task` only marks it closed; its future is dropped without being polled when its runnable runs next (async-task 4.8.0 `task.rs:302-345`, `raw.rs:238-259`). Dropping GPUI's creation task before it runs creates no window (upstream test `test_dropped_open_window_task_does_not_create_window`, gpui `window.rs:9966`). Tests against gpui 0.3.0 on the test scheduler and on the real Linux headless dispatcher (2026-12-09) confirm three cases: the creation task dropped before it runs builds nothing; a wrapper task that owns it, dropped instead, does not stop the creation (the build runs, one window); after the creation ran, no drop removes the window.
+- Foreground tasks of one app run in the order they were spawned: the test scheduler (`gpui_scheduler` `test_scheduler.rs:346-368`), the macOS main queue (`gpui_platform_apple` `dispatcher.rs:51-56`), and on Linux one queue at one priority. GPUI's creation task is spawned before the registry's continuation and so always runs first. Dropping only the continuation would not stop the creation, so the cancel drops the creation task itself.
+- `open_window_sync` (gpui `app.rs:1786-1827`) runs the build closure inside one `App::update`, draws once, and only then puts the window into `cx.windows`; the creation finishes in that one run. Inside the build closure the window is not reachable through its handle.
+- The old pin's `App::open_window` (Zed `2ef6b6b`, `crates/gpui/src/app.rs:1773`) is synchronous with the same body as `open_window_sync`. A local `create_window` with the shape of 0.3.0's (`cx.spawn(async move |cx| cx.update(|cx| cx.open_window(options, build)))`) makes the old pin behave as 0.3.0 does, so steps 1 to 4 build and stay green before the switch.
+- `on_window_closed` observers run synchronously when a window is removed (gpui `app.rs:3561-3582`) and get the closed `WindowId`.
+- Test contexts: `TestAppContext::add_window` and `open_window` stay synchronous; `TestAppContext::update(|cx| ..)` hands an `App`, whose `open_window` is the asynchronous one. The test scheduler runs foreground tasks of one app in order and picks randomly among background tasks; `tick` runs one task. `run_until_parked` runs tasks until none is runnable and does not advance the clock (the doc comment at gpui `executor.rs:224-230` says it does, the code does not), so the parking helper does not rely on timers.
+- Production code that reads the window in the same turn as the open, besides `registry.rs`: `windows/launcher/view_stack.rs:80-104` `show_with_view` (`session::show` then `session::launcher_window`; with an asynchronous open a gadget shortcut that opens a view in a hidden launcher opens nothing), `windows/launcher/mod.rs:1953-1970` `show_on_start` (developer hook `TORCHSNAP_GPUI_SHOW` with `TORCHSNAP_GPUI_QUERY`, the query is lost), `adapters/control_host.rs:323-327` `window_open`.
+- `MainThread::ask` (`bridge/main_thread.rs:176-213`) is the one place allowed to block on `recv_timeout` (`crates/torchsnap-app/clippy.toml`); control handlers run on the blocking pool; `ASK_TIMEOUT` is 2 s. `shell_error` (`control_host.rs:207-220`) maps `OpenFailed` and `NotShown` to `-3` and `NotOpen` to `-1`; a timed out ask is `-4`.
+
+### Registry state and API
+
+```rust
+/// Called once with the outcome of an open.
+type Waiter = Box<dyn FnOnce(&Result<(), ShellError>, &mut App)>;
+
+/// A window GPUI has not created yet, or whose presentation has not run.
+struct Opening {
+    /// The continuation. Dropping it stops a continuation that has not
+    /// taken its entry yet.
+    task: Task<()>,
+    /// Takes GPUI's creation task out of its slot and drops it.
+    cancel: Box<dyn FnOnce()>,
+    /// The latest request that came in meanwhile.
+    latest: Option<OpenRequest>,
+    waiters: Vec<Waiter>,
+}
+// Registry gains `opening: BTreeMap<WindowId, Opening>`.
+
+pub fn open(request: OpenRequest, cx: &mut App) -> Result<(), ShellError>; // unchanged
+
+pub fn open_then(
+    request: OpenRequest,
+    done: impl FnOnce(&Result<(), ShellError>, &mut App) + 'static,
+    cx: &mut App,
+) {
+    let id = request.window_id();
+    let result = open(request, cx);
+    match registry(cx).opening.get_mut(&id) {
+        Some(opening) if result.is_ok() => opening.waiters.push(Box::new(done)),
+        _ => done(&result, cx),
+    }
+}
+```
+
+Per window id the registry holds at most one `Opening`, one `open` handle and one `closing` window. `open` and `opening` overlap only between the creation and its continuation, which is queued right behind it. `is_open`, `list`, `window_handle`, `active_window`, `snapshot` and `screenshot` read only `open`. `Opener` and `register_opener` stay as they are.
+
+`open_spec::<W>(request, cx)` takes the `OpenRequest` (it is `Clone`):
+
+1. `W::params(request.clone())`, else `WrongRequest`; `W::unavailable`, else `Unavailable`.
+2. An `Opening` for `W::ID` exists: `latest = Some(request)`, return `Ok`. No `before_open`; the replay through `open` runs it.
+3. `W::before_open`, `finish_close(W::ID, End::Forced)`; an open handle takes the `reopen` path as today.
+4. Create (options and centring as today; `platform` cloned into the `move`, `'static` build closure):
+
+   ```rust
+   let creation = Rc::new(RefCell::new(Some(create_window(options, move |window, cx| {
+       registry(cx).open.insert(W::ID, window.window_handle());
+       // prepare_panel or prepare_auxiliary, fade::opened, follow_appearance
+       cx.new(|cx| W::build(params, window, cx))
+   }, cx))));
+   let cancel = Box::new({
+       let creation = creation.clone();
+       move || drop(creation.borrow_mut().take())
+   });
+   let task = cx.spawn(async move |cx| {
+       // An empty slot means the open was cancelled; the entry under the
+       // id may already belong to a newer open.
+       let Some(creation) = creation.borrow_mut().take() else { return };
+       finish_open::<W>(creation.await, platform, cx);
+   });
+   registry(cx).opening.insert(W::ID, Opening { task, cancel, latest: None, waiters: Vec::new() });
+   ```
+
+The continuation `finish_open::<W>(created, platform, cx: &mut AsyncApp)`:
+
+1. Take `opening[W::ID]` with `expect`: a filled slot means `cancel_opening` never ran for this open, and it is the only other code that removes the entry. If a later GPUI ever suspends the `await`, `cancel_opening` drops `task` and the continuation never resumes. Detach the entry's `task` (dropping it would cancel the running code, as with `finish_close` and `End::Timer`); keep `latest` and `waiters`.
+2. Outcome: `Err` is `OpenFailed` (nothing registered). For `Ok(handle)`, first for both presentations, `!is_open_window(handle)` is `NotOpen`. `Activate`: `sync_close_button`, `activate_app`, `activate_window`, `count_creation`, `count_shown`, `Ok`. `Panel`: today's `show_panel` and `present_panel` as one sequence here (the continuation has no update under way, which is why `show_panel` spawned a task, so that task goes): frame inside `cx.update` (none: `force_close`, `NotShown`); the two native calls outside any update with the raw handle taken afresh; then not the open window any more, `NotOpen`; refused, `force_close` and `NotShown`; else `fade::shown`, `count_creation`, `count_shown`, `Ok`.
+3. Log an `Err` outcome. When `latest` is set, `open(latest, cx)` whatever the outcome (on an open window the `reopen` path, otherwise a new open). Then call every waiter with this open's outcome, after the replay.
+
+Close and quit:
+
+- `cancel_opening(id)`: remove `opening[id]`, run `cancel`, drop `task`, answer each waiter `NotOpen(id)`.
+- `close(id)` checks `open` before `opening`. An open handle (also one created whose continuation has not run yet): `may_close` as today, the normal path; a pending entry under the id keeps its slot and task but loses its `latest`, so a request that came before the close is not replayed and one that comes after it is. An `opening` entry and no open handle: `cancel_opening`, `true`. `force_close` also runs `cancel_opening`.
+- A close between the creation and the continuation is thereby the normal close of an open window. The continuation finds the slot filled, takes its entry, sees `!is_open_window(handle)` and ends with `NotOpen`: no presentation, no count, the waiters hear `NotOpen`. Once the creation has run, dropping a task cannot remove the window; only this normal path does. `force_close_all` covers the ids of `open`, `closing` and `opening`.
+- A cancel while the creation itself runs (a build that defers `force_close`, `windows/console/mod.rs:231-235`) is harmless: dropping a running task only marks it closed, and `force_close` already removed the window.
+- `watch_closes` retains by the closed `WindowId` instead of comparing with `cx.windows()`, which does not yet hold a window under construction. Same for `closing`.
+
+Callers:
+
+- `view_stack::show_with_view`: `open_then(OpenRequest::Launcher, ..)`; on `Ok` today's body from `launcher_window` on.
+- `launcher::show_on_start`: `session::show` then `session::set_query`; without a window the session keeps the query (`session.rs:217-231`) and `Launcher::build` takes it.
+- `GpuiControl::window_open`: `main_thread.ask_deferred(move |cx, reply| registry::open_then(request, move |outcome, _| reply.send(outcome.as_ref().map(|_| ()).map_err(shell_error)), cx))`; `shell_error` takes `&ShellError`.
+- `MainThread::ask_deferred<T: Send>(f: impl FnOnce(&mut App, Reply<T>) + Send + 'static) -> Result<T, BridgeError>`; `Reply<T>` wraps the sender and has `send(self, value)`; `ask` is built on it, so the one `recv_timeout` stays in one place. A reply dropped unsent is `ShuttingDown`.
+- Every other caller keeps `open` and fires and forgets.
+
+### Step 1: `MainThread::ask_deferred`
+
+`bridge/main_thread.rs`: `Reply<T>`, `ask_deferred`, `ask` on top. Tests first in `bridge/main_thread_tests.rs`: `a_deferred_ask_answers_with_a_reply_sent_on_a_later_turn`, `a_deferred_ask_whose_reply_comes_after_the_timeout_times_out`, `a_deferred_ask_whose_reply_is_dropped_unsent_reports_shutting_down`. The existing `ask` tests cover `ask` on the new body.
+
+### Step 2: the parking `open` helper, existing tests moved to it
+
+`shell/testing.rs`: `pub fn open(request, cx: &mut TestAppContext) -> Result<(), ShellError>` (`cx.update(|cx| registry::open(..))`, `cx.run_until_parked()`, the result); `assert_released_after_close` uses it. Test first: `open_returns_with_the_window_open_and_its_tasks_run`. Moved (open is still synchronous, so they stay green):
+
+- Window helpers: `windows/settings/tests.rs` `open_at` (call at line 83), `windows/welcome/tests.rs` `open` (line 99), `windows/update/tests.rs` `open` (line 115), `windows/console/tests.rs` `open`, `windows/launcher/tests.rs` `open_launcher`, `windows/launcher/view_session_tests.rs` `shown_launcher`, `windows/launcher/jobs_tests.rs` `open`. The second opens at `settings/tests.rs:141`, `welcome/tests.rs:1005` and `update/tests.rs:800` hit an open window and stay.
+- Direct calls in `windows/launcher/session_tests.rs`, `windows/settings/routes_tests.rs`, `windows/settings/pages/gadgets_tests.rs` (4), `windows/settings/pages/gadget_tests.rs`, `windows/settings/install/tests.rs`, `welcome_tests.rs` (2), `app_state_tests.rs`, `models/settings_tests.rs`, `actions_tests.rs` (3), `adapters/control_host_tests.rs` (including `the_shown_count_follows_the_launcher_window_being_shown`, parked between open, close and open). An `open` inside a larger `cx.update` splits the block.
+- `shell/registry_tests.rs`: the tests that do not depend on the turn, calling `testing::open` by path.
+
+### Step 3: `registry::open_then` and the callers that need the window
+
+Still synchronous: `open_then` is `let result = open(request, cx); done(&result, cx)`. `show_with_view`, `show_on_start`, the control `window_open` with `ask_deferred`, `shell_error(&ShellError)`. Tests first: `open_then_answers_an_unregistered_window_at_once_with_the_error`, `open_then_answers_an_unavailable_window_at_once_with_the_error`, `open_then_on_an_open_window_answers_ok_after_its_reopen`. The existing `show_with_view` tests (`a_shortcuts_view_shows_the_launcher_on_it_with_its_argument_and_query`, `a_close_at_a_shortcut_view_dismisses_only_with_the_latest_stamp`) and the control `window_open` tests guard the moved callers.
+
+### Step 4: the asynchronous open, on the old pin
+
+`shell/registry.rs`: `Opening`, `opening`, `create_window`, `open_spec` with the creation slot, `finish_open`, `cancel_opening`, the waiter branch of `open_then`, `close`, `force_close`, `force_close_all`, `watch_closes`; `show_panel` and `present_panel` fold into `finish_open`.
+
+Tests first. A private `run_until_created(id, cx)` in `registry_tests.rs` ticks until `is_open(id)` and fails when the scheduler runs dry; at that point the creation ran and the continuation, queued behind it, did not. New in `registry_tests.rs`:
+
+- `a_window_is_created_on_a_later_turn_and_is_not_open_until_then`
+- `a_second_open_while_opening_creates_one_window_and_applies_the_latest_request` (`Probe` section `a` then `b`: one window, `created_count` 1, section `b`)
+- `a_second_open_while_opening_runs_before_open_once_more_when_replayed`
+- `a_request_that_joins_a_failed_open_is_opened_afterwards`
+- `a_close_while_opening_builds_no_window` (`close` returns `true`; the build never ran, `cx.windows()` empty, `created_count` 0)
+- `a_forced_close_while_opening_builds_no_window`, `force_close_all_drops_a_pending_open`
+- `a_close_after_creation_before_presentation_shows_nothing` (`run_until_created`, `force_close`, park)
+- `a_close_between_creation_and_presentation_closes_the_window_on_the_normal_path` (`open`, `cx.executor().tick()` once so only the creation runs, `close`, park: no window left, not shown, not counted, an `open_then` waiter hears `NotOpen`)
+- `a_close_between_creation_and_presentation_drops_a_request_that_came_before_it` (`open` `a`, `open` `b`, tick once, `close`, park: no window; a third `open` after the close is shown)
+- `a_failed_creation_is_logged_and_its_waiters_hear_open_failed`: an `Opening` with a waiter inserted by hand (`Task::ready(())`, a no-op `cancel`), `finish_open::<Probe>(Err(anyhow!(..)), None, &mut cx.to_async())` without parking first; the log line, `OpenFailed` for the waiter, no entry left
+- `open_then_answers_after_the_window_is_shown_not_before`, `open_then_waiting_on_an_open_that_is_closed_hears_not_open`, `open_then_hears_not_shown_for_a_panel_without_a_frame`, `every_waiter_of_a_pending_open_hears_the_outcome`
+- `a_window_closed_while_another_is_built_leaves_the_new_one_registered`
+
+Control, `control_host_tests.rs`: `serve` parks every round, so these tests spawn the caller thread, run `cx.update(|cx| rig.recorder.run_next(cx))` (the ask starts the open), do the step under test, then the `serve` loop. `rig_with_timeout(cx, timeout)` beside `rig_at` sets the timeout.
+
+- `window_open_does_not_answer_before_the_window_exists` (short timeout, only `run_next`, never parked: a correct `window_open` is `Unanswered`, a premature one answers `ok`)
+- `window_open_joins_an_open_that_is_already_pending_and_sees_its_section` (a fire-and-forget `open(settings)` without parking before the caller starts, then `window_open("settings", {"section": "gadgets"})` and `window_snapshot`)
+- `window_open_of_a_window_closed_while_it_opens_is_a_state_error` (`run_next`, `force_close(Settings)`, the loop; `-1`)
+
+Launcher, `session_tests.rs`: `a_query_set_while_the_launcher_is_being_created_is_in_the_new_window`.
+
+Reworked rather than moved, about 15 in `registry_tests.rs`: `a_panel_shows_and_counts_only_after_the_next_turn`, `a_panel_removed_before_its_show_task_runs_is_not_shown`, `a_panel_that_starts_closing_before_its_show_task_runs_is_not_shown` (with `run_until_created`); `a_panel_opened_again_before_its_show_task_runs_is_shown_once` and `an_open_close_open_inside_one_turn_shows_only_the_last_window` keep assertions and names and now guard the cancel; `every_request_to_open_a_window_runs_its_before_open`, `a_window_without_a_fade_closes_at_once` and the other tests that open and assert in one `cx.update`. Outside the registry, tests that open through a production path (`actions_tests.rs`, `dock_tests.rs`, `tray_tests.rs`, launcher tests) and assert before parking get a park.
+
+The 467 of the trial failed with the open stubbed out, so they count every test that opens a window, not every test the asynchronous open breaks. Step 2 moves the ones that open through a helper or a direct call; how many open through a production path and assert before parking is known after the first run of this step.
+
+Docs in this commit: `docs/development.md` (around line 793: a window opens on a later turn, `open` returns once the request is taken, `open_then` calls back, tests open through `testing::open`); `docs/control-api.md` `window.open` (lines 425-446) for every window: the answer comes once the window is shown, `-1` when it was closed before it existed, `-3` when GPUI could not create it or the launcher's native show was refused, `-4` after 2 s while the window may still open; torchsnap-docs `next`, `src/content/docs/control-api/commands.mdx` (lines 313-338), the same; `CHANGELOG.md` "Changed": `window.open` answers once the window is shown, also for the launcher.
+
+### Step 5: switch to gpui 0.3.0 from crates.io
+
+`Cargo.toml` and the renames as in group 1; the `Cargo.toml` comment loses "written by hand" and says the GPUI crates of one version are listed once. Delete `create_window` and call `cx.open_window`; the step 4 tests guard it. The comments that name the pin say GPUI 0.3.0: `crates/torchsnap-app/src/windows/launcher/announce.rs:65`, `crates/torchsnap-app/src/windows/welcome/mod.rs:638`, `crates/torchsnap-ui/src/overlay/modal.rs:191`. Regenerate `Cargo.lock`, check that no git source is left, repeat the licence check for the versions that landed. `docs/development.md` "Adding a dependency" step 2, the `ci.yml` cache comment, `CHANGELOG.md` "Changed" (GPUI comes as release 0.3.0 from its own repository; the user-visible changes the Mac session confirms, such as #67975). ADR via `EDITOR=true adrs new "Take GPUI from its crates.io releases and open windows on a later turn"`, Accepted, amending ADR 0033 and ADR 0002 (`registry::open` answering once the show is scheduled). It records: the GPUI crates come from crates.io at one version; a fix only `main` has goes in through `[patch.crates-io]` for all GPUI crates together; GPUI is not patched or forked for the open; one `opening` state per window id; the latest request wins; a close drops the pending open; `window.open` answers once the window is shown or the open failed. 0033 and 0002 keep their bodies and gain `Amended by`.
+
+### Step 6: todos
+
+Through the ntropy-todos skill: merge "On the Mac" below into the `## On the Mac` of the Mac todo (its status stays blocked), then delete this todo and deal with every reference (`rg -i 01M9E9A99NTQCBSVPKFAN83WES . ../torchsnap-docs ../torchsnap-web`).
+
+### Accepted gaps
+
+- A launcher hide or dismiss that arrives while the launcher is being created does nothing and the launcher appears (`session::hide_window` returns without a window); only the control channel can send one in that turn.
+- A second hotkey press while the launcher is being created shows it instead of toggling it off: `toggle` reads `is_visible`, which is false while opening.
+- When the welcome window's creation fails after `maybe_open` got `Ok`, `welcome::is_pending` stays true and the first automatic update check waits until the next start.
+- A control `window.open` whose window takes longer than 2 s to create and show answers `-4` while the window still opens.
+- A caller that gets `Ok` from `open` for a window whose creation fails later learns it only from the log.
+
+Estimate: step 1 a quarter day, step 2 half a day, step 3 half a day, step 4 one and a half days, step 5 half a day with docs, step 6 an hour, the Mac half a day. About 4 working days.
 
 ## On the Mac
 
-Nothing of the Apple code could be built on Linux. To do there:
+Nothing of the Apple code could be built on Linux. One session:
 
-- Build `gpui_platform_apple` and `gpui_platform_macos` from crates.io. The build script of `gpui_platform_apple` finds the `gpui` sources for the Metal shaders either as a sibling directory or through `cargo metadata`; in the registry there is no sibling `../gpui`, so the second path runs. Check that it works in `just bundle`, in `just fullcycle` and offline (`cargo build --offline` with a warm cache), and in CI.
-- `just fullcycle` and `just test-visual` with the macOS references. The Linux references did not move, so the macOS ones may not either, but the glyph cache (#67917), `zed-font-kit` from crates.io, and the Metal changes can shift pixels. If a reference moves, review the PNGs before `just test-visual-update`, as with the pin raise of 2026-12-04.
-- `just bundle`, `just sign-bundle` and a notarization smoke test, the docs gallery (`just docs-gallery`), `just test-control` (feature `window-screenshot`, macOS only).
-- By hand: the launcher panel (hotkey, show and dismiss, no title bar flash, since the panel is prepared inside the build closure), settings, welcome, update and console windows, tray, a second display, text field IME composition and a click during it (#67975), VoiceOver on the text field.
-- Raise nothing about the minimum macOS: the build script still passes `-mmacosx-version-min=12.0` (ADR 0065).
+- `cargo build` of `gpui_platform_apple` and `gpui_platform_macos` from crates.io. The build script of `gpui_platform_apple` finds the `gpui` sources for the Metal shaders either as a sibling directory or through `cargo metadata`; in the registry there is no sibling `../gpui`, so the second path runs. Also offline (`cargo build --offline` with a warm cache) and in CI.
+- `just fullcycle` and `just test-visual` with the macOS references. The Linux references did not move, but the glyph cache (#67917), `zed-font-kit` from crates.io and the Metal changes can shift pixels. A moved reference is reviewed as PNG before `just test-visual-update`.
+- `just test-control` (feature `window-screenshot`); its `the_settings_window_opens_on_the_requested_section` asserts the section right after `window.open`, which the waiting `window_open` makes hold.
+- `just bundle`, `just sign-bundle`, `just bundle-smoke`, `just notarize-app` (needs the notarization credentials), `just docs-gallery`.
+- By hand: launcher hotkey show and dismiss with no title bar flash (the panel is prepared in the build closure), the launcher on a second display, settings, welcome, update and console windows, tray items, text field IME composition and a click during it (#67975), VoiceOver on the text field.
+- By hand: a gadget shortcut that opens a view in the hidden launcher, also with Reduce motion on: no frame of the result list shows before the view. A flash becomes a follow-up todo.
+- Minimum macOS unchanged: `packaging/macos/min-macos` (12.0) and the bundle's `LSMinimumSystemVersion` stay, since the build script of `gpui_platform_apple` still passes `-mmacosx-version-min=12.0` (`build.rs:171`, ADR 0065).
 
 ## Risks
 
 - The async open changes ordering at run time: a hotkey pressed twice, a close or quit while a window is pending, a control request that returns before the window exists. The design above answers each case; the new registry tests are the guard and come first.
+- The cancel and the `expect` in the continuation rest on GPUI running the creation before the continuation, an executor internal. PR #66285 announces that creation may move off the main thread; the `task` field keeps a suspended continuation from resuming into a cancelled open, but such a GPUI release needs the design checked again.
 - macOS pixels and build script are unverified (see above).
 - crates.io may lag `main`. A fix that only `main` has needs `[patch.crates-io]` entries for all GPUI crates together, since they pin each other with `=0.3.0`; the repository's workspace version is 0.3.0, so such a patch resolves. The release cadence of the standalone repository is unknown; `gpui` 0.2.2 on crates.io dates from 2025-10-22 and is an older snapshot.
 - Rust: the trial built with `rust-toolchain.toml` as it is (1.100.0).
 
-## Open question
+## Decisions
 
-Use the crates.io release 0.3.0 or a git pin of the new repository? Recommendation: crates.io 0.3.0.
-
-- For crates.io: it has everything we use, it removes every git dependency from the lockfile (Zed, wgpu, font-kit, oo7, scap, wasm_thread), `cargo add` and offline builds work, and the licence check runs on published, immutable versions. `main` is only 9 commits ahead and none of them is relevant to Linux or macOS.
-- For a git pin: fixes arrive before a release. The `[patch.crates-io]` route above covers that case later at no extra cost, so it needs no decision now.
-- Against crates.io: the release rhythm of a repository that is a few hours old is unknown.
+- 2026-12-09, Jakob: crates.io release 0.3.0, not a git pin of the new repository.
 
 ## Done when
 
-- `Cargo.toml` names the standalone GPUI, `Cargo.lock` has no `zed-industries/zed` source, and `just fullcycle` is green on Linux and on the Mac.
-- A window open that is still pending cannot produce a second window, and the control API answers only after the window exists.
-- The docs, the CHANGELOG entry and the amending ADR are in.
+- `Cargo.toml` names the standalone GPUI, `Cargo.lock` has no git source, and `just fullcycle` is green on Linux.
+- A window open that is still pending cannot produce a second window, a close while it is pending creates no window, and the control API's `window.open` answers only after the window is shown or the open failed.
+- The docs, the CHANGELOG entries and the amending ADR are in, and the Mac items are in the Mac todo.
 
 ## Relations
 
