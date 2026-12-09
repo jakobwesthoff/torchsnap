@@ -177,13 +177,25 @@ impl MainThread {
         &self,
         f: impl FnOnce(&mut App) -> T + Send + 'static,
     ) -> Result<T, BridgeError> {
+        self.ask_deferred(move |cx, reply| reply.send(f(cx)))
+    }
+
+    /// Like [`ask`](Self::ask), for an answer the foreground has only on a
+    /// later turn, such as a window that opens on the next one: `f` gets
+    /// the [`Reply`] and sends it when the answer is there. The wait and
+    /// its timeout are the same as `ask`'s. A reply dropped unsent fails
+    /// the ask with [`BridgeError::ShuttingDown`].
+    pub fn ask_deferred<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut App, Reply<T>) + Send + 'static,
+    ) -> Result<T, BridgeError> {
         if self.is_current() {
             return Err(BridgeError::OnMainThread);
         }
         if self.is_closing() {
             return Err(BridgeError::ShuttingDown);
         }
-        let (reply, answer) = std_mpsc::channel();
+        let (sender, answer) = std_mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let skip = cancelled.clone();
         #[expect(
@@ -195,12 +207,12 @@ impl MainThread {
                 if skip.load(Ordering::SeqCst) {
                     return;
                 }
-                torchsnap_base::best_effort::discard(reply.send(f(cx)), "the receiver may be gone");
+                f(cx, Reply { sender });
             }))
             .map_err(|_| BridgeError::ShuttingDown)?;
         #[expect(
             clippy::disallowed_methods,
-            reason = "`ask` is the one call that waits for the main thread; it runs off it"
+            reason = "`ask_deferred`, under `ask`, is the one call that waits for the main thread; it runs off it"
         )]
         let answer = answer.recv_timeout(self.timeout);
         answer.map_err(|error| match error {
@@ -210,6 +222,20 @@ impl MainThread {
             }
             std_mpsc::RecvTimeoutError::Disconnected => BridgeError::ShuttingDown,
         })
+    }
+}
+
+/// The answer to a [`MainThread::ask_deferred`], sent once from the
+/// foreground.
+pub struct Reply<T> {
+    sender: std_mpsc::Sender<T>,
+}
+
+impl<T> Reply<T> {
+    /// Hands `value` to the waiting caller. A caller that timed out is no
+    /// longer waiting, and the value is dropped.
+    pub fn send(self, value: T) {
+        torchsnap_base::best_effort::discard(self.sender.send(value), "the receiver may be gone");
     }
 }
 

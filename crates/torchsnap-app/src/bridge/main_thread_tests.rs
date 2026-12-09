@@ -185,6 +185,57 @@ fn ask_after_the_foreground_is_gone_reports_shutting_down(cx: &mut TestAppContex
 }
 
 #[gpui::test]
+fn a_deferred_ask_answers_with_a_reply_sent_on_a_later_turn(cx: &mut TestAppContext) {
+    let (main_thread, mut recorder) = MainThread::recording();
+    let asker = std::thread::spawn(move || {
+        main_thread.ask_deferred(|cx, reply| {
+            cx.spawn(async move |_| reply.send(42)).detach();
+        })
+    });
+    assert!(cx.update(|cx| recorder.run_next(cx)));
+    cx.run_until_parked();
+    assert_eq!(asker.join().expect("the asker did not panic"), Ok(42));
+}
+
+/// Takes the reply out of the closure and keeps it for the test, which
+/// decides when, or whether, it is sent.
+type KeptReply = Arc<std::sync::Mutex<Option<Reply<i32>>>>;
+
+#[gpui::test]
+fn a_deferred_ask_whose_reply_comes_after_the_timeout_times_out(cx: &mut TestAppContext) {
+    let (main_thread, mut recorder) = MainThread::recording();
+    let main_thread = main_thread.with_timeout(Duration::from_millis(20));
+    let kept = KeptReply::default();
+    let keep = kept.clone();
+    let asker = std::thread::spawn(move || {
+        main_thread.ask_deferred(move |_, reply| {
+            *keep.lock().expect("no panics while held") = Some(reply);
+        })
+    });
+    assert!(cx.update(|cx| recorder.run_next(cx)));
+    assert_eq!(
+        asker.join().expect("the asker did not panic"),
+        Err(BridgeError::TimedOut)
+    );
+
+    // A late reply finds nobody waiting and goes nowhere.
+    let reply = kept.lock().expect("no panics while held").take();
+    reply.expect("the closure kept its reply").send(42);
+}
+
+#[gpui::test]
+fn a_deferred_ask_whose_reply_is_dropped_unsent_reports_shutting_down(cx: &mut TestAppContext) {
+    let (main_thread, mut recorder) = MainThread::recording();
+    let asker =
+        std::thread::spawn(move || main_thread.ask_deferred(|_, reply: Reply<i32>| drop(reply)));
+    assert!(cx.update(|cx| recorder.run_next(cx)));
+    assert_eq!(
+        asker.join().expect("the asker did not panic"),
+        Err(BridgeError::ShuttingDown)
+    );
+}
+
+#[gpui::test]
 fn the_recorder_counts_what_reached_it(cx: &mut TestAppContext) {
     let (main_thread, mut recorder) = MainThread::recording();
     main_thread.post(|_| {});
