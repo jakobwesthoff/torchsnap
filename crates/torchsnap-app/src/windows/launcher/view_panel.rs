@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The open view of the card: its tree, drawn by the renderer under a
-//! hairline in the height the card leaves, placeholder rows while its first
-//! tree is on its way, and the footer.
+//! hairline as tall as its content, at most the height the card leaves, a
+//! placeholder row while its first tree is on its way, and the footer.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -19,11 +19,10 @@ use torchsnap_ui::layout::{Card, HintAction};
 use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::scroll::ScrollbarVisibility;
 use torchsnap_ui::theme;
-use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::components::{EntrySize, placeholder_rows};
+use torchsnap_ui_kit::{Primitive, Size, Slot};
 
 use super::actions::{Cancel, ScrollDetail};
-use super::results::PAGE_SIZE;
 use super::view_handler::LauncherHandler;
 use super::{FooterLevel, FooterLine, Launcher, confirmation_footer, elided_host, slots};
 use crate::ports::launcher::ViewTree;
@@ -32,8 +31,9 @@ use crate::shared::launcher_parts::icons::{IconKey, IconState};
 use crate::view_trace::{self, Detail, Step};
 use crate::views::owner::{self, IconPictures, Selection, ViewOwner};
 
-/// What the card shows while a view is open: the view in the height the
-/// card leaves besides the search row and the footer.
+/// What the card shows while a view is open: the view as tall as its
+/// content, at most the height the card leaves besides the search row and
+/// the footer.
 #[derive(IntoElement)]
 pub(super) struct ViewPanel {
     pub(super) tree: Option<AnyElement>,
@@ -45,13 +45,19 @@ impl RenderOnce for ViewPanel {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let area = div().id("view-area").debug_selector(|| "view-area".into());
+        // The panel and the area start at their content's height. They grow
+        // into a card of fixed height and shrink, down to 0, in a card
+        // whose greatest height the content would pass. The area is a
+        // column, so the tree in it is a flex item that shrinks with it.
         v_flex()
-            .flex_1()
+            .flex_auto()
             .min_h_0()
-            .child(div().h(px(1.)).bg(palette.border))
+            .child(div().h(px(1.)).flex_none().bg(palette.border))
             .child(
                 area.relative()
-                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .flex_auto()
                     .min_h_0()
                     .overflow_hidden()
                     .children(self.tree)
@@ -68,24 +74,39 @@ impl RenderOnce for ViewPanel {
     }
 }
 
-/// The placeholder rows of a view waiting for its first tree, drawn under
-/// a root of their own beside the view's `root`, without stops, so neither
-/// the keyboard nor the pointer reaches into them.
-fn waiting_rows(root: &SharedString) -> AnyElement {
-    // The card gives a view the height of a page of result rows and the
-    // room a footer shorter than its tallest leaves, so a row more than a
-    // page fills it; the area clips the rest.
-    let rows: torchsnap_ui_kit::Primitive<String> =
-        placeholder_rows(EntrySize::Single, PAGE_SIZE + 1);
-    TreeElement::inert(format!("{root}:waiting"), Arc::new(rows))
+/// The placeholder row of a view waiting for its first tree, drawn under
+/// a root of its own beside the view's `root`, without stops, so neither
+/// the keyboard nor the pointer reaches into it. The area is as tall as
+/// what it shows, so the card starts at one row and grows with the view.
+fn waiting_row(root: &SharedString) -> AnyElement {
+    let row: torchsnap_ui_kit::Primitive<String> = placeholder_rows(EntrySize::Single, 1);
+    TreeElement::inert(format!("{root}:waiting"), Arc::new(row))
         .no_stops()
         .into_any_element()
 }
 
 impl Launcher {
-    /// The open view in the result list's place: its tree in the height
-    /// the card leaves, the busy indicator while it works on what the user
-    /// sent, and the footer with what is wrong.
+    /// Whether the open view gets the whole area, a full page of result
+    /// rows high, rather than its content's height. Its tree's root asks
+    /// for it with a least height of 100 %, which resolves against the area
+    /// only once the area has a height of its own. An open dialog, the
+    /// view's or the host's confirmation, gets it too: the dialog stands
+    /// over the card and does not size it.
+    pub(super) fn view_takes_the_whole_area(&self) -> bool {
+        let root_asks = self
+            .view
+            .as_ref()
+            .and_then(|open| open.shown_tree())
+            .is_some_and(|tree| {
+                matches!(&*tree.tree, Primitive::Div(root)
+                    if root.sizing.min.height == Size::Fraction(1.0))
+            });
+        root_asks || self.overlay_open()
+    }
+
+    /// The open view in the result list's place: its tree, at most the
+    /// height the card leaves, the busy indicator while it works on what
+    /// the user sent, and the footer with what is wrong.
     pub(super) fn view_panel(&mut self, window: &Window, cx: &mut Context<Self>) -> ViewPanel {
         view_trace::record(Step::PanelStarted, Detail::default);
         let in_content = self.content_focused(window, cx);
@@ -117,13 +138,13 @@ impl Launcher {
                 })
                 .into_any_element()
             });
-        // Before the first tree, the rows a list shows for the rows it has
-        // not been sent stand in for it. A first tree the host refused
+        // Before the first tree, the row a list shows for a row it has not
+        // been sent stands in for it. A first tree the host refused
         // leaves the area to the footer's reason, as nothing is on its way.
         let tree = match shown {
             Some(tree) => Some(tree),
             None if open.tree.is_none() && open.trouble.is_none() => {
-                Some(waiting_rows(open.keyboard.root()))
+                Some(waiting_row(open.keyboard.root()))
             }
             None => None,
         };

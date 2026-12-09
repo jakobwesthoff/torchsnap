@@ -20,6 +20,8 @@ Amends [50. Send the gadget UI tree as strict JSON between an author crate and a
 
 Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
 
+Amended by [71. Make a launcher view as tall as its content, at most the view area](0071-make-a-launcher-view-as-tall-as-its-content-at-most-the-view-area.md)
+
 ## Context
 
 Gadget views used to be React components in a gadget's `frontend/`

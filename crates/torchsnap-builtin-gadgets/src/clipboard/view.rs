@@ -501,7 +501,13 @@ impl View for HistoryView {
             .as_ref()
             .filter(|detail| !detail.awaits_image())
             .map(detail_tree);
-        ui::list_with_detail(ui::ListWithDetail::new(list, detail))
+        let mut view = ui::list_with_detail(ui::ListWithDetail::new(list, detail));
+        // The history takes the launcher's whole view area, however few
+        // entries it lists (ADR 71).
+        if let ui::Primitive::Div(root) = &mut view {
+            root.sizing.min.height = ui::Size::Fraction(1.0);
+        }
+        view
     }
 
     /// The preview of the detail's entry, under the key its image names.

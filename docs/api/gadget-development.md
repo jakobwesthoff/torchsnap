@@ -1083,6 +1083,25 @@ with `ui::Primitive::from(..)`. The tokens (sizes, colours, axes) are in
 them, such as `ui::SECTION_HEIGHT`, and `ui::EntrySize::height()` gives a
 list entry's.
 
+A view in the launcher is as tall as its content, at most the view area
+of a full page of result rows (448 points), and the card follows its
+height (ADR 0071). A list, a grid or a scroll area that holds more stops
+at the area and scrolls the rest. A column that grows (`grow` 1) has no
+free height to grow into, so a spacer, a centred empty state or facts at
+a detail's bottom end under the content. A view that wants the whole
+area, such as the clipboard history, sets its root's least height to
+100 %:
+
+```rust
+let mut view = ui::list_with_detail(ui::ListWithDetail::new(list, detail));
+if let ui::Primitive::Div(root) = &mut view {
+    root.sizing.min.height = ui::Size::Fraction(1.0);
+}
+```
+
+A view also gets the whole area while a dialog is open over it. Before
+its first tree, the view shows one placeholder row.
+
 Text in the tree is a `ui::Line` (a label, a title) or a `ui::Block`
 (the text of a `text`, the source of a `markdown`). A `&str` or a
 `String` converts into a line with `.into()`, which cleans it and cuts
@@ -1510,8 +1529,8 @@ is shown, and another note's detail starts at its top.
   keeps its bar always shown, in every window. A gadget cannot choose how
   a bar shows (todo
   `01M8XSVA1EHQ2PDZ4HD0T6N9CE-let-a-gadget-choose-how-the-scrollbar-of-its-scroll-views-shows.md`).
-- What does not fit the view's area and is not in a scroll area, a list or
-  a grid is clipped.
+- What does not fit the view area and is not in a scroll area, a list or
+  a grid is clipped at the area's bottom.
 - `ui::code(ui::Code::new(key, text))` draws text in a monospaced face;
   `key` keeps its scroll offset, and the code has no label. Unwrapped,
   each line is a row of a list that scrolls sideways, so only

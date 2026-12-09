@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A gadget view in the launcher is as tall as what it shows, up to the
+  height of a full page of results, and the launcher shrinks with it: the
+  Calculator with one answer or the Emoji Picker with a few matches no
+  longer leaves an empty area below. While a view opens, the launcher
+  shows one placeholder row instead of a full page. Clipboard History
+  keeps the full height, as does a view while a dialog is open over it.
+  A gadget's view asks for the full height by setting its root's least
+  height to 100 %.
+
 ## [0.17.0] - 2026-12-09
 
 Torchsnap 0.17 brings a new engine. The launcher and every other window

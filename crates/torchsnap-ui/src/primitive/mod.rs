@@ -404,9 +404,13 @@ impl<A: Clone + 'static> RenderOnce for TreeElement<A> {
         match self.on_frame {
             None => tree,
             // Children prepaint before their parent's hook runs, so every
-            // element of the tree has reported by then.
+            // element of the tree has reported by then. The least height of
+            // 0 lets the column shrink in a parent column that is shorter
+            // than the tree's content, such as one held at its greatest
+            // height, so a list or scroll area in the tree scrolls there.
             Some(on_frame) => div()
                 .size_full()
+                .min_h_0()
                 .flex()
                 .flex_col()
                 .on_children_prepainted(move |_, window, cx| on_frame(window, cx))

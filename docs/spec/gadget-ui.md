@@ -182,8 +182,9 @@ rules of the host's own.
   stop, and the host draws its scrollbar. The clip is a rectangle: it
   does not follow the `div`'s rounded corners, see "Divs".
 - A view is as high as its content, at most as high as the area it is
-  shown in, and the launcher's height follows. A view can ask for the full
-  height at its root.
+  shown in, and the launcher's height follows. In the launcher a view gets
+  the whole area when its root `div` sets `min.height` to `Fraction(1.0)`,
+  and while a dialog is open over it.
 
 ## Look
 

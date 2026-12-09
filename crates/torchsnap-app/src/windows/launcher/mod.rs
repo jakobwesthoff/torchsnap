@@ -1633,10 +1633,16 @@ impl Render for Launcher {
         let card = Card::new("card")
             .debug_selector(|| "launcher-card".into())
             .w(px(CARD_WIDTH))
-            // A view has the card's whole height, the window's own, and
-            // takes what the rest of the card leaves.
+            // A view is as tall as its content, so the card is at most the
+            // window's card. A view that takes the whole area has the
+            // window's card as its height, which gives the area a height of
+            // its own.
             .when(self.view.is_some(), |card| {
-                card.h(px(self.frame_card_height()))
+                if self.view_takes_the_whole_area() {
+                    card.h(px(self.frame_card_height()))
+                } else {
+                    card.max_h(px(self.frame_card_height()))
+                }
             })
             // Clicks inside the card never reach the dismiss handler.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())

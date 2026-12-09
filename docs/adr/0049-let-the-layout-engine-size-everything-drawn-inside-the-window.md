@@ -6,6 +6,8 @@ Date: 2026-11-24
 
 Accepted
 
+Amended by [71. Make a launcher view as tall as its content, at most the view area](0071-make-a-launcher-view-as-tall-as-its-content-at-most-the-view-area.md)
+
 ## Context
 
 The clipboard detail cut its last rows. Its code block took a height the

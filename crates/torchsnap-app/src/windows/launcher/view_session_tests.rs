@@ -3732,9 +3732,14 @@ fn a_destructive_slot_asks_first_with_focus_on_the_action_button(cx: &mut TestAp
         "the question is about the actionable as it showed"
     );
     assert_eq!(
-        cx.debug_bounds("launcher-card"),
-        card,
+        cx.debug_bounds("launcher-card").map(|bounds| bounds.origin),
+        card.map(|bounds| bounds.origin),
         "hiding the card from assistive technology moved it"
+    );
+    assert_eq!(
+        area_height(cx),
+        FULL_AREA,
+        "the open dialog gives the two books the whole area"
     );
     assert!(action_focused(&launcher, cx));
     assert!(in_content(&launcher, cx), "the field's keys are off");
@@ -6307,7 +6312,7 @@ fn two_long_lists() -> Arc<ViewTree> {
     };
     side_by_side.layout.align = torchsnap_ui_kit::tokens::Align::Stretch;
     side_by_side.sizing.grow = 1.0;
-    side_by_side.sizing.min.height = torchsnap_ui_kit::Size::Points(0.0);
+    side_by_side.sizing.min.height = torchsnap_ui_kit::Size::Fraction(1.0);
     checked(Tree::from(side_by_side))
 }
 
@@ -7021,6 +7026,94 @@ fn node_at_finds_a_node_by_its_ui_tree_path_and_a_row_by_its_place() {
 }
 
 // =========================================================
+// The view's height: its content's, at most the area (ADR 71)
+// =========================================================
+
+/// The greatest height of the view's area: a full page of result rows.
+const FULL_AREA: f32 =
+    super::super::results::PAGE_SIZE as f32 * crate::shared::launcher_parts::ResultRow::HEIGHT;
+
+/// `children` in a column whose root asks for the whole area.
+fn whole_area(children: Vec<Tree>) -> Tree {
+    let Tree::Div(mut root) = column(children) else {
+        unreachable!("a column is a div");
+    };
+    root.sizing.min.height = torchsnap_ui_kit::Size::Fraction(1.0);
+    Tree::Div(root)
+}
+
+fn area_height(cx: &mut VisualTestContext) -> f32 {
+    f32::from(
+        cx.debug_bounds("view-area")
+            .expect("the view is drawn")
+            .size
+            .height,
+    )
+}
+
+#[gpui::test]
+fn a_view_is_as_tall_as_its_content_and_the_card_follows(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    port.deliver(
+        1,
+        update(1, 1, Some(tree(&["milk", "eggs"])), None, None, 0),
+    );
+    settle(cx);
+
+    assert_eq!(
+        area_height(cx),
+        2.0 * torchsnap_ui_kit::components::EntrySize::Single.height()
+    );
+    let card = cx.debug_bounds("launcher-card").expect("the card is drawn");
+    let area = cx.debug_bounds("view-area").expect("the view is drawn");
+    assert_eq!(
+        card.bottom() - area.bottom(),
+        gpui::px(crate::shared::launcher_parts::LauncherFooter::HEIGHT),
+        "the card ends with the footer under the two rows"
+    );
+}
+
+#[gpui::test]
+fn a_view_taller_than_the_area_stops_at_it_and_its_list_scrolls(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let notes: Vec<String> = (0..60).map(|n| format!("n{n}")).collect();
+    let notes: Vec<&str> = notes.iter().map(String::as_str).collect();
+    port.deliver(1, update(1, 1, Some(tree(&notes)), None, None, 0));
+    settle(cx);
+
+    assert_eq!(area_height(cx), FULL_AREA);
+    let (viewport, scrolls_by) = launcher.read_with(cx, |launcher, _| {
+        let handle = launcher
+            .view
+            .as_ref()
+            .and_then(|open| open.keyboard.report.scroll_handle("view:1/notes"))
+            .expect("the list scrolls");
+        (
+            f32::from(handle.bounds().size.height),
+            f32::from(handle.max_offset().y),
+        )
+    });
+    assert_eq!(viewport, FULL_AREA, "the list ends with the area");
+    assert!(scrolls_by > 0.0, "the rows past the area scroll into it");
+}
+
+#[gpui::test]
+fn a_view_whose_root_asks_for_all_of_the_height_gets_the_whole_area(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = launcher(&port, cx);
+    type_query(&launcher, "=", cx);
+    let notes = whole_area(vec![text("Notes")]);
+    port.deliver(1, update(1, 1, Some(checked(notes)), None, None, 0));
+    settle(cx);
+
+    assert_eq!(area_height(cx), FULL_AREA);
+}
+
+// =========================================================
 // Placeholders before the first tree, pictures, code (round 63)
 // =========================================================
 
@@ -7037,6 +7130,11 @@ fn placeholder_rows_stand_in_for_the_first_tree_until_it_arrives(cx: &mut TestAp
     assert!(
         cx.debug_bounds(PLACEHOLDER_ROWS_KEY).is_some(),
         "the view waits for its first tree"
+    );
+    assert_eq!(
+        area_height(cx),
+        torchsnap_ui_kit::components::EntrySize::Single.height(),
+        "under one row, so the view grows from a small card"
     );
 
     port.deliver(1, update(1, 1, Some(tree(&["milk"])), None, None, 0));
@@ -7334,6 +7432,7 @@ fn opening_row(key: &str, delete: bool) -> Tree {
 
 /// Two lists side by side: `left` of `l0` to `l4`, which only open, and
 /// `right` of `r0` to `r4`, which also delete. The left one is active.
+/// They take the whole area, so each has room under its rows.
 fn two_lists() -> Arc<ViewTree> {
     let list_of = |key: &str, prefix: &str, delete: bool| {
         let rows = (0..5)
@@ -7347,7 +7446,7 @@ fn two_lists() -> Arc<ViewTree> {
     };
     side_by_side.layout.align = torchsnap_ui_kit::tokens::Align::Stretch;
     side_by_side.sizing.grow = 1.0;
-    side_by_side.sizing.min.height = torchsnap_ui_kit::Size::Points(0.0);
+    side_by_side.sizing.min.height = torchsnap_ui_kit::Size::Fraction(1.0);
     checked(Tree::from(side_by_side))
 }
 
@@ -7874,11 +7973,25 @@ fn a_views_overlay_hides_the_rest_of_the_card_from_assistive_technology(cx: &mut
         cx.debug_bounds(torchsnap_ui::primitive::OVERLAY_DIALOG_SELECTOR)
             .is_some()
     );
-    assert_eq!(cx.debug_bounds("launcher-card"), card, "and did not move");
+    assert_eq!(
+        cx.debug_bounds("launcher-card").map(|bounds| bounds.origin),
+        card.map(|bounds| bounds.origin),
+        "and did not move"
+    );
+    assert_eq!(
+        area_height(cx),
+        FULL_AREA,
+        "the open dialog gives the five notes the whole area"
+    );
 
     port.deliver(1, update(1, 3, Some(notes_under(None)), None, None, 0));
     settle(cx);
     assert!(cx.debug_bounds(BEHIND_MODAL_HIDDEN_SELECTOR).is_none());
+    assert_eq!(
+        cx.debug_bounds("launcher-card"),
+        card,
+        "and gives it back once the dialog is gone"
+    );
 }
 
 #[gpui::test]
@@ -8701,10 +8814,11 @@ fn a_new_query_clears_the_move_and_the_dismissal(cx: &mut TestAppContext) {
 /// them.
 const WIDE_LABEL: &str = "a label wide enough to push the hints behind it off the line";
 
-/// One book whose five other slots all carry `WIDE_LABEL`.
+/// One book whose five other slots all carry `WIDE_LABEL`, in the whole
+/// area, so the card holds the list of the hidden hints whole.
 fn wide_view() -> Arc<ViewTree> {
     let wide = |command: &str| torchsnap_ui_kit::Action::labeled(WIDE_LABEL, command.to_owned());
-    checked(rows_list(
+    checked(whole_area(vec![rows_list(
         "books",
         vec![list_entry(ListEntry {
             actions: Actions::new()
@@ -8716,7 +8830,7 @@ fn wide_view() -> Arc<ViewTree> {
                 .open_settings(wide("settings dune")),
             ..ListEntry::new("dune", Line::sanitized("dune"))
         })],
-    ))
+    )]))
 }
 
 fn on_wide_view<'a>(

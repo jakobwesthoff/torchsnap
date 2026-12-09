@@ -196,11 +196,12 @@ fn is_auto(minimum: Option<Length>) -> bool {
 // A scroll view is two boxes. GPUI moves every child of a scrolling element
 // by the scroll offset, absolutely placed ones too, so the bars cannot
 // stand in it: the outer box takes the caller's style and holds the bars,
-// and the content area inside it scrolls. The content area takes 100% of
-// the outer box, which resolves once the outer box has a size of its own
-// (fixed, stretched or flexed); while it has none, the outer box's maximum
-// copied onto the content area is what keeps the content from growing
-// past it.
+// and the content area inside it scrolls. The outer box is a column and
+// the content area its flex item: it starts at its content's height and
+// grows into or shrinks to the outer box, also where the outer box gets
+// its height from flexing in a parent without a height of its own, which
+// a percentage would not resolve against. The outer box's maximum, copied
+// onto the content area, keeps the content from growing past it.
 
 impl RenderOnce for ScrollView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
@@ -227,7 +228,7 @@ impl RenderOnce for ScrollView {
             Some(style) => style(content),
             None => content,
         };
-        let mut content = content.w_full().h_full();
+        let mut content = content.w_full().flex_auto().min_h_0();
         if let Some(width) = self.style.max_size.width {
             content = content.max_w(width);
         }
@@ -256,7 +257,7 @@ impl RenderOnce for ScrollView {
             })
             .children(self.children);
 
-        let mut outer = div().id(self.id.clone()).relative();
+        let mut outer = div().id(self.id.clone()).relative().flex().flex_col();
         if is_auto(self.style.min_size.width) {
             outer = outer.min_w_0();
         }

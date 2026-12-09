@@ -741,6 +741,22 @@ fn a_text_entry_shows_its_whole_text_wrapped_and_its_facts() {
     );
 }
 
+/// A launcher view is as tall as its content unless its root asks for
+/// all of the area (ADR 71); the history takes all of it, whatever it
+/// holds.
+#[test]
+fn the_history_asks_for_the_whole_height_of_the_launchers_view_area() {
+    let rig = rig();
+    rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
+
+    let view = valid(&rig.open(""));
+
+    let Tree::Div(root) = &view else {
+        panic!("the history is a list with detail, a div");
+    };
+    assert_eq!(root.sizing.min.height, ui::Size::Fraction(1.0));
+}
+
 #[test]
 fn the_detail_fills_the_panes_height_and_leaves_the_overflow_to_its_scroll_area() {
     let rig = rig();
