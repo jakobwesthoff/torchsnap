@@ -36,7 +36,7 @@ pub fn open(db_path: PathBuf, migrations: &[&str]) -> Result<Self>
 
 Every test that needs storage must therefore create a real file. The
 established pattern is a `tempfile::tempdir()` whose `TempDir` the test
-keeps alive, as in `crates/torchsnap-host-api/src/frecency/mod.rs` (around line 483) and
+keeps alive, as in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs` and
 `crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`. There are 27 `SqlStorage::open(` call
 sites in `crates/` (counted 2026-12-05; 30 on 2026-12-01), the majority in test modules.
 
@@ -133,10 +133,10 @@ Candidates, in rough order of benefit:
   drop the `TempDir` from the return type entirely and revert the
   signature back to `fn full_caps() -> ProvisionedCaps`, removing the
   `let (caps, _dir) = ...` noise from five call sites.
-- `crates/torchsnap-caps/src/sql_storage.rs` tests: three call sites, all throwaway
+- `crates/torchsnap-gadget-services/src/caps/sql_storage.rs` tests: three call sites, all throwaway
   schemas.
 - `crates/torchsnap-storage/src/sql_storage.rs` own tests: eight call sites.
-- `crates/torchsnap-host-api/src/frecency/mod.rs`, `crates/torchsnap-network/src/website_metadata/cache.rs`,
+- `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, `crates/torchsnap-gadget-services/src/network/website_metadata/cache.rs`,
   `crates/torchsnap-gadget-runtime/src/bridge.rs`: check each; some may deliberately test on-disk
   behaviour.
 

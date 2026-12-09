@@ -24,7 +24,7 @@ states.
 
 - `crates/torchsnap-app/src/adapters/settings.rs` lines 42 to 62:
   `write` does `store.set` per key, then `store.save()`, then
-  `notify_as` per key. `crates/torchsnap-settings/src/store.rs` lines
+  `notify_as` per key. `crates/torchsnap-base/src/settings/store.rs` lines
   351 to 356: `set` is an insert under the `entries` mutex; `write_file`
   (lines 204 to 230) holds `entries` only to serialise and does the file
   work under its own `saving` lock.

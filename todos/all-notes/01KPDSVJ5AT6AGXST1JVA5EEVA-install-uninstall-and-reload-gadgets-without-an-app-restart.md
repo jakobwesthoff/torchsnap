@@ -15,7 +15,7 @@ It would replace the restart-based flow of ADR 0018 as it runs in the GPUI app t
 
 - **Hot install.** A user drops a `.torchsnap` into the install area or picks one. After the review the host registers the gadget, instantiates it and shows it in the launcher and in Settings without a restart. The restart bar then has nothing to offer for installs.
 - **Hot uninstall.** A user uninstalls a user gadget. The host disables it, drops the WASM instance, closes the SQLite connection, unregisters its global shortcuts, stops its timers, removes the archive and `gadget-home/<id>/`, and strips its settings keys.
-- **Hot reload (developer).** In debug builds only: a filesystem watcher covers the Dev root (`gadgets/`, see `enumerate_search_roots` in `crates/torchsnap-gadget-source/src/discovery.rs`) and dev gadgets installed as directories in the user root. On a change to `manifest.toml` or the `.wasm` artifact, the host invalidates the compile cache for that id (`crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, ADR 0017), replaces the running instance and tells the UI. Gadget-author productivity depends on this. No watcher exists today.
+- **Hot reload (developer).** In debug builds only: a filesystem watcher covers the Dev root (`gadgets/`, see `enumerate_search_roots` in `crates/torchsnap-gadget-services/src/gadget_source/discovery.rs`) and dev gadgets installed as directories in the user root. On a change to `manifest.toml` or the `.wasm` artifact, the host invalidates the compile cache for that id (`crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, ADR 0017), replaces the running instance and tells the UI. Gadget-author productivity depends on this. No watcher exists today.
 
 ## Shared infrastructure
 

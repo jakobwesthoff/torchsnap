@@ -65,10 +65,10 @@ Every capability audited:
   gadget-chosen path under gadget-home.
 - **command** is the gadget-reachable write vector. `CommandCap::start`
   spawns a native subprocess as the user, outside the sandbox
-  (`run_child_with_caps` in `crates/torchsnap-caps/src/command.rs`), gated only by the
+  (`run_child_with_caps` in `crates/torchsnap-gadget-services/src/caps/command.rs`), gated only by the
   `[[permissions.command]]` matcher. Since ADR 0021 the host keeps the
   working directory and path arguments out of the app data directory
-  (`WritableAreas` in `crates/torchsnap-caps/src/command.rs`), so a call cannot name
+  (`WritableAreas` in `crates/torchsnap-gadget-services/src/caps/command.rs`), so a call cannot name
   `compile-cache/` itself. That does not stop a granted program that
   writes files on its own terms. Any command grant broad enough to write
   a file (a shell, `python`, `cp`, `tee`, `dd`, or a granted helper) can
@@ -181,9 +181,9 @@ Every symbol was checked on R3's branch `rw-r3async` (2026-11-20); the paths are
 - `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`, `CachedComponent::first_acquire` (load,
   corrupt-only recompile, directory creation) and `cache_filename`
   (filename derivation).
-- `crates/torchsnap-caps/src/command.rs`, `run_child_with_caps` and `WritableAreas`: the
+- `crates/torchsnap-gadget-services/src/caps/command.rs`, `run_child_with_caps` and `WritableAreas`: the
   gadget-reachable native-subprocess write vector.
-- `crates/torchsnap-caps/src/filesystem.rs`: read-only fs cap (no write path).
+- `crates/torchsnap-gadget-services/src/caps/filesystem.rs`: read-only fs cap (no write path).
 - `crates/torchsnap-storage/src/sql_storage.rs` and the `sql-storage` interface in
   `gadgets/gadget-sdk/wit/deps/host/host.wit`: arbitrary SQL, confined to the gadget's own
   database file by ADR 0010.
@@ -192,7 +192,7 @@ Every symbol was checked on R3's branch `rw-r3async` (2026-11-20); the paths are
 
 ## Also found by Opus
 
-Seen again in the simplification review of 2026-11-29, from the cost side. Of the two fixes above, dropping the cache is also the simpler code: `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs` (428 lines) and its tests (880 lines), `WasmRuntime::deserialize_component`, `serialize_component` and `precompile_compatibility_hex` (`runtime/engine.rs` around 130-170), the stale-entry pruning, and the `compile-cache` directory in each gadget's home go, and with them the only `unsafe` deserialization of a file a gadget can reach (the gadget's home is one of the "writable areas" the command cap guards, `crates/torchsnap-caps/src/command.rs` around 529-667). A MAC keeps all of that and adds a key to store and protect.
+Seen again in the simplification review of 2026-11-29, from the cost side. Of the two fixes above, dropping the cache is also the simpler code: `crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs` (428 lines) and its tests (880 lines), `WasmRuntime::deserialize_component`, `serialize_component` and `precompile_compatibility_hex` (`runtime/engine.rs` around 130-170), the stale-entry pruning, and the `compile-cache` directory in each gadget's home go, and with them the only `unsafe` deserialization of a file a gadget can reach (the gadget's home is one of the "writable areas" the command cap guards, `crates/torchsnap-gadget-services/src/caps/command.rs`). A MAC keeps all of that and adds a key to store and protect.
 
 What it costs: each start compiles every enabled gadget again. The engine's own test helper puts that at "up to a quarter of a second" per fixture (`compile_shared`, `runtime/engine.rs`), so "roughly a second or two" for the bundled set was an extrapolation. It is unmeasured (2026-12-03): only that fixture figure exists. The compiled code then lives in anonymous memory instead of clean file-backed pages, which matters for the memory goals (todo `01KQZJDCAK7WZ8CPZSDSZN6C68-tune-wasmtime-config-for-lower-per-instance-memory.md`): measure RSS with and without the cache before deciding. `release()`/re-acquire on a switch-off and back on would recompile instead of mapping the file.
 

@@ -16,7 +16,7 @@ rule already has its own small test in `wit.rs`.
 
 ## Finding
 
-- `crates/torchsnap-core/tests/api_compatibility/main.rs`,
+- `crates/torchsnap-gadget-host/tests/api_compatibility/main.rs`,
   `the_live_contract_against_the_wit_of_0_9_0_reports_the_changes_since`
   (about lines 242 to 323): copies
   `tests/api_compatibility/fixtures/wit-0.9.0/` (two WIT files) next to

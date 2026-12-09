@@ -13,12 +13,12 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling, perfor
 ## Finding
 
 - `just/workspace.just`, `lint-workspace-release`: `cargo clippy --workspace --release -- -D warnings`, part of `lint-workspace` and so of `fullcycle`.
-- `docs/development.md` ("Lints") gives its two purposes: code and imports under `#[cfg(debug_assertions)]` or its negation ("Three places in the workspace have such code": `torchsnap-gadget-source/src/discovery.rs`, `torchsnap-platform/src/macos/resources.rs` and its tests), and linting the libraries without the test features that `--all-targets` turns on. It names the price: "It checks the whole dependency graph in the release profile, the first time on a machine cold (153 s on that Linux machine)", and allows gates to skip it when no changed file names `debug_assertions`.
+- `docs/development.md` ("Lints") gives its two purposes: code and imports under `#[cfg(debug_assertions)]` or its negation ("Three places in the workspace have such code": `torchsnap-gadget-services/src/gadget_source/discovery.rs`, `torchsnap-platform/src/macos/resources.rs` and its tests), and linting the libraries without the test features that `--all-targets` turns on. It names the price: "It checks the whole dependency graph in the release profile, the first time on a machine cold (153 s on that Linux machine)", and allows gates to skip it when no changed file names `debug_assertions`.
 - The sites today (`rg debug_assertions crates gadgets`):
   - `crates/torchsnap-platform/src/macos/resources.rs` lines 19 and 26: two definitions of `checkout_root()`, the release one returns `None`.
-  - `crates/torchsnap-gadget-source/src/discovery.rs` line 72: a block that adds the repository's `gadgets/` as a source root.
+  - `crates/torchsnap-gadget-services/src/gadget_source/discovery.rs`: a block that adds the repository's `gadgets/` as a source root.
   - `crates/torchsnap-platform/src/macos/resources_tests.rs` line 154: `#[cfg(not(debug_assertions))] #[test] fn a_release_build_has_no_checkout_place`. No recipe runs tests in the release profile, so this test never runs.
-  - Every other use is already `cfg!(debug_assertions)` as an expression (`torchsnap-app/src/log.rs`, `file_log.rs`, `torchsnap-console/src/collector.rs`), which compiles both sides in both profiles.
+  - Every other use is already `cfg!(debug_assertions)` as an expression (`torchsnap-app/src/log.rs`, `file_log.rs`, `torchsnap-base/src/console/collector.rs`), which compiles both sides in both profiles.
 - The gate-savings todo `01M8AF42Z9NQCB0A08BPD0290C` records the workaround (skip the pass by the diff) for the Linux and the Mac gate scripts, each with its own rule to maintain.
 
 ## Why it is worth less than it costs

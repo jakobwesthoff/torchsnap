@@ -25,7 +25,7 @@ With the SDK helper the gadget still draws its own progress, and resume and canc
 - WIT, host package: an import `jobs` (gated by `[storage.sql]`) with `start(key, kind, label, input)`, `cancel(key)`, `wake(key)` and `state(key)`.
 - Runtime: a turn kind `JobStep` in `crates/torchsnap-gadget-runtime/src/runtime/lane.rs` that `next_turn` picks only when no gadget job and no session work waits; never two steps in a row while user work is queued; steps in the 120 s call class with the soft budget passed in.
 - Storage: the host opens `BEGIN IMMEDIATE` before a step, writes the checkpoint and commits after `more`/`done`, rolls back on `failed`, a trap or the limit; transaction control is refused inside a step, as in migrations (ADR 45); a host table `_torchsnap_jobs` in the gadget's database that the gadget's own statements cannot write.
-- Status: a per-gadget job store in `crates/torchsnap-host-api/src/gadget_status.rs` modelled on `ProblemNotes`, exposed by `crates/torchsnap-gadget-host` next to `problems()`, and a job card on the Settings gadget pages.
+- Status: a per-gadget job store in `crates/torchsnap-gadget-services/src/host_api/gadget_status.rs` modelled on `ProblemNotes`, exposed by `crates/torchsnap-gadget-host` next to `problems()`, and a job card on the Settings gadget pages.
 - SDK: the same `Job` trait shape as the SDK helper (`step`, `clean_up`, a checkpoint type), so a gadget moves from the SDK driver to host jobs without changing its job code; test drivers to step, run and interrupt jobs.
 - ADRs: a new one amending ADR 44 (a turn kind below user events, a new event), ADR 45 (the step transaction), ADR 12 (a crash during a step, resume on re-enable) and ADR 17 (state that outlives the instance in a job row).
 

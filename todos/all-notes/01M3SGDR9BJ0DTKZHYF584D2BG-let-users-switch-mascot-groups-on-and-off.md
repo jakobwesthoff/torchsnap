@@ -9,7 +9,7 @@ tags: [ux]
 
 Split out of the per-character selection (ADR 0028) on 2026-09-30,
 because the user left the settings page out of that work. The pools are
-built by `build_mascot_pools` in `crates/torchsnap-core/src/mascot/pools.rs`;
+built by `build_mascot_pools` in `crates/torchsnap-app/src/mascot/pools.rs`;
 leaving a switched-off group's mascots out of its `data` argument is
 enough for the draw, and it adds `original` to the all-year pool whatever
 the data holds.
@@ -19,9 +19,9 @@ the data holds.
 A switch per mascot group in the settings. The 23 groups and their
 `label`, `description` and `seasonal` flag arrive in the export's
 `mascot-groups.json` from torchsnap-mascot (ADR 0028), which
-`parse_groups` in `crates/torchsnap-core/src/mascot/pools.rs` reads; the
+`parse_groups` in `crates/torchsnap-app/src/mascot/pools.rs` reads; the
 labels and descriptions were written for this page. No per-group settings
-key exists yet (`crates/torchsnap-settings/src/keys.rs`) and the
+key exists yet (`crates/torchsnap-base/src/settings/keys.rs`) and the
 Appearance page (`crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`)
 has no group switches.
 

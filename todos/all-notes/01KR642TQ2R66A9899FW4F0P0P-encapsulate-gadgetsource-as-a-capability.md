@@ -11,11 +11,11 @@ horizon: someday
 ## Context
 
 `GadgetSource` (asset loading from gadget archives) is a WASM-only concept
-living in the WASM bridge internals (`crates/torchsnap-gadget-source/src/source.rs`).
+living in the WASM bridge internals (`crates/torchsnap-gadget-services/src/gadget_source/source.rs`).
 
 `PathContext` (platform path resolution for manifest permission variables like
 `${home}`, `${xdg-config}`) has already been implemented as `PathResolverCap`
-in `crates/torchsnap-caps/src/path_resolver.rs`, wrapping `GadgetPaths`, and is
+in `crates/torchsnap-gadget-services/src/caps/path_resolver.rs`, wrapping `GadgetPaths`, and is
 already wired into `ProvisionedCaps` and the `paths::resolve` host import.
 
 As part of the unified capability permission system (see Relations),
@@ -24,7 +24,7 @@ all resources a gadget receives should flow through `ProvisionedCaps`.
 
 ## TODO
 
-- Define `GadgetSourceCap` type in `crates/torchsnap-caps/src/`
+- Define `GadgetSourceCap` type in `crates/torchsnap-gadget-services/src/caps/`
 - Integrate it into `ProvisionedCaps`
 - Migrate the WASM bridge to consume it from `ProvisionedCaps` instead of
   holding it directly (the bridge sets `GadgetState.gadget_source` in

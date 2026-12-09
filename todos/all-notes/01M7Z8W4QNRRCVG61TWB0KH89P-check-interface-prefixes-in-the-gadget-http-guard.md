@@ -8,7 +8,7 @@ tags: [security, capabilities]
 ---
 # Check interface prefixes in the gadget HTTP guard
 
-The gadget HTTP guard decides by address range which destinations count as private (`is_private` in `crates/torchsnap-network/src/destination.rs`). On an IPv6 network a device's global address counts as public: another LAN device, the router (for example `::1` of the /64) and the Mac itself (a service bound to `::`). So the promise that a gadget without a local-network grant cannot reach the local network does not hold on a dual-stack network. Found by the netredir diff review (finding N1, 2026-11-21).
+The gadget HTTP guard decides by address range which destinations count as private (`is_private` in `crates/torchsnap-gadget-services/src/network/destination.rs`). On an IPv6 network a device's global address counts as public: another LAN device, the router (for example `::1` of the /64) and the Mac itself (a service bound to `::`). So the promise that a gadget without a local-network grant cannot reach the local network does not hold on a dual-stack network. Found by the netredir diff review (finding N1, 2026-11-21).
 
 Today this is a documented limitation only (CHANGELOG `[Unreleased]` and `docs/api/gadget-development.md`). Jakob asked for this todo on 2026-11-21 and doubts that it will ever be built rather than stay documented.
 

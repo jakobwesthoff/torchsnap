@@ -14,7 +14,7 @@ The launcher draws its mascot for the moment it opens. Beside that, a second pat
 
 `crates/torchsnap-app/src/windows/launcher/mascot_lifecycle.rs`:
 
-- `Plan::{Keep, Clear, Redecode, Draw}` (line 92) and `plan` (line 107).
+- `Plan::{Keep, Clear, Redecode, Draw}` (line 92) and `plan`.
 - `reconcile` (from line 236), `redraw` (297), `apply_settings` (285), `remember_held` (277).
 - The subscription to `SettingChanged` for the three mascot keys (from line 176), kept in the global.
 - `PreparedMascot::file_size` and `random` (lines 51 to 55) exist so `plan` and `reconcile` can compare the held mascot with the settings and the screen scale.

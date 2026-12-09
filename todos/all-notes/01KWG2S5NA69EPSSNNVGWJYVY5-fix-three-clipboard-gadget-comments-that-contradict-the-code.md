@@ -63,7 +63,7 @@ simplifies `WatcherLifecycle` to `running` +
 `watcher_shutdown`. If the flag keeps its documented meaning, the
 app-exit path to set it from is `Gadget::begin_shutdown`, a default
 method of the `Gadget` trait in
-`crates/torchsnap-host-api/src/gadget_contract.rs` ("The app is quitting: stop
+`crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs` ("The app is quitting: stop
 taking new work"); the clipboard gadget does not override it yet.
 
 All three were still as described at base `58eff3b4` on 2026-11-20;

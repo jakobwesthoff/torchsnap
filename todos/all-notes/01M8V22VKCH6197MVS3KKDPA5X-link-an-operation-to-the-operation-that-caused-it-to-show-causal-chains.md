@@ -12,7 +12,7 @@ The console groups the records of one call by its operation (`Record::op`) and, 
 
 ## What it would take
 
-Facts from `crates/torchsnap-console/src/` and the investigation of 2026-12-02 (logbook `design/linked-records/findings.md`, summarised here):
+Facts from `crates/torchsnap-base/src/console/` and the investigation of 2026-12-02 (logbook `design/linked-records/findings.md`, summarised here):
 
 - **The field** costs the same as the thread key: one optional `parent: Option<OpId>` on the operation's record, next to `op`.
 - **The value** is the extra work. A thread key is the name of the thing, known wherever the thing is touched. A parent is the op id of whoever caused the call, so it must be stored with the thing when the cause happens and fetched when the late call starts. `Instance::update` and the `ui_*` calls create and drop their `Operation` inside, so callers do not have the op id today; each causal chain needs that state.

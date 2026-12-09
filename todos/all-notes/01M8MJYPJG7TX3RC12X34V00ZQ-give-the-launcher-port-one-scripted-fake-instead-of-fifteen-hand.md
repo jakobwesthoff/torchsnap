@@ -28,14 +28,14 @@ Together about 1330 lines of `impl` blocks, before the structs and their constru
 
 `test_support/mock_launcher.rs` (599 lines) with `mock_launcher_tests.rs` (232 lines, 12 tests):
 
-- its module doc: "A stand-in launcher port over the real system but without `torchsnap-core`. It searches the installed apps ... and answers the way the host does: a catalog batch first, then a slower 'query gadget' batch from another thread";
+- its module doc: "A stand-in launcher port over the real system but without the host crates. It searches the installed apps ... and answers the way the host does: a catalog batch first, then a slower 'query gadget' batch from another thread";
 - it has its own `fuzzy_match` (line 246), `url_encode` (583), `APP_DIRS` over `/Applications`, and `std::thread::sleep` of 5 ms and 120 ms per search;
 - its tests check that matcher, the URL encoding and the streaming order of the mock itself;
 - users: `windows/launcher/content_images_tests.rs` builds it seven times through `port()` only to have some port for `LauncherJobs::new`, and `view_session_tests.rs` imports its `ViewCall` enum. No binary, example or doc names it.
 
 ## Why it is worth less than it costs
 
-Each hand-written port exists because a test needs one behaviour: searches that never finish, icons that hang, a second gadget, a recorded view call. The rest of each is filler the trait forces. The demo backend served the time before `torchsnap-core` was wired in; today it is 830 lines of matcher, encoder and their tests that exercise nothing of the product.
+Each hand-written port exists because a test needs one behaviour: searches that never finish, icons that hang, a second gadget, a recorded view call. The rest of each is filler the trait forces. The demo backend served the time before the host crates were wired in; today it is 830 lines of matcher, encoder and their tests that exercise nothing of the product.
 
 ## Proposal
 

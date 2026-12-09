@@ -6,11 +6,11 @@ impact: low
 ---
 # Settings notifier drops a change that races a first subscribe
 
-`SettingsNotifier::notify` in `crates/torchsnap-settings/src/notifier.rs` drops an update for a key that has no channel yet. A settings change that lands between a subscriber's store read and its channel creation is then lost, and the subscriber stays on its pre-change value until the setting changes again. Read in the code, not reproduced (checked again 2026-11-17).
+`SettingsNotifier::notify` in `crates/torchsnap-base/src/settings/notifier.rs` drops an update for a key that has no channel yet. A settings change that lands between a subscriber's store read and its channel creation is then lost, and the subscriber stays on its pre-change value until the setting changes again. Read in the code, not reproduced (checked again 2026-11-17).
 
 ## Problem
 `SettingsNotifier::notify` ignores keys that have no channel yet
-(`SettingsNotifier::notify`, `crates/torchsnap-settings/src/notifier.rs`, around lines 145-157):
+(`SettingsNotifier::notify`, `crates/torchsnap-base/src/settings/notifier.rs`):
 
 ```rust
 pub fn notify(&self, key: &str, value: Value) {
@@ -39,10 +39,10 @@ first-subscription race window is real and invisible.
 A settings change written exactly while a subscriber wires up is
 lost, and the subsystem runs with the old value until the next
 change. The subscribers in the GPUI app (`FrecencyStore` in
-`crates/torchsnap-host-api/src/frecency/mod.rs`, the control server in
+`crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`, the control server in
 `crates/torchsnap-control/src/lib.rs`, the website metadata service in
-`crates/torchsnap-network/src/website_metadata/mod.rs`, the console's
-followers in `crates/torchsnap-settings/src/console_start.rs` and
+`crates/torchsnap-gadget-services/src/network/website_metadata/mod.rs`, the console's
+followers in `crates/torchsnap-base/src/settings/console_start.rs` and
 `crates/torchsnap-app/src/adapters/console.rs`) are created during
 app start, before a window can write a setting, so no writer is
 known to hit the window today. Any later subscriber, or a writer

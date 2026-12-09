@@ -45,4 +45,4 @@ Found by Fable in the review of 2026-11-29 (tests).
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small.
-- Also edit the stale wording in `docs/development.md:432` ("the tests of `torchsnap-core` that load the built gadgets"; they are in `torchsnap-gadget-runtime`) and decide whether `just test-affected` builds the gadgets first.
+- Decide whether `just test-affected` builds the gadgets first.

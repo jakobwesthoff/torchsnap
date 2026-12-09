@@ -35,7 +35,7 @@ One faulty gadget degrades the entire launcher search for every keystroke that r
 
 ## Suggested fix
 
-Treat `JoinError::is_panic()` as "this gadget produced no results": log which gadget panicked, optionally flip its `enabled` flag (self-quarantine, matching the existing enable-failure pattern in `enable_gadget` in `crates/torchsnap-host-api/src/gadget_status.rs`), and continue draining the JoinSet. `Done` must be sent on all paths. Write the regression test first with a `MockGadget` whose `search` panics: it must show that `Done` arrives and that the other gadgets' results are delivered. A second test for `refresh_run`: a panicking gadget's refresh leaves the shown results and the host task alive.
+Treat `JoinError::is_panic()` as "this gadget produced no results": log which gadget panicked, optionally flip its `enabled` flag (self-quarantine, matching the existing enable-failure pattern in `enable_gadget` in `crates/torchsnap-gadget-services/src/host_api/gadget_status.rs`), and continue draining the JoinSet. `Done` must be sent on all paths. Write the regression test first with a `MockGadget` whose `search` panics: it must show that `Done` arrives and that the other gadgets' results are delivered. A second test for `refresh_run`: a panicking gadget's refresh leaves the shown results and the host task alive.
 
 ## Relations
 

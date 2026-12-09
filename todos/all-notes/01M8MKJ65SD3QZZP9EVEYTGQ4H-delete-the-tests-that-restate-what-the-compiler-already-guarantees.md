@@ -8,16 +8,16 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing]
 ---
 # Delete the tests that restate what the compiler already guarantees
 
-Two small groups of tests cannot fail unless the language breaks. In `torchsnap-caps` and `torchsnap-network`, a handful of tests build a struct literal or call a constructor and assert that its fields hold what was just written into them. In the gadget SDK, nine tests list every case of an error enum twice to show that a macro maps each case to the case of the same name, which the macro does by using one identifier for both sides. One more test is gated so that no test run ever compiles it. The first review found ten such tests in `torchsnap-caps`; `faf1a9ae9` removed most of them together with the `conversions` module when the capabilities took the manifest's permission types, and this todo covers what is left.
+Two small groups of tests cannot fail unless the language breaks. In the `caps` and `network` modules of `torchsnap-gadget-services`, a handful of tests build a struct literal or call a constructor and assert that its fields hold what was just written into them. In the gadget SDK, nine tests list every case of an error enum twice to show that a macro maps each case to the case of the same name, which the macro does by using one identifier for both sides. One more test is gated so that no test run ever compiles it. The first review found ten such tests in `torchsnap-caps`; `faf1a9ae9` removed most of them together with the `conversions` module when the capabilities took the manifest's permission types, and this todo covers what is left.
 
 ## Finding
 
-`crates/torchsnap-caps/src/`, tests that predate the rewrite's style (they sit at the top of each file under `// ───` rulers):
+`crates/torchsnap-gadget-services/src/caps/`, tests that predate the rewrite's style (they sit at the top of each file under `// ───` rulers):
 
 - `http_tests.rs`: `new_creates_with_origins` (line 146) asserts the constructor kept its argument.
 - `sql_storage_tests.rs`: `sql_storage_config_stores_migrations` (line 31) and `sql_storage_config_empty_migrations` (line 41) build a `SqlStorageConfig` literal and read the fields back.
 - `tests.rs`: `cap_request_opener_variant` (line 49), `cap_request_http_variant` (68), `cap_request_filesystem_variant` (84), `cap_request_command_variant` (99), `cap_request_sql_storage_variant` (112). Each builds `CapRequest::<Variant> { .. }` and matches the same variant back out. `cap_request_unit_variants` (129) puts six unit variants in a `vec!` and asserts `variants.len() == 6`. Keep `cap_request_is_send_and_sync` (line 142): it is a static check that fails to compile when a field that is not `Send` or `Sync` is added, so it is not a restatement.
-- Same kind next door: `crates/torchsnap-network/src/http_tests.rs`, `new_creates_client_with_defaults` (line 8) asserts two fields equal the two constants the constructor assigns.
+- Same kind next door: `crates/torchsnap-gadget-services/src/network/http_tests.rs`, `new_creates_client_with_defaults` asserts two fields equal the two constants the constructor assigns.
 
 `gadgets/gadget-sdk/src/`, one test per module that uses `wit_error!`:
 

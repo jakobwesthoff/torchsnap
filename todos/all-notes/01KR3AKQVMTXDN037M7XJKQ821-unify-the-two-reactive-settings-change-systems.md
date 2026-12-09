@@ -74,7 +74,7 @@ becomes unnecessary.
 
 ## Affected files
 
-- `crates/torchsnap-settings/src/notifier.rs`
-- `crates/torchsnap-settings/src/coalescing_dispatcher.rs`
+- `crates/torchsnap-base/src/settings/notifier.rs`
+- `crates/torchsnap-base/src/settings/coalescing_dispatcher.rs`
 - `crates/torchsnap-gadget-host/src/settings_dispatch.rs` (the routing)
 - `crates/torchsnap-gadget-host/src/lib.rs` (`GadgetHost::handle_setting_changed`, the settings dispatch path)

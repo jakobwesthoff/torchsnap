@@ -18,7 +18,7 @@ Where the data lives today (checked 2026-11-20; `app_data_dir` is
   global shortcut, the gadget shortcuts and the gadgets' own settings
   under `gadgets.<id>.*` and `enabled.<id>`.
 - **Frecency data**: `frecency.sqlite3` in `app_data_dir`
-  (`FrecencyStore::new` in `crates/torchsnap-host-api/src/frecency/mod.rs`),
+  (`FrecencyStore::new` in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs`),
   the usage history that drives result ranking. Without it a fresh
   install feels like starting over.
 - **Gadget data**: each gadget's directory `gadget-home/<id>/` with its

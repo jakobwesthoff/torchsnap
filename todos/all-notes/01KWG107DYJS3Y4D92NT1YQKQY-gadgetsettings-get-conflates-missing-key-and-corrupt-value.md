@@ -7,11 +7,11 @@ tags: [error-handling]
 ---
 # GadgetSettings::get conflates missing key and corrupt value
 
-`GadgetSettings::get` in `crates/torchsnap-settings/src/lib.rs` returns `None` both when a key is missing and when it holds a value of the wrong JSON type. A bad write therefore makes a gadget silently fall back to its default, and nothing is logged.
+`GadgetSettings::get` in `crates/torchsnap-base/src/settings/mod.rs` returns `None` both when a key is missing and when it holds a value of the wrong JSON type. A bad write therefore makes a gadget silently fall back to its default, and nothing is logged.
 
 ## Problem
 `GadgetSettings::get` maps a deserialization failure to `None`
-(`crates/torchsnap-settings/src/lib.rs`, around lines 192-197):
+(`crates/torchsnap-base/src/settings/mod.rs`):
 
 ```rust
 pub fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
@@ -30,7 +30,7 @@ typically its default, and the corrupt value stays in the store
 unnoticed. Nothing is logged.
 
 Note the philosophical split with the other settings read path:
-`SettingsWatch::get` (`crates/torchsnap-settings/src/notifier.rs:49-52`) *panics* on
+`SettingsWatch::get` (`crates/torchsnap-base/src/settings/notifier.rs`) *panics* on
 exactly this condition. One path hides the corruption, the other
 crashes on it; see the SettingsWatch::get todo under Relations.
 

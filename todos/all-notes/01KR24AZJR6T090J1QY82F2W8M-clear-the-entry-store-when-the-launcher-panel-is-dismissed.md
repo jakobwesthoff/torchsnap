@@ -15,7 +15,7 @@ clears its query on dismiss, then fades the window out and closes it
 not survive a dismiss.
 
 What remains is in the core host. `EntryStore`
-(`crates/torchsnap-host-api/src/entry_store.rs`) holds the most recent search
+(`crates/torchsnap-gadget-services/src/host_api/entry_store.rs`) holds the most recent search
 session's `ScoredEntry` values in a host-side map, so `execute()` can
 pass the full entry back to the gadget. After ADR 0006 it serves the same
 purpose for the per-slot commands: the host takes the chosen slot's

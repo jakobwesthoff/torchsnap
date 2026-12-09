@@ -99,7 +99,7 @@ Every path and symbol above was checked on the `gpui-rewrite` branch on
   - Timeout and progress UI.
   - Never trust `Content-Type`.
   - `reqwest` with rustls is already a dependency
-    (`crates/torchsnap-network/Cargo.toml`, also `crates/torchsnap-caps/Cargo.toml` and `crates/torchsnap-updates/Cargo.toml`).
+    (`crates/torchsnap-gadget-services/Cargo.toml`, also `crates/torchsnap-updates/Cargo.toml`).
 - **Scheme hijacking.** Any other app can also claim `torchsnap://`,
   and the OS then picks one. Links carry only public download URLs,
   so the impact is low as long as nothing secret ever goes into a

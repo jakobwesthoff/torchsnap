@@ -16,7 +16,7 @@ An icon that a gadget or a website supplies may be an SVG. To draw it safely the
 - `crates/torchsnap-ui/src/svg_policy.rs` (1 126 lines), `svg_policy_tests.rs` (1 030 lines). `sanitize` reads the XML, keeps `svg`, `g`, `defs`, `path`, the basic shapes, the two gradients and `stop`, a list of attributes and style properties, and writes a new document. Caps: `MAX_ELEMENTS`, `MAX_ATTRIBUTE_BYTES`, `MAX_DEPTH`, `MAX_STOPS`, `MAX_HREF_LINKS`, `MAX_PAINT_COST`, `MAX_OPACITY_ELEMENTS`, `MAX_OPACITY_CHAIN`, `MAX_GEOMETRY_TOKENS`, `DEVICE_BOUND`, `MAX_USER_UNITS` (from line 30), several with a measurement in the comment (a stroker that takes 300 s at 2e7 pixels, layers of (5 x side)^2 x 4 bytes per opacity element). 18 kinds of `Refusal`.
 - `crates/torchsnap-ui/src/image.rs`: `rasterise_untrusted_svg` beside `rasterise_trusted_svg`, `MAX_SVG_NODES`, `MAX_UNTRUSTED_RASTER_SIDE`, `svg_options` with both `<image href>` resolvers turned off (`svg_options` at line 318, `rasterise_untrusted_svg` at 359). `decode_trusted_square` takes `&'static [u8]` so only compiled-in data reaches the unchecked path.
 - The module doc names the history: "A design that checked the original document against what usvg would read had to read references exactly as usvg does, and each difference was a way past the check." The file has six commits.
-- Where SVG from outside arrives: a gadget's manifest icon (`shared/gadget_icon.rs`, `checked_icon` (line 105)), an icon in a row or tree as a package file or a `data:` URL (`models/launcher_jobs.rs`, around line 267), and a website's favicon (`crates/torchsnap-network/src/website_metadata/metadata.rs:165, 219, 239`). Of the gadgets in the repository one ships an SVG icon: `gadgets/zerotier/assets/icon.svg` (not in `bundled.toml`).
+- Where SVG from outside arrives: a gadget's manifest icon (`shared/gadget_icon.rs`, `checked_icon` (line 105)), an icon in a row or tree as a package file or a `data:` URL (`models/launcher_jobs.rs`, around line 267), and a website's favicon (`crates/torchsnap-gadget-services/src/network/website_metadata/metadata.rs`). Of the gadgets in the repository one ships an SVG icon: `gadgets/zerotier/assets/icon.svg` (not in `bundled.toml`).
 - The app's own SVG (the Heroicons, the settings emblem) goes through GPUI's `svg()` or the trusted path and does not need the policy.
 - ADR 0043 (Rasterise untrusted SVG with host-owned options) records the decision to rasterise with the app's own options.
 
@@ -39,7 +39,7 @@ What it loses: SVG icons from third-party gadgets and SVG-only favicons show the
 
 ## Effort and risk
 
-Small to medium, mostly deletion. Check `image_tests.rs` (153 mentions of SVG) and `tests/decode_limits.rs`, the zerotier gadget's icon, the favicon tests in `torchsnap-network`, and whether `resvg` can then leave `torchsnap-ui`'s dependencies (the trusted path for the emblem still uses it; GPUI brings its own).
+Small to medium, mostly deletion. Check `image_tests.rs` (153 mentions of SVG) and `tests/decode_limits.rs`, the zerotier gadget's icon, the favicon tests in the `network` module of `torchsnap-gadget-services`, and whether `resvg` can then leave `torchsnap-ui`'s dependencies (the trusted path for the emblem still uses it; GPUI brings its own).
 
 ## Decisions
 

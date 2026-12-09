@@ -11,7 +11,7 @@ Extend the in-app key bindings into a general-purpose keybind system that suppor
 
 - One in-app binding table: `crates/torchsnap-app/src/keymap.rs` installs every binding from `bindings()` functions, the shared `app` keys and one function per window module (ADR 0034). A key the UI shows is drawn from the same constants.
 - The shortcut recorder (`crates/torchsnap-ui/src/controls/shortcut_recorder.rs`) and the shortcut sections of the settings pages: the global launcher shortcut on General, and the shortcut items a gadget declares on its own page (`crates/torchsnap-app/src/windows/settings/pages/gadget.rs`).
-- Global OS shortcuts in `crates/torchsnap-host-api/src/shortcuts.rs` and `crates/torchsnap-app/src/shortcuts.rs`, registered through the `Hotkeys` trait of `crates/torchsnap-platform`.
+- Global OS shortcuts in `crates/torchsnap-gadget-services/src/host_api/shortcuts.rs` and `crates/torchsnap-app/src/shortcuts.rs`, registered through the `Hotkeys` trait of `crates/torchsnap-platform`.
 
 What remains is user overrides for the in-app keys, the conflict rules for gadget shortcuts and a gadget API for in-app keys.
 

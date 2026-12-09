@@ -46,7 +46,7 @@ the place to start.
 - Pattern updates happen on the Nucleo worker thread, and results arrive
   via a notify callback.
 - Bridge the notify callback to the search's `ResultSink`
-  (`crates/torchsnap-host-api/src/sinks.rs`), which the GPUI launcher reads
+  (`crates/torchsnap-gadget-services/src/host_api/sinks.rs`), which the GPUI launcher reads
   batch by batch (condvar, tokio channel, or similar).
 
 ## Open questions

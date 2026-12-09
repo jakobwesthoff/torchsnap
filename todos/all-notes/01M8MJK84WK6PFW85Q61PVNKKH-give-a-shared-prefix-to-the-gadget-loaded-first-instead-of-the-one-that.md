@@ -13,7 +13,7 @@ Found in the simplification review of 2026-11-29. When two running gadgets claim
 ## Finding
 
 - `crates/torchsnap-gadget-host/src/lib.rs`: `static NEXT_START` (around line 468), `GadgetSlot::start_order` and `GadgetSlot::launch_rank` (around 516-522), `GadgetSlot::note_start` (646-663, the rank half of it), `GadgetSlot::reserve_launch_rank` (703-706), its call in `start_gadgets` (around 1728), and the `rank` closure of `prefix_owners` (around 2992-3000), which already falls back to slot `index` as the third key.
-- Documented as a rule in ADR 0044 (run a gadget's calls on a lane), "Prefixes": "a bundled gadget owns it, else the one that started first ... At launch gadgets rank by the order the loader listed them, and a gadget turned on later ranks after every running one"), `docs/api/gadget-development.md` (around line 601), `docs/Gadget-Architecture/03-search-pipeline.md` (around 63) and the doc comment of `PrefixClaim::lost_to` in `crates/torchsnap-host-api/src/gadget_contract.rs`.
+- Documented as a rule in ADR 0044 (run a gadget's calls on a lane), "Prefixes": "a bundled gadget owns it, else the one that started first ... At launch gadgets rank by the order the loader listed them, and a gadget turned on later ranks after every running one"), `docs/api/gadget-development.md` (around line 601), `docs/Gadget-Architecture/03-search-pipeline.md` (around 63) and the doc comment of `PrefixClaim::lost_to` in `crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`.
 - Tests that pin the start order: `of_two_user_gadgets_the_one_that_started_first_keeps_the_prefix` (`tests.rs`), `at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_first`, `a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first`, `an_unlisted_development_gadget_loses_a_prefix_to_the_gadget_that_started_first` (`host_services_tests.rs`).
 
 ## Why it is worth less than it costs
@@ -38,7 +38,7 @@ Small. Check the prefix tests in `crates/torchsnap-gadget-host`, the Settings pr
 
 - Is "the one that started first" a rule Jakob wants for users, or only the way it happened to be built?
 - Fixed rank by loader order, or refuse the clash at install?
-- Is the loader's order stable enough to be a rule (alphabetical by id, bundled first)? Check the loader in `crates/torchsnap-core` or the app's gadget loading.
+- Is the loader's order stable enough to be a rule (alphabetical by id, bundled first)? Check the loader in `crates/torchsnap-gadget-host/src/gadget_loader.rs` or the app's gadget loading.
 
 Found by Opus in the review of 2026-11-29 (simplification).
 

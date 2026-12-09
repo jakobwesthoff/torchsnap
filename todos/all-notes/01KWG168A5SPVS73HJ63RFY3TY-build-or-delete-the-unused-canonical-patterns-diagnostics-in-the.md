@@ -13,7 +13,7 @@ tags: [capabilities]
 `FsAllowlist` carries a `canonical_patterns: Vec<String>` field
 whose doc comment says it is "retained only for diagnostics
 (e.g. logging which patterns a denied request was checked
-against)" (`FsAllowlist` in `crates/torchsnap-caps/src/filesystem.rs`).
+against)" (`FsAllowlist` in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`).
 The field is `#[allow(dead_code)]`. Its only readers are test code: the
 test-support-only helper `FilesystemCap::below_root` (`#[cfg(any(test,
 feature = "test-support"))]`, which checks every pattern lies below the

@@ -10,14 +10,14 @@ The Frecency page of Settings shows totals only: events, unique items, events pe
 
 ## Today (checked 2026-11-20, code references re-read 2026-12-05)
 
-- `FrecencyStore::record(&EntryRef)` in `crates/torchsnap-host-api/src/frecency/mod.rs` (an `EntryRef` names the gadget and the item) writes one row per use into `frecency_events`; no title is stored.
-- The host records the use in `resolve_and_record_use` in `crates/torchsnap-gadget-host/src/lib.rs`, right before it runs the action. The entry it resolves (in `resolve_command`) comes from the search's `EntryStore` (`crates/torchsnap-host-api/src/entry_store.rs`, `EntryStore::get`), which holds the whole `ScoredEntry`, title included. So the host has the display text at hand without asking the launcher for it.
+- `FrecencyStore::record(&EntryRef)` in `crates/torchsnap-gadget-services/src/host_api/frecency/mod.rs` (an `EntryRef` names the gadget and the item) writes one row per use into `frecency_events`; no title is stored.
+- The host records the use in `resolve_and_record_use` in `crates/torchsnap-gadget-host/src/lib.rs`, right before it runs the action. The entry it resolves (in `resolve_command`) comes from the search's `EntryStore` (`crates/torchsnap-gadget-services/src/host_api/entry_store.rs`, `EntryStore::get`), which holds the whole `ScoredEntry`, title included. So the host has the display text at hand without asking the launcher for it.
 - Gadgets cannot record frecency themselves: the WIT `frecency` interface is read-only (`is-enabled`, `top-items`).
 - `FrecencyStore::stats` returns `FrecencyStats` (totals, events per gadget, oldest event); `MaintenanceModel` in `crates/torchsnap-app/src/models/maintenance.rs` (`frecency_stats`, `frecency_lines` over a `FrecencyUsage`) turns it into the lines of the page's `Item::Stats` (`frecency()` in `crates/torchsnap-app/src/windows/settings/pages/host_pages.rs`).
 
 ## Proposal
 
-Add a `frecency_items` lookup table in a new migration of `crates/torchsnap-host-api/src/frecency/schema.rs`:
+Add a `frecency_items` lookup table in a new migration of `crates/torchsnap-gadget-services/src/host_api/frecency/schema.rs`:
 
 ```sql
 CREATE TABLE frecency_items (

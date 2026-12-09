@@ -17,7 +17,7 @@ to its place on disk, the identity outside tests). The Rust error type is
 `FilesystemCapError` and the WIT case is `denied` (it was
 `permission-denied` when this todo was written).
 
-`resolve_request` (`crates/torchsnap-caps/src/filesystem.rs`) does the
+`resolve_request` (`crates/torchsnap-gadget-services/src/caps/filesystem.rs`) does the
 existence-revealing `std::fs::canonicalize(path)` *before* consulting
 the allowlist, and returns a **different `FilesystemCapError` variant
 depending on what canonicalize hit**, even for paths the gadget has no
@@ -231,7 +231,7 @@ OS-string egress.
    component limit if desired.
 
 ## Files
-`crates/torchsnap-caps/src/filesystem.rs` (`resolve_request`, the fix
+`crates/torchsnap-gadget-services/src/caps/filesystem.rs` (`resolve_request`, the fix
 site, and its tests; `canonicalize_pattern` and its `.exists()` walk),
 `crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs` (bridge),
 `gadgets/gadget-sdk/wit/deps/host/host.wit`, `filesystem` interface

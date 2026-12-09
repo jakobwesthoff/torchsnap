@@ -14,7 +14,7 @@ tags: [ci]
 - The first runner results. Not verified: the Windows MSVC build of `aws-lc-sys` (needs NASM and cmake on the image) and the git fetch of the `gpui` dependency when cargo resolves the workspace.
 - Checking `torchsnap-ui` and `torchsnap-app` on Linux needs the system packages GPUI's Linux backends use, which the Linux build todo settles.
 
-The test code of core and platform is checked too since `db2b625d`; the unguarded `std::os::unix` uses in the tests of `crates/torchsnap-caps/src/filesystem.rs` are behind `#[cfg(unix)]` now.
+The test code of core and platform is checked too since `db2b625d`; the unguarded `std::os::unix` uses in the tests of `crates/torchsnap-gadget-services/src/caps/filesystem.rs` are behind `#[cfg(unix)]` now.
 
 ## Stretch goals
 

@@ -8,13 +8,13 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification]
 ---
 # Watch a host setting through the store's change stream and its typed key instead of the SettingsNotifier
 
-Found in the simplification review of 2026-11-29. A setting change reaches its watchers through two fan-outs in a row: the store's `broadcast` of `SettingChange`, read by the settings-dispatch thread, which hands every change to `SettingsNotifier`, which keeps one `watch` channel per key for six watchers. The watchers name their key as a raw string and read it through a typed `get` that panics on a value of the wrong type, although `torchsnap_settings::keys` already has a typed key per host setting with a default and a non-panicking `read`. A typed watch built on the store's own stream would leave one mechanism and one way to read a host key.
+Found in the simplification review of 2026-11-29. A setting change reaches its watchers through two fan-outs in a row: the store's `broadcast` of `SettingChange`, read by the settings-dispatch thread, which hands every change to `SettingsNotifier`, which keeps one `watch` channel per key for six watchers. The watchers name their key as a raw string and read it through a typed `get` that panics on a value of the wrong type, although `torchsnap_base::settings::keys` already has a typed key per host setting with a default and a non-panicking `read`. A typed watch built on the store's own stream would leave one mechanism and one way to read a host key.
 
 ## Finding
 
-- `crates/torchsnap-settings/src/notifier.rs` (163 lines + `notifier_tests.rs`): `SettingsNotifier` (a `Mutex<HashMap<String, watch::Sender<Value>>>`), `watch_with_initial`, `notify`, and `SettingsWatch<T>` whose `get` panics when the value does not deserialize ("This should not happen if defaults were initialized correctly").
+- `crates/torchsnap-base/src/settings/notifier.rs` (163 lines + `notifier_tests.rs`): `SettingsNotifier` (a `Mutex<HashMap<String, watch::Sender<Value>>>`), `watch_with_initial`, `notify`, and `SettingsWatch<T>` whose `get` panics when the value does not deserialize ("This should not happen if defaults were initialized correctly").
 - The relay: `crates/torchsnap-gadget-host/src/settings_dispatch.rs`, `spawn_settings_dispatch`, stage 1 calls `notifier.notify(key, value)` for every change.
-- The six watchers, each with a raw key and an initial value it read itself: `torchsnap-settings/src/console_start.rs:36` and `:45`, `torchsnap-control/src/lib.rs:523` (`"control_channel.enabled"`, while `keys::ControlChannelEnabled` exists), `torchsnap-network/src/website_metadata/mod.rs:288`, `torchsnap-host-api/src/frecency/mod.rs:163` (`"frecency.enabled"`), `torchsnap-app/src/adapters/console.rs:256` and `:279`. The last one watches plain JSON on purpose, because "a typed watch panics on a value that is no level, which would end this task".
+- The six watchers, each with a raw key and an initial value it read itself: `torchsnap-base/src/settings/console_start.rs` (two watchers), `torchsnap-control/src/lib.rs:523` (`"control_channel.enabled"`, while `keys::ControlChannelEnabled` exists), `torchsnap-gadget-services/src/network/website_metadata/mod.rs`, `torchsnap-gadget-services/src/host_api/frecency/mod.rs` (`"frecency.enabled"`), `torchsnap-app/src/adapters/console.rs:256` and `:279`. The last one watches plain JSON on purpose, because "a typed watch panics on a value that is no level, which would end this task".
 - The notifier travels as a parameter: `crates/torchsnap-app/src/adapters/core.rs` (285-402), `EarlyConsole`, `FrecencyStore::open`, `WebsiteMetadataService::new`, `start_control_server_reactor`, `console_start::start`, the headless example and `test_support/maintenance.rs`.
 - The other consumer of the same stream, the app's settings adapter (`crates/torchsnap-app/src/adapters/settings.rs:66`), reads `store.subscribe()` directly.
 
@@ -35,7 +35,7 @@ Small to medium. Check the console, control, frecency and website metadata tests
 ## To assess
 
 - Does the early console need a watch before the settings store exists? If so, that one case needs a small bridge, or the console waits for the store.
-- `blocking_changed` has one user, the website metadata TTL thread (`torchsnap-network/src/website_metadata/mod.rs:293`); the new watch needs a blocking form for it, or that thread becomes a task.
+- `blocking_changed` has one user, the website metadata TTL thread (`torchsnap-gadget-services/src/network/website_metadata/mod.rs`); the new watch needs a blocking form for it, or that thread becomes a task.
 
 Found by Opus in the review of 2026-11-29 (simplification).
 

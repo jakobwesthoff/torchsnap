@@ -35,7 +35,7 @@ Why the files are apart, from their module docs:
 - `async_channels.rs`, `keyed_state.rs`: probes of GPUI and tokio behaviour ("which lifetime does state created under an element id have?"), which use nothing of the app.
 - `heroicons.rs`: a check across crates. (`link_rule.rs` went with `42e138616`, which moved link checking to `torchsnap-link`.)
 
-`tools/gadget-tool/tests/` has six executables the same way (`build`, `cli`, `pack`, `real_build`, `repository_gadgets`, `sdk_api`, 15 to 25 MB each), `torchsnap-gadget-runtime/tests/` four, `torchsnap-core/tests/` three.
+`tools/gadget-tool/tests/` has six executables the same way (`build`, `cli`, `pack`, `real_build`, `repository_gadgets`, `sdk_api`, 15 to 25 MB each), `torchsnap-gadget-runtime/tests/` four, `torchsnap-gadget-host/tests/` three.
 
 ## Why it is worth less than it costs
 

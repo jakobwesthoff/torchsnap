@@ -15,16 +15,16 @@ in `gadgets/gadget-sdk/wit/deps/host/host.wit`, the `torchsnap:host`
 package), passed through unchanged (`From<..::HttpRequest> for HttpRequest`
 in `crates/torchsnap-gadget-runtime/src/runtime/host/http.rs`). It selects a
 lazily built client (`HttpCap::insecure_client`, `build_insecure_client`
-in `crates/torchsnap-caps/src/http.rs`) with
+in `crates/torchsnap-gadget-services/src/caps/http.rs`) with
 `danger_accept_invalid_certs(true)` (`HttpBuilder::build` in
-`crates/torchsnap-network/src/http.rs`). No manifest field gates it,
+`crates/torchsnap-gadget-services/src/network/http.rs`). No manifest field gates it,
 since `HttpPermissionsDef`
 (`gadgets/gadget-manifest/src/permissions/http.rs`) carries
 only `origins`. The WIT comment on `http-request` frames the legitimate
 use as local daemons with self-signed certs (Docker over TLS, k3s). That
 is a loopback or private scenario, which matters for the fix. Checked on
 R3's branch `rw-r3async` (2026-11-20), where requests start through
-`requests.start-http`, and again at HEAD (2026-12-05, gadget API 0.12.0): the field is still in the WIT (`http-request` in `host.wit`) and the second client is still in `crates/torchsnap-caps/src/http.rs`. In 0.11.0 they start through `http.start` and still carry the flag.
+`requests.start-http`, and again at HEAD (2026-12-05, gadget API 0.12.0): the field is still in the WIT (`http-request` in `host.wit`) and the second client is still in `crates/torchsnap-gadget-services/src/caps/http.rs`. In 0.11.0 they start through `http.start` and still carry the flag.
 
 ## Impact
 Medium. It silently removes a safety property the *user* assumes is on.
@@ -58,7 +58,7 @@ honouring it.
 
 Added in the simplification review of 2026-11-29. The fix proposed above adds a manifest grant, a review line and a check. The simpler fix is to remove the flag.
 
-No gadget in the repository sets it: `rg -i insecure gadgets/<each gadget>/src gadgets/*/manifest.toml` finds nothing outside the SDK (2026-11-29). The cases named for it (Docker over TLS, k3s, a local daemon with a self-signed certificate) are gadgets nobody has written. What exists for them today: the `insecure-tls` field of `http-request` in the WIT, `insecure_tls` on the SDK's request builder (`gadgets/gadget-sdk/src/http.rs:158-254`), and in `crates/torchsnap-caps/src/http.rs` a second, lazily built client with certificate checks off, which has to carry the same redirect check and the same guarded resolver as the first (15 lines name it; the module doc: "two clients are maintained").
+No gadget in the repository sets it: `rg -i insecure gadgets/<each gadget>/src gadgets/*/manifest.toml` finds nothing outside the SDK (2026-11-29). The cases named for it (Docker over TLS, k3s, a local daemon with a self-signed certificate) are gadgets nobody has written. What exists for them today: the `insecure-tls` field of `http-request` in the WIT, `insecure_tls` on the SDK's request builder (`gadgets/gadget-sdk/src/http.rs:158-254`), and in `crates/torchsnap-gadget-services/src/caps/http.rs` a second, lazily built client with certificate checks off, which has to carry the same redirect check and the same guarded resolver as the first (15 lines name it; the module doc: "two clients are maintained").
 
 Proposal: delete the field from the WIT (a hard cut before 1.0, ADR 26), from the SDK and from `HttpCap`, with the second client. A request to a server with a certificate the system does not trust then fails with the TLS error. When a real gadget needs a self-signed local daemon, the grant of this todo can be designed for that gadget, probably limited to `local-network` origins.
 

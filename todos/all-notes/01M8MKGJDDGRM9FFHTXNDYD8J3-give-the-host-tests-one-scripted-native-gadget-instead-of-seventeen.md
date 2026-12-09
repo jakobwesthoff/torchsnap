@@ -28,7 +28,7 @@ Each type was the shortest way to the next test at the time. The price is that a
 
 ## Proposal
 
-One `ScriptedGadget` behind the `test-support` feature of `torchsnap-host-api`, where `host_testing.rs` and `views/native_testing.rs` already live: builder calls for the id, the prefixes, the answers per query, a gate on start or on search, a failure or crash at a named step, the views it has, and a record of every call with its arguments (query, order, stamp). The seventeen types become constructor calls. A type stays where it carries real logic of its own, which `NativeGadget` with its two views may.
+One `ScriptedGadget` behind the `test-support` feature of `torchsnap-gadget-services` (module `host_api`), where `host_testing.rs` and `views/native_testing.rs` already live: builder calls for the id, the prefixes, the answers per query, a gate on start or on search, a failure or crash at a named step, the views it has, and a record of every call with its arguments (query, order, stamp). The seventeen types become constructor calls. A type stays where it carries real logic of its own, which `NativeGadget` with its two views may.
 
 What would be lost: nothing in coverage.
 
@@ -39,11 +39,11 @@ Medium, mechanical, test code only. `host_services_tests.rs` first, since it hol
 ## To assess
 
 - Which of the seventeen need behaviour a script cannot express?
-- Does the shared fake belong in `torchsnap-host-api` (the trait's crate) or in `torchsnap-gadget-host`?
+- Does the shared fake belong in `torchsnap-gadget-services` (the trait's crate) or in `torchsnap-gadget-host`?
 
 Found by Fable in the review of 2026-11-29 (tests).
 
 ## Lead's pre-assessment (2026-11-30)
 
-- Verdict: do. Effort: medium, test code only. Put the shared gadget in `torchsnap-host-api`'s test support next to `host_testing.rs`.
+- Verdict: do. Effort: medium, test code only. Put the shared gadget in the `host_api` test support of `torchsnap-gadget-services` next to `host_testing.rs`.
 - Do after or beside 01M8MJYPJG so the adapter tests get one fake on each side.

@@ -11,7 +11,7 @@ Gadget settings live in the app's one `settings.json` under `gadgets.<id>.*` key
 
 ## Today (checked 2026-11-20)
 
-- `GadgetSettings` (`crates/torchsnap-settings/src/lib.rs`) gives a gadget its namespace by the prefix `gadgets.<id>.`; the WIT `settings` interface reads through it.
+- `GadgetSettings` (`crates/torchsnap-base/src/settings/mod.rs`) gives a gadget its namespace by the prefix `gadgets.<id>.`; the WIT `settings` interface reads through it.
 - Uninstall removes the gadget's keys with `strip_gadget_settings` (`crates/torchsnap-install/src/store.rs`), which takes the `enabled.<id>` key and every key under `gadgets.<id>.`. The prefix trap of a shorter id is covered: the test `keeps_the_keys_of_gadgets_whose_id_extends_the_stripped_one` strips `calc` and keeps `calculator`'s keys.
 - The Settings window reads and writes the one store through `SettingsPort::write` (`crates/torchsnap-app/src/ports/settings.rs`), and the store's change events reach the gadget through the slot's `CoalescingDispatcher` (`GadgetHost::handle_setting_changed`, `crates/torchsnap-gadget-host/src/lib.rs`). From step R3 a WASM gadget receives a change as a `setting` event of `gadget-events.update`, queued on its lane.
 

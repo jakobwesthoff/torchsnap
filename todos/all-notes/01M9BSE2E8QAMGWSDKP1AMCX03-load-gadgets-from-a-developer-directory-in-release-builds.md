@@ -12,7 +12,7 @@ A gadget author outside the Torchsnap repository has no fast way to run a new bu
 
 ## Current state
 
-- A debug build loads the gadgets under the `gadgets/` directory of the checkout it was built from, as development gadgets with a "Dev" badge. `enumerate_search_roots` in `crates/torchsnap-gadget-source/src/discovery.rs` adds that root under `#[cfg(debug_assertions)]` from `CARGO_MANIFEST_DIR`, so `TORCHSNAP_REPO_ROOT` does not move it (ADR 0018).
+- A debug build loads the gadgets under the `gadgets/` directory of the checkout it was built from, as development gadgets with a "Dev" badge. `enumerate_search_roots` in `crates/torchsnap-gadget-services/src/gadget_source/discovery.rs` adds that root under `#[cfg(debug_assertions)]` from `CARGO_MANIFEST_DIR`, so `TORCHSNAP_REPO_ROOT` does not move it (ADR 0018).
 - A release build never reads that directory. Its roots are the bundled gadgets and the user gadgets directory `<app-data>/gadgets`.
 - A `.torchsnap` install goes through the review, and an install or update applies on the next start ("Installs on restart", "Restart now").
 - Whether a directory placed by hand in the user gadgets directory loads in a release build was not verified.

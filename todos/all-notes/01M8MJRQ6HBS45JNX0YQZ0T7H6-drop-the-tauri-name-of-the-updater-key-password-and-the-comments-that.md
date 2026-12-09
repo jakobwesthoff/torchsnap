@@ -55,7 +55,7 @@ Found by Fable in the review of 2026-11-29 (simplification).
 More comments and tool texts that describe the Tauri or React build, found in the simplification review of 2026-11-29. They belong with the comment half of this todo:
 
 - `crates/torchsnap-gadget-host/src/lib.rs:1526`: `initialize_and_start` "must be called ... before `app.manage()` stores the host".
-- `crates/torchsnap-settings/src/keys.rs:44`: the global shortcut is "a Tauri accelerator".
+- `crates/torchsnap-base/src/settings/keys.rs`: the global shortcut is "a Tauri accelerator".
 - `crates/torchsnap-ui/src/theme/metrics.rs:8` and `:39`: the values are "Tailwind's steps, which the React UI uses", "the height of the React buttons".
 - `crates/torchsnap-install/src/lib.rs:7-8` ("Ported from `src-tauri/src/gadget_install` ... Tauri state, commands and events replaced"). The `UninstallResult` comment no longer names the IPC contract.
 - `crates/torchsnap-install/src/permission_groups.rs:8`: "Ported from `src/settings/install/permissionModel.ts`".

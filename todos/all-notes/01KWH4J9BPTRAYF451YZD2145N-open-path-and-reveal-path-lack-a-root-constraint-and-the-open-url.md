@@ -14,10 +14,10 @@ Read in the code, not reproduced.
 
 `OpenerCap` gates `open_path` and `reveal_path` on a plain boolean and
 passes the path verbatim to the backend. `open_url`'s `*` wildcard
-short-circuits before URL parsing (`check_scheme` in `crates/torchsnap-caps/src/opener.rs`).
+short-circuits before URL parsing (`check_scheme` in `crates/torchsnap-gadget-services/src/caps/opener.rs`).
 
 Backend chain: `OpenerCap::open_path` and `OpenerCap::reveal_path` in
-`crates/torchsnap-caps/src/opener.rs` check the boolean grant and
+`crates/torchsnap-gadget-services/src/caps/opener.rs` check the boolean grant and
 that the path is absolute (`check_absolute`), then call the platform
 backend (the host binding `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` only forwards to the cap) in `crates/torchsnap-platform/src/macos/opener.rs`. The unsupported
 backend is `crates/torchsnap-platform/src/unsupported/opener.rs`. Checked
@@ -74,7 +74,7 @@ Chains that raise it to code execution (then **high**):
   but `*` short-circuits, so `/usr/bin/open /Applications/Foo.app`
   launches the app.
 - Custom and deep-link schemes (`zoommtg:`, `slack:`, `tel:`, `ms-...:`) reach the OS handler and can trigger actions in other apps.
-- A bare relative path (`notes.txt`) passes the same way and open(1) resolves it against the working directory of Torchsnap. `open_path` and `reveal_path` refuse every path that is not absolute (`check_absolute` in `crates/torchsnap-caps/src/opener.rs`), so the fix of this route can reuse that check. A test in `crates/torchsnap-caps/src/opener_tests.rs` (`open_url_wildcard_short_circuits_before_url_parse`) pins today's behaviour: `cap_with_schemes(&["*"]).open_url("not-a-url")` is `Ok`.
+- A bare relative path (`notes.txt`) passes the same way and open(1) resolves it against the working directory of Torchsnap. `open_path` and `reveal_path` refuse every path that is not absolute (`check_absolute` in `crates/torchsnap-gadget-services/src/caps/opener.rs`), so the fix of this route can reuse that check. A test in `crates/torchsnap-gadget-services/src/caps/opener_tests.rs` (`open_url_wildcard_short_circuits_before_url_parse`) pins today's behaviour: `cap_with_schemes(&["*"]).open_url("not-a-url")` is `Ok`.
 
 Under `*`, `open_url` is a **strict superset of `open_path`** for local
 content. It does everything `open_path` does, skips the absolute-path
@@ -125,9 +125,9 @@ boolean.** Mirror `[permissions.filesystem]`:
 [permissions.opener]
 open-path = ["${xdg-data}/myapp/exports/*", "/Applications/Calendar.app"]
 ```
-Reuse the existing canonicalizing matcher. `crates/torchsnap-caps/src/filesystem.rs`
+Reuse the existing canonicalizing matcher. `crates/torchsnap-gadget-services/src/caps/filesystem.rs`
 already has `compile_fs_patterns` (glob `*` and `**`, `${...}` substitution,
-prefix canonicalization) and `resolve_request` in `crates/torchsnap-caps/src/filesystem.rs`,
+prefix canonicalization) and `resolve_request` in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`,
 which matches the canonicalized request path against the compiled `FsAllowlist`.
 Alternatively, reuse command's `path-under` primitive directly. Canonicalize the
 request path and require a declared-root match before forwarding. This
@@ -176,14 +176,14 @@ model.
   is Linux. Both open documents.
 
 ## Files
-- `crates/torchsnap-caps/src/opener.rs`, `OpenerCap` (cap logic) and
+- `crates/torchsnap-gadget-services/src/caps/opener.rs`, `OpenerCap` (cap logic) and
   `check_scheme` (the `*` short-circuit)
 - `crates/torchsnap-platform/src/macos/opener.rs` (the macOS backend that
   opens and reveals with `/usr/bin/open --`)
 - `crates/torchsnap-platform/src/unsupported/opener.rs` (the unsupported
   backend)
 - `gadgets/gadget-manifest/src/permissions/opener.rs` (bool grants, no roots)
-- `crates/torchsnap-caps/src/filesystem.rs` (`FsAllowlist` and `resolve_request`, reusable for the root-scoped matcher; `compile_fs_patterns` and
+- `crates/torchsnap-gadget-services/src/caps/filesystem.rs` (`FsAllowlist` and `resolve_request`, reusable for the root-scoped matcher; `compile_fs_patterns` and
   `canonicalize_pattern` for pattern compilation)
 - `gadgets/gadget-manifest/src/permissions/command.rs`
   (opener-binary ban in the module doc and the parser, `path-under`
@@ -211,7 +211,7 @@ Facts checked against the code at HEAD `7f392227` on 2026-12-03.
 
 ### Facts
 
-- The cap is `crates/torchsnap-caps/src/opener.rs` (`open_path` 128, `reveal_path` 136, `check_absolute` 151). It checks the boolean grant and that the path is absolute, with no canonicalisation, existence check or root check, then runs `open -- <path>`. `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` only forwards. The absolute-path check landed already (CHANGELOG line 1367), so the relative-path concern is gone for `open_path` and `reveal_path`. It still holds for `open_url`.
+- The cap is `crates/torchsnap-gadget-services/src/caps/opener.rs` (`open_path` 128, `reveal_path` 136, `check_absolute` 151). It checks the boolean grant and that the path is absolute, with no canonicalisation, existence check or root check, then runs `open -- <path>`. `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs` only forwards. The absolute-path check landed already (CHANGELOG line 1367), so the relative-path concern is gone for `open_path` and `reveal_path`. It still holds for `open_url`.
 - The manifest's `[permissions.opener]` has a `schemes` list and the booleans `open-path` and `reveal-path`.
 - Callers: only the native app launcher (`app_launcher.rs`, grants `schemes ["*"]` and both booleans) on the app paths it discovered itself. The system preferences gadget requests both false. Host UI paths (logs, settings) go through `OpenerJobs`, not the cap. No bundled WASM gadget uses them: every bundled `[permissions.opener]` lists schemes only (bangs and open-url: http, https; template: https).
 - What a WASM gadget with the grant can do: open any existing absolute path in its default app, launch any `.app`, open a `.command` (runs in Terminal). It passes no arguments. Reveal only selects a file. Code execution needs a way to put a file on disk, the same chain as the cache bug (todo 01KWH4J9BPTRAYF451YZD2145J).

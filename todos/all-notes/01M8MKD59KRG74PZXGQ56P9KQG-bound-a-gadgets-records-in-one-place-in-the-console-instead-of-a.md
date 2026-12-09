@@ -12,7 +12,7 @@ Found in the simplification review of 2026-11-29. A gadget that misbehaves on ev
 
 ## Finding
 
-- `crates/torchsnap-console/src/file_limit.rs`, `FileLimiter` (from line 78): per gadget, class and importance, lines and bytes per minute, with `Admit::{Admitted { resumed }, FirstDropped, Dropped}`; used by the collector for the log file only (`collector.rs:292`).
+- `crates/torchsnap-base/src/console/file_limit.rs`, `FileLimiter`: per gadget, class and importance, lines and bytes per minute, with `Admit::{Admitted { resumed }, FirstDropped, Dropped}`; used by the collector for the log file only (`collector.rs`).
 - `crates/torchsnap-gadget-runtime/src/runtime/lane_sessions.rs`, `HeldLines`/`HeldSince` and the record half of `limit_lines` (around 1381-1470): counts held-back footer lines per session, with singular and plural texts and "N more held back since the last record", flushed at session end and at turn-off (`end`, `end_all`). `lane.rs:299, 376, 1251` carry it.
 - The dropped-effects counting per kind with singular and plural records (see the effect-judging todo) is the same idea a third time.
 - What is not a log bound and stays: `crates/torchsnap-gadget-runtime/src/gadget_notes.rs`, which keeps the launcher's footer from flickering (one note per gadget per 2 s). It is UX, not log volume.

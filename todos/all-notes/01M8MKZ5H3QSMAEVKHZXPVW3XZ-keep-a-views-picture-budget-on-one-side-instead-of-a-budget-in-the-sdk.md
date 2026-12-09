@@ -33,7 +33,7 @@ What would be lost: after an overrun, the dropped pictures no longer appear by t
 
 ## Effort and risk
 
-Medium. The risk is the loss named above: it has to be tried with the emoji picker and with a view of large pictures before anything is removed. `lane_sessions.rs`, `lane.rs`, `instance.rs`, `host-api` `HostView`, the SDK's `views.rs`, the docs of the image limits.
+Medium. The risk is the loss named above: it has to be tried with the emoji picker and with a view of large pictures before anything is removed. `lane_sessions.rs`, `lane.rs`, `instance.rs`, the `host_api` module's `HostView` in `torchsnap-gadget-services`, the SDK's `views.rs`, the docs of the image limits.
 
 ## To assess
 

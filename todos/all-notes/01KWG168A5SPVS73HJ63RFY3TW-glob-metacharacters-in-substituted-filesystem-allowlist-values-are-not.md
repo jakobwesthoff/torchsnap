@@ -12,12 +12,12 @@ The filesystem allowlist substitutes `${...}` variables into a manifest pattern 
 ## Problem
 Read in the code, not reproduced; still so at HEAD (2026-12-05). Line
 hints below are from 2026-07-02 and have drifted; the symbols are
-current (`compile_fs_patterns` is at `crates/torchsnap-caps/src/filesystem.rs`
+current (`compile_fs_patterns` is at `crates/torchsnap-gadget-services/src/caps/filesystem.rs`
 around line 287, and the `?[]{}` check around line 309).
 
 `compile_fs_patterns` substitutes `${...}` variables into the
 pattern string and then compiles the *whole* result as a glob
-(`compile_fs_patterns` in `crates/torchsnap-caps/src/filesystem.rs`). The values that
+(`compile_fs_patterns` in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`). The values that
 substitution inserts (home directory, xdg dirs, gadget-data path
 all deriving from user-account/OS-level paths) are spliced in
 verbatim, so any glob metacharacter that happens to occur in a
@@ -72,7 +72,7 @@ variable to reference, never the value:
 
 - `${home}` / `${xdg-config}` / `${xdg-data}` resolve from the host's
   path services (`HostServices::home_dir`, `config_dir`, `data_dir` in
-  `crates/torchsnap-host-api/src/host.rs`, called from `GadgetHost` in
+  `crates/torchsnap-gadget-services/src/host_api/host.rs`, called from `GadgetHost` in
   `crates/torchsnap-gadget-host/src/lib.rs`), which is pure OS/user state.
 - `${gadget-data}` = `app_data_dir.join("gadget-home").join(gadget_id)`
   (`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs`), where `gadget_id` is the validated manifest
@@ -80,7 +80,7 @@ variable to reference, never the value:
   leading/trailing hyphen (`validate_gadget_id` in `gadgets/gadget-manifest/src/lib.rs`). No
   metacharacters are possible.
 - `${gadget-archive}` = `source.root_path()`, the on-disk archive path
-  (`root_path` in `crates/torchsnap-gadget-source/src/source.rs`). The claim is stronger than "the id is
+  (`root_path` in `crates/torchsnap-gadget-services/src/gadget_source/source.rs`). The claim is stronger than "the id is
   clean": the install flow renames the archive to
   `<app_data_dir>/gadgets/<gadget_id>.torchsnap` using the validated id
   (`publish` in `crates/torchsnap-install/src/archive_ops.rs`, around lines 37-44, which renames to `paths.archive(gadget_id)`). A malicious author who ships

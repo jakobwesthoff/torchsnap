@@ -12,7 +12,7 @@ The host keeps four separate stores of "what is wrong with gadget X": enable fai
 
 ## Finding
 
-`crates/torchsnap-host-api/src/gadget_status.rs` (415 lines on 2026-12-05):
+`crates/torchsnap-gadget-services/src/host_api/gadget_status.rs` (415 lines on 2026-12-05):
 
 - `EnableFailures` (lines 31-74), `CrashNotes` (lines 86-128) and the `notes` half of `ProblemNotes` (lines 168-172, 272-292) are each a `Mutex<BTreeMap<GadgetId, String>>` with an `on_change: OnceLock<Box<dyn Fn()>>`, and each repeats `set_on_change`, `record`, `clear`, `snapshot`, `lock` and `announce` with the same bodies.
 - `ProblemNotes` holds a second map `host: Mutex<BTreeMap<GadgetId, BTreeMap<HostNoteKind, String>>>` for the host's notes (`Pictures`, `SqlWorker`, `SlowCall`), with its own set, clear, snapshot and a `clears_on_start` rule per kind.

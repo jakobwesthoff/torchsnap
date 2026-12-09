@@ -15,7 +15,7 @@ Read in the code, not reproduced; still so at HEAD
 
 `FilesystemCap::metadata` starts with a `symlink_metadata` call
 on the raw, still-unvalidated request path
-(`FilesystemCap::metadata` in `crates/torchsnap-caps/src/filesystem.rs`,
+(`FilesystemCap::metadata` in `crates/torchsnap-gadget-services/src/caps/filesystem.rs`,
 around line 240; the error type is now `FilesystemCapError` and the call goes through `self.allowlist.on_disk(path)`, which maps the gadget's path to its place on disk, still before validation):
 
 ```rust
@@ -68,4 +68,4 @@ reports `is_symlink: true`.
 
 ## Also found by Fable
 
-Added in the simplification review of 2026-11-29. No gadget of the repository calls `filesystem.metadata` (`rg 'filesystem::metadata' gadgets/<each gadget>/src` finds nothing; `filesystem::read` has one user, ZeroTier, and `filesystem::exists` one, awake). The bug described here sits in a function without a caller. Removing `metadata` from the WIT `filesystem` interface, the SDK and `FilesystemCap` (`crates/torchsnap-caps/src/filesystem.rs`, around line 240), and the host import in `crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs` (around line 98) and the SDK wrapper in `gadgets/gadget-sdk/src/filesystem.rs` closes it without a fix; before 1.0 that is a hard cut ADR 26 allows. It can return, written against the allowlist first, when a gadget needs a file's size or kind.
+Added in the simplification review of 2026-11-29. No gadget of the repository calls `filesystem.metadata` (`rg 'filesystem::metadata' gadgets/<each gadget>/src` finds nothing; `filesystem::read` has one user, ZeroTier, and `filesystem::exists` one, awake). The bug described here sits in a function without a caller. Removing `metadata` from the WIT `filesystem` interface, the SDK and `FilesystemCap` (`crates/torchsnap-gadget-services/src/caps/filesystem.rs`), and the host import in `crates/torchsnap-gadget-runtime/src/runtime/host/fs.rs` (around line 98) and the SDK wrapper in `gadgets/gadget-sdk/src/filesystem.rs` closes it without a fix; before 1.0 that is a hard cut ADR 26 allows. It can return, written against the allowlist first, when a gadget needs a file's size or kind.

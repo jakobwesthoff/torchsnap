@@ -31,7 +31,7 @@ These need answers before anyone starts:
   account), a GitHub issue created through an API (needs a token or a
   relay service), or an endpoint on torchsnap.app that collects them.
 - What the hidden setting looks like. The settings module
-  (`crates/torchsnap-settings/src/`, typed keys in `keys.rs`) has no
+  (`crates/torchsnap-base/src/settings/`, typed keys in `keys.rs`) has no
   hidden settings today, so a first one needs a mechanism: a key that only
   exists in the settings file, a key combination in the settings window, or
   something else.

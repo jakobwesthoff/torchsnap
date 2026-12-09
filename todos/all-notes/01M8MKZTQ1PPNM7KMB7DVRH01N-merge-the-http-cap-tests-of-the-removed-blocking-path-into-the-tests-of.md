@@ -12,9 +12,9 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, simplification]
 
 ## Finding
 
-`crates/torchsnap-caps/src/http_tests.rs` (1679 lines, 79 tests on 2026-12-05):
+`crates/torchsnap-gadget-services/src/caps/http_tests.rs` (1679 lines, 79 tests on 2026-12-05):
 
-- Lines 7 to 16: `trait FetchForTests { fn fetch(..) }`, implemented as `self.start(request)?` followed by `block_on`. `rg 'fn fetch' crates/torchsnap-caps/src` finds it only there; the runtime's host calls `http.start(native)` (`crates/torchsnap-gadget-runtime/src/runtime/host/http.rs`, line 55).
+- Lines 7 to 16: `trait FetchForTests { fn fetch(..) }`, implemented as `self.start(request)?` followed by `block_on`. `rg 'fn fetch' crates/torchsnap-gadget-services/src/caps` finds it only there; the runtime's host calls `http.start(native)` (`crates/torchsnap-gadget-runtime/src/runtime/host/http.rs`, line 55).
 - The response cap, tested five times over the same path, four of them sending 16 MiB through `httpmock`:
   - through `fetch`: `max_body_bytes_limits_response` (line 286), `a_body_over_the_cap_is_refused_without_a_guest_limit` (356), `a_guest_limit_above_the_cap_does_not_raise_it` (362), `a_body_at_the_cap_is_delivered` (368);
   - awaited: `an_awaited_body_over_the_cap_is_an_error` (652) and `a_guest_limit_lowers_the_awaited_cap_and_cannot_raise_it` (660), which repeats all three cases above in one test;

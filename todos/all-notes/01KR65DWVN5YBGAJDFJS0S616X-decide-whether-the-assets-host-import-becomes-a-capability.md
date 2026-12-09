@@ -13,7 +13,7 @@ The WASM bridge exposes `assets` and `paths` host imports
 (`crates/torchsnap-gadget-runtime/src/runtime/host/assets.rs`, `crates/torchsnap-gadget-runtime/src/runtime/host/paths.rs`).
 
 The `paths` side is resolved: `PathResolverCap` exists in
-`crates/torchsnap-caps/src/path_resolver.rs` and is wired into
+`crates/torchsnap-gadget-services/src/caps/path_resolver.rs` and is wired into
 `ProvisionedCaps`; `paths::resolve` now goes through it rather than
 accessing `AppHandle`-derived paths directly.
 

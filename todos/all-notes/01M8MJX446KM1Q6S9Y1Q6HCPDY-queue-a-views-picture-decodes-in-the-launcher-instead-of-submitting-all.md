@@ -15,7 +15,7 @@ The launcher asks the image pool for every picture a frame drew. The pool runs t
 `crates/torchsnap-app/src/views/content_images.rs` (447 lines on 2026-12-05; line numbers below are from 2026-11-29, find the items by name):
 
 - `want` (lines 249 to 285) submits every picture the frame lacks.
-- The pool's bounds: `GADGET_PLACES = 2` running, `MAX_WAITING_PER_SOURCE = 8` waiting (`crates/torchsnap-images/src/image_pool.rs:44, 55`). A frame with 30 thumbnails gets 10 accepted and 20 refused.
+- The pool's bounds: `GADGET_PLACES = 2` running, `MAX_WAITING_PER_SOURCE = 8` waiting (`crates/torchsnap-gadget-services/src/images/image_pool.rs`). A frame with 30 thumbnails gets 10 accepted and 20 refused.
 - The refusal path: `ContentLoad::Unavailable` (`models/launcher_jobs.rs:51, 196`), `refused` (line 157), `freed` and `waiting` (159 to 162), `wait_for_a_place` (413 to 428), `ask_refused_again` (317 to 322, also called for every new tree from `view.rs`, around line 1269), the `Loading` arm that tells "refused, not on its way" from "on its way" (268 to 276). Each freed place notifies the entity, the launcher draws a frame, `want` runs over all requests again and submits all refused ones again, of which the pool takes as many as it has room for.
 - The pixel throttle: `MAX_GADGET_PIXELS_PER_SECOND = 32_000_000` (55), `second` and `next_second` (163 to 166), `take_pixels` (331 to 359) with a one-second timer that notifies again.
 - The result icons have the same loop in another shape: `IconLoad::Unavailable`, `icons_to_ask_again`, `icon_tasks` (`windows/launcher/mod.rs:406-418, 1778-1807, 1845-1857`), with the comment "notifying would only ask again at once".

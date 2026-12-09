@@ -6,10 +6,10 @@ impact: low
 ---
 # Make SettingsInit::apply write only changed keys
 
-`SettingsInit::apply` in `crates/torchsnap-settings/src/lib.rs` writes every entry it holds to the store, although its comment says it only writes keys that are missing or changed (checked against the code 2026-11-17 and again 2026-12-05). The change-event burst this todo first named is gone: `SettingsStore::set` no longer announces, so only the misleading comment and the redundant writes remain.
+`SettingsInit::apply` in `crates/torchsnap-base/src/settings/mod.rs` writes every entry it holds to the store, although its comment says it only writes keys that are missing or changed (checked against the code 2026-11-17 and again 2026-12-05). The change-event burst this todo first named is gone: `SettingsStore::set` no longer announces, so only the misleading comment and the redundant writes remain.
 
 ## Problem
-`SettingsInit::apply` (`crates/torchsnap-settings/src/lib.rs`, around lines 131-150)
+`SettingsInit::apply` (`crates/torchsnap-base/src/settings/mod.rs`)
 calls `store.set(&full_key, value)` for every entry it holds, all
 keys loaded by `from_store` plus any defaults added by `ensure`,
 without checking whether the value changed.
@@ -19,7 +19,7 @@ that don't already exist or whose value changed") that the code does
 not implement: `store.set` runs unconditionally for every entry.
 
 `store.set` is a plain insert into the entries map (`FileSettingsStore::set`
-in `crates/torchsnap-settings/src/store.rs`); announcing to subscribers is
+in `crates/torchsnap-base/src/settings/store.rs`); announcing to subscribers is
 a separate call (`announce`), so no spurious change event goes out. Every
 entry is inserted again, and `apply` ends with one `store.save()`.
 
