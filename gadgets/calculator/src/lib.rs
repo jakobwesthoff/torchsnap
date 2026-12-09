@@ -523,10 +523,10 @@ impl View for CalcView {
     }
 }
 
-/// `parts` one above the other in a column as tall as the view, so the
-/// list at its end takes the room the parts above it leave. The kit's
-/// `column` is only as tall as its content, and a list takes its height
-/// from its parent.
+/// `parts` one above the other in a column that takes the view's height,
+/// which is at most the view area, so the list at its end takes the room
+/// the parts above it leave. The kit's `column` is only as tall as its
+/// content, and a list takes its height from its parent.
 fn filling_column(parts: Vec<ui::Primitive<CalcMsg>>) -> ui::Primitive<CalcMsg> {
     let mut column = ui::column(ui::Column::new(parts));
     if let ui::Primitive::Div(div) = &mut column {

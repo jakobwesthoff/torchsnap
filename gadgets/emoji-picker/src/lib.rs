@@ -506,9 +506,9 @@ impl PickerView {
     }
 }
 
-/// `parts` one above the other in a column as tall as the view. The
-/// kit's `column` is only as tall as its content, and a grid takes its
-/// height from its parent.
+/// `parts` one above the other in a column that takes the view's height,
+/// which is at most the view area. The kit's `column` is only as tall as
+/// its content, and a grid takes its height from its parent.
 fn filling_column(parts: Vec<ui::Primitive<PickerMsg>>) -> ui::Primitive<PickerMsg> {
     let mut column = ui::column(ui::Column::new(parts));
     if let ui::Primitive::Div(div) = &mut column {
