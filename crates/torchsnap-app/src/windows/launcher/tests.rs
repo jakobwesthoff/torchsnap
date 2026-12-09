@@ -2550,8 +2550,8 @@ fn open_launcher(
             .on_test_executor(),
         );
         registry::register::<Launcher>(cx);
-        registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
     });
+    crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
     let handle = cx.update(|cx| session::launcher_window(cx).expect("the window is open"));
     cx.update(|cx| {
         handle

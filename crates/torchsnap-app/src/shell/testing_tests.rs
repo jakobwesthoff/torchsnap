@@ -46,6 +46,55 @@ impl WindowSpec for TwoStops {
     }
 }
 
+thread_local! {
+    static TASK_RAN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A window whose build leaves a task for a later turn.
+struct WithTask;
+
+impl Render for WithTask {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl WindowSpec for WithTask {
+    const ID: WindowId = WindowId::Update;
+    const PRESENTATION: Presentation = Presentation::Activate;
+    type Params = ();
+
+    fn params(request: OpenRequest) -> Option<Self::Params> {
+        matches!(request, OpenRequest::Update).then_some(())
+    }
+    fn options(_: &Self::Params, _: &App) -> WindowOptions {
+        WindowOptions::default()
+    }
+    fn build((): Self::Params, _: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.spawn(async |_, _| TASK_RAN.with(|ran| ran.set(true)))
+            .detach();
+        Self
+    }
+    fn reopen(&mut self, (): Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+    fn snapshot(&self, _: &App) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+}
+
+#[gpui::test]
+fn open_returns_with_the_window_open_and_its_tasks_run(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(crate::shell::surface::Surface::gpui());
+        registry::register::<WithTask>(cx);
+    });
+    TASK_RAN.with(|ran| ran.set(false));
+
+    open(OpenRequest::Update, cx).expect("the window opens");
+
+    assert!(cx.update(|cx| registry::is_open(WindowId::Update, cx)));
+    assert!(TASK_RAN.with(std::cell::Cell::get));
+}
+
 #[gpui::test]
 fn a_closed_window_releases_its_root(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));

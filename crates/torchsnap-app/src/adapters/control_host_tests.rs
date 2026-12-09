@@ -350,12 +350,11 @@ fn the_shown_count_follows_the_launcher_window_being_shown(cx: &mut TestAppConte
     );
     // The launcher's own window type is not under test; any window
     // registered under its id is counted the same way.
-    cx.update(|cx| {
-        registry::register::<Shown>(cx);
-        registry::open(OpenRequest::Launcher, cx).expect("opens");
-        registry::close(WindowId::Launcher, cx);
-        registry::open(OpenRequest::Launcher, cx).expect("opens again");
-    });
+    cx.update(registry::register::<Shown>);
+    crate::shell::testing::open(OpenRequest::Launcher, cx).expect("opens");
+    cx.update(|cx| registry::close(WindowId::Launcher, cx));
+    cx.run_until_parked();
+    crate::shell::testing::open(OpenRequest::Launcher, cx).expect("opens again");
 
     assert_eq!(
         serve(&mut rig, cx, |control| control.shown_count()),

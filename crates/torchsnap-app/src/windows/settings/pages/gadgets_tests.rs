@@ -355,7 +355,7 @@ fn open_gadgets(cx: &mut TestAppContext) -> VisualTestContext {
     let request = OpenRequest::Settings {
         section: Some("gadgets".to_owned()),
     };
-    cx.update(|cx| registry::open(request, cx)).expect("opens");
+    crate::shell::testing::open(request, cx).expect("opens");
     let handle = cx
         .update(|cx| registry::window_handle::<Settings>(cx))
         .expect("the window is open");
@@ -1008,8 +1008,7 @@ fn current_page(cx: &mut VisualTestContext) -> String {
 fn a_request_arriving_brings_the_open_window_to_the_gadgets_page(cx: &mut TestAppContext) {
     let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
     let request_open = OpenRequest::Settings { section: None };
-    cx.update(|cx| registry::open(request_open, cx))
-        .expect("opens");
+    crate::shell::testing::open(request_open, cx).expect("opens");
     let handle = cx
         .update(|cx| registry::window_handle::<Settings>(cx))
         .expect("open");
@@ -1027,8 +1026,7 @@ fn a_request_arriving_brings_the_open_window_to_the_gadgets_page(cx: &mut TestAp
 fn a_later_request_does_not_pull_the_user_back(cx: &mut TestAppContext) {
     let rig = app(cx, Vec::new(), Vec::new(), Vec::new());
     let request_open = OpenRequest::Settings { section: None };
-    cx.update(|cx| registry::open(request_open, cx))
-        .expect("opens");
+    crate::shell::testing::open(request_open, cx).expect("opens");
     let handle = cx
         .update(|cx| registry::window_handle::<Settings>(cx))
         .expect("open");
@@ -1051,8 +1049,7 @@ fn a_later_request_does_not_pull_the_user_back(cx: &mut TestAppContext) {
 fn a_window_that_opens_while_requests_wait_starts_on_the_gadgets_page(cx: &mut TestAppContext) {
     app(cx, Vec::new(), vec![request("r1")], Vec::new());
     let request_open = OpenRequest::Settings { section: None };
-    cx.update(|cx| registry::open(request_open, cx))
-        .expect("opens");
+    crate::shell::testing::open(request_open, cx).expect("opens");
     let handle = cx
         .update(|cx| registry::window_handle::<Settings>(cx))
         .expect("open");

@@ -215,10 +215,8 @@ fn setup_with(
 }
 
 fn open(cx: &mut TestAppContext) -> WindowHandle<Launcher> {
-    cx.update(|cx| {
-        registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
-        session::launcher_window(cx).expect("the window is open")
-    })
+    crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
+    cx.update(|cx| session::launcher_window(cx).expect("the window is open"))
 }
 
 /// Starts the probe's action from the launcher in `handle`, without

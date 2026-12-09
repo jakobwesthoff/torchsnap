@@ -14,6 +14,7 @@ use torchsnap_platform::{MainThreadPlatform, NativeWindow, RawWindowHandle, Rect
 use super::*;
 use crate::shell::spec::Presentation;
 use crate::shell::surface::Surface;
+use crate::shell::testing;
 use crate::test_support::surface::Recorder;
 
 /// A settings-like window that counts its reopens and can refuse to
@@ -211,9 +212,8 @@ fn open_fading(cx: &mut TestAppContext) -> Fake {
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
     });
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
     fake
 }
 
@@ -286,8 +286,7 @@ fn opening_a_closing_window_replaces_it_with_a_new_window(cx: &mut TestAppContex
     close_faded(cx);
     let shown = show_count(&fake);
 
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("opens again");
     cx.update(|cx| {
         assert!(is_open(WindowId::Launcher, cx));
         assert!(!is_closing(WindowId::Launcher, cx));
@@ -313,8 +312,7 @@ fn a_show_that_replaces_a_fading_panel_counts_as_a_show(cx: &mut TestAppContext)
     cx.update(|cx| assert_eq!(shown_count(WindowId::Launcher, cx), 1));
     close_faded(cx);
 
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("opens again");
 
     cx.update(|cx| {
         assert_eq!(shown_count(WindowId::Launcher, cx), 2);
@@ -359,8 +357,7 @@ fn every_request_to_open_a_window_runs_its_before_open(cx: &mut TestAppContext) 
 fn reopening_a_window_that_is_not_closing_keeps_it(cx: &mut TestAppContext) {
     open_fading(cx);
     let window = cx.windows()[0];
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("reopens");
     assert_eq!(cx.windows(), [window]);
     cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
 }
@@ -416,7 +413,7 @@ fn a_window_gpui_closes_during_the_fade_leaves_no_stale_timer(cx: &mut TestAppCo
     });
 
     // The next show creates a new window, which the old timer must not close.
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens"));
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
     cx.executor().advance_clock(FADE_OUT_DURATION * 3);
     cx.run_until_parked();
     assert_eq!(
@@ -575,11 +572,8 @@ fn bounds_callback(
 fn the_native_show_runs_with_no_app_borrow(cx: &mut TestAppContext) {
     let results = Rc::new(RefCell::new(Vec::new()));
     reentrant_platform(bounds_callback(cx, &results));
-    cx.update(|cx| {
-        register::<PanelProbe>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
-    });
-    cx.run_until_parked();
+    cx.update(register::<PanelProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
 
     assert_eq!(
         *results.borrow(),
@@ -598,11 +592,8 @@ fn the_placement_resize_reaches_the_window(cx: &mut TestAppContext) {
             .expect("the panel is built before it is placed");
         resizing.simulate_window_resize(handle, size(px(100.), px(50.)));
     });
-    cx.update(|cx| {
-        register::<PanelProbe>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
-    });
-    cx.run_until_parked();
+    cx.update(register::<PanelProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
 
     let handle = PANEL_WINDOW.with(Cell::get).expect("the panel is built");
     let viewport = cx
@@ -618,12 +609,10 @@ fn a_replacement_panel_is_shown_with_no_app_borrow(cx: &mut TestAppContext) {
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
     });
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
     close_faded(cx);
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("opens again"));
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("opens again");
 
     assert_eq!(*results.borrow(), [Ok(()), Ok(()), Ok(()), Ok(())]);
 }
@@ -685,11 +674,8 @@ fn a_panel_removed_while_it_is_placed_is_not_ordered_front(cx: &mut TestAppConte
             .clone()
             .update(|cx| force_close(WindowId::Launcher, cx));
     });
-    cx.update(|cx| {
-        register::<PanelProbe>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
-    });
-    cx.run_until_parked();
+    cx.update(register::<PanelProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
     assert_eq!(show_count(&fake), 0);
     cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 0));
 }
@@ -716,10 +702,9 @@ fn a_refused_show_leaves_a_window_that_a_newer_show_wants(cx: &mut TestAppContex
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
     });
 
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
 
     assert_eq!(
         show_count(&fake),
@@ -775,10 +760,8 @@ fn an_auxiliary_window_gets_its_collection_behaviour_and_activates_the_app(
 ) {
     let fake = fake_platform(cx);
     let recorder = cx.update(Recorder::install);
-    cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
-    });
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     assert_eq!(
         fake.calls(),
         [
@@ -793,11 +776,8 @@ fn an_auxiliary_window_gets_its_collection_behaviour_and_activates_the_app(
 fn the_panel_is_prepared_placed_and_shown_without_activating_the_app(cx: &mut TestAppContext) {
     let fake = fake_platform(cx);
     let recorder = cx.update(Recorder::install);
-    cx.update(|cx| {
-        register::<PanelProbe>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
-    });
-    cx.run_until_parked();
+    cx.update(register::<PanelProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
     let calls = fake.calls();
     assert_eq!(calls.len(), 4, "{calls:?}");
     assert_eq!(calls[0], "NativeWindow::prepare_panel");
@@ -824,11 +804,8 @@ fn a_panel_goes_to_the_work_area_of_the_cursor_screen(cx: &mut TestAppContext) {
         });
         state.cursor = (2000.0, 500.0);
     }
-    cx.update(|cx| {
-        register::<PanelProbe>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
-    });
-    cx.run_until_parked();
+    cx.update(register::<PanelProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
     let frame = fake
         .calls()
         .into_iter()
@@ -883,10 +860,8 @@ fn an_auxiliary_window_opens_centred_on_the_cursor_display(cx: &mut TestAppConte
 fn a_window_whose_may_close_is_false_opens_with_a_disabled_close_button(cx: &mut TestAppContext) {
     let fake = fake_platform(cx);
     CLOSABLE.with(|closable| closable.set(false));
-    cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
-    });
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     assert!(
         fake.calls()
             .contains(&"NativeWindow::set_close_enabled false".to_owned())
@@ -911,11 +886,9 @@ fn an_unregistered_window_does_not_open(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_second_open_reopens_the_same_window(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
-    cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
-        open(settings("gadgets"), cx).expect("reopens");
-    });
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
+    testing::open(settings("gadgets"), cx).expect("reopens");
     assert_eq!(cx.windows().len(), 1);
     let handle = probe(cx);
     cx.update(|cx| {
@@ -935,8 +908,8 @@ fn an_opened_window_installs_the_theme_of_its_own_appearance(cx: &mut TestAppCon
     cx.update(|cx| {
         Theme::sync(gpui::WindowAppearance::Dark, cx);
         register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
     });
+    testing::open(settings("general"), cx).expect("opens");
     assert_eq!(cx.update(|cx| Theme::of(cx).appearance), Appearance::Light);
 }
 
@@ -944,9 +917,9 @@ fn an_opened_window_installs_the_theme_of_its_own_appearance(cx: &mut TestAppCon
 fn close_respects_may_close_and_force_close_does_not(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     CLOSABLE.with(|closable| closable.set(false));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
         assert!(!close(WindowId::Settings, cx));
         assert!(is_open(WindowId::Settings, cx));
         force_close(WindowId::Settings, cx);
@@ -961,9 +934,9 @@ fn close_respects_may_close_and_force_close_does_not(cx: &mut TestAppContext) {
 fn force_close_all_removes_every_window_whatever_it_says_and_a_fading_one(cx: &mut TestAppContext) {
     CLOSABLE.with(|closable| closable.set(false));
     open_fading(cx);
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
         fade::close_faded(WindowId::Launcher, cx);
         assert!(is_open(WindowId::Settings, cx));
         assert!(is_closing(WindowId::Launcher, cx));
@@ -990,10 +963,8 @@ fn force_close_all_without_a_window_does_nothing(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_window_closed_by_gpui_leaves_the_registry(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
-    cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
-    });
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     let handle = probe(cx);
     cx.update(|cx| {
         handle
@@ -1013,9 +984,9 @@ fn a_window_closed_by_gpui_leaves_the_registry(cx: &mut TestAppContext) {
 #[gpui::test]
 fn close_removes_the_window_and_the_entry(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
         assert!(close(WindowId::Settings, cx));
         assert!(!is_open(WindowId::Settings, cx));
     });
@@ -1042,9 +1013,9 @@ fn a_request_for_another_window_is_refused_by_the_opener(cx: &mut TestAppContext
 #[gpui::test]
 fn a_snapshot_is_the_state_of_the_open_window(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
+    cx.update(register::<Probe>);
+    testing::open(settings("gadgets"), cx).expect("opens");
     cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("gadgets"), cx).expect("opens");
         assert_eq!(
             snapshot(WindowId::Settings, cx).expect("a snapshot"),
             serde_json::json!({"section": "gadgets"})
@@ -1055,10 +1026,10 @@ fn a_snapshot_is_the_state_of_the_open_window(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_snapshot_follows_a_reopen(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
+    testing::open(settings("gadgets"), cx).expect("reopens");
     cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
-        open(settings("gadgets"), cx).expect("reopens");
         assert_eq!(
             snapshot(WindowId::Settings, cx).expect("a snapshot"),
             serde_json::json!({"section": "gadgets"})
@@ -1084,9 +1055,9 @@ fn a_snapshot_of_a_closed_or_unknown_window_is_an_error(cx: &mut TestAppContext)
 #[gpui::test]
 fn a_window_without_a_spec_has_no_snapshot(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
         register_opener(WindowId::Settings, |_, _| Ok(()), cx);
         assert!(matches!(
             snapshot(WindowId::Settings, cx),
@@ -1101,12 +1072,16 @@ fn creating_a_window_counts_and_reopening_it_does_not(cx: &mut TestAppContext) {
     cx.update(|cx| {
         register::<Probe>(cx);
         assert_eq!(created_count(WindowId::Settings, cx), 0);
-        open(settings("general"), cx).expect("opens");
-        open(settings("gadgets"), cx).expect("reopens");
+    });
+    testing::open(settings("general"), cx).expect("opens");
+    testing::open(settings("gadgets"), cx).expect("reopens");
+    cx.update(|cx| {
         assert_eq!(created_count(WindowId::Settings, cx), 1);
         assert_eq!(shown_count(WindowId::Settings, cx), 1);
         assert!(close(WindowId::Settings, cx));
-        open(settings("general"), cx).expect("opens again");
+    });
+    testing::open(settings("general"), cx).expect("opens again");
+    cx.update(|cx| {
         assert_eq!(created_count(WindowId::Settings, cx), 2);
         assert_eq!(shown_count(WindowId::Settings, cx), 2);
     });
@@ -1116,11 +1091,8 @@ fn creating_a_window_counts_and_reopening_it_does_not(cx: &mut TestAppContext) {
 fn a_panel_that_could_not_be_shown_is_not_counted(cx: &mut TestAppContext) {
     let fake = fake_platform(cx);
     fake.fail("NativeWindow::show_without_activation");
-    cx.update(|cx| {
-        register::<PanelProbe>(cx);
-        open(OpenRequest::Launcher, cx).expect("the open is scheduled");
-    });
-    cx.run_until_parked();
+    cx.update(register::<PanelProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("the open is scheduled");
     cx.update(|cx| {
         assert_eq!(created_count(WindowId::Launcher, cx), 0);
         assert_eq!(shown_count(WindowId::Launcher, cx), 0);
@@ -1130,8 +1102,7 @@ fn a_panel_that_could_not_be_shown_is_not_counted(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_a_shown_panel_again_is_not_another_show(cx: &mut TestAppContext) {
     open_fading(cx);
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
-    cx.run_until_parked();
+    testing::open(OpenRequest::Launcher, cx).expect("reopens");
     cx.update(|cx| assert_eq!(shown_count(WindowId::Launcher, cx), 1));
 }
 
@@ -1139,9 +1110,9 @@ fn opening_a_shown_panel_again_is_not_another_show(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_build_without_the_renderer_says_so(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
     cx.update(|cx| {
-        register::<Probe>(cx);
-        open(settings("general"), cx).expect("opens");
         assert!(matches!(
             screenshot(WindowId::Settings, std::path::Path::new("/tmp/x.png"), cx),
             Err(ShellError::NoRenderer)

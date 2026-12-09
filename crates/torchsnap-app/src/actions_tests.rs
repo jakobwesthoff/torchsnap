@@ -201,11 +201,10 @@ fn close_window_closes_the_active_window(cx: &mut TestAppContext) {
     cx.update(|cx| {
         init(cx);
         registry::register::<Probe>(cx);
-        registry::open(OpenRequest::Settings { section: None }, cx).expect("opens");
     });
     // GPUI reports a window as active once the platform's activation
-    // callback ran.
-    cx.run_until_parked();
+    // callback ran, which the parking of `open` lets run.
+    crate::shell::testing::open(OpenRequest::Settings { section: None }, cx).expect("opens");
     cx.update(|cx| {
         close_active_window(cx);
         assert!(!registry::is_open(WindowId::Settings, cx));
@@ -216,11 +215,8 @@ fn close_window_closes_the_active_window(cx: &mut TestAppContext) {
 fn close_window_leaves_a_window_that_refuses(cx: &mut TestAppContext) {
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     CLOSABLE.set(false);
-    cx.update(|cx| {
-        registry::register::<Probe>(cx);
-        registry::open(OpenRequest::Settings { section: None }, cx).expect("opens");
-    });
-    cx.run_until_parked();
+    cx.update(registry::register::<Probe>);
+    crate::shell::testing::open(OpenRequest::Settings { section: None }, cx).expect("opens");
     cx.update(|cx| {
         assert_eq!(registry::active_window(cx), Some(WindowId::Settings));
         close_active_window(cx);
@@ -264,11 +260,8 @@ thread_local! {
 }
 
 fn open_active_launcher(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        registry::register::<LauncherProbe>(cx);
-        registry::open(OpenRequest::Launcher, cx).expect("opens");
-    });
-    cx.run_until_parked();
+    cx.update(registry::register::<LauncherProbe>);
+    crate::shell::testing::open(OpenRequest::Launcher, cx).expect("opens");
     cx.update(|cx| {
         assert_eq!(registry::active_window(cx), Some(WindowId::Launcher));
     });

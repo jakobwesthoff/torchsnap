@@ -630,10 +630,9 @@ fn a_closing_window_writes_without_waiting_for_the_quiet_period(cx: &mut TestApp
     cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
-    cx.update(|cx| {
-        registry::register::<Blank>(cx);
-        registry::open(OpenRequest::Settings { section: None }, cx).expect("the window opens");
-    });
+    cx.update(registry::register::<Blank>);
+    crate::shell::testing::open(OpenRequest::Settings { section: None }, cx)
+        .expect("the window opens");
     rig.set_raw("gadgets.calculator.history_enabled", json!(false), cx);
 
     cx.update(|cx| registry::force_close(WindowId::Settings, cx));

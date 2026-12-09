@@ -80,7 +80,7 @@ fn open_at(
     let request = OpenRequest::Settings {
         section: section.map(str::to_owned),
     };
-    cx.update(|cx| registry::open(request, cx)).expect("opens");
+    testing::open(request, cx).expect("opens");
     let handle = cx
         .update(|cx| registry::window_handle::<Settings>(cx))
         .expect("the window is open");

@@ -18,8 +18,8 @@ fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellErr
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
         cx.bind_keys(crate::keymap::all_bindings(cx));
-        registry::open(OpenRequest::Console, cx)
-    })
+    });
+    crate::shell::testing::open(OpenRequest::Console, cx)
 }
 
 fn window(cx: &mut TestAppContext) -> (WindowHandle<ConsoleWindow>, &mut VisualTestContext) {

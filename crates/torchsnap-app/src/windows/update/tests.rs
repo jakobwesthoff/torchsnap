@@ -112,8 +112,7 @@ fn app_on(
 }
 
 fn open(cx: &mut TestAppContext) -> (WindowHandle<UpdateWindow>, VisualTestContext) {
-    cx.update(|cx| registry::open(OpenRequest::Update, cx))
-        .expect("opens");
+    testing::open(OpenRequest::Update, cx).expect("opens");
     let handle = cx
         .update(|cx| registry::window_handle::<UpdateWindow>(cx))
         .expect("the window is open");

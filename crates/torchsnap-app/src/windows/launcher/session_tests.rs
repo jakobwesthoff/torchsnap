@@ -298,9 +298,9 @@ fn opening_the_launcher_by_request_gives_it_a_mascot(cx: &mut TestAppContext) {
     torchsnap_platform::fake::Fake::new()
         .main_thread()
         .install();
+    cx.update(install_with_mascots);
+    crate::shell::testing::open(OpenRequest::Launcher, cx).expect("the launcher opens");
     cx.update(|cx| {
-        install_with_mascots(cx);
-        registry::open(OpenRequest::Launcher, cx).expect("the launcher opens");
         assert!(
             prepared_mascot(cx).is_some(),
             "a launcher opened by `window.open` has no mascot"

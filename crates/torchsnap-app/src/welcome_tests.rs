@@ -154,16 +154,14 @@ fn a_welcome_opened_at_start_is_pending_until_it_finishes(cx: &mut TestAppContex
 #[gpui::test]
 fn show_welcome_reopens_a_window_that_finished(cx: &mut TestAppContext) {
     let rig = rig(&[(SEEN_REVISION_KEY, json!(WELCOME_REVISION))], cx);
-    cx.update(|cx| registry::open(OpenRequest::Welcome, cx))
-        .expect("opens");
+    crate::shell::testing::open(OpenRequest::Welcome, cx).expect("opens");
     assert!(is_open(cx));
 
     rig.state.ready_to_finish(true);
     assert!(cx.update(finish_from_link));
     assert!(!is_open(cx));
 
-    cx.update(|cx| registry::open(OpenRequest::Welcome, cx))
-        .expect("opens again");
+    crate::shell::testing::open(OpenRequest::Welcome, cx).expect("opens again");
     assert!(is_open(cx));
 }
 

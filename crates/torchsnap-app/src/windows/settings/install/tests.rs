@@ -93,7 +93,7 @@ fn open_over(
     let request = OpenRequest::Settings {
         section: Some("gadgets".to_owned()),
     };
-    cx.update(|cx| registry::open(request, cx)).expect("opens");
+    crate::shell::testing::open(request, cx).expect("opens");
     let handle = cx
         .update(|cx| registry::window_handle::<Settings>(cx))
         .expect("the window is open");
