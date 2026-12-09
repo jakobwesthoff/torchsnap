@@ -21,14 +21,25 @@ sign-bundle:
     [ -d "$app" ] || { echo "no bundle at $app, run \`just bundle\` first" >&2; exit 1; }
     identity="${APPLE_SIGNING_IDENTITY:--}"
 
-    # An ad-hoc signature has no certificate to timestamp with. The
-    # bundle holds one executable and no nested code, so a single
-    # codesign call covers it. Code added later is signed before the
-    # bundle, and `--deep` stays out of signing.
+    # An ad-hoc signature has no certificate to timestamp with.
     timestamp=()
     if [ "$identity" != "-" ]; then
         timestamp=(--timestamp)
     fi
+
+    # Nested code is signed before the bundle that seals it, and
+    # `--deep` stays out of signing. The helpers of
+    # `packaging/helpers.toml` are the only nested code. Each gets the
+    # identifier of its table row and the hardened runtime, which
+    # notarization requires of every executable, and no entitlements: it
+    # maps no code it compiled.
+    signing=$(tools/list-helpers --signing)
+    while read -r executable identifier; do
+        codesign --force --options runtime --identifier "$identifier" \
+            "${timestamp[@]+"${timestamp[@]}"}" \
+            --sign "$identity" "$app/Contents/MacOS/$executable"
+    done <<< "$signing"
+
     codesign --force --options runtime \
         --entitlements packaging/macos/Entitlements.plist \
         "${timestamp[@]+"${timestamp[@]}"}" \
@@ -51,7 +62,7 @@ notarize-app:
     ditto -c -k --keepParent "$app" "$zip"
     tools/notarize "$zip" --staple "$app"
 
-# Check the signature, e.g. `just verify-signed --stapled` (macOS)
+# Check the signatures and that the signed helpers run, e.g. `just verify-signed --stapled` (macOS)
 [macos]
 verify-signed *ARGS:
-    tools/verify-bundle "{{ BUNDLE_OUT }}/Torchsnap.app" --signed {{ ARGS }}
+    tools/verify-bundle "{{ BUNDLE_OUT }}/Torchsnap.app" --signed --check-helpers {{ ARGS }}

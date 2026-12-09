@@ -39,8 +39,9 @@
 # Usage:
 #   tools/update-rehearsal [--fail VARIANT] [--binary PATH] [--keep]
 #
-# `--binary` takes a binary built with `--features test-update-trust`;
-# without it the debug build is made. `--keep` leaves the scratch
+# `--binary` takes a binary built with `--features test-update-trust`,
+# with the helpers of `packaging/helpers.toml` built next to it in the
+# same cargo call; without it the debug build is made. `--keep` leaves the scratch
 # directory behind and prints it.
 
 import argparse
@@ -257,9 +258,12 @@ def build_binary(args):
         binary = pathlib.Path(args.binary).resolve()
     else:
         env = {**os.environ, "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "3")}
+        # The helpers come in the same call, so they share the app's
+        # wasmtime features and with them its engine hash.
+        helpers = run([str(REPO / "tools/list-helpers"), "--cargo-args"]).stdout.split()
         run(
             ["cargo", "build", "-p", "torchsnap-app", "--bin", "torchsnap",
-             "--features", "test-update-trust"],
+             "--features", "torchsnap-app/test-update-trust", *helpers],
             cwd=REPO, env=env,
         )
         metadata = run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=REPO)
@@ -274,10 +278,18 @@ def build_binary(args):
 
 
 def assemble_bundle(binary, version, out):
+    """An ad-hoc signed bundle, signed as `just sign-bundle` signs, whose
+    helpers pass the app's `--check-helpers` mode."""
     run([str(REPO / "tools/bundle-app"), "--binary", str(binary), "--version", version, "--out", str(out)])
     app = out / "Torchsnap.app"
+    signing = run([str(REPO / "tools/list-helpers"), "--signing"]).stdout.splitlines()
+    for line in signing:
+        executable, identifier = line.split()
+        run(["codesign", "--force", "--options", "runtime", "--identifier", identifier,
+             "--sign", "-", str(app / "Contents/MacOS" / executable)])
     run(["codesign", "--force", "--options", "runtime", "--entitlements",
          str(REPO / "packaging/macos/Entitlements.plist"), "--sign", "-", str(app)])
+    run([str(REPO / "tools/verify-bundle"), str(app), "--signed", "--check-helpers"])
     return app
 
 

@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Read `packaging/helpers.toml` (or the table given with --table), check
+# it, and print what the caller asks for:
+#
+#   --cargo-args   the arguments that make one `cargo build` build every
+#                  helper, on one line
+#   --executables  each helper's executable name, one per line
+#   --signing      each helper's executable and identifier, one pair per line
+#
+# Exit codes:
+#   0  success
+#   1  the table is missing, malformed or breaks a rule below
+#
+# Usage:
+#   tools/list-helpers [--table <path>] (--cargo-args | --executables | --signing)
+#
+
+import argparse
+import pathlib
+import re
+import sys
+
+try:
+    import tomllib
+except ImportError:
+    sys.exit("Error: list-helpers needs Python 3.11 or newer for tomllib")
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+KEYS = {"name", "package", "identifier"}
+NAME = re.compile(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$")
+
+
+class TableError(Exception):
+    pass
+
+
+def read_helpers(path):
+    """The rows of the table, each a dict with `name`, `package`,
+    `identifier` and `executable`."""
+    try:
+        with open(path, "rb") as handle:
+            table = tomllib.load(handle)
+    except FileNotFoundError:
+        raise TableError(f"{path} not found")
+    except tomllib.TOMLDecodeError as err:
+        raise TableError(f"{path} is not valid TOML: {err}")
+
+    rows = table.get("helper")
+    if not isinstance(rows, list) or not rows:
+        raise TableError(f"{path} lists no [[helper]]")
+
+    helpers = []
+    for row in rows:
+        if set(row) != KEYS:
+            raise TableError(f"a helper in {path} must have exactly {sorted(KEYS)}: {row}")
+        if not all(isinstance(row[key], str) for key in KEYS):
+            raise TableError(f"a helper in {path} has a value that is not a string: {row}")
+        name = row["name"]
+        if not NAME.match(name):
+            raise TableError(f"helper name {name!r} in {path} is not lowercase words joined by '-'")
+        # The app finds a helper by the name of its kind, and cargo names
+        # the executable after the bin, so the three names must agree.
+        executable = f"torchsnap-helper-{name}"
+        if row["package"] != executable:
+            raise TableError(
+                f"helper {name} in {path} is built by package {row['package']!r}, "
+                f"expected {executable!r}"
+            )
+        helpers.append({**row, "executable": executable})
+
+    for key in ("name", "identifier"):
+        values = [helper[key] for helper in helpers]
+        duplicates = sorted({value for value in values if values.count(value) > 1})
+        if duplicates:
+            raise TableError(f"duplicate helper {key} in {path}: {', '.join(duplicates)}")
+    return helpers
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description="List the helper executables")
+    parser.add_argument("--table", default=str(REPO / "packaging/helpers.toml"))
+    output = parser.add_mutually_exclusive_group(required=True)
+    output.add_argument("--cargo-args", action="store_true")
+    output.add_argument("--executables", action="store_true")
+    output.add_argument("--signing", action="store_true")
+    args = parser.parse_args(argv)
+
+    try:
+        helpers = read_helpers(args.table)
+    except TableError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+
+    if args.cargo_args:
+        print(" ".join(f"-p {h['package']} --bin {h['executable']}" for h in helpers))
+    elif args.executables:
+        for helper in helpers:
+            print(helper["executable"])
+    else:
+        for helper in helpers:
+            print(helper["executable"], helper["identifier"])
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

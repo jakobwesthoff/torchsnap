@@ -79,9 +79,14 @@ bundle:
         | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
     [ -n "$version" ] || { echo "no torchsnap-app version in cargo metadata" >&2; exit 1; }
 
+    # One cargo call, so the helpers get the app's wasmtime features
+    # (`just start` says why). The assembly takes them from the
+    # binary's directory.
+    helpers=$(tools/list-helpers --cargo-args)
+    read -ra helpers <<< "$helpers"
     just stage-bundled-gadgets
     just stage-mascot-pack
-    CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap
+    CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap "${helpers[@]}"
 
     # After the builds: the generation reads licence texts from the cargo
     # registry only, which the builds have filled.
@@ -92,7 +97,7 @@ bundle:
         --binary "$target_dir/release/torchsnap" \
         --version "$version" \
         --out "{{ BUNDLE_OUT }}"
-    tools/verify-bundle "{{ BUNDLE_OUT }}/Torchsnap.app" --check-paths
+    tools/verify-bundle "{{ BUNDLE_OUT }}/Torchsnap.app" --check-paths --check-helpers
 
 # Check an assembled bundle, for example `just bundle-verify --signed` (macOS)
 [macos]
@@ -106,7 +111,8 @@ bundle-verify *ARGS:
 # catches a broken Info.plist template, a resource that the manifest or
 # `required-resources.txt` names but the checkout lacks, and an
 # executable with the wrong architecture or deployment target, on every
-# push. The bundle goes to its own directory, so `target/bundle` keeps
+# push. `--check-helpers` runs the app's check of its compile helper in
+# the bundle. The bundle goes to its own directory, so `target/bundle` keeps
 # the release bundle of the last `just bundle`. The debug build shares
 # `target/` with the tests, which have compiled most of it already.
 
@@ -123,9 +129,11 @@ bundle-smoke:
         | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
     [ -n "$version" ] || { echo "no torchsnap-app version in cargo metadata" >&2; exit 1; }
 
+    helpers=$(tools/list-helpers --cargo-args)
+    read -ra helpers <<< "$helpers"
     just stage-bundled-gadgets
     just stage-mascot-pack
-    cargo build -p torchsnap-app --bin torchsnap
+    cargo build -p torchsnap-app --bin torchsnap "${helpers[@]}"
 
     # After the builds: the generation reads licence texts from the cargo
     # registry only, which the builds have filled.
@@ -136,4 +144,4 @@ bundle-smoke:
         --binary target/debug/torchsnap \
         --version "$version" \
         --out target/bundle-smoke
-    tools/verify-bundle target/bundle-smoke/Torchsnap.app
+    tools/verify-bundle target/bundle-smoke/Torchsnap.app --check-helpers

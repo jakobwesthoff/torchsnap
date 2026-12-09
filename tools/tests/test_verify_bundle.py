@@ -44,7 +44,19 @@ class VerifyCase(fx.BundleCase):
                 plist[key] = value
         path.write_bytes(plistlib.dumps(plist))
 
-    def sign(self, entitlements=ENTITLEMENTS, runtime=True):
+    def sign(self, entitlements=ENTITLEMENTS, runtime=True, helper_args=None):
+        """Sign as `just sign-bundle` does: each helper with the
+        identifier of its table row, the hardened runtime and no
+        entitlements (or with `helper_args` instead), then the app."""
+        listing = subprocess.run([str(fx.LIST_HELPERS), "--signing"],
+                                 check=True, capture_output=True, text=True)
+        for line in listing.stdout.splitlines():
+            name, identifier = line.split()
+            args = helper_args or ["--options", "runtime", "--identifier", identifier]
+            subprocess.run(
+                ["codesign", "--force", "--sign", "-", *args, str(self.app / "Contents/MacOS" / name)],
+                check=True, capture_output=True,
+            )
         path = self.scratch / "entitlements.plist"
         path.write_bytes(plistlib.dumps(entitlements))
         command = ["codesign", "--force", "--sign", "-", "--entitlements", str(path)]
@@ -64,6 +76,22 @@ class StructureTest(VerifyCase):
         self.assemble_ok()
         (self.app / "Contents/MacOS/torchsnap").unlink()
         self.assert_fails_naming(self.verify(), "Contents/MacOS/torchsnap")
+
+    def test_a_missing_helper_fails_and_names_it(self):
+        self.assemble_ok()
+        (self.app / "Contents/MacOS/torchsnap-helper-compile").unlink()
+        self.assert_fails_naming(self.verify(), "Contents/MacOS/torchsnap-helper-compile")
+
+    def test_an_executable_no_table_row_names_fails(self):
+        self.assemble_ok()
+        (self.app / "Contents/MacOS/torchsnap-helper-gone").write_bytes(b"x")
+        self.assert_fails_naming(self.verify(), "torchsnap-helper-gone")
+
+    def test_a_broken_helper_table_fails(self):
+        self.assemble_ok()
+        table = self.scratch / "broken.toml"
+        table.write_text("[[helper]\n")
+        self.assert_fails_naming(self.verify("--helpers", table), "not valid TOML")
 
     def test_a_missing_required_resource_fails_and_names_it(self):
         self.assemble_ok()
@@ -242,6 +270,12 @@ class MinimumMacosTest(VerifyCase):
         other.write_text("13.0\n")
         self.assert_fails_naming(self.verify("--min-macos", other), "LSMinimumSystemVersion")
 
+    def test_a_helper_minos_that_differs_fails_and_names_it(self):
+        binary = fx.compile_stub(self.scratch)
+        self.place_helpers(binary.parent, min_os="13.0")
+        self.assemble_ok(binary=binary, helpers=False)
+        self.assert_fails_naming(self.verify(), "torchsnap-helper-compile minos")
+
     def test_a_trailing_zero_is_not_a_difference(self):
         self.assemble_ok()
         same = self.scratch / "min-macos"
@@ -254,6 +288,12 @@ class ArchitectureTest(VerifyCase):
     def test_an_x86_64_only_binary_fails(self):
         self.assemble_ok(binary=fx.compile_stub(self.scratch, arch="x86_64", min_os="12.0"))
         self.assert_fails_naming(self.verify(), "arm64")
+
+    def test_an_x86_64_only_helper_fails_and_names_it(self):
+        binary = fx.compile_stub(self.scratch)
+        self.place_helpers(binary.parent, arch="x86_64")
+        self.assemble_ok(binary=binary, helpers=False)
+        self.assert_fails_naming(self.verify(), "torchsnap-helper-compile: architectures")
 
 
 @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
@@ -286,6 +326,26 @@ class SignatureTest(VerifyCase):
         (self.app / "Contents/Resources/icon.icns").write_bytes(b"changed")
         self.assert_fails_naming(self.verify("--signed"), "codesign")
 
+    def test_a_helper_signed_with_another_identifier_fails(self):
+        self.assemble_ok()
+        self.sign(helper_args=["--options", "runtime", "--identifier", "app.torchsnap.other"])
+        self.assert_fails_naming(self.verify("--signed"), "app.torchsnap.other")
+
+    def test_a_helper_without_hardened_runtime_fails(self):
+        self.assemble_ok()
+        self.sign(helper_args=["--identifier", "app.torchsnap.helper.compile"])
+        self.assert_fails_naming(
+            self.verify("--signed"), "torchsnap-helper-compile: hardened runtime"
+        )
+
+    def test_a_helper_with_entitlements_fails(self):
+        self.assemble_ok()
+        path = self.scratch / "helper-entitlements.plist"
+        path.write_bytes(plistlib.dumps(ENTITLEMENTS))
+        self.sign(helper_args=["--options", "runtime", "--identifier",
+                               "app.torchsnap.helper.compile", "--entitlements", str(path)])
+        self.assert_fails_naming(self.verify("--signed"), "signed with entitlements")
+
     def test_stapled_asks_stapler_and_fails_when_it_does(self):
         self.assemble_ok()
         fake = self.scratch / "bin"
@@ -300,6 +360,23 @@ class SignatureTest(VerifyCase):
         self.assertIn("stapler validate", log.read_text())
         failing = self.verify("--stapled", env={**env, "XCRUN_EXIT": "65"})
         self.assert_fails_naming(failing, "stapler")
+
+
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
+class CheckHelpersTest(VerifyCase):
+    def test_an_app_whose_check_passes_passes(self):
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=0))
+        result = self.verify("--check-helpers")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_an_app_whose_check_fails_fails(self):
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=1))
+        self.assert_fails_naming(self.verify("--check-helpers"), "--check-helpers mode exits 1")
+
+    def test_the_app_is_not_run_without_the_flag(self):
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=1))
+        result = self.verify()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
@@ -347,6 +424,14 @@ class PathLeakTest(VerifyCase):
         # feature (ADR 0025).
         self.assemble_ok(binary=fx.compile_stub(self.scratch, text="TORCHSNAP_UPDATE_PUBKEY"))
         self.assert_fails_naming(self.verify(*self.leak_args()), "test-update-trust")
+
+    def test_a_path_in_a_helper_fails_and_names_the_helper(self):
+        binary = fx.compile_stub(self.scratch)
+        self.place_helpers(binary.parent, text=f"{self.home}/.cargo/registry/src/bar.rs")
+        self.assemble_ok(binary=binary, helpers=False)
+        self.assert_fails_naming(
+            self.verify(*self.leak_args()), "build-machine paths in torchsnap-helper-compile"
+        )
 
     def test_paths_are_ignored_without_the_flag(self):
         leaked = f"{self.home}/.cargo/foo.rs"

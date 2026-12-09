@@ -2,8 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Shared setup of the bundle tool tests: a stub arm64 binary and a
-# resource tree that satisfies the repository's real manifest, so the
+# Shared setup of the bundle tool tests: a stub arm64 binary with stub
+# helper executables next to it, and a resource tree that satisfies the repository's real manifest, so the
 # tests exercise `packaging/macos/` as it is tracked.
 
 import json
@@ -21,6 +21,15 @@ MANIFEST = REPO / "packaging/macos/resources.manifest"
 MIN_MACOS = REPO / "packaging/macos/min-macos"
 REQUIRED = REPO / "packaging/macos/required-resources.txt"
 REQUIRED_GADGET_ASSETS = REPO / "packaging/macos/required-gadget-assets.txt"
+LIST_HELPERS = REPO / "tools/list-helpers"
+
+
+def helper_executables():
+    """The executable names of `packaging/helpers.toml`."""
+    listing = subprocess.run(
+        [str(LIST_HELPERS), "--executables"], check=True, capture_output=True, text=True
+    )
+    return listing.stdout.split()
 
 
 def manifest_entries(path=MANIFEST):
@@ -114,18 +123,22 @@ def populate_source_tree(root, skip=()):
             path.write_bytes(b"stub " + source.encode())
 
 
-def compile_stub(directory, min_os="12.0", arch="arm64", text=None):
+def compile_stub(directory, min_os="12.0", arch="arm64", text=None, exit_code=None):
     """Compile a tiny Mach-O executable for `arch` with the given minos.
 
     `text` lands in the binary as a string constant, to give the
-    path-leak check something to find.
+    path-leak check something to find. Without `exit_code` the stub
+    exits with the marker's first byte, which no check accepts as a
+    pass.
     """
     source = directory / "stub.c"
+    result = "marker[0]" if exit_code is None else f"marker[0] ? {exit_code} : {exit_code}"
     source.write_text(
-        'const char *marker = "%s";\nint main(void) { return marker[0]; }\n'
-        % (text or "stub")
+        'const char *marker = "%s";\nint main(void) { return %s; }\n'
+        % (text or "stub", result)
     )
-    binary = directory / ("stub-" + arch + "-" + min_os)
+    suffix = "" if exit_code is None else f"-exit{exit_code}"
+    binary = directory / ("stub-" + arch + "-" + min_os + suffix)
     subprocess.run(
         ["cc", "-arch", arch, "-mmacosx-version-min=" + min_os, "-o", str(binary), str(source)],
         check=True,
@@ -153,8 +166,13 @@ class BundleCase(unittest.TestCase):
             [str(tool), *map(str, args)], capture_output=True, text=True, env=env
         )
 
-    def assemble(self, binary=None, version="1.2.3", extra=()):
+    def assemble(self, binary=None, version="1.2.3", extra=(), helpers=True):
+        """Assemble a bundle. With `helpers`, a copy of the stub stands
+        next to the binary under each helper's name, as cargo leaves the
+        helpers next to the app."""
         binary = binary or compile_stub(self.scratch)
+        if helpers:
+            self.place_helpers(binary.parent)
         return self.run_tool(
             BUNDLE_APP,
             "--binary", binary,
@@ -163,6 +181,16 @@ class BundleCase(unittest.TestCase):
             "--source-root", self.sources,
             *extra,
         )
+
+    def place_helpers(self, directory, **stub):
+        """A stub under each helper's name in `directory`, compiled with
+        `stub` (the arguments of `compile_stub`) in a directory of its
+        own, so it never replaces a binary a test compiled."""
+        workdir = self.scratch / "helper-stub"
+        workdir.mkdir(exist_ok=True)
+        compiled = compile_stub(workdir, **{"text": "helper", **stub})
+        for name in helper_executables():
+            shutil.copyfile(compiled, directory / name)
 
     def assemble_ok(self, **kwargs):
         result = self.assemble(**kwargs)

@@ -5,20 +5,26 @@
 
 #
 # Assemble Torchsnap.app from a built binary: the executable, the
-# rendered Info.plist and the resources named in
+# helper executables of `packaging/helpers.toml`, the rendered
+# Info.plist and the resources named in
 # `packaging/macos/resources.manifest`. No signing; `just sign-bundle`
 # does that to the result.
 #
+# The helpers are taken from the directory of the binary, where the one
+# cargo call of the build recipes puts them. The app starts each helper
+# from its own `Contents/MacOS`, so a bundle without one would fail at
+# run time; a missing helper fails the assembly instead.
+#
 # The bundle is built next to its final place and renamed into it, so a
 # failed assembly never leaves a half-built Torchsnap.app for a later
-# step to pick up. Permissions are set explicitly (0755 for the binary
-# and directories, 0644 for everything else) so the result does not
+# step to pick up. Permissions are set explicitly (0755 for the
+# executables and directories, 0644 for everything else) so the result does not
 # depend on the umask or on the modes of the sources.
 #
 # Usage:
 #   tools/bundle-app --binary <path> --version <semver> --out <dir>
 #                    [--resources <manifest>] [--min-macos <file>]
-#                    [--source-root <dir>]
+#                    [--source-root <dir>] [--helpers <table>]
 #
 
 import argparse
@@ -132,10 +138,31 @@ def copy_resources(entries, source_root, resources):
                 shutil.copyfile(src, dst)
 
 
+def helper_executables(binary, table):
+    """The helper executables built next to `binary`, by the names
+    `tools/list-helpers` reads from `table`."""
+    listing = subprocess.run(
+        [sys.executable, "-I", str(REPO / "tools/list-helpers"), "--table", str(table), "--executables"],
+        capture_output=True,
+        text=True,
+    )
+    if listing.returncode != 0:
+        raise AssemblyError("list-helpers: " + listing.stderr.strip())
+    helpers = [binary.parent / name for name in listing.stdout.split()]
+    missing = [str(helper) for helper in helpers if not helper.is_file()]
+    if missing:
+        raise AssemblyError(
+            "helper executable missing next to the binary, build it in the same cargo call: "
+            + ", ".join(missing)
+        )
+    return helpers
+
+
 def assemble(args):
     binary = pathlib.Path(args.binary)
     if not binary.is_file():
         raise AssemblyError(f"binary {binary} does not exist")
+    helpers = helper_executables(binary, args.helpers)
     source_root = pathlib.Path(args.source_root)
     min_macos = read_min_macos(pathlib.Path(args.min_macos))
     plist = render_plist(PACKAGING / "Info.plist.in", args.version, min_macos)
@@ -152,10 +179,13 @@ def assemble(args):
         macos.mkdir(parents=True)
         resources.mkdir(parents=True)
         shutil.copyfile(binary, macos / EXECUTABLE)
+        for helper in helpers:
+            shutil.copyfile(helper, macos / helper.name)
         (partial / "Contents/Info.plist").write_text(plist)
         copy_resources(entries, source_root, resources)
         set_modes(partial)
-        (macos / EXECUTABLE).chmod(0o755)
+        for executable in [EXECUTABLE, *(helper.name for helper in helpers)]:
+            (macos / executable).chmod(0o755)
         lint = subprocess.run(
             ["plutil", "-lint", str(partial / "Contents/Info.plist")],
             capture_output=True,
@@ -178,6 +208,7 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--resources", default=str(PACKAGING / "resources.manifest"))
     parser.add_argument("--min-macos", default=str(PACKAGING / "min-macos"))
+    parser.add_argument("--helpers", default=str(REPO / "packaging/helpers.toml"))
     parser.add_argument(
         "--source-root",
         default=str(REPO),

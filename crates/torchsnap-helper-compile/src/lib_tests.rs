@@ -88,3 +88,13 @@ fn the_compiled_answer_component_maps_and_returns_42() {
 
     assert_eq!(answer, (42,));
 }
+
+#[test]
+fn the_app_looks_for_the_executable_this_package_builds() {
+    // `tools/list-helpers` holds the table's package to
+    // `torchsnap-helper-<name>`; this holds the kind's name to the package.
+    assert_eq!(
+        torchsnap_base::helper::executable_name::<Compile>(),
+        format!("{}{}", env!("CARGO_PKG_NAME"), std::env::consts::EXE_SUFFIX)
+    );
+}

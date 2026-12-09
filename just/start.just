@@ -4,9 +4,24 @@
 
 # This file handles launching the Torchsnap app for local development.
 
+# The app starts its helpers from its own directory. The compile
+# helper's engine hash covers wasmtime's features (`threads`, `gc` and
+# others move it), and the app refuses a helper with another hash. Cargo
+# unifies features within one call, so the app and the helpers are built
+# in one, and the app it built is started directly: a `cargo run` of the
+# app alone resolves the app's features only and may rebuild it with
+# others.
+
 # Run Torchsnap from the checkout (debug build)
+[positional-arguments]
 start *args:
-    cargo run --package torchsnap-app --bin torchsnap -- {{ args }}
+    #!/usr/bin/env bash
+    set -euo pipefail
+    helpers=$(tools/list-helpers --cargo-args)
+    read -ra helpers <<< "$helpers"
+    cargo build -p torchsnap-app --bin torchsnap "${helpers[@]}"
+    target_dir=$(cargo metadata --no-deps --format-version 1 | jq -r .target_directory)
+    exec "$target_dir/debug/torchsnap" "$@"
 
 # A release binary run with cargo outside a bundle has no mascots or
 # emblem, so this is the way to see a release build as users get it.

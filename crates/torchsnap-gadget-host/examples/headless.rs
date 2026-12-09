@@ -9,9 +9,16 @@
 //! control server) and answers one query on the command line.
 //!
 //! ```text
-//! cargo run -p torchsnap-gadget-host --example headless -- --data-dir /tmp/headless Settings
-//! cargo run -p torchsnap-gadget-host --example headless -- --data-dir /tmp/headless --serve
+//! cargo build -p torchsnap-gadget-host --example headless \
+//!     $(tools/list-helpers --cargo-args)
+//! target/debug/examples/headless --data-dir /tmp/headless Settings
+//! target/debug/examples/headless --data-dir /tmp/headless --serve
 //! ```
+//!
+//! WASM gadgets compile in the compile helper, which the example finds
+//! in `target/debug`. One cargo call builds the example and the helpers
+//! with the same wasmtime features, as the helper's engine hash must
+//! match the example's (`just start` builds the app the same way).
 //!
 //! `--serve` keeps running and opens `control.sock` in the data
 //! directory, so `status`, `show`, `query` and `snapshot` can be tried

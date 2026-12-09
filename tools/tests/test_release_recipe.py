@@ -483,7 +483,7 @@ class BuildHappyPathTest(ReleaseCase):
         self.build()
         checks = self.calls_starting("verify-bundle")
         self.assertEqual(len(checks), 3, checks)
-        self.assertTrue(all(c.endswith("--signed --stapled") for c in checks), checks)
+        self.assertTrue(all(c.endswith("--signed --stapled --check-helpers") for c in checks), checks)
         mountpoint, _ = self.attach_call()
         paths = [c.split()[1] for c in checks]
         self.assertEqual(paths[0], "target/bundle/Torchsnap.app")

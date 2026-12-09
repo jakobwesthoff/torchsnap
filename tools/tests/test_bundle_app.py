@@ -36,6 +36,18 @@ class LayoutTest(fx.BundleCase):
         mode = (self.app / "Contents/MacOS/torchsnap").stat().st_mode
         self.assertEqual(stat.S_IMODE(mode), 0o755)
 
+    def test_every_helper_lands_next_to_the_app_and_is_executable(self):
+        binary = fx.compile_stub(self.scratch)
+        for name in fx.helper_executables():
+            (binary.parent / name).write_bytes(b"helper " + name.encode())
+            (binary.parent / name).chmod(0o600)
+        self.assemble_ok(binary=binary, helpers=False)
+        for name in fx.helper_executables():
+            with self.subTest(helper=name):
+                helper = self.app / "Contents/MacOS" / name
+                self.assertEqual(helper.read_bytes(), b"helper " + name.encode())
+                self.assertEqual(stat.S_IMODE(helper.stat().st_mode), 0o755)
+
     def test_every_manifest_entry_is_copied_to_its_destination(self):
         self.assemble_ok()
         res = self.app / "Contents/Resources"
@@ -169,6 +181,19 @@ class FailureTest(fx.BundleCase):
         result = self.assemble()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("target/bundled-gadgets/*.torchsnap", result.stderr)
+
+    def test_a_missing_helper_fails_and_names_it(self):
+        result = self.assemble(helpers=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("torchsnap-helper-compile", result.stderr)
+        self.assertFalse(self.app.exists())
+
+    def test_a_broken_helper_table_fails(self):
+        table = self.scratch / "helpers.toml"
+        table.write_text("[[helper]\n")
+        result = self.assemble(extra=["--helpers", table])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not valid TOML", result.stderr)
 
     def test_a_missing_binary_fails(self):
         result = self.assemble(binary=self.scratch / "nope")

@@ -103,15 +103,20 @@ variables, tests and accessibility.
 
 Common recipes (run `just --list` for the full set):
 
-- `just start` runs the app from the checkout as a debug build.
+- `just start` runs the app from the checkout as a debug build. It
+  builds the app and its helper executables (`packaging/helpers.toml`)
+  in one cargo call and starts the binary it built. A plain `cargo run`
+  of the app builds no helper, and every gadget that needs a compile
+  then fails its start.
 - `just start-bundle` runs `just bundle` and opens
   `target/bundle/Torchsnap.app`: a release build with the mascots and the
   emblem, which a release binary run by cargo outside a bundle lacks.
 - `just bundle` stages the gadgets of `gadgets/bundled.toml`, builds
-  the release binary and assembles `target/bundle/Torchsnap.app`, then
-  checks it with `tools/verify-bundle --check-paths`. The bundle is
+  the release binary and the helpers and assembles
+  `target/bundle/Torchsnap.app`, then checks it with
+  `tools/verify-bundle --check-paths --check-helpers`. The bundle is
   unsigned; see [Signing macOS builds](#signing-macos-builds).
-- `just bundle-smoke` does the same with the debug binary, into
+- `just bundle-smoke` does the same with the debug binaries, into
   `target/bundle-smoke/`, and skips the path check. `just fullcycle`
   ends with it.
 - `just build-gadget <name>` rebuilds a single gadget under
@@ -357,10 +362,15 @@ codesign -dv --entitlements - target/bundle/Torchsnap.app
 syspolicy_check distribution target/bundle/Torchsnap.app
 ```
 
-`just verify-signed` runs `tools/verify-bundle --signed`: the signature
-verifies deeply and strictly, the hardened runtime flag is set, and
-the two entitlements are present; `--stapled` also validates the
-ticket. `just bundle-verify` checks an unsigned bundle.
+`just verify-signed` runs `tools/verify-bundle --signed
+--check-helpers`: the signature verifies deeply and strictly, the
+hardened runtime flag is set, and the two entitlements are present.
+Each helper executable in `Contents/MacOS` carries its own signature
+with the identifier `packaging/helpers.toml` gives it, the hardened
+runtime and no entitlements. The app then runs its hidden
+`--check-helpers` mode, which compiles a small component in the compile
+helper and runs the result. `--stapled` also validates the ticket.
+`just bundle-verify` checks an unsigned bundle.
 
 A signed build shows `flags=0x10002(adhoc,runtime)` for ad-hoc or
 `flags=0x10000(runtime)` for Developer ID, plus the two entitlements.

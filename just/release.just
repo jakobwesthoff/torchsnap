@@ -305,7 +305,7 @@ release-build version:
         spctl -a -vv -t exec "$bundle" 2>&1 | grep -q 'source=Notarized Developer ID' \
             || fail "Gatekeeper does not accept $label as notarized"
         xcrun stapler validate -q "$bundle" || fail "$label has no stapled ticket"
-        tools/verify-bundle "$bundle" --signed --stapled >/dev/null \
+        tools/verify-bundle "$bundle" --signed --stapled --check-helpers >/dev/null \
             || fail "tools/verify-bundle rejects $label"
         reported=$(plutil -extract CFBundleShortVersionString raw -o - "$bundle/Contents/Info.plist")
         [ "$reported" = "$version" ] || fail "$label reports version $reported"

@@ -10,8 +10,10 @@
 # - Info.plist: identity, executable, icons, `LSUIElement`, and the
 #   registration of `.torchsnap` files (ADR 18) and the app icon
 #   (ADR 29).
-# - The executable exists, is arm64 only, and its `minos` equals
-#   `LSMinimumSystemVersion` and `packaging/macos/min-macos`.
+# - The executable and each helper of `packaging/helpers.toml` exist in
+#   `Contents/MacOS`, nothing else is there, and each is arm64 only with
+#   a `minos` that equals `LSMinimumSystemVersion` and
+#   `packaging/macos/min-macos`.
 # - Every path of `packaging/macos/required-resources.txt` exists.
 # - Every file of `packaging/macos/required-gadget-assets.txt` is in its
 #   gadget archive under `gadgets/`. A `.json` file must parse, and
@@ -23,20 +25,27 @@
 #
 # With `--signed`: the signature verifies deeply and strictly, the
 # hardened runtime flag is set and the two entitlements the gadget
-# runtime needs are present (ADR 0017).
+# runtime needs are present (ADR 0017). Each helper has its own
+# signature with the identifier of its table row, the hardened runtime
+# and no entitlements.
+# With `--check-helpers`: the app's hidden `--check-helpers` mode passes:
+# it compiles a component in the compile helper and runs the result.
+# Only this check runs code of the bundle.
 # With `--stapled`: `stapler validate` accepts the ticket.
-# With `--check-paths`: the executable's strings hold no path below the
-# home directory or the checkout, except paths that start with an entry
-# of `packaging/macos/path-allowlist.txt`. A release binary carries the
-# maintainer's home path into every download otherwise. Nor do they hold
+# With `--check-paths`: the strings of the executable and the helpers
+# hold no path below the home directory or the checkout, except paths
+# that start with an entry of `packaging/macos/path-allowlist.txt`. A
+# release binary carries the maintainer's home path into every download
+# otherwise. Nor do they hold
 # `TORCHSNAP_UPDATE_PUBKEY`, which only a build with core's
 # `test-update-trust` feature has (ADR 0025).
 #
 # Usage:
 #   tools/verify-bundle <path/to/Torchsnap.app> [--signed] [--stapled]
+#       [--check-helpers]
 #       [--check-paths [--home DIR] [--checkout DIR] [--allowlist FILE]]
 #       [--min-macos FILE] [--required-resources FILE]
-#       [--required-gadget-assets FILE]
+#       [--required-gadget-assets FILE] [--helpers FILE]
 #
 
 import argparse
@@ -150,29 +159,53 @@ def check_plist(plist):
 # Executable
 # =========================================================
 
-def check_executable(binary, plist, min_macos_file):
-    if not check(binary.is_file(), f"{binary} exists", f"{binary} is missing (Contents/MacOS/{EXECUTABLE})"):
-        return
-    archs = run("lipo", "-archs", binary).stdout.split()
-    check(archs == ["arm64"], "arm64 only", f"architectures are {archs}, expected only arm64")
+def read_helpers(table):
+    """Each helper's executable name and signing identifier, as
+    `tools/list-helpers` reads them from `table`."""
+    listing = run(sys.executable, "-I", REPO / "tools/list-helpers", "--table", table, "--signing")
+    if listing.returncode != 0:
+        fail("list-helpers: " + listing.stderr.strip())
+        return {}
+    return dict(line.split() for line in listing.stdout.splitlines())
 
-    build = run("vtool", "-show-build", binary).stdout
-    found = re.search(r"minos\s+(\S+)", build)
-    minos = found.group(1) if found else None
+
+def check_executables(app, helpers, plist, min_macos_file):
     file_version = read_list(min_macos_file)[0]
     declared = plist.get("LSMinimumSystemVersion")
-    if minos is None:
-        fail("vtool shows no minos for the binary")
-        return
     check(
         declared is not None and dotted(declared) == dotted(file_version),
         f"LSMinimumSystemVersion = {file_version}",
         f"LSMinimumSystemVersion {declared!r} differs from {min_macos_file} ({file_version})",
     )
+    macos = app / "Contents/MacOS"
+    expected = {EXECUTABLE, *helpers}
+    present = {path.name for path in macos.iterdir()} if macos.is_dir() else set()
+    check(
+        not present - expected,
+        "nothing but the executables in Contents/MacOS",
+        f"unexpected files in Contents/MacOS: {sorted(present - expected)}",
+    )
+    for name in sorted(expected):
+        check_binary(macos / name, file_version, min_macos_file)
+
+
+def check_binary(binary, file_version, min_macos_file):
+    name = binary.name
+    if not check(binary.is_file(), f"{binary} exists", f"{binary} is missing (Contents/MacOS/{name})"):
+        return
+    archs = run("lipo", "-archs", binary).stdout.split()
+    check(archs == ["arm64"], f"{name} arm64 only", f"{name}: architectures are {archs}, expected only arm64")
+
+    build = run("vtool", "-show-build", binary).stdout
+    found = re.search(r"minos\s+(\S+)", build)
+    if found is None:
+        fail(f"vtool shows no minos for {name}")
+        return
+    minos = found.group(1)
     check(
         dotted(minos) == dotted(file_version),
-        f"binary minos = {file_version}",
-        f"binary minos {minos} differs from {min_macos_file} ({file_version})",
+        f"{name} minos = {file_version}",
+        f"{name} minos {minos} differs from {min_macos_file} ({file_version})",
     )
 
 
@@ -330,6 +363,57 @@ def check_signed(app):
         check(present.get(key) is True, f"entitlement {key}", f"entitlement {key} is missing")
 
 
+def check_signed_helpers(app, helpers):
+    for name, identifier in sorted(helpers.items()):
+        helper = app / "Contents/MacOS" / name
+        if not helper.is_file():
+            continue
+        verify = run("codesign", "--verify", "--strict", helper)
+        if not check(
+            verify.returncode == 0,
+            f"{name} signature verifies",
+            f"codesign --verify --strict {name} failed: " + verify.stderr.strip(),
+        ):
+            continue
+        details = run("codesign", "-d", "--verbose=2", helper).stderr
+        found = re.search(r"^Identifier=(\S+)$", details, re.MULTILINE)
+        signed_as = found.group(1) if found else None
+        check(
+            signed_as == identifier,
+            f"{name} identifier {identifier}",
+            f"{name} is signed as {signed_as!r}, expected {identifier!r}",
+        )
+        flags = re.search(r"flags=0x[0-9a-f]+\(([^)]*)\)", details)
+        runtime = bool(flags) and "runtime" in flags.group(1).split(",")
+        check(runtime, f"{name} hardened runtime flag set", f"{name}: hardened runtime flag (runtime) is not set")
+        # The helper maps no code it compiled, so it needs none of the
+        # app's entitlements, and every one it had would widen what a
+        # compromised compiler could do.
+        entitlements = run("codesign", "-d", "--entitlements", ":-", helper).stdout
+        check(
+            "<?xml" not in entitlements,
+            f"{name} has no entitlements",
+            f"{name} is signed with entitlements, expected none",
+        )
+
+
+# =========================================================
+# Running the helpers
+# =========================================================
+
+def check_helpers_run(app):
+    binary = app / "Contents/MacOS" / EXECUTABLE
+    if not binary.is_file():
+        return
+    result = run(binary, "--check-helpers")
+    check(
+        result.returncode == 0,
+        "the app's --check-helpers mode passes",
+        f"the app's --check-helpers mode exits {result.returncode}: "
+        + (result.stderr.strip() or result.stdout.strip()),
+    )
+
+
 def check_stapled(app):
     result = run("xcrun", "stapler", "validate", "-q", app)
     check(result.returncode == 0, "stapler validates the ticket", "stapler validate failed: " + result.stdout.strip() + result.stderr.strip())
@@ -347,11 +431,12 @@ UPDATE_TRUST_MARKER = "TORCHSNAP_UPDATE_PUBKEY"
 def check_paths(binary, home, checkout, allowlist):
     if not binary.is_file():
         return
+    name = binary.name
     strings = run("strings", "-a", binary).stdout
     check(
         UPDATE_TRUST_MARKER not in strings,
-        "no test-update-trust build",
-        f"the binary holds {UPDATE_TRUST_MARKER}: it was built with the updater's test-update-trust feature",
+        f"{name} is no test-update-trust build",
+        f"{name} holds {UPDATE_TRUST_MARKER}: it was built with the updater's test-update-trust feature",
     )
     allowed = read_list(allowlist) if allowlist else []
     leaks = set()
@@ -362,8 +447,8 @@ def check_paths(binary, home, checkout, allowlist):
                 leaks.add(text[:200])
     check(
         not leaks,
-        "no build-machine paths in the binary",
-        "build-machine paths in the binary, remap them or allowlist a prefix: " + ", ".join(sorted(leaks)[:10]) + (f" (and {len(leaks) - 10} more)" if len(leaks) > 10 else ""),
+        f"no build-machine paths in {name}",
+        f"build-machine paths in {name}, remap them or allowlist a prefix: " + ", ".join(sorted(leaks)[:10]) + (f" (and {len(leaks) - 10} more)" if len(leaks) > 10 else ""),
     )
 
 
@@ -372,6 +457,7 @@ def main():
     parser.add_argument("app")
     parser.add_argument("--signed", action="store_true")
     parser.add_argument("--stapled", action="store_true")
+    parser.add_argument("--check-helpers", action="store_true")
     parser.add_argument("--check-paths", action="store_true")
     parser.add_argument("--home", default=os.environ.get("HOME"))
     parser.add_argument("--checkout", default=str(REPO))
@@ -379,6 +465,7 @@ def main():
     parser.add_argument("--min-macos", default=str(PACKAGING / "min-macos"))
     parser.add_argument("--required-resources", default=str(PACKAGING / "required-resources.txt"))
     parser.add_argument("--required-gadget-assets", default=str(PACKAGING / "required-gadget-assets.txt"))
+    parser.add_argument("--helpers", default=str(REPO / "packaging/helpers.toml"))
     args = parser.parse_args()
 
     app = pathlib.Path(args.app)
@@ -387,20 +474,24 @@ def main():
         print(f"no Info.plist at {plist_path}", file=sys.stderr)
         return 1
     plist = plistlib.loads(plist_path.read_bytes())
-    binary = app / "Contents/MacOS" / EXECUTABLE
+    helpers = read_helpers(args.helpers)
 
     check_plist(plist)
-    check_executable(binary, plist, args.min_macos)
+    check_executables(app, helpers, plist, args.min_macos)
     check_resources(app, args.required_resources)
     check_gadget_assets(app, args.required_gadget_assets)
     check_mascot_pack(app)
     check_no_apple_double(app)
     if args.signed:
         check_signed(app)
+        check_signed_helpers(app, helpers)
     if args.stapled:
         check_stapled(app)
+    if args.check_helpers:
+        check_helpers_run(app)
     if args.check_paths:
-        check_paths(binary, args.home, args.checkout, args.allowlist)
+        for name in [EXECUTABLE, *sorted(helpers)]:
+            check_paths(app / "Contents/MacOS" / name, args.home, args.checkout, args.allowlist)
 
     if failures:
         print(f"{len(failures)} check(s) failed for {app}", file=sys.stderr)
