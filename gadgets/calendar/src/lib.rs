@@ -336,23 +336,17 @@ impl MonthView {
     fn banner(&self) -> Node {
         let texts = self.texts;
         let today = self.today;
-        // The date stretches across a column that takes the band's free
-        // width, as the kit's list entries hold their titles. A text placed
-        // directly in the row beside a spacer gets less than its width from
-        // the host's layout and ends in an ellipsis.
-        let mut date = column(vec![text(
-            &texts.written(today),
-            TextSize::Lg,
-            Weight::Semibold,
-            Color::Text,
-        )]);
-        date.sizing.grow = 1.0;
-        date.sizing.min.width = Size::Points(0.0);
         let mut band = flex(
             Axis::Horizontal,
             8.0,
             vec![
-                Node::from(date),
+                text(
+                    &texts.written(today),
+                    TextSize::Lg,
+                    Weight::Semibold,
+                    Color::Text,
+                ),
+                ui::spacer(),
                 ui::badge(
                     format!("{} {}", texts.week, today.iso_week().week()),
                     Scale::Accent,
