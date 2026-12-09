@@ -2,8 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The rules of a gadget's `manifest.toml`, shared by the host
-//! (`torchsnap-core`) and the test harness of the gadget SDK's `testing`
+//! The rules of a gadget's `manifest.toml`, shared by the host crates
+//! and the test harness of the gadget SDK's `testing`
 //! feature: the manifest's schema, [`Manifest::parse`] and every check it
 //! runs, with the errors that word a refusal. Both sides parse with the
 //! same function, so a gadget's own tests refuse the manifest the host

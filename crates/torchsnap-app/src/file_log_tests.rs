@@ -301,12 +301,12 @@ struct Gate {
 
 impl CompressionWatcher for Gate {
     fn step_begins(&mut self) {
-        torchsnap_core::best_effort::discard(self.began.send(()), "the test may be gone");
+        torchsnap_base::best_effort::discard(self.began.send(()), "the test may be gone");
         #[expect(
             clippy::disallowed_methods,
             reason = "the test holds the step until it permits it"
         )]
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.permitted.recv(),
             "a dropped permit ends the wait",
         );
@@ -499,7 +499,7 @@ fn a_log_path_that_is_not_a_regular_file_is_skipped_and_reported_once() {
         );
         file.append("one");
         file.append("two");
-        torchsnap_core::best_effort::discard(done.send(()), "the test may be gone");
+        torchsnap_base::best_effort::discard(done.send(()), "the test may be gone");
     });
 
     #[expect(
@@ -639,7 +639,7 @@ fn the_cap_is_five_mebibytes_and_ten_files_stay() {
     // The gadget limit of core is sized against what a host line
     // survives: nine more rotations.
     assert_eq!(
-        torchsnap_core::console::FILE_RETAINED_BYTES as u64,
+        torchsnap_console::FILE_RETAINED_BYTES as u64,
         (KEPT_FILES as u64 - 1) * MAX_BYTES
     );
 }
@@ -649,7 +649,7 @@ struct Told(mpsc::Sender<()>);
 
 impl CompressionWatcher for Told {
     fn archive_finished(&mut self) {
-        torchsnap_core::best_effort::discard(self.0.send(()), "the test may have stopped waiting");
+        torchsnap_base::best_effort::discard(self.0.send(()), "the test may have stopped waiting");
     }
 }
 
@@ -849,7 +849,7 @@ fn gated_sink() -> (FileSink, mpsc::Sender<()>, Arc<Mutex<Vec<String>>>) {
                     kept.lock().expect("never poisoned").push(line);
                 }
                 Message::Flush(done) => {
-                    torchsnap_core::best_effort::discard(done.send(()), "the asker may be gone");
+                    torchsnap_base::best_effort::discard(done.send(()), "the asker may be gone");
                 }
             }
         }
@@ -1116,7 +1116,7 @@ fn a_resolution_that_panics_leaves_the_plain_line_and_the_writer_alive() {
     let seen_in_scope = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let observed = Arc::clone(&seen_in_scope);
     let resolver: Resolver = Box::new(move |_| {
-        observed.store(torchsnap_core::panics::is_recovering(), Ordering::SeqCst);
+        observed.store(torchsnap_base::panics::is_recovering(), Ordering::SeqCst);
         panic!("the resolution fails");
     });
     let sink = FileSink::start_resolving(file_in(dir.path(), 1 << 20), resolver).expect("starts");

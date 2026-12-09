@@ -18,7 +18,7 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_core::console::{Level, Origin, Record, ThreadKey, ThreadKind, Value};
+use torchsnap_console::{Level, Origin, Record, ThreadKey, ThreadKind, Value};
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
 
@@ -180,7 +180,7 @@ fn details_fixture() -> Vec<Arc<Record>> {
     let with_details = |mut record: Record, names: &[&'static str]| {
         record.details = names
             .iter()
-            .map(|name| torchsnap_core::console::Detail::text_named(*name, "text"))
+            .map(|name| torchsnap_console::Detail::text_named(*name, "text"))
             .collect();
         Arc::new(record)
     };

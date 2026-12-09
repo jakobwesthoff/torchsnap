@@ -357,7 +357,8 @@ pub mod http {
 
     /// The host's origin check: a request goes out only to an origin of
     /// `[permissions.http] origins`, or to any with `*`. A refusal carries
-    /// the text of `start` in `host/http.rs` of `torchsnap-core`.
+    /// the text of `start` in `runtime/host/http.rs` of
+    /// `torchsnap-gadget-runtime`.
     pub(super) fn permitted(url: &str) -> Result<(), StartError> {
         let origins = match super::limited(|p| p.http.clone()) {
             None => return Ok(()),

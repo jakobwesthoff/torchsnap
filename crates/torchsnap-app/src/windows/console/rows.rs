@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, ElementId, Entity, Font, FontWeight, InteractiveElement, IntoElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, StyledText, TextRun, div, px,
 };
-use torchsnap_core::console::{
+use torchsnap_console::{
     Level, Origin, Record, Row, Source, ThreadKey, Value, View, format_duration,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
@@ -281,7 +281,7 @@ fn source_accessible(source: &Source) -> Accessible {
 }
 
 /// The operation cell filters the list to that operation.
-fn operation_accessible(op: torchsnap_core::console::OpId) -> Accessible {
+fn operation_accessible(op: torchsnap_console::OpId) -> Accessible {
     Accessible::labelled(Role::Button, format!("Only show operation {op}"))
 }
 

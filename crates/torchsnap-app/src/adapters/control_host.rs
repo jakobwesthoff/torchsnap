@@ -16,9 +16,9 @@ use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, Wi
 use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_control::view_trace::Answer as ViewTraceAnswer;
 
-use torchsnap_core::error::Chain;
-use torchsnap_core::settings::notifier::SettingsNotifier;
+use torchsnap_base::error::Chain;
 use torchsnap_platform::{SocketHome, SocketLocation};
+use torchsnap_settings::notifier::SettingsNotifier;
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
@@ -90,7 +90,7 @@ fn follow_setting(
     apply(initial);
     let mut watch =
         notifier.watch_with_initial::<bool>(CHANNEL_SETTING, serde_json::json!(initial));
-    torchsnap_core::runtime::spawn(async move {
+    torchsnap_base::runtime::spawn(async move {
         while let Some(enabled) = watch.changed().await {
             apply(enabled);
         }

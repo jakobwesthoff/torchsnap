@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gpui::TestAppContext;
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 use torchsnap_updates::backend::InstallError;
 use torchsnap_updates::download::DownloadError;
 use torchsnap_updates::state::{Available, FailedStep, InstallOutcome};

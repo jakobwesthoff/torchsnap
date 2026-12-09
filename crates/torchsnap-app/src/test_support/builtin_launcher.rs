@@ -24,16 +24,16 @@ use std::any::Any;
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use torchsnap_core::app_dirs::AppDirs;
-use torchsnap_core::frecency::FrecencyStore;
-use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::gadget_source::source::GadgetSourceKind;
-use torchsnap_core::gadgets::clipboard::{ClipboardGadget, SeededEntry};
-use torchsnap_core::host::HostServices;
-use torchsnap_core::icons::IconCache;
-use torchsnap_core::network::website_metadata::WebsiteMetadataService;
-use torchsnap_core::settings::notifier::SettingsNotifier;
+use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_builtin_gadgets::clipboard::{ClipboardGadget, SeededEntry};
+use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_gadget_source::source::GadgetSourceKind;
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_host_api::host::HostServices;
+use torchsnap_images::icons::IconCache;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::Platform;
+use torchsnap_settings::notifier::SettingsNotifier;
 
 use super::local_services::Site;
 use super::wasm_gadgets::{self, WasmGadget};
@@ -216,14 +216,14 @@ impl BuiltinLauncher {
             frecency: Arc::clone(&frecency),
             icon_cache: Arc::clone(&icon_cache),
             metadata_service: Arc::clone(&metadata),
-            migration_limit: torchsnap_core::gadget_host::MIGRATION_TIMEOUT,
+            migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
         };
         for (key, value) in settings {
             store.set(key, value);
         }
         let mut host = GadgetHost::new(Arc::clone(&store), frecency);
         match native {
-            Native::All => torchsnap_core::gadget_loader::register_builtin_gadgets(
+            Native::All => torchsnap_gadget_host::gadget_loader::register_builtin_gadgets(
                 &mut host,
                 &context,
                 app_discovery,
@@ -233,7 +233,7 @@ impl BuiltinLauncher {
             ),
             Native::SeededClipboard(entries) => host
                 .register_with_caps::<ClipboardGadget, _>(
-                    torchsnap_core::gadgets::clipboard::gadget_id(),
+                    torchsnap_builtin_gadgets::clipboard::gadget_id(),
                     ClipboardGadget::cap_requests(),
                     &context,
                     None,
@@ -243,9 +243,9 @@ impl BuiltinLauncher {
                 .context("register the clipboard gadget over its seeded history")?,
             Native::None => {}
         }
-        let source_registry = torchsnap_core::gadget_source::source_registry::new_registry();
+        let source_registry = torchsnap_gadget_source::source_registry::new_registry();
         if !wasm.is_empty() {
-            let runtime = torchsnap_core::wasm::runtime::WasmRuntime::new()
+            let runtime = torchsnap_gadget_runtime::runtime::WasmRuntime::new()
                 .context("create the WASM runtime")?;
             for gadget in &wasm {
                 wasm_gadgets::register(

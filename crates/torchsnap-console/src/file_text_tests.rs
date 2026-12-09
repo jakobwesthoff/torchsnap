@@ -41,7 +41,7 @@ fn control_and_format_characters_are_escaped() {
 #[test]
 fn a_forged_host_line_stays_inside_one_line() {
     let out = file_text(
-        "x\n2026-11-17T10:00:00+01:00 ERROR torchsnap_core::updates: boom",
+        "x\n2026-11-17T10:00:00+01:00 ERROR torchsnap_updates: boom",
         4096,
     );
     assert!(!out.contains('\n'));

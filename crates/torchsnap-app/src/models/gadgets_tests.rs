@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use gpui::TestAppContext;
 use serde_json::json;
-use torchsnap_core::error::SharedError;
-use torchsnap_core::gadgets::SettingsActionReply;
+use torchsnap_base::error::SharedError;
+use torchsnap_builtin_gadgets::SettingsActionReply;
 
 use super::*;
 use crate::ports::settings::SettingsPort;
@@ -612,8 +612,8 @@ fn a_gadget_without_an_icon_file_stays_without_a_picture(cx: &mut TestAppContext
 
 use std::time::Duration;
 
-use torchsnap_core::image_pool::{DecodeSource, HUNG_THRESHOLD, MAX_PENDING};
-use torchsnap_core::runtime::IMAGE_DECODE_THREAD;
+use torchsnap_base::runtime::IMAGE_DECODE_THREAD;
+use torchsnap_images::image_pool::{DecodeSource, HUNG_THRESHOLD, MAX_PENDING};
 
 use crate::test_support::gate::{Gate, HANDOVER_TIMEOUT};
 use crate::test_support::pools::PrivatePool;
@@ -669,7 +669,7 @@ fn next_notification(
     let subscription = cx.update(|cx| {
         cx.observe(&rig.model, move |_, _| {
             if let Some(sender) = sender.take() {
-                torchsnap_core::best_effort::discard(sender.send(()), "the test may be over");
+                torchsnap_base::best_effort::discard(sender.send(()), "the test may be over");
             }
         })
     });

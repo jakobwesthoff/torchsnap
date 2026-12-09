@@ -5,9 +5,9 @@
 use std::io::Cursor;
 use std::path::PathBuf;
 
-use torchsnap_core::error::{Chain, find_source};
-use torchsnap_core::platform::app_discovery::AppDiscovery as CoreAppDiscovery;
-use torchsnap_core::platform::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
+use torchsnap_base::error::{Chain, find_source};
+use torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery as CoreAppDiscovery;
+use torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
 use torchsnap_platform::fake::Fake;
 use torchsnap_platform::{DiscoveredApp, PlatformError, SettingsPane};
 

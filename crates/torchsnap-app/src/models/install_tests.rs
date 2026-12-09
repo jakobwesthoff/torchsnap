@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui::{AppContext as _, Entity, Subscription, TestAppContext};
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 use torchsnap_install::InstallOrigin;
 use torchsnap_install::pending::PendingKind;
 

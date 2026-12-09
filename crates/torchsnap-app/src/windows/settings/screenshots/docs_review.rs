@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_install::InstallRequestView;
 use torchsnap_install::decision::{InstallDecision, VersionRelation};
 use torchsnap_install::queue::RequestStateView;

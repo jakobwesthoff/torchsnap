@@ -1475,8 +1475,8 @@ fn http_reaches_only_the_origins_the_manifest_lists() {
         .expect("the origin is granted");
     let refused = crate::imports::http::start(&request("https://example.com/x"))
         .expect_err("the origin is not listed");
-    // The refusals carry the text of the host (`host/requests.rs` in
-    // `torchsnap-core`), which a gadget shows or matches on.
+    // The refusals carry the text of the host (`runtime/host/requests.rs`
+    // in `torchsnap-gadget-runtime`), which a gadget shows or matches on.
     assert!(
         matches!(&refused, StartError::Denied(origin) if origin == "https://example.com"),
         "{refused:?}"

@@ -56,10 +56,10 @@ fn panics_when_asked() {
             // The hook captured the stack once and logged the panic with
             // it: the logger must not capture a second one. A failed
             // assertion is a crash, which the parent test looks for.
-            assert_eq!(torchsnap_core::console::Stack::captured_by_this_thread(), 1);
+            assert_eq!(torchsnap_console::Stack::captured_by_this_thread(), 1);
             // A recovered panic is not worth a cold symbol resolution on the
             // thread that panicked: the log file's writer thread resolves it.
-            assert_eq!(torchsnap_core::console::Stack::resolved_by_this_thread(), 0);
+            assert_eq!(torchsnap_console::Stack::resolved_by_this_thread(), 0);
             log::logger().flush();
         }
         "recovered-only" => {
@@ -76,7 +76,7 @@ fn panics_when_asked() {
                     panic!("p2 from a task's destructor");
                 }
             }
-            let task = torchsnap_core::runtime::spawn(async {
+            let task = torchsnap_base::runtime::spawn(async {
                 let _bomb = Bomb;
                 panic!("p1 in a task");
             });
@@ -85,8 +85,8 @@ fn panics_when_asked() {
                 clippy::disallowed_methods,
                 reason = "the child waits for its task until the process aborts"
             )]
-            let result = torchsnap_core::runtime::block_on(task);
-            torchsnap_core::best_effort::discard(
+            let result = torchsnap_base::runtime::block_on(task);
+            torchsnap_base::best_effort::discard(
                 result,
                 "the process ends before the task's result exists",
             );
@@ -94,7 +94,7 @@ fn panics_when_asked() {
         "in-backtrace" => {
             // A panic raised inside std's backtrace code: the hook must not
             // capture a backtrace of its own there.
-            let _inside = torchsnap_core::panics::BacktraceGuard::enter();
+            let _inside = torchsnap_base::panics::BacktraceGuard::enter();
             panic!("inside backtrace code");
         }
         "crash-first" => {
@@ -114,9 +114,9 @@ fn panics_when_asked() {
                     panic!("p2 from a destructor");
                 }
             }
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    torchsnap_core::panics::recovering(|| {
+                    torchsnap_base::panics::recovering(|| {
                         let _bomb = Bomb;
                         panic!("p1 recovered");
                     })
@@ -162,14 +162,14 @@ fn on_thread(name: &str, message: &'static str) {
         .name(name.into())
         .spawn(move || panic!("{message}"))
         .expect("the OS starts a thread");
-    torchsnap_core::best_effort::discard(thread.join(), "test cleanup");
+    torchsnap_base::best_effort::discard(thread.join(), "test cleanup");
 }
 
 /// A panic that code catches inside a recovery scope, the way the settings
 /// dispatcher does.
 fn in_scope(message: &'static str) {
     let outcome =
-        std::panic::catch_unwind(|| torchsnap_core::panics::recovering(|| panic!("{message}")));
+        std::panic::catch_unwind(|| torchsnap_base::panics::recovering(|| panic!("{message}")));
     assert!(outcome.is_err());
 }
 
@@ -384,11 +384,11 @@ fn run_child_bounded(dir: &Path, mode: &str, limit: std::time::Duration) -> Stri
     let (done, finished) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut text = String::new();
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             stderr.read_to_string(&mut text),
             "a child that dies badly leaves whatever it wrote",
         );
-        torchsnap_core::best_effort::discard(done.send(text), "the test may have given up");
+        torchsnap_base::best_effort::discard(done.send(text), "the test may have given up");
     });
     // The pipe closes when the child exits, so the text arrives then.
     #[expect(
@@ -397,10 +397,10 @@ fn run_child_bounded(dir: &Path, mode: &str, limit: std::time::Duration) -> Stri
     )]
     let received = finished.recv_timeout(limit);
     let Ok(text) = received else {
-        torchsnap_core::best_effort::discard(child.kill(), "the child may have just exited");
+        torchsnap_base::best_effort::discard(child.kill(), "the child may have just exited");
         panic!("the child did not exit within {limit:?}");
     };
-    torchsnap_core::best_effort::discard(child.wait(), "the exit status does not matter");
+    torchsnap_base::best_effort::discard(child.wait(), "the exit status does not matter");
     text
 }
 

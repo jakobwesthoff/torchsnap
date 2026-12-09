@@ -33,7 +33,7 @@ async fn dropping_the_task_aborts_the_core_future(cx: &mut TestAppContext) {
         call(cx, async move {
             // Held until the future is dropped; never sent.
             let _guard = guard;
-            torchsnap_core::best_effort::discard(started_tx.send(()), "the receiver may be gone");
+            torchsnap_base::best_effort::discard(started_tx.send(()), "the receiver may be gone");
             std::future::pending::<()>().await;
         })
     });
@@ -74,7 +74,7 @@ impl JobRunner for Held {
             .take()
             .expect("one job per runner");
         Dispatch::Task(cx.background_executor().spawn(async move {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 release.await,
                 "a dropped release lets the job go as well",
             );
@@ -115,7 +115,7 @@ fn dropping_the_task_of_a_runner_job_that_did_not_start_never_runs_it(cx: &mut T
     // drops the runner's task held inside it.
     cx.run_until_parked();
     // The job is gone with its task, so nobody receives the release.
-    torchsnap_core::best_effort::discard(release.send(()), "the cancelled job no longer waits");
+    torchsnap_base::best_effort::discard(release.send(()), "the cancelled job no longer waits");
     cx.run_until_parked();
     assert!(!ran.load(std::sync::atomic::Ordering::SeqCst));
 }
@@ -200,7 +200,7 @@ async fn call_image_decode_runs_on_the_image_pool(cx: &mut TestAppContext) {
     assert_eq!(
         task.await,
         Ok(Some(
-            torchsnap_core::runtime::IMAGE_DECODE_THREAD.to_owned()
+            torchsnap_base::runtime::IMAGE_DECODE_THREAD.to_owned()
         ))
     );
 }
@@ -214,7 +214,7 @@ async fn the_image_decode_pool_runs_a_plain_job_on_the_image_pool(cx: &mut TestA
     assert_eq!(
         task.await,
         Ok(Some(
-            torchsnap_core::runtime::IMAGE_DECODE_THREAD.to_owned()
+            torchsnap_base::runtime::IMAGE_DECODE_THREAD.to_owned()
         ))
     );
 }
@@ -224,7 +224,7 @@ async fn a_full_image_pool_answers_pool_full_at_once(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
     let (hold, _arrivals) = Gate::new();
-    let held: Vec<_> = (0..torchsnap_core::image_pool::MAX_PENDING)
+    let held: Vec<_> = (0..torchsnap_images::image_pool::MAX_PENDING)
         .map(|_| {
             let hold = hold.clone();
             private
@@ -312,7 +312,7 @@ async fn run_port_words_a_lost_job_with_the_given_sentence(cx: &mut TestAppConte
 /// source has places of its own.
 #[gpui::test]
 async fn decodes_of_one_source_share_their_waiting_places(cx: &mut TestAppContext) {
-    use torchsnap_core::image_pool::MAX_WAITING_PER_SOURCE;
+    use torchsnap_images::image_pool::MAX_WAITING_PER_SOURCE;
     cx.executor().allow_parking();
     let private = PrivatePool::new(1);
     let (gate, arrivals) = Gate::new();

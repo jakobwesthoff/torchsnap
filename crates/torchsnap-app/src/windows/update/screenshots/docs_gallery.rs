@@ -36,7 +36,7 @@ fn docs_available() -> Phase {
 fn docs_failed() -> Phase {
     Phase::Failed {
         step: FailedStep::Download,
-        error: torchsnap_core::error::SharedError::from(anyhow::anyhow!(
+        error: torchsnap_base::error::SharedError::from(anyhow::anyhow!(
             "connection reset by peer (os error 54)"
         )),
     }

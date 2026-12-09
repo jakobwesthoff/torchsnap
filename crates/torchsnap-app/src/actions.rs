@@ -54,7 +54,7 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &OpenLauncher, cx| cx.defer(show_launcher));
     cx.on_action(|_: &ShowAbout, cx| {
         // `open` logs a failure itself.
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             registry::open(
                 OpenRequest::Settings {
                     section: Some("general".to_owned()),
@@ -83,13 +83,13 @@ pub fn init(cx: &mut App) {
     });
     cx.on_action(|_: &OpenSettings, cx| {
         // `open` logs a failure itself.
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             registry::open(OpenRequest::Settings { section: None }, cx),
             "open logs its own failure",
         );
     });
     cx.on_action(|_: &OpenConsole, cx| {
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             registry::open(OpenRequest::Console, cx),
             "open logs its own failure",
         );

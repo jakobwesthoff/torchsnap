@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 use torchsnap_platform::{BundleInstaller, PlatformError, SignaturePolicy};
 use torchsnap_updates::backend::{BundleSwap, SignaturePolicy as CorePolicy, SwapError};
 use torchsnap_updates::location::LocationProblem;

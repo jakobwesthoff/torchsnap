@@ -30,8 +30,8 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, Text, Window, div, px,
 };
 use serde_json::json;
-use torchsnap_core::gadget_source::source::GadgetSourceKind;
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
 use torchsnap_install::permission_groups::{PermissionGroup, Platform, group_permissions};

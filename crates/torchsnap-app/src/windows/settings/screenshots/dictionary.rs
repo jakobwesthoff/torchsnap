@@ -14,7 +14,7 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_core::gadget_source::source::GadgetSourceKind;
+use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 use torchsnap_ui_kit::components::{

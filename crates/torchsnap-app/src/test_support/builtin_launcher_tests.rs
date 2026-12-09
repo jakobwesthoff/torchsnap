@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use torchsnap_core::gadgets::clipboard::SeededEntry;
+use torchsnap_builtin_gadgets::clipboard::SeededEntry;
 
 use super::*;
 use crate::ports::launcher::{

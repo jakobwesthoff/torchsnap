@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gpui::{App, AppContext as _, Entity, Global};
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 use torchsnap_updates::marker;
 use torchsnap_updates::schedule::{
     INTERVAL_OVERRIDE_VAR, SCHEDULER_INTERVAL, STARTUP_DELAY, interval_from_env,
@@ -136,7 +136,7 @@ pub fn init_with(
             UpdateModelEvent::Installed => on_installed(cx),
             // `open` logs a failure itself.
             UpdateModelEvent::ShowWindow => {
-                torchsnap_core::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     registry::open(OpenRequest::Update, cx),
                     "open logs its own failure",
                 );

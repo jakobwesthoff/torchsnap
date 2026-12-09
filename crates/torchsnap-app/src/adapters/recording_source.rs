@@ -8,8 +8,8 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use torchsnap_core::gadget_source::source::GadgetSource;
-use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_gadget_runtime::manifest::Manifest;
+use torchsnap_gadget_source::source::GadgetSource;
 
 /// Serves `bytes` for every path and notes each read: the limit of a
 /// capped read, the path of an uncapped one.

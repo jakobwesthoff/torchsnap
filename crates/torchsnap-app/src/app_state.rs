@@ -16,7 +16,7 @@
 //! gone and not one that hangs.
 
 use gpui::{App, Entity, Global};
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 use torchsnap_platform::Platform;
 
 use crate::bridge::main_thread::MainThread;

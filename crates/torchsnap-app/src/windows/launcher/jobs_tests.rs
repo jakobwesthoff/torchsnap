@@ -15,13 +15,13 @@
 use crate::test_support::ids::{address, gid};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::ThreadId;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use futures::StreamExt as _;
 use futures::channel::{mpsc, oneshot};
 use gpui::{TestAppContext, WindowHandle};
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 use torchsnap_ui::theme::Theme;
 
 use super::session::LauncherWindow;
@@ -72,7 +72,7 @@ impl Probe {
             thread: std::thread::current().id(),
             has_runtime: tokio::runtime::Handle::try_current().is_ok(),
         };
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.seen.unbounded_send(seen),
             "the test may be done",
         );
@@ -89,7 +89,7 @@ impl LauncherPort for Probe {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.record();
         match self.outcome {
@@ -105,7 +105,7 @@ impl LauncherPort for Probe {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         self.execute(
             &address("", ""),
@@ -137,7 +137,7 @@ impl LauncherPort for Probe {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -248,7 +248,7 @@ fn when_launcher(
             if ready(launcher.read(cx))
                 && let Some(sender) = sender.take()
             {
-                torchsnap_core::best_effort::discard(sender.send(()), "the test may be done");
+                torchsnap_base::best_effort::discard(sender.send(()), "the test may be done");
             }
         })
     });

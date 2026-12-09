@@ -12,7 +12,7 @@ use gpui::{
     AppContext as _, ExternalPaths, FileDropEvent, Modifiers, Pixels, Point, TestAppContext,
     VisualTestContext,
 };
-use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_install::InstallRequestView;
 use torchsnap_install::decision::InstallDecision;
 use torchsnap_install::queue::RequestStateView;

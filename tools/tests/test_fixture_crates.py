@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the standalone wasm fixture crates of `torchsnap-core`.
+# Tests for the standalone wasm fixture crates of `torchsnap-gadget-runtime`.
 # `just build-test-fixtures` builds each one with
 # `cargo build --manifest-path`, and cargo refuses that when a root
 # workspace above the crate does not list it. The root `exclude` names

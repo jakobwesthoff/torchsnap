@@ -9,9 +9,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{App, Global};
-use torchsnap_core::app_dirs::test_instance_from_env;
+use torchsnap_base::app_dirs::test_instance_from_env;
 #[cfg(target_os = "macos")]
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 use torchsnap_platform::{
     MainThreadPlatform, NativeWindow, Platform, PlatformSinks, SystemAppearance,
 };

@@ -508,7 +508,7 @@ mod planted {
             "use torchsnap_ui::theme::Colors;"
         )));
         assert!(!names_a_ui_type(&snippet(
-            "use torchsnap_core::icons::IconCache;"
+            "use torchsnap_images::icons::IconCache;"
         )));
         assert!(!names_a_ui_type(&snippet(
             "// gpui is not named here\nfn f() {}"

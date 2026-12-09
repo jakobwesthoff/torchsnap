@@ -130,7 +130,7 @@ pub fn toggle(cx: &mut App) {
 /// prepares what a show needs (`WindowSpec::before_open`, `build`).
 pub fn show(cx: &mut App) {
     // `open` logs a failure itself.
-    torchsnap_core::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         registry::open(OpenRequest::Launcher, cx),
         "open logs its own failure",
     );

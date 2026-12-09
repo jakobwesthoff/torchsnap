@@ -17,9 +17,7 @@ use gpui::{
     AnyElement, App, Context, ElementId, Entity, Global, InteractiveElement as _, IntoElement,
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Text, Window, div,
 };
-use torchsnap_core::settings::keys::{
-    ControlChannelEnabled, DevConsoleEnabled, FileLevel, LogFileLevel,
-};
+use torchsnap_settings::keys::{ControlChannelEnabled, DevConsoleEnabled, FileLevel, LogFileLevel};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::select::{Select, SelectOption};

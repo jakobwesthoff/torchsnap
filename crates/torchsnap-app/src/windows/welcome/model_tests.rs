@@ -81,7 +81,7 @@ async fn until(
             if ready(model.read(cx), cx)
                 && let Some(sender) = sender.take()
             {
-                torchsnap_core::best_effort::discard(sender.send(()), "the test is done");
+                torchsnap_base::best_effort::discard(sender.send(()), "the test is done");
             }
         })
     });

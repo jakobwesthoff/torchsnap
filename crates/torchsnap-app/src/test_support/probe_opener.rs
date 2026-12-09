@@ -29,7 +29,7 @@ impl ProbeOpener {
     }
 
     fn call(&self) -> PlatformResult<()> {
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.seen.unbounded_send(std::thread::current().id()),
             "the test may be done",
         );

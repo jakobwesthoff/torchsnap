@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use gpui::{AppContext as _, Subscription, TestAppContext};
 use serde_json::json;
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 use torchsnap_updates::release_notes::ReleaseNotes;
 use torchsnap_updates::state::{Available, FailedStep};
 

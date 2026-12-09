@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use torchsnap_core::error::{Chain, find_source};
+use torchsnap_base::error::{Chain, find_source};
 use torchsnap_platform::fake::Fake;
 
 use torchsnap_updates::location::LocationProblem;

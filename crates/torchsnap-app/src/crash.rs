@@ -18,14 +18,14 @@
 //! panics into three classes:
 //!
 //! - Recovered inside a core scope: code that catches panics on purpose
-//!   runs its work inside [`torchsnap_core::panics::recovering`]. A second
+//!   runs its work inside [`torchsnap_base::panics::recovering`]. A second
 //!   panic on that thread while the first one unwinds (a destructor that
 //!   panics) ends the process, so it counts as a crash.
 //! - Recovered by tokio: a panic on a thread of core's runtime, which
 //!   catches the panics of its tasks. The tasks and blocking jobs that
 //!   core's `runtime::spawn` and `spawn_blocking` start run in a scope, with
 //!   the rule above. Any other work on these threads is known by name
-//!   ([`torchsnap_core::runtime::is_runtime_thread`]). A panic that aborts
+//!   ([`torchsnap_base::runtime::is_runtime_thread`]). A panic that aborts
 //!   the process anyway (it cannot unwind out of an `extern "C"` frame, for
 //!   example) is reported as recovered too, as the hook cannot tell it apart:
 //!   its message and stack are in the log file, and `crash.log` is not
@@ -68,9 +68,9 @@ use std::panic::PanicHookInfo;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use torchsnap_core::console::{Stack, file_text};
-use torchsnap_core::panics::{self, ScopeVerdict};
-use torchsnap_core::runtime;
+use torchsnap_base::panics::{self, ScopeVerdict};
+use torchsnap_base::runtime;
+use torchsnap_console::{Stack, file_text};
 
 /// The crash report of the last panic: `<dir>/crash.log`.
 pub fn crash_file(dir: &Path) -> PathBuf {
@@ -122,8 +122,7 @@ impl Earlier {
     /// first. The message is cut to [`MAX_EARLIER_MESSAGE_BYTES`].
     fn push(&mut self, mut entry: PanicEntry) -> Vec<PanicEntry> {
         let before = self.0.iter().cloned().collect();
-        entry.message =
-            torchsnap_core::console::cut_middle(entry.message, MAX_EARLIER_MESSAGE_BYTES);
+        entry.message = torchsnap_console::cut_middle(entry.message, MAX_EARLIER_MESSAGE_BYTES);
         if self.0.len() == MAX_EARLIER_PANICS {
             self.0.pop_front();
         }
@@ -230,7 +229,7 @@ fn write_report(dir: &Path, entry: &PanicEntry, backtrace: &str, earlier: &[Pani
         earlier,
     };
     // A panic hook has nowhere to report a failed write.
-    torchsnap_core::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         std::fs::create_dir_all(dir),
         "a panic hook has nowhere to report a failed write",
     );
@@ -242,7 +241,7 @@ fn write_report(dir: &Path, entry: &PanicEntry, backtrace: &str, earlier: &[Pani
         use std::os::unix::fs::OpenOptionsExt as _;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    torchsnap_core::best_effort::discard(
+    torchsnap_base::best_effort::discard(
         options
             .open(crash_file(dir))
             .and_then(|mut file| std::io::Write::write_all(&mut file, report.render().as_bytes())),
@@ -300,7 +299,7 @@ fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
             // The default hook prints a backtrace under the lock that this
             // thread holds, so it would wait for itself. Its message line
             // is all that is left to print.
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 writeln!(
                     std::io::stderr().lock(),
                     "panic inside backtrace code: {} ({})",
@@ -323,7 +322,7 @@ fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
 /// home directory there is nowhere to write, which is logged and leaves
 /// the default panic behaviour.
 pub fn install_in_app_data(identifier: &str) {
-    match torchsnap_core::app_dirs::AppDirs::resolve(identifier) {
+    match torchsnap_base::app_dirs::AppDirs::resolve(identifier) {
         Ok(dirs) => install(dirs.app_data_dir),
         Err(error) => log::warn!("crash.log cannot be written: {error:#}"),
     }

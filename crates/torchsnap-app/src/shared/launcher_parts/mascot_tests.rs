@@ -161,7 +161,7 @@ fn an_image_that_cannot_be_read_keeps_the_os_cause_in_the_error() {
     let text = format!("{error:#}");
     assert!(text.starts_with("read snappy-x-96.webp: read "), "{text}");
     assert!(text.contains("Is a directory"), "{text}");
-    assert!(torchsnap_core::error::find_source::<std::io::Error>(&*error).is_some());
+    assert!(torchsnap_base::error::find_source::<std::io::Error>(&*error).is_some());
 }
 
 #[test]
@@ -175,7 +175,7 @@ fn bytes_that_are_no_image_keep_the_decoder_error_as_the_cause() {
         .expect_err("garbage is no image");
 
     assert_eq!(error.to_string(), "decode snappy-x-96.webp");
-    assert!(torchsnap_core::error::find_source::<image::ImageError>(&*error).is_some());
+    assert!(torchsnap_base::error::find_source::<image::ImageError>(&*error).is_some());
 }
 
 #[test]

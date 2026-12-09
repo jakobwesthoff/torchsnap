@@ -293,9 +293,9 @@ impl Opener for HeldFirstOpen {
             return Ok(());
         }
         self.first_held.store(true, Ordering::SeqCst);
-        torchsnap_core::best_effort::discard(self.started.send(()), "the test may be done");
+        torchsnap_base::best_effort::discard(self.started.send(()), "the test may be done");
         let release = self.release.lock().expect("the gate is not poisoned");
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             release.recv_timeout(Duration::from_secs(10)),
             "a test that failed lets the open go by the guard",
         );

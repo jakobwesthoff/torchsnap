@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use futures::stream::BoxStream;
-use torchsnap_core::shortcuts::ShortcutProblem;
+use torchsnap_host_api::shortcuts::ShortcutProblem;
 
 pub trait ShortcutsPort: Send + Sync + 'static {
     /// Why shortcuts of the latest registration are not active, by the

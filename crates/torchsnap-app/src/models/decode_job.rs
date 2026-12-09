@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use futures::future;
 use gpui::Task;
-use torchsnap_core::image_pool::JobProbe;
+use torchsnap_images::image_pool::JobProbe;
 
 use crate::bridge::call::DecodeJob;
 use crate::bridge::main_thread::BridgeError;

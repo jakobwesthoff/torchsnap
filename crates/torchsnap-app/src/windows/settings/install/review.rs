@@ -11,7 +11,7 @@
 //! written, "Any arguments" and "Any value" tags where the rule leaves a
 //! value to the gadget.
 
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_install::InstallRequestView;
 use torchsnap_install::decision::VersionRelation;
 use torchsnap_install::permission_groups::{

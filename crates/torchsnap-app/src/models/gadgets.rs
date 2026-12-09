@@ -16,10 +16,10 @@ use std::time::Duration;
 
 use futures::future;
 use gpui::{App, AppContext as _, Context, Entity, RenderImage, Subscription, Task};
-use torchsnap_core::gadget_host::LoadFailure;
-use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
-use torchsnap_core::image_pool::DecodeSource;
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_builtin_gadgets::{PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_host::LoadFailure;
+use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_images::image_pool::DecodeSource;
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump;

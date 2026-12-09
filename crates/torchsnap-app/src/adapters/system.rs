@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use image::DynamicImage;
-use torchsnap_core::icons::AppLookup;
-use torchsnap_core::platform::clipboard::ClipboardPlatform;
-use torchsnap_core::platform::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform;
+use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
+use torchsnap_images::icons::AppLookup;
 use torchsnap_platform::{ApplicationLookup, Clipboard, Icons, Scripts};
 
 use super::discovery::file_icon;

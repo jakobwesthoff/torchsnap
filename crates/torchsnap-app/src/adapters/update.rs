@@ -7,14 +7,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 
 use futures::stream::BoxStream;
 use futures::{Stream, StreamExt as _};
 use semver::Version;
 use tokio::sync::broadcast;
-use torchsnap_core::settings::store::SettingsStore;
 use torchsnap_platform::Platform;
+use torchsnap_settings::store::SettingsStore;
 use torchsnap_updates::backend::{
     CheckContext, CheckError, CheckOutcome, InstallError, Offer, Progress, UpdateBackend,
 };
@@ -55,7 +55,7 @@ impl CoreUpdate {
         // A send fails only while nobody listens, which loses nothing: a
         // model reads the phase when it subscribes.
         config.events = Box::new(move |event| {
-            torchsnap_core::best_effort::discard(sender.send(event), "the receiver may be gone");
+            torchsnap_base::best_effort::discard(sender.send(event), "the receiver may be gone");
         });
         Self {
             machine: Arc::new(UpdateMachine::new(config)),

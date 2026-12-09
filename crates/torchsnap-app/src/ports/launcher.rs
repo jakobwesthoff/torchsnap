@@ -12,13 +12,13 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId, ItemId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId, ItemId};
 
-use torchsnap_core::error::SharedError;
-use torchsnap_core::gadgets::UserStamp;
+use torchsnap_base::error::SharedError;
+use torchsnap_builtin_gadgets::UserStamp;
 
 use crate::views::activation::UserActivation;
-use torchsnap_core::image_pool::DecodeSource;
+use torchsnap_images::image_pool::DecodeSource;
 
 /// One filled slot. `label` is the gadget's own label; without one the UI
 /// falls back to the slot's default label or the entry title.
@@ -235,11 +235,11 @@ pub struct IconBytes {
 // Gadget views
 // =========================================================
 
-pub use torchsnap_core::views::{
+pub use torchsnap_host_api::views::{
     ActionableEntry, CollectionEntry, RememberedItem, ViewImages, ViewTree,
 };
 
-pub use torchsnap_core::gadget_host::Route;
+pub use torchsnap_gadget_host::Route;
 
 /// One open view: the gadget and the session id the host minted for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -281,7 +281,7 @@ pub struct ViewExcerpt {
     pub visible: std::ops::Range<u32>,
 }
 
-pub use torchsnap_core::views::OpenRefused;
+pub use torchsnap_host_api::views::OpenRefused;
 
 /// What the launcher tells an open view.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -293,7 +293,7 @@ pub enum ViewInput {
     Selected(Option<torchsnap_gadget_ui::Selection>),
 }
 
-pub use torchsnap_core::views::{EndReason, UpdateEntry};
+pub use torchsnap_host_api::views::{EndReason, UpdateEntry};
 
 /// What an open view reports.
 #[derive(Debug, Clone)]

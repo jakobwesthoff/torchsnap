@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Mutex;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{TestAppContext, VisualTestContext, WindowHandle};
@@ -55,8 +55,8 @@ impl LauncherPort for TestBackend {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        stamp: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         let item_id = entry.item.as_str();
         self.stamps
             .lock()
@@ -67,7 +67,7 @@ impl LauncherPort for TestBackend {
             .expect("no test thread panics while holding the lock")
             .push((item_id.to_owned(), slot));
         if item_id.starts_with("failing") {
-            Err(torchsnap_core::error::SharedError::msg("boom"))
+            Err(torchsnap_base::error::SharedError::msg("boom"))
         } else if item_id.starts_with("view") {
             Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
                 view: "things".into(),
@@ -87,8 +87,8 @@ impl LauncherPort for TestBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
@@ -109,7 +109,7 @@ impl LauncherPort for TestBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -612,7 +612,7 @@ fn a_gadget_entry_that_happens_to_be_named_devtools_is_kept(cx: &mut TestAppCont
 
 #[test]
 fn the_filtered_entry_is_the_one_the_core_ships() {
-    use torchsnap_core::gadgets::{Gadget, Search, commands::BuiltInCommandsGadget};
+    use torchsnap_builtin_gadgets::{Gadget, Search, commands::BuiltInCommandsGadget};
 
     assert_eq!(BuiltInCommandsGadget.id(), DEVELOPER_TOOLS_SOURCE);
     let ids: Vec<String> = Search::entries(&BuiltInCommandsGadget)
@@ -854,7 +854,7 @@ fn launcher_with_failures<'a>(
 /// Like `launcher_with_failures`, with gadgets the loader skipped.
 fn launcher_with_problems<'a>(
     failures: &[(&'static str, &'static str)],
-    load_failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+    load_failures: Vec<torchsnap_gadget_host::LoadFailure>,
     cx: &'a mut TestAppContext,
 ) -> (
     Entity<Launcher>,
@@ -869,7 +869,7 @@ fn launcher_with_problems<'a>(
 fn launcher_with_recovery<'a>(
     recovery: Option<PathBuf>,
     failures: &[(&'static str, &'static str)],
-    load_failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+    load_failures: Vec<torchsnap_gadget_host::LoadFailure>,
     cx: &'a mut TestAppContext,
 ) -> (
     Entity<Launcher>,
@@ -893,7 +893,7 @@ fn launcher_with_store<'a>(
     make_settings: MakeSettings,
     recovery: Option<PathBuf>,
     failures: &[(&'static str, &'static str)],
-    load_failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+    load_failures: Vec<torchsnap_gadget_host::LoadFailure>,
     cx: &'a mut TestAppContext,
 ) -> (
     Entity<Launcher>,
@@ -1662,8 +1662,8 @@ impl LauncherPort for TwoGadgetBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
@@ -1673,8 +1673,8 @@ impl LauncherPort for TwoGadgetBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
@@ -1695,7 +1695,7 @@ impl LauncherPort for TwoGadgetBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -2287,8 +2287,8 @@ fn typing_and_moving_the_selection_are_interactions(cx: &mut TestAppContext) {
 // ---- effects of background calls ----
 
 fn apply_background(
-    stamp: Option<torchsnap_core::gadgets::UserStamp>,
-    effects: Vec<torchsnap_core::commands::types::Effect>,
+    stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
+    effects: Vec<torchsnap_host_api::commands::types::Effect>,
     cx: &mut TestAppContext,
 ) {
     cx.update(|cx| gadget_effects::apply(&gid("calc"), stamp, effects, cx));
@@ -2302,7 +2302,7 @@ fn a_dismiss_with_the_stamp_of_the_latest_interaction_hides_the_launcher(cx: &mu
 
     apply_background(
         Some(stamp),
-        vec![torchsnap_core::commands::types::Effect::Dismiss],
+        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
         cx,
     );
 
@@ -2318,7 +2318,7 @@ fn a_dismiss_after_a_later_interaction_leaves_the_launcher(cx: &mut TestAppConte
 
     apply_background(
         Some(stamp),
-        vec![torchsnap_core::commands::types::Effect::Dismiss],
+        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
         cx,
     );
 
@@ -2331,7 +2331,7 @@ fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
 
     apply_background(
         None,
-        vec![torchsnap_core::commands::types::Effect::Dismiss],
+        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
         cx,
     );
 
@@ -2342,7 +2342,7 @@ fn a_dismiss_without_a_stamp_leaves_the_launcher(cx: &mut TestAppContext) {
 fn an_effect_a_background_call_cannot_have_is_dropped_with_the_rest_applied(
     cx: &mut TestAppContext,
 ) {
-    use torchsnap_core::commands::types::Effect;
+    use torchsnap_host_api::commands::types::Effect;
     let (handle, _fake) = open_launcher(backend(Vec::new()), cx);
     let stamp = interactions(cx).bump();
 
@@ -2379,8 +2379,8 @@ fn effects_for_a_hidden_launcher_do_nothing(cx: &mut TestAppContext) {
     apply_background(
         Some(stamp),
         vec![
-            torchsnap_core::commands::types::Effect::Dismiss,
-            torchsnap_core::commands::types::Effect::ShowMessage("done".into()),
+            torchsnap_host_api::commands::types::Effect::Dismiss,
+            torchsnap_host_api::commands::types::Effect::ShowMessage("done".into()),
         ],
         cx,
     );
@@ -2400,8 +2400,8 @@ fn a_launcher_shown_again_ignores_the_stamp_taken_before_it_was_hidden(cx: &mut 
     apply_background(
         Some(stamp),
         vec![
-            torchsnap_core::commands::types::Effect::Dismiss,
-            torchsnap_core::commands::types::Effect::ShowMessage("late".into()),
+            torchsnap_host_api::commands::types::Effect::Dismiss,
+            torchsnap_host_api::commands::types::Effect::ShowMessage("late".into()),
         ],
         cx,
     );
@@ -2469,7 +2469,7 @@ fn a_message_shows_in_the_footer_under_the_name_of_its_gadget(cx: &mut TestAppCo
     let stamp = interactions(cx).bump();
     apply_background(
         Some(stamp),
-        vec![torchsnap_core::commands::types::Effect::ShowMessage(
+        vec![torchsnap_host_api::commands::types::Effect::ShowMessage(
             "lookup failed".into(),
         )],
         cx,
@@ -2486,7 +2486,7 @@ fn a_message_without_a_live_stamp_never_reaches_the_footer(cx: &mut TestAppConte
     let stale = counter.bump();
     counter.bump();
     let message = || {
-        vec![torchsnap_core::commands::types::Effect::ShowMessage(
+        vec![torchsnap_host_api::commands::types::Effect::ShowMessage(
             "late".into(),
         )]
     };
@@ -2505,7 +2505,7 @@ fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(cx: &mut 
     let stamp = interactions(cx).bump();
     apply_background(
         Some(stamp),
-        vec![torchsnap_core::commands::types::Effect::ShowMessage(
+        vec![torchsnap_host_api::commands::types::Effect::ShowMessage(
             "lookup failed".into(),
         )],
         cx,
@@ -2699,8 +2699,8 @@ impl LauncherPort for HeldSearches {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         self.executed
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Ok(PostAction::KeepOpen)
@@ -2712,8 +2712,8 @@ impl LauncherPort for HeldSearches {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
@@ -2734,7 +2734,7 @@ impl LauncherPort for HeldSearches {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }

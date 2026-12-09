@@ -109,7 +109,7 @@ fn a_failed_action_keeps_the_platform_error_as_its_cause() {
         .expect_err("the opener fails");
 
     assert!(
-        torchsnap_core::error::find_source::<torchsnap_platform::PlatformError>(&**error).is_some(),
+        torchsnap_base::error::find_source::<torchsnap_platform::PlatformError>(&**error).is_some(),
         "{error}"
     );
 }

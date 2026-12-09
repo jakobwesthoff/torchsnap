@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use serde_json::{Value, json};
-use torchsnap_core::shortcuts::ShortcutProblem;
+use torchsnap_host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::theme::{Metrics, Theme};
 use torchsnap_updates::welcome::{
@@ -311,7 +311,7 @@ fn a_rejected_launcher_shortcut_is_named_on_the_last_page_instead_of_the_instruc
 ) {
     let (_rig, _handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );
@@ -322,7 +322,7 @@ fn a_rejected_launcher_shortcut_is_named_on_the_last_page_instead_of_the_instruc
 fn the_last_page_is_headed_almost_set_while_the_shortcut_does_not_work(cx: &mut TestAppContext) {
     let (rig, handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );
@@ -391,7 +391,7 @@ fn a_problem_that_arrives_on_the_last_page_replaces_the_instruction(cx: &mut Tes
     rig.shortcuts.replace([(
         "global_shortcut",
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
     )]);
     visual.run_until_parked();
@@ -403,7 +403,7 @@ fn a_problem_that_arrives_on_the_last_page_replaces_the_instruction(cx: &mut Tes
 fn a_problem_that_goes_brings_the_instruction_back(cx: &mut TestAppContext) {
     let (rig, _handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );
@@ -420,7 +420,7 @@ fn a_problem_that_goes_brings_the_instruction_back(cx: &mut TestAppContext) {
 fn the_way_back_leads_to_the_shortcut_page_and_withdraws_the_answer(cx: &mut TestAppContext) {
     let (rig, handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );
@@ -435,7 +435,7 @@ fn the_way_back_leads_to_the_shortcut_page_and_withdraws_the_answer(cx: &mut Tes
 fn the_way_back_puts_focus_on_the_change_button_of_the_recorder(cx: &mut TestAppContext) {
     let (_rig, handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );
@@ -462,7 +462,7 @@ fn the_way_back_leaves_focus_on_the_forward_button_when_the_recorder_is_disabled
 ) {
     let (_rig, handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );
@@ -640,7 +640,7 @@ fn a_long_system_error_stays_inside_the_smallest_window(cx: &mut TestAppContext)
     let long = "The system did not accept this shortcut, so it does not work. ".repeat(6);
     let (_rig, handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg(long),
+            error: torchsnap_base::error::SharedError::msg(long),
         },
         cx,
     );
@@ -795,7 +795,7 @@ fn tab_from_the_heading_reaches_the_way_back_when_the_shortcut_does_not_work(
 ) {
     let (_rig, handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );
@@ -830,7 +830,7 @@ fn a_go_back_button_that_goes_away_while_focused_leaves_the_windows_keys_working
 ) {
     let (rig, handle, mut visual) = done_with_problem(
         ShortcutProblem::Rejected {
-            error: torchsnap_core::error::SharedError::msg("taken"),
+            error: torchsnap_base::error::SharedError::msg("taken"),
         },
         cx,
     );

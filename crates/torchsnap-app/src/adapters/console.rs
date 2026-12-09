@@ -12,10 +12,10 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use gpui::{App, Global};
-use torchsnap_core::console::{self, Batch, Collector, Level, Stack, Value};
-use torchsnap_core::settings::SettingsStore;
-use torchsnap_core::settings::keys::{self, SettingKey as _};
-use torchsnap_core::settings::notifier::SettingsNotifier;
+use torchsnap_console::{Batch, Collector, Level, Stack, Value};
+use torchsnap_settings::SettingsStore;
+use torchsnap_settings::keys::{self, SettingKey as _};
+use torchsnap_settings::notifier::SettingsNotifier;
 
 use crate::log::RecordSink;
 use crate::ports::console::{ConsolePort, CrashNote};
@@ -119,7 +119,7 @@ impl ConsolePort for CoreConsole {
     fn take_crash_note(&self) -> BoxFuture<'static, Option<CrashNote>> {
         let this = self.clone();
         async move {
-            torchsnap_core::runtime::spawn_blocking(move || this.take_crash_note_now())
+            torchsnap_base::runtime::spawn_blocking(move || this.take_crash_note_now())
                 .await
                 .ok()
                 .flatten()
@@ -127,15 +127,15 @@ impl ConsolePort for CoreConsole {
         .boxed()
     }
 
-    fn copy_text(&self, record: Arc<console::Record>) -> BoxFuture<'static, String> {
+    fn copy_text(&self, record: Arc<torchsnap_console::Record>) -> BoxFuture<'static, String> {
         async move {
             // A job that did not run leaves the line without its details.
-            torchsnap_core::runtime::spawn_blocking({
+            torchsnap_base::runtime::spawn_blocking({
                 let record = Arc::clone(&record);
-                move || console::View::copy_record(&record)
+                move || torchsnap_console::View::copy_record(&record)
             })
             .await
-            .unwrap_or_else(|_| console::View::copy_line(&record))
+            .unwrap_or_else(|_| torchsnap_console::View::copy_line(&record))
         }
         .boxed()
     }
@@ -143,8 +143,8 @@ impl ConsolePort for CoreConsole {
     fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()> {
         let this = self.clone();
         async move {
-            torchsnap_core::best_effort::discard(
-                torchsnap_core::runtime::spawn_blocking(move || this.mark_crash_seen_now(&note))
+            torchsnap_base::best_effort::discard(
+                torchsnap_base::runtime::spawn_blocking(move || this.mark_crash_seen_now(&note))
                     .await,
                 "a mark that did not run leaves the note unseen, and the next start shows it again",
             );
@@ -223,7 +223,7 @@ pub fn start(cx: &mut App) {
 /// Everything [`start`] does once the runtime runs.
 fn install(dir: &Path, store: &dyn SettingsStore, cx: &mut App) {
     let notifier = Arc::new(SettingsNotifier::new());
-    let collector = torchsnap_core::settings::console_start::start(store, &notifier);
+    let collector = torchsnap_settings::console_start::start(store, &notifier);
 
     let port = Arc::new(CoreConsole::new(collector.clone(), dir.to_path_buf()));
     crate::log::attach_sink(port.clone());
@@ -254,10 +254,10 @@ impl Global for ConsoleHandle {}
 /// logger, which has to format at every level while collection is on.
 fn follow_setting(notifier: &SettingsNotifier, initial: bool) {
     let mut watch = notifier.watch_with_initial::<bool>(
-        torchsnap_core::settings::console_start::SETTING_KEY,
+        torchsnap_settings::console_start::SETTING_KEY,
         serde_json::json!(initial),
     );
-    torchsnap_core::runtime::spawn(async move {
+    torchsnap_base::runtime::spawn(async move {
         while let Some(enabled) = watch.changed().await {
             crate::log::set_collecting(enabled);
         }
@@ -277,7 +277,7 @@ fn follow_file_level(
         .unwrap_or_default();
     let mut watch =
         notifier.watch_with_initial::<serde_json::Value>(keys::LogFileLevel::KEY, initial);
-    torchsnap_core::runtime::spawn(async move {
+    torchsnap_base::runtime::spawn(async move {
         while let Some(value) = watch.changed().await {
             // A value that is no level reads as the default; core's own
             // follower reports it, so this one stays quiet.

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, Entity, TestAppContext};
-use torchsnap_core::console::{ThreadKey, ThreadKind};
+use torchsnap_console::{ThreadKey, ThreadKind};
 
 use super::*;
 use crate::ports::gadgets::GadgetsChange;
@@ -422,11 +422,11 @@ fn dropping_the_model_closes_the_stream(cx: &mut TestAppContext) {
 
 /// Records with distinct sequence numbers, which the selection is
 /// keyed by and the fake port does not assign.
-fn numbered(seqs: std::ops::RangeInclusive<u64>) -> Vec<Arc<torchsnap_core::console::Record>> {
+fn numbered(seqs: std::ops::RangeInclusive<u64>) -> Vec<Arc<torchsnap_console::Record>> {
     seqs.map(|seq| {
-        let mut record = torchsnap_core::console::Record::new(
+        let mut record = torchsnap_console::Record::new(
             Level::Info,
-            torchsnap_core::console::Origin::Host,
+            torchsnap_console::Origin::Host,
             "test",
             format!("record {seq}"),
         );
@@ -560,7 +560,7 @@ fn the_selection_ends_when_its_record_is_evicted(cx: &mut TestAppContext) {
     cx.run_until_parked();
     select(&model, RecordSelectionMove::First, cx);
 
-    let max = torchsnap_core::console::MAX_ROWS as u64;
+    let max = torchsnap_console::MAX_ROWS as u64;
     fake.send(numbered(4..=3 + max), 0);
     cx.run_until_parked();
 
@@ -626,10 +626,10 @@ fn the_selected_record_is_there_to_copy_and_filter_by(cx: &mut TestAppContext) {
 
 // ---- the crash note --------------------------------------------
 
-fn crash_record() -> Arc<torchsnap_core::console::Record> {
-    let mut record = torchsnap_core::console::Record::new(
+fn crash_record() -> Arc<torchsnap_console::Record> {
+    let mut record = torchsnap_console::Record::new(
         Level::Error,
-        torchsnap_core::console::Origin::Host,
+        torchsnap_console::Origin::Host,
         CRASH_TARGET,
         "Torchsnap crashed",
     );

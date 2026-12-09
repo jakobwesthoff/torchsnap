@@ -25,7 +25,7 @@ use gpui::{
     AnyElement, App, Context, InteractiveElement as _, IntoElement as _, KeyBinding,
     ParentElement as _, Pixels, Point, Task, WeakEntity, Window, div,
 };
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
 use torchsnap_ui::primitive::{TreeElement, TreeOwner};
 use torchsnap_ui::scroll::ScrollbarVisibility;
@@ -117,7 +117,7 @@ impl PageView {
                     .iter()
                     .enumerate()
                     .filter_map(move |(i, item)| match item {
-                        torchsnap_core::settings::page::Item::View { view, .. } => {
+                        torchsnap_settings::page::Item::View { view, .. } => {
                             Some(((s, i), view.clone()))
                         }
                         _ => None,
@@ -145,7 +145,7 @@ impl PageView {
             &view,
             Box::new(move |message| {
                 // A send error means the page went away.
-                torchsnap_core::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     sender.unbounded_send(message),
                     "the receiver may be gone",
                 );

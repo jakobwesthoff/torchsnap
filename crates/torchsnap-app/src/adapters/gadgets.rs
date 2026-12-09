@@ -12,14 +12,14 @@ use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
 use tokio::sync::broadcast;
-use torchsnap_core::error::SharedError;
-use torchsnap_core::gadget_host::{GadgetHost, LoadFailure};
-use torchsnap_core::gadget_source::source::{GadgetSource, GadgetSourceKind};
-use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_core::gadgets::{self, GadgetMetadata, PrefixClaim, SettingsActionReply};
-use torchsnap_core::host::HostEvent;
-use torchsnap_core::settings::page::SettingsPage;
-use torchsnap_core::wasm::manifest::{GadgetIcon, GadgetId, Manifest};
+use torchsnap_base::error::SharedError;
+use torchsnap_builtin_gadgets::{GadgetMetadata, PrefixClaim, SettingsActionReply};
+use torchsnap_gadget_host::{GadgetHost, LoadFailure};
+use torchsnap_gadget_runtime::manifest::{GadgetIcon, GadgetId, Manifest};
+use torchsnap_gadget_source::source::{GadgetSource, GadgetSourceKind};
+use torchsnap_gadget_source::source_registry::GadgetSourceRegistry;
+use torchsnap_host_api::host::HostEvent;
+use torchsnap_settings::page::SettingsPage;
 
 use crate::adapters::launcher::forward_view_messages;
 use crate::bridge::pump::{self, Broadcast};
@@ -30,16 +30,16 @@ use crate::ports::gadgets::{
 use crate::ports::launcher::{OpenRefused, ViewSession, ViewSink};
 use crate::shared::gadget_icon;
 use crate::views::activation::UserActivation;
-use torchsnap_core::views::{OpenView, SessionId};
 use torchsnap_gadget_ui::Surface;
+use torchsnap_host_api::views::{OpenView, SessionId};
 
 /// The native gadgets Settings list. The commands and system-commands
 /// gadgets have no metadata: they are internal and always on.
 fn native_metadata() -> [GadgetMetadata; 3] {
     [
-        gadgets::app_launcher::metadata(),
-        gadgets::clipboard::metadata(),
-        gadgets::system_preferences::metadata(),
+        torchsnap_builtin_gadgets::app_launcher::metadata(),
+        torchsnap_builtin_gadgets::clipboard::metadata(),
+        torchsnap_builtin_gadgets::system_preferences::metadata(),
     ]
 }
 
@@ -213,7 +213,7 @@ impl GadgetsPort for CoreGadgets {
     fn stats(&self, id: &GadgetId, item: &str) -> BoxFuture<'static, Result<StatsTree, PortError>> {
         let host = self.host.clone();
         let (id, item) = (id.clone(), item.to_owned());
-        let job = torchsnap_core::runtime::spawn_blocking(move || host.stats(&id, &item));
+        let job = torchsnap_base::runtime::spawn_blocking(move || host.stats(&id, &item));
         answer_of(job).boxed()
     }
 
@@ -224,7 +224,7 @@ impl GadgetsPort for CoreGadgets {
     ) -> BoxFuture<'static, Result<SettingsActionReply, PortError>> {
         let host = self.host.clone();
         let (id, item) = (id.clone(), item.to_owned());
-        let job = torchsnap_core::runtime::spawn_blocking(move || host.settings_action(&id, &item));
+        let job = torchsnap_base::runtime::spawn_blocking(move || host.settings_action(&id, &item));
         answer_of(job).boxed()
     }
 

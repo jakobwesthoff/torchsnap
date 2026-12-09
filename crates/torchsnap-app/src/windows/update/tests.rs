@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::theme::Metrics;

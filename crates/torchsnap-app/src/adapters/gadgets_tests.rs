@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use crate::test_support::ids::gid;
-use torchsnap_core::gadget_source::source::DirectorySource;
+use torchsnap_gadget_source::source::DirectorySource;
 
 use std::sync::LazyLock;
 
@@ -48,7 +48,10 @@ fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
     assert_eq!(calculator.source, GadgetSourceKind::System);
     assert_eq!(calculator.settings_page, Some(page));
     let clipboard = &described[1];
-    assert_eq!(clipboard.name, gadgets::clipboard::metadata().label);
+    assert_eq!(
+        clipboard.name,
+        torchsnap_builtin_gadgets::clipboard::metadata().label
+    );
     assert_eq!(clipboard.version, None);
     assert!(matches!(clipboard.icon, GadgetIconRef::Iconify(_)));
     assert_eq!(clipboard.settings_page, None);
@@ -108,7 +111,7 @@ fn the_icon_file_is_read_under_the_icon_size_limit() {
 
 #[test]
 fn an_icon_entry_that_declares_an_absurd_size_is_read_without_panicking() {
-    use torchsnap_core::gadget_source::source::ArchiveSource;
+    use torchsnap_gadget_source::source::ArchiveSource;
     use torchsnap_gadget_source::test_helpers::write_archive_declaring;
 
     let manifest = r#"
@@ -205,7 +208,7 @@ fn the_port_reads_by_gadget_id_and_knows_no_other() {
     let dir = gadget_dir("icon.png", &[("icon.png", b"picture")]);
     let source: Arc<dyn GadgetSource> =
         Arc::new(DirectorySource::open(dir.path()).expect("the gadget opens"));
-    let registry = torchsnap_core::gadget_source::source_registry::new_registry();
+    let registry = torchsnap_gadget_source::source_registry::new_registry();
     registry
         .write()
         .expect("nothing else holds the registry")
@@ -239,15 +242,15 @@ fn enable_failure_events_and_lags_reach_the_model_and_shortcut_events_do_not() {
 
 use std::sync::Mutex;
 
-use torchsnap_core::app_dirs::AppDirs;
-use torchsnap_core::commands::types::NativeOutcome;
-use torchsnap_core::frecency::FrecencyStore;
-use torchsnap_core::gadget_host::ProvisioningContext;
-use torchsnap_core::gadget_status::{HostNoteKind, HostNotes};
-use torchsnap_core::gadgets::{ErasedSearch, Gadget, GadgetEffectSink};
-use torchsnap_core::icons::IconCache;
-use torchsnap_core::network::website_metadata::WebsiteMetadataService;
-use torchsnap_core::settings::notifier::SettingsNotifier;
+use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_builtin_gadgets::{ErasedSearch, Gadget, GadgetEffectSink};
+use torchsnap_gadget_host::ProvisioningContext;
+use torchsnap_host_api::commands::types::NativeOutcome;
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_host_api::gadget_status::{HostNoteKind, HostNotes};
+use torchsnap_images::icons::IconCache;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_settings::notifier::SettingsNotifier;
 
 /// A native gadget that claims the search prefix `pr`, keeps what the
 /// host hands it for reporting problems and notes, and answers the
@@ -342,7 +345,7 @@ fn host_fixture() -> HostFixture {
     let fake = torchsnap_platform::fake::Fake::new();
     let (main_thread, _recorder) = crate::bridge::main_thread::MainThread::recording();
     let (events, received) = broadcast::channel(8);
-    let services: Arc<dyn torchsnap_core::host::HostServices> =
+    let services: Arc<dyn torchsnap_host_api::host::HostServices> =
         Arc::new(crate::adapters::host_services::GpuiHostServices::new(
             AppDirs {
                 home_dir: dir.path().into(),
@@ -365,7 +368,7 @@ fn host_fixture() -> HostFixture {
         frecency: Arc::clone(&frecency),
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
         metadata_service: metadata,
-        migration_limit: torchsnap_core::gadget_host::MIGRATION_TIMEOUT,
+        migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
     };
     let gadget = ProbeGadget::default();
     let (sink, notes) = (Arc::clone(&gadget.sink), Arc::clone(&gadget.notes));
@@ -382,7 +385,7 @@ fn host_fixture() -> HostFixture {
     host.initialize_and_start(context);
     let port = CoreGadgets::new(
         Arc::new(host),
-        torchsnap_core::gadget_source::source_registry::new_registry(),
+        torchsnap_gadget_source::source_registry::new_registry(),
         events,
     );
     HostFixture {

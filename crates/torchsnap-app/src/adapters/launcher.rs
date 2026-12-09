@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The real host: `torchsnap-core`'s gadget host and favicon store behind the launcher's `LauncherPort` trait.
+//! The real host: `torchsnap-gadget-host`'s gadget host and `torchsnap-network`'s favicon store behind the launcher's `LauncherPort` trait.
 //!
 //! Searches run on the core's tokio runtime. Their messages are converted
 //! to the UI's types on the way out: UTF-16 match offsets become char
@@ -14,21 +14,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use torchsnap_ui_kit::{Icon, Slot};
 
-use torchsnap_core::commands::types::{self as core_types, Effect, ResultSource};
-use torchsnap_core::error::SharedError;
-use torchsnap_core::gadget_host::GadgetHost;
-use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_core::host::HostServices;
-use torchsnap_core::icons::IconCache;
-use torchsnap_core::network::website_metadata::favicon_store::FaviconStore;
-use torchsnap_core::network::website_metadata::favicon_url::{
+use torchsnap_base::error::SharedError;
+use torchsnap_base::runtime;
+use torchsnap_gadget_host::GadgetHost;
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_source::source_registry::GadgetSourceRegistry;
+use torchsnap_host_api::commands::types::{self as core_types, Effect, ResultSource};
+use torchsnap_host_api::host::HostServices;
+use torchsnap_host_api::sinks::{ResultSink, SinkClosed};
+use torchsnap_images::icons::IconCache;
+use torchsnap_images::image_pool;
+use torchsnap_network::website_metadata::favicon_store::FaviconStore;
+use torchsnap_network::website_metadata::favicon_url::{
     HOST_FAVICON_SCHEME, parse_host_favicon_url,
 };
-use torchsnap_core::sinks::{ResultSink, SinkClosed};
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
-use torchsnap_core::{image_pool, runtime};
 
-use torchsnap_core::views::{self as core_views, OpenRefused, SessionId, UiEvent};
+use torchsnap_host_api::views::{self as core_views, OpenRefused, SessionId, UiEvent};
 
 use crate::ports::launcher::{
     Action, IconBytes, InlineView, LauncherPort, OpenViewRequest, PostAction, Route, SearchHandle,
@@ -104,7 +105,7 @@ impl LauncherPort for CoreLauncher {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_core::gadgets::UserStamp,
+        stamp: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
@@ -119,7 +120,7 @@ impl LauncherPort for CoreLauncher {
         key: &str,
         serial: u64,
         slot: Slot,
-        stamp: torchsnap_core::gadgets::UserStamp,
+        stamp: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         let effects = self
             .host
@@ -174,7 +175,7 @@ impl LauncherPort for CoreLauncher {
         &self,
         session: &ViewSession,
         input: ViewInput,
-        stamp: Option<torchsnap_core::gadgets::UserStamp>,
+        stamp: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         self.host.send_view(
             &session.gadget,

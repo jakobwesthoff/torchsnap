@@ -4,7 +4,7 @@
 
 use super::*;
 use serde_json::json;
-use torchsnap_core::settings::SettingsInit;
+use torchsnap_settings::SettingsInit;
 
 /// A gadget the user installed.
 const THE_USER: [&str; 1] = ["zerotier"];
@@ -79,7 +79,7 @@ fn the_pages_are_the_declared_ones() {
     );
     assert_eq!(
         named(&listed, "Clipboard").settings_page,
-        Some(gadgets::clipboard::declared_settings_page()),
+        Some(torchsnap_builtin_gadgets::clipboard::declared_settings_page()),
         "the native gadget hands the host its page"
     );
     assert_eq!(named(&listed, "App Launcher").settings_page, None);
@@ -162,9 +162,9 @@ fn the_template_gadget_installs_on_restart_with_its_description() {
 #[test]
 fn the_clipboard_starts_with_the_defaults_the_gadget_publishes() {
     let started: HashMap<&str, Value> = first_start_settings(&[]).into_iter().collect();
-    let published = gadgets::clipboard::default_settings(SettingsInit::empty());
+    let published = torchsnap_builtin_gadgets::clipboard::default_settings(SettingsInit::empty());
 
-    let clipboard = gadgets::clipboard::metadata().id;
+    let clipboard = torchsnap_builtin_gadgets::clipboard::metadata().id;
     let in_the_store: HashMap<String, Value> = published
         .entries()
         .iter()

@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{Context, EventEmitter, Task};
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_install::{
     InstallOrigin, InstallRequestId, InstallRequestView, PendingGadget, QueueArrival,
 };

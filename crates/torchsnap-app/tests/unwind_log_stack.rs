@@ -16,7 +16,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
 
 use torchsnap_app::log::{attach_file, file_stack, init, mirror_records};
-use torchsnap_core::console::{Collector, Level, Stack};
+use torchsnap_console::{Collector, Level, Stack};
 
 /// Runs its closure when it drops, which is what a guard does on the way out
 /// of a panicking scope.
@@ -68,7 +68,7 @@ fn log_from_drop() {
 
 /// The logging code of the second writer.
 #[inline(never)]
-fn console_log_from_drop(log: &torchsnap_core::console::Log) {
+fn console_log_from_drop(log: &torchsnap_console::Log) {
     log.write(
         Level::Error,
         "test.unwind",

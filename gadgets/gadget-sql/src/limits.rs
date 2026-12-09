@@ -66,7 +66,7 @@ pub const MAX_MIGRATION_INSTRUCTIONS: i32 = 32_768;
 
 /// The longest SQL text of one statement of a gadget's migration, with the
 /// comments and whitespace before it: the largest migration file the host
-/// reads (`MAX_ASSET_BYTES` in `torchsnap-core`). A migration file runs
+/// reads (`MAX_ASSET_BYTES` in `torchsnap-gadget-source`). A migration file runs
 /// with a NUL at its end, so SQLite counts the length per statement.
 pub const MAX_MIGRATION_SQL_BYTES: i32 = 32 * 1024 * 1024;
 

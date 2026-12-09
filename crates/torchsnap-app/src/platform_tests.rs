@@ -136,7 +136,7 @@ fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(cx: &mut
     cx.executor().advance_clock(REGULAR_DURATION / 2);
     cx.update(|cx| {
         settings.update(cx, |settings, cx| {
-            settings.set::<torchsnap_core::settings::keys::ShowInDock>(true, cx);
+            settings.set::<torchsnap_settings::keys::ShowInDock>(true, cx);
         });
     });
     cx.run_until_parked();

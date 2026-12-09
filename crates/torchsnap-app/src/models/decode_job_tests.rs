@@ -36,7 +36,7 @@ async fn a_job_that_ended_as_the_deadline_fired_gives_its_answer(cx: &mut TestAp
 
     let (outcome, ()) = futures::join!(within(job, deadline), async {
         // Polled after `within` saw the deadline and the finished job.
-        torchsnap_core::best_effort::discard(send.send(5), "the waiter is still there");
+        torchsnap_base::best_effort::discard(send.send(5), "the waiter is still there");
     });
 
     assert!(

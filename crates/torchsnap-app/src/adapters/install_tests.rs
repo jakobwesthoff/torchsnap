@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use std::path::PathBuf;
 
-use torchsnap_core::settings::SettingsStore;
-use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_source::test_helpers::archive_with_manifest;
 use torchsnap_install::InstallOrigin;
 use torchsnap_install::pending::PendingKind;
 use torchsnap_install::queue::RequestStateView;
 use torchsnap_install::registered::Registration;
+use torchsnap_settings::SettingsStore;
 
 use super::*;
 

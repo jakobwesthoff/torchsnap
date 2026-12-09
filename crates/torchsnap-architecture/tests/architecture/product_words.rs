@@ -302,7 +302,7 @@ mod planted {
     fn a_crate_the_ui_crate_may_use_is_no_product_word() {
         assert!(product_word_lines("use torchsnap_markdown::{Block, Document};").is_empty());
         assert!(product_word_lines("//! Draws a [`torchsnap_markdown::Document`].").is_empty());
-        assert_eq!(product_word_lines("use torchsnap_core::icons;").len(), 1);
+        assert_eq!(product_word_lines("use torchsnap_images::icons;").len(), 1);
         assert_eq!(
             product_word_lines("use torchsnap_markdown::parse; // the launcher").len(),
             1

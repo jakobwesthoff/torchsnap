@@ -11,7 +11,7 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use gpui::{App, AppContext as _, Entity};
-use torchsnap_core::shortcuts::ShortcutProblem;
+use torchsnap_host_api::shortcuts::ShortcutProblem;
 
 use crate::models::shortcuts::ShortcutsModel;
 use crate::ports::shortcuts::ShortcutsPort;
@@ -54,7 +54,7 @@ impl FakeShortcuts {
     fn announce(&self) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 subscriber.unbounded_send(()),
                 "the receiver may be gone",
             );

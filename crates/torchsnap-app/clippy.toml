@@ -11,7 +11,7 @@ disallowed-methods = [
     { path = "tokio::time::sleep", reason = "timers run on GPUI's executor so tests can advance them" },
     { path = "gpui::Window::remove_window", reason = "windows leave through shell::registry, which keeps its list of open windows true" },
     { path = "torchsnap_app::views::activation::UserActivation::from_user_input", reason = "only the launcher's and a settings page's key and click handlers prove a user ran a view's action (ADR 0005, 0015)" },
-    { path = "torchsnap_core::runtime::block_on", reason = "blocks a thread on core's runtime; use bridge::call" },
+    { path = "torchsnap_base::runtime::block_on", reason = "blocks a thread on core's runtime; use bridge::call" },
 ]
 
 disallowed-macros = [
@@ -23,11 +23,11 @@ disallowed-macros = [
 # Core handle types: anything behind an `Arc` that does work. Only
 # `adapters/` may name them; `adapters/mod.rs` carries the one expect.
 disallowed-types = [
-    { path = "torchsnap_core::gadget_host::GadgetHost", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_core::settings::FileSettingsStore", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_core::settings::notifier::SettingsNotifier", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_core::frecency::FrecencyStore", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_core::icons::IconCache", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_core::network::website_metadata::WebsiteMetadataService", reason = "a core handle; only adapters/ may name it" },
-    { path = "torchsnap_core::network::website_metadata::favicon_store::FaviconStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_gadget_host::GadgetHost", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_settings::FileSettingsStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_settings::notifier::SettingsNotifier", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_host_api::frecency::FrecencyStore", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_images::icons::IconCache", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_network::website_metadata::WebsiteMetadataService", reason = "a core handle; only adapters/ may name it" },
+    { path = "torchsnap_network::website_metadata::favicon_store::FaviconStore", reason = "a core handle; only adapters/ may name it" },
 ]

@@ -28,8 +28,8 @@ use gpui::{
     Styled as _, Subscription, Task, WeakEntity, Window, div, px,
 };
 use serde_json::{Value, json};
-use torchsnap_core::settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_settings::page::{ActionStyle, ChoiceOption, Item, SettingsPage};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::{
     Button, ConfirmButton, FieldFrame, LinkButton, SegmentOption, SegmentedControl, Select,

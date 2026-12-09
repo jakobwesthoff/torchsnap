@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Starts `torchsnap-core` on the `app.torchsnap` profile, the one 0.16
+//! Starts the host crates on the `app.torchsnap` profile, the one 0.16
 //! used: the data directory, `settings.json` and `control.sock` are
 //! shared with it. Returns the ports the app's models use and core's
 //! shutdown.
@@ -16,25 +16,24 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use gpui::{App, Global};
 use tokio::sync::broadcast;
+use torchsnap_base::app_dirs::{AppDirs, test_instance_from_env};
+use torchsnap_base::paths::PlatformPaths;
+use torchsnap_base::recurring::RecurringWork;
+use torchsnap_base::runtime;
+use torchsnap_console::Collector;
 use torchsnap_control as control;
-use torchsnap_core::app_dirs::{AppDirs, test_instance_from_env};
-use torchsnap_core::console::Collector;
-use torchsnap_core::frecency::FrecencyStore;
-use torchsnap_core::gadget_host::settings_dispatch::spawn_settings_dispatch;
-use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::host::{HostEvent, HostServices};
-use torchsnap_core::icons::IconCache;
-use torchsnap_core::network::website_metadata::WebsiteMetadataService;
-use torchsnap_core::paths::PlatformPaths;
-use torchsnap_core::recurring::RecurringWork;
-use torchsnap_core::settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
-use torchsnap_core::settings::notifier::SettingsNotifier;
-use torchsnap_core::settings::{
-    Durability, FileSettingsStore, Recovered, SettingsInit, SettingsStore,
-};
-use torchsnap_core::{gadget_loader, gadget_source, runtime};
+use torchsnap_gadget_host::gadget_loader;
+use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
+use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_host_api::host::{HostEvent, HostServices};
+use torchsnap_images::icons::IconCache;
 use torchsnap_install::RegisteredGadgets;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::{Platform, ResourceName, Resources};
+use torchsnap_settings::keys::{self, SettingKey as _, WebsiteMetadataCacheTtlDays};
+use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_settings::{Durability, FileSettingsStore, Recovered, SettingsInit, SettingsStore};
 use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState};
 
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
@@ -55,7 +54,7 @@ use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use torchsnap_core::platform::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
@@ -370,7 +369,7 @@ pub fn start(
         frecency,
         icon_cache: Arc::clone(&icon_cache),
         metadata_service: Arc::clone(&metadata_service),
-        migration_limit: torchsnap_core::gadget_host::MIGRATION_TIMEOUT,
+        migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
     };
     gadget_loader::register_builtin_gadgets(
         &mut host,
@@ -380,7 +379,7 @@ pub fn start(
         clipboard_marks,
         scripts,
     );
-    let source_registry = gadget_source::source_registry::new_registry();
+    let source_registry = torchsnap_gadget_source::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(
         &mut host,
         &collector.log(),

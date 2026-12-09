@@ -29,8 +29,8 @@ use gpui::{
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
 
 use self::root::LauncherRoot;
-use torchsnap_core::settings::keys;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_settings::keys;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::layout::{Card, HintAction, SearchRow};
 use torchsnap_ui::motion;
@@ -871,7 +871,7 @@ impl Launcher {
             query,
             Box::new(move |message| {
                 // A send error means the search was superseded.
-                torchsnap_core::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     sender.unbounded_send(message),
                     "the receiver may be gone",
                 );

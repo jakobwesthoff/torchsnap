@@ -10,11 +10,11 @@
 
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 
 use gpui::{App, Entity, Global};
-use torchsnap_core::settings::keys::DevConsoleEnabled;
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
+use torchsnap_settings::keys::DevConsoleEnabled;
 use torchsnap_updates::state::Phase;
 
 use crate::app_state::{self, AppState};
@@ -330,7 +330,7 @@ fn run(action: TrayAction, cx: &mut App) {
         TrayAction::Quit => return app_state::quit(cx),
     };
     // `open` logs a failure itself.
-    torchsnap_core::best_effort::discard(registry::open(request, cx), "open logs its own failure");
+    torchsnap_base::best_effort::discard(registry::open(request, cx), "open logs its own failure");
 }
 
 #[cfg(test)]

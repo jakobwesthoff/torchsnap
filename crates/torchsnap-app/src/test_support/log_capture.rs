@@ -55,7 +55,7 @@ impl log::Log for CapturingLogger {
             return;
         }
         let mut pairs = Pairs(Vec::new());
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             record.key_values().visit(&mut pairs),
             "a key-value source that fails to visit leaves the pairs it got",
         );

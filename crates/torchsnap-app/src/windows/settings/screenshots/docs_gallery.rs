@@ -27,8 +27,7 @@ use gpui::{px, size};
 use image::RgbaImage;
 use serde_json::{Value, json};
 use torchsnap_control::host::BuildInfo;
-use torchsnap_core::gadgets;
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_install::InstallRequestView;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
@@ -100,9 +99,9 @@ pub(super) fn bangs_stats(gadgets: &FakeGadgets) {
 /// of mostly text.
 pub(super) fn clipboard_stats(fake: &FakeGadgets) {
     fake.script_stats(
-        gadgets::clipboard::metadata().id,
+        torchsnap_builtin_gadgets::clipboard::metadata().id,
         "stats",
-        Ok(gadgets::clipboard::statistics_block(
+        Ok(torchsnap_builtin_gadgets::clipboard::statistics_block(
             312,
             &[("text", 241), ("image", 43), ("files", 21), ("html", 7)],
             58 * 1024 * 1024 + 614 * 1024,

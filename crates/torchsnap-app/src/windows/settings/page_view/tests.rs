@@ -16,8 +16,8 @@ use gpui::{
     VisualTestContext, WeakEntity, Window, WindowHandle, div, point, px,
 };
 use serde_json::{Value, json};
-use torchsnap_core::error::SharedError;
-use torchsnap_core::settings::page::{
+use torchsnap_base::error::SharedError;
+use torchsnap_settings::page::{
     ActionStyle, ChoiceOption, Condition, Item, Link, Section, SettingsPage, Test, ValueFormat,
 };
 

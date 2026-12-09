@@ -12,12 +12,11 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use serde_json::Value;
-use torchsnap_core::gadget_source::source::GadgetSourceKind;
-use torchsnap_core::gadgets;
-use torchsnap_core::settings::SettingsInit;
-use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_gadget_runtime::manifest::Manifest;
+use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_install::PendingGadget;
 use torchsnap_install::pending::PendingKind;
+use torchsnap_settings::SettingsInit;
 
 use crate::adapters::gadgets::describe;
 use crate::ports::gadgets::GadgetDescription;
@@ -50,12 +49,15 @@ pub fn manifest_of(id: &str) -> Manifest {
 /// sorts them.
 pub fn described_gadgets(user: &[&str]) -> Vec<GadgetDescription> {
     let natives = [
-        (gadgets::app_launcher::metadata().id, None),
+        (torchsnap_builtin_gadgets::app_launcher::metadata().id, None),
         (
-            gadgets::clipboard::metadata().id,
-            Some(gadgets::clipboard::declared_settings_page()),
+            torchsnap_builtin_gadgets::clipboard::metadata().id,
+            Some(torchsnap_builtin_gadgets::clipboard::declared_settings_page()),
         ),
-        (gadgets::system_preferences::metadata().id, None),
+        (
+            torchsnap_builtin_gadgets::system_preferences::metadata().id,
+            None,
+        ),
     ];
     let mut sources = HashMap::new();
     let mut pages = HashMap::new();
@@ -97,8 +99,8 @@ pub fn first_start_settings(user: &[&str]) -> Vec<(&'static str, Value)> {
             defaults.push((leak(format!("gadgets.{id}.{key}")), value));
         }
     }
-    let clipboard = gadgets::clipboard::metadata().id;
-    let published = gadgets::clipboard::default_settings(SettingsInit::empty());
+    let clipboard = torchsnap_builtin_gadgets::clipboard::metadata().id;
+    let published = torchsnap_builtin_gadgets::clipboard::default_settings(SettingsInit::empty());
     for (key, value) in published.entries() {
         defaults.push((leak(format!("gadgets.{clipboard}.{key}")), value.clone()));
     }

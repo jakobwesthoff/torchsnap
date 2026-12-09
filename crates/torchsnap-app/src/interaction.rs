@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use gpui::Global;
-use torchsnap_core::gadgets::UserStamp;
+use torchsnap_builtin_gadgets::UserStamp;
 
 #[derive(Clone, Default)]
 pub struct InteractionCounter(Arc<AtomicU64>);

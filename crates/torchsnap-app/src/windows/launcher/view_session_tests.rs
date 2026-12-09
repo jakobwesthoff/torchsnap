@@ -19,14 +19,14 @@ use crate::test_support::ids::gid;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use torchsnap_core::wasm::manifest::ItemId;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::ItemId;
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use torchsnap_core::error::SharedError;
-use torchsnap_core::gadgets::UserStamp;
-use torchsnap_core::views::ParsedMarkdown;
+use torchsnap_base::error::SharedError;
+use torchsnap_builtin_gadgets::UserStamp;
+use torchsnap_host_api::views::ParsedMarkdown;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui_kit::components::{List, ListEntry, Subtitle, list, list_entry};
 use torchsnap_ui_kit::primitives::{DivProps, ImageSource, TextProps};
@@ -1349,7 +1349,7 @@ fn typing_a_new_query_tells_a_subscribed_view_the_first_row(cx: &mut TestAppCont
 
 use super::super::escape::{Activation, EscapeOutcome};
 use super::super::view_stack::{MAX_STACK, OpenOrigin, RequestedView, StackLevel};
-use torchsnap_core::settings::keys::{EscapeMode, LauncherEscape};
+use torchsnap_settings::keys::{EscapeMode, LauncherEscape};
 
 fn field(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> String {
     launcher.read_with(cx, |launcher, cx| {
@@ -3649,7 +3649,7 @@ fn set_confirm_destructive(launcher: &Entity<Launcher>, on: bool, cx: &mut Visua
     launcher.update(cx, |_, cx| {
         let settings = session::session(cx).settings.clone();
         settings.update(cx, |settings, cx| {
-            settings.set::<torchsnap_core::settings::keys::ConfirmDestructive>(on, cx);
+            settings.set::<torchsnap_settings::keys::ConfirmDestructive>(on, cx);
         });
     });
 }

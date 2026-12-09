@@ -12,7 +12,7 @@ description = "The rules of a gadget's manifest.toml: its schema and every check
 # (`test_support`). Only dev-dependencies may enable it.
 test-support = []
 
-# Native only: `torchsnap-core` takes it, and the SDK under its `testing`
+# Native only: the host crates take it, and the SDK under its `testing`
 # feature. On the gadgets' `wasm32-wasip2` the crate is empty and takes no
 # dependency, so a check of the whole gadgets workspace for that target
 # builds none of them.

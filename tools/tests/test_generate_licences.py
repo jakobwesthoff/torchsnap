@@ -182,7 +182,7 @@ class GenerateTest(unittest.TestCase):
 
 
     def test_the_app_part_lists_sqlite(self):
-        """The app links SQLite through `torchsnap-core` and
+        """The app links SQLite through `torchsnap-storage` and
         `torchsnap-gadget-sql`, whose dependencies are for native targets
         only, so the app's part must name both crates of it."""
         out = self.scratch / "out/rust-crates.txt"

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, TestAppContext};
-use torchsnap_core::error::find_source;
+use torchsnap_base::error::find_source;
 use torchsnap_platform::fake::Fake;
 
 use super::*;

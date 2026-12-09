@@ -22,16 +22,18 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use torchsnap_core::error::SharedError;
-use torchsnap_core::gadgets::UserStamp;
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_base::error::SharedError;
+use torchsnap_builtin_gadgets::UserStamp;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 
 use gpui::PathPromptOptions;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
-use torchsnap_core::app_dirs::AppDirs;
-use torchsnap_core::host::OpenLimit as HostOpenLimit;
-use torchsnap_core::host::{HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration};
+use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_host_api::host::OpenLimit as HostOpenLimit;
+use torchsnap_host_api::host::{
+    HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration,
+};
 use torchsnap_platform::{
     HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
 };
@@ -52,7 +54,7 @@ impl HotkeyHandlers {
     /// registered. The handle is for tests; the press sink drops it.
     pub fn press(&self, id: HotkeyId) -> Option<JoinHandle<()>> {
         let handler = self.lock().get(&id).cloned()?;
-        Some(torchsnap_core::runtime::spawn_blocking(move || handler()))
+        Some(torchsnap_base::runtime::spawn_blocking(move || handler()))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<HotkeyId, Arc<dyn Fn() + Send + Sync>>> {
@@ -222,7 +224,7 @@ impl HostServices for GpuiHostServices {
                         "the panel closed without an answer".into(),
                     )),
                 };
-                torchsnap_core::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     answer.send(outcome),
                     "the gadget may have stopped waiting",
                 );
@@ -239,7 +241,7 @@ impl HostServices for GpuiHostServices {
         let section = gadget_id.map(GadgetId::to_string);
         self.main_thread.post(move |cx| {
             // `open` logs a failure itself.
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 registry::open(OpenRequest::Settings { section }, cx),
                 "open logs its own failure",
             );
@@ -249,7 +251,7 @@ impl HostServices for GpuiHostServices {
         self.main_thread.post(|cx| {
             // A refusal is logged by the registry: the console opens only
             // while its setting is on.
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 registry::open(crate::shell::spec::OpenRequest::Console, cx),
                 "open logs its own failure",
             );
@@ -258,7 +260,7 @@ impl HostServices for GpuiHostServices {
     fn show_launcher_with_gadget_view(
         &self,
         gadget_id: &GadgetId,
-        request: torchsnap_core::commands::types::ViewRequest,
+        request: torchsnap_host_api::commands::types::ViewRequest,
     ) {
         let gadget = gadget_id.clone();
         self.main_thread.post(move |cx| {
@@ -301,7 +303,7 @@ impl HostServices for GpuiHostServices {
     /// Nobody listening is not an error: the models subscribe after core
     /// started.
     fn emit(&self, event: HostEvent) {
-        torchsnap_core::best_effort::discard(self.events.send(event), "the receiver may be gone");
+        torchsnap_base::best_effort::discard(self.events.send(event), "the receiver may be gone");
     }
 
     fn interaction_stamp(&self) -> Option<UserStamp> {
@@ -312,7 +314,7 @@ impl HostServices for GpuiHostServices {
         &self,
         gadget_id: &GadgetId,
         stamp: Option<UserStamp>,
-        effects: Vec<torchsnap_core::commands::types::Effect>,
+        effects: Vec<torchsnap_host_api::commands::types::Effect>,
     ) {
         let gadget_id = gadget_id.clone();
         self.main_thread.post(move |cx| {

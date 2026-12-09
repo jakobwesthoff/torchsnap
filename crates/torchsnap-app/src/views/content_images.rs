@@ -27,7 +27,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::{Context, Task, Window};
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_ui::image::{ImageCache, ImageKey, ImageState};
 
 use crate::models::launcher_jobs::{ContentLoad, LauncherJobs};

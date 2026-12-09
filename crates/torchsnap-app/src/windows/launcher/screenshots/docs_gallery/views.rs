@@ -22,7 +22,7 @@ use super::*;
 use crate::test_support::builtin_launcher::{Native, Setup};
 use crate::test_support::screenshots::write_site;
 use crate::test_support::wasm_gadgets::{Edge, WasmGadget};
-use torchsnap_core::gadgets::clipboard::SeededEntry;
+use torchsnap_builtin_gadgets::clipboard::SeededEntry;
 
 /// How the picture's view opens.
 pub(super) enum Opening {
@@ -148,7 +148,7 @@ pub(super) const CALCULATOR_HISTORY: [(&str, u32); 5] = [
 /// Enter on it. The gadget stamps a record with the moment it makes it, so
 /// each is dated back to the age it has in the list.
 fn seed_calculator_history(gadgets: &NativeLauncher) -> Result<(), String> {
-    let stamp = torchsnap_core::gadgets::UserStamp {
+    let stamp = torchsnap_builtin_gadgets::UserStamp {
         value: 1,
         user_event_at: Instant::now(),
     };
@@ -362,7 +362,7 @@ fn open_by_shortcut(
     view: &str,
 ) {
     use super::super::super::view_stack::{OpenOrigin, RequestedView};
-    let stamp = torchsnap_core::gadgets::UserStamp {
+    let stamp = torchsnap_builtin_gadgets::UserStamp {
         value: 1,
         user_event_at: Instant::now(),
     };

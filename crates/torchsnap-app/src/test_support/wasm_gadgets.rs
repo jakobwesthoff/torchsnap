@@ -21,14 +21,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use torchsnap_core::caps::{CapRequest, CommandCap, FilesystemCap, HttpCap, ProvisionedCaps};
-use torchsnap_core::console::Log;
-use torchsnap_core::gadget_host::{GadgetHost, ProvisioningContext};
-use torchsnap_core::gadget_source::source::{ArchiveSource, GadgetSource, GadgetSourceKind};
-use torchsnap_core::gadget_source::source_registry::GadgetSourceRegistry;
-use torchsnap_core::paths::{GadgetPaths, PlatformPaths};
-use torchsnap_core::wasm::bridge::WasmGadgetBridge;
-use torchsnap_core::wasm::runtime::{CachedComponent, WasmRuntime};
+use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
+use torchsnap_caps::{CapRequest, CommandCap, FilesystemCap, HttpCap, ProvisionedCaps};
+use torchsnap_console::Log;
+use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
+use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
+use torchsnap_gadget_runtime::runtime::{CachedComponent, WasmRuntime};
+use torchsnap_gadget_source::source::{ArchiveSource, GadgetSource, GadgetSourceKind};
+use torchsnap_gadget_source::source_registry::GadgetSourceRegistry;
 
 /// What stands in for the capabilities of a gadget that reach out of the
 /// process. Everything else is what the host provisions.
@@ -99,10 +99,7 @@ impl WasmGadget {
     /// gadget opens it, for a picture that needs the gadget's history to hold
     /// more than the gadget's own writes put into it, such as how long ago
     /// each was made.
-    pub fn database(
-        &self,
-        workspace: &Path,
-    ) -> anyhow::Result<torchsnap_core::storage::SqlStorage> {
+    pub fn database(&self, workspace: &Path) -> anyhow::Result<torchsnap_storage::SqlStorage> {
         let source = ArchiveSource::open(&self.archive)
             .with_context(|| format!("open the archive of {}", self.id))?;
         let requests = WasmGadgetBridge::cap_requests_from_manifest(source.manifest(), &source)
@@ -115,7 +112,7 @@ impl WasmGadget {
             })
             .with_context(|| format!("{} keeps no database", self.id))?;
         let migrations: Vec<&str> = migrations.iter().map(String::as_str).collect();
-        torchsnap_core::storage::SqlStorage::open(
+        torchsnap_storage::SqlStorage::open(
             workspace
                 .join("gadget-home")
                 .join(self.id)
@@ -237,7 +234,7 @@ struct EdgePermissions {
     /// that changes where its requests go.
     http: Option<Arc<HttpCap>>,
     filesystem: Vec<String>,
-    command: Option<Vec<torchsnap_core::wasm::manifest::CommandPermissionDef>>,
+    command: Option<Vec<torchsnap_gadget_runtime::manifest::CommandPermissionDef>>,
 }
 
 impl EdgePermissions {

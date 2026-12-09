@@ -33,7 +33,7 @@ use std::time::Instant;
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
-use torchsnap_core::console::Stack;
+use torchsnap_console::Stack;
 
 /// The size at which the file is rotated.
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
@@ -325,7 +325,7 @@ impl LogFile {
                 for leftover in [temp_path(&self.path), staging_path(&self.path)] {
                     // A leftover that cannot be removed is cleared by the
                     // next compression, which starts by removing it.
-                    torchsnap_core::best_effort::discard(
+                    torchsnap_base::best_effort::discard(
                         clear_path(&leftover),
                         "the next compression clears a leftover again",
                     );
@@ -412,7 +412,7 @@ pub fn stderr_report() -> ErrorReport {
         if cfg!(debug_assertions) {
             // The logger cannot log its own failure, and a failed write
             // to stderr has nowhere left to be reported.
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 writeln!(
                     io::stderr().lock(),
                     "torchsnap: the log file cannot be written: {error}"
@@ -544,7 +544,7 @@ fn append_stacked(
     // the writer must outlive it, and the scope tells the panic hook that
     // this panic is caught.
     let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        torchsnap_core::panics::recovering(|| resolve(stack))
+        torchsnap_base::panics::recovering(|| resolve(stack))
     }));
     let Ok(frames) = resolved else {
         file.append(line);
@@ -619,7 +619,7 @@ fn writer_loop(messages: &mpsc::Receiver<Message>, file: &mut LogFile, resolve: 
             }
             Message::Flush(done) => {
                 // The asker may have stopped waiting.
-                torchsnap_core::best_effort::discard(done.send(()), "the receiver may be gone");
+                torchsnap_base::best_effort::discard(done.send(()), "the receiver may be gone");
             }
         }
     }
@@ -727,7 +727,7 @@ impl FileSink {
                 clippy::disallowed_methods,
                 reason = "flush exists to wait for the writer"
             )]
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 written.recv(),
                 "a writer that ended has nothing left to flush",
             );
@@ -740,7 +740,7 @@ impl Drop for FileSink {
         self.queue = None;
         if let Some(writer) = self.writer.take() {
             // A panic of the writer has no one left to report to.
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 writer.join(),
                 "a panic of the writer has no one left to report to",
             );

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_core::error::find_source;
+use torchsnap_base::error::find_source;
 
 #[test]
 fn a_failure_with_a_cause_shows_the_whole_chain_and_keeps_the_typed_error() {

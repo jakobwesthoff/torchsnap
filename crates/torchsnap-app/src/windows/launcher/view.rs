@@ -24,8 +24,8 @@ use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::stops::Stop;
 
 use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
-use torchsnap_core::gadgets::UserStamp;
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_builtin_gadgets::UserStamp;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_gadget_ui::{SelectTarget, Selection};
 use torchsnap_ui::text::text_field::ActiveOption;
 use torchsnap_ui_kit::{Primitive, path};
@@ -737,7 +737,7 @@ impl Launcher {
             request,
             Box::new(move |message| {
                 // A send error means the launcher closed the view.
-                torchsnap_core::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     sender.unbounded_send(message),
                     "the receiver may be gone",
                 );
@@ -1374,7 +1374,7 @@ impl Launcher {
                 Effect::OpenSettings if current => {
                     cx.defer(move |cx| {
                         // `open` logs a failure itself.
-                        torchsnap_core::best_effort::discard(
+                        torchsnap_base::best_effort::discard(
                             registry::open(
                                 OpenRequest::Settings {
                                     section: Some(gadget.to_string()),
@@ -1564,7 +1564,7 @@ impl Launcher {
         let asks = session::session(cx)
             .settings
             .read(cx)
-            .get::<torchsnap_core::settings::keys::ConfirmDestructive>();
+            .get::<torchsnap_settings::keys::ConfirmDestructive>();
         if action.destructive && asks {
             let title = entry.label.as_str().to_owned();
             let label = slots::action_label(

@@ -13,8 +13,10 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use image::DynamicImage;
-use torchsnap_core::platform::app_discovery::{self as core_apps, AppDiscoveryError};
-use torchsnap_core::platform::settings_discovery::{self as core_panes, SettingsDiscoveryError};
+use torchsnap_builtin_gadgets::platform::app_discovery::{self as core_apps, AppDiscoveryError};
+use torchsnap_builtin_gadgets::platform::settings_discovery::{
+    self as core_panes, SettingsDiscoveryError,
+};
 use torchsnap_platform::{AppDiscovery, Icons, SettingsDiscovery};
 
 /// The side in pixels icons are drawn at: the size core's icon cache

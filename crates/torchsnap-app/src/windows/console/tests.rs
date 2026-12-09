@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{ClipboardItem, TestAppContext, VisualTestContext, WindowHandle};
-use torchsnap_core::console::{Record, ThreadKey, ThreadKind};
+use torchsnap_console::{Record, ThreadKey, ThreadKind};
 
 use super::*;
 use crate::shell::spec::ShellError;
@@ -37,7 +37,7 @@ fn window(cx: &mut TestAppContext) -> (WindowHandle<ConsoleWindow>, &mut VisualT
 fn numbered(seq: u64, message: &str) -> Arc<Record> {
     let mut record = Record::new(
         Level::Info,
-        torchsnap_core::console::Origin::Host,
+        torchsnap_console::Origin::Host,
         "test",
         message,
     );
@@ -263,7 +263,7 @@ fn numbers_are_grouped_by_thousands() {
 #[test]
 fn the_counter_names_shown_total_and_missed() {
     let mut view = View::new();
-    view.apply(torchsnap_core::console::Batch {
+    view.apply(torchsnap_console::Batch {
         records: vec![numbered(1, "a"), numbered(2, "b")],
         missed: 3,
     });
@@ -274,7 +274,7 @@ fn the_counter_names_shown_total_and_missed() {
 #[test]
 fn the_counter_is_a_status_with_its_text_as_the_label() {
     let mut view = View::new();
-    view.apply(torchsnap_core::console::Batch {
+    view.apply(torchsnap_console::Batch {
         records: vec![numbered(1, "a"), numbered(2, "b")],
         missed: 3,
     });
@@ -313,7 +313,7 @@ fn the_list_is_a_labelled_list_box() {
 fn an_empty_list_says_why() {
     let mut view = View::new();
     assert_eq!(empty_text(&view).as_deref(), Some("No records yet"));
-    view.apply(torchsnap_core::console::Batch {
+    view.apply(torchsnap_console::Batch {
         records: vec![numbered(1, "a")],
         missed: 0,
     });
@@ -545,7 +545,7 @@ fn selected(handle: WindowHandle<ConsoleWindow>, visual: &mut VisualTestContext)
 fn sourced(seq: u64, gadget: Option<&str>, op: Option<u64>) -> Arc<Record> {
     let mut record = Record::new(
         Level::Info,
-        torchsnap_core::console::Origin::Host,
+        torchsnap_console::Origin::Host,
         "test",
         format!("record {seq}"),
     );
@@ -1546,7 +1546,7 @@ fn open_in_utc(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) {
 fn timed(seq: u64, gadget: Option<&str>) -> Arc<Record> {
     let mut record = Record::new(
         Level::Error,
-        torchsnap_core::console::Origin::Host,
+        torchsnap_console::Origin::Host,
         "test",
         format!("record {seq}"),
     );
@@ -1835,10 +1835,10 @@ fn long_path() -> String {
 }
 
 fn rich(seq: u64) -> Arc<Record> {
-    use torchsnap_core::console::Value;
+    use torchsnap_console::Value;
     let mut record = Record::new(
         Level::Info,
-        torchsnap_core::console::Origin::Host,
+        torchsnap_console::Origin::Host,
         "test",
         format!(
             "a long message that has to wrap because it is longer than the message column is wide, record {seq}, and then some more words to be sure"
@@ -2374,14 +2374,14 @@ fn a_selected_row_taller_than_the_list_does_not_block_the_arrow_keys(cx: &mut Te
 fn detailed(seq: u64) -> Arc<Record> {
     let mut record = Record::new(
         Level::Error,
-        torchsnap_core::console::Origin::Host,
+        torchsnap_console::Origin::Host,
         "test",
         format!("record {seq}"),
     );
     record.seq = seq;
     record.details = vec![
-        torchsnap_core::console::Detail::text_named("request", "GET /\nHost: x"),
-        torchsnap_core::console::Detail::stack(torchsnap_core::console::Stack::capture_unbudgeted()),
+        torchsnap_console::Detail::text_named("request", "GET /\nHost: x"),
+        torchsnap_console::Detail::stack(torchsnap_console::Stack::capture_unbudgeted()),
     ];
     Arc::new(record)
 }
@@ -2420,8 +2420,8 @@ fn a_row_with_details_shows_one_chip_per_detail_and_a_plain_row_none(cx: &mut Te
 fn a_row_with_details_says_so_in_its_label() {
     let mut record = (*numbered(1, "boom")).clone();
     record.details = vec![
-        torchsnap_core::console::Detail::text_named("request", "x"),
-        torchsnap_core::console::Detail::text_named("stack", "y"),
+        torchsnap_console::Detail::text_named("request", "x"),
+        torchsnap_console::Detail::text_named("stack", "y"),
     ];
     let label = rows::row_label(
         &record,
@@ -2516,7 +2516,7 @@ fn a_second_copy_while_one_waits_replaces_it(cx: &mut TestAppContext) {
 
     visual.simulate_keystrokes("down down c c");
     assert!(clipboard_text(visual).is_none(), "the copies still wait");
-    torchsnap_core::best_effort::discard(release.send(()), "the gate may be gone");
+    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
     visual.run_until_parked();
 
     let copies = handle
@@ -2763,7 +2763,7 @@ fn after_the_front_evicts_the_new_first_row_loses_its_divider_and_the_list_stays
     // Record 1 is on the first day, all others on the second, so record 2
     // carries the divider until record 1 leaves.
     let mut records = vec![at_millis(1, 1000)];
-    let total = torchsnap_core::console::MAX_ROWS as u64;
+    let total = torchsnap_console::MAX_ROWS as u64;
     records.extend((2..=total).map(|seq| at_millis(seq, DAY_MILLIS + seq)));
     fake.send(records, 0);
     visual.run_until_parked();
@@ -3131,7 +3131,7 @@ fn console_with_threaded_rows(
     let mut short = Arc::unwrap_or_clone(in_threads(3, &[session(3)]));
     short.fields = vec![(
         "status".into(),
-        torchsnap_core::console::Value::Text("200".into()),
+        torchsnap_console::Value::Text("200".into()),
     )];
     fake.send(
         vec![

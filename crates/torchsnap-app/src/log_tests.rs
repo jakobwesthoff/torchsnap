@@ -74,14 +74,14 @@ fn stderr_takes_torchsnap_from_info_and_dependencies_from_warn() {
         stderr_threshold("torchsnap_app::windows::launcher"),
         Level::Info
     );
-    assert_eq!(stderr_threshold("torchsnap_core::gadget_host"), Level::Info);
+    assert_eq!(stderr_threshold("torchsnap_gadget_host"), Level::Info);
     assert_eq!(stderr_threshold("gpui::window"), Level::Warn);
     assert_eq!(stderr_threshold("wasmtime"), Level::Warn);
 }
 
 #[test]
 fn the_collector_takes_torchsnap_at_every_level_and_dependencies_from_warn() {
-    assert_eq!(sink_threshold("torchsnap_core::icons"), Level::Trace);
+    assert_eq!(sink_threshold("torchsnap_images::icons"), Level::Trace);
     assert_eq!(sink_threshold("gpui::window"), Level::Warn);
 }
 
@@ -89,7 +89,12 @@ fn the_collector_takes_torchsnap_at_every_level_and_dependencies_from_warn() {
 fn a_collecting_logger_forwards_by_the_collector_rule() {
     let (logger, sink) = collecting_logger();
 
-    write(&logger, Level::Trace, "torchsnap_core::icons", "own trace");
+    write(
+        &logger,
+        Level::Trace,
+        "torchsnap_images::icons",
+        "own trace",
+    );
     write(&logger, Level::Debug, "wasmtime", "dependency debug");
     write(&logger, Level::Warn, "wasmtime", "dependency warn");
 
@@ -98,7 +103,7 @@ fn a_collecting_logger_forwards_by_the_collector_rule() {
         [
             (
                 Level::Trace,
-                "torchsnap_core::icons".into(),
+                "torchsnap_images::icons".into(),
                 "own trace".into()
             ),
             (Level::Warn, "wasmtime".into(), "dependency warn".into()),
@@ -267,7 +272,7 @@ fn the_logger_answers_enabled_by_the_chosen_level() {
     let own = |level| {
         Metadata::builder()
             .level(level)
-            .target("torchsnap_core::icons")
+            .target("torchsnap_images::icons")
             .build()
     };
 
@@ -295,7 +300,7 @@ fn with_the_file_off_nothing_is_written_and_no_file_is_created() {
     for level in [Level::Error, Level::Warn, Level::Trace] {
         let own = Metadata::builder()
             .level(level)
-            .target("torchsnap_core::icons")
+            .target("torchsnap_images::icons")
             .build();
         assert!(!logger.enabled(&own), "{level}");
     }
@@ -389,7 +394,7 @@ fn a_record_with_key_values_is_visited_once_by_the_logger() {
     logger.log(
         &Record::builder()
             .level(Level::Warn)
-            .target("torchsnap_core::icons")
+            .target("torchsnap_images::icons")
             .args(format_args!("icon extraction failed"))
             .key_values(&pairs)
             .build(),
@@ -565,7 +570,7 @@ fn a_log_crate_record_is_one_line_without_a_forged_second_line_and_keeps_its_url
     write(
         &logger,
         Level::Warn,
-        "torchsnap_core::gadget_host",
+        "torchsnap_gadget_host",
         "fetch failed (https://h.invalid/?key=SECRET)\n2026-11-17T10:00:00+01:00 ERROR forged: boom",
     );
 
@@ -741,9 +746,9 @@ const SAMPLE: &str = "   0: std::backtrace::Backtrace::force_capture\n\
                           at crates/torchsnap-app/src/crash.rs:1:1\n\
                           2: std::panicking::panic_with_hook\n\
                           3: core::panicking::panic_fmt\n\
-                          4: torchsnap_core::settings::dispatch::guarded\n\
+                          4: torchsnap_settings::dispatch::guarded\n\
                           at crates/torchsnap-core/src/settings/dispatch.rs:103:9\n\
-                          5: torchsnap_core::gadget_host::submit\n\
+                          5: torchsnap_gadget_host::submit\n\
                           6: test::run_test\n";
 
 #[test]
@@ -752,9 +757,9 @@ fn frames_carry_their_source_position() {
     assert_eq!(frames.len(), 7);
     assert_eq!(
         frames[4],
-        "torchsnap_core::settings::dispatch::guarded (crates/torchsnap-core/src/settings/dispatch.rs:103:9)"
+        "torchsnap_settings::dispatch::guarded (crates/torchsnap-core/src/settings/dispatch.rs:103:9)"
     );
-    assert_eq!(frames[5], "torchsnap_core::gadget_host::submit");
+    assert_eq!(frames[5], "torchsnap_gadget_host::submit");
 }
 
 #[test]
@@ -762,7 +767,7 @@ fn a_file_stack_starts_at_the_panicking_code_and_is_one_line() {
     let stack = file_stack(SAMPLE);
 
     assert!(
-        stack.starts_with("torchsnap_core::settings::dispatch::guarded (crates/"),
+        stack.starts_with("torchsnap_settings::dispatch::guarded (crates/"),
         "{stack}"
     );
     assert!(!stack.contains("force_capture"), "{stack}");
@@ -1753,7 +1758,7 @@ fn a_log_crate_warn_shows_its_key_values_query_included() {
 fn a_log_crate_record_about_a_gadget_names_it_like_a_host_record_does() {
     let record = Record::builder()
         .level(Level::Warn)
-        .target("torchsnap_core::icons")
+        .target("torchsnap_images::icons")
         .args(format_args!("icon extraction failed"))
         .key_values(&[("gadget", "emoji"), ("size", "32")])
         .build();
@@ -1762,7 +1767,7 @@ fn a_log_crate_record_about_a_gadget_names_it_like_a_host_record_does() {
 
     assert_eq!(
         line,
-        "2026-11-18T10:00:00+01:00 WARN torchsnap_core::icons [gadget:emoji]: icon extraction failed size=32"
+        "2026-11-18T10:00:00+01:00 WARN torchsnap_images::icons [gadget:emoji]: icon extraction failed size=32"
     );
 }
 
@@ -1851,8 +1856,8 @@ fn a_collecting_logger_captures_errors_and_warnings_and_nothing_below() {
     let _serial = stack_serial();
     let (logger, sink) = collecting_logger();
 
-    write(&logger, Level::Trace, "torchsnap_core::icons", "trace");
-    write(&logger, Level::Info, "torchsnap_core::icons", "info");
+    write(&logger, Level::Trace, "torchsnap_images::icons", "trace");
+    write(&logger, Level::Info, "torchsnap_images::icons", "info");
     write(&logger, Level::Warn, "wasmtime", "dependency warn");
     write(&logger, Level::Error, "torchsnap_app::tray", "error");
 
@@ -1958,7 +1963,7 @@ fn a_warning_about_a_gadget_carries_no_stack() {
     logger.log(
         &Record::builder()
             .level(Level::Warn)
-            .target("torchsnap_core::icons")
+            .target("torchsnap_images::icons")
             .args(format_args!("icon extraction failed"))
             .key_values(&[("gadget", "emoji")])
             .build(),

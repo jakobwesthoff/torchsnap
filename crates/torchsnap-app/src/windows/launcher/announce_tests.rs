@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::test_support::ids::gid;
-use torchsnap_core::wasm::manifest::ItemId;
+use torchsnap_gadget_runtime::manifest::ItemId;
 
 fn entry(title: &str, subtitle: Option<&str>) -> SourcedEntry {
     SourcedEntry {

@@ -7,7 +7,7 @@
 //! will do. A gadget never hears Escape and cannot hold it back. The
 //! user's Escape setting picks one of three tables.
 
-pub(super) use torchsnap_core::settings::keys::EscapeMode;
+pub(super) use torchsnap_settings::keys::EscapeMode;
 
 /// How what the launcher shows came about, which decides where Escape
 /// leads once the query is empty.

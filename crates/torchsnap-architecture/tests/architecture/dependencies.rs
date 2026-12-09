@@ -111,8 +111,8 @@ struct CrateRule {
     direct_bans: &'static [&'static str],
 }
 
-/// What every crate split out of core bans, as core itself does: no UI
-/// toolkit and none of the crates that sit above core (ADR 33).
+/// What every crate of the core family bans: no UI toolkit and none of
+/// the crates that sit above the family (ADR 33).
 const CORE_FAMILY_BANS: &[&str] = &[
     "gpui*",
     "torchsnap-platform",
@@ -130,14 +130,13 @@ const CORE_FAMILY_DIRECT_BANS: &[&str] = &["objc2*"];
 /// `objc2`, so `objc2` is banned only as a direct dependency.
 const CRATE_RULES: &[CrateRule] = &[
     CrateRule {
-        name: "torchsnap-core",
-        transitive_bans: CORE_FAMILY_BANS,
-        may_use: &[],
-        direct_bans: CORE_FAMILY_DIRECT_BANS,
-    },
-    CrateRule {
         name: "torchsnap-platform",
-        transitive_bans: &["gpui*", "torchsnap-core", "torchsnap-ui", "torchsnap-app"],
+        transitive_bans: &[
+            "gpui*",
+            "torchsnap-gadget-host",
+            "torchsnap-ui",
+            "torchsnap-app",
+        ],
         may_use: &[],
         direct_bans: &[],
     },
@@ -405,8 +404,8 @@ fn test_support_users(graph: &Graph) -> Vec<String> {
 /// directly, which is the layering of ADR 33: `base` at the bottom, the
 /// foundation (`console`, `storage`, `settings`) above it, then the host
 /// contract (`host-api`), the services built on it (`images`, `network`,
-/// `caps`), the runtime and the built-in gadgets, the gadget host and, on
-/// top of all, the `torchsnap-core` facade. `updates`, `control` and
+/// `caps`), the runtime and the built-in gadgets and, on top of all, the
+/// gadget host. `updates`, `control` and
 /// `install` are leaves that nothing in the family depends on. A crate
 /// may not depend on one that sits above it, and a dependency that is not
 /// listed is a new edge that needs a decision.
@@ -543,27 +542,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "torchsnap-core",
-        &[
-            "torchsnap-base",
-            "torchsnap-builtin-gadgets",
-            "torchsnap-caps",
-            "torchsnap-console",
-            "torchsnap-gadget-host",
-            "torchsnap-gadget-manifest",
-            "torchsnap-gadget-runtime",
-            "torchsnap-gadget-source",
-            "torchsnap-gadget-sql",
-            "torchsnap-gadget-ui",
-            "torchsnap-host-api",
-            "torchsnap-images",
-            "torchsnap-markdown",
-            "torchsnap-network",
-            "torchsnap-settings",
-            "torchsnap-storage",
-        ],
-    ),
-    (
         "torchsnap-updates",
         &["torchsnap-base", "torchsnap-settings"],
     ),
@@ -666,9 +644,9 @@ mod planted {
     /// build it for `wasm32-wasip2`: it may depend on no crate of the
     /// workspace but the kit, and on no GPUI crate.
     #[test]
-    fn the_model_crate_depending_on_core_the_ui_crate_or_gpui_is_caught() {
+    fn the_model_crate_depending_on_the_gadget_host_the_ui_crate_or_gpui_is_caught() {
         let graph = graph(&[
-            ("torchsnap-gadget-ui", "torchsnap-core"),
+            ("torchsnap-gadget-ui", "torchsnap-gadget-host"),
             ("torchsnap-gadget-ui", "helper"),
             ("helper", "gpui"),
         ]);
@@ -678,15 +656,15 @@ mod planted {
             violations,
             [
                 "torchsnap-gadget-ui depends on gpui (banned: gpui*)",
-                "torchsnap-gadget-ui depends on torchsnap-core (banned: torchsnap-*)",
+                "torchsnap-gadget-ui depends on torchsnap-gadget-host (banned: torchsnap-*)",
             ]
         );
     }
 
     #[test]
-    fn the_sql_rules_crate_depending_on_core_or_gpui_is_caught() {
+    fn the_sql_rules_crate_depending_on_the_gadget_host_or_gpui_is_caught() {
         let graph = graph(&[
-            ("torchsnap-gadget-sql", "torchsnap-core"),
+            ("torchsnap-gadget-sql", "torchsnap-gadget-host"),
             ("torchsnap-gadget-sql", "torchsnap-gadget-ui"),
             ("torchsnap-gadget-sql", "helper"),
             ("helper", "gpui"),
@@ -697,15 +675,15 @@ mod planted {
             violations,
             [
                 "torchsnap-gadget-sql depends on gpui (banned: gpui*)",
-                "torchsnap-gadget-sql depends on torchsnap-core (banned: torchsnap-*)",
+                "torchsnap-gadget-sql depends on torchsnap-gadget-host (banned: torchsnap-*)",
             ]
         );
     }
 
     #[test]
-    fn the_manifest_rules_crate_depending_on_core_or_gpui_is_caught() {
+    fn the_manifest_rules_crate_depending_on_the_gadget_host_or_gpui_is_caught() {
         let graph = graph(&[
-            ("torchsnap-gadget-manifest", "torchsnap-core"),
+            ("torchsnap-gadget-manifest", "torchsnap-gadget-host"),
             ("torchsnap-gadget-manifest", "torchsnap-gadget-ui"),
             ("torchsnap-gadget-manifest", "helper"),
             ("helper", "gpui"),
@@ -716,19 +694,22 @@ mod planted {
             violations,
             [
                 "torchsnap-gadget-manifest depends on gpui (banned: gpui*)",
-                "torchsnap-gadget-manifest depends on torchsnap-core (banned: torchsnap-*)",
+                "torchsnap-gadget-manifest depends on torchsnap-gadget-host (banned: torchsnap-*)",
                 "torchsnap-gadget-manifest depends on torchsnap-gadget-ui (banned: torchsnap-*)",
             ]
         );
     }
 
     #[test]
-    fn a_transitive_gpui_dependency_of_core_is_caught() {
-        let graph = graph(&[("torchsnap-core", "helper"), ("helper", "gpui_macos")]);
+    fn a_transitive_gpui_dependency_of_the_gadget_host_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-host", "helper"),
+            ("helper", "gpui_macos"),
+        ]);
         let violations = dependency_violations(&graph, CRATE_RULES);
         assert_eq!(
             violations,
-            ["torchsnap-core depends on gpui_macos (banned: gpui*)"]
+            ["torchsnap-gadget-host depends on gpui_macos (banned: gpui*)"]
         );
     }
 
@@ -757,8 +738,8 @@ mod planted {
     }
 
     #[test]
-    fn platform_depending_on_core_is_caught() {
-        let graph = graph(&[("torchsnap-platform", "torchsnap-core")]);
+    fn platform_depending_on_the_gadget_host_is_caught() {
+        let graph = graph(&[("torchsnap-platform", "torchsnap-gadget-host")]);
         assert_eq!(dependency_violations(&graph, CRATE_RULES).len(), 1);
     }
 
@@ -816,7 +797,7 @@ mod planted {
     fn a_crate_with_a_may_use_list_depending_on_any_other_torchsnap_crate_is_caught() {
         let graph = graph(&[
             ("torchsnap-ui", "torchsnap-ui-kit"),
-            ("torchsnap-ui", "torchsnap-core"),
+            ("torchsnap-ui", "torchsnap-gadget-host"),
             ("torchsnap-ui", "torchsnap-new"),
             ("torchsnap-markdown", "torchsnap-new"),
             ("torchsnap-gadget-ui", "torchsnap-new"),
@@ -835,7 +816,7 @@ mod planted {
                 "torchsnap-gadget-ui depends on torchsnap-new (banned: torchsnap-*)",
                 "torchsnap-gadget-ui-host depends on torchsnap-new (banned: torchsnap-*)",
                 "torchsnap-markdown depends on torchsnap-new (banned: torchsnap-*)",
-                "torchsnap-ui depends on torchsnap-core (banned: torchsnap-*)",
+                "torchsnap-ui depends on torchsnap-gadget-host (banned: torchsnap-*)",
                 "torchsnap-ui depends on torchsnap-new (banned: torchsnap-*)",
             ]
         );
@@ -847,10 +828,10 @@ mod planted {
     fn the_author_tool_may_use_the_manifest_rules_only() {
         let allowed = graph(&[("torchsnap-gadget-tool", "torchsnap-gadget-manifest")]);
         assert!(dependency_violations(&allowed, CRATE_RULES).is_empty());
-        let banned = graph(&[("torchsnap-gadget-tool", "torchsnap-core")]);
+        let banned = graph(&[("torchsnap-gadget-tool", "torchsnap-gadget-host")]);
         assert_eq!(
             dependency_violations(&banned, CRATE_RULES),
-            ["torchsnap-gadget-tool depends on torchsnap-core (banned: torchsnap-*)"]
+            ["torchsnap-gadget-tool depends on torchsnap-gadget-host (banned: torchsnap-*)"]
         );
     }
 
@@ -861,7 +842,7 @@ mod planted {
         let allowed = graph(&[("torchsnap-gadget-ui-host", "torchsnap-gadget-ui")]);
         assert!(dependency_violations(&allowed, CRATE_RULES).is_empty());
         let banned = graph(&[
-            ("torchsnap-gadget-ui-host", "torchsnap-core"),
+            ("torchsnap-gadget-ui-host", "torchsnap-gadget-host"),
             ("torchsnap-gadget-ui-host", "helper"),
             ("helper", "gpui"),
         ]);
@@ -871,7 +852,7 @@ mod planted {
             violations,
             [
                 "torchsnap-gadget-ui-host depends on gpui (banned: gpui*)",
-                "torchsnap-gadget-ui-host depends on torchsnap-core (banned: torchsnap-*)",
+                "torchsnap-gadget-ui-host depends on torchsnap-gadget-host (banned: torchsnap-*)",
             ]
         );
     }

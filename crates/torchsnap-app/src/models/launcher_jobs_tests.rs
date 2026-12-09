@@ -5,12 +5,12 @@
 use crate::test_support::ids::{address, gid};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::TestAppContext;
-use torchsnap_core::image_pool::{DecodeSource, HUNG_THRESHOLD};
-use torchsnap_core::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
+use torchsnap_base::runtime::{DEFAULT_RUNTIME_THREAD, IMAGE_DECODE_THREAD};
+use torchsnap_images::image_pool::{DecodeSource, HUNG_THRESHOLD};
 
 use super::*;
 use crate::ports::launcher::{IconBytes, SearchHandle, SearchSink};
@@ -29,7 +29,7 @@ impl LauncherPort for Unreachable {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("a lost job never runs")
     }
@@ -40,7 +40,7 @@ impl LauncherPort for Unreachable {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("a lost job never runs")
     }
@@ -62,7 +62,7 @@ impl LauncherPort for Unreachable {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -212,7 +212,7 @@ impl LauncherPort for HungIcons {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         *self.action_thread.lock().expect("no panic holds the lock") =
             std::thread::current().name().map(str::to_owned);
@@ -225,7 +225,7 @@ impl LauncherPort for HungIcons {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         *self.action_thread.lock().expect("no panic holds the lock") =
             std::thread::current().name().map(str::to_owned);
@@ -263,7 +263,7 @@ impl LauncherPort for HungIcons {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -306,8 +306,8 @@ fn icon(path: &str) -> Icon {
 
 /// Holds the threads of `pool` and the room it has left, so that no
 /// further job gets a thread.
-fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<torchsnap_core::image_pool::PoolJob<()>> {
-    (0..torchsnap_core::image_pool::MAX_PENDING)
+fn fill(pool: PrivatePool, gate: &Arc<Gate>) -> Vec<torchsnap_images::image_pool::PoolJob<()>> {
+    (0..torchsnap_images::image_pool::MAX_PENDING)
         .map(|_| {
             let gate = gate.clone();
             pool.pool()
@@ -525,7 +525,7 @@ impl LauncherPort for SomeHung {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("the tests run no action")
     }
@@ -536,7 +536,7 @@ impl LauncherPort for SomeHung {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
+        _: torchsnap_builtin_gadgets::UserStamp,
     ) -> Result<PostAction, SharedError> {
         unreachable!("the tests run no action")
     }
@@ -570,7 +570,7 @@ impl LauncherPort for SomeHung {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }

@@ -60,8 +60,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, AppContext as _, Context, Entity, EventEmitter, Subscription, Task};
 use serde_json::Value;
-use torchsnap_core::settings::keys::{self, SettingKey};
-use torchsnap_core::settings::{SettingChange, WriteTag};
+use torchsnap_settings::keys::{self, SettingKey};
+use torchsnap_settings::{SettingChange, WriteTag};
 
 use crate::bridge::call::BlockingPool;
 use crate::bridge::pump::{self, Broadcast};

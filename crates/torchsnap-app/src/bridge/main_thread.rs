@@ -20,7 +20,7 @@ use std::time::Duration;
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::{App, Global};
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 
 /// How long `ask` waits for the main thread, the same wait the 0.16
 /// launcher snapshot had.
@@ -153,7 +153,7 @@ impl MainThread {
         if self.is_closing() {
             return;
         }
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.sender.unbounded_send(Box::new(f)),
             "the receiver may be gone",
         );
@@ -195,7 +195,7 @@ impl MainThread {
                 if skip.load(Ordering::SeqCst) {
                     return;
                 }
-                torchsnap_core::best_effort::discard(reply.send(f(cx)), "the receiver may be gone");
+                torchsnap_base::best_effort::discard(reply.send(f(cx)), "the receiver may be gone");
             }))
             .map_err(|_| BridgeError::ShuttingDown)?;
         #[expect(

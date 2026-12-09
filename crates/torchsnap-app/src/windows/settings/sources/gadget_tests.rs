@@ -10,8 +10,8 @@ use gpui::{
     TestAppContext, VisualTestContext, Window, div, px,
 };
 use serde_json::json;
-use torchsnap_core::error::SharedError;
-use torchsnap_core::settings::page::{ActionStyle, Item, Section, SettingsPage};
+use torchsnap_base::error::SharedError;
+use torchsnap_settings::page::{ActionStyle, Item, Section, SettingsPage};
 
 use super::*;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};

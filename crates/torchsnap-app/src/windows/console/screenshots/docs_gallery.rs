@@ -18,7 +18,7 @@ use gpui::{
     App, AppContext as _, HeadlessAppContext, Window, WindowAppearance, WindowHandle, px, size,
 };
 use image::RgbaImage;
-use torchsnap_core::console::{Level, Origin, Record, ThreadKey, ThreadKind};
+use torchsnap_console::{Level, Origin, Record, ThreadKey, ThreadKind};
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 

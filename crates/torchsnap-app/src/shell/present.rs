@@ -13,7 +13,7 @@ use gpui::{
     App, Bounds, DisplayId, Pixels, Point, Size, Window, WindowBounds, WindowOptions, point, px,
 };
 use raw_window_handle::RawWindowHandle;
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 use torchsnap_platform::{MainThreadPlatform, Rect, Screen};
 
 use super::surface::Surface;

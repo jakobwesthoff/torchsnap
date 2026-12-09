@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! What a gadget's SQL may use, shared by the host (`torchsnap-core`) and
+//! What a gadget's SQL may use, shared by the host crates and
 //! the SQL fake of the gadget SDK's `testing` feature: the confinement of
 //! every connection, the pragma and function allowlists of a gadget's
 //! connection, the replacements of the functions it may not call, the

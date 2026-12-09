@@ -29,11 +29,11 @@ use gpui::{
     Subscription, Text, Window, div, px,
 };
 use torchsnap_control::host::BuildInfo;
-use torchsnap_core::settings::keys::{
+use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
+use torchsnap_settings::keys::{
     ConfirmDestructive, EscapeMode, GlobalShortcut, LauncherEscape, SettingKey as _, ShowInDock,
     UpdatesAutomaticChecks,
 };
-use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};

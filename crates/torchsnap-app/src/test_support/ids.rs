@@ -5,7 +5,7 @@
 //! Ids built from literals for the fakes and the tests. A literal that
 //! breaks the id rule fails the test that wrote it.
 
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId, ItemId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId, ItemId};
 
 /// The gadget id `id`.
 pub fn gid(id: &str) -> GadgetId {

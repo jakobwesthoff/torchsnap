@@ -16,7 +16,7 @@ pub mod update;
 
 use std::fmt;
 
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 
 /// What a view may show of a failed port call. `message` is the sentence
 /// for the user. A failure that has a real error keeps it as `cause`, and

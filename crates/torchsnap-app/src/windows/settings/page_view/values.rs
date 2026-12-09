@@ -7,7 +7,7 @@
 //! the rules get plain unit tests.
 
 use serde_json::Value;
-use torchsnap_core::settings::page::{ChoiceOption, Condition};
+use torchsnap_settings::page::{ChoiceOption, Condition};
 
 /// A toggle's state. Anything but a boolean reads as off.
 pub fn read_toggle(stored: Option<&Value>) -> bool {

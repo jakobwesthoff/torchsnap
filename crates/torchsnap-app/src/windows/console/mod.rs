@@ -25,7 +25,7 @@ use gpui::{
     Global, InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled,
     Subscription, Window, WindowOptions, actions, div, px,
 };
-use torchsnap_core::console::{Level, Record, Source, View};
+use torchsnap_console::{Level, Record, Source, View};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::actions::{FocusCycling as _, keep_focus};
 use torchsnap_ui::controls::select::{Select, SelectOption};

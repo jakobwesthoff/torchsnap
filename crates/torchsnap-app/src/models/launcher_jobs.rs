@@ -20,9 +20,9 @@ use std::time::Duration;
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{App, ImageFormat, RenderImage, Task};
-use torchsnap_core::error::{Chain, SharedError};
-use torchsnap_core::image_pool::DecodeSource;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_base::error::{Chain, SharedError};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
+use torchsnap_images::image_pool::DecodeSource;
 use torchsnap_ui::image::{DecodeRefusal, Fit, decode_box};
 
 use crate::bridge::call::BlockingPool;
@@ -112,7 +112,7 @@ impl LauncherJobs {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        stamp: torchsnap_core::gadgets::UserStamp,
+        stamp: torchsnap_builtin_gadgets::UserStamp,
         cx: &App,
     ) -> Task<Result<PostAction, SharedError>> {
         let port = self.port.clone();
@@ -134,7 +134,7 @@ impl LauncherJobs {
         key: &str,
         serial: u64,
         slot: Slot,
-        stamp: torchsnap_core::gadgets::UserStamp,
+        stamp: torchsnap_builtin_gadgets::UserStamp,
         cx: &App,
     ) -> Task<Result<PostAction, SharedError>> {
         let port = self.port.clone();

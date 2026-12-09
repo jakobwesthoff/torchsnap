@@ -12,7 +12,7 @@
 //!
 //! [`LauncherPort::activate`]: crate::ports::launcher::LauncherPort::activate
 
-use torchsnap_core::gadgets::UserStamp;
+use torchsnap_builtin_gadgets::UserStamp;
 
 /// A key press or click that runs a view's action, by its interaction's
 /// stamp.

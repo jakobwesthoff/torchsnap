@@ -5,18 +5,18 @@
 use std::time::Duration;
 
 use super::*;
-use torchsnap_core::console::{Origin, ThreadKind};
+use torchsnap_console::{Origin, ThreadKind};
 
 fn record() -> Record {
     let mut record = Record::new(Level::Info, Origin::Host, "gadget.load", "Loaded");
     record.fields = vec![
         (
             "version".into(),
-            torchsnap_core::console::Value::Text("0.2.0".into()),
+            torchsnap_console::Value::Text("0.2.0".into()),
         ),
         (
             "compile".into(),
-            torchsnap_core::console::Value::Duration(Duration::from_millis(38)),
+            torchsnap_console::Value::Duration(Duration::from_millis(38)),
         ),
     ];
     record

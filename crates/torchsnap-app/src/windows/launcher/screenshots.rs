@@ -11,7 +11,7 @@ mod docs_gallery;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::Slot;
 
 use crate::test_support::ids::gid;
@@ -21,7 +21,7 @@ use gpui::{
     size,
 };
 use image::RgbaImage;
-use torchsnap_core::views::ParsedMarkdown;
+use torchsnap_host_api::views::ParsedMarkdown;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::test_support::screenshot::{Scene, Tolerance, assert_matches_reference, capture};
 use torchsnap_ui::theme::Theme;
@@ -76,8 +76,8 @@ impl LauncherPort for FixtureBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
@@ -87,8 +87,8 @@ impl LauncherPort for FixtureBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
@@ -115,7 +115,7 @@ impl LauncherPort for FixtureBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -157,8 +157,8 @@ impl LauncherPort for InlineFixtureBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
@@ -168,8 +168,8 @@ impl LauncherPort for InlineFixtureBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
@@ -190,7 +190,7 @@ impl LauncherPort for InlineFixtureBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }
@@ -426,8 +426,8 @@ impl LauncherPort for ViewFixtureBackend {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
@@ -437,8 +437,8 @@ impl LauncherPort for ViewFixtureBackend {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<crate::ports::launcher::PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<crate::ports::launcher::PostAction, torchsnap_base::error::SharedError> {
         Ok(crate::ports::launcher::PostAction::KeepOpen)
     }
 
@@ -484,7 +484,7 @@ impl LauncherPort for ViewFixtureBackend {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         Some(1)
     }
@@ -1327,7 +1327,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
             let settings = super::tests::test_settings(cx);
             // The confirmation scene asks, as a user who turned that on.
             settings.update(cx, |settings, cx| {
-                settings.set::<torchsnap_core::settings::keys::ConfirmDestructive>(true, cx);
+                settings.set::<torchsnap_settings::keys::ConfirmDestructive>(true, cx);
             });
             cx.set_global(
                 LauncherWindow::new(
@@ -1768,7 +1768,7 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             settings.update(cx, |settings, cx| {
-                settings.set::<torchsnap_core::settings::keys::ConfirmDestructive>(true, cx);
+                settings.set::<torchsnap_settings::keys::ConfirmDestructive>(true, cx);
             });
             let empty_trash = SourcedEntry {
                 source: gid("fixture"),

@@ -205,8 +205,8 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        torchsnap_core::best_effort::discard(self.child.kill(), "test cleanup");
-        torchsnap_core::best_effort::discard(self.child.wait(), "test cleanup");
+        torchsnap_base::best_effort::discard(self.child.kill(), "test cleanup");
+        torchsnap_base::best_effort::discard(self.child.wait(), "test cleanup");
         // The socket directory of a profile lies outside the profile, in
         // `ts-<hash>` below the user's temporary directory (or in
         // `torchsnap-<uid>-<hash>` below `/tmp` when that directory
@@ -218,7 +218,7 @@ impl Drop for Instance {
                 name.starts_with("ts-") || name.starts_with("torchsnap-")
             })
         {
-            torchsnap_core::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
+            torchsnap_base::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
         }
     }
 }

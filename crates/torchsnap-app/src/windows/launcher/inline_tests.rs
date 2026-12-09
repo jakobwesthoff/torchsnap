@@ -14,7 +14,7 @@ use crate::test_support::ids::gid;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Mutex;
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point};
@@ -58,8 +58,8 @@ impl LauncherPort for InlinePort {
         &self,
         entry: &EntryRef,
         slot: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         self.rows
             .lock()
             .expect("no test thread panics while holding the lock")
@@ -73,14 +73,14 @@ impl LauncherPort for InlinePort {
         key: &str,
         serial: u64,
         slot: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         self.inlines
             .lock()
             .expect("no test thread panics while holding the lock")
             .push((owner.to_string(), key.to_owned(), serial, slot));
         if key == "failing" {
-            return Err(torchsnap_core::error::SharedError::msg("boom"));
+            return Err(torchsnap_base::error::SharedError::msg("boom"));
         }
         if key == "opening" {
             return Ok(PostAction::OpenView(crate::ports::launcher::ViewAsk {
@@ -109,7 +109,7 @@ impl LauncherPort for InlinePort {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }

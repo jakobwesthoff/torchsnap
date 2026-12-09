@@ -7,7 +7,7 @@ rust-version = "1.100"
 publish = false
 description = "What a gadget's SQL may use: the allowlists, the function replacements, the limits and the size bound that the host and the SDK's SQL fake put on a gadget's connection"
 
-# Native only: `torchsnap-core` takes it, and the SDK under its `testing`
+# Native only: the host crates take it, and the SDK under its `testing`
 # feature. On the gadgets' `wasm32-wasip2` the crate is empty and takes no
 # dependency, so a check of the whole gadgets workspace for that target
 # builds no SQLite.

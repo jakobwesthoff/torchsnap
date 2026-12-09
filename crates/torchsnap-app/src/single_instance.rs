@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui::App;
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 use torchsnap_platform::{ForwardedLaunch, InstanceRole, SingleInstance};
 
 use crate::bridge::open_intake::{self, OpenIntake};

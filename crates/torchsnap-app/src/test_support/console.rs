@@ -11,7 +11,7 @@ use futures::channel::mpsc;
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
-use torchsnap_core::console::{Batch, Level, Origin, Record};
+use torchsnap_console::{Batch, Level, Origin, Record};
 
 use crate::ports::console::{ConsolePort, CrashNote};
 
@@ -85,7 +85,7 @@ impl FakeConsole {
     pub fn send(&self, records: Vec<Arc<Record>>, missed: u64) {
         let state = self.state();
         for sender in &state.senders {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 sender.unbounded_send(Batch {
                     records: records.clone(),
                     missed,
@@ -146,7 +146,7 @@ impl ConsolePort for FakeConsole {
         }
         let (sender, receiver) = mpsc::unbounded();
         if !state.history.is_empty() {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 sender.unbounded_send(Batch {
                     records: state.history.clone(),
                     missed: 0,
@@ -189,9 +189,9 @@ impl ConsolePort for FakeConsole {
         async move {
             if let Some(gate) = gate {
                 // A dropped sender releases the gate as well.
-                torchsnap_core::best_effort::discard(gate.await, "a dropped sender releases");
+                torchsnap_base::best_effort::discard(gate.await, "a dropped sender releases");
             }
-            torchsnap_core::console::View::copy_record(&record)
+            torchsnap_console::View::copy_record(&record)
         }
         .boxed()
     }

@@ -4,7 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::sync::Arc;
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 
 use gpui::{
     Element, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext,

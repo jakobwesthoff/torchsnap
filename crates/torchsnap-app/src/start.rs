@@ -13,17 +13,17 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::App;
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 #[expect(
     clippy::disallowed_types,
     reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0039)"
 )]
-use torchsnap_core::frecency::FrecencyStore;
+use torchsnap_host_api::frecency::FrecencyStore;
 #[expect(
     clippy::disallowed_types,
     reason = "start hands core's handles to the maintenance model, which needs no fake (ADR 0039)"
 )]
-use torchsnap_core::network::website_metadata::WebsiteMetadataService;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
 use torchsnap_platform::{Alert, AlertLevel, Alerts, MainThreadPlatform};
 use torchsnap_updates::welcome::WelcomeState;
 
@@ -187,7 +187,7 @@ impl StartSteps for AppStart {
         let alert = failed_start_alert(
             &line,
             log_file.as_deref(),
-            torchsnap_core::app_dirs::AppDirs::resolve(crate::adapters::core::APP_IDENTIFIER)
+            torchsnap_base::app_dirs::AppDirs::resolve(crate::adapters::core::APP_IDENTIFIER)
                 .ok()
                 .map(|dirs| dirs.home_dir)
                 .as_deref(),

@@ -13,7 +13,7 @@ use std::future::Future;
 
 use gpui::{App, Task};
 use tokio::task::JoinHandle;
-use torchsnap_core::image_pool::{DecodeSource, ImagePool, JobProbe, PoolJob, PoolRefused};
+use torchsnap_images::image_pool::{DecodeSource, ImagePool, JobProbe, PoolJob, PoolRefused};
 
 use super::main_thread::BridgeError;
 use crate::ports::PortError;
@@ -105,7 +105,7 @@ pub fn call<T: Send + 'static>(
     cx: &App,
     fut: impl Future<Output = T> + Send + 'static,
 ) -> Task<Result<T, BridgeError>> {
-    await_join(cx, torchsnap_core::runtime::spawn(fut))
+    await_join(cx, torchsnap_base::runtime::spawn(fut))
 }
 
 /// Runs `f` on core's blocking pool. Dropping the task drops the result;
@@ -116,7 +116,7 @@ pub fn call_blocking<T: Send + 'static>(
     cx: &App,
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Task<Result<T, BridgeError>> {
-    await_join(cx, torchsnap_core::runtime::spawn_blocking(f))
+    await_join(cx, torchsnap_base::runtime::spawn_blocking(f))
 }
 
 /// Runs `f` on `pool`, the pool for decoding pictures that a gadget or a

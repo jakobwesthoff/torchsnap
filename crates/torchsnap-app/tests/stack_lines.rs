@@ -7,7 +7,7 @@
 //! calls it sit in different files, as they do in the app.
 
 use torchsnap_app::log::{attach_file, file_stack, init};
-use torchsnap_core::console::Stack;
+use torchsnap_console::Stack;
 
 /// The first frame of the `stack=` field at the end of a file line.
 fn first_frame(line: &str) -> &str {

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The model of gadget UI, shared by the host (`torchsnap-core`) and the
+//! The model of gadget UI, shared by the host crates and the
 //! gadget SDK. It holds what both sides must agree on without a WIT
 //! boundary in between: what a gadget asks the host to do ([`Cmd`],
 //! [`Effect`]), the rows a search answers with ([`ui::Item`],

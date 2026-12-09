@@ -10,12 +10,12 @@
 //! deterministic.
 
 use std::sync::{Arc, Mutex};
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{AppContext as _, Entity, TestAppContext, VisualTestContext};
-use torchsnap_core::error::SharedError;
-use torchsnap_core::gadgets::UserStamp;
+use torchsnap_base::error::SharedError;
+use torchsnap_builtin_gadgets::UserStamp;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::launcher::CoreLauncher;
@@ -161,7 +161,7 @@ impl LauncherPort for CorePort {
         &self,
         owner: &GadgetId,
         icon: &Icon,
-    ) -> torchsnap_core::image_pool::DecodeSource {
+    ) -> torchsnap_images::image_pool::DecodeSource {
         self.core.decode_source(owner, icon)
     }
 
@@ -182,7 +182,7 @@ impl LauncherPort for CorePort {
         let session = self.core.open_view(
             request,
             Box::new(move |message| {
-                torchsnap_core::best_effort::discard(
+                torchsnap_base::best_effort::discard(
                     sender.send(message),
                     "a finished test stops listening",
                 );

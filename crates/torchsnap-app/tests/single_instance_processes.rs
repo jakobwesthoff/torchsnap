@@ -240,9 +240,9 @@ impl Drop for Profile {
         let endpoint =
             torchsnap_platform::macos::single_instance::endpoint_path(Some(&self.0), &self.0, uid);
         if let Some(dir) = endpoint.parent() {
-            torchsnap_core::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
+            torchsnap_base::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
         }
-        torchsnap_core::best_effort::discard(std::fs::remove_dir_all(&self.0), "test cleanup");
+        torchsnap_base::best_effort::discard(std::fs::remove_dir_all(&self.0), "test cleanup");
     }
 }
 

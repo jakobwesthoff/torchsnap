@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Torchsnap's windows, models and the bridge to `torchsnap-core`, over
+//! Torchsnap's windows, models and the bridge to the host crates, over
 //! GPUI. `main.rs` holds the steps before GPUI runs; [`start`] the rest of
 //! the start order.
 

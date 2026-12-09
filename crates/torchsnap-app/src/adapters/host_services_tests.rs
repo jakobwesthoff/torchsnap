@@ -130,7 +130,7 @@ fn the_effects_of_a_background_call_go_to_the_main_thread(cx: &mut TestAppContex
     services.apply_gadget_effects(
         &gid("calc"),
         None,
-        vec![torchsnap_core::commands::types::Effect::Dismiss],
+        vec![torchsnap_host_api::commands::types::Effect::Dismiss],
     );
 
     assert_eq!(recorder.received(), 0, "nothing runs on the calling thread");
@@ -323,7 +323,7 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
         settings_key: "gadgets.clipboard-manager.shortcut.open-clipboard".into(),
         shortcut: "Alt+KeyV".parse::<HotKey>().expect("parses"),
         on_press: Arc::new(move || {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 host.write_clipboard("copied by a gadget"),
                 "the test reads the event, not the result",
             );
@@ -393,9 +393,9 @@ fn a_failing_platform_service_keeps_its_cause_and_its_text() {
             format!("{operation} failed: set to fail by the test")
         );
         assert!(
-            torchsnap_core::error::find_source::<PlatformError>(error).is_some(),
+            torchsnap_base::error::find_source::<PlatformError>(error).is_some(),
             "{}",
-            torchsnap_core::error::Chain(error)
+            torchsnap_base::error::Chain(error)
         );
     }
 }
@@ -516,7 +516,7 @@ fn register_shortcuts_off_the_main_thread_asks_it(cx: &mut TestAppContext) {
 
 /// The bridge failure behind the `Err` of `register_shortcuts`.
 fn bridge_failure(error: &HostError) -> BridgeError {
-    *torchsnap_core::error::find_source::<BridgeError>(error)
+    *torchsnap_base::error::find_source::<BridgeError>(error)
         .expect("the host error carries the bridge failure")
 }
 
@@ -615,7 +615,7 @@ fn a_shortcuts_view_is_shown_from_the_main_thread(cx: &mut TestAppContext) {
 
     services.show_launcher_with_gadget_view(
         &gid("calculator"),
-        torchsnap_core::commands::types::ViewRequest::named("calc").query("2"),
+        torchsnap_host_api::commands::types::ViewRequest::named("calc").query("2"),
     );
 
     // No launcher window exists here, so the view finds none to show
@@ -686,7 +686,7 @@ fn emit_reaches_the_models_broadcast() {
 /// platform queues for the test to answer.
 fn ask_for_a_file(
     cx: &mut TestAppContext,
-) -> tokio::sync::oneshot::Receiver<torchsnap_core::host::PickedPath> {
+) -> tokio::sync::oneshot::Receiver<torchsnap_host_api::host::PickedPath> {
     let (main_thread, mut recorder) = MainThread::recording();
     let (services, _received) = services(&Fake::new(), main_thread);
     let panel = services.pick_file("Choose");

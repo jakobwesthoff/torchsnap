@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_install::decision::InstallDecision;
 use torchsnap_install::permission_groups::GroupId;
 use torchsnap_install::review::build_review;

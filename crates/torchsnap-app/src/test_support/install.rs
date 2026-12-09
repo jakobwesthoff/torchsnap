@@ -22,7 +22,7 @@ use crate::models::install::InstallModel;
 use crate::ports::PortError;
 use crate::ports::install::{InstallChange, InstallPort};
 use crate::test_support::ids::gid;
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_runtime::manifest::GadgetId;
 
 /// The app data directory the fake's gadgets directory lies in.
 pub const APP_DATA_DIR: &str = "/data";
@@ -104,7 +104,7 @@ impl FakeInstall {
     fn announce(&self, change: InstallChange) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 subscriber.unbounded_send(change.clone()),
                 "the receiver may be gone",
             );
@@ -173,11 +173,11 @@ impl InstallPort for FakeInstall {
         let (sender, receiver) = mpsc::unbounded();
         let mut state = self.lock();
         // Core's watch channels start with their current value.
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             sender.unbounded_send(InstallChange::Queue(state.queue.clone())),
             "the receiver may be gone",
         );
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             sender.unbounded_send(InstallChange::Pending(state.pending.clone())),
             "the receiver may be gone",
         );

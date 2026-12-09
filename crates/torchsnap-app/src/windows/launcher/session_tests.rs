@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::{AppContext as _, TestAppContext};
-use torchsnap_core::wasm::manifest::{EntryRef, GadgetId};
+use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_ui_kit::{Icon, Slot};
 
 use super::super::mascot_lifecycle::{self, PreparedMascot};
@@ -30,8 +30,8 @@ impl LauncherPort for EmptyPort {
         &self,
         _: &EntryRef,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
 
@@ -41,8 +41,8 @@ impl LauncherPort for EmptyPort {
         _: &str,
         _: u64,
         _: Slot,
-        _: torchsnap_core::gadgets::UserStamp,
-    ) -> Result<PostAction, torchsnap_core::error::SharedError> {
+        _: torchsnap_builtin_gadgets::UserStamp,
+    ) -> Result<PostAction, torchsnap_base::error::SharedError> {
         Ok(PostAction::KeepOpen)
     }
     fn icon_bytes(&self, _: &Icon) -> Option<IconBytes> {
@@ -62,7 +62,7 @@ impl LauncherPort for EmptyPort {
         &self,
         _: &crate::ports::launcher::ViewSession,
         _: crate::ports::launcher::ViewInput,
-        _: Option<torchsnap_core::gadgets::UserStamp>,
+        _: Option<torchsnap_builtin_gadgets::UserStamp>,
     ) -> Option<u64> {
         None
     }

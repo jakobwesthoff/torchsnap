@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::json;
-use torchsnap_core::error::find_source;
-use torchsnap_core::settings::store::{Durability, FileSettingsStore};
+use torchsnap_base::error::find_source;
+use torchsnap_settings::store::{Durability, FileSettingsStore};
 use torchsnap_updates::download::DownloadError;
 use torchsnap_updates::failure_sentence;
 use torchsnap_updates::marker;

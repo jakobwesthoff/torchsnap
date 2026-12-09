@@ -14,7 +14,7 @@ use gpui::{
     WindowHandle, div, px,
 };
 use serde_json::Value;
-use torchsnap_core::settings::page::{Item, Section, SettingsPage};
+use torchsnap_settings::page::{Item, Section, SettingsPage};
 use torchsnap_ui_kit::components::{ListEntry, list_entry};
 use torchsnap_ui_kit::primitives::{DivProps, TabgroupProps};
 use torchsnap_ui_kit::text::Line;

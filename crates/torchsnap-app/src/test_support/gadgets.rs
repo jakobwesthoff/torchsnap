@@ -12,9 +12,9 @@ use futures::channel::{mpsc, oneshot};
 use futures::future::BoxFuture;
 use futures::stream::BoxStream;
 use futures::{FutureExt as _, StreamExt as _};
-use torchsnap_core::gadget_host::LoadFailure;
-use torchsnap_core::gadget_source::source::GadgetSourceKind;
-use torchsnap_core::wasm::manifest::GadgetId;
+use torchsnap_gadget_host::LoadFailure;
+use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_source::source::GadgetSourceKind;
 
 use gpui::{App, AppContext as _, Entity};
 
@@ -28,7 +28,7 @@ use crate::models::settings::SettingsModel;
 use crate::ports::PortError;
 use crate::ports::launcher::{OpenRefused, ViewMessage, ViewSession, ViewSink};
 use crate::views::activation::UserActivation;
-use torchsnap_core::gadgets::{PrefixClaim, SettingsActionReply};
+use torchsnap_builtin_gadgets::{PrefixClaim, SettingsActionReply};
 
 use crate::ports::gadgets::{
     GadgetDescription, GadgetIconRef, GadgetsChange, GadgetsPort, StatsTree,
@@ -337,7 +337,7 @@ impl FakeGadgets {
     pub fn announce(&self, change: GadgetsChange) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 subscriber.unbounded_send(change),
                 "the receiver may be gone",
             );

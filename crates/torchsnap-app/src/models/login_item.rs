@@ -10,7 +10,7 @@
 //! the system does not have. Both calls run on the blocking pool.
 
 use std::sync::Arc;
-use torchsnap_core::error::SharedError;
+use torchsnap_base::error::SharedError;
 
 use gpui::{Context, Task};
 use torchsnap_platform::{LoginItem, PlatformError};

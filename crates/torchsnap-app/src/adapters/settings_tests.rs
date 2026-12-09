@@ -5,8 +5,8 @@
 use futures::FutureExt as _;
 use futures::executor::block_on;
 use serde_json::json;
-use torchsnap_core::error::find_source;
-use torchsnap_core::settings::{Durability, FileSettingsStore};
+use torchsnap_base::error::find_source;
+use torchsnap_settings::{Durability, FileSettingsStore};
 
 use super::*;
 

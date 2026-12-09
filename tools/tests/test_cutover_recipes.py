@@ -114,7 +114,7 @@ class RustdocLintTest(unittest.TestCase):
         # A crate that sets `workspace = true` takes the table of the root
         # manifest, `[workspace.lints.rustdoc]`.
         root = tomllib.loads(text("Cargo.toml"))
-        for crate in ("core", "platform", "ui", "app"):
+        for crate in ("gadget-host", "platform", "ui", "app"):
             with self.subTest(crate=crate):
                 manifest = tomllib.loads(text(f"crates/torchsnap-{crate}/Cargo.toml"))
                 lints = manifest["lints"]
@@ -128,7 +128,7 @@ class RustdocLintTest(unittest.TestCase):
 class GadgetBuildGateTest(unittest.TestCase):
     """The workspace tests run against a current build of every gadget.
 
-    `torchsnap-core`'s interface gate and `tests/bundled_gadget_wasm.rs`
+    `torchsnap-gadget-runtime`'s interface gate and `tests/bundled_gadget_wasm.rs`
     load the components in `gadgets/target/wasm32-wasip2/release/` and
     `target/bundled-gadgets/`. A build from before a WIT change fails them,
     and with no build they skip, so the recipes that run them build and

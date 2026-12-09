@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use torchsnap_core::error::{Chain, find_source};
+use torchsnap_base::error::{Chain, find_source};
 
 #[gpui::test]
 fn a_centered_window_has_its_title_size_and_minimum(cx: &mut gpui::TestAppContext) {

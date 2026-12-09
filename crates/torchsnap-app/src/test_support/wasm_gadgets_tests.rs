@@ -171,8 +171,8 @@ fn awake_permissions() -> EdgePermissions {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/awake/manifest.toml"),
     )
     .expect("the awake manifest reads");
-    let manifest =
-        torchsnap_core::wasm::manifest::Manifest::parse(&text).expect("the awake manifest parses");
+    let manifest = torchsnap_gadget_runtime::manifest::Manifest::parse(&text)
+        .expect("the awake manifest parses");
     let permissions = manifest.permissions.expect("awake asks for permissions");
     EdgePermissions {
         http: None,

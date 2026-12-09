@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use gpui::RenderImage;
 use serde::Deserialize;
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 use torchsnap_platform::{MascotStore, ResourceName, Resources};
 
 use anyhow::Context as _;

@@ -15,10 +15,10 @@ use std::sync::Arc;
 
 use gpui::{App, AppContext as _, Entity, Global};
 use tempfile::TempDir;
-use torchsnap_core::frecency::FrecencyStore;
-use torchsnap_core::network::website_metadata::WebsiteMetadataService;
-use torchsnap_core::settings::notifier::SettingsNotifier;
-use torchsnap_core::storage::{FileStorage, SqlStorage, SqlValue, StorageKey};
+use torchsnap_host_api::frecency::FrecencyStore;
+use torchsnap_network::website_metadata::WebsiteMetadataService;
+use torchsnap_settings::notifier::SettingsNotifier;
+use torchsnap_storage::{FileStorage, SqlStorage, SqlValue, StorageKey};
 
 use crate::adapters::core::open_settings;
 use crate::bridge::call::BlockingPool;

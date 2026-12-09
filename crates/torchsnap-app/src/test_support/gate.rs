@@ -43,7 +43,7 @@ impl Gate {
     /// Reports the call and blocks until the gate is open or
     /// [`GATE_TIMEOUT`] passed.
     pub fn pass(&self) {
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             self.entered
                 .lock()
                 .expect("entered is never held across a panic")
@@ -99,7 +99,7 @@ impl Arrivals {
 /// next job is refused.
 pub struct FullImagePool {
     gate: Arc<Gate>,
-    held: Vec<torchsnap_core::image_pool::PoolJob<()>>,
+    held: Vec<torchsnap_images::image_pool::PoolJob<()>>,
     pool: crate::test_support::pools::PrivatePool,
 }
 
@@ -111,7 +111,7 @@ impl Default for FullImagePool {
 
 impl FullImagePool {
     pub fn new() -> Self {
-        Self::holding(torchsnap_core::image_pool::MAX_PENDING)
+        Self::holding(torchsnap_images::image_pool::MAX_PENDING)
     }
 
     /// A pool of two threads that holds `count` jobs: with two, the next

@@ -13,8 +13,8 @@ use futures::StreamExt as _;
 use futures::channel::mpsc;
 use futures::stream::BoxStream;
 use serde_json::Value;
-use torchsnap_core::error::SharedError;
-use torchsnap_core::settings::{SettingChange, WriteTag};
+use torchsnap_base::error::SharedError;
+use torchsnap_settings::{SettingChange, WriteTag};
 
 use gpui::{App, AppContext as _, Entity};
 
@@ -68,7 +68,7 @@ impl FakeSettings {
     fn announce(&self, item: Broadcast<SettingChange>) {
         let subscribers = self.lock().subscribers.clone();
         for subscriber in subscribers {
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 subscriber.unbounded_send(item.clone()),
                 "the receiver may be gone",
             );

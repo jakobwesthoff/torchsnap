@@ -4,7 +4,7 @@
 
 //! Stamps of user interactions for tests that have no counter.
 
-use torchsnap_core::gadgets::UserStamp;
+use torchsnap_builtin_gadgets::UserStamp;
 
 use crate::interaction::InteractionCounter;
 

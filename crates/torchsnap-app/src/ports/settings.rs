@@ -6,7 +6,7 @@
 
 use futures::stream::BoxStream;
 use serde_json::Value;
-use torchsnap_core::settings::{SettingChange, WriteTag};
+use torchsnap_settings::{SettingChange, WriteTag};
 
 use super::PortError;
 use crate::bridge::pump::Broadcast;

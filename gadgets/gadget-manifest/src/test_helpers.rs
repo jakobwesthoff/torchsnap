@@ -4,7 +4,7 @@
 
 //! The manifest the unit tests of this crate build on. The host keeps
 //! its own copy beside its archive builders (`test_helpers` in
-//! `torchsnap-core`), for the tests that stay there.
+//! `torchsnap-gadget-source`), for the tests that stay there.
 
 /// Build a minimal valid manifest TOML for this host's gadget API,
 /// optionally appending extra sections. Used by every manifest

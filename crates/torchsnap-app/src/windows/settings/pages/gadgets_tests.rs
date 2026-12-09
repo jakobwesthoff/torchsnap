@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
-use torchsnap_core::wasm::manifest::Manifest;
+use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_platform::Platform as AppPlatform;
 
 use super::*;
@@ -600,7 +600,7 @@ fn each_gadget_the_loader_skipped_gets_a_card_and_a_clean_start_gets_none(cx: &m
 fn fail_to_load(
     rig: &Rig,
     cx: &mut VisualTestContext,
-    failures: Vec<torchsnap_core::gadget_host::LoadFailure>,
+    failures: Vec<torchsnap_gadget_host::LoadFailure>,
 ) {
     rig.gadgets.set_load_failures(failures);
     rig.gadgets

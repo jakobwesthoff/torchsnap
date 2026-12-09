@@ -6,7 +6,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use torchsnap_core::error::Chain;
+use torchsnap_base::error::Chain;
 
 #[cfg(target_os = "macos")]
 use torchsnap_platform::macos::key_capture::accelerator_name;

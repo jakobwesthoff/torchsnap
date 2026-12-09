@@ -584,7 +584,7 @@ impl Logger {
         };
         if self.writes_stderr(record.metadata()) {
             // A failed write to stderr has nowhere left to be reported.
-            torchsnap_core::best_effort::discard(
+            torchsnap_base::best_effort::discard(
                 writeln!(std::io::stderr().lock(), "{}", format_line(record)),
                 "a failed write has nowhere left to be reported",
             );
@@ -655,7 +655,7 @@ impl Log for Logger {
     /// Waits for the log file's writer, so quitting loses no record that
     /// was already logged.
     fn flush(&self) {
-        torchsnap_core::best_effort::discard(
+        torchsnap_base::best_effort::discard(
             std::io::stderr().flush(),
             "a failed write has nowhere left to be reported",
         );
@@ -767,7 +767,7 @@ pub fn attach_file_in_app_logs(identifier: &str) {
     if cfg!(debug_assertions) {
         return;
     }
-    match torchsnap_core::app_dirs::AppDirs::resolve(identifier) {
+    match torchsnap_base::app_dirs::AppDirs::resolve(identifier) {
         Ok(dirs) => attach_file(&dirs.log_dir),
         Err(error) => log::warn!("the log file cannot be placed: {error:#}"),
     }
@@ -780,7 +780,7 @@ pub fn app_log_file(identifier: &str) -> Option<std::path::PathBuf> {
     if cfg!(debug_assertions) {
         return None;
     }
-    let dirs = torchsnap_core::app_dirs::AppDirs::resolve(identifier).ok()?;
+    let dirs = torchsnap_base::app_dirs::AppDirs::resolve(identifier).ok()?;
     Some(dirs.log_dir.join(crate::file_log::FILE_NAME))
 }
 

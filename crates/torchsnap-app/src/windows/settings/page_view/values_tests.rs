@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use serde_json::json;
-use torchsnap_core::settings::page::Test;
+use torchsnap_settings::page::Test;
 
 use super::*;
 

@@ -11,7 +11,7 @@ use std::time::Duration;
 use gpui::{
     App, Bounds, Context, Render, TitlebarOptions, Window, WindowBounds, WindowOptions, px, size,
 };
-use torchsnap_core::error::Cause;
+use torchsnap_base::error::Cause;
 use torchsnap_platform::Rect;
 
 /// The height of a standard macOS title bar in points, measured from a

@@ -19,9 +19,9 @@ use std::sync::Arc;
 
 use crate::test_support::screenshots::check_both;
 use torchsnap_control::host::BuildInfo;
-use torchsnap_core::gadget_source::source::GadgetSourceKind;
-use torchsnap_core::settings::page::{ChoiceOption, Item, Section, SettingsPage};
+use torchsnap_gadget_source::source::GadgetSourceKind;
 use torchsnap_platform::fake::Fake;
+use torchsnap_settings::page::{ChoiceOption, Item, Section, SettingsPage};
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 
@@ -812,7 +812,7 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
             cx.bind_keys(bindings());
             let gadgets = FakeGadgets::new(fixture_gadgets());
             install_fixture(&resources_path, store, gadgets, cx);
-            let manifest = torchsnap_core::wasm::manifest::Manifest::parse(
+            let manifest = torchsnap_gadget_runtime::manifest::Manifest::parse(
                 r#"
                 [gadget]
                 id = "repos"
