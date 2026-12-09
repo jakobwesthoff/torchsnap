@@ -517,6 +517,52 @@ writes records follows these points.
 - A test that needs the mirror calls `Collector::set_file_mirror` on its
   own collector; the app's tests leak a `Logger` and call `mirror_into`.
 
+## Helper processes
+
+Work that should not run in the app's process runs in a helper process
+(ADR 73). The generic part is `torchsnap_base::helper`; its module docs
+describe the wire format and the supervisor. The compile helper,
+`torchsnap-helper-compile`, compiles gadget components, one process per
+compile.
+
+The app finds each helper next to its own executable
+(`Program::bundled`). A debug run therefore needs the helpers in
+`target/<profile>/`, built in the same cargo call as the app: the compile
+helper's identity is the engine hash, which covers wasmtime's cargo
+features, and cargo unifies features only within one call. `just start`
+builds that way, and the headless example's docs show the command for
+it. A plain `cargo run -p torchsnap-app` builds no helper, and every
+gadget that needs a compile fails its start with the reinstall text.
+
+`torchsnap --check-helpers` is a hidden mode of the app. It compiles a
+small component in the compile helper, maps the result and calls it,
+then exits with 0, or with 1 and the reason. `tools/verify-bundle
+--check-helpers` runs it in a bundle.
+
+### Adding a helper kind
+
+1. Create the crate `crates/torchsnap-helper-<name>` with a library that
+   implements `Helper` (`NAME = "<name>"`, `PROTOCOL`, `Identity`,
+   `Request`, `Answer`) and `Serve`, and a `src/main.rs` that calls
+   `torchsnap_base::helper::serve::<YourKind>(server)`.
+2. Add its row to `packaging/helpers.toml`: `name`, `package`
+   (`torchsnap-helper-<name>`) and the code signing `identifier`.
+   `tools/list-helpers` checks the row, and the recipes, `tools/bundle-app`,
+   `just sign-bundle`, `tools/verify-bundle` and the update rehearsal read
+   the table. `tools/tests/test_list_helpers.py` fails for a helper crate
+   with a `main.rs` that the table does not list.
+3. Add the crate to the architecture rules (`CORE_FAMILY_LAYERS` in
+   `crates/torchsnap-architecture/`), to `tools/draw-crates` and to the
+   crate table above.
+4. The app finds it with `Program::bundled::<YourKind>()` and starts it
+   with `Supervisor::<YourKind>::start`, which waits for the helper's
+   `Hello`. Tests start the test binary itself as the helper, behind the
+   `test-support` feature: `Program::test_binary(<test path>, env)` runs
+   one test whose body calls `serve_test_entry`.
+
+`TORCHSNAP_HELPER_TEST_ENTRY` is set by `Program::test_binary` for the
+test that serves as the helper; it is not for you to set.
+
 ## Environment variables
 
 | Variable | Effect |

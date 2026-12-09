@@ -20,6 +20,8 @@ Amended by [25. Deliver updates through a signed feed on torchsnap.app, with an 
 
 Amended by [65. Require macOS 12 for GPUI](0065-require-macos-12-for-gpui.md)
 
+Amended by [73. Run helper work in helper processes of one generic kind and compile gadget components in one](0073-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md)
+
 ## Context
 
 The Tauri bundler assembled `Torchsnap.app`, wrote its Info.plist from

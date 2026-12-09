@@ -45,17 +45,16 @@ published, and passes command strings through unchanged.
   (`gadgets/gadget-sdk/src/lib.rs`); gadget crates pull the generated
   bindings through `use torchsnap_gadget_sdk::prelude::*;` and register
   their type with `define_gadget!(MyGadget)`.
-- **Engine:** `wasmtime` with the component model, using the
-  **Winch** baseline compiler (ADR 0017) for reduced memory footprint
-  (~110 MB idle RSS vs ~242 MB with Cranelift for 7 gadgets). A
-  single `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`) is a
-  **stateless** compile/instantiate service that owns the shared
-  `Engine`. Per-gadget `CachedComponent`
-  (`crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`) wraps compilation
-  with a **disk-backed cache** (ADR 0017): compiled artifacts are
-  serialized to disk and re-loaded via `deserialize_file`
-  (mmap-backed, OS-pageable), reducing idle RSS further to ~52 MB
-  Winch+cache.
+- **Engine:** `wasmtime` with the component model and the
+  **Cranelift** compiler (ADR 0074). A single `WasmRuntime`
+  (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`) owns the
+  shared `Engine` and instantiates components. Compiles run in the
+  compile helper `torchsnap-helper-compile`, one process per compile
+  (ADR 0073). Per-gadget `CachedComponent`
+  (`crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`)
+  keeps a **disk-backed cache** (ADR 0017): the helper's compiled
+  component is written to disk and loaded via `deserialize_file`
+  (mmap-backed, OS-pageable).
 
 ## The `gadget` world
 

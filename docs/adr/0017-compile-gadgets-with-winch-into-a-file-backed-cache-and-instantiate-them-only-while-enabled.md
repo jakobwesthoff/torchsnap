@@ -12,6 +12,10 @@ Amends [16. Give the gadget API its shape, schedule gadget work from the manifes
 
 Amended by [24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG](0024-assemble-sign-notarize-package-and-publish-releases-locally-as-one-apple-silicon-dmg.md)
 
+Amended by [73. Run helper work in helper processes of one generic kind and compile gadget components in one](0073-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md)
+
+Amended by [74. Compile gadgets with Cranelift](0074-compile-gadgets-with-cranelift.md)
+
 ## Context
 
 With the built-in gadgets as WebAssembly, the idle resident memory of the host
