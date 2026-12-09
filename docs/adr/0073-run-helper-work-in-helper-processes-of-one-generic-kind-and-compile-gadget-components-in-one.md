@@ -104,8 +104,8 @@ helper's name, cargo package and code signing identifier, and
 ## Consequences
 
 - The compiler's heap ends with the helper process after each compile.
-- The compile helper links wasmtime and the compiler a second time. In a
-  measurement before this change, a release build of the compile helper
-  was 15.1 MB on disk and about 4.2 MB compressed.
+- The compile helper links wasmtime and the compiler a second time. Its
+  release build is 13.9 MB on disk on the Mac (arm64) and 4.0 MB with
+  `gzip -9`; on Linux (x86_64) 19.0 MB and 5.0 MB (2026-12-09).
 - A debug run of the app compiles gadgets only when the compile helper was
   built with it in one cargo call; `just start` does that.

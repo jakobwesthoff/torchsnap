@@ -89,6 +89,11 @@ What remains:
   tests"). The rebind test is deleted. Left: the one run of
   `a_settings_pane_is_found_and_ready_to_open` that timed out in a full
   run, which 25 later runs did not repeat.
+- The compile helper in the signed bundle (ADR 73, built and measured
+  unsigned only): `tools/verify-bundle --signed --check-helpers` on a
+  signed bundle, and one cold start of the signed bundle on an empty
+  profile with `footprint` of the app 60 s after it. The unsigned headless
+  example measured 24.5 MB cold idle (ADR 74).
 
 ## Done when
 

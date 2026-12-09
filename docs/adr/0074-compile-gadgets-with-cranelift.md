@@ -47,3 +47,33 @@ to gadgets.
 - wasmtime's default proposals for Cranelift are those of Wasm 3.0 and
   wide arithmetic; for Winch they were those of Wasm 2.0.
 - Each compile takes longer and needs more memory, in the compile helper.
+- The app binary grows by 0.9 MB on Linux (x86_64, release), 0.06 MB
+  with `gzip -9`.
+
+Measured on 2026-12-09 with the compile helper of ADR 73, which streams
+the WASM to the helper and the compiled component into the cache file,
+and the same six bundled gadgets as on 2026-12-08 (calculator,
+emoji-picker, bangs, open-url, awake, dictionary). On the Mac the core
+headless, five runs; on Linux the app, three runs; medians:
+
+| | Winch in the app (2026-12-08) | Cranelift in the helper |
+| --- | --- | --- |
+| Mac, cold start peak `phys_footprint` | 114 MB | 24.8 MB |
+| Mac, cold idle, from 10 to 90 s | 75 MB | 24.5 MB |
+| Mac, warm idle | 22.0 MB | 10.5 MB |
+| Mac, until all `.cwasm` files exist | 0.23 s | 1.28 s |
+| Mac, user CPU of the cold start | 0.74 s | 3.07 s |
+| Linux, cold peak resident memory (`VmHWM`) | 202 MB | 76 MB |
+| Linux, cold idle resident memory | 198 MB | 76 MB |
+| Linux, warm idle resident memory | 61 MB | 61 MB |
+
+- At most four compile helpers run at once. The largest one reached
+  100 MB resident on the Mac and 72 MB on Linux, all of them together
+  168 MB and 134 MB.
+- No helper process is left once the gadgets are enabled.
+- Before the payloads were streamed, the app held the WASM and the
+  compiled component in its heap: cold idle 63.2 MB on the Mac and
+  97.5 MB on Linux, warm idle 21.2 MB and 63.0 MB. Asking the allocator
+  to return free memory after the last compile left the Mac at 63.2 MB
+  (`malloc_zone_pressure_relief`) and Linux at 82 to 92 MB
+  (`malloc_trim`).
