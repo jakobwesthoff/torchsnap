@@ -32,6 +32,7 @@ Applied in a throwaway worktree and checked with `cargo check`. The check stoppe
 - Not tried: `gadgets/gadget-sdk` compiles the bundled C library for `wasm32-wasip2`. Build it before landing.
 - New transitive crates, all MIT (checked on crates.io): `sqlite-wasm-rs` 0.5.5 to 0.6.3, `rsqlite-vfs` 0.1.1 to 0.2.0, `libsqlite3-sys` 0.38.2 to 0.40.0.
 - Before landing, run the SQL tests of both workspaces and the dictionary import measurement.
+- If a later rusqlite outruns rusqlite_migration again, wait for it, open a pull request upstream, or replace the crate with our own migration runner: `SqlStorage::open_with` in `crates/torchsnap-storage/src/sql_storage.rs` is its only user. The project does not stay behind on rusqlite only because of rusqlite_migration.
 
 ## Done when
 
