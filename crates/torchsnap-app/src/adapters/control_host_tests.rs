@@ -119,9 +119,26 @@ fn rig(cx: &mut TestAppContext) -> Rig {
 }
 
 fn rig_at(cx: &mut TestAppContext, socket: SocketLocation) -> Rig {
+    rig_with(cx, socket, crate::bridge::main_thread::ASK_TIMEOUT)
+}
+
+/// A rig whose asks give up after `timeout`.
+fn rig_with_timeout(cx: &mut TestAppContext, timeout: std::time::Duration) -> Rig {
+    rig_with(
+        cx,
+        SocketLocation {
+            path: PathBuf::from("/tmp/control.sock"),
+            home: SocketHome::DataDir,
+        },
+        timeout,
+    )
+}
+
+fn rig_with(cx: &mut TestAppContext, socket: SocketLocation, timeout: std::time::Duration) -> Rig {
     let fake = Fake::new();
     fake.main_thread().install();
     let (main_thread, recorder) = MainThread::recording();
+    let main_thread = main_thread.with_timeout(timeout);
     let (control, tray_id) = cx.update(|cx| {
         cx.set_global(crate::shell::surface::Surface::gpui());
         let tray_id = tray_id(cx);
@@ -151,6 +168,15 @@ fn serve<T: Send + 'static>(
 ) -> T {
     let control = rig.control.clone();
     let caller = std::thread::spawn(move || call(&control));
+    serve_until_done(rig, cx, caller)
+}
+
+/// Answers the asks of `caller` on this thread until it returns.
+fn serve_until_done<T>(
+    rig: &mut Rig,
+    cx: &mut TestAppContext,
+    caller: std::thread::JoinHandle<T>,
+) -> T {
     while !caller.is_finished() {
         cx.update(|cx| rig.recorder.run_pending(cx));
         cx.run_until_parked();
@@ -377,6 +403,39 @@ fn window_open_with_a_section_reaches_the_window_and_its_snapshot(cx: &mut TestA
     });
 
     assert_eq!(snapshot, json!({"section": "gadgets"}));
+}
+
+#[gpui::test]
+fn window_open_does_not_answer_before_the_window_exists(cx: &mut TestAppContext) {
+    let mut rig = rig_with_timeout(cx, std::time::Duration::from_millis(50));
+    cx.update(registry::register::<Win>);
+    let control = rig.control.clone();
+    let caller = std::thread::spawn(move || control.window_open("settings", None));
+
+    // The ask starts the open; nothing lets the window be created.
+    assert!(cx.update(|cx| rig.recorder.run_next(cx)));
+
+    let error = caller
+        .join()
+        .expect("the caller did not panic")
+        .expect_err("answered before the window existed");
+    assert_eq!(error.code(), -4);
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn window_open_of_a_window_closed_while_it_opens_is_a_state_error(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    cx.update(registry::register::<Win>);
+    let control = rig.control.clone();
+    let caller = std::thread::spawn(move || control.window_open("settings", None));
+    assert!(cx.update(|cx| rig.recorder.run_next(cx)));
+
+    cx.update(|cx| registry::force_close(WindowId::Settings, cx));
+
+    let error = serve_until_done(&mut rig, cx, caller).expect_err("the window never existed");
+    assert_eq!(error.code(), -1);
+    assert!(cx.windows().is_empty());
 }
 
 #[gpui::test]

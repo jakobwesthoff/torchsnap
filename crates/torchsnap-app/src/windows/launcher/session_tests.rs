@@ -102,10 +102,13 @@ fn install(cx: &mut App) -> Entity<LauncherSession> {
 fn the_control_snapshot_is_the_open_windows_snapshot(cx: &mut TestAppContext) {
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
-    let (window_snapshot, control_snapshot) = cx.update(|cx| {
+    cx.update(|cx| {
         install(cx);
         registry::register::<Launcher>(cx);
         show(cx);
+    });
+    cx.run_until_parked();
+    let (window_snapshot, control_snapshot) = cx.update(|cx| {
         set_query("fire".to_owned(), cx);
         (
             registry::snapshot(WindowId::Launcher, cx).expect("the launcher is open"),
@@ -118,6 +121,28 @@ fn the_control_snapshot_is_the_open_windows_snapshot(cx: &mut TestAppContext) {
         window_snapshot,
         serde_json::to_value(&control_snapshot).expect("serializes")
     );
+}
+
+#[gpui::test]
+fn a_query_set_while_the_launcher_is_being_created_is_in_the_new_window(cx: &mut TestAppContext) {
+    torchsnap_platform::fake::Fake::new()
+        .main_thread()
+        .install();
+    cx.update(|cx| {
+        install(cx);
+        registry::register::<Launcher>(cx);
+        show(cx);
+        set_query("fire".to_owned(), cx);
+        assert!(
+            launcher_window(cx).is_none(),
+            "the window is created on a later turn"
+        );
+    });
+    cx.run_until_parked();
+
+    let window_snapshot =
+        cx.update(|cx| registry::snapshot(WindowId::Launcher, cx).expect("the launcher is open"));
+    assert_eq!(window_snapshot["query"], "fire");
 }
 
 #[gpui::test]
@@ -171,6 +196,9 @@ fn showing_prepares_the_mascot_and_hiding_releases_it(cx: &mut TestAppContext) {
             "nothing is held while hidden"
         );
         show(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
         assert!(
             prepared_mascot(cx).is_some(),
             "the open launcher shows a mascot"
@@ -189,6 +217,9 @@ fn showing_prepares_the_mascot_and_hiding_releases_it(cx: &mut TestAppContext) {
             "hide frees the image when the window is gone"
         );
         show(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
         assert!(
             prepared_mascot(cx).is_some(),
             "a show after hide draws anew"
@@ -204,8 +235,9 @@ fn dismissing_releases_the_mascot_and_remembers_its_character(cx: &mut TestAppCo
     cx.update(|cx| {
         install_with_mascots(cx);
         show(cx);
-        dismiss(cx);
     });
+    cx.run_until_parked();
+    cx.update(dismiss);
     finish_fade(cx);
     cx.update(|cx| {
         assert!(prepared_mascot(cx).is_none(), "dismiss releases the image");
@@ -222,8 +254,9 @@ fn hiding_remembers_the_shown_character_too(cx: &mut TestAppContext) {
     cx.update(|cx| {
         install_with_mascots(cx);
         show(cx);
-        hide(cx);
     });
+    cx.run_until_parked();
+    cx.update(hide);
     finish_fade(cx);
     cx.update(|cx| {
         let recent = session(cx).session.read(cx).recent_characters().len();
@@ -239,8 +272,14 @@ fn a_show_during_the_fade_out_draws_a_mascot_and_remembers_the_fading_one(cx: &m
     cx.update(|cx| {
         install_with_mascots(cx);
         show(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
         hide(cx);
         show(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
         assert!(
             prepared_mascot(cx).is_some(),
             "the new window shows a mascot"
@@ -286,6 +325,9 @@ fn the_tray_menu_opens_the_launcher_with_its_mascot(cx: &mut TestAppContext) {
             },
             cx,
         );
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
         assert!(
             prepared_mascot(cx).is_some(),
             "the launcher opened from the menu has no mascot"
@@ -338,6 +380,10 @@ fn a_panel_the_platform_refuses_to_show_frees_the_image(cx: &mut TestAppContext)
         install_with_mascots(cx);
         show(cx);
     });
+    // Up to the creation of the window, before its show is refused.
+    while cx.update(|cx| launcher_window(cx).is_none()) {
+        assert!(cx.executor().tick(), "the launcher was never created");
+    }
     let image = weak_mascot_image(cx);
 
     cx.run_until_parked();
@@ -511,13 +557,15 @@ fn a_launcher_closed_without_a_fade_is_remembered_before_the_next_draw(cx: &mut 
             .expect("a mascot is shown")
     };
 
-    let (first, second) = cx.update(|cx| {
-        show(cx);
-        let first = character(cx);
+    cx.update(show);
+    cx.run_until_parked();
+    let first = cx.update(|cx| character(cx));
+    cx.update(|cx| {
         dismiss(cx);
         show(cx);
-        (first, character(cx))
     });
+    cx.run_until_parked();
+    let second = cx.update(|cx| character(cx));
 
     assert_ne!(first, second, "the same character twice in a row");
 }
@@ -531,6 +579,7 @@ fn nothing_but_the_window_holds_the_launcher_view(cx: &mut TestAppContext) {
         install_with_mascots(cx);
         show(cx);
     });
+    cx.run_until_parked();
     let view = cx.update(|cx| {
         launcher_window(cx)
             .expect("the window is open")
@@ -549,16 +598,15 @@ fn nothing_but_the_window_holds_the_launcher_view(cx: &mut TestAppContext) {
 fn the_scale_of_the_screen_the_launcher_opens_on_picks_the_file(cx: &mut TestAppContext) {
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
-    let expected = cx.update(|cx| {
+    let scale = cx.update(|cx| {
         let platform = MainThreadPlatform::current().expect("installed");
-        let scale =
-            crate::shell::present::panel_screen(&platform).map_or(2.0, |screen| screen.scale);
         install_with_mascots(cx);
         show(cx);
-        (
-            prepared_mascot(cx).expect("a mascot is shown").file_size,
-            crate::shared::launcher_parts::mascot::file_size_for(192.0, scale as f32),
-        )
+        crate::shell::present::panel_screen(&platform).map_or(2.0, |screen| screen.scale)
     });
-    assert_eq!(expected.0, expected.1);
+    cx.run_until_parked();
+    assert_eq!(
+        shown_file_size(cx),
+        crate::shared::launcher_parts::mascot::file_size_for(192.0, scale as f32)
+    );
 }

@@ -115,6 +115,7 @@ fn is_open(cx: &mut TestAppContext) -> bool {
 fn a_first_start_opens_the_welcome(cx: &mut TestAppContext) {
     rig(&[], cx);
     cx.update(maybe_open);
+    cx.run_until_parked();
     assert!(is_open(cx));
 }
 
@@ -122,6 +123,7 @@ fn a_first_start_opens_the_welcome(cx: &mut TestAppContext) {
 fn an_older_revision_opens_the_welcome(cx: &mut TestAppContext) {
     rig(&[(SEEN_REVISION_KEY, json!(WELCOME_REVISION - 1))], cx);
     cx.update(maybe_open);
+    cx.run_until_parked();
     assert!(is_open(cx));
 }
 
@@ -129,6 +131,7 @@ fn an_older_revision_opens_the_welcome(cx: &mut TestAppContext) {
 fn a_malformed_revision_counts_as_never_seen(cx: &mut TestAppContext) {
     rig(&[(SEEN_REVISION_KEY, json!("2"))], cx);
     cx.update(maybe_open);
+    cx.run_until_parked();
     assert!(is_open(cx));
 }
 
@@ -281,6 +284,7 @@ fn no_first_check_is_scheduled_when_checks_are_off(cx: &mut TestAppContext) {
 fn the_window_refuses_to_close_before_it_finished(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     cx.update(maybe_open);
+    cx.run_until_parked();
     assert!(!cx.update(|cx| registry::close(WindowId::Welcome, cx)));
 
     rig.state.ready_to_finish(true);

@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   window or "Copy release notes", shows a clipboard icon before the label.
   The icon turns into a check mark while the button says the text was
   copied.
+- For the control channel: `window.open` answers once the window is
+  shown, also for the launcher. A window closed before it existed answers
+  `-1`, a launcher whose show was refused `-3`.
 - Gadgets compile in a process of their own, `torchsnap-helper-compile`,
   which ends when the compile is done, so the compiler's memory goes with
   it. At most four gadgets compile at once. A compile that crashes or

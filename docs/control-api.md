@@ -433,17 +433,14 @@ Open a window, or bring it forward when it is open.
 | `id` | string | The window: a label from `windows` (`main`, `settings`, `devtools`, `update`, `welcome`) or its name in lower case (`launcher`, `console`) |
 | `params` | object, optional | Only `settings` takes any: `{"section": "<id>"}`, the section to show. Without it an open window keeps its section |
 
-**Response:** `{"ok": true}`. An unknown `id`, a window this build does
-not have, or a `section` that is not a string answers `-1`; a window
-that GPUI could not open answers `-3`. Opening `main` shows the launcher
-and counts in `status.shown_count`.
-
-For the launcher the answer comes once the open is scheduled, a turn of
-the app's event loop before the panel is on screen. A panel whose native
-show is refused is removed and logged, and does not count in
-`status.shown_count`; the answer does not report it. A client that needs
-a shown launcher on screen waits for
-`status.shown_count` to rise.
+**Response:** `{"ok": true}`, once the window is shown, for every
+window. An unknown `id`, a window this build does not have, or a
+`section` that is not a string answers `-1`, and so does a window that
+was closed before it existed. A window that GPUI could not create, or a
+launcher whose native show was refused, answers `-3`. After 2 seconds
+without the window shown the answer is `-4`, and the window may still
+open. Opening `main` shows the launcher and counts in
+`status.shown_count`.
 
 ---
 

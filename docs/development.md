@@ -841,9 +841,16 @@ The crates below the app follow the same rule, with these seams:
 
 `src/shell/registry.rs` opens, focuses and closes the windows. A window
 implements `WindowSpec` (`src/shell/spec.rs`) and registers with the
-registry. `src/shell/testing.rs` holds the checks every window's tests
-share: its key bindings have handlers, a closed window leaves nothing
-behind, and Tab walks the controls in order.
+registry. A new window is created on a later turn: `registry::open`
+returns once the request is taken, and `registry::open_then` calls back
+once the window is shown or the open failed. A second request for a
+window that is still being created creates no second window; the latest
+one is applied once the window exists, and a close in the meantime
+drops the pending open. `src/shell/testing.rs` holds the checks every
+window's tests share: its key bindings have handlers, a closed window
+leaves nothing behind, and Tab walks the controls in order. Tests open a
+window through its `testing::open`, which opens and runs the executor
+until it is parked.
 
 ## Visual tests
 

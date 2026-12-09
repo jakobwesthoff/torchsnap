@@ -3240,6 +3240,7 @@ fn a_toggle_during_the_fade_out_shows_the_launcher(cx: &mut TestAppContext) {
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
     cx.update(session::hide);
     cx.update(session::toggle);
+    cx.run_until_parked();
     assert!(cx.update(|cx| session::is_visible(cx)));
 }
 

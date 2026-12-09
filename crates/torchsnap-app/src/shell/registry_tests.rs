@@ -27,6 +27,8 @@ struct Probe {
 
 thread_local! {
     static CLOSABLE: Rc<Cell<bool>> = Rc::new(Cell::new(true));
+    /// How many probe windows were built on this test's thread.
+    static PROBE_BUILDS: Cell<usize> = const { Cell::new(0) };
 }
 
 impl Render for Probe {
@@ -52,6 +54,7 @@ impl WindowSpec for Probe {
     }
 
     fn build(section: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+        PROBE_BUILDS.with(|builds| builds.set(builds.get() + 1));
         Self {
             section,
             reopened: 0,
@@ -347,9 +350,9 @@ fn every_request_to_open_a_window_runs_its_before_open(cx: &mut TestAppContext) 
     let runs = || BEFORE_OPENS.with(Cell::get);
     assert_eq!(runs(), 1, "a new window");
     close_faded(cx);
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("replaces"));
+    testing::open(OpenRequest::Launcher, cx).expect("replaces");
     assert_eq!(runs(), 2, "a window that replaces a fading one");
-    cx.update(|cx| open(OpenRequest::Launcher, cx).expect("reopens"));
+    testing::open(OpenRequest::Launcher, cx).expect("reopens");
     assert_eq!(runs(), 3, "a window that is open");
 }
 
@@ -437,10 +440,8 @@ fn reduce_motion_closes_at_once(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_window_without_a_fade_closes_at_once(cx: &mut TestAppContext) {
     fake_platform(cx);
-    cx.update(|cx| {
-        register::<PanelProbe>(cx);
-        open(OpenRequest::Launcher, cx).expect("opens");
-    });
+    cx.update(register::<PanelProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
     close_faded(cx);
     cx.run_until_parked();
     assert!(cx.windows().is_empty());
@@ -655,8 +656,9 @@ fn a_panel_that_starts_closing_before_its_show_task_runs_is_not_shown(cx: &mut T
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
         open(OpenRequest::Launcher, cx).expect("opens");
-        fade::close_faded(WindowId::Launcher, cx);
     });
+    run_until_created(WindowId::Launcher, cx);
+    close_faded(cx);
     cx.run_until_parked();
     assert_eq!(show_count(&fake), 0);
     cx.update(|cx| {
@@ -821,11 +823,12 @@ fn a_failed_show_removes_the_panel(cx: &mut TestAppContext) {
     cx.update(|cx| {
         register::<PanelProbe>(cx);
         open(OpenRequest::Launcher, cx).expect("the open is scheduled");
-        assert!(
-            is_open(WindowId::Launcher, cx),
-            "removed once the show fails"
-        );
     });
+    run_until_created(WindowId::Launcher, cx);
+    assert!(
+        cx.update(|cx| is_open(WindowId::Launcher, cx)),
+        "removed once the show fails"
+    );
     cx.run_until_parked();
     cx.update(|cx| assert!(!is_open(WindowId::Launcher, cx)));
     assert!(cx.windows().is_empty());
@@ -1240,4 +1243,261 @@ fn open_then_on_an_open_window_answers_ok_after_its_reopen(cx: &mut TestAppConte
         "the answer came before the reopen"
     );
     assert_eq!(cx.windows().len(), 1);
+}
+
+// =========================================================
+// Windows created on a later turn
+// =========================================================
+
+/// Runs the executor one task at a time until the window `id` is
+/// created. The creation runs before the continuation queued behind it,
+/// so the window exists here and is not shown yet.
+fn run_until_created(id: WindowId, cx: &mut TestAppContext) {
+    while !cx.update(|cx| is_open(id, cx)) {
+        assert!(
+            cx.executor().tick(),
+            "the scheduler ran dry before {id:?} was created"
+        );
+    }
+}
+
+/// Registers the probe over GPUI's own surface and resets its build count.
+fn register_probe(cx: &mut TestAppContext) {
+    PROBE_BUILDS.with(|builds| builds.set(0));
+    cx.update(|cx| {
+        cx.set_global(Surface::gpui());
+        register::<Probe>(cx);
+    });
+}
+
+const NOT_OPEN: &str = "the Settings window is not open";
+
+#[gpui::test]
+fn a_window_is_created_on_a_later_turn_and_is_not_open_until_then(cx: &mut TestAppContext) {
+    register_probe(cx);
+    cx.update(|cx| {
+        open(settings("general"), cx).expect("the open is taken");
+        assert!(!is_open(WindowId::Settings, cx));
+    });
+    assert!(cx.windows().is_empty());
+
+    cx.run_until_parked();
+
+    assert_eq!(cx.windows().len(), 1);
+    cx.update(|cx| {
+        assert!(is_open(WindowId::Settings, cx));
+        assert_eq!(shown_count(WindowId::Settings, cx), 1);
+    });
+}
+
+#[gpui::test]
+fn a_second_open_while_opening_creates_one_window_and_applies_the_latest_request(
+    cx: &mut TestAppContext,
+) {
+    register_probe(cx);
+    cx.update(|cx| {
+        open(settings("a"), cx).expect("opens");
+        open(settings("b"), cx).expect("joins the pending open");
+    });
+    cx.run_until_parked();
+
+    assert_eq!(cx.windows().len(), 1);
+    assert_eq!(PROBE_BUILDS.with(Cell::get), 1);
+    cx.update(|cx| assert_eq!(created_count(WindowId::Settings, cx), 1));
+    let handle = probe(cx);
+    cx.update(|cx| {
+        let view = handle.read(cx).expect("open");
+        assert_eq!(view.section.as_deref(), Some("b"));
+    });
+}
+
+#[gpui::test]
+fn a_close_while_opening_builds_no_window(cx: &mut TestAppContext) {
+    register_probe(cx);
+    cx.update(|cx| {
+        open(settings("general"), cx).expect("opens");
+        assert!(close(WindowId::Settings, cx));
+    });
+    cx.run_until_parked();
+
+    assert!(cx.windows().is_empty());
+    assert_eq!(PROBE_BUILDS.with(Cell::get), 0);
+    cx.update(|cx| {
+        assert!(!is_open(WindowId::Settings, cx));
+        assert_eq!(created_count(WindowId::Settings, cx), 0);
+    });
+}
+
+#[gpui::test]
+fn force_close_all_drops_a_pending_open(cx: &mut TestAppContext) {
+    register_probe(cx);
+    cx.update(|cx| {
+        open(settings("general"), cx).expect("opens");
+        force_close_all(cx);
+    });
+    cx.run_until_parked();
+
+    assert!(cx.windows().is_empty());
+    assert_eq!(PROBE_BUILDS.with(Cell::get), 0);
+}
+
+#[gpui::test]
+fn a_close_between_creation_and_presentation_closes_the_window_and_drops_the_earlier_request(
+    cx: &mut TestAppContext,
+) {
+    register_probe(cx);
+    let heard = Heard::default();
+    cx.update(|cx| {
+        open_then(settings("a"), hear(&heard), cx);
+        open(settings("b"), cx).expect("joins the pending open");
+    });
+    run_until_created(WindowId::Settings, cx);
+
+    assert!(cx.update(|cx| close(WindowId::Settings, cx)));
+    cx.run_until_parked();
+
+    assert!(cx.windows().is_empty(), "b was opened after the close");
+    assert_eq!(*heard.borrow(), [Err(NOT_OPEN.to_owned())]);
+    cx.update(|cx| {
+        assert_eq!(shown_count(WindowId::Settings, cx), 0);
+        assert_eq!(created_count(WindowId::Settings, cx), 0);
+    });
+
+    testing::open(settings("c"), cx).expect("opens after the close");
+    cx.update(|cx| assert_eq!(shown_count(WindowId::Settings, cx), 1));
+    let handle = probe(cx);
+    cx.update(|cx| {
+        let view = handle.read(cx).expect("open");
+        assert_eq!(view.section.as_deref(), Some("c"));
+    });
+}
+
+#[gpui::test]
+fn a_failed_creation_is_logged_and_its_waiters_hear_open_failed(cx: &mut TestAppContext) {
+    register_probe(cx);
+    let heard = Heard::default();
+    cx.update(|cx| {
+        let waiter: Waiter = Box::new(hear(&heard));
+        registry(cx).opening.insert(
+            WindowId::Settings,
+            Opening {
+                task: Task::ready(()),
+                cancel: Box::new(|| {}),
+                latest: None,
+                waiters: vec![waiter],
+            },
+        );
+    });
+
+    let mut async_cx = cx.to_async();
+    let records = crate::test_support::log_capture::logged_during(|| {
+        finish_open::<Probe>(
+            Err(anyhow::anyhow!("the display is asleep")),
+            None,
+            &mut async_cx,
+        );
+    });
+
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        records[0].message,
+        "the Settings window did not open: the display is asleep"
+    );
+    assert_eq!(
+        *heard.borrow(),
+        [Err("the Settings window did not open".to_owned())]
+    );
+    cx.update(|cx| assert!(registry(cx).opening.is_empty()));
+}
+
+#[gpui::test]
+fn open_then_answers_after_the_window_is_shown_not_before(cx: &mut TestAppContext) {
+    register_probe(cx);
+    let heard = Heard::default();
+    cx.update(|cx| open_then(settings("general"), hear(&heard), cx));
+    run_until_created(WindowId::Settings, cx);
+    assert!(
+        heard.borrow().is_empty(),
+        "answered before the window was shown"
+    );
+
+    cx.run_until_parked();
+
+    assert_eq!(*heard.borrow(), [Ok(())]);
+    cx.update(|cx| assert_eq!(shown_count(WindowId::Settings, cx), 1));
+}
+
+#[gpui::test]
+fn open_then_waiting_on_an_open_that_is_closed_hears_not_open(cx: &mut TestAppContext) {
+    register_probe(cx);
+    let heard = Heard::default();
+    cx.update(|cx| {
+        open_then(settings("general"), hear(&heard), cx);
+        assert!(close(WindowId::Settings, cx));
+        assert_eq!(*heard.borrow(), [Err(NOT_OPEN.to_owned())]);
+    });
+    cx.run_until_parked();
+    assert_eq!(heard.borrow().len(), 1, "answered once");
+}
+
+#[gpui::test]
+fn every_waiter_of_a_pending_open_hears_the_outcome(cx: &mut TestAppContext) {
+    register_probe(cx);
+    let heard = Heard::default();
+    cx.update(|cx| {
+        open_then(settings("a"), hear(&heard), cx);
+        open_then(settings("b"), hear(&heard), cx);
+        open_then(settings("c"), hear(&heard), cx);
+    });
+    cx.run_until_parked();
+
+    assert_eq!(*heard.borrow(), [Ok(()), Ok(()), Ok(())]);
+    assert_eq!(cx.windows().len(), 1);
+}
+
+/// A window whose build closes the settings window, as a window that
+/// takes over from another could.
+struct Replacing;
+
+impl Render for Replacing {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl WindowSpec for Replacing {
+    const ID: WindowId = WindowId::Update;
+    const PRESENTATION: Presentation = Presentation::Activate;
+    type Params = ();
+
+    fn params(request: OpenRequest) -> Option<Self::Params> {
+        matches!(request, OpenRequest::Update).then_some(())
+    }
+    fn options(_: &Self::Params, _: &App) -> WindowOptions {
+        WindowOptions::default()
+    }
+    fn build(_: Self::Params, _: &mut Window, cx: &mut Context<Self>) -> Self {
+        force_close(WindowId::Settings, cx);
+        Self
+    }
+    fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+    fn snapshot(&self, _: &App) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+}
+
+#[gpui::test]
+fn a_window_closed_while_another_is_built_leaves_the_new_one_registered(cx: &mut TestAppContext) {
+    register_probe(cx);
+    cx.update(register::<Replacing>);
+    testing::open(settings("general"), cx).expect("opens");
+
+    testing::open(OpenRequest::Update, cx).expect("opens");
+
+    assert_eq!(cx.windows().len(), 1);
+    cx.update(|cx| {
+        assert!(!is_open(WindowId::Settings, cx));
+        assert!(is_open(WindowId::Update, cx));
+        assert_eq!(shown_count(WindowId::Update, cx), 1);
+    });
 }

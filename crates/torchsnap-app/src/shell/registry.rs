@@ -10,16 +10,20 @@
 //! [`OpenRequest`] without knowing their types. Every window exists only
 //! while shown: closing removes it, which frees its GPU resources.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Global, Task, Window, WindowHandle};
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Entity, Global, Render, Task, Window,
+    WindowHandle, WindowOptions,
+};
 use torchsnap_base::error::Chain;
 use torchsnap_control::host::{StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
 
-use torchsnap_platform::{MainThreadPlatform, RawWindowHandle, Rect};
+use torchsnap_platform::{MainThreadPlatform, RawWindowHandle};
 use torchsnap_ui::theme;
 
 use super::fade;
@@ -30,6 +34,8 @@ type Opener = Rc<dyn Fn(OpenRequest, &mut App) -> Result<(), ShellError>>;
 type MayClose = Rc<dyn Fn(AnyWindowHandle, &mut App) -> bool>;
 type BeforeRemove = Rc<dyn Fn(AnyWindowHandle, &mut App)>;
 type Snapshotter = Rc<dyn Fn(AnyWindowHandle, &mut App) -> Option<serde_json::Value>>;
+/// Called once with the outcome of an open.
+type Waiter = Box<dyn FnOnce(&Result<(), ShellError>, &mut App)>;
 
 struct Registered {
     open: Opener,
@@ -47,6 +53,18 @@ struct Closing {
     handle: AnyWindowHandle,
     /// Dropping the task cancels the timer.
     timer: Task<()>,
+}
+
+/// A window GPUI has not created yet, or whose presentation has not run.
+struct Opening {
+    /// The continuation. Dropping it stops a continuation that has not
+    /// taken its entry yet.
+    task: Task<()>,
+    /// Takes GPUI's creation task out of its slot and drops it.
+    cancel: Box<dyn FnOnce()>,
+    /// The latest request that came in meanwhile.
+    latest: Option<OpenRequest>,
+    waiters: Vec<Waiter>,
 }
 
 /// The launcher's controls for callers that cannot import the launcher
@@ -68,6 +86,9 @@ struct Registry {
     windows: BTreeMap<WindowId, Registered>,
     open: BTreeMap<WindowId, AnyWindowHandle>,
     closing: BTreeMap<WindowId, Closing>,
+    /// Per id at most one; it overlaps with `open` only between the
+    /// creation and its continuation, which is queued right behind it.
+    opening: BTreeMap<WindowId, Opening>,
     launcher: Option<LauncherControl>,
     /// A show asked for before the launcher registered. Any number of
     /// early shows are one, since the launcher is either shown or not.
@@ -91,18 +112,21 @@ fn registry(cx: &mut App) -> &mut Registry {
 }
 
 /// Drops the entry of a window GPUI closed by itself (the native close
-/// button, a quit), so `is_open` does not outlive the window.
+/// button, a quit), so `is_open` does not outlive the window. The entry
+/// goes by the closed window's id: a window that is being built is in no
+/// list of GPUI's yet, and a close during its build must leave it.
 fn watch_closes(cx: &mut App) {
     if std::mem::replace(&mut registry(cx).watching_closes, true) {
         return;
     }
-    cx.on_window_closed(|cx, _| {
-        let alive: Vec<AnyWindowHandle> = cx.windows();
-        registry(cx).open.retain(|_, handle| alive.contains(handle));
+    cx.on_window_closed(|cx, closed| {
+        registry(cx)
+            .open
+            .retain(|_, handle| handle.window_id() != closed);
         let gone: Vec<WindowId> = registry(cx)
             .closing
             .iter()
-            .filter(|(_, closing)| !alive.contains(&closing.handle))
+            .filter(|(_, closing)| closing.handle.window_id() == closed)
             .map(|(id, _)| *id)
             .collect();
         for id in gone {
@@ -119,10 +143,7 @@ fn watch_closes(cx: &mut App) {
 /// Registers `W` so [`open`] can open it.
 pub fn register<W: WindowSpec>(cx: &mut App) {
     watch_closes(cx);
-    let open: Opener = Rc::new(|request, cx| {
-        let params = W::params(request).ok_or(ShellError::WrongRequest(W::ID))?;
-        open_spec::<W>(params, cx)
-    });
+    let open: Opener = Rc::new(open_spec::<W>);
     let may_close: MayClose = Rc::new(|handle, cx| {
         handle
             .downcast::<W>()
@@ -206,6 +227,12 @@ pub fn launcher_control(cx: &App) -> Option<LauncherControl> {
 
 /// Opens the window `request` names, or brings the open one forward with
 /// the request's parameters.
+///
+/// GPUI creates a new window on a later turn, so `open` returns once the
+/// request is taken; [`open_then`] calls back once the window is shown.
+/// A request for a window that is still being created creates no second
+/// one: the latest such request is applied to the window once it exists.
+/// Errors known at once are returned, a later failure is logged.
 pub fn open(request: OpenRequest, cx: &mut App) -> Result<(), ShellError> {
     let id = request.window_id();
     let open = registry(cx)
@@ -228,16 +255,27 @@ pub fn open_then(
     done: impl FnOnce(&Result<(), ShellError>, &mut App) + 'static,
     cx: &mut App,
 ) {
+    let id = request.window_id();
     let result = open(request, cx);
-    done(&result, cx);
+    match registry(cx).opening.get_mut(&id) {
+        Some(opening) if result.is_ok() => opening.waiters.push(Box::new(done)),
+        _ => done(&result, cx),
+    }
 }
 
-fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), ShellError> {
+fn open_spec<W: WindowSpec>(request: OpenRequest, cx: &mut App) -> Result<(), ShellError> {
+    let params = W::params(request.clone()).ok_or(ShellError::WrongRequest(W::ID))?;
     if let Some(message) = W::unavailable(cx) {
         return Err(ShellError::Unavailable {
             window: W::ID,
             reason: message,
         });
+    }
+    // The continuation replays the request through `open`, which runs
+    // `before_open` then.
+    if let Some(opening) = registry(cx).opening.get_mut(&W::ID) {
+        opening.latest = Some(request);
+        return Ok(());
     }
     W::before_open(cx);
     // A window that is fading out to close is removed at once and replaced
@@ -274,38 +312,127 @@ fn open_spec<W: WindowSpec>(params: W::Params, cx: &mut App) -> Result<(), Shell
             .and_then(|platform| platform.window.cursor_display());
         present::centre_on(&mut options, screen, cx);
     }
-    let handle: WindowHandle<W> = cx
-        .open_window(options, |window, cx| {
+    let build_platform = platform.clone();
+    let creation = create_window(
+        options,
+        move |window, cx| {
+            // The window is registered in the update that creates it, so
+            // no window exists that the registry does not know.
+            registry(cx).open.insert(W::ID, window.window_handle());
             // A panel is prepared before its first frame, so it never
             // shows with a title bar.
             match W::PRESENTATION {
-                Presentation::Panel => present::prepare_panel(window, platform.as_ref()),
-                Presentation::Activate => present::prepare_auxiliary(window, platform.as_ref()),
+                Presentation::Panel => present::prepare_panel(window, build_platform.as_ref()),
+                Presentation::Activate => {
+                    present::prepare_auxiliary(window, build_platform.as_ref())
+                }
             }
             // Before the first frame, so that frame is already transparent.
             fade::opened::<W>(window, cx);
             follow_appearance(window, cx);
             cx.new(|cx| W::build(params, window, cx))
-        })
-        .map_err(|error| ShellError::OpenFailed {
+        },
+        cx,
+    );
+    // GPUI runs its creation task before this continuation, so dropping
+    // the continuation alone would not stop the window. A cancel drops the
+    // creation task out of the shared slot before it runs.
+    let slot = Rc::new(RefCell::new(Some(creation)));
+    let cancel = Box::new({
+        let slot = slot.clone();
+        move || drop(slot.borrow_mut().take())
+    });
+    let task = cx.spawn(async move |cx| {
+        // An empty slot means the open was cancelled; the entry under the
+        // id may already belong to a newer open.
+        let Some(creation) = slot.borrow_mut().take() else {
+            return;
+        };
+        finish_open::<W>(creation.await, platform, cx);
+    });
+    registry(cx).opening.insert(
+        W::ID,
+        Opening {
+            task,
+            cancel,
+            latest: None,
+            waiters: Vec::new(),
+        },
+    );
+    Ok(())
+}
+
+/// Asks GPUI for a window the way GPUI 0.3.0's `App::open_window` does:
+/// on a later turn, through a task that fails or yields the handle.
+fn create_window<V: Render>(
+    options: WindowOptions,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    cx: &mut App,
+) -> Task<gpui::Result<WindowHandle<V>>> {
+    cx.spawn(async move |cx| cx.update(|cx| cx.open_window(options, build)))
+}
+
+/// The continuation of an open: presents the created window, applies a
+/// request that came in meanwhile and answers the waiters.
+fn finish_open<W: WindowSpec>(
+    created: gpui::Result<WindowHandle<W>>,
+    platform: Option<MainThreadPlatform>,
+    cx: &mut AsyncApp,
+) {
+    let opening = cx
+        .update(|cx| registry(cx).opening.remove(&W::ID))
+        .expect("the slot was filled, so no cancel_opening removed this entry");
+    // Dropping the task would cancel the code that is running it.
+    opening.task.detach();
+
+    let outcome = match created {
+        Err(error) => Err(ShellError::OpenFailed {
             window: W::ID,
             source: error.into(),
-        })?;
-    registry(cx).open.insert(W::ID, handle.into());
+        }),
+        Ok(handle) => present_created(handle, platform.as_ref(), cx),
+    };
 
+    cx.update(|cx| {
+        if let Err(error) = &outcome {
+            log::warn!("{}", Chain(error));
+        }
+        // The request goes through `open` whatever the outcome: to the
+        // open window as its reopen, or as a new open.
+        if let Some(latest) = opening.latest {
+            torchsnap_base::best_effort::discard(open(latest, cx), "open logs its own failure");
+        }
+        for waiter in opening.waiters {
+            waiter(&outcome, cx);
+        }
+    });
+}
+
+/// Puts a window that GPUI just created on screen and counts it. A
+/// window closed since its creation is not shown.
+fn present_created<W: WindowSpec>(
+    handle: WindowHandle<W>,
+    platform: Option<&MainThreadPlatform>,
+    cx: &mut AsyncApp,
+) -> Result<(), ShellError> {
+    if !cx.update(|cx| is_open_window(handle, cx)) {
+        return Err(ShellError::NotOpen(W::ID));
+    }
     match W::PRESENTATION {
         Presentation::Activate => {
-            sync_close_button(W::ID, cx);
-            // The window becomes key only once the app is active.
-            present::activate_app(cx);
-            torchsnap_ui::released::ignore_released(
-                handle.update(cx, |_, window, _| window.activate_window()),
-            );
-            count_creation(W::ID, handle.into(), cx);
-            count_shown(W::ID, cx);
+            cx.update(|cx| {
+                sync_close_button(W::ID, cx);
+                // The window becomes key only once the app is active.
+                present::activate_app(cx);
+                torchsnap_ui::released::ignore_released(
+                    handle.update(cx, |_, window, _| window.activate_window()),
+                );
+                count_creation(W::ID, handle.into(), cx);
+                count_shown(W::ID, cx);
+            });
             Ok(())
         }
-        Presentation::Panel => show_panel(handle, platform.as_ref(), cx),
+        Presentation::Panel => show_panel(handle, platform, cx),
     }
 }
 
@@ -340,39 +467,25 @@ fn count_shown(id: WindowId, cx: &mut App) {
 /// the next open a no-op.
 ///
 /// AppKit runs GPUI's window callbacks from inside the placing and
-/// ordering front, and those callbacks need the `App` borrow. The native
-/// calls therefore run in a task, where no update is under way. The
-/// frame is decided here and the window's state changes (the fade, the
-/// count) follow in the task once the panel is shown.
+/// ordering front, and those callbacks need the `App` borrow, so the
+/// native calls run outside any update. They may close the window, and
+/// a window that is no longer the open one is left to whoever replaced it.
 fn show_panel<W: WindowSpec>(
     handle: WindowHandle<W>,
     platform: Option<&MainThreadPlatform>,
-    cx: &mut App,
-) -> Result<(), ShellError> {
-    let frame = handle.update(cx, |view, _, _| {
-        platform
-            .and_then(present::panel_screen)
-            .and_then(|screen| view.place(screen.work_area))
-    });
-    if let (Ok(Some(frame)), Some(platform)) = (frame, platform) {
-        let platform = platform.clone();
-        cx.spawn(async move |cx| present_panel(handle, &platform, frame, cx))
-            .detach();
-        return Ok(());
-    }
-    force_close(W::ID, cx);
-    Err(ShellError::NotShown { window: W::ID })
-}
-
-/// The task of [`show_panel`]. It does nothing when the window is no
-/// longer the open one: it may have been hidden, be fading out or have been
-/// replaced since the task was queued.
-fn present_panel<W: WindowSpec>(
-    handle: WindowHandle<W>,
-    platform: &MainThreadPlatform,
-    frame: Rect,
     cx: &mut AsyncApp,
-) {
+) -> Result<(), ShellError> {
+    let frame = cx.update(|cx| {
+        handle.update(cx, |view, _, _| {
+            platform
+                .and_then(present::panel_screen)
+                .and_then(|screen| view.place(screen.work_area))
+        })
+    });
+    let (Ok(Some(frame)), Some(platform)) = (frame, platform) else {
+        cx.update(|cx| force_close(W::ID, cx));
+        return Err(ShellError::NotShown { window: W::ID });
+    };
     // The raw handle is taken afresh before each native call and used at
     // once, as the callbacks the first call runs could close the window.
     let raw_handle = |cx: &mut AsyncApp| -> Option<RawWindowHandle> {
@@ -384,32 +497,26 @@ fn present_panel<W: WindowSpec>(
             .ok()
             .flatten()
     };
-    let Some(raw) = raw_handle(cx) else {
-        return;
-    };
+    let raw = raw_handle(cx).ok_or(ShellError::NotOpen(W::ID))?;
     let mut shown = present::place_panel(platform, raw, frame);
     if shown {
-        let Some(raw) = raw_handle(cx) else {
-            return;
-        };
+        let raw = raw_handle(cx).ok_or(ShellError::NotOpen(W::ID))?;
         shown = present::order_panel_front(platform, raw);
     }
     cx.update(|cx| {
-        // The native calls above ran callbacks that may have closed the
-        // window and opened another. That window's show decides what
-        // happens to it.
         if !is_open_window::<W>(handle, cx) {
-            return;
+            return Err(ShellError::NotOpen(W::ID));
         }
         if !shown {
             // The refusal is logged by the native call.
             force_close(W::ID, cx);
-            return;
+            return Err(ShellError::NotShown { window: W::ID });
         }
         fade::shown::<W>(handle, cx);
         count_creation(W::ID, handle.into(), cx);
         count_shown(W::ID, cx);
-    });
+        Ok(())
+    })
 }
 
 /// Whether `handle` is still the open window of its id.
@@ -446,6 +553,8 @@ pub fn sync_close_button(id: WindowId, cx: &mut App) {
 /// it is closed afterwards.
 pub fn close(id: WindowId, cx: &mut App) -> bool {
     let Some(handle) = registry(cx).open.get(&id).copied() else {
+        // A window that is still to be created never appears.
+        cancel_opening(id, cx);
         return true;
     };
     let may_close = registry(cx)
@@ -463,7 +572,7 @@ pub fn close(id: WindowId, cx: &mut App) -> bool {
 
 /// Closes the window `id` whatever its `may_close` says: quit, and a
 /// window that finished its job. A window that is fading out is removed
-/// at once.
+/// at once, and one that is still to be created never appears.
 pub fn force_close(id: WindowId, cx: &mut App) {
     if let Some(handle) = registry(cx).open.remove(&id) {
         before_remove(id, handle, cx);
@@ -472,6 +581,22 @@ pub fn force_close(id: WindowId, cx: &mut App) {
         );
     }
     finish_close(id, End::Forced, cx);
+    cancel_opening(id, cx);
+}
+
+/// Drops the pending open of `id`, so GPUI never creates its window, and
+/// tells its waiters the window is not open. A window GPUI already
+/// created is closed through `open`, not here.
+fn cancel_opening(id: WindowId, cx: &mut App) {
+    let Some(opening) = registry(cx).opening.remove(&id) else {
+        return;
+    };
+    (opening.cancel)();
+    drop(opening.task);
+    let outcome = Err(ShellError::NotOpen(id));
+    for waiter in opening.waiters {
+        waiter(&outcome, cx);
+    }
 }
 
 /// Closes every window at once, whatever its `may_close` says and whether it
@@ -483,6 +608,7 @@ pub fn force_close_all(cx: &mut App) {
         .open
         .keys()
         .chain(registry.closing.keys())
+        .chain(registry.opening.keys())
         .copied()
         .collect();
     for id in ids {
