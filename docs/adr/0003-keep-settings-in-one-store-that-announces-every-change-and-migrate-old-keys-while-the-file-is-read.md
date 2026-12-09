@@ -22,7 +22,7 @@ values.
 
 **One store, one file.** `settings.json` is one flat JSON object whose keys
 are dotted names such as `control_channel.enabled` or
-`gadgets.<id>.<key>`. `FileSettingsStore` in `torchsnap-settings` reads and
+`gadgets.<id>.<key>`. `FileSettingsStore` in `torchsnap_base::settings` reads and
 writes it behind the `SettingsStore` trait (`get`, `set`, `delete`, `keys`,
 `entries`, `save`, `announce`, `subscribe`), so a test can hand in another
 store. The file is the single source of truth. `keys` is the one table of the
@@ -41,7 +41,7 @@ the app's settings model saves is part of ADR 39.
 `website_metadata.cache_ttl_days`, `gadgets.calculator.retention_days`.
 
 **Old names are renamed while the file is read.** The folder `migrations/`
-of `torchsnap-settings` holds one routine per migration, each in a file named
+of `torchsnap_base::settings` holds one routine per migration, each in a file named
 by the version it upgrades from and what it renames: `host_keys_0_16` for the
 host's keys and `gadget_keys_0_16` for the keys of the bundled gadgets. Nothing
 else in the store knows an old name. `read_entries`, which

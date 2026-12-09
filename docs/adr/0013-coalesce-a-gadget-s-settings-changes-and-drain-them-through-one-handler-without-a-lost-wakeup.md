@@ -34,7 +34,7 @@ setting named `enabled.<id>` and did not start it.
 
 ## Decision
 
-**A `CoalescingDispatcher` per gadget slot** (`torchsnap-settings`) queues
+**A `CoalescingDispatcher` per gadget slot** (`torchsnap_base::settings`) queues
 `(key, value)` pairs. `enqueue(key, value)` removes any queued entry with the
 same key and appends the new one at the end, so same-key changes coalesce to
 the latest value and different keys keep the order in which they were

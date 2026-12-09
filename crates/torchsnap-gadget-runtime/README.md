@@ -15,14 +15,14 @@ memory. A `WasmGadgetInstance` owns the wasmtime `Store` and the guest and
 runs its calls. `bridge::WasmGadgetBridge` is the host-side face of a gadget.
 It compiles the component when the gadget is registered, instantiates it on
 enable, drops it on disable and implements the `Gadget` trait of
-`torchsnap-host-api`, so a WASM gadget takes part in the host like a native
+`torchsnap_gadget_services::host_api`, so a WASM gadget takes part in the host like a native
 one.
 
 `bindings` holds what wasmtime's `bindgen!` generates from the WIT of
 `gadgets/gadget-sdk/wit`, and `runtime::host` the implementations of each
 imported interface: opener, HTTP, filesystem, command, clipboard, SQL storage,
 website metadata and the others. Each one asks the capability of
-`torchsnap-caps` and maps its error to the WIT error of the guest.
+`torchsnap_gadget_services::caps` and maps its error to the WIT error of the guest.
 `interface_gate` refuses a component that imports an interface its manifest
 did not ask for, before any guest code runs.
 

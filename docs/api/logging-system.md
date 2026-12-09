@@ -2,7 +2,7 @@
 
 Torchsnap collects flat log records from three kinds of writers: WASM
 gadgets, host code in the host crates and the rest of the app. One
-collector in `torchsnap-console` takes every record and keeps them in a
+collector in `torchsnap_base::console` takes every record and keeps them in a
 bounded in-memory buffer that the developer console reads (ADR 0037).
 A release build also writes records to a log file (ADR 0040), warn and
 error by default and down to the level the Developer page sets. The page
@@ -53,17 +53,17 @@ what came after, both from the same read under the same lock.
 
 Source files:
 
-- `crates/torchsnap-console/src/record.rs`: `Record`, `Level`,
+- `crates/torchsnap-base/src/console/record.rs`: `Record`, `Level`,
   `Origin`, `Value` and the size limits.
-- `crates/torchsnap-console/src/collector.rs`: `Collector`, the
+- `crates/torchsnap-base/src/console/collector.rs`: `Collector`, the
   ring, subscriptions.
-- `crates/torchsnap-console/src/log.rs`: the `Log` handle, the
+- `crates/torchsnap-base/src/console/log.rs`: the `Log` handle, the
   `record!` macro and `Operation`.
-- `crates/torchsnap-console/src/log_crate.rs`: the entry for the
+- `crates/torchsnap-base/src/console/log_crate.rs`: the entry for the
   `log` crate.
-- `crates/torchsnap-settings/src/console_start.rs`: building the collector
+- `crates/torchsnap-base/src/settings/console_start.rs`: building the collector
   from the setting.
-- `crates/torchsnap-console/src/view.rs`: rows, filters, counts and
+- `crates/torchsnap-base/src/console/view.rs`: rows, filters, counts and
   copy texts of the console, without a UI toolkit.
 - `crates/torchsnap-app/src/windows/console/`: the console window.
 - `crates/torchsnap-app/src/file_log.rs`: the log file.

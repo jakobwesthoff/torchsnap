@@ -15,7 +15,7 @@ since each field is immutable after start or uses interior mutability.
 - turning a gadget on and off through the `enabled.<id>` key, and the failure
   a gadget's `enable` reported (`enable_failures`);
 - the change dispatch of settings to a gadget, serialised per gadget by the
-  `CoalescingDispatcher` of `torchsnap-settings` (`settings_dispatch`);
+  `CoalescingDispatcher` of `torchsnap_base::settings` (`settings_dispatch`);
 - the global shortcuts of all gadgets, registered and re-registered when a
   setting changes;
 - search routing: matching with nucleo and by prefix, and the entries and
@@ -28,7 +28,7 @@ setting and retrying a failed start. `search_refresh` decides when a gadget
 may refresh its search results (the `rerun-query` effect): one run per gadget
 in a window of 250 ms, and none while the gadget answers a keystroke.
 
-The host knows a gadget only through the contract of `torchsnap-host-api`. A WASM
+The host knows a gadget only through the contract of `torchsnap_gadget_services::host_api`. A WASM
 gadget arrives as the bridge of `torchsnap-gadget-runtime`, a native one as a
 module of `torchsnap-builtin-gadgets`, and `gadget_loader` registers both:
 `register_builtin_gadgets` the built-in gadgets, `load_wasm_gadgets` the WASM

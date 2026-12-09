@@ -32,7 +32,7 @@ stays in force until the pointer moves (`HoverGate` in
 
 **Frecency ranks the results.** Every selection of a result records a
 timestamped event for the gadget and the item (`FrecencyStore` in
-`torchsnap-host-api`, stored in SQLite). A score is computed from these
+`torchsnap_gadget_services::host_api`, stored in SQLite). A score is computed from these
 events with Firefox-style bucketed decay weights, so recent and frequent
 picks count more, and the gadget host adds it to each gadget's entries
 (`apply_scores`). The store keeps at most 30 events per item and deletes

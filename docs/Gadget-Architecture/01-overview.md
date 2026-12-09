@@ -22,7 +22,7 @@ A small number of capabilities (clipboard, app launcher, system
 preferences, system commands) still ship as **Builtin** native Rust
 gadgets compiled into the host binary. Everything new is WASM. Both
 kinds implement the same `Gadget` trait
-(`crates/torchsnap-host-api/src/gadget_contract.rs`), whose supertrait `ErasedSearch`
+(`crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`), whose supertrait `ErasedSearch`
 holds `entries()`, `search()` and `execute()` with action commands
 as opaque strings. `execute()` answers a `NativeOutcome`: the effects
 on the gadget's own UI and an optional share the host carries out
@@ -146,7 +146,7 @@ that differs from the live contract.
 
 Gadgets ship as `.torchsnap` zip archives, or live as plain
 directories during development. Discovery
-(`crates/torchsnap-gadget-source/src/discovery.rs`) walks three precedence-ordered
+(`crates/torchsnap-gadget-services/src/gadget_source/discovery.rs`) walks three precedence-ordered
 roots:
 
 1. **System** (`<resource_dir>/gadgets/`). Populated from
@@ -378,7 +378,7 @@ itself. The host intercepts changes to that key and drives
 The stored key is the user's choice; the `AtomicBool` says whether the
 gadget runs (ADR 0012). When `enable()` fails, the host clears the flag
 but leaves the key on, and keeps the error per gadget id in
-`EnableFailures` (`crates/torchsnap-host-api/src/gadget_status.rs`). Settings read it
+`EnableFailures` (`crates/torchsnap-gadget-services/src/host_api/gadget_status.rs`). Settings read it
 through `GadgetHost::enable_failures` and show it under the gadget's
 switch. Turning the gadget off removes the error. The Retry button
 next to the error calls `GadgetHost::retry_enable`, which runs `enable()`
@@ -415,7 +415,7 @@ Three modes coexist (ADR 0008):
   prefix are ranked by `prefix_owners` in `crates/torchsnap-gadget-host/src/lib.rs` (ADR 0044).
 
 Results stream to a `ResultSink` as `SearchMessage`s
-(`crates/torchsnap-host-api/src/commands/types.rs`). The launcher merges
+(`crates/torchsnap-gadget-services/src/host_api/commands/types.rs`). The launcher merges
 per-source batches into a single sorted list with the same ordering as
 `cmp_sort_key`. Catalog and query results share the `SearchResults`
 variant; a gadget's answer to its own rerun arrives as `Refreshed`; the
@@ -487,7 +487,7 @@ rationale.
 
 ## Logging
 
-Three kinds of writers feed one collector in `torchsnap-console`: gadgets
+Three kinds of writers feed one collector in `torchsnap_base::console`: gadgets
 through the `logging` import, the gadget runtime in core through a `Log`
 handle, and the other crates through the `log` crate. The collector holds
 a bounded buffer for the developer console and takes nothing while the

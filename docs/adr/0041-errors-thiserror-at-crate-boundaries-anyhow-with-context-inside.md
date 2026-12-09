@@ -35,9 +35,9 @@ text is made, and a cause is never flattened into a `String` on the way.
 - Errors that cross a crate boundary are enums or structs deriving
   `thiserror::Error`. Every fallible method of a `torchsnap-platform`
   trait returns `PlatformError`. Every port trait that the app implements
-  has its own error type: `HostServices` (`torchsnap-host-api`),
+  has its own error type: `HostServices` (`torchsnap_gadget_services::host_api`),
   `AppDiscovery` and `SettingsDiscovery` (`torchsnap-builtin-gadgets`)
-  and `SettingsStore::save` (`torchsnap-settings`).
+  and `SettingsStore::save` (`torchsnap_base::settings`).
 - Inside an implementation, functions return `anyhow::Result` and put
   `.context("...")` before every `?`. A context is an imperative phrase
   in the present tense that completes "while attempting to ...", such as

@@ -157,7 +157,7 @@ One collector in core takes every record. It has three entries.
   the origin `Guest` and the id of the host operation that is calling
   the gadget.
 - The gadget runtime, the gadget host and the capabilities
-  (`torchsnap-gadget-runtime`, `torchsnap-gadget-host`, `torchsnap-caps`):
+  (`torchsnap-gadget-runtime`, `torchsnap-gadget-host`, `torchsnap_gadget_services::caps`):
   a handle. `for_gadget(id)` returns a handle that puts
   the gadget on every record. `log` macros are not used in these paths.
 - The app, ui and platform crates and the rest of core: the `log`

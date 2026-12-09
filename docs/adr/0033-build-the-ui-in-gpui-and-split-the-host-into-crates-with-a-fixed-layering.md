@@ -102,15 +102,9 @@ with a `README.md` in its directory:
 
 | Crate | Holds |
 |---|---|
-| `torchsnap-base` | error chains, best-effort helpers, panic marks, path resolution, unicode helpers, the app directories, bounded file reads, the runtime handle |
-| `torchsnap-console` | the console and log file records, the `record!` macro, the collector |
+| `torchsnap-base` | error chains, best-effort helpers, panic marks, path resolution, unicode helpers, the app directories, bounded file reads, the runtime handle; `console`: the console and log file records, the `record!` macro, the collector; `settings`: the settings store, the typed keys, the change notifier, the console start |
 | `torchsnap-storage` | sharded file storage, SQLite storage and the guarded database of a gadget |
-| `torchsnap-settings` | the settings store, the typed keys, the change notifier, the console start |
-| `torchsnap-host-api` | the contract between the host and its gadgets: commands, views, host services, the `Gadget` trait, frecency, status notes |
-| `torchsnap-images` | the image decode pool, the icon cache, the application icons |
-| `torchsnap-network` | the guarded HTTP client and the website metadata service |
-| `torchsnap-gadget-source` | where a gadget's files come from, path safety, the argument rules of commands |
-| `torchsnap-caps` | the capabilities a gadget can be granted |
+| `torchsnap-gadget-services` | `host_api`: the contract between the host and its gadgets (commands, views, host services, the `Gadget` trait, frecency, status notes); `images`: the image decode pool, the icon cache, the application icons; `network`: the guarded HTTP client and the website metadata service; `gadget_source`: where a gadget's files come from, path safety, the argument rules of commands; `caps`: the capabilities a gadget can be granted |
 | `torchsnap-gadget-runtime` | the WASM gadget runtime with its fixtures |
 | `torchsnap-builtin-gadgets` | the gadgets compiled into the app and the platform traits they take |
 | `torchsnap-gadget-host` | registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and the gadget loader, which registers the built-in gadgets and loads the WASM gadgets |
@@ -119,15 +113,22 @@ with a `README.md` in its directory:
 | `torchsnap-install` | gadget installation |
 | `torchsnap-test-support` | helpers shared by the tests of the crates |
 
+Amended 2026-12-09: `torchsnap-console` and `torchsnap-settings` were
+merged into `torchsnap-base` as its modules `console` and `settings`, and
+`torchsnap-host-api`, `torchsnap-images`, `torchsnap-network`,
+`torchsnap-caps` and `torchsnap-gadget-source` into
+`torchsnap-gadget-services` as its modules `host_api`, `images`,
+`network`, `caps` and `gadget_source`. The architecture test has no rules
+between the modules of one crate.
+
 ### Layering and bans
 
 Each crate of the family may depend on the `torchsnap-*` crates of its
 row in `CORE_FAMILY_LAYERS`
 (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`) and
-on no other. The order from the bottom is `base`, then `console`,
-`storage` and `gadget-source`, then `settings`, `host-api`, then `images`
-then `network`, then `caps`, then `gadget-runtime` and
-`builtin-gadgets`, and last `gadget-host`.
+on no other. The order from the bottom is `base`, then `storage`, then
+`gadget-services`, then `gadget-runtime` and `builtin-gadgets`, and last
+`gadget-host`.
 `updates`, `control` and `install` are leaves that no crate of the
 family depends on. `test-support` depends on no other `torchsnap-*`
 crate and only dev-dependencies name it.

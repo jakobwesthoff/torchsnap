@@ -2,7 +2,7 @@
 
 The gadgets compiled into Torchsnap, and the traits they need from the
 operating system. The gadget contract they implement is in
-`torchsnap-host-api` and is re-exported here, so a caller can name it
+`torchsnap_gadget_services::host_api` and is re-exported here, so a caller can name it
 through `gadgets`.
 
 ## How it works

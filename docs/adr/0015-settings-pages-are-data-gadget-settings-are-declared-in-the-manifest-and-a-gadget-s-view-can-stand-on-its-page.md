@@ -27,7 +27,7 @@ its page.
 
 ### The model
 
-`torchsnap_gadget_manifest::page` (`torchsnap_settings::page` re-exports
+`torchsnap_gadget_manifest::page` (`torchsnap_base::settings::page` re-exports
 it) defines the description:
 `SettingsPage` holds `Section`s, a `Section` an optional title and
 `Item`s. An `Item` is one of ten types: `toggle`, `slider`, `number`,
@@ -191,7 +191,7 @@ older host refuses a gadget that uses a newer item type.
   seconds. The call goes on in the gadget, and ADR 44 says what happens to
   its effects.
 - A native gadget's settings action answers with a `SettingsActionReply`
-  (`torchsnap-host-api`, `gadget_contract.rs`), which has `notice:
+  (`torchsnap_gadget_services::host_api`, `gadget_contract.rs`), which has `notice:
   Option<String>` beside `message`. The page shows a notice as the plain
   note under the action, which fades after a few seconds; a `message`
   beside it wins and is the failure. Only native gadgets set a notice: the

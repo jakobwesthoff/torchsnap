@@ -4,7 +4,7 @@ The canonical names live in the WIT of `gadgets/gadget-sdk/wit/`:
 `torchsnap-gadget.wit` (package `torchsnap:gadget`) and
 `deps/host/host.wit` (package `torchsnap:host`). Where the Rust host
 keeps a parallel definition (richer or differently shaped), it lives
-in `crates/torchsnap-host-api/src/commands/types.rs`. The model types the
+in `crates/torchsnap-gadget-services/src/host_api/commands/types.rs`. The model types the
 host and the SDK share without a WIT boundary in between (`Effect`,
 `ViewRequest`, `Cmd`, `Sub`, the rows and their wire tree) live in the
 crate `gadgets/gadget-ui/`. The tree of primitives, its props, `Icon`,
@@ -36,7 +36,7 @@ effects, the events of `gadget-events`, and ancillary settings shapes.
 | Event to a gadget | `gadget-events.gadget-event`, in an `update-request` | `Event` of the lane (`crates/torchsnap-gadget-runtime/src/runtime/lane.rs`) |
 | A gadget's answer to events | `gadget-events.gadget-update` | `GadgetUpdate` (generated bindings) |
 | A stats item | a display-only tree of primitives, the answer of `gadget-events.stats` | `Primitive<String>`, read as `Root::Stats` (`crates/torchsnap-gadget-host/src/lib.rs`) |
-| A view's tree | a tree of primitives in `view-update.render` | `Primitive<String>`, read as `Root::View`, then `ViewTree` (`crates/torchsnap-host-api/src/views/tree.rs`) |
+| A view's tree | a tree of primitives in `view-update.render` | `Primitive<String>`, read as `Root::View`, then `ViewTree` (`crates/torchsnap-gadget-services/src/host_api/views/tree.rs`) |
 
 ## Trees (`tree` interface)
 
@@ -111,7 +111,7 @@ builders clean and cut the texts they are given, leave out the
 highlights outside their text and send the first 512 rows. The host
 converts a valid item of a search answer into a `ScoredEntry` and one of
 a catalog into a `CatalogEntry`
-(`crates/torchsnap-host-api/src/commands/types.rs`).
+(`crates/torchsnap-gadget-services/src/host_api/commands/types.rs`).
 
 ### Inline views
 
@@ -177,7 +177,7 @@ English text on every platform. The launcher owns the default labels
 `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`).
 
 The host keeps the actions as `Action<C>` and `EntryActions<C>`
-(`crates/torchsnap-host-api/src/commands/types.rs`), generic over the command type.
+(`crates/torchsnap-gadget-services/src/host_api/commands/types.rs`), generic over the command type.
 The host holds commands as `String`. Native gadgets use their own
 type through the typed `Search` trait, which encodes it to a
 `String`. The launcher receives each action as `{ slot, label }` in
@@ -479,7 +479,7 @@ The placeholder of a list or grid is display only, as an inline view's
 content is.
 
 From a checked tree the host builds a `ViewTree`
-(`ViewTree::from_checked` in `crates/torchsnap-host-api/src/views/tree.rs`):
+(`ViewTree::from_checked` in `crates/torchsnap-gadget-services/src/host_api/views/tree.rs`):
 the tree, the actions of each actionable and the overlay's dismiss
 command by the node's path, each markdown document parsed by its path,
 the images and picture icons it shows, and its lists and grids in tree
@@ -547,7 +547,7 @@ without `[permissions.http]` origins, or `command` without a
 ## Host wire types
 
 The host augments scored entries with their source gadget and sends
-them to a `ResultSink` (`crates/torchsnap-host-api/src/commands/types.rs`).
+them to a `ResultSink` (`crates/torchsnap-gadget-services/src/host_api/commands/types.rs`).
 
 ### `SourcedEntry`
 

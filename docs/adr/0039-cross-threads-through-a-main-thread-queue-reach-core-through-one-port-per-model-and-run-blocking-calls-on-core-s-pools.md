@@ -202,7 +202,7 @@ single-instance endpoint.
   "cannot show <path>", then the cause). No window shows a message for
   them.
 - Each opener call waits for the system at most 30 seconds (`OPEN_TIMEOUT`
-  in `torchsnap_host_api::host`), counted from the start of its job on the
+  in `torchsnap_gadget_services::host_api::host`), counted from the start of its job on the
   pool, so time in the pool's queue does not count. At that point the
   platform's opener ends open(1) and its process group, and the call fails
   with the warning above, whose cause reads "open did not finish in time
@@ -235,7 +235,7 @@ single-instance endpoint.
 ### The image pool
 
 - The read and decode of an image that a gadget or a website supplied runs
-  on the image pool, `ImagePool::shared()` in `torchsnap-images`: a runtime
+  on the image pool, `ImagePool::shared()` in `torchsnap_gadget_services::images`: a runtime
   of its own that runs three jobs at once on threads of 8 MiB stack. It holds
   at most 64 jobs, running and queued, and refuses more at once. Each source
   of pictures has a share (`ImagePool::spawn_for` with a `DecodeSource`): a

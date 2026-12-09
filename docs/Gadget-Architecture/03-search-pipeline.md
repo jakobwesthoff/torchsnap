@@ -14,11 +14,11 @@ message then replaces them, and an empty query clears them at once.
 
 `CoreLauncher::search` (`crates/torchsnap-app/src/adapters/launcher.rs`)
 runs `GadgetHost::search(&query, &forward)` on the runtime. `forward`
-is the `ResultSink` of the core (`crates/torchsnap-host-api/src/sinks.rs`):
+is the `ResultSink` of the core (`crates/torchsnap-gadget-services/src/host_api/sinks.rs`):
 once the returned `SearchHandle` is dropped, it answers `SinkClosed`,
 which tells the host to stop sending. Tasks that already run continue.
 
-Message shape: `crates/torchsnap-host-api/src/commands/types.rs`. Variants
+Message shape: `crates/torchsnap-gadget-services/src/host_api/commands/types.rs`. Variants
 are `SearchResults { source, entries, matchedPrefix }`,
 `Inline(Option<InlineView>)`, `Note { gadget, text }`,
 `Refreshed { source, entries }` and `Done`. `source` is
@@ -54,7 +54,7 @@ Empty queries short-circuit by sending only `Done`.
 ### Prefix-exclusive routing (ADR 0008)
 
 `find_prefix_match` walks the prefixes of the active gadget slots, as
-`Gadget::search_prefixes()` (`crates/torchsnap-host-api/src/gadget_contract.rs`)
+`Gadget::search_prefixes()` (`crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`)
 reports them, with one
 owner per prefix. `prefix_owners` picks the owner when two active
 gadgets claim the same prefix: a gadget that ships with the app
@@ -195,7 +195,7 @@ Turns the rows of a `GadgetResponse` (host-internal, in
 
 Every gadget of a search may offer one inline view (ADR 0035). The host
 keeps the latest offer of each gadget in an `InlinePool`
-(`crates/torchsnap-host-api/src/inline_pool.rs`) and picks the winner: the
+(`crates/torchsnap-gadget-services/src/host_api/inline_pool.rs`) and picks the winner: the
 highest score (0 to 1 000), a tie to a bundled gadget, then to the lower
 gadget id. `update_inline` takes in each answer, `None` taking an offer
 back, and sends `SearchMessage::Inline` when the winner changes; a
@@ -256,7 +256,7 @@ The key `(score DESC, source ASC, id ASC)` is implemented in:
 
 ## EntryStore: search-to-execute handoff
 
-`EntryStore` (`crates/torchsnap-host-api/src/entry_store.rs`) bridges the gap between
+`EntryStore` (`crates/torchsnap-gadget-services/src/host_api/entry_store.rs`) bridges the gap between
 the search phase and the execute phase. It holds the `ScoredEntry`
 values of the most recent search, keyed by
 `EntryRef` (the gadget's id and the item id), together with the current search
@@ -304,7 +304,7 @@ involved in the search-result-bonus path.
 ## Gadget contract
 
 The host holds every gadget as `Arc<dyn Gadget>`
-(`crates/torchsnap-host-api/src/gadget_contract.rs`). `Gadget` has the supertrait `ErasedSearch`, in
+(`crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`). `Gadget` has the supertrait `ErasedSearch`, in
 which action commands are opaque `String`s. The search-relevant
 entry points:
 

@@ -3,7 +3,7 @@
 ## Overview
 
 Settings are persisted in `settings.json`, held in memory by a
-`SettingsStore` (`crates/torchsnap-settings/src/store.rs`;
+`SettingsStore` (`crates/torchsnap-base/src/settings/store.rs`;
 `FileSettingsStore` is the implementation). Writes come from the
 settings model of the app. The store announces each written key through
 `SettingsStore::notify`, and `spawn_settings_dispatch`
@@ -32,7 +32,7 @@ enabled-state writes. Only the host acts on that key.
 ### Typed host keys
 
 The host's own top-level keys are declared once in
-`crates/torchsnap-settings/src/keys.rs`, each with its type and the
+`crates/torchsnap-base/src/settings/keys.rs`, each with its type and the
 value it has while unset. Gadget keys (`gadgets.<id>.*`, `enabled.<id>`)
 are not in that table. The host reads and writes them as raw JSON.
 
@@ -150,7 +150,7 @@ Changes submitted through a slot never overlap each other; the startup
 
 ## CoalescingDispatcher (ADR 0013)
 
-`crates/torchsnap-settings/src/coalescing_dispatcher.rs`. One per gadget slot.
+`crates/torchsnap-base/src/settings/coalescing_dispatcher.rs`. One per gadget slot.
 One mutex holds the queue and a `draining` flag:
 
 - The queue: `enqueue(key, value)` does
@@ -189,7 +189,7 @@ dispatcher delivers nothing more to that gadget.
 
 ## Native Gadget API
 
-`Gadget` trait (`crates/torchsnap-host-api/src/gadget_contract.rs`):
+`Gadget` trait (`crates/torchsnap-gadget-services/src/host_api/gadget_contract.rs`):
 
 ```rust
 fn initialize_settings(&self, settings: SettingsInit) -> SettingsInit { settings }
@@ -228,7 +228,7 @@ relative keys.
   `CoalescingDispatcher` has already collapsed rapid same-key
   writes.
 
-`GadgetSettings` (`crates/torchsnap-settings/src/lib.rs`) carries the
+`GadgetSettings` (`crates/torchsnap-base/src/settings/mod.rs`) carries the
 store plus a `gadgets.<id>.` prefix. `get_raw(key)` returns the
 raw JSON-encoded string for the WIT crossing; guests cannot escape
 their bucket regardless of the key string they pass.
@@ -326,7 +326,7 @@ existing user values.
 
 ## SettingsWatch (non-gadget only)
 
-`crates/torchsnap-settings/src/notifier.rs` keeps `SettingsWatch<T>`, a typed
+`crates/torchsnap-base/src/settings/notifier.rs` keeps `SettingsWatch<T>`, a typed
 wrapper over `tokio::sync::watch::Receiver<Value>`. Subscribers obtain
 one via `SettingsNotifier::watch_with_initial(key, initial)` and call
 `.get()`, `.changed().await`, or `.blocking_changed()`.
@@ -340,7 +340,7 @@ for non-gadget subsystems that observe global settings:
 - `control`: watches the `control_channel.*` keys to start/stop
   the Unix socket server.
 - `WebsiteMetadataService`: watches cache / network settings.
-- The dev console collector (`crates/torchsnap-settings/src/console_start.rs`): watches its enable
+- The dev console collector (`crates/torchsnap-base/src/settings/console_start.rs`): watches its enable
   setting.
 
 ## Shortcut registration
@@ -379,7 +379,7 @@ runs a full unregister/re-register cycle every time it is called:
    declaration of each active gadget, read from
    `gadgets.<gadget_id>.<settings_key>` with `default_shortcut` as the
    fallback.
-2. `plan_shortcuts` (`crates/torchsnap-host-api/src/shortcuts.rs`) checks each request
+2. `plan_shortcuts` (`crates/torchsnap-gadget-services/src/host_api/shortcuts.rs`) checks each request
    on its own before anything is unregistered. A missing launcher
    combo, a combo that does not parse, or a combo an earlier request
    already holds becomes a `ShortcutProblem` for that settings key; a

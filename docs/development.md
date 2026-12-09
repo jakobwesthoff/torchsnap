@@ -17,15 +17,9 @@ and `cargo torchsnap pack`).
 
 | Crate | Holds |
 |-------|-------|
-| `torchsnap-base` | The foundation of the host crates: error chains, best-effort helpers, panic marks, path resolution, app directories, bounded file reads, text search, the runtime handle. |
-| `torchsnap-console` | The dev console and log file records: `Log`, `record!`, the collector and the console view. |
+| `torchsnap-base` | The foundation of the host crates: error chains, best-effort helpers, panic marks, path resolution, app directories, bounded file reads, text search, the runtime handle. `console`: the dev console and log file records, `Log`, `torchsnap_base::record!`, the collector and the console view. `settings`: the settings store behind `settings.json`, the table of typed keys, the change notifier and the console start. |
 | `torchsnap-storage` | Sharded file storage and SQLite storage, with the guarded database of a gadget. |
-| `torchsnap-settings` | The settings store behind `settings.json`, the table of typed keys, the change notifier and the console start. |
-| `torchsnap-host-api` | The contract between the host and its gadgets: commands, views, host services, the `Gadget` trait, frecency and the status notes. |
-| `torchsnap-images` | The image decode pool, the icon cache on disk and the application icons. |
-| `torchsnap-network` | The guarded HTTP client and the website metadata service. |
-| `torchsnap-gadget-source` | Where a gadget's files come from (archive or directory), path safety and the argument rules of commands. |
-| `torchsnap-caps` | The capabilities a gadget can be granted: opener, HTTP, filesystem, command, clipboard, SQL storage and the others. |
+| `torchsnap-gadget-services` | What the host gives a gadget. `host_api`: the contract between the host and its gadgets (commands, views, host services, the `Gadget` trait, frecency and the status notes). `images`: the image decode pool, the icon cache on disk and the application icons. `network`: the guarded HTTP client and the website metadata service. `gadget_source`: where a gadget's files come from (archive or directory), path safety and the argument rules of commands. `caps`: the capabilities a gadget can be granted (opener, HTTP, filesystem, command, clipboard, SQL storage and the others). |
 | `torchsnap-gadget-runtime` | The runtime for WASM gadgets: wasmtime host, host API, lanes, bridge and the fixtures its tests load. |
 | `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. |
 | `torchsnap-gadget-host` | The gadget host: registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and `gadget_loader`, which registers the built-in gadgets and loads the WASM gadgets. |
@@ -49,14 +43,8 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-updates`](../crates/torchsnap-updates/README.md)
 - [`torchsnap-control`](../crates/torchsnap-control/README.md)
 - [`torchsnap-base`](../crates/torchsnap-base/README.md)
-- [`torchsnap-console`](../crates/torchsnap-console/README.md)
 - [`torchsnap-storage`](../crates/torchsnap-storage/README.md)
-- [`torchsnap-settings`](../crates/torchsnap-settings/README.md)
-- [`torchsnap-host-api`](../crates/torchsnap-host-api/README.md)
-- [`torchsnap-images`](../crates/torchsnap-images/README.md)
-- [`torchsnap-network`](../crates/torchsnap-network/README.md)
-- [`torchsnap-gadget-source`](../crates/torchsnap-gadget-source/README.md)
-- [`torchsnap-caps`](../crates/torchsnap-caps/README.md)
+- [`torchsnap-gadget-services`](../crates/torchsnap-gadget-services/README.md)
 - [`torchsnap-gadget-runtime`](../crates/torchsnap-gadget-runtime/README.md)
 - [`torchsnap-builtin-gadgets`](../crates/torchsnap-builtin-gadgets/README.md)
 - [`torchsnap-gadget-host`](../crates/torchsnap-gadget-host/README.md)
@@ -105,7 +93,8 @@ The crates of the core family depend directly only on the crates of their row
 in `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`), which is the
 layering of ADR 0033: `base` at the bottom, `torchsnap-gadget-host` on top, and
 `updates`, `control` and `install` as leaves. A new dependency between them
-fails the test until its row names it.
+fails the test until its row names it. The test has no rules between the
+modules of one crate, such as `console` and `settings` of `torchsnap-base`.
 
 The ui crate bans `torchsnap-*` and may use only the crates of its
 `may_use` list, `UI_MAY_USE` in `tests/architecture/dependencies.rs`:
@@ -190,7 +179,7 @@ a scan for colour literals, then the test-support check, then
 - The release pass is there for code under `#[cfg(debug_assertions)]`
   or `#[cfg(not(debug_assertions))]` and the imports only one of them
   uses. Three places in the workspace have such code (2026-11-25:
-  `torchsnap-gadget-source/src/discovery.rs`,
+  `torchsnap-gadget-services/src/gadget_source/discovery.rs`,
   `torchsnap-platform/src/macos/resources.rs` and its tests). It also
   lints the libraries without the test features, which the first pass
   turns on. It checks the whole dependency graph in the release profile,
@@ -284,7 +273,7 @@ vocabulary, so a match reads the same in every crate.
 - `Error` is what an operation returns in `Err`, with `thiserror`:
   `FilesystemCapError`, `BridgeError`, `HttpCapError`, and also a broken
   rule that a check returns, such as `DisplayNameError`. The twin of an
-  SDK error in `torchsnap-caps` carries `Cap` (`FilesystemCapError` next
+  SDK error in `torchsnap-gadget-services`'s `caps` carries `Cap` (`FilesystemCapError` next
   to the SDK's `FsError`), so an import cannot pick the wrong one.
   `HostError` is no twin and has no `Cap`.
 - `Problem` names what a check found wrong in a value that was written
