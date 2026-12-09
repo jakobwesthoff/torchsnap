@@ -227,7 +227,9 @@ class SignRecipesTest(StubbedCase, fx.BundleCase):
     def setUp(self):
         fx.BundleCase.setUp(self)
         StubbedCase.setUp(self)
-        self.assemble_ok()
+        # `verify-signed` runs the app's `--check-helpers` mode, which a
+        # stub passes by exiting 0.
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=0))
 
     def just(self, recipe, *args, **env):
         return subprocess.run(
@@ -247,6 +249,13 @@ class SignRecipesTest(StubbedCase, fx.BundleCase):
         self.assertEqual(signed.returncode, 0, signed.stderr)
         verified = self.just("verify-signed")
         self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
+
+    def test_the_signed_verification_runs_the_helper_check(self):
+        self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=1))
+        self.just("sign-bundle")
+        verified = self.just("verify-signed")
+        self.assertNotEqual(verified.returncode, 0)
+        self.assertIn("--check-helpers mode exits 1", verified.stdout + verified.stderr)
 
     def test_signing_carries_the_hardened_runtime_flag(self):
         self.just("sign-bundle")
