@@ -539,6 +539,7 @@ impl Instance {
     /// them: the query is cleared and typed again every few seconds.
     fn search_until(&self, text: &str, wanted: impl Fn(&Value) -> bool) -> Value {
         let deadline = Instant::now() + START_TIMEOUT;
+        let mut last = Value::Null;
         while Instant::now() < deadline {
             self.call("query", json!({"text": ""}));
             self.call("query", json!({"text": text}));
@@ -549,10 +550,14 @@ impl Instance {
                 {
                     return snapshot;
                 }
+                last = snapshot;
                 std::thread::sleep(Duration::from_millis(100));
             }
         }
-        panic!("no result for {text:?} in time:\n{}", self.app_log());
+        panic!(
+            "no result for {text:?} in time; the last snapshot:\n{last:#}\n{}",
+            self.app_log()
+        );
     }
 }
 
