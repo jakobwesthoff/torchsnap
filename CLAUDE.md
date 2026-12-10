@@ -55,10 +55,12 @@
   (choose per scan) check all todos for work that is already done.
   Delete todos that are fully done and rewrite partly done ones so they
   cover only the remaining work.
-- A todo cites no git branches and no paths outside the repository (no
-  logbooks, scratch directories or `/tmp`). Prototype code a todo needs
-  goes into the todo as an asset: patch files added with
-  `ntropy asset add`.
+- A todo cites a branch only if it is on GitHub, where every reader of
+  the repository can reach it, never one that is local or only on the
+  private mirror. It cites no paths outside the repository (no logbooks,
+  scratch directories or `/tmp`). Prototype code a todo needs goes into
+  the todo as an asset (patch files added with `ntropy asset add`),
+  unless a branch on GitHub is worth keeping for it.
 
 ## License headers
 
