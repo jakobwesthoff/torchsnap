@@ -9,7 +9,7 @@ description = "Uses every key of the manifest"
 version = "1.0.0"
 wasm = "all_keys.wasm"
 icon = "heroicons:beaker"
-api = "0.14"
+api = "0.15"
 
 [settings]
 enabled = true

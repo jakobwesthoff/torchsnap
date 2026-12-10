@@ -6,7 +6,7 @@
 /// types both sides share. The services a gadget calls live in the
 /// package `torchsnap:host` (`deps/host/host.wit`). Only `lifecycle` is
 /// required; the host treats every other export as optional.
-package torchsnap:gadget@0.14.0;
+package torchsnap:gadget@0.15.0;
 
 /// The tree and the images it names.
 interface tree {
@@ -446,20 +446,20 @@ interface ui-host {
 
 /// ─── The gadget world ───────────────────────────────────
 world gadget {
-  import torchsnap:host/logging@0.14.0;
-  import torchsnap:host/clipboard@0.14.0;
-  import torchsnap:host/sql-storage@0.14.0;
-  import torchsnap:host/frecency@0.14.0;
-  import torchsnap:host/settings@0.14.0;
-  import torchsnap:host/opener@0.14.0;
-  import torchsnap:host/requests@0.14.0;
-  import torchsnap:host/http@0.14.0;
-  import torchsnap:host/filesystem@0.14.0;
-  import torchsnap:host/assets@0.14.0;
-  import torchsnap:host/command@0.14.0;
-  import torchsnap:host/platform@0.14.0;
-  import torchsnap:host/path-resolver@0.14.0;
-  import torchsnap:host/website-metadata@0.14.0;
+  import torchsnap:host/logging@0.15.0;
+  import torchsnap:host/clipboard@0.15.0;
+  import torchsnap:host/sql-storage@0.15.0;
+  import torchsnap:host/frecency@0.15.0;
+  import torchsnap:host/settings@0.15.0;
+  import torchsnap:host/opener@0.15.0;
+  import torchsnap:host/requests@0.15.0;
+  import torchsnap:host/http@0.15.0;
+  import torchsnap:host/filesystem@0.15.0;
+  import torchsnap:host/assets@0.15.0;
+  import torchsnap:host/command@0.15.0;
+  import torchsnap:host/platform@0.15.0;
+  import torchsnap:host/path-resolver@0.15.0;
+  import torchsnap:host/website-metadata@0.15.0;
   import tree;
   import ui-types;
   import catalog;

@@ -5,7 +5,7 @@ description = "Test-only fixture whose tasks hold an SQL transaction across a sl
 version = "0.0.0"
 wasm = "transaction_task_gadget.wasm"
 icon = "heroicons:circle-stack"
-api = "0.14"
+api = "0.15"
 
 [permissions]
 

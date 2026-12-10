@@ -5,4 +5,4 @@ description = "Test-only fixture that publishes its catalog through the catalog 
 version = "0.0.0"
 wasm = "catalog_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.14"
+api = "0.15"

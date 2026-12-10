@@ -8,7 +8,7 @@
 /// imports one without its grant is refused at load. `logging`, `platform`,
 /// `assets`, `requests`, `settings` and `frecency` are open to every
 /// gadget.
-package torchsnap:host@0.14.0;
+package torchsnap:host@0.15.0;
 
 /// ─── Host imports (provided by the host to gadgets) ─────
 interface logging {
@@ -419,12 +419,13 @@ interface assets {
   exists: func(path: string) -> result<bool, assets-error>;
 }
 
-/// Runtime OS and CPU architecture detection.
+/// Runtime OS and CPU architecture detection, and the local time.
 ///
-/// WASI does not expose either to guests. Gadgets making
-/// platform-conditional decisions (different binaries on different
-/// OSes, different default paths, OS-gated features) need this signal.
-/// No permission is required: the values are informational and do not
+/// WASI does not expose either to guests, nor the host's time zone.
+/// Gadgets making platform-conditional decisions (different binaries on
+/// different OSes, different default paths, OS-gated features) need this
+/// signal, and a gadget that shows a date needs the local one. No
+/// permission is required: the values are informational and do not
 /// widen the sandbox.
 interface platform {
   variant os {
@@ -440,11 +441,22 @@ interface platform {
     other(string),
   }
 
+  /// The present on the host's clock and the offset of the host's time
+  /// zone from UTC at that instant. The local wall time is
+  /// `unix-seconds + utc-offset-seconds`.
+  record local-time {
+    unix-seconds: s64,
+    utc-offset-seconds: s32,
+  }
+
   /// The host's operating system.
   current-os: func() -> os;
 
   /// The host's CPU architecture.
   current-arch: func() -> arch;
+
+  /// The host's current time with its local UTC offset.
+  local-now: func() -> local-time;
 }
 
 /// Resolve manifest substitution variables at runtime.

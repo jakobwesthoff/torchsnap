@@ -5,4 +5,4 @@ description = "Test-only fixture that starts a sleep, then describes a prefix of
 version = "0.0.0"
 wasm = "bad_prefix_gadget.wasm"
 icon = "heroicons:exclamation-triangle"
-api = "0.14"
+api = "0.15"

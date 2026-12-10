@@ -1,0 +1,26 @@
+[gadget]
+id = "calendar"
+name = "Calendar"
+description = "A month calendar with ISO week numbers"
+version = "0.1.0"
+wasm = "calendar_gadget.wasm"
+icon = "heroicons:calendar-days"
+api = "0.15"
+
+# The calendar answers only behind its view's prefix.
+[query]
+root = false
+
+[settings]
+language = "en"
+
+[[settings-page.section]]
+[[settings-page.section.item]]
+type = "choice"
+key = "language"
+label = "Language"
+description = "The language of the month and weekday names."
+options = [
+    { value = "en", label = "English" },
+    { value = "de", label = "Deutsch" },
+]
