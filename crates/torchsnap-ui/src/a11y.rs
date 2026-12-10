@@ -42,6 +42,9 @@ pub struct Accessible {
     /// Whether a radio button, checkbox or switch is on, `None` for an
     /// element that has no such state.
     pub toggled: Option<bool>,
+    /// Whether the control shows what it controls, `None` for a control
+    /// that has no such state.
+    pub expanded: Option<bool>,
     /// A polite live region: assistive technology reads its value out
     /// when the node appears or its value changes, without moving focus.
     pub live: bool,
@@ -62,6 +65,7 @@ impl Accessible {
             disabled: false,
             selected: None,
             toggled: None,
+            expanded: None,
             live: false,
         }
     }
@@ -80,6 +84,7 @@ impl Accessible {
             disabled: false,
             selected: None,
             toggled: None,
+            expanded: None,
             live: false,
         }
     }
@@ -167,6 +172,13 @@ impl Accessible {
         self
     }
 
+    /// Marks a control as showing (`true`) or hiding what it controls.
+    #[must_use]
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = Some(expanded);
+        self
+    }
+
     /// Adds the hint a text input shows while it is empty.
     #[must_use]
     pub fn placeholdered(mut self, placeholder: impl Into<SharedString>) -> Self {
@@ -228,6 +240,10 @@ impl Accessible {
         };
         let element = match self.toggled {
             Some(toggled) => element.aria_toggled(gpui::Toggled::from(toggled)),
+            None => element,
+        };
+        let element = match self.expanded {
+            Some(expanded) => element.aria_expanded(expanded),
             None => element,
         };
         match &self.placeholder {

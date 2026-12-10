@@ -131,6 +131,14 @@ fn a_selected_description_keeps_unset_apart_from_not_selected() {
 }
 
 #[test]
+fn an_expanded_description_keeps_unset_apart_from_collapsed() {
+    assert_eq!(Accessible::new(Role::Button).expanded, None);
+    let open = Accessible::new(Role::Button).expanded(true);
+    let shut = Accessible::new(Role::Button).expanded(false);
+    assert_eq!((open.expanded, shut.expanded), (Some(true), Some(false)));
+}
+
+#[test]
 fn a_toggled_description_keeps_unset_apart_from_off() {
     assert_eq!(Accessible::new(Role::RadioButton).toggled, None);
     let on = Accessible::new(Role::RadioButton).toggled(true);
