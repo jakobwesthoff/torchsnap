@@ -3440,6 +3440,12 @@ fn an_expanded_row_stays_expanded_while_records_arrive_and_the_list_scrolls(
     fake.send(vec![detailed(1)], 0);
     visual.run_until_parked();
     click(visual, "console-detail-request-1");
+    // The expanded row overflows the list, and the list reserves the
+    // scrollbar's strip only on the frame after it saw that layout. The
+    // narrower row can wrap a long stack line once more (macOS paths do),
+    // so the height is taken from that frame.
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
     let expanded = cell(visual, "console-row", 1).size.height;
 
     feed(&fake, 2, 300, visual);
