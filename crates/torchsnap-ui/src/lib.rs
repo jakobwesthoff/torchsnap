@@ -16,6 +16,7 @@ pub mod flex;
 pub mod focus_ring;
 pub mod icon;
 pub mod image;
+pub mod key_table;
 pub mod keys;
 pub mod layout;
 pub mod loading;
