@@ -148,7 +148,7 @@ print_process_summary() {
 # =========================================================
 # Subcommand: sample
 #
-# Continuous sampling via `footprint --sample`.
+# Continuous sampling, one `footprint` run per sample.
 # =========================================================
 
 cmd_sample() {
@@ -211,21 +211,56 @@ EOF
     echo >&2
     echo "Sampling... (Ctrl-C to stop)" >&2
 
-    # The array stays empty for an unlimited run. The `+` expansion
-    # below keeps that legal under `set -u` in bash 3.2, the
-    # `/bin/bash` of macOS, which treats an empty array as unset.
-    local duration_args=()
+    # Every sample resolves the measured processes anew and takes its own
+    # one-shot footprint. A fixed list would make `footprint` complain
+    # about each process that has ended since, on every later sample,
+    # and a helper that starts mid-run would never be measured. A
+    # process that has ended keeps the samples taken while it lived.
+    local samples
+    samples=$(mktemp /tmp/memsnap-samples-XXXXXX.jsonl)
+    local sample_file
+    sample_file=$(mktemp /tmp/memsnap-sample-XXXXXX.json)
+
+    # Ctrl-C ends the loop instead of the script, so the samples
+    # collected so far still reach the output file.
+    local stop=0
+    trap 'stop=1' INT TERM
+
+    # A timer process marks the end of the run. Bash 3.2 has no
+    # sub-second clock, and counting whole seconds would end a run
+    # of a few seconds up to a second early.
+    local timer=""
     if [[ "$duration" != "0" ]]; then
-        duration_args=(--sample-duration "$duration")
+        sleep "$duration" &
+        timer=$!
     fi
 
-    footprint \
-        "${FP_ARGS[@]}" \
-        --noCategories \
-        --sample "$interval" \
-        ${duration_args[@]+"${duration_args[@]}"} \
-        -j "$output" \
-        > /dev/null
+    while ((stop == 0)); do
+        if [[ -n "$timer" ]] && ! kill -0 "$timer" 2>/dev/null; then
+            break
+        fi
+        if ! kill -0 "$PID" 2>/dev/null; then
+            break
+        fi
+
+        # The coalition warning was shown once at the start.
+        discover_coalition "$PID" 2>/dev/null
+        # A process can still end between the lookup and the
+        # measurement. `footprint` then reports it and fails, and the
+        # sample is dropped rather than echoed to the terminal.
+        if footprint "${FP_ARGS[@]}" --noCategories -j "$sample_file" \
+            > /dev/null 2>&1; then
+            jq -c . "$sample_file" >> "$samples"
+        fi
+        sleep "$interval"
+    done
+    trap - INT TERM
+    if [[ -n "$timer" ]]; then
+        kill "$timer" 2>/dev/null || true
+    fi
+
+    jq -s '{samples: .}' "$samples" > "$output"
+    rm -f "$samples" "$sample_file"
 }
 
 # =========================================================

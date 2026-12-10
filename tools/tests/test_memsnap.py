@@ -8,6 +8,7 @@
 # bash 3.2 of macOS where that is what the system has, because that is
 # the interpreter that rejects an empty array expanded under `set -u`.
 
+import json
 import os
 import pathlib
 import subprocess
@@ -22,13 +23,44 @@ printf '%s\\n' "$@" > "{dir}/{name}.args"
 """
 
 
+# `footprint` writes one process entry per `-p` pid into the `-j` file.
+# A pid listed in `<dir>/gone` stands for a process that has ended: asking
+# for it fails with the message of the real tool, as soon as the stub has
+# been called `<dir>/gone-after` times.
+FOOTPRINT_STUB = """#!/bin/sh
+printf '%s\\n' "$@" > "{dir}/footprint.args"
+echo x >> "{dir}/footprint.calls"
+calls=$(wc -l < "{dir}/footprint.calls")
+out=""
+pids=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -p) pids="$pids $2"; shift 2 ;;
+        -j) out="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+json=""
+for pid in $pids; do
+    if [ -f "{dir}/gone" ] && [ "$pid" = "$(cat "{dir}/gone")" ] \\
+        && [ "$calls" -gt "$(cat "{dir}/gone-after")" ]; then
+        echo "footprint: Unable to analyze process with pid $pid (try as root?)" >&2
+        exit 1
+    fi
+    json="$json{{\\"pid\\":$pid,\\"name\\":\\"p$pid\\"}},"
+done
+echo "{{\\"processes\\":[${{json%,}}]}}" > "$out"
+"""
+
+
 class MemsnapSampleTest(unittest.TestCase):
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self._tmp.name)
         for name in ("footprint", "lsappinfo", "ps"):
             stub = self.dir / name
-            stub.write_text(STUB.format(dir=self.dir, name=name))
+            template = FOOTPRINT_STUB if name == "footprint" else STUB
+            stub.write_text(template.format(dir=self.dir, name=name))
             stub.chmod(0o755)
 
     def tearDown(self):
@@ -47,18 +79,16 @@ class MemsnapSampleTest(unittest.TestCase):
     def footprint_args(self):
         return (self.dir / "footprint.args").read_text().splitlines()
 
-    def test_sample_without_duration_runs_footprint_unlimited(self):
-        result = self.sample("-i", "1", "-o", "out.json")
+    def test_sample_measures_once_per_interval_until_the_duration_ends(self):
+        result = self.sample("-i", "0.2", "-d", "1", "-o", str(self.dir / "out.json"))
         self.assertEqual(result.returncode, 0, result.stderr)
         argv = self.footprint_args()
-        self.assertNotIn("--sample-duration", argv)
-        self.assertEqual(argv[argv.index("--sample") + 1], "1")
+        self.assertNotIn("--sample", argv)
+        samples = json.loads((self.dir / "out.json").read_text())["samples"]
+        self.assertGreaterEqual(len(samples), 2)
 
-    def test_sample_with_duration_passes_it_to_footprint(self):
-        result = self.sample("-i", "1", "-d", "7", "-o", "out.json")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        argv = self.footprint_args()
-        self.assertEqual(argv[argv.index("--sample-duration") + 1], "7")
+    def read_samples(self):
+        return json.loads((self.dir / "out.json").read_text())["samples"]
 
 
 class MemsnapTreeScopeTest(MemsnapSampleTest):
@@ -71,15 +101,37 @@ class MemsnapTreeScopeTest(MemsnapSampleTest):
         (self.dir / "ps").write_text(f"#!/bin/sh\ncat <<'EOF'\n{table}EOF\n")
 
     def test_tree_scope_measures_the_process_and_its_descendants(self):
-        result = self.sample("-S", "tree", "-o", "out.json")
+        result = self.sample("-S", "tree", "-d", "1", "-o", str(self.dir / "out.json"))
         self.assertEqual(result.returncode, 0, result.stderr)
         argv = self.footprint_args()
         measured = {int(argv[i + 1]) for i, a in enumerate(argv) if a == "-p"}
         me = os.getpid()
         self.assertEqual(measured, {me, me + 1, me + 2})
 
+    def test_a_process_that_ends_leaves_its_earlier_samples_and_no_errors(self):
+        me = os.getpid()
+        (self.dir / "gone").write_text(str(me + 2))
+        (self.dir / "gone-after").write_text("2")
+        # The process table loses the grandchild after the second
+        # `footprint` call, as the compile helpers of the app do.
+        (self.dir / "ps").write_text(
+            "#!/bin/sh\n"
+            f'calls=$(wc -l < "{self.dir}/footprint.calls" 2>/dev/null || echo 0)\n'
+            f'echo "{me} 1"\n'
+            f'echo "{me + 1} {me}"\n'
+            f'[ "$calls" -le 2 ] && echo "{me + 2} {me + 1}"\n'
+            "exit 0\n"
+        )
+        result = self.sample("-S", "tree", "-i", "0.2", "-d", "2", "-o", str(self.dir / "out.json"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Unable to analyze", result.stderr)
+        pids = [[p["pid"] for p in s["processes"]] for s in self.read_samples()]
+        self.assertTrue(all(pids), "a sample came out empty")
+        self.assertEqual(pids[0], [me, me + 1, me + 2])
+        self.assertEqual(pids[-1], [me, me + 1])
+
     def test_unknown_scope_is_rejected(self):
-        result = self.sample("-S", "everything", "-o", "out.json")
+        result = self.sample("-S", "everything", "-d", "1", "-o", str(self.dir / "out.json"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unknown scope", result.stderr)
 
