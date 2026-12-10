@@ -125,7 +125,7 @@ impl FakeConsole {
 }
 
 impl FakeConsole {
-    /// Makes every `copy_text` wait until the returned sender fires, so a
+    /// Makes every `copy_text` and `detail_texts` wait until the returned sender fires, so a
     /// test can leave a copy pending and start another.
     pub fn hold_copies(&self) -> futures::channel::oneshot::Sender<()> {
         let (release, released) = futures::channel::oneshot::channel();
@@ -192,6 +192,17 @@ impl ConsolePort for FakeConsole {
                 torchsnap_base::best_effort::discard(gate.await, "a dropped sender releases");
             }
             torchsnap_base::console::View::copy_record(&record)
+        }
+        .boxed()
+    }
+
+    fn detail_texts(&self, record: Arc<Record>) -> BoxFuture<'static, Vec<Arc<str>>> {
+        let gate = self.state().copy_gate.clone();
+        async move {
+            if let Some(gate) = gate {
+                torchsnap_base::best_effort::discard(gate.await, "a dropped sender releases");
+            }
+            record.details.iter().map(|detail| detail.text()).collect()
         }
         .boxed()
     }

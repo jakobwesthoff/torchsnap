@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! One row of the console list: a record or the marker for records that
-//! were dropped. Rows are flat. Everything a record says is on screen,
-//! so a row never expands.
+//! were dropped. A record with details expands under its line to show
+//! their text.
 
 use chrono::{DateTime, FixedOffset, Local};
 use gpui::prelude::FluentBuilder as _;
@@ -16,6 +16,7 @@ use torchsnap_base::console::{
     Level, Origin, Record, Row, Source, ThreadKey, Value, View, format_duration,
 };
 use torchsnap_ui::a11y::{Accessible, Role};
+use torchsnap_ui::a11y_text;
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, CopyButton};
 use torchsnap_ui::flex::{h_flex, v_flex};
@@ -30,7 +31,7 @@ use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use crate::tokens::AppColors;
 
-use super::model::ConsoleModel;
+use super::model::{ConsoleModel, Details};
 
 /// The row at `index` of the visible list.
 pub(super) fn row(
@@ -275,6 +276,11 @@ pub(super) fn row_label(record: &Record, zone: ClockZone) -> String {
     parts.join(", ")
 }
 
+/// The chip of a detail toggles its row's details.
+pub(super) fn detail_accessible(name: &str, expanded: bool) -> Accessible {
+    Accessible::labelled(Role::Button, format!("{name} details")).expanded(expanded)
+}
+
 /// The source cell filters the list to that source.
 fn source_accessible(source: &Source) -> Accessible {
     Accessible::labelled(Role::Button, format!("Only show source {}", source.label()))
@@ -397,13 +403,22 @@ fn thread_item(
 const DETAIL_ICON: &str = "document-text";
 
 /// The chip of one detail: its icon and name in a border, after the
-/// fields. It marks that a copy of the record holds more than the line the
-/// row shows. It is no field, so it has no `=`; and it is not a control: the
-/// copy button and `c` are the action. The row's label names the details,
-/// so the chip itself is hidden from readers.
-fn detail_chip(seq: u64, name: &str, palette: &Colors, metrics: &Metrics) -> impl IntoElement {
+/// fields. A click on it shows the text of the record's details under the
+/// row or hides it again, and so does Enter on the selected row. It is no
+/// field, so it has no `=`. It is no tab stop: the list is one, and Enter
+/// is the keyboard's way in.
+fn detail_chip(
+    model: &Entity<ConsoleModel>,
+    seq: u64,
+    name: &str,
+    expanded: bool,
+    palette: &Colors,
+    metrics: &Metrics,
+) -> impl IntoElement {
     let selector = format!("console-detail-{name}-{seq}");
-    div()
+    let model = model.clone();
+    detail_accessible(name, expanded)
+        .apply(div().id(ElementId::Name(selector.clone().into())))
         .debug_selector(move || selector.clone())
         .flex()
         .flex_row()
@@ -415,12 +430,63 @@ fn detail_chip(seq: u64, name: &str, palette: &Colors, metrics: &Metrics) -> imp
         .border_1()
         .border_color(palette.border)
         .text_color(palette.text_muted)
+        .cursor_pointer()
+        .hover(|style| style.text_color(palette.text))
+        .on_click(move |_, _, cx| {
+            model.update(cx, |model, cx| model.toggle_details(seq, cx));
+        })
         .child(
             Icon::hero(&HeroIconAssets::new(), DETAIL_ICON)
                 .size(IconStep::Xs)
                 .color(Color::TextMuted),
         )
         .child(SharedString::from(name.to_owned()))
+}
+
+/// What an expanded row shows under its fields: a loading note, or each
+/// detail's name over its text, as it is written. The texts are text nodes
+/// that a reader can walk, so they have ids below the row's.
+fn details_block(record: &Record, details: &Details, palette: &Colors) -> impl IntoElement {
+    let seq = record.seq;
+    let owner = ElementId::NamedInteger("console-details".into(), seq);
+    let block = v_flex()
+        .gap(Metrics::space(1.))
+        .pt(Metrics::space(1.))
+        .pl(Metrics::space(2.));
+    match details {
+        Details::Loading(_) => block
+            .debug_selector(cell_selector("console-detail-loading", seq))
+            .text_color(palette.text_muted)
+            .child(a11y_text::text(&owner, "loading", "Loading details")),
+        Details::Ready(texts) => {
+            block.children(record.details.iter().enumerate().map(|(index, detail)| {
+                let name = detail.name();
+                let selector = format!("console-detail-text-{name}-{seq}");
+                // The port answers with a text for every detail unless its
+                // job did not run.
+                let text = texts
+                    .get(index)
+                    .map_or("Not available", |text| text.as_ref());
+                v_flex()
+                    .child(div().text_color(palette.text_muted).child(a11y_text::text(
+                        &owner,
+                        format!("name-{index}"),
+                        name.to_owned(),
+                    )))
+                    .child(
+                        div()
+                            .debug_selector(move || selector.clone())
+                            .pl(Metrics::space(2.))
+                            .text_color(palette.text_secondary)
+                            .child(a11y_text::text(
+                                &owner,
+                                format!("text-{index}"),
+                                text.to_owned(),
+                            )),
+                    )
+            }))
+        }
+    }
 }
 
 /// The debug selector of a cell of record `seq`, which tests find it by.
@@ -585,6 +651,8 @@ fn record_row(
         );
     }
 
+    let expansion = model.read(cx).details(seq);
+
     // Each field, detail chip and thread is an item of its own, so a long
     // value wraps inside its item and the items wrap inside the column.
     let mono = gpui::font(theme.fonts.mono);
@@ -601,12 +669,16 @@ fn record_row(
                 .iter()
                 .map(|(key, value)| field_item(seq, key, value, &mono, &palette)),
         )
-        .children(
-            record
-                .details
-                .iter()
-                .map(|detail| detail_chip(seq, detail.name(), &palette, &theme.metrics)),
-        )
+        .children(record.details.iter().map(|detail| {
+            detail_chip(
+                model,
+                seq,
+                detail.name(),
+                expansion.is_some(),
+                &palette,
+                &theme.metrics,
+            )
+        }))
         .children(
             record
                 .threads
@@ -719,6 +791,9 @@ fn record_row(
     let mut body = v_flex().flex_1().min_w_0().child(head);
     if has_detail {
         body = body.child(detail);
+    }
+    if let Some(details) = expansion {
+        body = body.child(details_block(record, details, &palette));
     }
     // The rule lies over the row's bottom pixel instead of adding to its
     // height. A border could not do it: the row's one border colour is the

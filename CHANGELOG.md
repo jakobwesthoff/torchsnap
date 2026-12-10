@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- In the developer console, a row with details (the stack of an error or
+  warning, a request) expands to show them. Click a chip at the end of the
+  row, or press Enter on the selected row, to see each detail's name and
+  text under the row, and again to hide them.
 - The Calendar gadget shows a month with its ISO week numbers. Type `cal`
   and a space for this month with today marked; `cal 3`, `cal 2027-02`,
   `cal +1` or `cal -12` show other months. Its settings switch the names

@@ -1148,8 +1148,8 @@ fn the_table_has_the_keys_the_console_documents() {
     let mut keystrokes = table_keystrokes();
     keystrokes.sort();
     let mut expected = [
-        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "t", "escape", "c", "w",
-        "cmd-k", "cmd-f",
+        "up", "down", "pageup", "pagedown", "home", "end", "s", "o", "t", "escape", "enter", "c",
+        "w", "cmd-k", "cmd-f",
     ];
     expected.sort();
     assert_eq!(keystrokes, expected);
@@ -1157,7 +1157,9 @@ fn the_table_has_the_keys_the_console_documents() {
 
 #[test]
 fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
-    let hints = keys::hints(Some(&threaded_record()), true);
+    let mut record = threaded_record();
+    record.details = vec![torchsnap_base::console::Detail::text_named("request", "x")];
+    let hints = keys::hints(Some(&record), true);
     let hinted: Vec<String> = hints
         .iter()
         .flat_map(|hint| {
@@ -1241,6 +1243,24 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
             "Clear",
             "Filter"
         ]
+    );
+}
+
+#[test]
+fn the_details_hint_shows_only_for_a_record_with_details() {
+    let has_hint = |record: &Record| {
+        keys::hints(Some(record), false)
+            .iter()
+            .any(|hint| hint.label == "Details")
+    };
+    let mut record = operation_record();
+    assert!(!has_hint(&record));
+    record.details = vec![torchsnap_base::console::Detail::text_named("request", "x")];
+    assert!(has_hint(&record));
+    assert!(
+        !keys::hints(None, false)
+            .iter()
+            .any(|hint| hint.label == "Details")
     );
 }
 
@@ -1411,9 +1431,9 @@ fn hint_bounds(visual: &mut VisualTestContext) -> Vec<(usize, gpui::Bounds<gpui:
         .collect()
 }
 
-/// Widths start at 800 pt on purpose: the test platform's text runs about
-/// 8 % wider than the real renderer's, so ten hints wrap to a third line
-/// at 700 pt here, which the real console does not. Adding 700 pt to the
+/// Widths start at 900 pt on purpose: the test platform's text runs about
+/// 8 % wider than the real renderer's, so twelve hints wrap to a third line
+/// at 800 pt here, which the real console does not. Adding 800 pt to the
 /// list fails this test for that reason alone; the 700 pt case is the
 /// reference `console-narrowed-light`.
 #[gpui::test]
@@ -1421,13 +1441,14 @@ fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mu
     let fake = FakeConsole::new();
     open(&fake, cx).expect("opens");
     let (handle, visual) = window(cx);
-    // Only a record with an operation and a thread in a narrowed list shows
-    // every hint of the table.
+    // Only a record with an operation, a thread and details in a narrowed
+    // list shows every hint of the table.
     fake.send(
         (1..=3)
             .map(|seq| {
                 let mut record = Arc::unwrap_or_clone(sourced(seq, None, Some(5)));
                 record.threads = vec![ThreadKey::new(ThreadKind::Request, 12)];
+                record.details = vec![torchsnap_base::console::Detail::text_named("request", "x")];
                 Arc::new(record)
             })
             .collect(),
@@ -1438,7 +1459,7 @@ fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mu
     visual.simulate_keystrokes("down o");
     visual.run_until_parked();
 
-    for width in [800., 900., 1400.] {
+    for width in [900., 1100., 1400.] {
         visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
         visual.run_until_parked();
         let window = visual.update(|window, _| window.viewport_size());
@@ -3242,4 +3263,208 @@ fn many_threads_wrap_with_the_fields_inside_the_list(cx: &mut TestAppContext) {
     assert!(fields.right() <= list.right());
     assert!(last.right() <= list.right(), "{last:?} in {list:?}");
     assert!(last.top() > fields.top(), "the items wrap to further lines");
+}
+
+// =========================================================
+// Expanding a row to its details
+// =========================================================
+
+fn click(visual: &mut VisualTestContext, selector: &'static str) {
+    let bounds = visual
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} was laid out"));
+    visual.simulate_click(bounds.center(), gpui::Modifiers::default());
+    visual.run_until_parked();
+}
+
+fn expanded_in_model(
+    handle: WindowHandle<ConsoleWindow>,
+    visual: &mut VisualTestContext,
+    seq: u64,
+) -> bool {
+    handle
+        .read_with(visual, |window, cx| {
+            window.model.read(cx).details(seq).is_some()
+        })
+        .expect("alive")
+}
+
+/// An error with two short ready details, so that its expanded row still
+/// fits the window, where a captured stack would be taller than the list.
+fn two_details(seq: u64) -> Arc<Record> {
+    let mut record = (*numbered(seq, &format!("record {seq}"))).clone();
+    record.details = vec![
+        torchsnap_base::console::Detail::text_named("request", "GET /\nHost: x"),
+        torchsnap_base::console::Detail::text_named("response", "500\nTry later"),
+    ];
+    Arc::new(record)
+}
+
+#[gpui::test]
+fn a_click_on_a_chip_shows_the_text_of_every_detail_under_the_row_and_a_second_click_hides_it(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (_, visual) = window(cx);
+    fake.send(vec![numbered(1, "record 1"), two_details(2)], 0);
+    visual.run_until_parked();
+    let collapsed = cell(visual, "console-row", 2).size.height;
+    assert!(
+        visual
+            .debug_bounds("console-detail-text-request-2")
+            .is_none()
+    );
+
+    click(visual, "console-detail-request-2");
+
+    let request = visual
+        .debug_bounds("console-detail-text-request-2")
+        .expect("the request text was laid out");
+    let response = visual
+        .debug_bounds("console-detail-text-response-2")
+        .expect("the response text was laid out");
+    assert!(
+        request.size.height > px(30.),
+        "two lines of text: {request:?}"
+    );
+    assert!(response.origin.y > request.origin.y, "the details stack up");
+    assert!(
+        cell(visual, "console-row", 2).size.height > collapsed + request.size.height,
+        "the row grew by its details"
+    );
+    assert!(visual.debug_bounds("console-detail-loading-2").is_none());
+
+    click(visual, "console-detail-response-2");
+
+    assert!(
+        visual
+            .debug_bounds("console-detail-text-request-2")
+            .is_none()
+    );
+    assert_eq!(cell(visual, "console-row", 2).size.height, collapsed);
+}
+
+#[gpui::test]
+fn an_expanded_row_shows_a_loading_note_until_its_texts_are_there(cx: &mut TestAppContext) {
+    let _serial = crate::test_support::log_capture::stack_serial();
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (_, visual) = window(cx);
+    fake.send(vec![numbered(1, "record 1"), detailed(2)], 0);
+    visual.run_until_parked();
+    let release = fake.hold_copies();
+
+    click(visual, "console-detail-request-2");
+
+    assert!(visual.debug_bounds("console-detail-loading-2").is_some());
+    assert!(
+        visual
+            .debug_bounds("console-detail-text-request-2")
+            .is_none()
+    );
+
+    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
+    visual.run_until_parked();
+
+    assert!(visual.debug_bounds("console-detail-loading-2").is_none());
+    assert!(
+        visual
+            .debug_bounds("console-detail-text-request-2")
+            .is_some()
+    );
+}
+
+#[gpui::test]
+fn enter_on_the_selected_row_shows_and_hides_its_details(cx: &mut TestAppContext) {
+    let _serial = crate::test_support::log_capture::stack_serial();
+    let (handle, visual) = open_with_detailed(cx);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("down down enter");
+    visual.run_until_parked();
+    assert!(
+        visual
+            .debug_bounds("console-detail-text-request-2")
+            .is_some()
+    );
+    assert!(visual.debug_bounds("console-detail-text-stack-2").is_some());
+
+    visual.simulate_keystrokes("enter");
+    visual.run_until_parked();
+    assert!(
+        visual
+            .debug_bounds("console-detail-text-request-2")
+            .is_none()
+    );
+}
+
+#[gpui::test]
+fn enter_on_a_row_without_details_or_without_a_selection_does_nothing(cx: &mut TestAppContext) {
+    let _serial = crate::test_support::log_capture::stack_serial();
+    let (handle, visual) = open_with_detailed(cx);
+    focus_list(handle, visual);
+
+    visual.simulate_keystrokes("enter");
+    visual.simulate_keystrokes("down enter");
+    visual.run_until_parked();
+
+    assert_eq!(selected(handle, visual), Some(1));
+    assert!(!expanded_in_model(handle, visual, 1));
+    assert!(!expanded_in_model(handle, visual, 2));
+}
+
+#[gpui::test]
+fn enter_on_the_focused_copy_button_still_copies_instead_of_expanding(cx: &mut TestAppContext) {
+    let _serial = crate::test_support::log_capture::stack_serial();
+    let (handle, visual) = open_with_detailed(cx);
+    focus_list(handle, visual);
+    visual.simulate_keystrokes("down down");
+    visual.update(|window, _| window.refresh());
+
+    press(visual, "tab");
+    press(visual, "enter");
+
+    assert!(clipboard_text(visual).is_some(), "the button copied");
+    assert!(!expanded_in_model(handle, visual, 2));
+}
+
+#[gpui::test]
+fn an_expanded_row_stays_expanded_while_records_arrive_and_the_list_scrolls(
+    cx: &mut TestAppContext,
+) {
+    let _serial = crate::test_support::log_capture::stack_serial();
+    let fake = FakeConsole::new();
+    open(&fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    fake.send(vec![detailed(1)], 0);
+    visual.run_until_parked();
+    click(visual, "console-detail-request-1");
+    let expanded = cell(visual, "console-row", 1).size.height;
+
+    feed(&fake, 2, 300, visual);
+    assert!(expanded_in_model(handle, visual, 1));
+    wheel(visual, -100_000.0);
+    assert!(
+        !row_in_view(visual, 1),
+        "the list scrolled away from the row"
+    );
+    wheel(visual, 100_000.0);
+
+    assert_eq!(cell(visual, "console-row", 1).size.height, expanded);
+    assert!(
+        visual
+            .debug_bounds("console-detail-text-request-1")
+            .is_some()
+    );
+}
+
+#[test]
+fn a_detail_chip_is_a_button_that_says_whether_its_row_is_expanded() {
+    for expanded in [false, true] {
+        assert_eq!(
+            rows::detail_accessible("request", expanded),
+            Accessible::labelled(Role::Button, "request details").expanded(expanded)
+        );
+    }
 }

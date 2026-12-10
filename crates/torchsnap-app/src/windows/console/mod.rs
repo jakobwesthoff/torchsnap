@@ -5,8 +5,9 @@
 //! The developer console window (LG1 design section 8, ADR 0037).
 //!
 //! A column: two toolbar rows of fixed height, then the list, which takes
-//! the rest. Rows are flat and always fully shown. The window exists only
-//! while collection is on and closes when it stops.
+//! the rest. A row shows its whole line, and a record with details expands
+//! under it on demand. The window exists only while collection is on and
+//! closes when it stops.
 
 mod keys;
 pub mod model;
@@ -89,6 +90,8 @@ actions!(
         FilterByThread,
         /// Shows every source, operation and thread again.
         ClearNarrowing,
+        /// Shows or hides the details of the selected record's row.
+        ToggleDetails,
         /// Copies the selected record's line.
         CopyRecord,
         /// Returns the Source column to the width of its content.
@@ -278,6 +281,9 @@ impl ConsoleWindow {
                 // borrow the window twice.
                 cx.defer(|cx| registry::force_close(WindowId::Console, cx));
             }
+            ConsoleEvent::DetailsChanged => {
+                self.list.update(cx, |list, cx| list.rows_changed(cx));
+            }
             ConsoleEvent::CopyRequested(seq) => {
                 if let Some(record) = self.model.read(cx).record(seq) {
                     self.copy_record(record, cx);
@@ -365,6 +371,20 @@ impl ConsoleWindow {
             return;
         }
         self.scroll_selection_into_view_after_reset(cx);
+    }
+
+    /// Enter in the list. A button inside the list, such as the selected
+    /// row's copy button, takes Enter as its own click, so the key goes on
+    /// to it unless the list itself has focus.
+    fn toggle_selected_details(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if !self.list_focus.is_focused(window) {
+            cx.propagate();
+            return;
+        }
+        if let Some(seq) = self.model.read(cx).selected() {
+            self.model
+                .update(cx, |model, cx| model.toggle_details(seq, cx));
+        }
     }
 
     fn copy_selected(&mut self, cx: &mut Context<Self>) {
@@ -829,6 +849,9 @@ impl Render for ConsoleWindow {
                             }))
                             .on_action(cx.listener(|this, _: &ClearNarrowing, _, cx| {
                                 this.clear_narrowing(cx);
+                            }))
+                            .on_action(cx.listener(|this, _: &ToggleDetails, window, cx| {
+                                this.toggle_selected_details(window, cx);
                             }))
                             .on_action(cx.listener(|this, _: &CopyRecord, _, cx| {
                                 this.copy_selected(cx);

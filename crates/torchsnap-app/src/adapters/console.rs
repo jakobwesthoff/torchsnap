@@ -143,6 +143,20 @@ impl ConsolePort for CoreConsole {
         .boxed()
     }
 
+    fn detail_texts(
+        &self,
+        record: Arc<torchsnap_base::console::Record>,
+    ) -> BoxFuture<'static, Vec<Arc<str>>> {
+        async move {
+            torchsnap_base::runtime::spawn_blocking(move || {
+                record.details.iter().map(|detail| detail.text()).collect()
+            })
+            .await
+            .unwrap_or_default()
+        }
+        .boxed()
+    }
+
     fn mark_crash_seen(&self, note: CrashNote) -> BoxFuture<'static, ()> {
         let this = self.clone();
         async move {

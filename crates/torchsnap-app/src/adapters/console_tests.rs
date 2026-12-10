@@ -242,6 +242,33 @@ fn copy_text_resolves_the_details_of_a_record_off_the_calling_thread() {
 }
 
 #[test]
+fn detail_texts_resolve_every_detail_of_a_record_in_order() {
+    let _serial = crate::test_support::log_capture::stack_serial();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let console = console(&dir, true);
+    let mut record = torchsnap_base::console::Record::new(
+        Level::Error,
+        torchsnap_base::console::Origin::Host,
+        "t",
+        "detailed record",
+    );
+    record.details = vec![
+        torchsnap_base::console::Detail::text_named("request", "GET /"),
+        torchsnap_base::console::Detail::stack(Stack::capture_unbudgeted()),
+    ];
+
+    let texts = futures::executor::block_on(console.detail_texts(Arc::new(record)));
+
+    assert_eq!(texts.len(), 2);
+    assert_eq!(&*texts[0], "GET /");
+    assert!(
+        texts[1].contains("detail_texts_resolve_every_detail"),
+        "{}",
+        texts[1]
+    );
+}
+
+#[test]
 fn the_sink_keeps_the_stack_of_a_record_as_a_detail() {
     let dir = tempfile::tempdir().expect("tempdir");
     let console = console(&dir, true);

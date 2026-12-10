@@ -226,9 +226,11 @@ file and keep logging to stderr.
 - A release build has no debug info, so a stack has function names and no
   source positions.
 - The console marks a row that has details with a chip per detail after
-  its fields, and names them in the row's label. The row's copy button and
-  `c` copy the line followed by each detail, its text indented by four
-  spaces. "Copy all" copies one line per record.
+  its fields, and names them in the row's label. A click on a chip, or
+  Enter on the selected row, expands the row to show every detail's name
+  and text, resolved off the main thread, and collapses it again. The
+  row's copy button and `c` copy the line followed by each detail, its
+  text indented by four spaces. "Copy all" copies one line per record.
 
 ### Panics and crash reports
 

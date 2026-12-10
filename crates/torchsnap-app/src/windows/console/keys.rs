@@ -14,7 +14,7 @@ use torchsnap_ui::keys::{Combo, Modifiers, runtime_binding};
 use super::{
     CONTEXT, Clear, ClearNarrowing, CopyRecord, FilterByOperation, FilterBySource, FilterByThread,
     FitSourceColumn, FocusFilter, LIST_CONTEXT, SelectFirst, SelectLast, SelectNext,
-    SelectPageNext, SelectPagePrevious, SelectPrevious,
+    SelectPageNext, SelectPagePrevious, SelectPrevious, ToggleDetails,
 };
 
 /// Keys that share one hint, such as the two arrow keys of "Select".
@@ -37,6 +37,9 @@ pub enum Needs {
     /// A selected record that is in a thread. Without one the thread
     /// filter has nothing to filter by and its key does nothing.
     Thread,
+    /// A selected record that carries details. Without any, Enter has
+    /// nothing to show.
+    Details,
     /// A source, operation or thread filter narrows the list. The key
     /// clears it, with or without a selected record.
     Narrowed,
@@ -49,6 +52,7 @@ impl Needs {
             Needs::Record => selected.is_some(),
             Needs::Operation => selected.is_some_and(|record| record.op.is_some()),
             Needs::Thread => selected.is_some_and(|record| !record.threads.is_empty()),
+            Needs::Details => selected.is_some_and(|record| !record.details.is_empty()),
             Needs::Narrowed => narrowed,
         }
     }
@@ -76,6 +80,7 @@ enum Command {
     FilterByOperation,
     FilterByThread,
     ClearNarrowing,
+    ToggleDetails,
     CopyRecord,
     FitSourceColumn,
 }
@@ -97,6 +102,7 @@ impl Command {
             Command::FilterByOperation => runtime_binding(keystroke, FilterByOperation, list, cx),
             Command::FilterByThread => runtime_binding(keystroke, FilterByThread, list, cx),
             Command::ClearNarrowing => runtime_binding(keystroke, ClearNarrowing, list, cx),
+            Command::ToggleDetails => runtime_binding(keystroke, ToggleDetails, list, cx),
             Command::CopyRecord => runtime_binding(keystroke, CopyRecord, list, cx),
             Command::FitSourceColumn => runtime_binding(keystroke, FitSourceColumn, list, cx),
         }
@@ -163,6 +169,11 @@ pub fn table() -> Vec<KeyGroup> {
             label: "Show all",
             needs: Needs::Narrowed,
             keys: vec![plain("Escape", Command::ClearNarrowing)],
+        },
+        KeyGroup {
+            label: "Details",
+            needs: Needs::Details,
+            keys: vec![plain("Enter", Command::ToggleDetails)],
         },
         KeyGroup {
             label: "Copy record",

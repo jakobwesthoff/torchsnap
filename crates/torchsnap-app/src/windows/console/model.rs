@@ -42,6 +42,17 @@ pub enum ConsoleEvent {
     /// A row's own copy button was clicked. The window copies the record
     /// with the number, details included.
     CopyRequested(u64),
+    /// A row was expanded or collapsed, or the text of an expanded row
+    /// arrived, so the row has another height.
+    DetailsChanged,
+}
+
+/// An expanded row's details.
+pub enum Details {
+    /// The port resolves the texts. The task ends when the row collapses.
+    Loading(Task<()>),
+    /// The text of each detail, in the order of the record's details.
+    Ready(Vec<Arc<str>>),
 }
 
 impl EventEmitter<ConsoleEvent> for ConsoleModel {}
@@ -117,6 +128,10 @@ pub struct ConsoleModel {
     /// a filter changes. Gap markers carry no number and are never
     /// selected.
     selected: Option<u64>,
+    /// The rows that show their details, by the record's sequence number
+    /// like the selection. They end with the record: when it leaves the
+    /// visible rows because it was evicted or a filter hides it.
+    expanded: BTreeMap<u64, Details>,
     /// The dot colour of every loaded gadget, assigned by
     /// [`assign_dot_slots`]. It follows the loaded set, not the records, so
     /// clearing the buffer or evicting records recolours nothing.
@@ -174,6 +189,7 @@ impl ConsoleModel {
             open,
             hovered: None,
             selected: None,
+            expanded: BTreeMap::new(),
             dot_slots: assign_dot_slots(gadgets.read(cx).gadgets().iter().map(|g| g.id.as_str())),
             _loaded: cx.observe(&gadgets, |model, gadgets, cx| {
                 let loaded = gadgets.read(cx).gadgets();
@@ -294,6 +310,39 @@ impl ConsoleModel {
         cx.emit(ConsoleEvent::CopyRequested(seq));
     }
 
+    /// The expansion of the record with this number, if it is expanded.
+    pub fn details(&self, seq: u64) -> Option<&Details> {
+        self.expanded.get(&seq)
+    }
+
+    /// Expands the record's row to its details, or collapses it. The texts
+    /// are resolved by the port off the main thread, and the row shows a
+    /// loading note until they are there. A record without details stays
+    /// as it is.
+    pub fn toggle_details(&mut self, seq: u64, cx: &mut Context<Self>) {
+        if self.expanded.remove(&seq).is_none() {
+            let Some(record) = self.record(seq).filter(|record| !record.details.is_empty()) else {
+                return;
+            };
+            let texts = self.port.detail_texts(record);
+            let task = cx.spawn(async move |this, cx| {
+                let texts = texts.await;
+                torchsnap_ui::released::ignore_released(this.update(cx, |model, cx| {
+                    // A collapse in the meantime dropped the entry and this
+                    // task with it, so the entry is there.
+                    if let Some(details) = model.expanded.get_mut(&seq) {
+                        *details = Details::Ready(texts);
+                        cx.emit(ConsoleEvent::DetailsChanged);
+                        cx.notify();
+                    }
+                }));
+            });
+            self.expanded.insert(seq, Details::Loading(task));
+        }
+        cx.emit(ConsoleEvent::DetailsChanged);
+        cx.notify();
+    }
+
     pub fn selected_record(&self) -> Option<Arc<Record>> {
         match self.visible.get(self.selected_index()?)? {
             Row::Record(record) => Some(record.clone()),
@@ -354,6 +403,23 @@ impl ConsoleModel {
         }
     }
 
+    /// Collapses the rows whose record is not among the visible rows any
+    /// more.
+    fn drop_expansions_of_gone_records(&mut self) {
+        if self.expanded.is_empty() {
+            return;
+        }
+        let visible: BTreeSet<u64> = self
+            .visible
+            .iter()
+            .filter_map(|row| match row {
+                Row::Record(record) => Some(record.seq),
+                Row::Gap { .. } => None,
+            })
+            .collect();
+        self.expanded.retain(|seq, _| visible.contains(seq));
+    }
+
     // ---- feeding ------------------------------------------------
 
     fn apply(&mut self, batch: Batch, cx: &mut Context<Self>) {
@@ -372,6 +438,7 @@ impl ConsoleModel {
         self.visible.extend(applied.added);
         if applied.removed_front > 0 {
             self.drop_selection_if_gone();
+            self.drop_expansions_of_gone_records();
         }
         cx.emit(ConsoleEvent::Rows {
             removed_front: applied.removed_front,
@@ -410,6 +477,7 @@ impl ConsoleModel {
     fn refilter(&mut self, cx: &mut Context<Self>) {
         self.view.refilter(&mut self.visible);
         self.drop_selection_if_gone();
+        self.drop_expansions_of_gone_records();
         cx.emit(ConsoleEvent::Reset);
         cx.notify();
     }

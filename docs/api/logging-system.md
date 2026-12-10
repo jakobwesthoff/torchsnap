@@ -111,7 +111,9 @@ written (error records always, warnings only while the console collects,
 for host records about a gadget only while the console collects, and at
 most 20 per second for errors and 5 per second for warnings per writer of
 records) and turned into text only when somebody reads it. The console
-marks a row with details by a chip per detail after the fields. The copy
+marks a row with details by a chip per detail after the fields. A click
+on a chip, or Enter on the selected row, shows every detail of the record
+under the row, its name over its text, and hides them again. The copy
 button of the row and `c` copy the line followed by each detail, its text
 indented by four spaces; "Copy all" copies one line per record. A release
 build has function names in a stack and no source positions.

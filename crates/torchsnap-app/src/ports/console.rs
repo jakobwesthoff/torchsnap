@@ -57,4 +57,10 @@ pub trait ConsolePort: Send + Sync + 'static {
     ///
     /// [`View::copy_record`]: torchsnap_base::console::View::copy_record
     fn copy_text(&self, record: Arc<Record>) -> BoxFuture<'static, String>;
+
+    /// The text of each detail of `record`, in the order of its details.
+    /// Resolved off the main thread for the same reason as
+    /// [`copy_text`](ConsolePort::copy_text). The list is empty when the
+    /// job did not run.
+    fn detail_texts(&self, record: Arc<Record>) -> BoxFuture<'static, Vec<Arc<str>>>;
 }

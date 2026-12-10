@@ -173,6 +173,16 @@ fn console() {
     check_both("console", console_image);
 }
 
+/// The text of the detail named `name` in the fixture.
+fn detail_text(name: &str) -> &'static str {
+    match name {
+        "stack" => {
+            "torchsnap::models::gadgets::GadgetsModel::apply\n  at crates/torchsnap-app/src/models/gadgets.rs:212\ntorchsnap::shell::registry::open\n  at crates/torchsnap-app/src/shell/registry.rs:88"
+        }
+        _ => "GET /search?q=clipboard\nHost: localhost",
+    }
+}
+
 /// The rows that carry details: an error with a stack chip under the
 /// pointer, with its copy button, one with two chips and a field, and a
 /// plain one beside them.
@@ -180,7 +190,7 @@ fn details_fixture() -> Vec<Arc<Record>> {
     let with_details = |mut record: Record, names: &[&'static str]| {
         record.details = names
             .iter()
-            .map(|name| torchsnap_base::console::Detail::text_named(*name, "text"))
+            .map(|name| torchsnap_base::console::Detail::text_named(*name, detail_text(name)))
             .collect();
         Arc::new(record)
     };
@@ -213,13 +223,15 @@ fn details_fixture() -> Vec<Arc<Record>> {
     ]
 }
 
-fn details_image(appearance: WindowAppearance) -> RgbaImage {
+/// The details scene. With `expanded`, the warning's row shows its details
+/// and the window is taller to hold them.
+fn details_image(appearance: WindowAppearance, expanded: bool) -> RgbaImage {
     let fake = FakeConsole::new();
     fake.hold(details_fixture());
     let port: Arc<dyn ConsolePort> = fake;
     let build_port = port.clone();
     capture(Scene::new(
-        size(px(900.), px(330.)),
+        size(px(900.), px(if expanded { 450. } else { 330. })),
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
@@ -243,6 +255,9 @@ fn details_image(appearance: WindowAppearance) -> RgbaImage {
                         model.select(RecordSelectionMove::Next, 10, cx);
                         model.select(RecordSelectionMove::Next, 10, cx);
                         model.set_hovered(3, true, cx);
+                        if expanded {
+                            model.toggle_details(3, cx);
+                        }
                     });
                 })
                 .expect("the window is open");
@@ -254,7 +269,16 @@ fn details_image(appearance: WindowAppearance) -> RgbaImage {
 
 #[test]
 fn console_details() {
-    check_both("console-details", details_image);
+    check_both("console-details", |appearance| {
+        details_image(appearance, false)
+    });
+}
+
+#[test]
+fn console_details_expanded() {
+    check_both("console-details-expanded", |appearance| {
+        details_image(appearance, true)
+    });
 }
 
 /// Records on both sides of midnight, the first one after it selected, so

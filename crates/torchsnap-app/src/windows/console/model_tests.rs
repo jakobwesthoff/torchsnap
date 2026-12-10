@@ -752,3 +752,187 @@ fn clearing_the_narrowing_drops_a_thread_filter_too(cx: &mut TestAppContext) {
     assert!(cleared, "the thread narrowed the list");
     assert_eq!(messages(&model, cx), ["in", "out"]);
 }
+
+// ---- expanded details ---------------------------------------------
+
+/// Records `seqs` that each carry one ready detail named after the record.
+fn detailed(seqs: std::ops::RangeInclusive<u64>) -> Vec<Arc<torchsnap_base::console::Record>> {
+    numbered(seqs)
+        .into_iter()
+        .map(|record| {
+            let mut record = (*record).clone();
+            record.details = vec![torchsnap_base::console::Detail::text_named(
+                "request",
+                format!("body of {}\nsecond line", record.seq),
+            )];
+            Arc::new(record)
+        })
+        .collect()
+}
+
+/// What the model holds for the record: `None` while it is collapsed,
+/// `Some(None)` while its texts load and `Some(Some(texts))` once they are
+/// there.
+fn expansion(
+    model: &Entity<ConsoleModel>,
+    seq: u64,
+    cx: &mut TestAppContext,
+) -> Option<Option<Vec<String>>> {
+    model.read_with(cx, |model, _| {
+        model.details(seq).map(|details| match details {
+            Details::Loading(_) => None,
+            Details::Ready(texts) => Some(texts.iter().map(|text| text.to_string()).collect()),
+        })
+    })
+}
+
+fn toggle(model: &Entity<ConsoleModel>, seq: u64, cx: &mut TestAppContext) {
+    model.update(cx, |model, cx| model.toggle_details(seq, cx));
+}
+
+#[gpui::test]
+fn toggling_a_record_with_details_loads_its_texts_through_the_port(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=2), 0);
+    cx.run_until_parked();
+    let release = fake.hold_copies();
+
+    toggle(&model, 2, cx);
+    cx.run_until_parked();
+    assert_eq!(expansion(&model, 2, cx), Some(None), "still loading");
+
+    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
+    cx.run_until_parked();
+    assert_eq!(
+        expansion(&model, 2, cx),
+        Some(Some(vec!["body of 2\nsecond line".to_owned()]))
+    );
+    assert_eq!(
+        expansion(&model, 1, cx),
+        None,
+        "the other record stays shut"
+    );
+}
+
+#[gpui::test]
+fn toggling_an_expanded_record_collapses_it(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=1), 0);
+    cx.run_until_parked();
+    toggle(&model, 1, cx);
+    cx.run_until_parked();
+
+    toggle(&model, 1, cx);
+
+    assert_eq!(expansion(&model, 1, cx), None);
+}
+
+#[gpui::test]
+fn collapsing_while_the_texts_load_drops_them_when_they_arrive(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=1), 0);
+    cx.run_until_parked();
+    let release = fake.hold_copies();
+    toggle(&model, 1, cx);
+    toggle(&model, 1, cx);
+
+    torchsnap_base::best_effort::discard(release.send(()), "the gate may be gone");
+    cx.run_until_parked();
+
+    assert_eq!(expansion(&model, 1, cx), None);
+}
+
+#[gpui::test]
+fn a_record_without_details_does_not_expand(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(numbered(1..=1), 0);
+    cx.run_until_parked();
+    let seen = events(&model, cx);
+
+    toggle(&model, 1, cx);
+
+    assert_eq!(expansion(&model, 1, cx), None);
+    assert!(seen.lock().expect("single thread").is_empty());
+}
+
+#[gpui::test]
+fn a_toggle_and_the_arrival_of_the_texts_each_tell_the_window_to_measure_again(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=1), 0);
+    cx.run_until_parked();
+    let seen = events(&model, cx);
+
+    toggle(&model, 1, cx);
+    cx.run_until_parked();
+    toggle(&model, 1, cx);
+
+    assert_eq!(
+        *seen.lock().expect("single thread"),
+        [
+            ConsoleEvent::DetailsChanged,
+            ConsoleEvent::DetailsChanged,
+            ConsoleEvent::DetailsChanged
+        ]
+    );
+}
+
+#[gpui::test]
+fn an_expansion_stays_while_records_arrive(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=2), 0);
+    cx.run_until_parked();
+    toggle(&model, 2, cx);
+    cx.run_until_parked();
+
+    fake.send(numbered(3..=6), 0);
+    cx.run_until_parked();
+
+    assert!(expansion(&model, 2, cx).is_some());
+}
+
+#[gpui::test]
+fn an_expansion_ends_with_its_evicted_record(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=2), 0);
+    cx.run_until_parked();
+    toggle(&model, 1, cx);
+    toggle(&model, 2, cx);
+    cx.run_until_parked();
+
+    // One record more than the ring holds pushes out the first only.
+    let max = torchsnap_base::console::MAX_ROWS as u64;
+    fake.send(numbered(3..=1 + max), 0);
+    cx.run_until_parked();
+
+    assert_eq!(expansion(&model, 1, cx), None, "evicted");
+    assert!(expansion(&model, 2, cx).is_some(), "still in the ring");
+}
+
+#[gpui::test]
+fn an_expansion_ends_when_a_filter_hides_its_record_and_when_the_buffer_clears(
+    cx: &mut TestAppContext,
+) {
+    let fake = FakeConsole::new();
+    let model = model(&fake, cx);
+    fake.send(detailed(1..=2), 0);
+    cx.run_until_parked();
+    toggle(&model, 1, cx);
+    toggle(&model, 2, cx);
+    cx.run_until_parked();
+
+    model.update(cx, |model, cx| model.set_text("record 2", cx));
+    assert_eq!(expansion(&model, 1, cx), None, "hidden by the filter");
+    assert!(expansion(&model, 2, cx).is_some());
+
+    model.update(cx, |model, cx| model.clear(cx));
+    assert_eq!(expansion(&model, 2, cx), None);
+}
