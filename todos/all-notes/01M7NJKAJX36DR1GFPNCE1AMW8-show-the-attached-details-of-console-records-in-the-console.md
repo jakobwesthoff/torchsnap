@@ -8,7 +8,7 @@ tags: [gpui-rewrite, logging, ux]
 ---
 # Show the attached details of console records in the console
 
-Jakob asked for it on 2026-11-17 (asqr 01M7NHWN9264HZ5MH9YQH4N1F9, answered 21:17) when he chose how the developer console shows stack traces: "ein todo bitte, dass wir für solche sachen in zukunft noch was bauen um das auch in der ui richtig anzuzeigen". Records can carry attached details that the console row does not show.
+Jakob asked for it on 2026-11-17 (asqr 01M7NHWN9264HZ5MH9YQH4N1F9, answered 21:17) when he chose how the developer console shows stack traces: "ein todo bitte, dass wir für solche sachen in zukunft noch was bauen um das auch in der ui richtig anzuzeigen". Records can carry attached details that the console row does not show. He asked again on 2026-12-10: a click on the stack chip of a row should show the stack; how and where it is shown is still to be discussed.
 
 ## Starting point
 
