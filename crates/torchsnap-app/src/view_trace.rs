@@ -16,8 +16,11 @@
 //! the control channel is on: a stamp site pays one relaxed atomic load
 //! otherwise, and builds no detail.
 //!
-//! Tests that switch recording on share this state with every test of the
-//! process, so they run under nextest, one process per test.
+//! Under `cfg(test)` each thread has its own state. libtest runs the tests
+//! of one binary on parallel threads of one process, and a test that
+//! switches recording on would otherwise record the steps of every launcher
+//! test running beside it. A gpui test runs on its own thread, so it sees
+//! only its own steps.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -32,45 +35,79 @@ pub use torchsnap_control::view_trace::{Detail, Step};
 /// pushes the oldest steps out, and `view.trace` reports how many.
 const CAPACITY: usize = 512;
 
-static ENABLED: AtomicBool = AtomicBool::new(false);
-static START: OnceLock<Instant> = OnceLock::new();
-static RING: Mutex<Ring> = Mutex::new(Ring::new(CAPACITY));
+struct Trace {
+    enabled: AtomicBool,
+    start: OnceLock<Instant>,
+    ring: Mutex<Ring>,
+}
 
-fn ring() -> std::sync::MutexGuard<'static, Ring> {
-    RING.lock().expect("no code panics while it holds the ring")
+impl Trace {
+    const fn new() -> Self {
+        Self {
+            enabled: AtomicBool::new(false),
+            start: OnceLock::new(),
+            ring: Mutex::new(Ring::new(CAPACITY)),
+        }
+    }
+
+    fn ring(&self) -> std::sync::MutexGuard<'_, Ring> {
+        self.ring
+            .lock()
+            .expect("no code panics while it holds the ring")
+    }
+}
+
+#[cfg(not(test))]
+static TRACE: Trace = Trace::new();
+
+#[cfg(test)]
+thread_local! {
+    static TRACE: Trace = const { Trace::new() };
+}
+
+#[cfg(not(test))]
+fn with_trace<R>(use_trace: impl FnOnce(&Trace) -> R) -> R {
+    use_trace(&TRACE)
+}
+
+#[cfg(test)]
+fn with_trace<R>(use_trace: impl FnOnce(&Trace) -> R) -> R {
+    TRACE.with(use_trace)
 }
 
 /// Records `step` now, with the detail `detail` builds. While recording is
 /// off, nothing is built or kept.
 pub fn record(step: Step, detail: impl FnOnce() -> Detail) {
-    if !ENABLED.load(Ordering::Relaxed) {
-        return;
-    }
-    let start = *START.get_or_init(Instant::now);
-    let at_us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
-    let detail = detail();
-    ring().push(at_us, step, detail);
+    with_trace(|trace| {
+        if !trace.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        let start = *trace.start.get_or_init(Instant::now);
+        let at_us = u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let detail = detail();
+        trace.ring().push(at_us, step, detail);
+    });
 }
 
 /// Switches recording. Switching it off forgets the steps kept, so a
 /// channel that stays off holds no query text.
 pub fn set_enabled(enabled: bool) {
-    ENABLED.store(enabled, Ordering::Relaxed);
-    if !enabled {
-        ring().clear();
-    }
+    with_trace(|trace| {
+        trace.enabled.store(enabled, Ordering::Relaxed);
+        if !enabled {
+            trace.ring().clear();
+        }
+    });
 }
 
 /// The steps after `since`, as `view.trace` answers them.
 pub fn read(since: Option<u64>) -> Result<Answer, ControlError> {
-    ring()
-        .read(since)
-        .map_err(|ahead| ControlError::InvalidState {
-            message: format!(
-                "'since' is {} but the newest step is {}; leave it out to read from the start",
-                ahead.since, ahead.newest
-            ),
-        })
+    with_trace(|trace| trace.ring().read(since)).map_err(|ahead| ControlError::InvalidState {
+        message: format!(
+            "'since' is {} but the newest step is {}; leave it out to read from the start",
+            ahead.since, ahead.newest
+        ),
+    })
 }
 
 #[cfg(test)]
