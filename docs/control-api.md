@@ -528,7 +528,9 @@ with the `window-screenshot` feature.
 **Response:** `{"path": "<path>"}`.
 
 The window is drawn once more and the image comes from GPUI's own
-renderer. It is not a capture of the screen, so another window on top of
+renderer. A window that is still fading in, as the launcher does for
+80 ms after it is shown, is captured once its fade-in has ended, so the
+answer can come that much later. It is not a capture of the screen, so another window on top of
 it, or a locked screen, does not matter. GPUI offers that render only in
 its `test-support` build, so a normal build, including every release,
 answers `-1` with a message that names the `window-screenshot` feature.

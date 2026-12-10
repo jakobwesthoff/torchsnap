@@ -52,6 +52,18 @@ struct Closing {
     timer: Task<()>,
 }
 
+/// A screenshot that waits for a fade-in to end.
+type ScreenshotWaiter = Box<dyn FnOnce(&mut App)>;
+
+/// A window whose fade-in is running. A screenshot asked for meanwhile
+/// would catch the window part transparent, so it waits in `waiters` for
+/// the timer, which ends with the fade-in.
+struct FadingIn {
+    /// Dropping the task cancels the timer.
+    timer: Task<()>,
+    waiters: Vec<ScreenshotWaiter>,
+}
+
 /// A window GPUI has not created yet, or whose presentation has not run.
 struct Opening {
     /// The continuation. Dropping it stops a continuation that has not
@@ -83,6 +95,7 @@ struct Registry {
     windows: BTreeMap<WindowId, Registered>,
     open: BTreeMap<WindowId, AnyWindowHandle>,
     closing: BTreeMap<WindowId, Closing>,
+    fading_in: BTreeMap<WindowId, FadingIn>,
     /// Per id at most one; it overlaps with `open` only between the
     /// creation and its continuation, which is queued right behind it.
     opening: BTreeMap<WindowId, Opening>,
@@ -493,11 +506,41 @@ fn show_panel<W: WindowSpec>(
             force_close(W::ID, cx);
             return Err(ShellError::NotShown { window: W::ID });
         }
-        fade::shown::<W>(handle, cx);
+        if let Some(duration) = fade::shown::<W>(handle, cx) {
+            start_fading_in(W::ID, duration, cx);
+        }
         count_creation(W::ID, handle.into(), cx);
         count_shown(W::ID, cx);
         Ok(())
     })
+}
+
+/// Notes that the window `id` fades in for `duration` from now. A fade-in
+/// that starts while another runs takes over its waiters.
+fn start_fading_in(id: WindowId, duration: Duration, cx: &mut App) {
+    let waiters = registry(cx)
+        .fading_in
+        .remove(&id)
+        .map(|fading| fading.waiters)
+        .unwrap_or_default();
+    let timer = cx.spawn(async move |cx| {
+        cx.background_executor().timer(duration).await;
+        cx.update(|cx| end_fading_in(id, cx));
+    });
+    registry(cx)
+        .fading_in
+        .insert(id, FadingIn { timer, waiters });
+}
+
+fn end_fading_in(id: WindowId, cx: &mut App) {
+    let Some(fading) = registry(cx).fading_in.remove(&id) else {
+        return;
+    };
+    // Dropping the task would cancel the code that is running it.
+    fading.timer.detach();
+    for waiter in fading.waiters {
+        waiter(cx);
+    }
 }
 
 /// Whether `handle` is still the open window of its id.
@@ -787,7 +830,7 @@ pub fn snapshot(id: WindowId, cx: &mut App) -> Result<serde_json::Value, ShellEr
 /// GPUI renders a window to an image only in a build with its
 /// `test-support` feature, which the app's `window-screenshot` feature
 /// switches on. Any other build answers [`ShellError::NoRenderer`].
-pub fn screenshot(id: WindowId, path: &std::path::Path, cx: &mut App) -> Result<(), ShellError> {
+fn screenshot(id: WindowId, path: &std::path::Path, cx: &mut App) -> Result<(), ShellError> {
     if !registry(cx).windows.contains_key(&id) {
         return Err(ShellError::NotRegistered(id));
     }
@@ -804,6 +847,34 @@ pub fn screenshot(id: WindowId, path: &std::path::Path, cx: &mut App) -> Result<
             path: path.to_path_buf(),
             source,
         })
+}
+
+/// Writes the window `id` as [`screenshot`] does and calls `done` with the
+/// outcome. A window that is fading in is written once the fade-in has
+/// ended, so the image shows the window as it settles. Any other window is
+/// written at once.
+pub fn screenshot_then(
+    id: WindowId,
+    path: std::path::PathBuf,
+    done: impl FnOnce(Result<(), ShellError>, &mut App) + 'static,
+    cx: &mut App,
+) {
+    // A panel that is created but not yet shown is transparent, and its
+    // fade-in starts only once it is shown. Its screenshot asks again then.
+    if let Some(opening) = registry(cx).opening.get_mut(&id) {
+        opening
+            .waiters
+            .push(Box::new(move |_, cx| screenshot_then(id, path, done, cx)));
+        return;
+    }
+    let write = move |cx: &mut App| {
+        let outcome = screenshot(id, &path, cx);
+        done(outcome, cx);
+    };
+    match registry(cx).fading_in.get_mut(&id) {
+        Some(fading) => fading.waiters.push(Box::new(write)),
+        None => write(cx),
+    }
 }
 
 #[cfg(feature = "window-screenshot")]

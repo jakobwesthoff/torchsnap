@@ -1501,3 +1501,115 @@ fn a_window_closed_while_another_is_built_leaves_the_new_one_registered(cx: &mut
         assert_eq!(shown_count(WindowId::Update, cx), 1);
     });
 }
+
+// =========================================================
+// Screenshots wait for a fade-in
+// =========================================================
+
+/// Asks for a screenshot of the window `id` and counts the answers in
+/// `answered`. Which outcome it is depends on the build's renderer, so the
+/// tests only look at when it comes.
+fn ask_screenshot(id: WindowId, answered: &Rc<Cell<usize>>, cx: &mut TestAppContext) {
+    let answered = answered.clone();
+    cx.update(|cx| {
+        screenshot_then(
+            id,
+            std::env::temp_dir().join("torchsnap-registry-test.png"),
+            move |_, _| answered.set(answered.get() + 1),
+            cx,
+        );
+    });
+}
+
+#[gpui::test]
+fn a_screenshot_during_the_fade_in_waits_until_it_has_ended(cx: &mut TestAppContext) {
+    open_fading(cx);
+    let answered = Rc::new(Cell::new(0));
+
+    ask_screenshot(WindowId::Launcher, &answered, cx);
+    cx.run_until_parked();
+    assert_eq!(answered.get(), 0, "rendered at the start of the fade-in");
+
+    cx.executor().advance_clock(Duration::from_millis(79));
+    cx.run_until_parked();
+    assert_eq!(answered.get(), 0, "rendered before the fade-in ended");
+
+    cx.executor().advance_clock(Duration::from_millis(2));
+    cx.run_until_parked();
+    assert_eq!(answered.get(), 1);
+}
+
+#[gpui::test]
+fn a_screenshot_after_the_fade_in_renders_at_once(cx: &mut TestAppContext) {
+    open_fading(cx);
+    cx.executor().advance_clock(Duration::from_millis(81));
+    cx.run_until_parked();
+    let answered = Rc::new(Cell::new(0));
+
+    ask_screenshot(WindowId::Launcher, &answered, cx);
+
+    assert_eq!(answered.get(), 1);
+}
+
+#[gpui::test]
+fn a_screenshot_under_reduce_motion_renders_at_once(cx: &mut TestAppContext) {
+    let _fake = fake_platform(cx);
+    cx.update(|cx| {
+        torchsnap_ui::theme::Theme::set_reduce_motion(true, cx);
+        register::<FadePanel>(cx);
+    });
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
+    let answered = Rc::new(Cell::new(0));
+
+    ask_screenshot(WindowId::Launcher, &answered, cx);
+
+    assert_eq!(answered.get(), 1);
+}
+
+#[gpui::test]
+fn a_screenshot_of_a_window_without_a_fade_renders_at_once(cx: &mut TestAppContext) {
+    register_probe(cx);
+    testing::open(settings("general"), cx).expect("opens");
+    let answered = Rc::new(Cell::new(0));
+
+    ask_screenshot(WindowId::Settings, &answered, cx);
+
+    assert_eq!(answered.get(), 1);
+}
+
+#[gpui::test]
+fn every_screenshot_asked_during_the_fade_in_is_answered_once(cx: &mut TestAppContext) {
+    open_fading(cx);
+    let answered = Rc::new(Cell::new(0));
+    ask_screenshot(WindowId::Launcher, &answered, cx);
+    ask_screenshot(WindowId::Launcher, &answered, cx);
+
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+
+    assert_eq!(answered.get(), 2);
+}
+
+#[gpui::test]
+fn a_screenshot_of_a_panel_that_is_created_but_not_shown_waits_for_its_fade_in(
+    cx: &mut TestAppContext,
+) {
+    let _fake = fake_platform(cx);
+    cx.update(|cx| {
+        torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+        register::<FadePanel>(cx);
+        open(OpenRequest::Launcher, cx).expect("takes the request");
+    });
+    run_until_created(WindowId::Launcher, cx);
+    let answered = Rc::new(Cell::new(0));
+    ask_screenshot(WindowId::Launcher, &answered, cx);
+
+    cx.run_until_parked();
+    assert_eq!(answered.get(), 0, "rendered while the fade-in ran");
+
+    cx.executor().advance_clock(Duration::from_millis(100));
+    cx.run_until_parked();
+    assert_eq!(answered.get(), 1);
+}

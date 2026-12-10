@@ -349,8 +349,18 @@ impl ControlHost for GpuiControl {
     fn window_screenshot(&self, id: &str, path: &Path) -> Result<(), ControlError> {
         let id = self.window(id)?;
         let path = path.to_owned();
-        self.ask(move |cx| registry::screenshot(id, &path, cx))?
-            .map_err(|error| shell_error(&error))
+        // The answer waits for a fade-in that is still running, so the
+        // picture shows the window as it settles.
+        self.main_thread
+            .ask_deferred(move |cx, reply| {
+                registry::screenshot_then(
+                    id,
+                    path,
+                    move |outcome, _| reply.send(outcome.map_err(|error| shell_error(&error))),
+                    cx,
+                );
+            })
+            .map_err(control_error)?
     }
 
     fn command(&self, method: &str, params: &Value) -> Option<Result<Value, ControlError>> {

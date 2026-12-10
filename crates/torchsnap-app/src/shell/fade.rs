@@ -10,6 +10,8 @@
 //! Reduce motion turns every duration to zero, which makes the window
 //! open and close exactly as one without a fade.
 
+use std::time::Duration;
+
 use gpui::{AnyWindowHandle, App, Window, WindowHandle};
 use torchsnap_ui::motion;
 
@@ -27,20 +29,20 @@ pub(super) fn opened<W: WindowSpec>(window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Starts the fade-in of a window that was just shown. It starts here and
-/// not while the window is built: creating and ordering front take about
-/// 30 ms, which the fade would otherwise spend out of sight.
-pub(super) fn shown<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) {
-    let Some(fade) = W::FADE else {
-        return;
-    };
+/// Starts the fade-in of a window that was just shown and returns how long
+/// it runs, `None` when there is none. It starts here and not while the
+/// window is built: creating and ordering front take about 30 ms, which the
+/// fade would otherwise spend out of sight.
+pub(super) fn shown<W: WindowSpec>(handle: WindowHandle<W>, cx: &mut App) -> Option<Duration> {
+    let fade = W::FADE?;
     let duration = motion::duration(fade.fade_in, cx);
     if duration.is_zero() {
-        return;
+        return None;
     }
     torchsnap_ui::released::ignore_released(
         handle.update(cx, |_, window, cx| motion::fade_in(window, duration, cx)),
     );
+    Some(duration)
 }
 
 /// Closes the window `id` after it fades out. Opening it again meanwhile
