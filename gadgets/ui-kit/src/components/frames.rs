@@ -197,15 +197,21 @@ pub struct Column<A> {
     /// The points between the children and the column's edges.
     pub padding: Edges<f32>,
     pub children: Vec<Primitive<A>>,
+    /// The column takes the free height of its parent and may get shorter
+    /// than its content, so a list, grid or scroll area in it, which takes
+    /// its height from its parent, gets the room the other children leave.
+    /// As a view's root, its parent is the view, at most the view area tall.
+    pub fill: bool,
 }
 
 impl<A> Column<A> {
-    /// `children` without a gap or padding.
+    /// `children` without a gap or padding, as tall as their content.
     pub fn new(children: Vec<Primitive<A>>) -> Self {
         Self {
             gap: 0.0,
             padding: Edges::default(),
             children,
+            fill: false,
         }
     }
 }
@@ -216,10 +222,18 @@ pub fn column<A>(column: Column<A>) -> Primitive<A> {
         gap,
         padding,
         children,
+        fill,
     } = column;
     let mut column = flex(Axis::Vertical, gap, children);
     column.layout.align = Align::Stretch;
     column.layout.padding = padding.map(Space::Points);
+    if fill {
+        column.sizing.grow = 1.0;
+        // A least height of 0 lets the parent hold the column to the
+        // parent's height, so a list, grid or scroll area in it gets the
+        // overflow instead of the parent cutting it.
+        column.sizing.min.height = Size::Points(0.0);
+    }
     Primitive::from(column)
 }
 

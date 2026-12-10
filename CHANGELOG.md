@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   zone from UTC, so a gadget can tell the local date. It needs no
   permission, so every gadget can learn the UTC offset. Tests set it with
   `Fakes::set_local_now`.
+- For gadget authors: `ui::Column` has the option `fill`. A column with
+  `fill: true` takes the free height of its parent and may get shorter
+  than its content, so a list or grid in it gets the room the other
+  children leave. As a view's root it takes the view's height. A
+  `Column` written out field by field now needs `fill` too.
 
 ### Changed
 

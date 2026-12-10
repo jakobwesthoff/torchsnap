@@ -597,6 +597,29 @@ fn a_column_stacks_its_children_across_its_width_inside_its_padding() {
 }
 
 #[test]
+fn a_filling_column_takes_the_free_height_and_may_get_shorter_than_its_content() {
+    let tree: Tree = column(Column {
+        fill: true,
+        ..Column::new(vec![text_node("one"), text_node("two")])
+    });
+    let Primitive::Div(column) = &tree else {
+        panic!("a column is a div");
+    };
+    assert_eq!(
+        column.sizing,
+        crate::primitives::Sizing {
+            grow: 1.0,
+            min: Dimensions {
+                width: Size::Auto,
+                height: Size::Points(0.0),
+            },
+            ..crate::primitives::Sizing::default()
+        }
+    );
+    assert!(checks_clean(&tree));
+}
+
+#[test]
 fn a_scroll_area_takes_the_free_height_and_scrolls_it_without_taking_the_field() {
     let tree: Tree = scroll_area("clip-1", vec![text_node("one"), text_node("two")]);
     let Primitive::Div(area) = &tree else {
