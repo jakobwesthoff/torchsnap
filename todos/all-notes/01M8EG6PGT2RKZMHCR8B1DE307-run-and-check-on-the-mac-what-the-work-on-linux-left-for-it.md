@@ -86,44 +86,39 @@ What remains:
   `cargo test -p torchsnap-platform` passes (334 tests), and `just
   test-control` passes except the screenshot test over ssh, which needs
   the GUI session (passes there, `docs/development.md`, "Control channel
-  tests"). The rebind test is deleted. Left: the one run of
-  `a_settings_pane_is_found_and_ready_to_open` that timed out in a full
-  run, which 25 later runs did not repeat.
-- The compile helper in the signed bundle (ADR 73, built and measured
-  unsigned only): `tools/verify-bundle --signed --check-helpers` on a
-  signed bundle, and one cold start of the signed bundle on an empty
-  profile with `footprint` of the app 60 s after it. The unsigned headless
-  example measured 24.5 MB cold idle (ADR 74).
-- GPUI 0.3.0 from crates.io (ADR 75, built and tested on Linux only).
-  Nothing of its Apple code could be built on Linux.
-  - `cargo build` of `gpui_platform_apple` and `gpui_platform_macos`,
-    also offline with a warm cache and in CI. In the registry there is no
-    sibling `../gpui`, so the build script of `gpui_platform_apple` finds
-    the shader sources through `cargo metadata`.
-  - `just fullcycle` (with `bundle-smoke`, which Linux has no recipe for)
-    and `just test-visual` with the macOS references. The Linux
-    references did not move, but the per-window glyph cache (#67917),
-    `zed-font-kit` from crates.io and the Metal changes can shift pixels.
-    Review a moved reference as PNG before `just test-visual-update`.
-  - `just test-control` (feature `window-screenshot`); its
-    `the_settings_window_opens_on_the_requested_section` asserts the
-    section right after `window.open`, which now answers once the window
-    is shown.
-  - `just bundle`, `just sign-bundle`, `just notarize-app` (needs the
-    notarization credentials), `just docs-gallery`.
-  - By hand: launcher hotkey show and dismiss with no title bar flash
-    (the panel is prepared in the build closure), the launcher on a second
-    display, the settings, welcome, update and console windows, the tray
-    items, text field IME composition and a click during it (#67975),
-    VoiceOver on the text field.
-  - By hand: a gadget shortcut that opens a view in the hidden launcher,
-    also with Reduce motion on: no frame of the result list shows before
-    the view. A flash becomes a todo of its own.
-  - The CHANGELOG entry of the move names no user-visible GPUI change
-    yet; add those the session confirms, such as the IME fix (#67975).
-  - The minimum macOS stays 12.0: the build script of
-    `gpui_platform_apple` passes `-mmacosx-version-min=12.0`. Check the
-    bundle binary's `LC_BUILD_VERSION`.
+  tests"). The rebind test is deleted. Left: two full runs had one
+  search test time out (`a_settings_pane_is_found_and_ready_to_open`
+  before 2026-12-08, `an_application_is_found_with_its_icon` on
+  2026-12-10), each passing alone and in the full runs after it. Since
+  `38e40bd36` a search that gives up prints its last snapshot, so the
+  next timeout shows what the launcher held.
+- GPUI 0.3.0 from crates.io (ADR 75): done on the Mac on 2026-12-09 and
+  2026-12-10 except one build check. `just fullcycle` with `bundle-smoke`
+  (9715 tests), `just test-visual`, `just docs-gallery`, `just bundle`
+  with the minimum macOS 12.0 in `LC_BUILD_VERSION`, signed with the
+  Developer ID and notarized (accepted, stapled), and
+  `tools/verify-bundle --signed --stapled --check-helpers` on it, so the
+  compile helper works in the signed bundle (ADR 73). `just test-control`
+  passes in Jakob's session (15 tests) after three fixes: the recipe
+  builds the compile helper in the same cargo call (`007867447`; without
+  it every WASM gadget of a test instance failed to start),
+  `window.screenshot` waits for a running fade-in (`f0cde031c`; the
+  launcher came out fully transparent), and the launcher notice lost its
+  own bottom border, which stuck out under the card's rounded corners
+  when no results followed (`9aced8b5b`, macOS references `bb68df798`).
+  Jakob's hand checks on a signed bundle passed: launcher hotkey with no
+  title bar flash, the windows, the tray, IME composition with a click
+  during it, VoiceOver on the text field, and a gadget shortcut into the
+  hidden launcher, also with Reduce motion. Whether 0.17.0 had the IME
+  bug (#67975) was not checked, so the CHANGELOG names no IME fix.
+  Memory of the signed bundle with `tools/bench-memory`: cold idle 68.8
+  MB at 10 s and 36.6 MB at 60 s, warm idle 30.3 MB, launcher open 192
+  MB (2026-12-05: 113, 56, 37-39, 194-198). 150 rounds of the warm
+  scenario in one process grew the idle footprint from 74 to 78 MB,
+  flattening, so no leak per query.
+  Left: `cargo build` of `gpui_platform_apple` offline with a warm cache
+  and in CI. In the registry there is no sibling `../gpui`, so its build
+  script finds the shader sources through `cargo metadata`.
 
 ## Done when
 
