@@ -38,11 +38,14 @@ pub struct LauncherNotice {
 }
 
 impl LauncherNotice {
-    /// Padding, the small buttons and the divider below. The window's
-    /// geometry has no theme to ask, so it takes the standard metrics, which
-    /// every theme has.
+    /// Padding and the small buttons. The notice has no border of its own:
+    /// the line between it and the results is the results panel's top line,
+    /// and a border of the notice's would lie square on the card's rounded
+    /// bottom edge when no results follow. The window's geometry has no
+    /// theme to ask, so it takes the standard metrics, which every theme
+    /// has.
     pub fn height() -> f32 {
-        8.0 + f32::from(Button::height(ButtonSize::Small, &Metrics::standard())) + 8.0 + 1.0
+        8.0 + f32::from(Button::height(ButtonSize::Small, &Metrics::standard())) + 8.0
     }
 
     pub fn new(message: impl Into<SharedString>) -> Self {
@@ -148,8 +151,6 @@ impl RenderOnce for LauncherNotice {
             .h(px(Self::height()))
             .flex_none()
             .px(px(20.))
-            .border_b(px(1.))
-            .border_color(palette.border)
             .text_scale(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
             .text_color(tint)
             .child(svg().path(icon).size(px(16.)).flex_none().text_color(tint))

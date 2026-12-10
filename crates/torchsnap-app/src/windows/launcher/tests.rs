@@ -834,9 +834,10 @@ const FOOTER: f32 = 41.0;
 
 // ---- gadget notice ----
 
-/// 8 points of padding, a 24 point button, 8 points of padding and the
-/// divider.
-const NOTICE: f32 = 8.0 + 24.0 + 8.0 + 1.0;
+/// 8 points of padding, a 24 point button and 8 points of padding. The
+/// line between the notice and the results below is the results' own
+/// [`DIVIDER`].
+const NOTICE: f32 = 8.0 + 24.0 + 8.0;
 
 /// A launcher whose gadgets model starts with `failures`, over
 /// gadgets named Clipboard and App Launcher.

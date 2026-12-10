@@ -1857,10 +1857,12 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
 }
 
 /// The launcher with results under the notice about gadgets that crashed
-/// and were turned off, one `(id, cause)` per gadget.
+/// and were turned off, one `(id, cause)` per gadget. Without `with_results`
+/// no entry answers the query.
 fn launcher_crash_notice(
     appearance: WindowAppearance,
     crashed: &'static [(&'static str, &'static str)],
+    with_results: bool,
 ) -> RgbaImage {
     capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
@@ -1879,7 +1881,11 @@ fn launcher_crash_notice(
             let gadgets = gadgets_model(fake, settings.clone(), cx);
             cx.set_global(
                 LauncherWindow::new(
-                    Arc::new(FixtureBackend(fixture_entries())),
+                    Arc::new(FixtureBackend(if with_results {
+                        fixture_entries()
+                    } else {
+                        Vec::new()
+                    })),
                     Arc::new(HeroIconAssets::new()),
                     launcher_session,
                     settings,
@@ -2131,14 +2137,23 @@ fn launcher_startup_notice_screenshot() {
 #[test]
 fn launcher_crash_notice_screenshot() {
     check_both("launcher-crash-notice", |appearance| {
-        launcher_crash_notice(appearance, ONE_CRASH)
+        launcher_crash_notice(appearance, ONE_CRASH, true)
+    });
+}
+
+/// The notice is the last row of the card when nothing matches: its bottom
+/// edge is the card's rounded one.
+#[test]
+fn launcher_crash_notice_without_results() {
+    check_both("launcher-crash-notice-no-results", |appearance| {
+        launcher_crash_notice(appearance, ONE_CRASH, false)
     });
 }
 
 #[test]
 fn launcher_crash_notice_plural() {
     check_both("launcher-crash-notice-plural", |appearance| {
-        launcher_crash_notice(appearance, TWO_CRASHES)
+        launcher_crash_notice(appearance, TWO_CRASHES, true)
     });
 }
 

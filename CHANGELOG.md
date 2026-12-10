@@ -64,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A notice with no results under it, such as "2 gadgets failed to start",
+  no longer draws a straight line along the card's bottom edge that
+  sticks out past its rounded corners.
 - A gadget that is turned off and on again compiles again when its
   compiled file went missing in between, instead of failing to start until
   Torchsnap restarts. A gadget under development whose WASM was rebuilt in

@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::TestAppContext;
-use torchsnap_ui::test_support::laid_out_height;
+use torchsnap_ui::test_support::quads::{painted_quads, paints_border};
+use torchsnap_ui::test_support::{laid_out_height, probe};
 
 use super::*;
 
@@ -46,4 +47,21 @@ fn each_announcement_is_a_line_of_its_own() {
     let first = line("save-failure-notice", 0, false, "Could not save".into());
     let again = line("save-failure-notice", 1, false, "Could not save".into());
     assert_ne!(Element::id(&first), Element::id(&again));
+}
+
+/// A border on the notice runs square along the card's rounded bottom edge
+/// when no results follow it, and GPUI does not clip it to the corners. The
+/// divider to the results is the results panel's own line.
+#[gpui::test]
+fn the_notice_paints_no_border_of_its_own(cx: &mut TestAppContext) {
+    let (_, cx) = probe(cx, || {
+        LauncherNotice::new("Clipboard failed to start").into_any_element()
+    });
+    let borders = cx.update(|window, _| {
+        painted_quads(window)
+            .iter()
+            .filter(|quad| paints_border(quad))
+            .count()
+    });
+    assert_eq!(borders, 0);
 }
