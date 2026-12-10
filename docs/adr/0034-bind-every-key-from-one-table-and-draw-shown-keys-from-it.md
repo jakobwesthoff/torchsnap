@@ -12,6 +12,8 @@ Amends [6. Dispatch entry actions through gadget commands in fixed slots](0006-d
 
 Amends [7. Use keyboard-first interaction model with frecency ranking](0007-use-keyboard-first-interaction-model-with-frecency-ranking.md)
 
+Amended by [76. Keep keys in key tables with a column per system](0076-keep-keys-in-key-tables-with-a-column-per-system.md)
+
 ## Context
 
 Keys appear in two places: the key map that binds them and the UI that
