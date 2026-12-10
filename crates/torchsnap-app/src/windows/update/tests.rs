@@ -106,7 +106,7 @@ fn app_on(
         cx.set_global(AppState::new(state_platform));
         install_model(&fake, cx);
         init_with(opener, cx);
-        cx.bind_keys(bindings());
+        cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
     });
     Rig { fake, platform }
 }
@@ -811,7 +811,7 @@ fn opening_again_keeps_one_window_in_the_phase_it_shows(cx: &mut TestAppContext)
 #[test]
 fn the_bindings_parse() {
     // `KeyBinding::new` panics on a keystroke it cannot parse.
-    assert_eq!(bindings().len(), 4);
+    assert_eq!(keys().bindings(gpui::OperatingSystem::Mac).len(), 4);
 }
 
 #[gpui::test]
@@ -821,7 +821,14 @@ fn every_binding_has_a_handler(cx: &mut TestAppContext) {
     let focus = handle
         .read_with(&cx, |window, cx| window.focus_handle(cx))
         .expect("the window is open");
-    cx.update(|window, cx| testing::assert_bindings_have_handlers(window, &focus, &bindings(), cx));
+    cx.update(|window, cx| {
+        testing::assert_bindings_have_handlers(
+            window,
+            &focus,
+            &keys().bindings(gpui::OperatingSystem::Mac),
+            cx,
+        )
+    });
 }
 
 #[gpui::test]

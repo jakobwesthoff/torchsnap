@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use super::*;
-use crate::actions::{FocusNext, FocusPrev, focus_bindings, keep_focus, move_focus};
+use crate::actions::{FocusNext, FocusPrev, focus_keys, keep_focus, move_focus};
 use crate::controls::testing::{Count, click_selector, press};
 use crate::traits::Disableable;
 
@@ -109,8 +109,8 @@ impl Render for Host {
 
 fn open(cx: &mut TestAppContext, host: Host) -> (Entity<Host>, &mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(focus_bindings("Host"));
-        cx.bind_keys(bindings());
+        cx.bind_keys(focus_keys("Host").bindings(gpui::OperatingSystem::Mac));
+        cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
     });
     let (view, cx) = cx.add_window_view(|_, _| host);
     cx.run_until_parked();
@@ -172,7 +172,7 @@ fn escape_still_cancels_after_a_click_on_the_card_or_the_scrim(cx: &mut TestAppC
 
 #[gpui::test]
 fn escape_without_a_handler_does_nothing(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(bindings()));
+    cx.update(|cx| cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac)));
     let (_, cx) = cx.add_window_view(|_, _| {
         struct Bare;
         impl Render for Bare {
@@ -336,8 +336,8 @@ impl Render for Returning {
 /// behind the modal.
 fn returning(cx: &mut TestAppContext) -> (Entity<Returning>, FocusHandle, &mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(focus_bindings("Host"));
-        cx.bind_keys(bindings());
+        cx.bind_keys(focus_keys("Host").bindings(gpui::OperatingSystem::Mac));
+        cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
     });
     let (view, cx) = cx.add_window_view(Returning::new);
     cx.update(|window, _| window.activate_window());
@@ -480,7 +480,7 @@ fn hiding_what_is_behind_leaves_its_layout_alone(cx: &mut TestAppContext) {
 
 #[test]
 fn escape_is_bound_to_cancel_in_the_modal_context() {
-    let bindings = bindings();
+    let bindings = keys().bindings(gpui::OperatingSystem::Mac);
     assert_eq!(bindings.len(), 1);
     assert!(bindings[0].action().partial_eq(&Cancel));
 }

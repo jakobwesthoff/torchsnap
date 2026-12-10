@@ -624,7 +624,7 @@ pub(super) fn launcher_capture(
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::super::super::tests::test_settings(cx);
             cx.set_global(

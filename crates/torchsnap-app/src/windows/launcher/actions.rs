@@ -19,9 +19,10 @@
 
 use gpui::{
     App, Context, EntityInputHandler as _, Focusable as _, InteractiveElement, KeyBinding,
-    KeyDownEvent, Keystroke, MouseDownEvent, Window, actions,
+    KeyDownEvent, Keystroke, MouseDownEvent, OperatingSystem, Window, actions,
 };
-use torchsnap_ui::actions::{FocusNext, FocusPrev};
+use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_keys};
+use torchsnap_ui::key_table::{KeyTable, all, mac};
 use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::primitive::SCROLLER_FOCUS;
 use torchsnap_ui_kit::Slot;
@@ -34,16 +35,6 @@ use crate::views::activation::UserActivation;
 pub use crate::views::keyboard::ViewSelectionMove;
 
 actions!(launcher, [Cancel]);
-
-impl ViewSelectionMove {
-    /// The keys that move the selection, in the launcher's context.
-    const BINDINGS: [(&str, ViewSelectionMove); 4] = [
-        ("down", ViewSelectionMove::Next),
-        ("up", ViewSelectionMove::Previous),
-        ("pagedown", ViewSelectionMove::PageDown),
-        ("pageup", ViewSelectionMove::PageUp),
-    ];
-}
 
 /// Scrolls the shown detail half a page from the field, a list of lines
 /// by half its rows in view: down for `true` (Ctrl+D), up for `false`
@@ -100,52 +91,51 @@ fn slot_binding_context(slot: Slot) -> String {
     }
 }
 
-/// Every key of the launcher window. The search input's keys are the
-/// text field's, from the keymap's component entry.
-pub fn bindings(cx: &App) -> Vec<KeyBinding> {
-    let ctx = Some(LAUNCHER_CONTEXT);
+/// The launcher's own keys. The search input's keys are the text field's,
+/// from the keymap's component entry.
+#[rustfmt::skip]
+pub fn keys() -> KeyTable {
+    let launcher = Some(LAUNCHER_CONTEXT);
     let selection = format!("{LAUNCHER_CONTEXT} && !{CONTENT_FOCUS}");
-    let mut bindings: Vec<KeyBinding> = ViewSelectionMove::BINDINGS
-        .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveSelection(step), Some(&selection)))
-        .into();
+    let selection = Some(selection.as_str());
     let grid = format!("{LAUNCHER_CONTEXT} && {LEFT_RIGHT_TAKEN} && !{CONTENT_FOCUS}");
+    let grid = Some(grid.as_str());
     // The pane's context sits below the launcher's, and a plain key in a
     // predicate is looked up in the innermost context only.
     let scroller = format!("{LAUNCHER_CONTEXT} > {SCROLLER_FOCUS}");
-    bindings.extend(
-        [
-            ("down", true, false),
-            ("up", false, false),
-            ("pagedown", true, true),
-            ("pageup", false, true),
-        ]
-        .map(|(keystroke, down, page)| {
-            KeyBinding::new(keystroke, ScrollStop { down, page }, Some(&scroller))
-        }),
-    );
+    let scroller = Some(scroller.as_str());
     let detail = format!("{LAUNCHER_CONTEXT} && {DETAIL_OVERFLOW}");
-    bindings.extend([
-        KeyBinding::new("left", MoveSelection(ViewSelectionMove::Left), Some(&grid)),
-        KeyBinding::new(
-            "right",
-            MoveSelection(ViewSelectionMove::Right),
-            Some(&grid),
-        ),
-        KeyBinding::new("escape", Cancel, ctx),
-        KeyBinding::new("ctrl-d", ScrollDetail(true), Some(&detail)),
-        KeyBinding::new("ctrl-u", ScrollDetail(false), Some(&detail)),
-    ]);
-    // The arrows step between a confirmation's two buttons, as Tab does.
+    let detail = Some(detail.as_str());
     let confirm = Some(CONFIRM_CONTEXT);
-    bindings.extend([
-        KeyBinding::new("left", FocusPrev, confirm),
-        KeyBinding::new("up", FocusPrev, confirm),
-        KeyBinding::new("right", FocusNext, confirm),
-        KeyBinding::new("down", FocusNext, confirm),
-    ]);
-    // Tab and Shift+Tab walk the card's controls; its focus trap keeps
-    // them inside.
-    bindings.extend(torchsnap_ui::actions::focus_bindings(LAUNCHER_CONTEXT));
+    KeyTable::new()
+        .bind(all("down"),     MoveSelection(ViewSelectionMove::Next),       selection)
+        .bind(all("up"),       MoveSelection(ViewSelectionMove::Previous),   selection)
+        .bind(all("pagedown"), MoveSelection(ViewSelectionMove::PageDown),   selection)
+        .bind(all("pageup"),   MoveSelection(ViewSelectionMove::PageUp),     selection)
+        .bind(all("down"),     ScrollStop { down: true,  page: false },      scroller)
+        .bind(all("up"),       ScrollStop { down: false, page: false },      scroller)
+        .bind(all("pagedown"), ScrollStop { down: true,  page: true },       scroller)
+        .bind(all("pageup"),   ScrollStop { down: false, page: true },       scroller)
+        .bind(all("left"),     MoveSelection(ViewSelectionMove::Left),       grid)
+        .bind(all("right"),    MoveSelection(ViewSelectionMove::Right),      grid)
+        .bind(all("escape"),   Cancel,                                       launcher)
+        .bind(mac("ctrl-d"),   ScrollDetail(true),                           detail)
+        .bind(mac("ctrl-u"),   ScrollDetail(false),                          detail)
+        // The arrows step between a confirmation's two buttons, as Tab does.
+        .bind(all("left"),     FocusPrev,                                    confirm)
+        .bind(all("up"),       FocusPrev,                                    confirm)
+        .bind(all("right"),    FocusNext,                                    confirm)
+        .bind(all("down"),     FocusNext,                                    confirm)
+        // Tab and Shift+Tab walk the card's controls; its focus trap keeps
+        // them inside.
+        .append(focus_keys(LAUNCHER_CONTEXT))
+}
+
+/// Every key of the launcher window on `os`: its table and the `NoAction`
+/// for the open-settings slot's key, which is made at run time from the
+/// slot table (`open_settings_slot_unbinding`).
+pub fn bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
+    let mut bindings = keys().bindings(os);
     bindings.push(open_settings_slot_unbinding(cx));
     bindings
 }

@@ -16,12 +16,12 @@
 //! starts on [`Destination::START`].
 
 use gpui::{
-    App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement, KeyBinding,
-    ParentElement, Render, ScrollHandle, SharedString, Styled, Subscription, Window, div, point,
-    prelude::*, px,
+    App, Context, ElementId, Entity, FocusHandle, Focusable, IntoElement, ParentElement, Render,
+    ScrollHandle, SharedString, Styled, Subscription, Window, div, point, prelude::*, px,
 };
-use torchsnap_ui::actions::{FocusCycling as _, focus_bindings, keep_focus};
+use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
 use torchsnap_ui::flex::v_flex;
+use torchsnap_ui::key_table::KeyTable;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
 use torchsnap_ui::overlay::modal::BehindModal;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
@@ -69,8 +69,8 @@ const PAGE_PADDING: (f32, f32, f32, f32) = (48.0, 32.0, 24.0, 24.0);
 const PAGE_GAP: f32 = 16.0;
 
 /// Tab and Shift+Tab. The pages' own keys come with their components.
-pub fn bindings() -> Vec<KeyBinding> {
-    focus_bindings(CONTEXT)
+pub fn keys() -> KeyTable {
+    focus_keys(CONTEXT)
 }
 
 /// Makes the window known to the registry.

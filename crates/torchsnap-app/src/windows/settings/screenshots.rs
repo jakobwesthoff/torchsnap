@@ -27,7 +27,7 @@ use torchsnap_ui::theme::Theme;
 
 use super::pages::developer;
 use super::pages::general::{self, GeneralHost};
-use super::{Settings, WINDOW_SIZE, bindings};
+use super::{Settings, WINDOW_SIZE, keys};
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::ports::gadgets::GadgetDescription;
@@ -313,7 +313,7 @@ fn settings_scene(
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             if save_fails {
                 setup_store.fail_saves();
             }
@@ -384,7 +384,7 @@ fn settings_retrying(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             setup_store.fail_saves();
             let gadgets = FakeGadgets::new(fixture_gadgets());
             install_fixture_on(&resources_path, store, settings_model_held, gadgets, cx);
@@ -426,7 +426,7 @@ fn settings_prepared(
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             let gadgets = FakeGadgets::new(fixture_gadgets());
             prepare(&gadgets);
             install_fixture(&resources_path, store, gadgets, cx);
@@ -464,7 +464,7 @@ fn settings_unloaded(appearance: WindowAppearance, removed: bool) -> RgbaImage {
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             let gadgets = FakeGadgets::new(fixture_gadgets());
             gadgets.set_load_failures(vec![crate::test_support::gadgets::load_failure_at(
                 "Tides",
@@ -651,7 +651,7 @@ fn settings_gadget_view_item(appearance: WindowAppearance, message: bool) -> Rgb
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             install_fixture(&resources_path, FakeSettings::new(Vec::new()), gadgets, cx);
         },
         move |window: &mut Window, cx: &mut App| {
@@ -755,7 +755,7 @@ fn settings_stats(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             install_fixture(&resources_path, FakeSettings::new(Vec::new()), gadgets, cx);
         },
         move |window: &mut Window, cx: &mut App| {
@@ -809,7 +809,7 @@ fn settings_install_review(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             let gadgets = FakeGadgets::new(fixture_gadgets());
             install_fixture(&resources_path, store, gadgets, cx);
             let manifest = torchsnap_gadget_runtime::manifest::Manifest::parse(

@@ -52,7 +52,7 @@ pub use crate::ports::gadgets::StatsTree;
 mod values;
 mod view_item;
 
-pub use view_item::bindings as view_bindings;
+pub use view_item::keys as view_keys;
 
 #[cfg(test)]
 mod tests;

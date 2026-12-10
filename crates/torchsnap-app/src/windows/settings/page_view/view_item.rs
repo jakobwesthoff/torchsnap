@@ -22,11 +22,12 @@ use torchsnap_ui_kit::Slot;
 
 use futures::StreamExt as _;
 use gpui::{
-    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, KeyBinding,
-    ParentElement as _, Pixels, Point, Task, WeakEntity, Window, div,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Pixels, Point, Task, WeakEntity, Window, div,
 };
 use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_gadget_ui::Effect;
+use torchsnap_ui::key_table::{KeyTable, all};
 use torchsnap_ui::primitive::{TreeElement, TreeOwner};
 use torchsnap_ui::scroll::ScrollbarVisibility;
 use torchsnap_ui::text::time_format::SystemClock;
@@ -55,23 +56,18 @@ pub struct MoveViewSelection(pub ViewSelectionMove);
 pub struct RunViewSelection;
 
 /// The keys of a view item.
-pub fn bindings() -> Vec<KeyBinding> {
-    let context = Some(VIEW_ITEM);
-    let mut bindings: Vec<KeyBinding> = [
-        ("down", ViewSelectionMove::Next),
-        ("up", ViewSelectionMove::Previous),
-        ("left", ViewSelectionMove::Left),
-        ("right", ViewSelectionMove::Right),
-        ("pagedown", ViewSelectionMove::PageDown),
-        ("pageup", ViewSelectionMove::PageUp),
-    ]
-    .into_iter()
-    .map(|(keystroke, step)| KeyBinding::new(keystroke, MoveViewSelection(step), context))
-    .collect();
-    bindings.extend(
-        ["enter", "space"].map(|keystroke| KeyBinding::new(keystroke, RunViewSelection, context)),
-    );
-    bindings
+#[rustfmt::skip]
+pub fn keys() -> KeyTable {
+    let item = Some(VIEW_ITEM);
+    KeyTable::new()
+        .bind(all("down"),     MoveViewSelection(ViewSelectionMove::Next),     item)
+        .bind(all("up"),       MoveViewSelection(ViewSelectionMove::Previous), item)
+        .bind(all("left"),     MoveViewSelection(ViewSelectionMove::Left),     item)
+        .bind(all("right"),    MoveViewSelection(ViewSelectionMove::Right),    item)
+        .bind(all("pagedown"), MoveViewSelection(ViewSelectionMove::PageDown), item)
+        .bind(all("pageup"),   MoveViewSelection(ViewSelectionMove::PageUp),   item)
+        .bind(all("enter"),    RunViewSelection,                               item)
+        .bind(all("space"),    RunViewSelection,                               item)
 }
 
 /// One view item's session and what the page shows of it.

@@ -28,7 +28,7 @@ impl Render for TwoFields {
 
 #[gpui::test]
 fn tab_and_shift_tab_move_between_tab_stops(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(focus_bindings("Probe")));
+    cx.update(|cx| cx.bind_keys(focus_keys("Probe").bindings(gpui::OperatingSystem::Mac)));
     let (view, cx) = cx.add_window_view(|_, cx| TwoFields {
         first: cx.focus_handle().tab_stop(true),
         second: cx.focus_handle().tab_stop(true),
@@ -129,8 +129,8 @@ fn keyed(
     cx: &mut TestAppContext,
 ) -> (Entity<Keyed>, &mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(focus_bindings("Probe"));
-        cx.bind_keys([KeyBinding::new("escape", Cancel, Some("Probe"))]);
+        cx.bind_keys(focus_keys("Probe").bindings(gpui::OperatingSystem::Mac));
+        cx.bind_keys([gpui::KeyBinding::new("escape", Cancel, Some("Probe"))]);
     });
     let (view, cx) = cx.add_window_view(|window, cx| Keyed::new(handle, keep, window, cx));
     // GPUI reports focus changes only for the active window.

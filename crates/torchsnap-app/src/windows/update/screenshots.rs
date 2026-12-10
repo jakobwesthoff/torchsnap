@@ -19,7 +19,7 @@ use torchsnap_ui::theme::Theme;
 use torchsnap_updates::release_notes::ReleaseNotes;
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
-use super::{UpdateWindow, WINDOW_SIZE, bindings, init_with};
+use super::{UpdateWindow, WINDOW_SIZE, init_with, keys};
 use crate::app_state::AppState;
 use crate::test_support::screenshots::check_both;
 use crate::test_support::update::{FakeUpdate, install_model};
@@ -73,7 +73,7 @@ fn update_image(appearance: WindowAppearance, before: Phase, phase: Phase) -> Rg
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             let platform = Fake::new();
             let opener = platform.platform().opener;
             cx.set_global(AppState::new(platform.platform()));

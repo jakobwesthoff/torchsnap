@@ -6,9 +6,9 @@
 //! the hint strip under the list both come from it, so a key shown is a
 //! key bound.
 
-use gpui::{App, KeyBinding};
+use gpui::{App, KeyBinding, OperatingSystem};
 use torchsnap_base::console::Record;
-use torchsnap_ui::actions::focus_bindings;
+use torchsnap_ui::actions::focus_keys;
 use torchsnap_ui::keys::{Combo, Modifiers, runtime_binding};
 
 use super::{
@@ -198,9 +198,11 @@ pub fn table() -> Vec<KeyGroup> {
     ]
 }
 
-/// The window's own bindings, without the text field's.
-pub fn bindings(cx: &App) -> Vec<KeyBinding> {
-    let mut bindings = focus_bindings(CONTEXT);
+/// The window's own bindings on `os`, without the text field's. The keys
+/// of the table above go through `Combo`, which the hint strip draws, and
+/// bind the same on every system.
+pub fn bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
+    let mut bindings = focus_keys(CONTEXT).bindings(os);
     bindings.extend(table().iter().flat_map(|group| &group.keys).map(|key| {
         let keystroke = key
             .combo

@@ -28,14 +28,15 @@ use std::time::Duration;
 use gpui::{
     App, Bounds, ClipboardItem, ContentMask, Context, CursorStyle, ElementId, ElementInputHandler,
     Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla,
-    InspectorElementId, KeyBinding, KeyContext, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style,
-    Subscription, Task, TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point,
-    prelude::*, px, relative, size,
+    InspectorElementId, KeyContext, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine, SharedString, Style, Subscription, Task,
+    TextRun, UTF16Selection, UnderlineStyle, Window, actions, div, fill, point, prelude::*, px,
+    relative, size,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::a11y::{Accessible, Role};
+use crate::key_table::{KeyTable, Keys, all, mac};
 use crate::text::editor_state::EditorState;
 use crate::theme;
 use crate::traits::Disableable;
@@ -95,52 +96,64 @@ actions!(
     ]
 );
 
+/// Cmd+Backspace, one key of [`DeleteToStart`]. The app binds the same key
+/// for something else in some windows and narrows this row's context
+/// there ([`KeyTable::narrow`]), which finds the row by these keys.
+pub const DELETE_TO_START_KEYS: Keys = mac("cmd-backspace");
+
+/// Ctrl+U, readline's `unix-line-discard`, the other key of
+/// [`DeleteToStart`], public for the same reason as
+/// [`DELETE_TO_START_KEYS`].
+pub const LINE_DISCARD_KEYS: Keys = mac("ctrl-u");
+
 /// The field's keys under [`CONTEXT`]. Each window that shows a field
 /// binds these once. A binding in a window's own context loses against
 /// these while the field has focus, since the field's context is deeper;
 /// keys the field does not bind (Up, Down, Escape, Tab) reach the window.
-pub fn bindings() -> Vec<KeyBinding> {
+#[rustfmt::skip]
+pub fn keys() -> KeyTable {
     let field = Some(CONTEXT);
-    let with_selection = Some("TextField && has_selection");
+    let with_selection = format!("{CONTEXT} && {HAS_SELECTION}");
+    let with_selection = Some(with_selection.as_str());
     let caret = format!("{CONTEXT} && !{LEFT_RIGHT_TAKEN}");
-    vec![
-        KeyBinding::new("backspace", Backspace, field),
-        KeyBinding::new("shift-backspace", Backspace, field),
-        KeyBinding::new("delete", Delete, field),
-        KeyBinding::new("alt-backspace", DeleteWordBackward, field),
-        KeyBinding::new("alt-delete", DeleteWordForward, field),
-        KeyBinding::new("cmd-backspace", DeleteToStart, field),
-        KeyBinding::new("left", Left, Some(&caret)),
-        KeyBinding::new("right", Right, Some(&caret)),
-        KeyBinding::new("alt-left", WordLeft, field),
-        KeyBinding::new("alt-right", WordRight, field),
-        KeyBinding::new("home", Home, field),
-        KeyBinding::new("cmd-left", Home, field),
-        KeyBinding::new("end", End, field),
-        KeyBinding::new("cmd-right", End, field),
-        KeyBinding::new("shift-left", SelectLeft, field),
-        KeyBinding::new("shift-right", SelectRight, field),
-        KeyBinding::new("shift-alt-left", SelectWordLeft, field),
-        KeyBinding::new("shift-alt-right", SelectWordRight, field),
-        KeyBinding::new("shift-home", SelectToStart, field),
-        KeyBinding::new("shift-cmd-left", SelectToStart, field),
-        KeyBinding::new("shift-end", SelectToEnd, field),
-        KeyBinding::new("shift-cmd-right", SelectToEnd, field),
-        KeyBinding::new("cmd-a", SelectAll, field),
-        KeyBinding::new("cmd-c", Copy, with_selection),
-        KeyBinding::new("cmd-x", Cut, with_selection),
-        KeyBinding::new("cmd-v", Paste, field),
-        KeyBinding::new("cmd-z", Undo, field),
-        KeyBinding::new("shift-cmd-z", Redo, field),
-        KeyBinding::new("enter", Submit, field),
+    let caret = Some(caret.as_str());
+    KeyTable::new()
+        .bind(all("backspace"),         Backspace,                  field)
+        .bind(all("shift-backspace"),   Backspace,                  field)
+        .bind(all("delete"),            Delete,                     field)
+        .bind(mac("alt-backspace"),     DeleteWordBackward,         field)
+        .bind(mac("alt-delete"),        DeleteWordForward,          field)
+        .bind(DELETE_TO_START_KEYS,     DeleteToStart,              field)
+        .bind(all("left"),              Left,                       caret)
+        .bind(all("right"),             Right,                      caret)
+        .bind(mac("alt-left"),          WordLeft,                   field)
+        .bind(mac("alt-right"),         WordRight,                  field)
+        .bind(all("home"),              Home,                       field)
+        .bind(mac("cmd-left"),          Home,                       field)
+        .bind(all("end"),               End,                        field)
+        .bind(mac("cmd-right"),         End,                        field)
+        .bind(all("shift-left"),        SelectLeft,                 field)
+        .bind(all("shift-right"),       SelectRight,                field)
+        .bind(mac("shift-alt-left"),    SelectWordLeft,             field)
+        .bind(mac("shift-alt-right"),   SelectWordRight,            field)
+        .bind(all("shift-home"),        SelectToStart,              field)
+        .bind(mac("shift-cmd-left"),    SelectToStart,              field)
+        .bind(all("shift-end"),         SelectToEnd,                field)
+        .bind(mac("shift-cmd-right"),   SelectToEnd,                field)
+        .bind(mac("cmd-a"),             SelectAll,                  field)
+        .bind(mac("cmd-c"),             Copy,                       with_selection)
+        .bind(mac("cmd-x"),             Cut,                        with_selection)
+        .bind(mac("cmd-v"),             Paste,                      field)
+        .bind(mac("cmd-z"),             Undo,                       field)
+        .bind(mac("shift-cmd-z"),       Redo,                       field)
+        .bind(all("enter"),             Submit,                     field)
         // Readline keys. Ctrl and Cmd are separate modifiers on macOS, so
-        // these never collide with the Cmd bindings above.
-        KeyBinding::new("ctrl-a", Home, field),
-        KeyBinding::new("ctrl-e", End, field),
-        KeyBinding::new("ctrl-u", DeleteToStart, field),
-        KeyBinding::new("ctrl-k", DeleteToEnd, field),
-        KeyBinding::new("ctrl-w", DeleteToPreviousWhitespace, field),
-    ]
+        // these never collide with the Cmd keys above.
+        .bind(mac("ctrl-a"),            Home,                       field)
+        .bind(mac("ctrl-e"),            End,                        field)
+        .bind(LINE_DISCARD_KEYS,        DeleteToStart,              field)
+        .bind(mac("ctrl-k"),            DeleteToEnd,                field)
+        .bind(mac("ctrl-w"),            DeleteToPreviousWhitespace, field)
 }
 
 // =========================================================

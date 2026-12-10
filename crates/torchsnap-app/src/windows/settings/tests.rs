@@ -68,7 +68,7 @@ fn app_over_on(
         crate::test_support::maintenance::install_stores(cx);
         crate::test_support::app::on_test_executor(cx);
         init(cx);
-        cx.bind_keys(crate::keymap::all_bindings(cx));
+        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
     });
     fake
 }
@@ -298,7 +298,7 @@ fn press_and_release(cx: &mut VisualTestContext, key: &str) {
 fn tab_still_works_after_the_pressed_retry_button_turns_into_a_notice(cx: &mut TestAppContext) {
     let fake = app(cx, &[("calculator", "Calculator")]);
     fake.set_failures([("calculator", "no memory")]);
-    cx.update(|cx| cx.bind_keys(bindings()));
+    cx.update(|cx| cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac)));
     let (handle, mut cx) = open_at(cx, Some("calculator"));
     cx.run_until_parked();
     // The tab stops are the sidebar, then Retry.
@@ -469,7 +469,7 @@ fn a_view_prefix_row_names_its_view_and_the_owner_it_lost_to() {
 #[test]
 fn the_bindings_parse() {
     // `KeyBinding::new` panics on a keystroke it cannot parse.
-    assert_eq!(bindings().len(), 2);
+    assert_eq!(keys().bindings(gpui::OperatingSystem::Mac).len(), 2);
 }
 
 #[gpui::test]
@@ -479,7 +479,14 @@ fn every_binding_has_a_handler(cx: &mut TestAppContext) {
     let focus = handle
         .read_with(&cx, |settings, cx| settings.focus_handle(cx))
         .expect("the window is open");
-    cx.update(|window, cx| testing::assert_bindings_have_handlers(window, &focus, &bindings(), cx));
+    cx.update(|window, cx| {
+        testing::assert_bindings_have_handlers(
+            window,
+            &focus,
+            &keys().bindings(gpui::OperatingSystem::Mac),
+            cx,
+        )
+    });
 }
 
 #[gpui::test]
@@ -605,7 +612,7 @@ fn the_sidebar_asks_for_a_gadgets_image_icon(cx: &mut TestAppContext) {
 #[gpui::test]
 fn cmd_w_typed_in_the_open_settings_window_closes_it(cx: &mut TestAppContext) {
     app(cx, &[]);
-    cx.update(crate::keymap::init);
+    cx.update(|cx| crate::keymap::install(gpui::OperatingSystem::Mac, cx));
     let (_, mut window) = open_at(cx, None);
     assert!(cx.update(|cx| registry::is_open(WindowId::Settings, cx)));
 
@@ -935,7 +942,7 @@ fn an_ordinary_change_that_fails_again_after_the_interval_is_a_new_alert(cx: &mu
 fn a_new_alert_keeps_the_focus_on_retry(cx: &mut TestAppContext) {
     let store = FakeSettings::new([]);
     app_over_on(cx, &[], store.clone(), settings_model_held);
-    cx.update(|cx| cx.bind_keys(bindings()));
+    cx.update(|cx| cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac)));
     let (handle, mut cx) = open_at(cx, None);
     store.fail_saves();
     change_a_setting_to(false, &mut cx);

@@ -21,7 +21,7 @@ use torchsnap_platform::fake::Fake;
 use torchsnap_ui::test_support::screenshot::{Scene, capture};
 use torchsnap_ui::theme::Theme;
 
-use super::{WINDOW_SIZE, Welcome, bindings};
+use super::{WINDOW_SIZE, Welcome, keys};
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model};
@@ -100,7 +100,7 @@ fn welcome_image(appearance: WindowAppearance, forward: usize, variant: Variant)
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             install_fixture(variant, resources_path, cx);
         },
         |window: &mut Window, cx: &mut App| cx.new(|cx| Welcome::new(window, cx)),

@@ -126,6 +126,12 @@ fn the_menu_has_the_items_in_the_order_of_the_tauri_build(cx: &mut TestAppContex
             },
         })
         .collect();
+    // The Quit key is the one the host's key table binds; `keymap_tests`
+    // checks the macOS key's accelerator.
+    let quit = match keymap::app_keys().key_of::<crate::actions::Quit>(host_os()) {
+        Some(keys) => format!("Quit Torchsnap [{}]", keymap::accelerator(keys)),
+        None => "Quit Torchsnap".to_owned(),
+    };
     assert_eq!(
         rows,
         [
@@ -135,7 +141,7 @@ fn the_menu_has_the_items_in_the_order_of_the_tauri_build(cx: &mut TestAppContex
             "Settings...",
             "Developer Tools...",
             "---",
-            "Quit Torchsnap [CmdOrCtrl+Q]",
+            quit.as_str(),
         ]
     );
 }

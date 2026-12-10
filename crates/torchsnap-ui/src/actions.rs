@@ -5,15 +5,15 @@
 //! The `ui` actions every window shares.
 //!
 //! GPUI binds neither Tab nor Shift+Tab, so each window root installs
-//! [`focus_bindings`] in its key context and handles [`FocusNext`] and
+//! [`focus_keys`] in its key context and handles [`FocusNext`] and
 //! [`FocusPrev`] with [`move_focus`], which [`FocusCycling::focus_cycling`] registers. A control becomes a tab stop through
 //! its focus handle (`cx.focus_handle().tab_stop(true)`). `Confirm` and
 //! `Cancel` are bound by the components that take them (a modal, a
 //! select).
 
-use gpui::{
-    App, Context, FocusHandle, InteractiveElement, KeyBinding, Subscription, Window, actions,
-};
+use gpui::{App, Context, FocusHandle, InteractiveElement, Subscription, Window, actions};
+
+use crate::key_table::{KeyTable, all};
 
 actions!(
     ui,
@@ -30,11 +30,11 @@ actions!(
 );
 
 /// Tab and Shift+Tab for a window root whose key context is `context`.
-pub fn focus_bindings(context: &str) -> Vec<KeyBinding> {
-    vec![
-        KeyBinding::new("tab", FocusNext, Some(context)),
-        KeyBinding::new("shift-tab", FocusPrev, Some(context)),
-    ]
+#[rustfmt::skip]
+pub fn focus_keys(context: &str) -> KeyTable {
+    KeyTable::new()
+        .bind(all("tab"),       FocusNext, Some(context))
+        .bind(all("shift-tab"), FocusPrev, Some(context))
 }
 
 /// The handler a window root registers for both focus actions.
@@ -47,7 +47,7 @@ pub fn move_focus(forward: bool, window: &mut Window, cx: &mut App) {
 }
 
 /// Handles both focus actions on a window root with [`move_focus`]. The
-/// root carries the key context [`focus_bindings`] was made for.
+/// root carries the key context [`focus_keys`] was made for.
 pub trait FocusCycling: InteractiveElement + Sized {
     #[must_use]
     fn focus_cycling<T: 'static>(self, cx: &mut Context<T>) -> Self {

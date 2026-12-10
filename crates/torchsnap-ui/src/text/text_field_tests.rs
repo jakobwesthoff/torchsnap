@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use super::*;
-use crate::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use crate::actions::{FocusNext, FocusPrev, focus_keys, move_focus};
 
 actions!(text_field_test, [HostCopy, HostConfirm, HostUp]);
 
@@ -41,12 +41,12 @@ impl Render for Host {
 
 fn host(cx: &mut TestAppContext) -> (Entity<Host>, Entity<TextField>, &mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(bindings());
-        cx.bind_keys(focus_bindings("Host"));
+        cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
+        cx.bind_keys(focus_keys("Host").bindings(gpui::OperatingSystem::Mac));
         cx.bind_keys([
-            KeyBinding::new("cmd-c", HostCopy, Some("Host")),
-            KeyBinding::new("enter", HostConfirm, Some("Host")),
-            KeyBinding::new("up", HostUp, Some("Host")),
+            gpui::KeyBinding::new("cmd-c", HostCopy, Some("Host")),
+            gpui::KeyBinding::new("enter", HostConfirm, Some("Host")),
+            gpui::KeyBinding::new("up", HostUp, Some("Host")),
         ]);
     });
     let (host, cx) = cx.add_window_view(|window, cx| {
@@ -900,7 +900,7 @@ impl Render for Bare {
 }
 
 fn bare(cx: &mut TestAppContext) -> (Entity<TextField>, &mut VisualTestContext) {
-    cx.update(|cx| cx.bind_keys(bindings()));
+    cx.update(|cx| cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac)));
     let (bare, cx) = cx.add_window_view(|window, cx| {
         let field = cx.new(|cx| TextField::new("bare", "Name", window, cx));
         window.focus(&field.focus_handle(cx), cx);

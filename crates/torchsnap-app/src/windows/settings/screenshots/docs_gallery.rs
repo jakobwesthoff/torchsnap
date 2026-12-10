@@ -36,7 +36,7 @@ use torchsnap_ui::theme::Theme;
 use super::super::pages::developer;
 use super::super::pages::gadgets::StartOpenPermissions;
 use super::super::pages::general::{self, GeneralHost};
-use super::super::{Settings, WINDOW_SIZE, bindings};
+use super::super::{Settings, WINDOW_SIZE, keys};
 use super::{FixedLogFile, page_overflow};
 use crate::app_state::{AppState, Models};
 use crate::models::launcher_session::LauncherSession;
@@ -262,7 +262,7 @@ fn render(appearance: WindowAppearance, window: DocsWindow, height: f32) -> (Rgb
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             install_world(window, fake_gadgets, resources_path, cx);
         },
         move |win: &mut Window, cx: &mut App| {

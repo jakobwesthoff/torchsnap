@@ -41,8 +41,8 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Refineable, RenderOnce, SharedString, StyleRefinement, Styled,
-    Window, deferred, div, px,
+    ParentElement, Refineable, RenderOnce, SharedString, StyleRefinement, Styled, Window, deferred,
+    div, px,
 };
 
 use super::focus_return;
@@ -50,6 +50,7 @@ use super::focus_trap::FocusTrap;
 use crate::a11y::{Accessible, Role};
 use crate::actions::Cancel;
 use crate::controls::button::Button;
+use crate::key_table::{KeyTable, all};
 use crate::layout::Handler;
 use crate::theme::{self, Metrics, Theme};
 
@@ -57,10 +58,10 @@ use crate::theme::{self, Metrics, Theme};
 /// has focus name it.
 pub const MODAL_CONTEXT: &str = "Modal";
 
-/// The keys a modal binds: Escape cancels. A window registers them once
-/// with `cx.bind_keys`.
-pub fn bindings() -> Vec<KeyBinding> {
-    vec![KeyBinding::new("escape", Cancel, Some(MODAL_CONTEXT))]
+/// The keys a modal binds: Escape cancels. The app binds them once, for
+/// every window.
+pub fn keys() -> KeyTable {
+    KeyTable::new().bind(all("escape"), Cancel, Some(MODAL_CONTEXT))
 }
 
 /// What a modal keeps between frames.

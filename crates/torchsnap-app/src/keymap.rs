@@ -2,14 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Installs every key binding from the one table of `bindings()`
-//! functions: the `app` keys here, and one function per window module.
+//! Installs every key binding from the key tables: the `app` keys here,
+//! the text field's, and one table per window module.
 //!
-//! A key the UI shows (the tray's Quit, the launcher's footer) is drawn
-//! from the constants and tables that bind it, so the label cannot drift
-//! from the binding.
+//! A key the UI shows (the tray's Quit) is read from the table that binds
+//! it with `KeyTable::key_of`, so the label cannot drift from the binding.
 
-use gpui::{App, KeyBinding};
+use gpui::{App, KeyBinding, OperatingSystem};
+use torchsnap_ui::key_table::{KeyTable, mac};
 use torchsnap_ui_kit::Slot;
 
 use torchsnap_ui::keys::host_os;
@@ -19,25 +19,18 @@ use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Q
 use crate::shared::launcher_parts::slots;
 use crate::windows;
 
-/// The macOS standard keys every window shares. Escape, Return and the
-/// arrows belong to the components and windows that take them.
-pub const QUIT: &str = "cmd-q";
-pub const CLOSE_WINDOW: &str = "cmd-w";
-pub const MINIMIZE: &str = "cmd-m";
-pub const OPEN_SETTINGS: &str = "cmd-,";
-pub const HIDE_APP: &str = "cmd-h";
-pub const HIDE_OTHERS: &str = "alt-cmd-h";
-
-/// The `app` keys, active in every window.
-pub fn app_bindings() -> Vec<KeyBinding> {
-    vec![
-        KeyBinding::new(QUIT, Quit, None),
-        KeyBinding::new(CLOSE_WINDOW, CloseWindow, None),
-        KeyBinding::new(MINIMIZE, Minimize, None),
-        KeyBinding::new(OPEN_SETTINGS, OpenSettings, None),
-        KeyBinding::new(HIDE_APP, HideApp, None),
-        KeyBinding::new(HIDE_OTHERS, HideOthers, None),
-    ]
+/// The `app` keys, active in every window: the macOS standard keys every
+/// window shares. Escape, Return and the arrows belong to the components
+/// and windows that take them.
+#[rustfmt::skip]
+pub fn app_keys() -> KeyTable {
+    KeyTable::new()
+        .bind(mac("cmd-q"),     Quit,         None)
+        .bind(mac("cmd-w"),     CloseWindow,  None)
+        .bind(mac("cmd-m"),     Minimize,     None)
+        .bind(mac("cmd-,"),     OpenSettings, None)
+        .bind(mac("cmd-h"),     HideApp,      None)
+        .bind(mac("alt-cmd-h"), HideOthers,   None)
 }
 
 /// The keys of every text field, which each window that shows a field
@@ -49,76 +42,45 @@ pub fn app_bindings() -> Vec<KeyBinding> {
 /// path carries the launcher's `slot_delete` key. GPUI runs bindings before
 /// key listeners, so a plain binding would take the key before the
 /// launcher's key rule could run the slot. `!slot_delete` holds in every
-/// window without that key.
-pub fn text_field_bindings() -> Vec<KeyBinding> {
-    let without_delete_slot = format!(
-        "{} && !{}",
-        text_field::CONTEXT,
-        slots::slot_context_key(Slot::Delete)
-    );
-    // While a launcher view's detail overflows, Ctrl+U scrolls it.
-    let without_detail_scroll = format!(
-        "{} && !{}",
-        text_field::CONTEXT,
-        crate::windows::launcher::DETAIL_OVERFLOW
-    );
-    // GPUI writes the platform modifier as `cmd` on macOS and as `super`
-    // on Linux, so the field's keys are matched in its own notation.
-    let delete_to_start = unparsed("cmd-backspace");
-    let scroll_or_delete = unparsed("ctrl-u");
-    text_field::bindings()
-        .into_iter()
-        .map(|binding| {
-            let keys = binding.keystrokes()[0].inner().unparse(host_os());
-            if keys == delete_to_start {
-                KeyBinding::new(
-                    "cmd-backspace",
-                    text_field::DeleteToStart,
-                    Some(&without_delete_slot),
-                )
-            } else if keys == scroll_or_delete {
-                KeyBinding::new(
-                    "ctrl-u",
-                    text_field::DeleteToStart,
-                    Some(&without_detail_scroll),
-                )
-            } else {
-                binding
-            }
-        })
-        .collect()
+/// window without that key. Ctrl+U likewise gives way while a launcher
+/// view's detail overflows, where it scrolls the detail.
+pub fn text_field_keys() -> KeyTable {
+    let without_delete_slot = format!("!{}", slots::slot_context_key(Slot::Delete));
+    let without_detail_scroll = format!("!{}", windows::launcher::DETAIL_OVERFLOW);
+    text_field::keys()
+        .narrow::<text_field::DeleteToStart>(text_field::DELETE_TO_START_KEYS, &without_delete_slot)
+        .narrow::<text_field::DeleteToStart>(text_field::LINE_DISCARD_KEYS, &without_detail_scroll)
 }
 
-/// `keys` as GPUI writes them back on this platform.
-pub(crate) fn unparsed(keys: &str) -> String {
-    gpui::Keystroke::parse_with_os(keys, host_os())
-        .expect("the app's own keystrokes parse")
-        .unparse(host_os())
-}
-
-/// Every binding of the app, in the order they are installed. A binding
-/// installed later wins over an earlier one with the same keystroke, so
-/// window keys come after the global ones. `cx` is the platform the
-/// bindings made from run-time keystrokes parse against.
-pub fn all_bindings(cx: &App) -> Vec<KeyBinding> {
-    let mut bindings = app_bindings();
-    bindings.extend(text_field_bindings());
-    bindings.extend(windows::launcher::bindings(cx));
-    bindings.extend(windows::console::bindings(cx));
-    bindings.extend(windows::settings::bindings());
-    bindings.extend(windows::settings::page_view::view_bindings());
-    bindings.extend(windows::welcome::bindings());
-    bindings.extend(windows::update::bindings());
+/// Every binding of the app on `os`, in the order they are installed.
+/// Of two bindings with the same keystroke at the same context depth, the
+/// one installed later wins, so window keys come after the global ones.
+/// `cx` is the platform the bindings made from run-time keystrokes parse
+/// against.
+pub fn all_bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
+    let mut bindings = app_keys().bindings(os);
+    bindings.extend(text_field_keys().bindings(os));
+    bindings.extend(windows::launcher::bindings(os, cx));
+    bindings.extend(windows::console::bindings(os, cx));
+    bindings.extend(windows::settings::keys().bindings(os));
+    bindings.extend(windows::settings::page_view::view_keys().bindings(os));
+    bindings.extend(windows::welcome::keys().bindings(os));
+    bindings.extend(windows::update::keys().bindings(os));
     // Escape closes a modal wherever one opens, such as the install
     // review of the settings window.
-    bindings.extend(torchsnap_ui::overlay::modal::bindings());
+    bindings.extend(torchsnap_ui::overlay::modal::keys().bindings(os));
     bindings
 }
 
-/// Installs the bindings and the `app` action handlers.
-pub fn init(cx: &mut App) {
+/// Installs the bindings of `os` and the `app` action handlers.
+pub fn install(os: OperatingSystem, cx: &mut App) {
     crate::actions::init(cx);
-    cx.bind_keys(all_bindings(cx));
+    cx.bind_keys(all_bindings(os, cx));
+}
+
+/// Installs the host's bindings and the `app` action handlers.
+pub fn init(cx: &mut App) {
+    install(host_os(), cx);
 }
 
 /// A GPUI keystroke such as `cmd-q` as the accelerator string the

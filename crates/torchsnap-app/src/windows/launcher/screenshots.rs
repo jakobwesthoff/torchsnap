@@ -346,7 +346,7 @@ fn launcher_inline(
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             let mut entries = fixture_entries();
@@ -1318,7 +1318,7 @@ fn launcher_view(appearance: WindowAppearance, scene: ViewScene) -> RgbaImage {
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             // The confirmation scene asks, as a user who turned that on.
@@ -1656,7 +1656,7 @@ fn launcher_icon_kinds(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             cx.set_global(
@@ -1703,7 +1703,7 @@ fn launcher_scene(
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             cx.set_global(
@@ -1760,7 +1760,7 @@ fn launcher_row_confirm(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             settings.update(cx, |settings, cx| {
@@ -1826,7 +1826,7 @@ fn launcher_startup_notice(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             launcher_session.update(cx, |session, cx| {
                 session.set_settings_recovery(
@@ -1870,7 +1870,7 @@ fn launcher_crash_notice(
         move |cx: &mut App| {
             use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             let fake = FakeGadgets::new(vec![
@@ -1941,7 +1941,7 @@ fn launcher_save_scene(appearance: WindowAppearance, retrying: bool) -> RgbaImag
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let store = crate::test_support::settings::FakeSettings::new([]);
             store.fail_saves();
@@ -1990,7 +1990,7 @@ fn launcher_footer_line(
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             cx.set_global(
@@ -2029,7 +2029,7 @@ fn launcher_faded(appearance: WindowAppearance, alpha: f32) -> RgbaImage {
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             cx.set_global(
@@ -2503,7 +2503,7 @@ fn launcher_last_row_without_footer(appearance: WindowAppearance) -> RgbaImage {
         appearance,
         |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(cx));
+            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::tests::test_settings(cx);
             cx.set_global(

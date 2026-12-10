@@ -33,7 +33,7 @@ Windows compose these before they reach for a bare `div()`.
 - `layout::SwitchRow`: a `Row` with a `Switch`, where the label is a
   second click target. `layout::Row` is for any other control.
 - `actions::FocusCycling`: `.focus_cycling(cx)` on a window root handles
-  Tab and Shift+Tab (the keys of `actions::focus_bindings`).
+  Tab and Shift+Tab (the keys of `actions::focus_keys`).
 - `layout::permission_list::PermissionList`: grouped grants with tags,
   notes, change markers and a disclosure for other systems.
 - `icon::Icon`: a Heroicon, an emoji or a decoded image in a square box.

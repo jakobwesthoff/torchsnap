@@ -17,7 +17,7 @@ fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellErr
     cx.update(|cx| {
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
-        cx.bind_keys(crate::keymap::all_bindings(cx));
+        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
     });
     crate::shell::testing::open(OpenRequest::Console, cx)
 }
@@ -338,7 +338,12 @@ fn every_console_binding_has_a_handler(cx: &mut TestAppContext) {
         .read_with(visual, |window, _| window.list_focus.clone())
         .expect("alive");
     visual.update(|window, cx| {
-        crate::shell::testing::assert_bindings_have_handlers(window, &focus, &bindings(cx), cx)
+        crate::shell::testing::assert_bindings_have_handlers(
+            window,
+            &focus,
+            &bindings(gpui::OperatingSystem::Mac, cx),
+            cx,
+        )
     });
 }
 
@@ -354,7 +359,7 @@ fn every_text_field_binding_has_a_handler_in_the_filter(cx: &mut TestAppContext)
         crate::shell::testing::assert_bindings_have_handlers(
             window,
             &focus,
-            &crate::keymap::text_field_bindings(),
+            &crate::keymap::text_field_keys().bindings(gpui::OperatingSystem::Mac),
             cx,
         )
     });
@@ -1123,7 +1128,7 @@ fn table_keystrokes() -> Vec<String> {
 fn the_bindings_are_the_focus_keys_plus_every_key_of_the_table(cx: &mut TestAppContext) {
     let os = torchsnap_ui::keys::host_os();
     let mut bound: Vec<String> = cx
-        .update(|cx| bindings(cx))
+        .update(|cx| bindings(gpui::OperatingSystem::Mac, cx))
         .iter()
         .flat_map(|binding| binding.keystrokes().iter())
         .filter(|keystroke| keystroke.inner().key != "tab")

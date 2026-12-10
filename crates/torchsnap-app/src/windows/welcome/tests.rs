@@ -73,7 +73,7 @@ fn app(
         crate::shortcuts::init(shortcuts_port, cx);
         crate::welcome::init(shared_state, cx);
         init(cx);
-        cx.bind_keys(bindings());
+        cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
         registry::register_launcher_control(
             LauncherControl {
                 show: |_| LAUNCHER_SHOWN.set(LAUNCHER_SHOWN.get() + 1),
@@ -1018,7 +1018,12 @@ fn the_bindings_have_handlers_and_tab_walks_the_controls(cx: &mut TestAppContext
         .read_with(&visual, |welcome, cx| welcome.focus_handle(cx))
         .expect("the window is open");
     visual.update(|window, cx| {
-        testing::assert_bindings_have_handlers(window, &focus, &bindings(), cx);
+        testing::assert_bindings_have_handlers(
+            window,
+            &focus,
+            &keys().bindings(gpui::OperatingSystem::Mac),
+            cx,
+        );
     });
     let forward = testing::tab_order(&mut visual, true);
     assert!(!forward.is_empty(), "the forward button is a tab stop");

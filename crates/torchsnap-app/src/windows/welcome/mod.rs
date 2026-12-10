@@ -22,18 +22,19 @@ use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use gpui::{
     Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    Focusable, FontWeight, InteractiveElement, IntoElement, KeyBinding, ParentElement, Render,
-    RenderImage, Stateful, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    Focusable, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, RenderImage,
+    Stateful, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 use torchsnap_base::settings::keys::UpdatesAutomaticChecks;
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
-use torchsnap_ui::actions::{FocusCycling as _, focus_bindings, keep_focus};
+use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
 use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, ShortcutKeys};
 use torchsnap_ui::icon::Icon;
+use torchsnap_ui::key_table::KeyTable;
 use torchsnap_ui::keys::caps_of_accelerator;
 use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::section::Section;
@@ -80,8 +81,8 @@ const PAGE_PADDING: (f32, f32, f32, f32) = (12.0, 40.0, 16.0, 40.0);
 const DONE_MASCOT_SIZE: f32 = 96.0;
 
 /// Tab and Shift+Tab.
-pub fn bindings() -> Vec<KeyBinding> {
-    focus_bindings(CONTEXT)
+pub fn keys() -> KeyTable {
+    focus_keys(CONTEXT)
 }
 
 /// Makes the window known to the registry.

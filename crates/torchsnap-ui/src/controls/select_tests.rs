@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use gpui::{Bounds, Context, Modifiers, Pixels, Render, TestAppContext, VisualTestContext, point};
 
 use super::*;
-use crate::actions::{FocusNext, FocusPrev, focus_bindings, move_focus};
+use crate::actions::{FocusNext, FocusPrev, focus_keys, move_focus};
 use crate::controls::button::Button;
 use crate::controls::testing::{
     click, click_selector, focus_first_tab_stop, press, ring_pixels, target,
@@ -394,7 +394,7 @@ fn around(
     multi: bool,
     cx: &mut TestAppContext,
 ) -> (Entity<Around>, FocusHandle, &mut VisualTestContext) {
-    cx.update(|cx| cx.bind_keys(focus_bindings("Around")));
+    cx.update(|cx| cx.bind_keys(focus_keys("Around").bindings(gpui::OperatingSystem::Mac)));
     let (view, cx) = cx.add_window_view(|_, cx| Around {
         root: cx.focus_handle(),
         disabled: false,

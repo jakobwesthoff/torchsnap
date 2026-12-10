@@ -15,6 +15,7 @@ use torchsnap_base::error::Chain;
 use gpui::{App, Entity, Global};
 use torchsnap_base::settings::keys::DevConsoleEnabled;
 use torchsnap_platform::{MainThreadPlatform, Tray, TrayEvent, TrayMenuItem};
+use torchsnap_ui::keys::host_os;
 use torchsnap_updates::state::Phase;
 
 use crate::app_state::{self, AppState};
@@ -89,8 +90,11 @@ pub fn menu() -> Vec<TrayMenuItem> {
         accelerator: accelerator.map(str::to_owned),
     };
     // The label is drawn from the key that is bound, so the menu cannot
-    // show a key the keymap does not have.
-    let quit_accelerator = keymap::accelerator(keymap::QUIT);
+    // show a key the keymap does not have; on a system without a Quit key
+    // the item shows none.
+    let quit_accelerator = keymap::app_keys()
+        .key_of::<crate::actions::Quit>(host_os())
+        .map(keymap::accelerator);
     vec![
         item(OPEN_LAUNCHER, OPEN_LAUNCHER_LABEL, None),
         TrayMenuItem::Separator,
@@ -98,7 +102,7 @@ pub fn menu() -> Vec<TrayMenuItem> {
         item(SETTINGS, SETTINGS_LABEL, None),
         item(DEVELOPER_TOOLS, DEVELOPER_TOOLS_LABEL, None),
         TrayMenuItem::Separator,
-        item(QUIT, QUIT_LABEL, Some(&quit_accelerator)),
+        item(QUIT, QUIT_LABEL, quit_accelerator.as_deref()),
     ]
 }
 

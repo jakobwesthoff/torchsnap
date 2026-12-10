@@ -28,12 +28,12 @@ use torchsnap_ui::flex::h_flex;
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
-    KeyBinding, ParentElement, Render, ScrollHandle, Styled, Subscription, Window, WindowOptions,
-    actions, px,
+    ParentElement, Render, ScrollHandle, Styled, Subscription, Window, WindowOptions, actions, px,
 };
 use serde_json::json;
 use torchsnap_platform::Opener;
-use torchsnap_ui::actions::{FocusCycling as _, focus_bindings, keep_focus};
+use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
+use torchsnap_ui::key_table::{KeyTable, all};
 use torchsnap_ui::theme;
 use torchsnap_updates::state::Phase;
 
@@ -62,11 +62,13 @@ actions!(
     ]
 );
 
-pub fn bindings() -> Vec<KeyBinding> {
-    let mut bindings = focus_bindings(CONTEXT);
-    bindings.push(KeyBinding::new("escape", Dismiss, Some(CONTEXT)));
-    bindings.push(KeyBinding::new("enter", PressPrimary, Some(CONTEXT)));
-    bindings
+#[rustfmt::skip]
+pub fn keys() -> KeyTable {
+    focus_keys(CONTEXT).append(
+        KeyTable::new()
+            .bind(all("escape"), Dismiss,      Some(CONTEXT))
+            .bind(all("enter"),  PressPrimary, Some(CONTEXT)),
+    )
 }
 
 /// What the window calls besides the model.

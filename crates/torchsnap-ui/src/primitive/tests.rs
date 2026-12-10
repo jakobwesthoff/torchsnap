@@ -1927,7 +1927,9 @@ fn draw_with_modal_keys(
     host: Rc<TestHost>,
     tree: Primitive<String>,
 ) -> &mut VisualTestContext {
-    cx.update(|cx| cx.bind_keys(crate::overlay::modal::bindings()));
+    cx.update(|cx| {
+        cx.bind_keys(crate::overlay::modal::keys().bindings(gpui::OperatingSystem::Mac))
+    });
     let cx = draw(cx, host, tree);
     settle(cx);
     cx

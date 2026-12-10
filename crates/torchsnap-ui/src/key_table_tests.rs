@@ -153,3 +153,27 @@ fn append_keeps_the_rows_of_both_tables_in_order() {
         [Some("One".to_owned()), Some("Two".to_owned())]
     );
 }
+
+// =========================================================
+// The crate's own tables
+// =========================================================
+
+#[test]
+fn every_table_of_the_crate_binds_each_keystroke_once_per_context_on_every_system() {
+    let tables = [
+        crate::text::text_field::keys(),
+        crate::overlay::modal::keys(),
+        crate::actions::focus_keys("Probe"),
+    ];
+    for os in [Mac, Linux] {
+        // `KeyBinding::new` panics on a keystroke or context it cannot
+        // parse, so building the bindings checks that every key parses.
+        let mut seen = std::collections::BTreeMap::new();
+        for binding in tables.iter().flat_map(|table| table.bindings(os)) {
+            let (keystroke, action, context) = described(&binding);
+            if let Some(earlier) = seen.insert((keystroke.clone(), context.clone()), action) {
+                panic!("{keystroke} in {context:?} is bound to {earlier} and {action} on {os:?}");
+            }
+        }
+    }
+}

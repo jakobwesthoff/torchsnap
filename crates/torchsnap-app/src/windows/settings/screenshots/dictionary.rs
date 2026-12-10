@@ -26,8 +26,8 @@ use torchsnap_ui_kit::tokens::{Align, Axis, Color, IconSize, Step, TextSize, Wei
 use torchsnap_ui_kit::{Actions, Icon, Primitive, Space};
 
 use super::{
-    FakeGadgets, FakeSettings, Settings, WINDOW_SIZE, bindings, check_both, fixture_gadgets,
-    install_fixture, native,
+    FakeGadgets, FakeSettings, Settings, WINDOW_SIZE, check_both, fixture_gadgets, install_fixture,
+    keys, native,
 };
 use crate::ports::gadgets::GadgetDescription;
 use crate::ports::launcher::{UpdateEntry, ViewImages, ViewMessage, ViewTree};
@@ -241,7 +241,7 @@ fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage 
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(bindings());
+            cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
             install_fixture(&resources_path, FakeSettings::new(Vec::new()), gadgets, cx);
         },
         move |window: &mut Window, cx: &mut App| {

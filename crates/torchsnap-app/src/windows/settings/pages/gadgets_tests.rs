@@ -341,7 +341,7 @@ fn app(
         crate::shortcuts::init(crate::test_support::shortcuts::FakeShortcuts::new([]), cx);
         crate::test_support::app::on_test_executor(cx);
         crate::windows::settings::init(cx);
-        cx.bind_keys(crate::keymap::all_bindings(cx));
+        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
         settings
     });
     Rig {

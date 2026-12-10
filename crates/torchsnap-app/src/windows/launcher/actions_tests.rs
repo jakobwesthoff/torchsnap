@@ -26,7 +26,7 @@ fn only_enter_is_bound_without_a_filled_slot() {
 #[gpui::test]
 fn the_slot_keys_stay_out_of_the_keymap(cx: &mut TestAppContext) {
     let bound: Vec<&str> = cx
-        .update(|cx| bindings(cx))
+        .update(|cx| bindings(gpui::OperatingSystem::Mac, cx))
         .iter()
         .map(|binding| binding.action().name())
         .filter(|name| name.ends_with("::RunSlot"))

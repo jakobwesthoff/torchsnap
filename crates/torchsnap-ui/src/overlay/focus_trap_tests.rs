@@ -8,7 +8,7 @@ use gpui::{
 };
 
 use super::*;
-use crate::actions::{focus_bindings, move_focus};
+use crate::actions::{focus_keys, move_focus};
 
 /// A window root like the app's: Tab moves through the whole window,
 /// with a trap around the middle fields.
@@ -51,7 +51,7 @@ impl Render for Probe {
 }
 
 fn open(cx: &mut TestAppContext, inside: usize) -> (gpui::Entity<Probe>, &mut VisualTestContext) {
-    cx.update(|cx| cx.bind_keys(focus_bindings("Probe")));
+    cx.update(|cx| cx.bind_keys(focus_keys("Probe").bindings(gpui::OperatingSystem::Mac)));
     let (view, cx) = cx.add_window_view(|_, cx| Probe::new(inside, cx));
     // The tab order is collected while a frame paints.
     cx.run_until_parked();

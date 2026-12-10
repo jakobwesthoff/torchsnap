@@ -4,15 +4,20 @@
 
 use std::collections::BTreeMap;
 
+use gpui::OperatingSystem::{Linux, Mac};
 use gpui::TestAppContext;
 
 use torchsnap_ui::keys::host_os;
 
 use super::*;
 
-/// The whole table, built against the test platform.
-fn table_of(cx: &mut TestAppContext) -> Vec<KeyBinding> {
-    cx.update(|cx| all_bindings(cx))
+/// The systems whose keys the tables hold. Every test of the tables
+/// walks all of them, whatever the host.
+const SYSTEMS: [OperatingSystem; 2] = [Mac, Linux];
+
+/// The whole table for `os`, built against the test platform.
+fn table_of(os: OperatingSystem, cx: &mut TestAppContext) -> Vec<KeyBinding> {
+    cx.update(|cx| all_bindings(os, cx))
 }
 
 /// A binding's identity for conflicts: its keystrokes and context.
@@ -29,31 +34,48 @@ fn key_of(binding: &KeyBinding) -> (String, String) {
     (keystrokes.join(" "), context)
 }
 
-#[gpui::test]
-fn every_binding_of_the_table_parses(cx: &mut TestAppContext) {
-    // `KeyBinding::new` and `runtime_binding` panic on a keystroke or
-    // context they cannot parse, so building the table is the test.
-    assert!(table_of(cx).len() > app_bindings().len());
+/// `keys` as `key_of` writes a keystroke.
+fn unparsed(keys: &'static str) -> String {
+    gpui::Keystroke::parse(keys)
+        .expect("the test names a valid keystroke")
+        .unparse(host_os())
 }
 
 #[gpui::test]
-fn no_two_bindings_share_a_keystroke_and_context(cx: &mut TestAppContext) {
-    let mut seen: BTreeMap<(String, String), String> = BTreeMap::new();
-    for binding in table_of(cx) {
-        let action = binding.action().name().to_owned();
-        if let Some(earlier) = seen.insert(key_of(&binding), action.clone()) {
-            panic!(
-                "{:?} is bound to {earlier} and to {action}",
-                key_of(&binding)
-            );
-        }
+fn every_binding_of_the_table_parses_on_every_system(cx: &mut TestAppContext) {
+    for os in SYSTEMS {
+        // `KeyBinding::new` and `runtime_binding` panic on a keystroke or
+        // context they cannot parse, so building the table is the test.
+        assert!(table_of(os, cx).len() > app_keys().bindings(os).len());
     }
 }
 
 #[gpui::test]
+fn no_two_bindings_share_a_keystroke_and_context_on_any_system(cx: &mut TestAppContext) {
+    for os in SYSTEMS {
+        let mut seen: BTreeMap<(String, String), String> = BTreeMap::new();
+        for binding in table_of(os, cx) {
+            let action = binding.action().name().to_owned();
+            if let Some(earlier) = seen.insert(key_of(&binding), action.clone()) {
+                panic!(
+                    "{:?} is bound to {earlier} and to {action} on {os:?}",
+                    key_of(&binding)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_keys_the_ui_shows_exist_on_macos() {
+    assert_eq!(app_keys().key_of::<Quit>(Mac), Some("cmd-q"));
+    assert_eq!(app_keys().key_of::<OpenSettings>(Mac), Some("cmd-,"));
+}
+
+#[gpui::test]
 fn the_table_binds_every_key_of_the_console(cx: &mut TestAppContext) {
-    let table: Vec<(String, String)> = table_of(cx).iter().map(key_of).collect();
-    for binding in cx.update(|cx| windows::console::bindings(cx)) {
+    let table: Vec<(String, String)> = table_of(Mac, cx).iter().map(key_of).collect();
+    for binding in cx.update(|cx| windows::console::bindings(Mac, cx)) {
         assert!(
             table.contains(&key_of(&binding)),
             "{} is missing from the table",
@@ -64,8 +86,8 @@ fn the_table_binds_every_key_of_the_console(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn the_table_has_every_key_of_the_text_field_once(cx: &mut TestAppContext) {
-    let table: Vec<(String, String)> = table_of(cx).iter().map(key_of).collect();
-    for binding in text_field::bindings() {
+    let table: Vec<(String, String)> = table_of(Mac, cx).iter().map(key_of).collect();
+    for binding in text_field::keys().bindings(Mac) {
         let (keystroke, context) = key_of(&binding);
         // Cmd+Backspace and Ctrl+U are bound under another context.
         let expected = if keystroke == unparsed("cmd-backspace") {
@@ -81,34 +103,44 @@ fn the_table_has_every_key_of_the_text_field_once(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn no_text_field_key_is_an_app_key() {
-    let app: Vec<String> = app_bindings()
-        .iter()
-        .map(|binding| key_of(binding).0)
-        .collect();
-    for binding in text_field_bindings() {
-        let keystroke = key_of(&binding).0;
-        assert!(
-            !app.contains(&keystroke),
-            "{keystroke} is bound by the app and by the text field"
-        );
+fn no_text_field_key_is_an_app_key_on_any_system() {
+    for os in SYSTEMS {
+        let app: Vec<String> = app_keys()
+            .bindings(os)
+            .iter()
+            .map(|binding| key_of(binding).0)
+            .collect();
+        for binding in text_field_keys().bindings(os) {
+            let keystroke = key_of(&binding).0;
+            assert!(
+                !app.contains(&keystroke),
+                "{keystroke} is bound by the app and by the text field on {os:?}"
+            );
+        }
     }
 }
 
 #[test]
 fn the_hide_keys_are_bound_to_the_hide_actions() {
-    let names: BTreeMap<String, String> = app_bindings()
+    let names: BTreeMap<String, String> = app_keys()
+        .bindings(Mac)
         .iter()
         .map(|binding| (key_of(binding).0, binding.action().name().to_owned()))
         .collect();
-    assert_eq!(names[&unparsed(HIDE_APP)], "app::HideApp");
-    assert_eq!(names[&unparsed(HIDE_OTHERS)], "app::HideOthers");
+    assert_eq!(names[&unparsed("cmd-h")], "app::HideApp");
+    assert_eq!(names[&unparsed("alt-cmd-h")], "app::HideOthers");
 }
 
 #[test]
 fn accelerators_follow_the_tray_menu_notation() {
-    assert_eq!(accelerator(QUIT), "CmdOrCtrl+Q");
-    assert_eq!(accelerator(OPEN_SETTINGS), "CmdOrCtrl+,");
+    let quit = app_keys()
+        .key_of::<Quit>(Mac)
+        .expect("Quit has a macOS key");
+    let settings = app_keys()
+        .key_of::<OpenSettings>(Mac)
+        .expect("OpenSettings has a macOS key");
+    assert_eq!(accelerator(quit), "CmdOrCtrl+Q");
+    assert_eq!(accelerator(settings), "CmdOrCtrl+,");
     assert_eq!(accelerator("cmd-shift-k"), "CmdOrCtrl+Shift+K");
 }
 
@@ -116,7 +148,7 @@ fn accelerators_follow_the_tray_menu_notation() {
 fn every_binding_without_a_context_has_a_handler(cx: &mut TestAppContext) {
     cx.update(|cx| {
         init(cx);
-        for binding in all_bindings(cx)
+        for binding in all_bindings(Mac, cx)
             .into_iter()
             .filter(|binding| binding.predicate().is_none())
         {

@@ -21,7 +21,7 @@ use torchsnap_ui_kit::text::Line;
 use torchsnap_ui_kit::{Actions, Primitive};
 
 use super::super::*;
-use super::bindings;
+use super::keys;
 use crate::ports::launcher::{
     EndReason, OpenRefused, UpdateEntry, ViewImages, ViewMessage, ViewTree,
 };
@@ -106,8 +106,8 @@ fn view_item(label: Option<&str>, view: &str) -> Item {
 fn rig(items: Vec<Item>, cx: &mut TestAppContext) -> Rig {
     let host = FakeGadgets::new(Vec::new());
     let switch = cx.update(|cx| {
-        cx.bind_keys(crate::windows::settings::bindings());
-        cx.bind_keys(bindings());
+        cx.bind_keys(crate::windows::settings::keys().bindings(gpui::OperatingSystem::Mac));
+        cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
         cx.new(|_| Switch(true))
     });
     let source: Rc<dyn PageSource> = Rc::new(ViewSource {
@@ -643,6 +643,6 @@ fn the_keys_of_a_view_item_do_nothing_while_the_focus_is_elsewhere(cx: &mut Test
 
 #[test]
 fn the_view_item_keys_bind_every_move_and_both_run_keys() {
-    let bindings = bindings();
+    let bindings = keys().bindings(gpui::OperatingSystem::Mac);
     assert_eq!(bindings.len(), 8);
 }
