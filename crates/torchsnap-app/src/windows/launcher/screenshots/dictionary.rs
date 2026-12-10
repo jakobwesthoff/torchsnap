@@ -931,15 +931,13 @@ fn detail_tree(entry: &Entry) -> Tree {
         },
         ..Column::new(parts)
     });
-    let mut pane = kit_column(Column::new(vec![
-        scroll_area(format!("detail-{}", entry.key), vec![content]).scrolled_by_search_field(),
-        source_line(),
-    ]));
-    if let Primitive::Div(div) = &mut pane {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = Size::Points(0.0);
-    }
-    pane
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
+            scroll_area(format!("detail-{}", entry.key), vec![content]).scrolled_by_search_field(),
+            source_line(),
+        ])
+    })
 }
 
 /// The hits of `s`, few enough that the row after them, which says there

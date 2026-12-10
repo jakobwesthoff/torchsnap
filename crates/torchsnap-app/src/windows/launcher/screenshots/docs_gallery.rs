@@ -216,18 +216,6 @@ fn whole_area(mut tree: Tree) -> Tree {
     tree
 }
 
-/// `tree`, a `div`, taking the height its parent has left, so what it
-/// holds can stand at the parent's bottom. The parent needs a height of
-/// its own to leave, such as the detail pane of a view that asks for the
-/// whole area.
-fn fill_height(mut tree: Tree) -> Tree {
-    if let Primitive::Div(div) = &mut tree {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = Size::Points(0.0);
-    }
-    tree
-}
-
 /// Unix seconds `minutes` before the moment of the rendering, plus half
 /// a minute so a relative text reads a whole number of minutes.
 fn minutes_ago(minutes: i64) -> i64 {

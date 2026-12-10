@@ -278,10 +278,13 @@ fn clipboard_history() -> Tree {
         ])
     });
     // The detail fills the pane's height, so the facts stand at its bottom.
-    let detail = fill_height(kit_column(Column::new(vec![
-        scroll_area("checklist", vec![content]).scrolled_by_search_field(),
-        footer,
-    ])));
+    let detail = kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
+            scroll_area("checklist", vec![content]).scrolled_by_search_field(),
+            footer,
+        ])
+    });
     // The history takes the whole area however few clips it lists, as the
     // Clipboard Manager's does, which gives the pane its height.
     whole_area(list_with_detail(ListWithDetail {

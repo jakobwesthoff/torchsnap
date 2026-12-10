@@ -612,18 +612,15 @@ fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
             }),
         ])
     });
-    let mut detail = ui::column(ui::Column::new(vec![
-        ui::scroll_area(entry.id.as_str(), vec![padded]).scrolled_by_search_field(),
-        footer,
-    ]));
     // The detail fills the pane's height, so the facts stand at its
-    // bottom. Its least height of 0 lets the pane hold it to that height,
-    // so the scroll area gets the overflow instead of the pane cutting it.
-    if let ui::Primitive::Div(div) = &mut detail {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = ui::Size::Points(0.0);
-    }
-    detail
+    // bottom.
+    ui::column(ui::Column {
+        fill: true,
+        ..ui::Column::new(vec![
+            ui::scroll_area(entry.id.as_str(), vec![padded]).scrolled_by_search_field(),
+            footer,
+        ])
+    })
 }
 
 /// Padding of `left`, `right`, `top` and `bottom` points.

@@ -12,7 +12,7 @@ use torchsnap_ui_kit::components::column as kit_column;
 use torchsnap_ui_kit::components::*;
 use torchsnap_ui_kit::primitives::{ActionableProps, DivProps, Layout, TextProps};
 use torchsnap_ui_kit::tokens::{Align, Axis, Color, Look, Radius, Scale, Style};
-use torchsnap_ui_kit::{Actions, Edges, Icon, Primitive, Size, Space};
+use torchsnap_ui_kit::{Actions, Edges, Icon, Primitive, Space};
 
 use super::Story;
 use super::primitives::{block, drawn, line};
@@ -318,14 +318,13 @@ fn list_with_detail_sample() -> AnyElement {
             }),
         ])
     });
-    let mut detail = kit_column(Column::new(vec![
-        scroll_area("detail-row-2", vec![content]).scrolled_by_search_field(),
-        footer,
-    ]));
-    if let Primitive::Div(div) = &mut detail {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = Size::Points(0.0);
-    }
+    let detail = kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
+            scroll_area("detail-row-2", vec![content]).scrolled_by_search_field(),
+            footer,
+        ])
+    });
     let rows = vec![
         entry("row-1", "cargo test", EntrySize::Single),
         entry("row-2", "cargo build", EntrySize::Single),

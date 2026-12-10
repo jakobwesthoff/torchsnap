@@ -700,15 +700,13 @@ fn detail_tree(key: &str, detail: &DetailText, installed: &Installed) -> ui::Pri
         },
         ..ui::Column::new(parts)
     });
-    let mut pane = ui::column(ui::Column::new(vec![
-        ui::scroll_area(format!("detail-{key}"), vec![content]).scrolled_by_search_field(),
-        source_line(installed),
-    ]));
-    if let ui::Primitive::Div(div) = &mut pane {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = Size::Points(0.0);
-    }
-    pane
+    ui::column(ui::Column {
+        fill: true,
+        ..ui::Column::new(vec![
+            ui::scroll_area(format!("detail-{key}"), vec![content]).scrolled_by_search_field(),
+            source_line(installed),
+        ])
+    })
 }
 
 #[cfg(test)]
