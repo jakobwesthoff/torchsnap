@@ -458,7 +458,10 @@ impl View for PickerView {
 
     fn view(&self) -> ui::Primitive<PickerMsg> {
         let Some(named) = self.captioned() else {
-            return filling_column(vec![ui::empty_state(ui::EmptyState::new("No emoji match"))]);
+            return ui::column(ui::Column {
+                fill: true,
+                ..ui::Column::new(vec![ui::empty_state(ui::EmptyState::new("No emoji match"))])
+            });
         };
         // Every match goes in as a source; the SDK asks it for the cells of
         // the excerpt the host asks for. The grid is the view's only stop,
@@ -476,7 +479,12 @@ impl View for PickerView {
                 .collect()
         });
         let grid = ui::grid(ui::Grid::new("emoji", "Emoji", MIN_CELL_WIDTH, 1.0, cells));
-        filling_column(vec![grid_pane(grid), caption(named, &self.matcher)])
+        // The column takes the view's height, which the grid's pane shares
+        // with the caption.
+        ui::column(ui::Column {
+            fill: true,
+            ..ui::Column::new(vec![grid_pane(grid), caption(named, &self.matcher)])
+        })
     }
 
     /// The selection, which the caption names.
@@ -504,18 +512,6 @@ impl PickerView {
             .and_then(|key| shown.clone().find(|entry| entry.emoji == key));
         selected.or_else(|| shown.next())
     }
-}
-
-/// `parts` one above the other in a column that takes the view's height,
-/// which is at most the view area. The kit's `column` is only as tall as
-/// its content, and a grid takes its height from its parent.
-fn filling_column(parts: Vec<ui::Primitive<PickerMsg>>) -> ui::Primitive<PickerMsg> {
-    let mut column = ui::column(ui::Column::new(parts));
-    if let ui::Primitive::Div(div) = &mut column {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = ui::Size::Points(0.0);
-    }
-    column
 }
 
 /// The grid in the room the caption leaves: the pane grows into the

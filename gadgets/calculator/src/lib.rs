@@ -515,25 +515,17 @@ impl View for CalcView {
         } else {
             ui::empty_state(history_empty(self.history_enabled))
         });
-        filling_column(parts)
+        // The column takes the view's height, so the list at its end takes
+        // the room the parts above it leave.
+        ui::column(ui::Column {
+            fill: true,
+            ..ui::Column::new(parts)
+        })
     }
 
     fn subscriptions(&self) -> Sub<CalcMsg> {
         Sub::setting("history_enabled")
     }
-}
-
-/// `parts` one above the other in a column that takes the view's height,
-/// which is at most the view area, so the list at its end takes the room
-/// the parts above it leave. The kit's `column` is only as tall as its
-/// content, and a list takes its height from its parent.
-fn filling_column(parts: Vec<ui::Primitive<CalcMsg>>) -> ui::Primitive<CalcMsg> {
-    let mut column = ui::column(ui::Column::new(parts));
-    if let ui::Primitive::Div(div) = &mut column {
-        div.sizing.grow = 1.0;
-        div.sizing.min.height = ui::Size::Points(0.0);
-    }
-    column
 }
 
 /// What the view shows behind a bare `=`.

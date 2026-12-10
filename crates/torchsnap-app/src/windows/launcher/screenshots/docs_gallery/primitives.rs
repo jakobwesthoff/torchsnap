@@ -896,9 +896,9 @@ fn sound_output() -> Tree {
         initial: None,
         child: stacked(0.0, devices),
     });
-    column(
-        0.0,
-        vec![
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
             inset(
                 20.0,
                 18.0,
@@ -921,8 +921,8 @@ fn sound_output() -> Tree {
                 ),
             ),
             list,
-        ],
-    )
+        ])
+    })
 }
 
 /// The same rows with the pointer down on the third: the pressed look of
@@ -1260,10 +1260,10 @@ fn move_notes() -> Tree {
             ])
         }),
     });
-    column(
-        0.0,
-        vec![list(List::new("notes", line("Notes"), rows)), picker],
-    )
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![list(List::new("notes", line("Notes"), rows)), picker])
+    })
 }
 
 // =========================================================

@@ -344,7 +344,10 @@ fn changelog() -> Tree {
             ])
         })],
     );
-    column(0.0, vec![header, horizontal_divider(), releases])
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![header, horizontal_divider(), releases])
+    })
 }
 
 // =========================================================

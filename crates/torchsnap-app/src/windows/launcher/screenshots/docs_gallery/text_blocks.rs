@@ -154,7 +154,10 @@ fn deploy_log() -> Tree {
         family: Family::Mono,
         ..LongText::new("log", Block::sanitized(LOG))
     });
-    column(0.0, vec![header, horizontal_divider(), log])
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![header, horizontal_divider(), log])
+    })
 }
 
 // =========================================================
@@ -195,14 +198,14 @@ impl Gadget for HelloWorld {
             ],
         )])
     });
-    column(
-        0.0,
-        vec![
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
             header,
             horizontal_divider(),
             code(Code::new("lib.rs", Block::sanitized(SOURCE))),
-        ],
-    )
+        ])
+    })
 }
 
 // =========================================================

@@ -251,15 +251,6 @@ fn stack(gap: f32, children: Vec<Tree>) -> DivProps<Tree> {
     }
 }
 
-/// A [`stack`] that fills the view's height, so a list in it takes the
-/// room the other children leave.
-fn column(gap: f32, children: Vec<Tree>) -> Tree {
-    let mut column = stack(gap, children);
-    column.sizing.grow = 1.0;
-    column.sizing.min.height = Size::Points(0.0);
-    Tree::from(column)
-}
-
 /// `child` inset by `x` points at the sides and `y` above and below.
 fn inset(x: f32, y: f32, child: Tree) -> Tree {
     let mut frame = stack(0.0, vec![child]);
@@ -627,9 +618,9 @@ fn history(rows: Vec<Tree>) -> Tree {
 /// The calculator's view behind a bare `=`: its hint above the history.
 fn calculator_hint() -> Tree {
     let history_rows = history_rows(&[("2+2", "4"), ("12*7", "84"), ("sqrt(144)", "12")]);
-    column(
-        0.0,
-        vec![
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
             inset(
                 16.0,
                 12.0,
@@ -641,8 +632,8 @@ fn calculator_hint() -> Tree {
                 ),
             ),
             history(history_rows),
-        ],
-    )
+        ])
+    })
 }
 
 /// The calculator's view for `=s`: why `s` has no value, above the
@@ -689,7 +680,10 @@ fn calculator_error() -> Tree {
             Actions::new().primary("Copy", "copy 12".to_owned()),
         )
     });
-    column(0.0, vec![Tree::from(error), history(vec![matched])])
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![Tree::from(error), history(vec![matched])])
+    })
 }
 
 /// A note of the notes list, edited two hours ago and tagged `tag`, that
@@ -1070,7 +1064,10 @@ fn scene_tree(scene: ViewScene) -> Arc<ViewTree> {
             // `sea` matches the seal's shortcode, so its letters are marked
             // after the colon; a shortcode match leaves the name unmarked.
             let caption = emoji_caption(":seal:", vec![1, 2, 3], "seal", Vec::new());
-            column(0.0, vec![pane, caption])
+            kit_column(Column {
+                fill: true,
+                ..Column::new(vec![pane, caption])
+            })
         }
         ViewScene::RowsDouble => {
             let notes = [
@@ -1247,7 +1244,10 @@ fn list_with_detail_tree(scene: ViewScene) -> Tree {
             ])
         }));
     }
-    let detail = column(0.0, parts);
+    let detail = kit_column(Column {
+        fill: true,
+        ..Column::new(parts)
+    });
     list_with_detail(ListWithDetail {
         share: Share::TwoFifths,
         ..ListWithDetail::new(List::new("history", line("History"), rows), Some(detail))

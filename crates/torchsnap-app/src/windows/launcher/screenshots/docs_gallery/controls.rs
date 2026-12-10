@@ -192,10 +192,13 @@ fn services() -> Tree {
             ],
         )])
     });
-    column(
-        0.0,
-        vec![header, list(List::new("services", line("Services"), rows))],
-    )
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
+            header,
+            list(List::new("services", line("Services"), rows)),
+        ])
+    })
 }
 
 // =========================================================
@@ -374,10 +377,10 @@ fn delete_note() -> Tree {
             },
         )
     });
-    column(
-        0.0,
-        vec![list(List::new("notes", line("Notes"), rows)), asking],
-    )
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![list(List::new("notes", line("Notes"), rows)), asking])
+    })
 }
 
 // =========================================================

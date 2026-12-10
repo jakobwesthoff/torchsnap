@@ -89,7 +89,10 @@ fn file_search() -> Tree {
             })
         })
         .collect::<Vec<_>>();
-    column(0.0, vec![list(List::new("files", line("Files"), rows))])
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![list(List::new("files", line("Files"), rows))])
+    })
 }
 
 // =========================================================
@@ -369,13 +372,13 @@ fn emoji_grid() -> Tree {
         .collect();
     let grid = grid(Grid::new("emoji", line("Emoji"), 64.0, 1.0, cells));
     let name = "strawberry".replace('_', " ");
-    column(
-        0.0,
-        vec![
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![
             grid_pane(grid),
             emoji_caption(":strawberry:", Vec::new(), &name, Vec::new()),
-        ],
-    )
+        ])
+    })
 }
 
 /// The index of the strawberry in [`FOOD`], which the scene selects.
@@ -434,17 +437,17 @@ fn tasks() -> Tree {
         title: line(title),
         first,
     };
-    column(
-        0.0,
-        vec![list(List {
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![list(List {
             sections: vec![
                 section("Overdue", 0),
                 section("Today", 1),
                 section("This week", 4),
             ],
             ..List::new("tasks", line("Tasks"), rows)
-        })],
-    )
+        })])
+    })
 }
 
 // =========================================================
@@ -461,7 +464,10 @@ pub(super) const PLACEHOLDERS: GalleryScene = GalleryScene::new(
 
 /// The stand-ins of a view's first rows, shown until they arrive.
 fn loading_rows() -> Tree {
-    column(0.0, vec![placeholder_rows(EntrySize::Single, 8)])
+    kit_column(Column {
+        fill: true,
+        ..Column::new(vec![placeholder_rows(EntrySize::Single, 8)])
+    })
 }
 
 pub(super) const PLACEHOLDERS_DETAIL: GalleryScene = GalleryScene::new(
