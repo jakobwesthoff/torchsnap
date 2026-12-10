@@ -473,6 +473,7 @@ fn a_blocked_helper_is_killed_and_reaped_at_the_deadline() {
     let CallError::TimedOut(ended) = error else {
         panic!("{error:?}");
     };
+    assert!(!ended.status.success(), "the helper was killed");
     #[cfg(unix)]
     {
         assert_eq!(signal_of(&ended), Some(libc::SIGKILL));
@@ -634,6 +635,8 @@ fn a_payload_the_helper_leaves_unread_is_skipped() {
 #[test]
 fn a_payload_source_that_ends_early_fails_the_call_and_the_helper_is_reaped() {
     let mut supervisor = start_echo();
+    // Only the Unix check below can tell whether the helper was reaped.
+    #[cfg(unix)]
     let pid = supervisor.id();
 
     let error = supervisor
@@ -668,6 +671,8 @@ impl Write for FullDisk {
 #[test]
 fn a_sink_that_fails_fails_the_call_and_the_helper_is_reaped() {
     let mut supervisor = start_echo();
+    // Only the Unix check below can tell whether the helper was reaped.
+    #[cfg(unix)]
     let pid = supervisor.id();
 
     let error = supervisor
@@ -701,6 +706,7 @@ fn the_deadline_also_holds_inside_an_answer_payload() {
     let CallError::TimedOut(ended) = error else {
         panic!("{error:?}");
     };
+    assert!(!ended.status.success(), "the helper was killed");
     #[cfg(unix)]
     {
         assert_eq!(signal_of(&ended), Some(libc::SIGKILL));

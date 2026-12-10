@@ -63,7 +63,7 @@ release_needed() {
       return 0
     fi
   done
-  git -C "$dir" diff "$base" -- '*.rs' | grep -q debug_assertions
+  grep -q debug_assertions < <(git -C "$dir" diff "$base" -- '*.rs')
 }
 
 # Prints the tool test modules to run, one per line, or "all".
