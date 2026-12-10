@@ -266,7 +266,7 @@ release-build version:
         [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
             || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set in $env_file"
         [ "$APPLE_SIGNING_IDENTITY" != "-" ] || fail "a release needs a Developer ID, not ad-hoc signing"
-        security find-identity -v -p codesigning | grep -qF "\"$APPLE_SIGNING_IDENTITY\"" \
+        grep -qF "\"$APPLE_SIGNING_IDENTITY\"" < <(security find-identity -v -p codesigning) \
             || fail "signing identity '$APPLE_SIGNING_IDENTITY' is not in the keychain"
         [ -f "$APPLE_API_KEY_PATH" ] || fail "API key file $APPLE_API_KEY_PATH not found"
         [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
@@ -302,7 +302,7 @@ release-build version:
 
     check_notarized_app() {
         local bundle="$1" label="$2" reported
-        spctl -a -vv -t exec "$bundle" 2>&1 | grep -q 'source=Notarized Developer ID' \
+        grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t exec "$bundle" 2>&1) \
             || fail "Gatekeeper does not accept $label as notarized"
         xcrun stapler validate -q "$bundle" || fail "$label has no stapled ticket"
         tools/verify-bundle "$bundle" --signed --stapled --check-helpers >/dev/null \
@@ -396,7 +396,7 @@ release-build version:
     sign_dmg() { codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"; }
     with_credentials sign_dmg
     with_credentials tools/notarize "$dmg" --staple "$dmg"
-    spctl -a -vv -t open --context context:primary-signature "$dmg" 2>&1 | grep -q 'source=Notarized Developer ID' \
+    grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t open --context context:primary-signature "$dmg" 2>&1) \
         || fail "Gatekeeper does not accept $dmg as notarized"
     xcrun stapler validate -q "$dmg" || fail "$dmg has no stapled ticket"
 

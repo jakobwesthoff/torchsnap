@@ -119,7 +119,7 @@ doctor:
     check wasm-tools      "inspect/validate WASM components"  "cargo install wasm-tools"
 
     # Check that the wasm32-wasip2 target is installed.
-    if rustup target list --installed 2>/dev/null | grep -q wasm32-wasip2; then
+    if grep -q wasm32-wasip2 < <(rustup target list --installed 2>/dev/null); then
         printf "  ${green}✓${reset}  %-14s installed\n" "wasm32-wasip2"
         ok=$((ok + 1))
     else
@@ -146,7 +146,7 @@ doctor:
     # cargo-llvm-cov reads the profiles with rustup's llvm-tools, which
     # `rust-toolchain.toml` does not list, so checkouts and CI that never
     # run the coverage recipe do not download it.
-    if rustup component list --installed 2>/dev/null | grep -q '^llvm-tools'; then
+    if grep -q '^llvm-tools' < <(rustup component list --installed 2>/dev/null); then
         printf "  ${green}✓${reset}  %-14s installed\n" "llvm-tools"
         ok=$((ok + 1))
     else

@@ -34,7 +34,7 @@ notarize-dmg dmg="target/bundle/Torchsnap.dmg":
 
     [ -f "{{dmg}}" ] || { echo "no DMG at {{dmg}}, run \`just dmg\` first" >&2; exit 1; }
     tools/notarize "{{dmg}}" --staple "{{dmg}}"
-    spctl -a -vv -t open --context context:primary-signature "{{dmg}}" 2>&1 | grep -q 'source=Notarized Developer ID' \
+    grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t open --context context:primary-signature "{{dmg}}" 2>&1) \
         || { echo "Gatekeeper does not accept {{dmg}} as notarized" >&2; exit 1; }
     xcrun stapler validate -q "{{dmg}}" || { echo "{{dmg}} has no stapled ticket" >&2; exit 1; }
 
