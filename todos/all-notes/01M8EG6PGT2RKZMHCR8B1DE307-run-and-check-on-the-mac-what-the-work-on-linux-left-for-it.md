@@ -90,7 +90,7 @@ What remains:
   search test time out (`a_settings_pane_is_found_and_ready_to_open`
   before 2026-12-08, `an_application_is_found_with_its_icon` on
   2026-12-10), each passing alone and in the full runs after it. Since
-  `38e40bd36` a search that gives up prints its last snapshot, so the
+  `f4af39e08` a search that gives up prints its last snapshot, so the
   next timeout shows what the launcher held.
 - GPUI 0.3.0 from crates.io (ADR 75): done on the Mac on 2026-12-09 and
   2026-12-10 except one build check. `just fullcycle` with `bundle-smoke`
@@ -100,12 +100,12 @@ What remains:
   `tools/verify-bundle --signed --stapled --check-helpers` on it, so the
   compile helper works in the signed bundle (ADR 73). `just test-control`
   passes in Jakob's session (15 tests) after three fixes: the recipe
-  builds the compile helper in the same cargo call (`007867447`; without
+  builds the compile helper in the same cargo call (`4278d0774`; without
   it every WASM gadget of a test instance failed to start),
-  `window.screenshot` waits for a running fade-in (`f0cde031c`; the
+  `window.screenshot` waits for a running fade-in (`1f2659709`; the
   launcher came out fully transparent), and the launcher notice lost its
   own bottom border, which stuck out under the card's rounded corners
-  when no results followed (`9aced8b5b`, macOS references `bb68df798`).
+  when no results followed (`210e760b0`, macOS references `892f4e087`).
   Jakob's hand checks on a signed bundle passed: launcher hotkey with no
   title bar flash, the windows, the tray, IME composition with a click
   during it, VoiceOver on the text field, and a gadget shortcut into the
