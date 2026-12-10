@@ -237,7 +237,18 @@ docs-crate-pictures:
 # other account can create a name there. Parallel worktrees wait for each
 # other instead of colliding on the menu bar and the screen.
 
+# The instances the tests start look for their helpers next to the app
+# binary, and a gadget that needs a compile fails to start without the
+# compile helper. The helper joins the same `cargo test` call through its
+# own integration test, since a test build compiles only the harness of a
+# `--bin` and builds a package's binaries only for its integration tests.
+# Its tests are not `#[ignore]`d, so `--ignored` leaves them out. One call
+# keeps the engine hash of app and helper equal, see `just/start.just`.
+
 # Run the control-channel integration test against the built binary
 [macos]
 test-control:
-    tools/with-lock --timeout 900 "$(getconf DARWIN_USER_TEMP_DIR)torchsnap-test-control.flock" -- cargo test --package torchsnap-app --features window-screenshot --test control -- --ignored --test-threads=1
+    tools/with-lock --timeout 900 "$(getconf DARWIN_USER_TEMP_DIR)torchsnap-test-control.flock" -- \
+        cargo test --package torchsnap-app --features torchsnap-app/window-screenshot --test control \
+        --package torchsnap-helper-compile --test helper_bin \
+        -- --ignored --test-threads=1

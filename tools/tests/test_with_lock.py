@@ -263,9 +263,25 @@ class RecipeTest(unittest.TestCase):
 
     def test_test_control_runs_the_tests_under_the_lock_tool(self):
         self.assertIn(
-            'tools/with-lock --timeout 900 "$(getconf DARWIN_USER_TEMP_DIR)torchsnap-test-control.flock" -- cargo test',
+            'tools/with-lock --timeout 900 "$(getconf DARWIN_USER_TEMP_DIR)torchsnap-test-control.flock" -- \\\n        cargo test',
             self.body(),
         )
+
+    def test_the_app_and_its_compile_helper_are_built_by_one_cargo_call(self):
+        # A test build compiles a `--bin` only as a test harness, so the
+        # helper has to come in through one of its integration tests. A
+        # second cargo call could resolve other wasmtime features and
+        # build a helper whose engine hash the app refuses.
+        helpers = subprocess.run(
+            [str(REPO / "tools/list-helpers"), "--cargo-args"],
+            check=True, capture_output=True, text=True,
+        ).stdout.split()
+        helper_packages = [helpers[i + 1] for i, word in enumerate(helpers) if word == "-p"]
+        self.assertEqual(helper_packages, ["torchsnap-helper-compile"])
+        recipe = " ".join(self.body().split("\n\n")[0].replace("\\\n", " ").split())
+        self.assertEqual(recipe.count("cargo "), 1, recipe)
+        self.assertIn("--package torchsnap-helper-compile --test helper_bin", recipe)
+        self.assertTrue((REPO / "crates/torchsnap-helper-compile/tests/helper_bin.rs").is_file())
 
     def test_the_lock_is_not_in_the_shared_tmp(self):
         self.assertNotIn("/tmp/", self.body().split("\n\n")[0])
