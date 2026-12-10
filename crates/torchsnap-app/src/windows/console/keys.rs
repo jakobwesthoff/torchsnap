@@ -176,12 +176,12 @@ pub fn table() -> Vec<KeyGroup> {
             keys: vec![plain("Enter", Command::ToggleDetails)],
         },
         KeyGroup {
-            label: "Copy record",
+            label: "Copy",
             needs: Needs::Record,
             keys: vec![plain("C", Command::CopyRecord)],
         },
         KeyGroup {
-            label: "Fit source column",
+            label: "Fit column",
             needs: Needs::Nothing,
             keys: vec![plain("W", Command::FitSourceColumn)],
         },

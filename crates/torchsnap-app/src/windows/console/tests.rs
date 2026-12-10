@@ -1205,7 +1205,7 @@ fn the_operation_hint_shows_only_for_a_record_with_an_operation() {
         "{without_operation:?}"
     );
     assert!(without_operation.contains(&"Only this source"));
-    assert!(without_operation.contains(&"Copy record"));
+    assert!(without_operation.contains(&"Copy"));
     assert!(labels(Some(&operation_record())).contains(&"Only this operation"));
 }
 
@@ -1225,7 +1225,7 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
             "Select",
             "Page",
             "First or last",
-            "Fit source column",
+            "Fit column",
             "Clear",
             "Filter"
         ]
@@ -1238,8 +1238,8 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
             "First or last",
             "Only this source",
             "Only this operation",
-            "Copy record",
-            "Fit source column",
+            "Copy",
+            "Fit column",
             "Clear",
             "Filter"
         ]
@@ -1301,11 +1301,11 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
     );
     let fit = hints
         .iter()
-        .find(|hint| hint.label == "Fit source column")
+        .find(|hint| hint.label == "Fit column")
         .expect("hint");
     assert_eq!(
         hint_item(fit).accessible(),
-        Accessible::labelled(Role::Group, "W, Fit source column")
+        Accessible::labelled(Role::Group, "W, Fit column")
     );
     let show_all = hints
         .iter()
@@ -1337,7 +1337,7 @@ fn the_strip_is_a_status_that_lists_every_hint() {
         Accessible::labelled(
             Role::Status,
             "Up Arrow and Down Arrow, Select. Page Up and Page Down, Page. \
-             Home and End, First or last. W, Fit source column. \
+             Home and End, First or last. W, Fit column. \
              Command K, Clear. Command F, Filter"
         )
     );
@@ -1363,14 +1363,14 @@ fn the_strip_shows_the_record_hints_only_once_a_record_is_selected(cx: &mut Test
     assert!(hint_shown(visual, "Select"));
     assert!(hint_shown(visual, "Clear"));
     assert!(hint_shown(visual, "Filter"));
-    assert!(hint_shown(visual, "Fit source column"));
-    assert!(!hint_shown(visual, "Copy record"));
+    assert!(hint_shown(visual, "Fit column"));
+    assert!(!hint_shown(visual, "Copy"));
 
     focus_list(handle, visual);
     visual.simulate_keystrokes("down");
     visual.run_until_parked();
 
-    assert!(hint_shown(visual, "Copy record"));
+    assert!(hint_shown(visual, "Copy"));
     assert!(hint_shown(visual, "Only this source"));
     assert!(
         !hint_shown(visual, "Only this operation"),
@@ -1431,9 +1431,9 @@ fn hint_bounds(visual: &mut VisualTestContext) -> Vec<(usize, gpui::Bounds<gpui:
         .collect()
 }
 
-/// Widths start at 900 pt on purpose: the test platform's text runs about
-/// 8 % wider than the real renderer's, so twelve hints wrap to a third line
-/// at 800 pt here, which the real console does not. Adding 800 pt to the
+/// Widths start at 800 pt on purpose: the test platform's text runs about
+/// 8 % wider than the real renderer's, so ten hints wrap to a third line
+/// at 700 pt here, which the real console does not. Adding 700 pt to the
 /// list fails this test for that reason alone; the 700 pt case is the
 /// reference `console-narrowed-light`.
 #[gpui::test]
@@ -1459,7 +1459,7 @@ fn every_hint_lies_inside_the_window_at_any_width_with_a_record_selected(cx: &mu
     visual.simulate_keystrokes("down o");
     visual.run_until_parked();
 
-    for width in [900., 1100., 1400.] {
+    for width in [800., 900., 1400.] {
         visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
         visual.run_until_parked();
         let window = visual.update(|window, _| window.viewport_size());

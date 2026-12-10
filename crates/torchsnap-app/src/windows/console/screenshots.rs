@@ -343,11 +343,26 @@ fn console_midnight() {
 }
 
 /// The window at its minimum width with an operation filter and a selected
-/// record that has an operation: the ten hints a record without a thread
-/// shows, on three lines.
+/// record that has an operation, a thread and details: all twelve hints.
 fn narrowed_image(appearance: WindowAppearance) -> RgbaImage {
     let fake = FakeConsole::new();
-    fake.hold(fixture());
+    fake.hold(
+        fixture()
+            .into_iter()
+            .map(|record| {
+                if record.op != Some(5) {
+                    return record;
+                }
+                let mut record = Arc::unwrap_or_clone(record);
+                record.threads = vec![ThreadKey::new(ThreadKind::Request, 12)];
+                record.details = vec![torchsnap_base::console::Detail::text_named(
+                    "request",
+                    detail_text("request"),
+                )];
+                Arc::new(record)
+            })
+            .collect(),
+    );
     let port: Arc<dyn ConsolePort> = fake;
     let build_port = port.clone();
     capture(Scene::new(
