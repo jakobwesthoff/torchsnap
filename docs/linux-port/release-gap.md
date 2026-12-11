@@ -1,6 +1,6 @@
 # What a first Linux release is missing
 
-Read from the `linux-port` worktree (branch from `main`, HEAD `7e52127dd`) and `origin/linux-testbed`. Nothing was built or run for this document. "Unsupported" means the call returns `PlatformError::Unsupported`. Sizes (S, M, L) are my estimates, not measured.
+Read from the `linux-port` worktree (branch from `main`, HEAD `4bee5701c`) and `origin/linux-testbed`. Nothing was built or run for this document. "Unsupported" means the call returns `PlatformError::Unsupported`. Sizes (S, M, L) are my estimates, not measured.
 
 First target: GNOME on Wayland. Step 2: KDE Plasma, XFCE and other large desktops (Jakob's decision for this port). The decisions of 2026-12-10 are in section 6; the plan todo 01M9FYKC9TSP8QMV13R1WWRHME (Ship a first Linux release) orders the work.
 
