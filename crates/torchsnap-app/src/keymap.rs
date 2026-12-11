@@ -38,17 +38,22 @@ pub fn app_keys() -> KeyTable {
 /// settings pages' fields. The readline keys (Ctrl+A, Ctrl+E, Ctrl+U,
 /// Ctrl+K, Ctrl+W) are among them.
 ///
-/// Cmd+Backspace belongs to the field only while no context on the focus
-/// path carries the launcher's `slot_delete` key. GPUI runs bindings before
-/// key listeners, so a plain binding would take the key before the
-/// launcher's key rule could run the slot. `!slot_delete` holds in every
-/// window without that key. Ctrl+U likewise gives way while a launcher
-/// view's detail overflows, where it scrolls the detail.
+/// Cmd+Backspace, and Ctrl+Backspace on Linux, belong to the field only
+/// while no context on the focus path carries the launcher's `slot_delete`
+/// key. GPUI runs bindings before key listeners, so a plain binding would
+/// take the key before the launcher's key rule could run the slot.
+/// `!slot_delete` holds in every window without that key. Ctrl+U likewise
+/// gives way while a launcher view's detail overflows, where it scrolls the
+/// detail.
 pub fn text_field_keys() -> KeyTable {
     let without_delete_slot = format!("!{}", slots::slot_context_key(Slot::Delete));
     let without_detail_scroll = format!("!{}", windows::launcher::DETAIL_OVERFLOW);
     text_field::keys()
         .narrow::<text_field::DeleteToStart>(text_field::DELETE_TO_START_KEYS, &without_delete_slot)
+        .narrow::<text_field::DeleteWordBackward>(
+            text_field::DELETE_WORD_LINUX_KEYS,
+            &without_delete_slot,
+        )
         .narrow::<text_field::DeleteToStart>(text_field::LINE_DISCARD_KEYS, &without_detail_scroll)
 }
 

@@ -14,8 +14,8 @@
 //! listener, and only a key listener sees whether the platform repeats a
 //! key that stays down (`KeyDownEvent::is_held`), so a slot key with a
 //! binding would run on every repeat. The keymap holds one `NoAction` for
-//! Cmd+,, which keeps the app's binding of that key from taking it before
-//! the key rule (`open_settings_slot_unbinding`).
+//! Cmd+, (Ctrl+, on Linux), which keeps the app's binding of that key from
+//! taking it before the key rule (`open_settings_slot_unbinding`).
 
 use gpui::{
     App, Context, EntityInputHandler as _, Focusable as _, InteractiveElement, KeyBinding,
@@ -23,7 +23,7 @@ use gpui::{
 };
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_keys};
 use torchsnap_ui::key_table::{KeyTable, all};
-use torchsnap_ui::keys::runtime_binding;
+use torchsnap_ui::keys::{key_system, runtime_binding};
 use torchsnap_ui::primitive::SCROLLER_FOCUS;
 use torchsnap_ui_kit::Slot;
 
@@ -136,13 +136,13 @@ pub fn keys() -> KeyTable {
 /// slot table (`open_settings_slot_unbinding`).
 pub fn bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
     let mut bindings = keys().bindings(os);
-    bindings.push(open_settings_slot_unbinding(cx));
+    bindings.push(open_settings_slot_unbinding(os, cx));
     bindings
 }
 
-/// Leaves Cmd+, to the key rule while the selected entry fills its
-/// open-settings slot, so the slot runs and not the app's `OpenSettings`,
-/// which opens Torchsnap's settings in every other case.
+/// Leaves Cmd+, (Ctrl+, on Linux) to the key rule while the selected
+/// entry fills its open-settings slot, so the slot runs and not the app's
+/// `OpenSettings`, which opens Torchsnap's settings in every other case.
 ///
 /// The app binds Cmd+, without a context, which GPUI ranks at the depth
 /// of the whole focus path, above every launcher binding with a context;
@@ -156,11 +156,11 @@ pub fn bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
 /// An `OpenSettings` handler on the launcher's root could decide the same,
 /// but an action does not tell whether its key repeats, and a held slot
 /// key runs its slot once per press (`key_rule`).
-fn open_settings_slot_unbinding(cx: &App) -> KeyBinding {
+fn open_settings_slot_unbinding(os: OperatingSystem, cx: &App) -> KeyBinding {
     let slot = Slot::OpenSettings;
     let filled = format!("!!{}", slots::slot_context_key(slot));
     runtime_binding(
-        &slots::slot_key(slot)
+        &slots::slot_key(slot, os)
             .keystroke()
             .expect("every slot key has a GPUI name"),
         gpui::NoAction,
@@ -169,14 +169,15 @@ fn open_settings_slot_unbinding(cx: &App) -> KeyBinding {
     )
 }
 
-/// The slot keys with the key context each requires, in GPUI's binding
-/// form so they match a keystroke and a focus path as the keymap would.
-/// They stay out of `bindings`: the launcher's key rule matches them.
-fn slot_keys(cx: &App) -> Vec<KeyBinding> {
+/// The slot keys of `os` with the key context each requires, in GPUI's
+/// binding form so they match a keystroke and a focus path as the keymap
+/// would. They stay out of `bindings`: the launcher's key rule matches
+/// them.
+fn slot_keys(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
     ALL_SLOTS
         .map(|slot| {
             runtime_binding(
-                &slots::slot_key(slot)
+                &slots::slot_key(slot, os)
                     .keystroke()
                     .expect("every slot key has a GPUI name"),
                 RunSlot(slot),
@@ -188,9 +189,10 @@ fn slot_keys(cx: &App) -> Vec<KeyBinding> {
 }
 
 /// The slot whose key `keystroke` is, if the key context on the focus
-/// path, `contexts` from the root down, holds for it.
+/// path, `contexts` from the root down, holds for it. The slot keys are
+/// those of the system the keys are bound for.
 fn slot_of(keystroke: &Keystroke, contexts: &[gpui::KeyContext], cx: &App) -> Option<Slot> {
-    slot_keys(cx).iter().find_map(|key| {
+    slot_keys(key_system(cx), cx).iter().find_map(|key| {
         let typed = key.match_keystrokes(std::slice::from_ref(keystroke)) == Some(false);
         let enabled = key
             .predicate()

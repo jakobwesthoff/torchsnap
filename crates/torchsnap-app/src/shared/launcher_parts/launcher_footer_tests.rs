@@ -17,6 +17,7 @@ fn state() -> FooterState {
             Action::unlabeled(Slot::Reveal),
         ],
         "Safari",
+        gpui::OperatingSystem::Mac,
     )
 }
 
@@ -66,6 +67,7 @@ fn long_hints() -> FooterState {
             long(Slot::OpenSettings),
         ],
         "Document",
+        gpui::OperatingSystem::Mac,
     )
 }
 

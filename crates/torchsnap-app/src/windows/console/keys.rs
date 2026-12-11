@@ -116,15 +116,17 @@ fn plain(key: PhysicalKey, command: Command) -> ConsoleKey {
     }
 }
 
-fn with_command(key: PhysicalKey, command: Command) -> ConsoleKey {
-    ConsoleKey {
-        combo: Combo::new(Modifiers::COMMAND, key),
-        command,
-    }
+fn with(combo: Combo, command: Command) -> ConsoleKey {
+    ConsoleKey { combo, command }
 }
 
-/// Every key of the console, in the order the strip shows them.
-pub fn table() -> Vec<KeyGroup> {
+/// Every key of the console on `os`, in the order the strip shows them.
+pub fn table(os: OperatingSystem) -> Vec<KeyGroup> {
+    let standard = Modifiers::cmd_or_ctrl(os);
+    let clear = match os {
+        OperatingSystem::Mac => Combo::new(Modifiers::COMMAND, PhysicalKey::Letter('K')),
+        _ => Combo::new(Modifiers::CONTROL, PhysicalKey::Letter('L')),
+    };
     vec![
         KeyGroup {
             label: "Select",
@@ -188,22 +190,24 @@ pub fn table() -> Vec<KeyGroup> {
         KeyGroup {
             label: "Clear",
             needs: Needs::Nothing,
-            keys: vec![with_command(PhysicalKey::Letter('K'), Command::Clear)],
+            keys: vec![with(clear, Command::Clear)],
         },
         KeyGroup {
             label: "Filter",
             needs: Needs::Nothing,
-            keys: vec![with_command(PhysicalKey::Letter('F'), Command::FocusFilter)],
+            keys: vec![with(
+                Combo::new(standard, PhysicalKey::Letter('F')),
+                Command::FocusFilter,
+            )],
         },
     ]
 }
 
 /// The window's own bindings on `os`, without the text field's. The keys
-/// of the table above go through `Combo`, which the hint strip draws, and
-/// bind the same on every system.
+/// of the table above go through `Combo`, which the hint strip draws.
 pub fn bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
     let mut bindings = focus_keys(CONTEXT).bindings(os);
-    bindings.extend(table().iter().flat_map(|group| &group.keys).map(|key| {
+    bindings.extend(table(os).iter().flat_map(|group| &group.keys).map(|key| {
         let keystroke = key
             .combo
             .keystroke()
@@ -221,10 +225,10 @@ pub struct Hint {
     pub label: &'static str,
 }
 
-/// The hints for the selected record, if any, and for a list that a
-/// source, operation or thread filter narrows, in table order.
-pub fn hints(selected: Option<&Record>, narrowed: bool) -> Vec<Hint> {
-    table()
+/// The hints on `os` for the selected record, if any, and for a list that
+/// a source, operation or thread filter narrows, in table order.
+pub fn hints(selected: Option<&Record>, narrowed: bool, os: OperatingSystem) -> Vec<Hint> {
+    table(os)
         .into_iter()
         .enumerate()
         .filter(|(_, group)| group.needs.met_by(selected, narrowed))

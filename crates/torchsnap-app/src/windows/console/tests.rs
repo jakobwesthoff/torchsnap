@@ -13,11 +13,20 @@ use torchsnap_ui::layout::hint_bar::hints_accessible;
 use torchsnap_ui::theme::Colors;
 
 fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellError> {
+    open_on(gpui::OperatingSystem::Mac, fake, cx)
+}
+
+/// Opens the console with the keys of `os` bound.
+fn open_on(
+    os: gpui::OperatingSystem,
+    fake: &Arc<FakeConsole>,
+    cx: &mut TestAppContext,
+) -> Result<(), ShellError> {
     let port: Arc<dyn ConsolePort> = fake.clone();
     cx.update(|cx| {
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::keymap::bind(os, cx);
     });
     crate::shell::testing::open(OpenRequest::Console, cx)
 }
@@ -192,6 +201,65 @@ fn the_clear_key_empties_the_port_and_the_list(cx: &mut TestAppContext) {
 
     assert_eq!(fake.clears(), 1);
     assert!(visual.debug_bounds("console-empty").is_some());
+}
+
+#[gpui::test]
+fn on_linux_ctrl_l_clears_and_ctrl_f_finds(cx: &mut TestAppContext) {
+    let fake = FakeConsole::new();
+    open_on(gpui::OperatingSystem::Linux, &fake, cx).expect("opens");
+    let (handle, visual) = window(cx);
+    feed(&fake, 1, 3, visual);
+    handle
+        .update(visual, |window, window_ctx, cx| {
+            window_ctx.focus(&window.focus, cx);
+        })
+        .expect("alive");
+
+    visual.simulate_keystrokes("cmd-k");
+    assert_eq!(fake.clears(), 0, "Super+K is no key on Linux");
+    visual.simulate_keystrokes("ctrl-l");
+    assert_eq!(fake.clears(), 1);
+
+    fake.send(vec![numbered(4, "alpha"), numbered(5, "beta")], 0);
+    visual.run_until_parked();
+    visual.simulate_keystrokes("ctrl-f");
+    visual.simulate_input("alp");
+    let shown = handle
+        .read_with(visual, |window, cx| window.snapshot(cx)["shown"].clone())
+        .expect("alive");
+    assert_eq!(shown, 1);
+
+    // The filter's own keys hold Ctrl too: select all, copy, paste back.
+    visual.simulate_keystrokes("ctrl-a ctrl-c");
+    assert_eq!(
+        visual.read_from_clipboard().and_then(|item| item.text()),
+        Some("alp".into())
+    );
+    visual.simulate_keystrokes("ctrl-a backspace ctrl-v");
+    let shown = handle
+        .read_with(visual, |window, cx| window.snapshot(cx)["shown"].clone())
+        .expect("alive");
+    assert_eq!(shown, 1);
+}
+
+#[test]
+fn on_linux_the_strip_names_the_linux_keys() {
+    let linux = gpui::OperatingSystem::Linux;
+    assert_eq!(
+        hints_accessible(
+            &keys::hints(None, false, linux)
+                .iter()
+                .map(hint_item)
+                .collect::<Vec<_>>(),
+            linux
+        ),
+        Accessible::labelled(
+            Role::Status,
+            "Up Arrow and Down Arrow, Select. Page Up and Page Down, Page. \
+             Home and End, First or last. W, Fit column. \
+             Control L, Clear. Control F, Filter"
+        )
+    );
 }
 
 #[gpui::test]
@@ -1112,7 +1180,7 @@ fn a_row_is_filled_by_its_selection_then_its_hover_and_otherwise_not_at_all() {
 // =========================================================
 
 fn table_keystrokes() -> Vec<String> {
-    keys::table()
+    keys::table(gpui::OperatingSystem::Mac)
         .iter()
         .flat_map(|group| {
             group.keys.iter().map(|key| {
@@ -1164,7 +1232,7 @@ fn the_table_has_the_keys_the_console_documents() {
 fn every_key_of_the_table_has_a_hint_and_every_hint_a_key() {
     let mut record = threaded_record();
     record.details = vec![torchsnap_base::console::Detail::text_named("request", "x")];
-    let hints = keys::hints(Some(&record), true);
+    let hints = keys::hints(Some(&record), true, gpui::OperatingSystem::Mac);
     let hinted: Vec<String> = hints
         .iter()
         .flat_map(|hint| {
@@ -1196,7 +1264,7 @@ fn threaded_record() -> Record {
 #[test]
 fn the_operation_hint_shows_only_for_a_record_with_an_operation() {
     let labels = |record: Option<&Record>| -> Vec<&'static str> {
-        keys::hints(record, false)
+        keys::hints(record, false, gpui::OperatingSystem::Mac)
             .iter()
             .map(|hint| hint.label)
             .collect()
@@ -1216,11 +1284,11 @@ fn the_operation_hint_shows_only_for_a_record_with_an_operation() {
 
 #[test]
 fn the_record_hints_show_only_while_a_record_is_selected() {
-    let without: Vec<&str> = keys::hints(None, false)
+    let without: Vec<&str> = keys::hints(None, false, gpui::OperatingSystem::Mac)
         .iter()
         .map(|hint| hint.label)
         .collect();
-    let with: Vec<&str> = keys::hints(Some(&operation_record()), false)
+    let with: Vec<&str> = keys::hints(Some(&operation_record()), false, gpui::OperatingSystem::Mac)
         .iter()
         .map(|hint| hint.label)
         .collect();
@@ -1254,7 +1322,7 @@ fn the_record_hints_show_only_while_a_record_is_selected() {
 #[test]
 fn the_details_hint_shows_only_for_a_record_with_details() {
     let has_hint = |record: &Record| {
-        keys::hints(Some(record), false)
+        keys::hints(Some(record), false, gpui::OperatingSystem::Mac)
             .iter()
             .any(|hint| hint.label == "Details")
     };
@@ -1263,7 +1331,7 @@ fn the_details_hint_shows_only_for_a_record_with_details() {
     record.details = vec![torchsnap_base::console::Detail::text_named("request", "x")];
     assert!(has_hint(&record));
     assert!(
-        !keys::hints(None, false)
+        !keys::hints(None, false, gpui::OperatingSystem::Mac)
             .iter()
             .any(|hint| hint.label == "Details")
     );
@@ -1272,7 +1340,7 @@ fn the_details_hint_shows_only_for_a_record_with_details() {
 #[test]
 fn the_show_all_hint_shows_only_while_a_filter_narrows_the_list() {
     let labels = |record: Option<&Record>, narrowed: bool| -> Vec<&'static str> {
-        keys::hints(record, narrowed)
+        keys::hints(record, narrowed, gpui::OperatingSystem::Mac)
             .iter()
             .map(|hint| hint.label)
             .collect()
@@ -1295,7 +1363,7 @@ fn the_show_all_hint_shows_only_while_a_filter_narrows_the_list() {
 
 #[test]
 fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
-    let hints = keys::hints(Some(&operation_record()), true);
+    let hints = keys::hints(Some(&operation_record()), true, gpui::OperatingSystem::Mac);
     let select = hints
         .iter()
         .find(|hint| hint.label == "Select")
@@ -1334,7 +1402,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
 fn the_strip_is_a_status_that_lists_every_hint() {
     assert_eq!(
         hints_accessible(
-            &keys::hints(None, false)
+            &keys::hints(None, false, gpui::OperatingSystem::Mac)
                 .iter()
                 .map(hint_item)
                 .collect::<Vec<_>>(),
@@ -1350,7 +1418,7 @@ fn the_strip_is_a_status_that_lists_every_hint() {
 }
 
 fn hint_shown(visual: &mut VisualTestContext, label: &str) -> bool {
-    let index = keys::table()
+    let index = keys::table(gpui::OperatingSystem::Mac)
         .iter()
         .position(|group| group.label == label)
         .expect("a group of that name");
@@ -1425,7 +1493,7 @@ fn the_strip_keeps_its_height_when_the_record_hints_appear(cx: &mut TestAppConte
 
 /// Every hint of the table with a record selected: the longest strip.
 fn hint_bounds(visual: &mut VisualTestContext) -> Vec<(usize, gpui::Bounds<gpui::Pixels>)> {
-    (0..keys::table().len())
+    (0..keys::table(gpui::OperatingSystem::Mac).len())
         .map(|index| {
             let selector: &'static str =
                 Box::leak(format!("console-hints-{index}").into_boxed_str());
@@ -3053,7 +3121,7 @@ fn the_thread_hint_shows_for_a_record_in_a_thread_and_the_thread_narrows_the_lis
 #[test]
 fn the_thread_hint_follows_the_selected_record_and_sits_after_the_operation_hint() {
     let labels = |record: Option<&Record>| -> Vec<&'static str> {
-        keys::hints(record, false)
+        keys::hints(record, false, gpui::OperatingSystem::Mac)
             .iter()
             .map(|hint| hint.label)
             .collect()

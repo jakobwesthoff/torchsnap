@@ -304,7 +304,9 @@ fn while_a_rows_question_waits_the_footer_names_only_escapes_cancel(cx: &mut Tes
     let (launcher, cx) = asking_launcher(&backend, "alpha", cx);
     press(cx, "cmd-backspace");
 
-    let footer = launcher.read_with(cx, |launcher, _| launcher.footer_state());
+    let footer = launcher.read_with(cx, |launcher, _| {
+        launcher.footer_state(gpui::OperatingSystem::Mac)
+    });
 
     assert_eq!(footer.primary, None);
     let labels: Vec<&str> = footer

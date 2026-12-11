@@ -256,7 +256,8 @@ impl Launcher {
         if self.confirm.is_some() {
             return confirmation_footer();
         }
-        let mut state = open.footer_state(window);
+        let os = torchsnap_ui::keys::key_system(cx);
+        let mut state = open.footer_state(window, os);
         // Return belongs to a focused control of the card then; on a link,
         // it opens the link, and the footer says where it goes.
         if in_content {
@@ -270,7 +271,7 @@ impl Launcher {
                     Some(link.host().to_owned())
                 });
             state.primary = link.map(|host| slots::Hint {
-                combo: slots::slot_key(Slot::Primary),
+                combo: slots::slot_key(Slot::Primary, os),
                 also: None,
                 label: format!("Opens {}", elided_host(&host)),
                 action: None,

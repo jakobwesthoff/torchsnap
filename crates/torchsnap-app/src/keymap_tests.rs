@@ -98,14 +98,16 @@ fn the_window_keys_on_linux_hold_ctrl() {
 }
 
 #[gpui::test]
-fn the_table_binds_every_key_of_the_console(cx: &mut TestAppContext) {
-    let table: Vec<(String, String)> = table_of(Mac, cx).iter().map(key_of).collect();
-    for binding in cx.update(|cx| windows::console::bindings(Mac, cx)) {
-        assert!(
-            table.contains(&key_of(&binding)),
-            "{} is missing from the table",
-            binding.action().name()
-        );
+fn the_table_binds_every_key_of_the_console_on_every_system(cx: &mut TestAppContext) {
+    for os in SYSTEMS {
+        let table: Vec<(String, String)> = table_of(os, cx).iter().map(key_of).collect();
+        for binding in cx.update(|cx| windows::console::bindings(os, cx)) {
+            assert!(
+                table.contains(&key_of(&binding)),
+                "{} is missing from the table on {os:?}",
+                binding.action().name()
+            );
+        }
     }
 }
 
@@ -115,8 +117,13 @@ fn the_table_has_every_key_of_the_text_field_once_on_every_system(cx: &mut TestA
         let table: Vec<(String, String)> = table_of(os, cx).iter().map(key_of).collect();
         for binding in text_field::keys().bindings(os) {
             let (keystroke, context) = key_of(&binding);
-            // Cmd+Backspace and Ctrl+U are bound under another context.
-            let expected = if keystroke == unparsed("cmd-backspace") {
+            // Cmd+Backspace, Ctrl+Backspace on Linux and Ctrl+U are bound
+            // under another context.
+            let delete_slot_key = match os {
+                Mac => unparsed("cmd-backspace"),
+                _ => unparsed("ctrl-backspace"),
+            };
+            let expected = if keystroke == delete_slot_key {
                 (keystroke, "TextField && !slot_delete".to_owned())
             } else if keystroke == unparsed("ctrl-u") {
                 (keystroke, "TextField && !detail_overflow".to_owned())

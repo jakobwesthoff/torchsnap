@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::stops::Stop;
 
-use gpui::{App, Context, Pixels, Point, SharedString, Task, Window};
+use gpui::{App, Context, OperatingSystem, Pixels, Point, SharedString, Task, Window};
 use torchsnap_builtin_gadgets::UserStamp;
 use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_gadget_ui::{SelectTarget, Selection};
@@ -394,10 +394,11 @@ impl OpenedView {
             .unwrap_or_default()
     }
 
-    /// The footer for the selected actionable: its filled slots.
-    pub(super) fn footer_state(&self, window: Option<&Window>) -> FooterState {
+    /// The footer for the selected actionable: its filled slots, with the
+    /// slot keys of `os`.
+    pub(super) fn footer_state(&self, window: Option<&Window>, os: OperatingSystem) -> FooterState {
         let (actions, title) = self.selected_actions(window);
-        FooterState::for_entry(&actions, &title)
+        FooterState::for_entry(&actions, &title, os)
     }
 
     /// Whether the last frame's detail is taller than its pane.

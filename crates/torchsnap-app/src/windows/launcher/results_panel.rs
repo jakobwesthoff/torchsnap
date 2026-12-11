@@ -186,7 +186,7 @@ impl Launcher {
                 text,
             }) => Some(LauncherFooter::warning(text.clone())),
             None => {
-                let state = self.footer_state();
+                let state = self.footer_state(torchsnap_ui::keys::key_system(cx));
                 (!state.is_empty()).then(|| LauncherFooter::hints(state))
             }
         };

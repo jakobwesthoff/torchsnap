@@ -1147,7 +1147,7 @@ fn the_footer_shows_the_slots_of_the_selected_actionable(cx: &mut TestAppContext
             launcher
                 .view
                 .as_ref()
-                .and_then(|open| open.footer_state(None).primary)
+                .and_then(|open| open.footer_state(None, gpui::OperatingSystem::Mac).primary)
                 .map(|hint| hint.label)
         })
     };
@@ -8167,7 +8167,7 @@ fn return_and_a_slot_key_on_a_disabled_row_run_nothing(cx: &mut TestAppContext) 
         launcher
             .view
             .as_ref()
-            .map(|open| open.footer_state(None))
+            .map(|open| open.footer_state(None, gpui::OperatingSystem::Mac))
             .expect("a view")
     });
     assert!(footer.primary.is_none(), "the footer offers nothing to run");

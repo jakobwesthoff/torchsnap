@@ -1027,7 +1027,9 @@ fn a_stale_view_takes_no_slot_key_and_names_none_in_the_footer(cx: &mut TestAppC
     cx.run_until_parked();
 
     assert!(port.inlines_run().is_empty());
-    let footer = launcher.read_with(cx, |launcher, _| launcher.footer_state());
+    let footer = launcher.read_with(cx, |launcher, _| {
+        launcher.footer_state(gpui::OperatingSystem::Mac)
+    });
     assert!(footer.is_empty(), "{footer:?}");
 }
 
@@ -1110,9 +1112,14 @@ fn the_footer_names_the_views_actions_while_it_is_selected(cx: &mut TestAppConte
     let view = calculator(1);
     let (launcher, cx) = answered(&port, rows(1), Some(view.clone()), cx);
 
-    let footer = launcher.read_with(cx, |launcher, _| launcher.footer_state());
+    let footer = launcher.read_with(cx, |launcher, _| {
+        launcher.footer_state(gpui::OperatingSystem::Mac)
+    });
 
-    assert_eq!(footer, FooterState::for_entry(&view.actions, &view.title));
+    assert_eq!(
+        footer,
+        FooterState::for_entry(&view.actions, &view.title, gpui::OperatingSystem::Mac)
+    );
 }
 
 #[gpui::test]

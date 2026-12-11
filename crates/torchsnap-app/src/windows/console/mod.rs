@@ -873,6 +873,7 @@ impl Render for ConsoleWindow {
                 keys::hints(
                     self.model.read(cx).selected_record().as_deref(),
                     self.model.read(cx).view().narrowed(),
+                    torchsnap_ui::keys::key_system(cx),
                 )
                 .iter()
                 .map(hint_item)

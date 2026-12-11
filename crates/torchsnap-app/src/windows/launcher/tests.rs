@@ -172,8 +172,18 @@ fn launcher_with_settings(
     store: Arc<crate::test_support::settings::FakeSettings>,
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
+    launcher_on(gpui::OperatingSystem::Mac, backend, store, cx)
+}
+
+/// Like `launcher_with_settings`, with the keys of `os` bound.
+fn launcher_on(
+    os: gpui::OperatingSystem,
+    backend: Arc<TestBackend>,
+    store: Arc<crate::test_support::settings::FakeSettings>,
+    cx: &mut TestAppContext,
+) -> (Entity<Launcher>, &mut VisualTestContext) {
     cx.update(|cx| {
-        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
+        crate::keymap::bind(os, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::test_support::settings::settings_model(store, cx);
         cx.set_global(
@@ -302,6 +312,85 @@ fn each_slot_key_runs_its_slot_when_filled(cx: &mut TestAppContext) {
         cx.simulate_keystrokes(key);
         assert_eq!(executed(&backend), [("app".to_owned(), slot)], "{key}");
     }
+}
+
+/// A launcher with the Linux keys bound.
+fn launcher_on_linux(
+    backend: Arc<TestBackend>,
+    cx: &mut TestAppContext,
+) -> (Entity<Launcher>, &mut VisualTestContext) {
+    launcher_on(
+        gpui::OperatingSystem::Linux,
+        backend,
+        crate::test_support::settings::FakeSettings::new([]),
+        cx,
+    )
+}
+
+#[gpui::test]
+fn each_slot_key_holds_ctrl_on_linux(cx: &mut TestAppContext) {
+    let backend = backend(entries(&[("app", &ALL_SLOTS)]));
+    let (launcher, cx) = launcher_on_linux(backend.clone(), cx);
+    type_query(&launcher, "app", cx);
+
+    let keys = [
+        ("enter", Slot::Primary),
+        ("ctrl-enter", Slot::Secondary),
+        ("ctrl-c", Slot::Copy),
+        ("ctrl-shift-r", Slot::Reveal),
+        ("ctrl-backspace", Slot::Delete),
+        ("ctrl-,", Slot::OpenSettings),
+    ];
+    for (key, slot) in keys {
+        cx.simulate_keystrokes(key);
+        assert_eq!(executed(&backend), [("app".to_owned(), slot)], "{key}");
+    }
+    // The macOS keys run nothing.
+    cx.simulate_keystrokes("cmd-enter cmd-c cmd-shift-r cmd-,");
+    assert!(executed(&backend).is_empty());
+}
+
+#[gpui::test]
+fn ctrl_backspace_deletes_the_entry_on_linux_only_when_it_has_a_delete_slot(
+    cx: &mut TestAppContext,
+) {
+    let backend = backend(entries(&[
+        ("with delete", &[Slot::Delete]),
+        ("without delete", &[]),
+    ]));
+    let (launcher, cx) = launcher_on_linux(backend.clone(), cx);
+
+    type_query(&launcher, "with delete", cx);
+    cx.simulate_keystrokes("ctrl-backspace");
+    assert_eq!(
+        executed(&backend),
+        [("with delete".to_owned(), Slot::Delete)]
+    );
+    launcher.read_with(cx, |launcher, _| {
+        assert_eq!(launcher.query, "with delete");
+    });
+
+    // Without a delete slot the key deletes a word of the query.
+    type_query(&launcher, "without delete", cx);
+    cx.simulate_keystrokes("ctrl-backspace");
+    assert!(executed(&backend).is_empty());
+    launcher.read_with(cx, |launcher, _| assert_eq!(launcher.query, "without "));
+}
+
+#[gpui::test]
+fn the_footer_on_linux_shows_the_linux_slot_keys(cx: &mut TestAppContext) {
+    let backend = backend(entries(&[("app", &[Slot::Primary, Slot::Copy])]));
+    let (launcher, cx) = launcher_on_linux(backend, cx);
+    type_query(&launcher, "app", cx);
+    let footer = launcher.read_with(cx, |launcher, cx| {
+        launcher.footer_state(torchsnap_ui::keys::key_system(cx))
+    });
+    let keys: Vec<Vec<String>> = footer
+        .hints
+        .iter()
+        .map(|hint| hint.combo.caps(gpui::OperatingSystem::Linux))
+        .collect();
+    assert_eq!(keys, [["Ctrl", "C"]]);
 }
 
 /// `keystroke` going down, as the platform reports it: `is_held` for a

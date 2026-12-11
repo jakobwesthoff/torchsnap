@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use gpui::TestAppContext;
+use torchsnap_ui::keys::KeySystem;
 use torchsnap_ui_kit::Slot;
 
 use super::*;
@@ -68,6 +69,7 @@ fn keystroke(keys: &str) -> Keystroke {
 
 #[gpui::test]
 fn a_slot_key_matches_while_its_context_holds_on_the_focus_path(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(KeySystem(OperatingSystem::Mac)));
     let field = focus_path(&["Launcher slot_delete", "TextField"]);
     let slot =
         |keys: &str, cx: &mut TestAppContext| cx.update(|cx| slot_of(&keystroke(keys), &field, cx));
@@ -76,6 +78,16 @@ fn a_slot_key_matches_while_its_context_holds_on_the_focus_path(cx: &mut TestApp
     assert_eq!(slot("cmd-c", cx), None, "no copy slot");
     assert_eq!(slot("a", cx), None);
     assert_eq!(slot("backspace", cx), None);
+}
+
+#[gpui::test]
+fn the_slot_keys_are_those_of_the_system_the_keys_are_bound_for(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(KeySystem(OperatingSystem::Linux)));
+    let field = focus_path(&["Launcher slot_delete", "TextField"]);
+    let slot =
+        |keys: &str, cx: &mut TestAppContext| cx.update(|cx| slot_of(&keystroke(keys), &field, cx));
+    assert_eq!(slot("ctrl-backspace", cx), Some(Slot::Delete));
+    assert_eq!(slot("cmd-backspace", cx), None);
 }
 
 #[gpui::test]

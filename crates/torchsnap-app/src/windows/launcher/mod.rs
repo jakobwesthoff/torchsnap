@@ -22,8 +22,8 @@ use std::sync::Arc;
 use torchsnap_ui_kit::{Icon, Slot};
 
 use gpui::{
-    App, Bounds, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, Pixels,
-    ScrollEvent, Subscription, Task, Window, canvas, prelude::*, px,
+    App, Bounds, Context, Entity, FocusHandle, Focusable, KeyContext, MouseButton, OperatingSystem,
+    Pixels, ScrollEvent, Subscription, Task, Window, canvas, prelude::*, px,
 };
 
 use torchsnap_control::snapshot::{LauncherSnapshot, SnapshotEntry, SnapshotView};
@@ -1410,12 +1410,13 @@ impl Launcher {
 
     // ---- layout ----
 
-    fn footer_state(&self) -> FooterState {
+    /// The footer of the selected entry, with the slot keys of `os`.
+    fn footer_state(&self, os: OperatingSystem) -> FooterState {
         if self.confirm.is_some() {
             return confirmation_footer();
         }
         self.selected_runnable()
-            .map(|target| FooterState::for_entry(&target.actions, &target.title))
+            .map(|target| FooterState::for_entry(&target.actions, &target.title, os))
             .unwrap_or_default()
     }
 

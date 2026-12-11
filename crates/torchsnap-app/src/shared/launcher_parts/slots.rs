@@ -7,6 +7,8 @@
 //! `src/launcher/actionSlots.ts` and `src/keybindings/platform.ts` at
 //! `7181e771` (macOS glyphs only).
 
+use gpui::OperatingSystem;
+
 use crate::ports::launcher::Action;
 use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey};
 use torchsnap_ui::layout::HintAction;
@@ -29,20 +31,21 @@ pub const ALL_SLOTS: [Slot; 6] = [
     Slot::OpenSettings,
 ];
 
-/// The key that runs each slot's action.
-pub fn slot_key(slot: Slot) -> Combo {
-    let command_shift = Modifiers {
-        command: true,
+/// The key that runs each slot's action on `os`: Cmd on macOS and Ctrl
+/// on Linux with the same keys.
+pub fn slot_key(slot: Slot, os: OperatingSystem) -> Combo {
+    let standard = Modifiers::cmd_or_ctrl(os);
+    let standard_shift = Modifiers {
         shift: true,
-        ..Modifiers::NONE
+        ..standard
     };
     let (modifiers, key) = match slot {
         Slot::Primary => (Modifiers::NONE, PhysicalKey::Enter),
-        Slot::Secondary => (Modifiers::COMMAND, PhysicalKey::Enter),
-        Slot::Copy => (Modifiers::COMMAND, PhysicalKey::Letter('C')),
-        Slot::Reveal => (command_shift, PhysicalKey::Letter('R')),
-        Slot::Delete => (Modifiers::COMMAND, PhysicalKey::Backspace),
-        Slot::OpenSettings => (Modifiers::COMMAND, PhysicalKey::Comma),
+        Slot::Secondary => (standard, PhysicalKey::Enter),
+        Slot::Copy => (standard, PhysicalKey::Letter('C')),
+        Slot::Reveal => (standard_shift, PhysicalKey::Letter('R')),
+        Slot::Delete => (standard, PhysicalKey::Backspace),
+        Slot::OpenSettings => (standard, PhysicalKey::Comma),
     };
     Combo::new(modifiers, key)
 }
@@ -106,9 +109,10 @@ pub struct FooterState {
 }
 
 impl FooterState {
-    pub fn for_entry(actions: &[Action], entry_title: &str) -> Self {
+    /// The footer with the slot keys of `os`.
+    pub fn for_entry(actions: &[Action], entry_title: &str, os: OperatingSystem) -> Self {
         let hint = |action: &Action| Hint {
-            combo: slot_key(action.slot),
+            combo: slot_key(action.slot, os),
             also: None,
             label: action_label(action, entry_title),
             action: Some(HintAction::new(RunSlot(action.slot))),
