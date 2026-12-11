@@ -32,10 +32,10 @@ GPUI 0.3.0 asks for server-side decorations when the compositor offers `xdg-deco
 - 2026-12-10, Jakob, after the overview (design: one `WindowChrome` in `torchsnap-ui` that asks GPUI's `window.window_decorations()` per window whether the system or the app draws the buttons; `TitleBar`, `WindowButtons`, `ClientFrame`; one `auxiliary_options` in the app): agreed. Title centred; Settings keeps no title. Drawn window buttons are no tab stops, recorded as an exception in the ADR. macOS keeps AppKit's drag and double click.
 - 2026-12-10, Jakob: the drawn buttons are our `Button::icon` with the heroicons `x-mark`, `minus`, `arrows-pointing-out` and `arrows-pointing-in`, placed by the desktop's `button-layout` (GPUI `App::button_layout()`), live when it changes. The look is Torchsnap's, the placement the system's.
 - 2026-12-10, Jakob: the Settings page keeps the same top strip free as the sidebar, so a drawn button on either side never sits over content; check that the macOS references do not change.
+- 2026-12-10, Jakob, after a mockup of six variants: the buttons have no background at rest and a grey icon (neutral step 11). On hover they take the accent's step 4 behind an icon in its step 11, the same tone as the sidebar's selection, in light and dark. Neither GNOME's filled grey circles nor traffic lights on Linux.
 - The registry registers `on_window_should_close` with `may_close`; today nothing does, so on Wayland Alt+F4 or the window menu would close an unfinished Welcome.
 
 ## Open questions
-
 
 - Whether the launcher, which has no title bar on any platform, needs anything on GNOME.
 
