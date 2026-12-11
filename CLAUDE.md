@@ -28,7 +28,7 @@
 - Work test-first. For a bug, write a regression test that reproduces
   it, run it and see it fail, then fix the code until it passes.
 - Keep every quality gate green on `main`: `just fmt-check`,
-  `just lint`, `just check`, `just test`. Clippy runs with
+  `just lint`, `just test`. Clippy runs with
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
 - The crates of the root workspace keep their direction (ADR 0033):
@@ -182,11 +182,11 @@ Record decisions in `docs/adr/`:
 
 - `just bundle` builds the release binary and assembles
   `target/bundle/Torchsnap.app`. The bundle is unsigned until
-  `just sign-bundle` runs, so lldb can attach to it (ADR 0024).
-- `just sign-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`,
+  `just signed-bundle` runs, so lldb can attach to it (ADR 0024).
+- `just signed-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`,
   ad-hoc), the hardened runtime and the entitlements in
-  `packaging/macos/Entitlements.plist` (ADR 0017). `just notarize-app`
-  and the DMG notarization of `release-build` go through
+  `packaging/macos/Entitlements.plist` (ADR 0017). `just notarized-bundle`
+  and the DMG notarization of `just signed-dmg` go through
   `tools/notarize`; it submits nothing for an ad-hoc identity or
   without credentials (ADR 0024). Variables and checks: README,
   "Signing macOS builds".
@@ -232,9 +232,9 @@ Record decisions in `docs/adr/`:
 - Never print or read the updater key or its password
   (`TORCHSNAP_UPDATER_KEY_PATH`, `TORCHSNAP_UPDATER_KEY_PASSWORD` or
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in `release.env`);
-  `release-build` sources the file in a subshell for the steps that need
-  it and passes the key by path.
-- Everyday builds make no update archive. `just rehearse-update` tries
+  `release-build` loads the file through `tools/with-release-env` for the
+  steps that need it and passes the key by path.
+- Everyday builds make no update archive. `tools/update-rehearsal` tries
   an update on this Mac with a throwaway key and a feed on 127.0.0.1; it
   needs a build with the `test-update-trust` feature, which no release
   recipe enables (ADR 0025). `TORCHSNAP_UPDATE_INTERVAL` (seconds)

@@ -4,9 +4,9 @@
 
 # Tests for the release recipes of just/release.just. The recipes run
 # for real, with `just`, in a scratch git repository: its Justfile imports
-# a copy of release.just and stubs the recipes the release calls
-# (`fullcycle`, `bundle`, `sign-bundle`, `notarize-app`), the tools of
-# `tools/` and the commands that need Apple, the network or GitHub
+# the real recipe files and stubs the recipes that build (`fullcycle` and
+# `bundle`), the tools of `tools/` and the commands that need Apple, the
+# network or GitHub
 # (`codesign`, `spctl`, `xcrun`, `security`, `cargo`, `curl`, `gh`,
 # `hdiutil`, which "mounts" a copy of the bundle). The
 # remote is a bare repository next to the scratch repository. Nothing
@@ -53,11 +53,16 @@ def today():
     return subprocess.run(["date", "+%F"], capture_output=True, text=True, check=True).stdout.strip()
 
 
+# The signing, DMG and release recipes are the real ones. Only the steps
+# that build something are stubbed, and the stubs come after the imports so
+# that they replace the real recipes of the same name.
 STUB_JUSTFILE = """\
+set allow-duplicate-recipes
+
 import 'just/release.just'
 import 'just/gadgets.just'
-
-BUNDLE_OUT := "target/bundle"
+import 'just/bundle.just'
+import 'just/macos.just'
 
 fullcycle:
     #!/usr/bin/env bash
@@ -80,19 +85,14 @@ bundle:
     chmod +x "$app/Contents/MacOS/torchsnap"
     if [ -n "${STUB_APPLEDOUBLE:-}" ]; then echo apple > "$app/Contents/MacOS/._stray"; fi
     if [ -n "${STUB_DIRTY:-}" ]; then echo changed >> CHANGELOG.md; fi
-
-sign-bundle:
-    #!/usr/bin/env bash
-    echo "sign-bundle identity=${APPLE_SIGNING_IDENTITY:-unset} api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
-
-notarize-app:
-    #!/usr/bin/env bash
-    echo "notarize-app api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
-    [ -z "${STUB_NOTARIZE_APP_FAIL:-}" ]
 """
 
 # Executables of the scratch `tools/` directory.
 TOOLS = {
+    "list-helpers": """\
+#!/usr/bin/env bash
+echo "torchsnap-compile-helper app.torchsnap.compile-helper"
+""",
     "build-dmg": """\
 #!/usr/bin/env bash
 echo "build-dmg $*" >> "$STUB_LOG"
@@ -104,6 +104,7 @@ done
     "notarize": """\
 #!/usr/bin/env bash
 echo "notarize $* api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+case "$1" in *.zip) [ -z "${STUB_NOTARIZE_APP_FAIL:-}" ] || exit 1 ;; esac
 exit "${STUB_NOTARIZE_EXIT:-0}"
 """,
     "verify-bundle": """\
@@ -283,12 +284,17 @@ class ReleaseCase(unittest.TestCase):
             write_executable(self.stubs / name, text)
         for name, text in TOOLS.items():
             write_executable(self.repo / "tools" / name, text)
+        # The real tools: `with-release-env` keeps the credentials out of the
+        # build, and `check-notarized` runs the checks of a notarized app.
+        for name in ("with-release-env", "check-notarized"):
+            write_executable(self.repo / "tools" / name, (REPO / "tools" / name).read_text())
         binary = self.scratch / "binary"
         write_executable(binary, APP_BINARY)
         self.binary = binary
 
         (self.repo / "just").mkdir(exist_ok=True)
-        shutil.copy(RELEASE_JUST, self.repo / "just/release.just")
+        for name in ("release", "bundle", "macos"):
+            shutil.copy(REPO / f"just/{name}.just", self.repo / f"just/{name}.just")
         (self.repo / "Justfile").write_text(STUB_JUSTFILE)
         (self.repo / "packaging/updater").mkdir(parents=True)
         (self.repo / "packaging/updater/pubkey.txt").write_text("PUBKEY\n")
@@ -457,9 +463,8 @@ class BuildHappyPathTest(ReleaseCase):
     def test_the_steps_run_in_the_documented_order(self):
         self.build()
         order = [
-            "cargo-api-check", "fullcycle", "bundle", "sign-bundle", "notarize-app", "cargo-run",
-            "verify-update", "build-dmg", "codesign", "notarize ",
-            "xcrun stapler validate -q target/release-dist/Torchsnap.dmg",
+            "cargo-api-check", "fullcycle", "bundle ", "codesign", "notarize ", "cargo-run",
+            "verify-update", "build-dmg", "xcrun stapler validate -q target/bundle/Torchsnap.dmg",
             "hdiutil attach", "hdiutil detach", "release-feed",
         ]
         positions = [self.index_of(step) for step in order]
@@ -468,7 +473,7 @@ class BuildHappyPathTest(ReleaseCase):
     def test_the_update_archive_is_checked_by_the_binary_it_contains(self):
         self.build()
         [call] = self.calls_starting("verify-update")
-        archive = "target/release-dist/Torchsnap.app.tar.gz"
+        archive = "target/bundle/Torchsnap.app.tar.gz"
         self.assertEqual(call, f"verify-update --verify-update {archive} {archive}.sig {VERSION}")
 
     def test_the_archive_has_one_top_level_directory(self):
@@ -483,13 +488,14 @@ class BuildHappyPathTest(ReleaseCase):
         self.build()
         checks = self.calls_starting("verify-bundle")
         self.assertEqual(len(checks), 3, checks)
-        self.assertTrue(all(c.endswith("--signed --stapled --check-helpers") for c in checks), checks)
+        # The signed bundle is checked as it is signed, before it has a ticket.
+        self.assertEqual(checks[0], "verify-bundle target/bundle/Torchsnap.app --signed --check-helpers")
+        self.assertTrue(all(c.endswith("--signed --stapled --check-helpers") for c in checks[1:]), checks)
         mountpoint, _ = self.attach_call()
         paths = [c.split()[1] for c in checks]
-        self.assertEqual(paths[0], "target/bundle/Torchsnap.app")
         self.assertTrue(paths[1].endswith("/Torchsnap.app") and not paths[1].startswith("target/"), paths)
         self.assertEqual(paths[2], f"{mountpoint}/Torchsnap.app")
-        self.assertEqual(len(self.calls_starting("spctl -a -vv -t exec")), 3)
+        self.assertEqual(len(self.calls_starting("spctl -a -vv -t exec")), 2)
         self.assertEqual(len(self.calls_starting("spctl -a -vv -t open --context context:primary-signature")), 1)
 
     def test_the_dmg_is_mounted_read_only_and_detached_once(self):
@@ -498,20 +504,21 @@ class BuildHappyPathTest(ReleaseCase):
         self.assertIn(" -readonly ", attach)
         self.assertIn(" -nobrowse ", attach)
         mountpoint, image = self.attach_call()
-        self.assertEqual(image, "target/release-dist/Torchsnap.dmg")
+        self.assertEqual(image, "target/bundle/Torchsnap.dmg")
         self.assertEqual(mountpoint.parent, self.tmp)
         self.assertEqual(self.calls_starting("hdiutil detach"), [f"hdiutil detach {mountpoint}"])
         self.assertFalse(mountpoint.exists(), "the mount directory is removed")
 
     def test_the_dmg_is_signed_notarized_and_stapled(self):
         self.build()
-        dmg = "target/release-dist/Torchsnap.dmg"
+        dmg = "target/bundle/Torchsnap.dmg"
         self.assertIn(f"build-dmg --app target/bundle/Torchsnap.app --out {dmg}", self.calls())
-        [sign] = self.calls_starting("codesign")
+        [sign] = [c for c in self.calls_starting("codesign") if c.endswith(f" {dmg}") and "--verify" not in c]
         self.assertIn(f"--sign {IDENTITY} {dmg}", sign)
         self.assertIn("--timestamp", sign)
-        [notarize] = self.calls_starting("notarize ")
+        [notarize] = [c for c in self.calls_starting("notarize ") if f" {dmg} " in c]
         self.assertTrue(notarize.startswith(f"notarize {dmg} --staple {dmg}"), notarize)
+        self.assertEqual((self.dist / "Torchsnap.dmg").read_bytes(), (self.repo / dmg).read_bytes())
 
     def test_the_feed_gets_the_pubkey_file_and_the_minimum_macos(self):
         self.build()
@@ -540,6 +547,33 @@ class BuildHappyPathTest(ReleaseCase):
         self.commit_and_push()
         result = self.build("0.17.0-beta.1", STUB_APP_VERSION="0.17.0-beta.1", STUB_BUNDLE_VERSION="0.17.0-beta.1")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
+class UpdateArchiveTest(ReleaseCase):
+    """`update-archive` on its own, with its dependencies."""
+
+    def make_archive(self, **env):
+        self.assertEqual(self.run_plain("bundle", **env).returncode, 0)
+        return self.run_plain("update-archive", **env)
+
+    def test_the_archive_and_its_signature_are_left_in_the_bundle_directory(self):
+        result = self.make_archive()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig"):
+            self.assertTrue((self.repo / "target/bundle" / name).is_file(), name)
+        self.assertFalse(self.dist.exists(), "only release-build stages a release")
+
+    def test_the_signer_is_built_before_the_notarization_and_the_credentials(self):
+        self.make_archive()
+        build = self.index_of("cargo build --release --quiet -p torchsnap-sign-update")
+        self.assertLess(build, self.index_of("notarize "))
+        self.assertLess(build, self.index_of("cargo run"))
+
+    def test_a_failing_notarization_stops_before_the_archive(self):
+        result = self.make_archive(STUB_NOTARIZE_APP_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls_starting("cargo run"), [])
 
 
 @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
@@ -744,11 +778,14 @@ class BuildCredentialsTest(ReleaseCase):
 
     def test_signing_and_notarizing_run_with_credentials(self):
         self.build()
-        [sign] = self.calls_starting("sign-bundle")
-        self.assertIn(f"identity={IDENTITY}", sign)
-        self.assertIn("api_key=KEYID", sign)
-        self.assertIn("api_key=KEYID", self.calls_starting("notarize-app")[0])
-        self.assertIn("api_key=KEYID", self.calls_starting("notarize ")[0])
+        # The signing identity reaches codesign, the notary key reaches the
+        # tool that submits, and the build before them has neither.
+        signings = [c for c in self.calls_starting("codesign") if "--force" in c]
+        self.assertTrue(signings)
+        self.assertTrue(all(f"--sign {IDENTITY}" in c for c in signings), signings)
+        notarizations = self.calls_starting("notarize ")
+        self.assertEqual(len(notarizations), 2, notarizations)
+        self.assertTrue(all("api_key=KEYID" in c for c in notarizations), notarizations)
 
     def test_the_update_signer_gets_the_key_by_path_and_the_password_by_environment(self):
         self.build()
@@ -774,7 +811,7 @@ class BuildCredentialsTest(ReleaseCase):
 
     def test_a_missing_credential_file_fails(self):
         self.env_file.unlink()
-        self.assert_build_fails(self.build(), "not found (see README")
+        self.assert_build_fails(self.build(), "APPLE_SIGNING_IDENTITY is set neither in the release file nor")
 
     def test_each_missing_variable_is_named(self):
         for var in (
@@ -783,7 +820,7 @@ class BuildCredentialsTest(ReleaseCase):
         ):
             with self.subTest(var=var):
                 self.write_env_file(drop=(var,))
-                self.assert_build_fails(self.build(), f"{var} is not set")
+                self.assert_build_fails(self.build(), f"{var} is set neither in the release file nor")
 
     def test_a_missing_password_fails_and_either_variable_name_works(self):
         self.write_env_file(drop=("TAURI_SIGNING_PRIVATE_KEY_PASSWORD",))
@@ -914,7 +951,7 @@ class BuildFailureTest(ReleaseCase):
         self.assert_build_fails(self.build(STUB_STAPLE_FAIL="1"), "has no stapled ticket")
 
     def test_a_rejected_bundle_check_fails(self):
-        self.assert_build_fails(self.build(STUB_VERIFY_BUNDLE_FAIL="1"), "tools/verify-bundle rejects")
+        self.assert_build_fails(self.build(STUB_VERIFY_BUNDLE_FAIL="1"), "recipe `signed-bundle` failed")
 
     def test_a_bundle_with_another_version_fails(self):
         self.assert_build_fails(self.build(STUB_BUNDLE_VERSION="0.16.0"), "reports version 0.16.0")
@@ -958,13 +995,13 @@ class BuildFailureTest(ReleaseCase):
     def test_a_failed_notarization_of_the_app_fails(self):
         self.assert_build_fails(self.build(STUB_NOTARIZE_APP_FAIL="1"), "")
         self.assertEqual(self.calls_starting("cargo run"), [])
+        self.assertEqual(self.calls_starting("build-dmg"), [])
 
     def test_a_failed_notarization_of_the_dmg_fails(self):
         self.assert_build_fails(self.build(STUB_NOTARIZE_EXIT="1"), "")
 
     def test_a_build_that_changes_a_tracked_file_fails(self):
         self.assert_build_fails(self.build(STUB_DIRTY="1"), "the build changed tracked files")
-        self.assertEqual(self.calls_starting("cargo run"), [])
 
     def test_a_stale_staging_directory_is_replaced(self):
         self.dist.mkdir(parents=True)
@@ -1142,7 +1179,7 @@ class PublishPrereleaseTest(ReleaseCase):
 def recipe_body(name):
     """The shell body of a recipe, `{{ ... }}` replaced by a placeholder word."""
     text = RELEASE_JUST.read_text()
-    match = re.search(rf"^{re.escape(name)}(?: [^\n]*)?:\n((?:    [^\n]*\n|\n)+)", text, re.MULTILINE)
+    match = re.search(rf"^{re.escape(name)}(?: [^:\n]*)?:[^\n]*\n((?:    [^\n]*\n|\n)+)", text, re.MULTILINE)
     assert match, name
     lines = [line[4:] if line.startswith("    ") else line for line in match.group(1).splitlines()]
     return re.sub(r"\{\{[^}]*\}\}", "placeholder", "\n".join(lines) + "\n")
@@ -1171,7 +1208,7 @@ class RecipeTextTest(unittest.TestCase):
                 self.assertTrue((REPO / path).exists(), f"just/release.just names {path}, which does not exist")
 
     def test_the_credential_file_is_never_read_out_loud(self):
-        for name in (BUILD, PUBLISH):
+        for name in (BUILD, PUBLISH, "update-archive", "release-check", "release-check-credentials"):
             body = recipe_body(name)
             self.assertNotRegex(body, r"(cat|echo|printf)[^\n|]*\$\{?(env_file|TORCHSNAP_UPDATER_KEY_PATH|APPLE_API_KEY_PATH)")
             self.assertNotRegex(body, r"set -x|set -.*x\b")
@@ -1180,7 +1217,8 @@ class RecipeTextTest(unittest.TestCase):
         shellcheck = shutil.which("shellcheck")
         if not shellcheck:
             self.skipTest("needs shellcheck")
-        for name in (BUILD, PUBLISH, REAL_RECIPE):
+        for name in (BUILD, PUBLISH, REAL_RECIPE, "update-archive", "release-check",
+                     "release-check-gadget-api", "release-check-credentials"):
             with self.subTest(recipe=name):
                 result = subprocess.run(
                     [shellcheck, "-s", "bash", "-"], input=recipe_body(name), capture_output=True, text=True

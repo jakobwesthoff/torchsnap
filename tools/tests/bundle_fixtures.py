@@ -8,6 +8,7 @@
 
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -30,6 +31,13 @@ def helper_executables():
         [str(LIST_HELPERS), "--executables"], check=True, capture_output=True, text=True
     )
     return listing.stdout.split()
+
+
+def recipe_dependencies(justfile_text, name):
+    """The dependencies listed on the header line of recipe `name`, in order."""
+    header = re.search(rf"^{re.escape(name)}(?: [^:\n]*)?:([^\n]*)$", justfile_text, re.MULTILINE)
+    assert header, f"recipe {name} not found"
+    return header.group(1).split()
 
 
 def manifest_entries(path=MANIFEST):

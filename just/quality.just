@@ -68,33 +68,26 @@ test-gadget name *args:
 # `target/coverage/`: an HTML report to browse and an `lcov.info` for
 # tools that check single lines. It stays out of `fullcycle`, and needs
 # cargo-llvm-cov and the `llvm-tools` rustup component (`just doctor`
-# checks both). `coverage-crates` covers the root workspace (core,
-# platform, markdown, ui, app and the release tool). The gadget
-# workspace has no coverage recipe. Like `test-workspace`, it builds and
-# stages the gadgets first and requires their builds.
+# checks both). It covers the root workspace (core, platform, markdown,
+# ui, app and the release tool). The gadget workspace has no coverage
+# recipe. Like `test-workspace`, it builds and stages the gadgets first
+# and requires their builds. The clean comes first because a report built
+# on top of earlier runs' leftovers in the llvm-cov target maps counts
+# onto lines that no longer hold that code.
 
-# Write test coverage reports for the Rust crates
-coverage: coverage-crates
-
-# Write test coverage reports for the root workspace (core, platform, markdown, ui, app).
-# The clean comes first because a report built on top of earlier runs'
-# leftovers in the llvm-cov target maps counts onto lines that no longer
-# hold that code.
-coverage-crates: build-gadgets stage-bundled-gadgets
+# Write test coverage reports for the root workspace (core, platform, markdown, ui, app)
+coverage: build-gadgets stage-bundled-gadgets
     cargo llvm-cov clean --workspace
     TORCHSNAP_REQUIRE_GADGET_BUILDS=1 cargo llvm-cov --workspace --no-report
     cargo llvm-cov report --summary-only
     cargo llvm-cov report --html --output-dir target/coverage/crates
     cargo llvm-cov report --lcov --output-path target/coverage/crates/lcov.info
 
-# The root workspace's compile check is `lint-workspace-clippy` in `just
-# lint`: clippy compiles everything `cargo check` does, with the same
-# targets and features, and running both makes each rebuild the
-# workspace crates' metadata after the other. `check-workspace` stays as
-# a recipe of its own for a quick compile without lints.
-
-# Check compilation (WIT + WASM gadgets)
-check: check-wit check-gadgets
+# There is no recipe that only compiles: `lint-workspace-clippy` compiles
+# everything `cargo check` does, with the same targets and features, and
+# running both makes each rebuild the workspace crates' metadata after the
+# other. The WIT is parsed by the SDK and the runtime on every build, and
+# `build-gadgets` compiles every gadget for wasm in `test-workspace`.
 
 # The crates of the core family and `torchsnap-platform` have no UI toolkit and no
 # macOS-only code outside `cfg(target_os = "macos")`, so they must
@@ -158,7 +151,7 @@ lint: lint-workspace lint-gadgets lint-shell
 # backlog; deliberately kept items carry a targeted `#[allow(...)]`.
 
 # The gadgets/ workspace defaults to wasm32-wasip2 via
-# `.cargo/config.toml`. Clippy runs on the host triple instead — the
+# `.cargo/config.toml`. Clippy runs on the host triple instead, the
 # same compilation mode `test-gadgets` uses — so `--all-targets` also
 # lints the `#[cfg(test)]` code, which only ever builds host-native.
 # Detecting the host triple from `rustc -vV` keeps this portable
@@ -168,6 +161,7 @@ lint: lint-workspace lint-gadgets lint-shell
 lint-gadgets: lint-gadgets-clippy lint-gadgets-docs
 
 # Lint gadget crates with clippy (forces host target over the wasm32-wasip2 default)
+[private]
 lint-gadgets-clippy:
     cd gadgets && cargo clippy --workspace --all-targets --target "$(rustc -vV | sed -n 's|host: ||p')" -- -D warnings
 
@@ -176,6 +170,7 @@ lint-gadgets-clippy:
 # tests use, documents the same items as wasm32-wasip2.
 
 # Build the gadget crates' docs, private items included, with rustdoc warnings denied (host target)
+[private]
 lint-gadgets-docs:
     cd gadgets && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items --target "$(rustc -vV | sed -n 's|host: ||p')"
 
@@ -189,25 +184,18 @@ lint-shell:
     tools/lint-shell
 
 # Format everything (Rust + WASM gadgets + WIT)
-fmt: fmt-workspace fmt-gadgets fmt-wit
-
-# Format gadget crates (cargo fmt)
-fmt-gadgets:
+fmt: fmt-wit
+    cargo fmt --all
     cargo fmt --manifest-path gadgets/Cargo.toml --all
 
 # Check formatting without writing (Rust + WASM gadgets + WIT)
-fmt-check: fmt-check-workspace fmt-check-gadgets fmt-check-wit
-
-# Check gadget crate formatting
-fmt-check-gadgets:
+fmt-check: fmt-check-wit
+    cargo fmt --all --check
     cargo fmt --manifest-path gadgets/Cargo.toml --all --check
 
 # The audit recipe queries the advisory database over the network, so
 # it stays out of `fullcycle`. It checks every lockfile before failing,
 # so one advisory does not hide the others.
-
-# Check Rust dependencies against published security advisories
-audit: audit-crates
 
 # The root workspace's lockfile and the gadget workspace lockfile cover
 # the code that ships. The fixture crates under
@@ -215,7 +203,7 @@ audit: audit-crates
 # are not audited.
 
 # Check the root and gadget Cargo lockfiles against the RustSec database
-audit-crates:
+audit:
     #!/usr/bin/env bash
     set -uo pipefail
     status=0
@@ -225,14 +213,11 @@ audit-crates:
     done
     exit "$status"
 
-# The last step is `bundle-smoke` (`bundle.just`): it assembles a debug
+# The last step is `bundle-smoke` (`macos.just`): it assembles a debug
 # bundle and checks it, so a broken assembly shows on every push and not
-# at release time. Signing, notarization and the DMG stay out of it.
+# at release time. Signing, notarization and the DMG stay out of it. The
+# steps are dependencies, so they run in this order and a step that two
+# of them need runs once.
 
-# Run the full quality cycle: format check, lint, compile check, test, bundle smoke test
-fullcycle:
-    just fmt-check
-    just lint
-    just check
-    just test
-    just bundle-smoke
+# Run the full quality cycle: format check, lint, test, bundle smoke test
+fullcycle: fmt-check lint test bundle-smoke

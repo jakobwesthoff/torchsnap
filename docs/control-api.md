@@ -424,7 +424,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"view.trace","params":{"since":41}}' \
 ```
 
 `tools/bench-view` types a query, reads these steps and prints the time of
-each interval (`just bench-view`).
+each interval.
 
 ---
 

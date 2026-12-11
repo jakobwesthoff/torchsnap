@@ -2,11 +2,9 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Checks of `just test-target`, `just test-unit` and `just test-repeat`. A
-# stub `cargo` first on PATH records each argument, so the recipes run in
-# a second without building anything. `test-repeat` hands over to
-# `tools/test-repeat`, which `test_test_repeat.py` checks; here only the
-# hand-over is checked.
+# Checks of the test recipes that pass arguments on to cargo. A stub `cargo`
+# first on PATH records each argument, so the recipes run in a second
+# without building anything.
 
 import os
 import pathlib
@@ -61,14 +59,6 @@ class TestSelectionRecipes(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertEqual(calls, [["nextest", "run", "--workspace", "--no-fail-fast", "-E",
                                   "rdeps(torchsnap-ui) | rdeps(torchsnap-base)"]])
-
-    def test_test_repeat_hands_the_count_the_selection_and_the_names_to_the_tool(self):
-        process, calls = self.run_with_stub_cargo("test-repeat", "3", "torchsnap-base", "paths::a", "paths::b")
-        # The tool calls the stub with the selection, then finds no test
-        # executable in its empty output and stops.
-        self.assertEqual(process.returncode, 2, process.stderr)
-        self.assertEqual(calls, [["test", "-p", "torchsnap-base", "--lib", "--no-run",
-                                  "--message-format=json-render-diagnostics"]])
 
     def test_test_visual_runs_the_selection_the_nextest_group_holds(self):
         process, calls = self.run_with_stub_cargo("test-visual")

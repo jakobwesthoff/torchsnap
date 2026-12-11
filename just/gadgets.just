@@ -84,6 +84,7 @@ package-gadget name:
 # recompile the app for a gadget build that changed nothing (ADR 31).
 
 # Stage whitelisted gadgets into target/bundled-gadgets/ for the app bundle
+[private]
 stage-bundled-gadgets:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -120,23 +121,6 @@ stage-bundled-gadgets:
         archives+=("gadgets/$id.torchsnap")
     done
     tools/stage-bundled-archives "$stage" "${archives[@]}"
-
-# Cargo resolves the workspace from the `gadgets/` directory and
-# `gadgets/.cargo/config.toml` supplies the wasm32-wasip2 target by
-# default, so no explicit `--target` flag is needed here.
-
-# Check every WASM gadget in the gadgets/ workspace (including gadget-sdk)
-check-gadgets:
-    cd gadgets && cargo check --workspace
-
-# The `name` argument matches the gadget's *directory* name (e.g.
-# `hello-world`), which differs from the crate name
-# (`hello-world-gadget`); `--manifest-path` takes a path, so we stay
-# directory-based for caller ergonomics.
-
-# Check that a single WASM gadget compiles
-check-gadget name:
-    cd gadgets && cargo check --manifest-path "{{ name }}/Cargo.toml"
 
 # Each fixture is a standalone wasm32-wasip2 crate under
 # `crates/torchsnap-gadget-runtime/tests/fixtures/`; this recipe compiles them and copies the
@@ -208,6 +192,7 @@ fmt-wit:
     mv "$wit/torchsnap-gadget.wit.new" "$wit/torchsnap-gadget.wit"
 
 # Check WIT formatting without writing
+[private]
 fmt-check-wit:
     #!/usr/bin/env bash
     set -euo pipefail

@@ -5,13 +5,24 @@
 # This file provides an environment health check that verifies all
 # required and optional external tools are installed.
 
-# Check that all required external tools are installed
+# The sections for macOS only (the app toolchain, the DMG tools) are
+# skipped elsewhere, and a missing optional tool is reported without
+# failing the run. `doctor` stays out of `fullcycle`: it runs when a
+# machine is set up or a recipe fails for a missing program.
+
+# Check that the external tools of this platform are installed
 doctor:
     #!/usr/bin/env bash
     set -euo pipefail
     missing=0
+    optional_missing=0
+    optional=0
     ok=0
-    green=$'\033[32m' red=$'\033[31m' reset=$'\033[0m'
+    green=$'\033[32m' red=$'\033[31m' yellow=$'\033[33m' reset=$'\033[0m'
+    macos=0
+    if [ "{{ os() }}" = macos ]; then
+        macos=1
+    fi
 
     check() {
         local cmd="$1" purpose="$2" install="$3"
@@ -31,6 +42,10 @@ doctor:
                 printf "  ${green}✓${reset}  %-14s installed\n" "$cmd"
             fi
             ok=$((ok + 1))
+        elif [ "$optional" = 1 ]; then
+            printf "  ${yellow}-${reset}  %-14s missing — %s\n" "$cmd" "$purpose"
+            [ -n "$install" ] && printf "     %-14s install: %s\n" "" "$install"
+            optional_missing=$((optional_missing + 1))
         else
             printf "  ${red}✗${reset}  %-14s missing — %s\n" "$cmd" "$purpose"
             [ -n "$install" ] && printf "     %-14s install: %s\n" "" "$install"
@@ -73,10 +88,10 @@ doctor:
         missing=$((missing + 1))
     fi
 
-    # `just fullcycle` ends in `bundle-smoke`, which collects the licence
-    # texts of the Rust crates and demands the cargo-about version pinned
-    # in `packaging/licences` (`tools/generate-licences`).
-    check cargo-about "collect the Rust crates' licence texts in \`just bundle-smoke\`, so in \`just fullcycle\`" "just install-cargo-about"
+    # The bundle recipes collect the licence texts of the Rust crates and
+    # demand the cargo-about version pinned in `packaging/licences`
+    # (`tools/generate-licences`).
+    check cargo-about "collect the Rust crates' licence texts in the bundle recipes" "just install-cargo-about"
     if command -v cargo-about &>/dev/null; then
         pinned=$(tr -d '[:space:]' < packaging/licences/cargo-about-version)
         found=$(cargo-about --version 2>&1 | head -1 || true)
@@ -93,25 +108,27 @@ doctor:
 
     # GPUI compiles its Metal shaders with Xcode's `metal`, which on
     # macOS 26 is a separate download.
-    echo ""
-    echo "macOS app toolchain:"
-    # `check` would take the first flag that prints something, and
-    # xcodebuild answers `--version` with an error bundle path.
-    if xcode=$(xcodebuild -version 2>/dev/null | sed -n 1p) && [ -n "$xcode" ]; then
-        printf "  ${green}✓${reset}  %-14s %s\n" "xcodebuild" "$xcode"
-        ok=$((ok + 1))
-    else
-        printf "  ${red}✗${reset}  %-14s missing — Xcode, for the Metal shaders of GPUI and the app icon\n" "xcodebuild"
-        printf "     %-14s install: %s\n" "" "install Xcode from the App Store"
-        missing=$((missing + 1))
-    fi
-    if xcrun metal --version &>/dev/null; then
-        printf "  ${green}✓${reset}  %-14s installed\n" "metal"
-        ok=$((ok + 1))
-    else
-        printf "  ${red}✗${reset}  %-14s missing — Metal shader compiler of GPUI\n" "metal"
-        printf "     %-14s install: %s\n" "" "xcodebuild -downloadComponent MetalToolchain"
-        missing=$((missing + 1))
+    if [ "$macos" = 1 ]; then
+        echo ""
+        echo "macOS app toolchain:"
+        # `check` would take the first flag that prints something, and
+        # xcodebuild answers `--version` with an error bundle path.
+        if xcode=$(xcodebuild -version 2>/dev/null | sed -n 1p) && [ -n "$xcode" ]; then
+            printf "  ${green}✓${reset}  %-14s %s\n" "xcodebuild" "$xcode"
+            ok=$((ok + 1))
+        else
+            printf "  ${red}✗${reset}  %-14s missing — Xcode, for the Metal shaders of GPUI and the app icon\n" "xcodebuild"
+            printf "     %-14s install: %s\n" "" "install Xcode from the App Store"
+            missing=$((missing + 1))
+        fi
+        if xcrun metal --version &>/dev/null; then
+            printf "  ${green}✓${reset}  %-14s installed\n" "metal"
+            ok=$((ok + 1))
+        else
+            printf "  ${red}✗${reset}  %-14s missing — Metal shader compiler of GPUI\n" "metal"
+            printf "     %-14s install: %s\n" "" "xcodebuild -downloadComponent MetalToolchain"
+            missing=$((missing + 1))
+        fi
     fi
 
     echo ""
@@ -134,14 +151,18 @@ doctor:
     check magick      "app and tray icons (ImageMagick 7)" "brew install imagemagick"
     check curl        "download the DuckDuckGo bang database"    "brew install curl"
 
-    echo ""
-    echo "Release (only \`just release-build\` and the DMG recipes need these):"
-    check uv          "run dmgbuild and the tool tests that need packages" "brew install uv"
+    # `dmgbuild` runs through uv.
+    if [ "$macos" = 1 ]; then
+        echo ""
+        echo "Release (only \`just release-build\` and the DMG recipes need these):"
+        check uv          "run dmgbuild and the tool tests that need packages" "brew install uv"
+    fi
 
     echo ""
     echo "Optional:"
+    optional=1
     check cargo-audit "check Cargo lockfiles in \`just audit\`" "cargo install cargo-audit --locked"
-    check cargo-llvm-cov "Rust coverage reports in \`just coverage-crates\`" "cargo install cargo-llvm-cov --locked"
+    check cargo-llvm-cov "Rust coverage reports in \`just coverage\`" "cargo install cargo-llvm-cov --locked"
 
     # cargo-llvm-cov reads the profiles with rustup's llvm-tools, which
     # `rust-toolchain.toml` does not list, so checkouts and CI that never
@@ -150,16 +171,16 @@ doctor:
         printf "  ${green}✓${reset}  %-14s installed\n" "llvm-tools"
         ok=$((ok + 1))
     else
-        printf "  ${red}✗${reset}  %-14s missing — rustup component for \`just coverage-crates\`\n" "llvm-tools"
+        printf "  ${yellow}-${reset}  %-14s missing — rustup component for \`just coverage\`\n" "llvm-tools"
         printf "     %-14s install: %s\n" "" "rustup component add llvm-tools"
-        missing=$((missing + 1))
+        optional_missing=$((optional_missing + 1))
     fi
 
     echo ""
     bg_green=$'\033[42;30m' bg_red=$'\033[41;37m'
     echo ""
     if [ "$missing" -eq 0 ]; then
-        printf "${bg_green} All %d tools found. ${reset}\n" "$ok"
+        printf "${bg_green} All required tools found, %d optional missing. ${reset}\n" "$optional_missing"
     else
         printf "${bg_red} %d found, %d missing. ${reset}\n" "$ok" "$missing"
         exit 1

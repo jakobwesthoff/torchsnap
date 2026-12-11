@@ -551,7 +551,7 @@ then exits with 0, or with 1 and the reason. `tools/verify-bundle
 2. Add its row to `packaging/helpers.toml`: `name`, `package`
    (`torchsnap-helper-<name>`) and the code signing `identifier`.
    `tools/list-helpers` checks the row, and the recipes, `tools/bundle-app`,
-   `just sign-bundle`, `tools/verify-bundle` and the update rehearsal read
+   `just signed-bundle`, `tools/verify-bundle` and the update rehearsal read
    the table. `tools/tests/test_list_helpers.py` fails for a helper crate
    with a `main.rs` that the table does not list.
 3. Add the crate to the architecture rules (`CORE_FAMILY_LAYERS` in
@@ -644,7 +644,8 @@ no pack build there.
 ## Licences of the Rust crates
 
 `just bundle` and `just bundle-smoke` run `just stage-rust-licences`
-after their builds. It calls `tools/generate-licences`, which runs
+before their builds, as part of the resources they depend on. It fetches
+the crates of every platform first, since cargo-about runs offline, then calls `tools/generate-licences`, which runs
 cargo-about for the app crate and the `gadgets/` workspace and writes
 `target/licences/rust-crates.txt`, shipped as
 `licenses/Rust-crates.txt` (ADR 42). `just install` installs the pinned
@@ -1243,7 +1244,7 @@ Welcome's last page needs the mascot pack in the scene's resource directory
 
 ## Test executables and kache
 
-`just test-target`, `just test-unit` and `just test-repeat` build only the
+`just test-target`, `just test-unit` and `tools/test-repeat` build only the
 test executable a run needs, and `just test-affected` runs only the
 crates a change reaches; the README's [Building and testing
 efficiently](../README.md#building-and-testing-efficiently) has the

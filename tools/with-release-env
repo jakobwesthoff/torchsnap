@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Run a command with the release credentials in its environment.
+#
+# The signing identity, the notarization key and the updater key live in
+# a file outside the repository (README, "Releasing"): `release.env` in
+# `~/.config/torchsnap/`, or the file `TORCHSNAP_RELEASE_ENV` names. The
+# file is read here, in this process, and the command replaces it, so the
+# credentials reach that command and its children and nothing else. The
+# recipes that build wrap only the steps that sign, notarize or sign an
+# update, and so the build never sees a password.
+#
+# A variable the caller has set already wins over the file, so a single
+# run can sign with another identity. Without a file the command runs with
+# the caller's environment alone: the signing recipes then sign ad hoc and
+# the notarization recipes skip, as they do without any credentials.
+#
+# Usage:
+#   tools/with-release-env <command> [argument...]
+#
+
+set -euo pipefail
+
+[ "$#" -gt 0 ] || { echo "usage: with-release-env <command> [argument...]" >&2; exit 2; }
+
+env_file="${TORCHSNAP_RELEASE_ENV:-${HOME:-}/.config/torchsnap/release.env}"
+
+if [ -f "$env_file" ]; then
+    # Sourcing the file overwrites what the caller exported, so the
+    # caller's exports are applied again afterwards.
+    caller_environment=$(export -p)
+    set -a
+    # shellcheck disable=SC1090
+    source "$env_file"
+    set +a
+    eval "$caller_environment"
+fi
+
+exec "$@"

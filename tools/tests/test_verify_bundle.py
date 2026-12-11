@@ -45,7 +45,7 @@ class VerifyCase(fx.BundleCase):
         path.write_bytes(plistlib.dumps(plist))
 
     def sign(self, entitlements=ENTITLEMENTS, runtime=True, helper_args=None):
-        """Sign as `just sign-bundle` does: each helper with the
+        """Sign as `just signed-bundle` does: each helper with the
         identifier of its table row, the hardened runtime and no
         entitlements (or with `helper_args` instead), then the app."""
         listing = subprocess.run([str(fx.LIST_HELPERS), "--signing"],

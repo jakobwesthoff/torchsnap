@@ -1,7 +1,7 @@
 # The helper executables the app starts, one row per kind of helper
 # (`torchsnap_base::helper::Helper`). `tools/list-helpers` reads and
 # checks this table for the build recipes, `tools/bundle-app`,
-# `just sign-bundle`, `tools/verify-bundle` and `tools/update-rehearsal`.
+# `just signed-bundle`, `tools/verify-bundle` and `tools/update-rehearsal`.
 #
 # name:       `Helper::NAME`; the executable is `torchsnap-helper-<name>`.
 # package:    the cargo package that builds it, `torchsnap-helper-<name>`.

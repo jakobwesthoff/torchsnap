@@ -5,7 +5,7 @@
 # Tests for the parts of tools/update-rehearsal that need no app: the
 # socket location, the feed edits of each variant, the control client
 # and the phase polling. The tool has no `.py` suffix, so it is loaded
-# by path. The full rehearsal itself is `just rehearse-update`.
+# by path. The full rehearsal itself is `tools/update-rehearsal`.
 
 import importlib.machinery
 import importlib.util

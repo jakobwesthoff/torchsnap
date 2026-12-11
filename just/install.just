@@ -15,6 +15,7 @@ install: assets install-crates install-cargo-about install-nextest
 # since `cargo install` would build a second one beside it.
 
 # Install cargo-nextest unless one is on PATH
+[private]
 install-nextest:
     command -v cargo-nextest >/dev/null || cargo install --locked cargo-nextest
 
@@ -22,6 +23,7 @@ install-nextest:
 # independently because the two trees target different triples.
 
 # Fetch Rust dependencies for the root and gadgets/ workspaces
+[private]
 install-crates:
     cargo fetch --locked --manifest-path Cargo.toml
     cargo fetch --locked --manifest-path gadgets/Cargo.toml

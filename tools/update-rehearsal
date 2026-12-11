@@ -278,7 +278,7 @@ def build_binary(args):
 
 
 def assemble_bundle(binary, version, out):
-    """An ad-hoc signed bundle, signed as `just sign-bundle` signs, whose
+    """An ad-hoc signed bundle, signed as `just signed-bundle` signs, whose
     helpers pass the app's `--check-helpers` mode."""
     run([str(REPO / "tools/bundle-app"), "--binary", str(binary), "--version", version, "--out", str(out)])
     app = out / "Torchsnap.app"

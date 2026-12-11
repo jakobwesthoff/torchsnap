@@ -11,16 +11,12 @@ import 'just/gadgets.just'
 import 'just/start.just'
 import 'just/quality.just'
 import 'just/assets.just'
-import 'just/bangs.just'
 import 'just/doctor.just'
 import 'just/maintenance.just'
-import 'just/tools.just'
 import 'just/workspace.just'
-
 import 'just/bundle.just'
-import 'just/sign.just'
-import 'just/dmg.just'
-import 'just/rehearse.just'
+import 'just/macos.just'
+import 'just/linux.just'
 
 # Show available recipes
 default:
