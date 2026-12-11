@@ -22,8 +22,8 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todo 01KMH12N6QN7N3MTE2ABQP9ZQ9).
 11. Moved out of the first release by decision 11 in section 6. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todos 01M9ATM3C8290YX8X7CW79MY5F (Finder labels, decision) and 01M9FYQ1EZTJTRPB98AHVV9G8Z (the rest).
 12. Command capability on Linux: a macOS `PATH` is fixed in the code (`command.rs:1126`). Todo 01M5DN71VBN0H0AVSQT2GMDK49 (decision).
-13. Update check that only notifies with a download link. Todo 01M9FYQ215FQZ8YMJ0S95GERH8.
-14. Awake gadget hidden on Linux. Todo 01M9FYQ1KS4SPCB9MZJSMJVQ5A.
+13. Update check that only notifies with a download link. Done, ADR 86.
+14. Awake gadget hidden on Linux. Done, ADR 84.
 
 ### Should have
 
@@ -111,7 +111,7 @@ What a Linux release needs:
 3. `verify-bundle`, `bundle-app`, `fullcycle` (its last step `bundle-smoke` fails on Linux, todo 01M7H1W2BGH7N08DN985Q25S4Y) need Linux variants, and the `just` recipes need platform gating (todo 01M9076G6Z74M9XNGHZAR0T2T7 reworks them).
 4. Licences: `tools/generate-licences` and `packaging/licences/about.toml` already cover the shipped crates; check that the Linux target adds no crate outside the accepted list (GPUI's Linux backends pull wayland, x11rb, ashpd, wgpu). `THIRD-PARTY-NOTICES` and the emoji font (OFL-1.1) travel with the package.
 5. Signing: macOS signing and notarisation do not apply. The update archive signature does. A package signature (deb, rpm, AppImage) would be new.
-6. Update feed: add a `linux-x86_64` platform entry, a Linux archive name in `tools/release-feed`, and a notify-only path (decided for the first release, todo 01M9FYQ215FQZ8YMJ0S95GERH8; a Linux `BundleInstaller` stays open in 01KMH1AH0J1C2CX7PA39RMP7K0). Until then the update window reports "not running from an app bundle and cannot update itself. Download the new version instead." (`torchsnap-updates/src/location.rs`, `NotInBundle`).
+6. Update feed: add a `linux-x86_64` platform entry, a Linux archive name in `tools/release-feed`, and a notify-only path (the client is done, ADR 86; the `linux-x86_64` entry and the archive name in `tools/release-feed` are in todo 01M9FYQ1AQRSPYT5TRHR0ADQ75; a Linux `BundleInstaller` stays open in 01KMH1AH0J1C2CX7PA39RMP7K0).
 7. Gadget API snapshot (`just api-snapshot`) and `release-check-version` are platform independent.
 8. Architectures: macOS ships arm64 only (CLAUDE.md). Linux ships x86_64 first (section 6). The 2026-10 testbed used Raspberry Pi OS arm64 (todo 01M7H1W2BGH7N08DN985Q25S4Y).
 
@@ -171,10 +171,10 @@ Filed on 2026-12-10, adjusted to the decisions of section 6. All carry *Part of*
 6. 01M9FYQ1697BA58S218GZG9FMS, "Write the Linux clipboard service and the login item" (platform, feature). Not part of the plan, should have.
 7. 01M9FYQ1AQRSPYT5TRHR0ADQ75, "Build, bundle and verify a Linux release" (project, feature, `needs-discussion` for the CI question).
 8. 01M9FYQ1EZTJTRPB98AHVV9G8Z, "Show the macOS-only wording per platform" (ui, improvement, blocked by the Finder labels decision).
-9. 01M9FYQ1KS4SPCB9MZJSMJVQ5A, "Hide the Awake gadget on Linux" (gadgets, improvement), and 01M9FYQ1RDCQDH2Q8JNNBHEEZ4, "Add a keep-awake backend for the Awake gadget on Linux" (gadgets, feature, `needs-discussion`, not part of the plan).
+9. "Hide the Awake gadget on Linux" (done, ADR 84), and 01M9FYQ1RDCQDH2Q8JNNBHEEZ4, "Add a keep-awake backend for the Awake gadget on Linux" (gadgets, feature, `needs-discussion`, not part of the plan).
 10. 01M9FYQ1WMYRJ0BG7Y04W34HX9, "Show the Torchsnap tray through StatusNotifierItem on Linux" (platform, feature, `horizon: someday`: step 2, not part of the plan).
 11. The todo for reaching Settings and Quit without a tray is not filed. The commands exist already, so the second-start behaviour is part of item 4 and the checks are in 01KMH12N6QN7N3MTE2ABQP9ZQ9.
-12. 01M9FYQ215FQZ8YMJ0S95GERH8, "Check for updates on Linux and notify with a download link" (backend, feature).
+12. "Check for updates on Linux and notify with a download link" (done, ADR 86).
 13. 01M9FYQ25CPHQJ30KT0M8TGB9N, "Choose and package the Linux app icon" (project, feature, `needs-discussion`).
 
 ## 6. Decisions

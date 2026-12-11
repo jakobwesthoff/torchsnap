@@ -18,7 +18,3 @@ The Awake gadget starts and stops a session that keeps the system from sleeping,
 ## Open questions
 
 - Which of the two, and whether the choice depends on the desktop. Neither was tried.
-
-## Relations
-
-- Relates to: [Hide the Awake gadget on Linux](01M9FYQ1KS4SPCB9MZJSMJVQ5A-hide-the-awake-gadget-on-linux.md)
