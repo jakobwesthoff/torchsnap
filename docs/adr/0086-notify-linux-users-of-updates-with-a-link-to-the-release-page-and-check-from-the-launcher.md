@@ -8,6 +8,8 @@ Accepted
 
 Amends [25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap](0025-deliver-updates-through-a-signed-feed-on-torchsnap-app-with-an-own-client-that-installs-by-the-atomic-swap.md)
 
+Amended by [90. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0090-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
+
 ## Context
 
 ADR 25 describes an update client for macOS: it reads the feed's
@@ -26,8 +28,7 @@ of an update after "Later".
 **Lockstep releases.** macOS and Linux release every version for both
 systems. The feed gets a signed `linux-x86_64` entry (the AppImage of
 the version and its minisign signature with the update key). Writing that
-entry belongs to the Linux release work (todo
-`01M9FYQ1AQRSPYT5TRHR0ADQ75-build-bundle-and-verify-a-linux-release.md`),
+entry belongs to the Linux release work (ADR 90),
 not to the client.
 
 **`UpdateTarget`.** One value in `torchsnap-updates` says what the client

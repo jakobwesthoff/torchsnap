@@ -50,9 +50,8 @@ names no fallback on macOS.
 
 **macOS.** The macOS bundle does not ship the font. It is not in
 `ResourceName::ALL`, the list of the names every install ships, which
-the macOS bundle check uses. The Linux package recipe has to copy the
-font, which does not exist yet (todo
-`01M9FYQ1AQRSPYT5TRHR0ADQ75-build-bundle-and-verify-a-linux-release.md`).
+the macOS bundle check uses. The Linux bundle copies the font
+(ADR 90).
 
 **The screenshot harness.** On Linux the harness registers the font
 from the checkout (`assets/fonts/TorchsnapEmoji.ttf`) and panics when

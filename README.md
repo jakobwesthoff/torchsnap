@@ -115,10 +115,22 @@ Common recipes (run `just --list` for the full set):
   the release binary and the helpers and assembles
   `target/bundle/Torchsnap.app`, then checks it with
   `tools/verify-bundle --check-paths --check-helpers`. The bundle is
-  unsigned; see [Signing macOS builds](#signing-macos-builds).
+  unsigned; see [Signing macOS builds](#signing-macos-builds). On Linux
+  it assembles the install prefix `target/bundle/torchsnap/` (ADR 0078)
+  and checks it with `tools/verify-bundle --platform linux
+  --check-glibc --check-helpers --check-paths`. The glibc check fails
+  for a binary built on a system newer than Debian 12, so the Linux
+  release is built in the container, `just linux-container bundle`
+  (podman or Docker; `packaging/linux/Containerfile`). `just tarball` and
+  `just appimage` pack the prefix on Linux. The recipes need
+  `cargo-about` (`just install-cargo-about`), `readelf` and
+  `desktop-file-validate`; `just doctor` checks for them.
 - `just bundle-smoke` does the same with the debug binaries, into
-  `target/bundle-smoke/`, and skips the path check. `just fullcycle`
-  ends with it. On Linux it only prints that there is no bundle yet.
+  `target/bundle-smoke/`, and skips the path check (and on Linux the
+  glibc check). `just fullcycle` ends with it.
+- `just app-icon-linux` rebuilds the Linux icon in
+  `packaging/linux/icons/` from the app icon. It needs `rsvg-convert`
+  (librsvg); the outputs are tracked.
 - `just build-gadget <name>` rebuilds a single gadget under
   `gadgets/<name>/` and repackages it as `<name>.torchsnap`.
 - `just test-gadget <name>` runs the tests of the gadget under
@@ -385,7 +397,10 @@ DMG. `xcrun stapler validate <app or dmg>` confirms the stapled ticket.
 
 Releases are built, notarized and published from a Mac, not from CI, so
 no signing credentials are stored in GitHub (ADR 0024). Each release
-carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0024).
+carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0024), and the
+Linux files `Torchsnap-x86_64.AppImage` (with its `.sig`) and
+`Torchsnap-x86_64.tar.gz` (ADR 0090). The Linux files are built first, on
+a Linux machine; see [The Linux files](#the-linux-files).
 
 ### One-time setup
 
@@ -420,9 +435,30 @@ carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0024).
   and allowed to start workflows in `jakobwesthoff/torchsnap-web` and
   `jakobwesthoff/homebrew-tap`.
 
+### The Linux files
+
+The Mac signs and publishes the release, so it never builds the Linux
+files itself. They are built on a Linux machine with podman or Docker, in
+the container of `packaging/linux/Containerfile` (ADR 0090), from the
+commit the release is made from:
+
+1. On the Linux machine, with `main` equal to `origin/main` and the
+   release file and updater key there (see One-time setup):
+   `just release-build-linux <version>`. It builds the AppImage and the
+   tarball in the container, signs the AppImage inside it (the release
+   file and the updater key are mounted read-only) and stages the two
+   files, the signature and `linux.json` (version, commit and SHA-256 of
+   both files) in `target/release-dist-linux/`.
+2. Copy `target/release-dist-linux/` to the same place in the checkout
+   on the Mac.
+3. `just release-build <version>` on the Mac refuses to start unless
+   those files are there, belong to this version and this commit and
+   match their checksums.
+
 ### Making a release
 
 The steps run in this order; each one checks what the earlier ones left.
+Build the Linux files first (previous section).
 
 1. Set the new version in `crates/torchsnap-app/Cargo.toml` and update
    its entry in `Cargo.lock` (for example with `cargo check`).
@@ -461,8 +497,9 @@ The steps run in this order; each one checks what the earlier ones left.
    archive and inside the DMG (mounted read-only), and stages in
    `target/release-dist/`:
    `Torchsnap.dmg`, the update archive `Torchsnap.app.tar.gz` with its
-   `.sig`, and `release.json`, the update feed written by
-   `tools/release-feed` (ADR 0025). It needs network access to Apple's
+   `.sig`, the three Linux files, and `release.json`, the update feed
+   written by `tools/release-feed` (ADR 0025) with the `darwin-aarch64`
+   and the `linux-x86_64` entry. It needs network access to Apple's
    timestamp and notarization services. Leave the working tree alone
    while it runs: it refuses to stage a build that changed tracked
    files.
@@ -470,9 +507,9 @@ The steps run in this order; each one checks what the earlier ones left.
    the next: `release-publish` only publishes what was staged for the
    current commit.
 6. `just release-publish <version>` tags `v<version>`, pushes the tag and
-   creates the GitHub release "Torchsnap <version>" with those four
+   creates the GitHub release "Torchsnap <version>" with those seven
    files. The notes are the CHANGELOG section plus the installation link
-   and the DMG's SHA-256. For a stable version it then starts the
+   and the SHA-256 of the DMG, the AppImage and the tarball. For a stable version it then starts the
    torchsnap-web deploy (`gh workflow run deploy.yml -R
    jakobwesthoff/torchsnap-web`) and waits for the feed to serve the
    new version (`TORCHSNAP_FEED_POLL_TIMEOUT`, 1200 seconds by default,

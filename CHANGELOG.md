@@ -28,6 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then `.local/bin` and `.local/share/flatpak/exports/bin` in the home
   folder. The folders of a call lie in Torchsnap's run directory
   instead of `/tmp`.
+- Torchsnap for Linux is released as an AppImage and a tarball for x86_64.
+  The tarball has `install.sh` and `uninstall.sh`, which install into
+  `~/.local` without root, with a launcher entry, the app icon and the
+  `.torchsnap` file type. The AppImage registers nothing on the system.
+  Neither bundles system libraries.
+- The update feed has a `linux-x86_64` entry, so Linux apps are told of a
+  new version with a link to its release page.
 
 ### Changed
 

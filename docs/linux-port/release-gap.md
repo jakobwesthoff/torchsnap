@@ -18,7 +18,7 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 6. Single instance and control socket location: done. The guard of the shared `unix` module of `torchsnap-platform` runs on Linux, with both sockets in `$XDG_RUNTIME_DIR/app.torchsnap`. A plain second start toggles the launcher, `--show-launcher` shows it (ADR 79).
 7. Log directory: done. The log, `crash.log`, `settings.json` and the compiled gadget code lie in the XDG directories on Linux (ADR 0077).
 8. Emoji: GPUI draws Fedora's COLRv1 emoji font as nothing. Todo 01M8EWTF5R9N7EMTY3XVZXP87B.
-9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry, as an AppImage and a tarball. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ25CPHQJ30KT0M8TGB9N (icon).
+9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry, as an AppImage and a tarball. Done in ADR 90.
 10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todo 01KMH12N6QN7N3MTE2ABQP9ZQ9).
 11. Moved out of the first release by decision 11 in section 6. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todos 01M9ATM3C8290YX8X7CW79MY5F (Finder labels, decision) and 01M9FYQ1EZTJTRPB98AHVV9G8Z (the rest).
 12. Command capability on Linux: done (ADR 0087), a per-system `CommandProfile` with a Linux `PATH`, the run directory as spawn base and the session keys.
@@ -34,7 +34,7 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 - Key capture for the shortcut recorder (`KeyCapture`, unsupported). Part of todo 01M7H1W2BGH7N08DN985Q25S4Y.
 - `.torchsnap` file type registration. Todos 01M399736658AFGK6XV4AB68WR and 01M399736658AFGK6XV4AB68WS.
 - CI job that builds the app on Linux. Todo 01KMH1WKMSRENPK98DBKHCQ3CC.
-- Visual assets for Linux (icon packaging): todo 01M9FYQ25CPHQJ30KT0M8TGB9N. The remaining missing assets (Windows tray icon, README banner, social preview) are todo 01KMH1H2B95JVTFK76HWYD80KE.
+- Visual assets for Linux (icon packaging): done in ADR 90. The remaining missing assets (Windows tray icon, README banner, social preview) are todo 01KMH1H2B95JVTFK76HWYD80KE.
 
 ### Later
 
@@ -106,12 +106,12 @@ What macOS does today (sources in `CLAUDE.md`, `just/`, `tools/`, `packaging/mac
 
 What a Linux release needs:
 
-1. A `bundle`-like recipe for Linux that assembles the layout of ADR 78 (`bin/`, `share/torchsnap/`). Files: the same resource list without `.icns` and `Assets.car`; an SVG or PNG icon set (`assets/app-icon/snappy-emblem-flat.svg` is the likely candidate, not final, todo 01M9FYQ25CPHQJ30KT0M8TGB9N), a `.desktop` file, a MIME XML, and the emoji font `assets/fonts/TorchsnapEmoji.ttf` as `share/torchsnap/fonts/TorchsnapEmoji.ttf` with `assets/fonts/NotoColorEmoji-OFL.txt` (the macOS bundle does not ship it). Todo 01M9FYQ1AQRSPYT5TRHR0ADQ75.
+1. A `bundle`-like recipe for Linux that assembles the layout of ADR 78 (`bin/`, `share/torchsnap/`). Files: the same resource list without `.icns` and `Assets.car`; an SVG or PNG icon set (`assets/app-icon/snappy-emblem-flat.svg` was the likely candidate; the icon is `aurora-rise`, ADR 90), a `.desktop` file, a MIME XML, and the emoji font `assets/fonts/TorchsnapEmoji.ttf` as `share/torchsnap/fonts/TorchsnapEmoji.ttf` with `assets/fonts/NotoColorEmoji-OFL.txt` (the macOS bundle does not ship it). Done in ADR 90.
 2. Build environment. This machine is Fedora (`Linux 7.2 fc45`); the Tauri build was verified on Fedora 43 (todo 01M7H1W2BGH7N08DN985Q25S4Y). GPUI's wgpu renderer builds Vulkan and GLES backends (`gpui_renderer_wgpu-0.3.0/Cargo.toml:167-173`), so users need a working GPU driver. The glibc a release links against is set by the build machine; a container on the oldest supported distro fixes it (my recommendation, not in the repo).
 3. `verify-bundle` and `bundle-app` need Linux variants. The `just` recipes got their platform gating on 2026-12-11: `fullcycle` runs on Linux through a `[linux] bundle-smoke` placeholder in `just/linux.just`.
 4. Licences: `tools/generate-licences` and `packaging/licences/about.toml` already cover the shipped crates; check that the Linux target adds no crate outside the accepted list (GPUI's Linux backends pull wayland, x11rb, ashpd, wgpu). `THIRD-PARTY-NOTICES` and the emoji font (OFL-1.1) travel with the package.
 5. Signing: macOS signing and notarisation do not apply. The update archive signature does. A package signature (deb, rpm, AppImage) would be new.
-6. Update feed: add a `linux-x86_64` platform entry, a Linux archive name in `tools/release-feed`, and a notify-only path (the client is done, ADR 86; the `linux-x86_64` entry and the archive name in `tools/release-feed` are in todo 01M9FYQ1AQRSPYT5TRHR0ADQ75; a Linux `BundleInstaller` stays open in 01KMH1AH0J1C2CX7PA39RMP7K0).
+6. Update feed: add a `linux-x86_64` platform entry, a Linux archive name in `tools/release-feed`, and a notify-only path (the client is done, ADR 86; the `linux-x86_64` entry and the archive name in `tools/release-feed` are in ADR 90; a Linux `BundleInstaller` stays open in 01KMH1AH0J1C2CX7PA39RMP7K0).
 7. Gadget API snapshot (`just api-snapshot`) and `release-check-version` are platform independent.
 8. Architectures: macOS ships arm64 only (CLAUDE.md). Linux ships x86_64 first (section 6). The 2026-10 testbed used Raspberry Pi OS arm64 (todo 01M7H1W2BGH7N08DN985Q25S4Y).
 
@@ -127,7 +127,7 @@ Lessons from `origin/linux-testbed` that still apply:
 
 ## 4. Todo review
 
-The verdicts below were applied on 2026-12-10, adjusted to the decisions of section 6: the build todo no longer blocks its dependants (the app builds on Linux), "Support in-app updates on Linux and Windows" is now "Install updates in place on Linux and Windows", and the Linux icon part of the visual assets todo is split into 01M9FYQ25CPHQJ30KT0M8TGB9N (the todo is now "Add the missing visual assets for Windows, the README and GitHub"). The CI todo is `needs-discussion` since its release-build part overlaps with the open CI question in section 6.
+The verdicts below were applied on 2026-12-10, adjusted to the decisions of section 6: the build todo no longer blocks its dependants (the app builds on Linux), "Support in-app updates on Linux and Windows" is now "Install updates in place on Linux and Windows", and the Linux icon part of the visual assets todo is split into the todo "Choose and package the Linux app icon" (the todo is now "Add the missing visual assets for Windows, the README and GitHub"). The CI todo is `needs-discussion` since its release-build part overlaps with the open CI question in section 6.
 
 | Todo | Verdict | Reason and change |
 | --- | --- | --- |
@@ -168,13 +168,13 @@ Filed on 2026-12-10, adjusted to the decisions of section 6. All carry *Part of*
 4. 01M9FYQ0X8AW8P8DVCND87Z4WS, "Guard the single instance on Linux and forward the launch" (platform, feature). Done, ADR 79.
 5. "Put the log, settings and regenerable files in their XDG directories" (backend, bug). Done (ADR 0077).
 6. 01M9FYQ1697BA58S218GZG9FMS, "Write the Linux clipboard service and the login item" (platform, feature). Not part of the plan, should have.
-7. 01M9FYQ1AQRSPYT5TRHR0ADQ75, "Build, bundle and verify a Linux release" (project, feature, `needs-discussion` for the CI question).
+7. "Build, bundle and verify a Linux release" (project, feature, `needs-discussion` for the CI question).
 8. 01M9FYQ1EZTJTRPB98AHVV9G8Z, "Show the macOS-only wording per platform" (ui, improvement, blocked by the Finder labels decision).
 9. "Hide the Awake gadget on Linux" (done, ADR 84), and 01M9FYQ1RDCQDH2Q8JNNBHEEZ4, "Add a keep-awake backend for the Awake gadget on Linux" (gadgets, feature, `needs-discussion`, not part of the plan).
 10. 01M9FYQ1WMYRJ0BG7Y04W34HX9, "Show the Torchsnap tray through StatusNotifierItem on Linux" (platform, feature, `horizon: someday`: step 2, not part of the plan).
 11. The todo for reaching Settings and Quit without a tray is not filed. The commands exist already, so the second-start behaviour is part of item 4 and the checks are in 01KMH12N6QN7N3MTE2ABQP9ZQ9.
 12. "Check for updates on Linux and notify with a download link" (done, ADR 86).
-13. 01M9FYQ25CPHQJ30KT0M8TGB9N, "Choose and package the Linux app icon" (project, feature, `needs-discussion`).
+13. "Choose and package the Linux app icon" (project, feature, `needs-discussion`).
 
 ## 6. Decisions
 
@@ -197,6 +197,6 @@ Made on 2026-12-10 (asqr 01M9FY0HXCJ45BKR145PRTPSE5, and in chat).
 ## 7. Still open
 
 - Emoji: whether the missing COLRv1 drawing can be fixed without patching GPUI, and whether Torchsnap can detect an installed emoji font that GPUI can render and use it before it falls back to the shipped font. Recorded in todo 01M8EWTF5R9N7EMTY3XVZXP87B.
-- Release builds in CI (decision 9): ADR 0024 keeps every signing key and token off GitHub, and the update feed is signed (ADR 0025). CI would either need the updater key as a secret, or CI builds the artifact only and the local release step verifies it and signs the feed. Recorded in todo 01M9FYQ1AQRSPYT5TRHR0ADQ75.
+- Release builds in CI (decision 9): ADR 0024 keeps every signing key and token off GitHub, and the update feed is signed (ADR 0025). CI would either need the updater key as a secret, or CI builds the artifact only and the local release step verifies it and signs the feed. Decided in ADR 90.
 - Minimum versions: the repo names none for Linux. `openat2` needs Linux 5.6 but falls back (`torchsnap-base/src/fs_read.rs:125`). Recommendation: take the minimum from the oldest distribution the release supports and record it as an ADR next to ADR 0065 (macOS 12).
 - The build environment of releases: a container on the oldest supported distribution fixes the glibc a release links against (recommendation, not decided). It belongs to the CI question above.

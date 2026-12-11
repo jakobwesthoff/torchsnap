@@ -52,7 +52,7 @@ The screenshot harness and the app now draw emoji with the shipped, renamed copy
 ## Remaining
 
 - Run the app in the GNOME VM with Fedora's COLRv1 font still installed and check that 😀 🎉 👍🏽 🇩🇪 draw in colour. The approach was read in the sources and tested in the harness, not yet seen in the running app.
-- The Linux package must copy `fonts/TorchsnapEmoji.ttf` into `share/torchsnap/` and carry `NotoColorEmoji-OFL.txt`. No Linux packaging recipe exists yet; it is part of todo 01M9FYQ1AQRSPYT5TRHR0ADQ75. The macOS bundle does not ship the font, and a test pins that.
+- The Linux bundle copies `fonts/TorchsnapEmoji.ttf` into `share/torchsnap/` and carries `NotoColorEmoji-OFL.txt` (ADR 90). The macOS bundle does not ship the font, and a test pins that.
 - Limit: a grapheme whose first character the UI font covers stays text, such as ❤️ (U+2764 U+FE0F), ★ and ©; GPUI does not read the variation selector. Changing that needs GPUI.
 - Preferring an installed font GPUI can draw is a separate todo.
 
