@@ -68,7 +68,7 @@ again. The ISO stays.
 ```
 tools/linux-vm/vm start        # boots and waits for the GNOME session
 tools/linux-vm/vm status
-tools/linux-vm/vm stop         # clean shutdown
+tools/linux-vm/vm stop         # clean shutdown, over `systemctl poweroff`
 tools/linux-vm/vm reset        # stops, then returns the disk to the snapshot `clean`
 ```
 
@@ -176,13 +176,19 @@ exec "$HOME/ts/torchsnap" "$@"
 EOF
 ```
 
-Start it inside the session:
+Start it inside the session. The display name differs by desktop:
+GNOME uses the Wayland socket `wayland-0`, KDE `wayland-1`, and XFCE has no
+Wayland socket but the X11 display `:0`. `ls /run/user/1000` in the guest
+lists the sockets (`wayland-*`).
 
 ```
 vm ssh 'cd ~/ts && XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
   DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
   setsid nohup ./torchsnap-run >log 2>&1 </dev/null &'
 ```
+
+On KDE write `WAYLAND_DISPLAY=wayland-1`. On XFCE replace
+`WAYLAND_DISPLAY=wayland-0` with `DISPLAY=:0`.
 
 `vm ssh` does not return while the app runs; run it with `timeout` or
 in the background. The first start of a new profile opens the welcome,

@@ -338,8 +338,12 @@ cmd_start() {
 cmd_stop() {
     is_running || { echo "not running"; return 0; }
     local waited=0
-    # An ACPI power button press; the guest shuts down cleanly.
-    qmp command system_powerdown >/dev/null || true
+    # systemd powers the guest off whatever the desktop does with the power
+    # button: XFCE ignores the ACPI press, so it would wait out the 60
+    # seconds. The button press stays as the fallback for a guest that does
+    # not answer on SSH. A poweroff drops the SSH session, so its exit
+    # status says nothing.
+    guest_ssh 'sudo systemctl poweroff' >/dev/null 2>&1 || qmp command system_powerdown >/dev/null || true
     while is_running; do
         if [ "$waited" -ge 60 ]; then
             echo "guest did not shut down; quitting QEMU" >&2
