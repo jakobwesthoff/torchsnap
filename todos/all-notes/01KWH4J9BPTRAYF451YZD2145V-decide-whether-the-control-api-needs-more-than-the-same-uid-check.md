@@ -8,7 +8,7 @@ tags: [security]
 ---
 # Decide whether the control API needs more than the same-uid check
 
-The control server in `crates/torchsnap-control/src/lib.rs` accepts every peer with the server's effective uid and refuses all others (ADR 0057). The channel is off by default and has to be turned on in the settings, so whoever turns it on accepts that every process of the same user can steer the app. Linux changes nothing about this: the peer check reads the uid there too (`SO_PEERCRED` in place of `getpeereid`), and the socket moves to a private 0700 directory on both systems (todo "Guard the single instance on Linux and forward the launch"). The question is whether the uid check stays enough once the API can do more than read and show.
+The control server in `crates/torchsnap-control/src/lib.rs` accepts every peer with the server's effective uid and refuses all others (ADR 0057). The channel is off by default and has to be turned on in the settings, so whoever turns it on accepts that every process of the same user can steer the app. Linux changes nothing about this: the peer check reads the uid there too (`SO_PEERCRED` in place of `getpeereid`), and the socket lies in a private 0700 run directory on both systems (ADR 0079). The question is whether the uid check stays enough once the API can do more than read and show.
 
 ## Already in place
 

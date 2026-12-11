@@ -8,6 +8,8 @@ Accepted
 
 Amended by [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
+Amended by [79. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0079-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md)
+
 ## Context
 
 The benches and the integration tests of the GPUI build need to start the

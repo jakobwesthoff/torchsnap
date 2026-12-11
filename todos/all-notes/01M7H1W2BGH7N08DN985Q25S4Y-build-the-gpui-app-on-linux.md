@@ -27,10 +27,9 @@ The first Linux build of the tests (2026-11-25) switched these macOS-only parts 
 - The tool tests in `tools/tests/` that need macOS are skipped elsewhere. Each module names its reason in `MACOS_ONLY`:
   - the release and bundle recipes are `[macos]` (`test_release_recipe`, one test of `test_bundle_recipe`, two of `test_cutover_recipes`);
   - `test_verify_bundle` and `test_bundle_app` build Mach-O stubs with `cc -arch arm64`;
-  - `tools/test-instance-socket` reads `getconf DARWIN_USER_TEMP_DIR`, so its own socket tests and those of `test_bench_memory`, `test_bench_speed` and `test_update_rehearsal` skip;
   - `FullcycleTest` of `test_doctor_coverage` skips, since `just fullcycle` ends in `just bundle-smoke`, so `just fullcycle` itself fails on Linux.
 
-  A Linux build needs a `fullcycle` without the bundle step and a socket location for test instances; [Guard the single instance on Linux and forward the launch](01M9FYQ0X8AW8P8DVCND87Z4WS-guard-the-single-instance-on-linux-and-forward-the-launch.md) holds the latter.
+  A Linux build needs a `fullcycle` without the bundle step.
 
 ## Open questions
 

@@ -15,11 +15,11 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 3. App discovery from `.desktop` files, with icons from the icon theme (`AppDiscovery`, `Icons`, unsupported). Todo 01M9FYQ0EXW9MYZS43HJ7AEZ96.
 4. Opener: open URL, open path, reveal in file manager (`Opener`, unsupported). Todo 01M9FYQ0KJZYX70PBRC9BZ4BFT.
 5. Resources: done. `ResourceLookup` (`crates/torchsnap-platform/src/resources.rs`) finds the resource directory at `share/torchsnap` next to `bin/` (ADR 78).
-6. Single instance and control socket location (`single_instance::guard` returns `None` on Linux, so a second start runs a second app). Todo 01M9FYQ0X8AW8P8DVCND87Z4WS (guard and the location of both sockets).
+6. Single instance and control socket location: done. The guard of the shared `unix` module of `torchsnap-platform` runs on Linux, with both sockets in `$XDG_RUNTIME_DIR/app.torchsnap`. A plain second start toggles the launcher, `--show-launcher` shows it (ADR 79).
 7. Log directory: `AppDirs` hard-codes `~/Library/Logs/Torchsnap` on every OS. Todo 01M9FYQ127ESJ97NQY56QW81SX.
 8. Emoji: GPUI draws Fedora's COLRv1 emoji font as nothing. Todo 01M8EWTF5R9N7EMTY3XVZXP87B.
 9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry, as an AppImage and a tarball. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ25CPHQJ30KT0M8TGB9N (icon).
-10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todos 01KMH12N6QN7N3MTE2ABQP9ZQ9 and 01M9FYQ0X8AW8P8DVCND87Z4WS).
+10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todo 01KMH12N6QN7N3MTE2ABQP9ZQ9).
 11. Moved out of the first release by decision 11 in section 6. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todos 01M9ATM3C8290YX8X7CW79MY5F (Finder labels, decision) and 01M9FYQ1EZTJTRPB98AHVV9G8Z (the rest).
 12. Command capability on Linux: a macOS `PATH` is fixed in the code (`command.rs:1126`). Todo 01M5DN71VBN0H0AVSQT2GMDK49 (decision).
 13. Update check that only notifies with a download link. Todo 01M9FYQ215FQZ8YMJ0S95GERH8.
@@ -67,8 +67,8 @@ All rows below: macOS file in `crates/torchsnap-platform/src/macos/`, Linux file
 | Clipboard watch (gadget) | `clipboard-rs` 0.3 (`builtin-gadgets/Cargo.toml:24`) | Works only through XWayland (todo 01KPV8Y2MB5HT7SP63DGEY3NHG); fails without a reachable X server (`clipboard/mod.rs:157`) | `wl-clipboard-rs` or data-control, with fallback. Needs data-control protocol on the compositor, unverified for Mutter (todo) | M | 01KPV8Y2MB5HT7SP63DGEY3NHG |
 | Login item (`LoginItem`) | `login_item.rs` | Unsupported | XDG autostart file or Background portal. Same on every desktop | S | 01M9FYQ1697BA58S218GZG9FMS |
 | System appearance (`SystemAppearance`) | `appearance.rs`: Reduce Motion | Answers `false`, never changes (`unsupported/appearance.rs`) | Read `org.gnome.desktop.interface enable-animations` or the portal setting. GPUI already reads the portal color scheme (`xdg_desktop_portal.rs:225`) | S | none |
-| Single instance (`SingleInstance`) | `single_instance.rs`: socket in the user temp dir | `guard()` returns `None` (`app/src/single_instance.rs:129-132`), the trait refuses | Socket in `$XDG_RUNTIME_DIR`, forwarding of args, peer uid check. Snap and Flatpak would block it (todo 01M399736658AFGK6XV4AB68WR) | M | 01M9FYQ0X8AW8P8DVCND87Z4WS |
-| Control socket | `process_control_socket`, `prepare_socket_dir` | In the data dir `~/.local/share/app.torchsnap` (`control_host.rs:114-126,251-259`) | Move to the private directory below `$XDG_RUNTIME_DIR`, with the single-instance socket (decided 2026-12-10), and update `docs/control-api.md`, which names the macOS path | S | 01M9FYQ0X8AW8P8DVCND87Z4WS |
+| Single instance (`SingleInstance`) | `unix/single_instance.rs`, shared with Linux | Done: the shared `unix/single_instance.rs`, socket and lock in `$XDG_RUNTIME_DIR/app.torchsnap` (ADR 79). Snap and Flatpak would block it (todo 01M399736658AFGK6XV4AB68WR) | none | M | none |
+| Control socket | `unix/single_instance.rs`: `<app data>/run/control.sock` | Done: next to the single-instance socket in `$XDG_RUNTIME_DIR/app.torchsnap` (ADR 79) | none | S | none |
 | Resources (`Resources`) | `resources.rs`: `Contents/Resources`, `TORCHSNAP_RESOURCE_DIR`, debug checkout | Done: `share/torchsnap` next to `bin/`, the shared `resources.rs` (ADR 78) | none | S | none |
 | Bundle installer (`BundleInstaller`) | `bundle.rs`: atomic swap of the `.app` | Unsupported | Not needed if the first release only notifies (section 3) | L | 01KMH1AH0J1C2CX7PA39RMP7K0 |
 | Alerts (`Alerts`) | `alerts.rs`: NSAlert | Unsupported | A GPUI window or a portal dialog for start failures. Without it a failed start is silent | S | none |
@@ -166,7 +166,7 @@ Filed on 2026-12-10, adjusted to the decisions of section 6. All carry *Part of*
 1. 01M9FYQ0EXW9MYZS43HJ7AEZ96, "Discover and launch apps and read their icons from .desktop files on Linux" (platform, feature). Includes launching an entry and the themed-icon trait change.
 2. 01M9FYQ0KJZYX70PBRC9BZ4BFT, "Open links and paths and reveal them in the file manager on Linux" (platform, feature).
 3. 01M9FYQ0RGBQKZJ9083THNWC3Q, "Resolve the resource directory and the compile helper in a Linux install layout" (platform, feature). Done, ADR 78.
-4. 01M9FYQ0X8AW8P8DVCND87Z4WS, "Guard the single instance on Linux and forward the launch" (platform, feature). The app already shows the launcher on a forwarded launch without paths, so only the platform service is missing.
+4. 01M9FYQ0X8AW8P8DVCND87Z4WS, "Guard the single instance on Linux and forward the launch" (platform, feature). Done, ADR 79.
 5. 01M9FYQ127ESJ97NQY56QW81SX, "Put the log, settings and regenerable files in their XDG directories" (backend, bug).
 6. 01M9FYQ1697BA58S218GZG9FMS, "Write the Linux clipboard service and the login item" (platform, feature). Not part of the plan, should have.
 7. 01M9FYQ1AQRSPYT5TRHR0ADQ75, "Build, bundle and verify a Linux release" (project, feature, `needs-discussion` for the CI question).

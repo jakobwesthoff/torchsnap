@@ -25,7 +25,6 @@ The first Linux release registers no global shortcut in the app: the user define
 
 ## Relations
 
-- Depends on: [Guard the single instance on Linux and forward the launch](01M9FYQ0X8AW8P8DVCND87Z4WS-guard-the-single-instance-on-linux-and-forward-the-launch.md)
 - Depends on: [Watch Wayland clipboards natively in the clipboard gadget on Linux](01KPV8Y2MB5HT7SP63DGEY3NHG-watch-wayland-clipboards-natively-in-the-clipboard-gadget-on-linux.md)
 - Relates to: [Hide the settings rows of features a platform lacks](01M9GEQ5FB65QZJK92TQW67JE6-hide-the-settings-rows-of-features-a-platform-lacks.md), which hides the gadget recorders until this lands
 - Relates to: [Register the global shortcut on Wayland through the GlobalShortcuts portal](01KPV9HWX9RS2HRDBJCVH1YPWP-register-the-global-shortcut-on-wayland-through-the-globalshortcuts.md), which later replaces the commands

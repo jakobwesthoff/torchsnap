@@ -6,6 +6,8 @@ Date: 2026-12-03
 
 Accepted
 
+Amended by [79. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0079-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md)
+
 Relates to [32. Drive the GPUI app over the control channel in an isolated test instance](0032-drive-the-gpui-app-over-the-control-channel-in-an-isolated-test-instance.md)
 
 ## Context
