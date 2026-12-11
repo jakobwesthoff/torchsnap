@@ -137,3 +137,32 @@ appimage: bundle
     tools/verify-bundle --platform linux "$scratch/unpacked/squashfs-root/usr" --check-glibc --check-helpers
 
     echo "appimage: $appimage"
+
+# The AppImage is the update archive of Linux, signed with the updater
+# key as the macOS archive is. The signing command is the only process
+# that sees the key and its password (`tools/with-release-env`). The
+# signing tool checks its own signature against the public key and the
+# version. Nothing else can check the file: a Linux install does not
+# replace itself (ADR 86), so the app has no `--verify-update` for it.
+
+# Sign the AppImage with the updater key (Linux, in the build container)
+[linux]
+update-archive: build-sign-update appimage
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail() { echo "update-archive: $*" >&2; exit 1; }
+
+    appimage="{{ BUNDLE_OUT }}/Torchsnap-x86_64.AppImage"
+    version=$(cargo metadata --no-deps --format-version 1 \
+        | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
+    [ -n "$version" ] || fail "no torchsnap-app version in cargo metadata"
+
+    rm -f "$appimage.sig"
+
+    # The variables expand in the child, which has the credentials.
+    # shellcheck disable=SC2016
+    tools/with-release-env bash -c 'exec cargo run --release --quiet -p torchsnap-sign-update -- \
+        --key-file "$TORCHSNAP_UPDATER_KEY_PATH" --version "$1" --file "$2" \
+        --pubkey-file packaging/updater/pubkey.txt' _ "$version" "$appimage"
+    [ -f "$appimage.sig" ] || fail "$appimage.sig not found"
+    echo "update-archive: $appimage"

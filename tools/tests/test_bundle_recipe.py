@@ -79,6 +79,14 @@ class BundleRecipeTest(unittest.TestCase):
             with self.subTest(recipe=recipe):
                 self.assertIn("bundle", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1).split())
 
+    def test_the_linux_update_archive_is_the_signed_appimage(self):
+        header = re.search(r"(?m)^update-archive:([^\n]*)", LINUX).group(1).split()
+        self.assertEqual(header, ["build-sign-update", "appimage"])
+        body = "\n".join(recipe_body(LINUX, "update-archive"))
+        self.assertIn("Torchsnap-x86_64.AppImage", body)
+        self.assertIn("tools/with-release-env", body)
+        self.assertIn("--pubkey-file packaging/updater/pubkey.txt", body)
+
     def test_both_linux_recipes_stage_the_resources_first(self):
         for recipe in ("bundle", "bundle-smoke"):
             self.assertIn("bundle-resources", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1))
