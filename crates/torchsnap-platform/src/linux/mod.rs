@@ -13,6 +13,7 @@ mod launch;
 mod opener;
 mod overlay;
 mod session;
+mod tray;
 mod window;
 mod x11_overlay;
 
@@ -49,6 +50,7 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
     };
     let mut main_thread = MainThreadPlatform::unsupported();
     main_thread.auxiliary_window = Rc::new(window::LinuxAuxiliaryWindow);
+    main_thread.tray = Rc::new(tray::LinuxTray);
     if let Some(x11) = x11_overlay::X11Overlay::from_session(session) {
         main_thread.overlay = Rc::new(x11);
     } else if let Some(dialog) = overlay::DialogOverlay::from_session(session) {
