@@ -17,18 +17,15 @@
 # Version bump and CHANGELOG section are prepared by hand and committed
 # before `release-build`; both recipes only check them.
 #
-# The Linux files are built first, on a Linux machine with podman or
-# Docker, because the release is signed and published from the Mac:
-#
-#   just release-build-linux <version>   on Linux: builds the AppImage and
-#                                        the tarball in the container,
-#                                        signs the AppImage, stages both
-#   (copy target/release-dist-linux to the same place on the Mac)
-#   just release-build <version>         checks the Linux files, builds
-#                                        macOS and writes one feed for both
-#
-# `release-build` refuses to run without the Linux files of the same
-# version and commit, so no feed ever names one platform only.
+# The release is signed and published from the Mac, and so is the whole
+# build. `release-build` first has the Linux files: it takes the ones
+# staged in `target/release-dist-linux/` when they belong to this
+# version and commit and are unchanged, and otherwise runs
+# `release-build-linux`, which builds the AppImage and the tarball in the
+# container (Docker or podman), signs the AppImage inside it and stages
+# the files. A Linux machine can stage them as well: run
+# `just release-build-linux <version>` there and copy the directory to the
+# same place on the Mac. No feed ever names one platform only.
 
 # Where `release-build` stages what `release-publish` uploads.
 RELEASE_DIST := "target/release-dist"
@@ -280,33 +277,45 @@ release-build-linux version: (release-check-version version) release-check-crede
     echo "Staged the Linux files for v$version in $dist."
     echo "Copy that directory to the same place on the Mac, then run: just release-build $version"
 
-# The Linux files are built elsewhere, so they are checked as early as
-# anything else: a Mac build of half an hour must not end in a missing
-# file.
+# A staged set of Linux files fits when it is for this version and this
+# commit and its files match the checksums of `linux.json`. A set that does
+# not fit is rebuilt, since `release-build-linux` replaces the directory.
 
-# Check that the staged Linux files belong to this version and commit and are unchanged
-[macos]
+# Use the staged Linux files when they fit, else build them in the container
 [private]
-release-check-linux version:
+release-linux-files version:
     #!/usr/bin/env bash
     set -euo pipefail
     version="{{ version }}"
     dist="{{ LINUX_RELEASE_DIST }}"
     fail() { echo "release-build: $*" >&2; exit 1; }
+    sha256_of() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 
-    [ -f "$dist/linux.json" ] \
-        || fail "$dist/linux.json is missing; build the Linux files first (README, 'Releasing') and copy $dist here"
-    [ "$(jq -r .version "$dist/linux.json")" = "$version" ] \
-        || fail "the Linux files are for $(jq -r .version "$dist/linux.json"), not $version"
-    [ "$(jq -r .commit "$dist/linux.json")" = "$(git rev-parse HEAD)" ] \
-        || fail "the Linux files were built from another commit than HEAD; build them again"
-    for pair in "Torchsnap-x86_64.AppImage appimage_sha256" "Torchsnap-x86_64.tar.gz tarball_sha256"; do
-        read -r asset field <<<"$pair"
-        [ -f "$dist/$asset" ] || fail "$dist/$asset is missing"
-        [ "$(shasum -a 256 "$dist/$asset" | cut -d' ' -f1)" = "$(jq -r ".$field" "$dist/linux.json")" ] \
-            || fail "$dist/$asset changed since release-build-linux"
-    done
-    [ -f "$dist/Torchsnap-x86_64.AppImage.sig" ] || fail "$dist/Torchsnap-x86_64.AppImage.sig is missing"
+    # Prints why the staged files do not fit, or nothing when they do.
+    misfit() {
+        [ -f "$dist/linux.json" ] || { echo "there are no staged Linux files"; return; }
+        [ "$(jq -r .version "$dist/linux.json")" = "$version" ] \
+            || { echo "the staged Linux files are for $(jq -r .version "$dist/linux.json")"; return; }
+        [ "$(jq -r .commit "$dist/linux.json")" = "$(git rev-parse HEAD)" ] \
+            || { echo "the staged Linux files were built from another commit"; return; }
+        for pair in "Torchsnap-x86_64.AppImage appimage_sha256" "Torchsnap-x86_64.tar.gz tarball_sha256"; do
+            read -r asset field <<<"$pair"
+            [ -f "$dist/$asset" ] || { echo "$dist/$asset is missing"; return; }
+            [ "$(sha256_of "$dist/$asset")" = "$(jq -r ".$field" "$dist/linux.json")" ] \
+                || { echo "$dist/$asset changed since it was staged"; return; }
+        done
+        [ -f "$dist/Torchsnap-x86_64.AppImage.sig" ] || echo "$dist/Torchsnap-x86_64.AppImage.sig is missing"
+    }
+
+    reason=$(misfit)
+    if [ -z "$reason" ]; then
+        echo "release-build: using the staged Linux files in $dist"
+    else
+        echo "release-build: building the Linux files: $reason"
+        just release-build-linux "$version"
+        reason=$(misfit)
+        [ -z "$reason" ] || fail "the Linux build left files that do not fit: $reason"
+    fi
 
 # Everything about the release that can be checked before the build starts, so
 # a release that cannot succeed fails in seconds. The gadget API and the real
@@ -315,7 +324,7 @@ release-check-linux version:
 # Check the version, the git state, the CHANGELOG and the live feed of a release
 [macos]
 [private]
-release-check version: && (release-check-version version) (release-check-linux version) release-check-credentials release-check-gadget-api release-real-archive-tests
+release-check version: && (release-check-version version) release-check-credentials release-check-gadget-api release-real-archive-tests
     #!/usr/bin/env bash
     set -euo pipefail
     version="{{ version }}"
@@ -448,7 +457,7 @@ release-check-credentials:
 
 # Build, sign, notarize and stage the release (checks git, versions, CHANGELOG, live feed)
 [macos]
-release-build version: (release-check version) fullcycle update-archive signed-dmg
+release-build version: (release-check version) (release-linux-files version) fullcycle update-archive signed-dmg
     #!/usr/bin/env bash
     set -euo pipefail
     version="{{ version }}"
@@ -468,7 +477,7 @@ release-build version: (release-check version) fullcycle update-archive signed-d
     cp "{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz.sig" "$archive.sig"
 
     # The Linux files were built and checked before the build started
-    # (`release-check-linux`) and go out under the names they have.
+    # (`release-linux-files`) and go out under the names they have.
     linux_dist="{{ LINUX_RELEASE_DIST }}"
     for asset in Torchsnap-x86_64.AppImage Torchsnap-x86_64.AppImage.sig Torchsnap-x86_64.tar.gz; do
         cp "$linux_dist/$asset" "$dist/$asset"

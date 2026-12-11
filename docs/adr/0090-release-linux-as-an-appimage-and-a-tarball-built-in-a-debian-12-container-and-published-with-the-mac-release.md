@@ -64,17 +64,19 @@ command runs in the container. The release file and the key are mounted
 into it read-only and only by `release-build-linux`; `tools/with-release-env`
 hands the password to the signing command only.
 
-**Release order.** `just release-build-linux <version>` runs on a Linux
-machine, builds the AppImage and the tarball in the container and stages
-them in `target/release-dist-linux/` with `linux.json` (version, commit,
-SHA-256 of both files). The directory is copied to the Mac.
-`just release-build <version>` there refuses to start without Linux files
-of the same version and commit, checks their checksums, copies them
-into `target/release-dist/` and writes one feed with the
-`darwin-aarch64` and the `linux-x86_64` entry (`tools/release-feed`
-checks both signatures against the update key and the version).
-`just release-publish <version>` checks the Linux files against
-`release.json` and uploads them with the macOS files.
+**Release order.** `just release-build <version>` on the Mac first has the
+Linux files. It uses the ones staged in `target/release-dist-linux/` when
+they are for this version and commit and match the SHA-256 in `linux.json`,
+and otherwise runs `just release-build-linux <version>`, which builds the
+AppImage and the tarball in the container (Docker on the Mac, podman on
+Linux), signs the AppImage and stages the files and `linux.json`
+(version, commit, SHA-256 of both files). A Linux machine can run
+`release-build-linux` and the directory can be copied to the Mac. The Mac
+then builds macOS and writes one feed with the `darwin-aarch64` and the
+`linux-x86_64` entry (`tools/release-feed` checks both signatures against
+the update key and the version). `just release-publish <version>` checks
+the Linux files against `release.json` and uploads them with the macOS
+files.
 
 **Licences.** `tools/generate-licences` collects the crate licences of the
 host target of the build (`--app-target` names another). The Noto Color
@@ -87,5 +89,5 @@ Emoji licence is a section of `ACKNOWLEDGEMENTS.txt` on every platform.
   of about 195 ms with the AppImage and 93 ms with the tarball install.
 - A build outside the container passes only where the glibc is not newer
   than 2.35, and `release-build-linux` always builds in the container.
-- A release needs the Linux build before the Mac build, and the copy
-  between them is by hand.
+- The Mac release build runs a container build first when no staged Linux
+  files fit.

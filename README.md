@@ -399,8 +399,8 @@ Releases are built, notarized and published from a Mac, not from CI, so
 no signing credentials are stored in GitHub (ADR 0024). Each release
 carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0024), and the
 Linux files `Torchsnap-x86_64.AppImage` (with its `.sig`) and
-`Torchsnap-x86_64.tar.gz` (ADR 0090). The Linux files are built first, on
-a Linux machine; see [The Linux files](#the-linux-files).
+`Torchsnap-x86_64.tar.gz` (ADR 0090). `just release-build` builds them
+too; see [The Linux files](#the-linux-files).
 
 ### One-time setup
 
@@ -437,28 +437,27 @@ a Linux machine; see [The Linux files](#the-linux-files).
 
 ### The Linux files
 
-The Mac signs and publishes the release, so it never builds the Linux
-files itself. They are built on a Linux machine with podman or Docker, in
-the container of `packaging/linux/Containerfile` (ADR 0090), from the
-commit the release is made from:
+The Mac signs and publishes the release, and it builds the Linux files as
+well, in the container of `packaging/linux/Containerfile` (ADR 0090), with
+Docker (OrbStack, for example) or podman. `just release-build <version>`
+starts with them: it uses the files staged in `target/release-dist-linux/`
+when they are for this version and this commit and match the checksums in
+`linux.json`, and otherwise runs `just release-build-linux <version>`. That
+recipe builds the AppImage and the tarball in the container from the
+checked-out commit (`main` equal to `origin/main`), signs the AppImage
+inside it, with the release file and the updater key mounted read-only
+(see One-time setup), and stages the files, the signature and `linux.json`
+(version, commit and SHA-256 of both files) in `target/release-dist-linux/`.
 
-1. On the Linux machine, with `main` equal to `origin/main` and the
-   release file and updater key there (see One-time setup):
-   `just release-build-linux <version>`. It builds the AppImage and the
-   tarball in the container, signs the AppImage inside it (the release
-   file and the updater key are mounted read-only) and stages the two
-   files, the signature and `linux.json` (version, commit and SHA-256 of
-   both files) in `target/release-dist-linux/`.
-2. Copy `target/release-dist-linux/` to the same place in the checkout
-   on the Mac.
-3. `just release-build <version>` on the Mac refuses to start unless
-   those files are there, belong to this version and this commit and
-   match their checksums.
+A Linux machine with podman or Docker can build them instead: run `just
+release-build-linux <version>` there, with the release file and the
+updater key in place, and copy `target/release-dist-linux/` to the same
+place in the checkout on the Mac. `release-build` uses the copy as long as
+it fits.
 
 ### Making a release
 
 The steps run in this order; each one checks what the earlier ones left.
-Build the Linux files first (previous section).
 
 1. Set the new version in `crates/torchsnap-app/Cargo.toml` and update
    its entry in `Cargo.lock` (for example with `cargo check`).
@@ -491,7 +490,8 @@ Build the Linux files first (previous section).
    SHA-256 and runs the ignored tests that verify and unpack it with the
    updater's own code. A failed download, a checksum mismatch or a
    failing test stops the release; a cached archive is not fetched
-   again. It then runs `just fullcycle`, `just signed-dmg` (builds the
+   again. It then gets the Linux files (previous section), runs
+   `just fullcycle`, `just signed-dmg` (builds the
    bundle, signs and notarizes the app, builds, signs and notarizes the
    DMG) and `just update-archive`, which verify the app inside the update
    archive and inside the DMG (mounted read-only), and stages in
