@@ -14,6 +14,10 @@ tags: [ci]
 - A Linux job that builds `torchsnap-ui` and `torchsnap-app`, which `portable` does not check today. A full build also catches linker errors `check` misses. It needs the system packages GPUI's Linux backends use, which the build guide of the Linux build todo lists. The same for Windows runners.
 - Release builds on tag push producing platform bundles attached to a GitHub Release. macOS releases are built, signed and published from a developer machine on purpose (CLAUDE.md, "Releases and signing"), so this would need to fit that model rather than replace it. Jakob would build Linux releases in CI, since no notarization is needed (2026-12-10). How that fits ADR 0024 and the signed feed is open in the todo "Build, bundle and verify a Linux release".
 
+## Decisions
+
+- 2026-12-10, Jakob: once the app builds on Linux, CI builds and tests it on Linux too.
+
 ## Done when
 
 - The workflow builds the full app on `ubuntu-latest` and `windows-latest`, or the todo records why a runner cannot.
