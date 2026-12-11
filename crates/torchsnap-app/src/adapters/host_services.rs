@@ -29,7 +29,7 @@ use torchsnap_gadget_runtime::manifest::GadgetId;
 use gpui::PathPromptOptions;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
-use torchsnap_base::app_dirs::AppDirs;
+use torchsnap_base::app_dirs::{AppDirs, OwnDir};
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
     HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration,
@@ -172,6 +172,9 @@ impl HostServices for GpuiHostServices {
     }
     fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.dirs.app_cache_dir.clone())
+    }
+    fn own_dirs(&self) -> Result<Vec<OwnDir>, HostError> {
+        Ok(self.dirs.own_dirs())
     }
     fn resource_dir(&self) -> Option<PathBuf> {
         self.resource_dir.clone()

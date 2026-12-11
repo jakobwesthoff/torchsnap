@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- For gadget authors: folders, paths and fixed values in a command rule
+  cannot point into Torchsnap's cache folder
+  (`~/Library/Caches/app.torchsnap`) or log folder
+  (`~/Library/Logs/Torchsnap`) either, as before into its data folder,
+  and a program cannot run in or be handed a folder that lies in or
+  contains one of them. The install review refuses a gadget whose rules
+  do, and such a gadget that is already installed no longer loads. The
+  error names the folder.
+
 ## [0.18.0-beta.1] - 2026-12-10
 
 ### Added

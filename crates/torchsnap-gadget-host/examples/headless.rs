@@ -36,6 +36,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use serde_json::json;
+use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::console::Collector;
 use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
@@ -139,6 +140,10 @@ impl HostServices for HeadlessServices {
     }
     fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
         Ok(self.data_dir.join("cache"))
+    }
+    /// The app data directory is `data_dir`, and the cache lies inside it.
+    fn own_dirs(&self) -> Result<Vec<OwnDir>, HostError> {
+        Ok(vec![OwnDir::Data(self.data_dir.clone())])
     }
     fn resource_dir(&self) -> Option<PathBuf> {
         None

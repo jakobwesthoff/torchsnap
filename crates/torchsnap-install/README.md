@@ -46,6 +46,7 @@ macOS extended attributes that say where a downloaded archive came from.
        installer: Arc::clone(&installer),
        staging: StagingArea::new(app_cache_dir.join(STAGING_DIR)),
        platform,
+       own_dirs: app_dirs.own_dirs(),
    });
    process_in_background(&queue, buffered);
    ```

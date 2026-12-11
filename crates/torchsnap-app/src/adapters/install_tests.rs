@@ -53,7 +53,14 @@ fn started_with(relaunch: Relaunch) -> (CoreInstall, tempfile::TempDir) {
             is_directory: false,
         },
     )]);
-    let install = CoreInstall::start(&data, &dir.path().join("cache"), registered, None, relaunch);
+    let install = CoreInstall::start(
+        &data,
+        &dir.path().join("cache"),
+        registered,
+        None,
+        Vec::new(),
+        relaunch,
+    );
     (install, dir)
 }
 

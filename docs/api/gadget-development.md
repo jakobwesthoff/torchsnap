@@ -3715,10 +3715,17 @@ Where the program runs depends on the rule's `cwd`:
   the host creates for that one call and removes afterwards.
 
 Nothing a gadget can write may act as configuration for the
-program. The app data directory (every gadget's
-`gadget-home/<id>/`, the installed packages, the host's stores)
-and, for working directories and environment values, the gadget's
-own package (`${gadget-archive}`) are off limits:
+program. Torchsnap's own directories and, for working directories
+and environment values, the gadget's own package
+(`${gadget-archive}`) are off limits. The own directories are:
+
+- the data directory, `~/Library/Application Support/app.torchsnap`,
+  with every gadget's `gadget-home/<id>/`, the installed packages, the
+  host's stores and `settings.json`;
+- the cache directory, `~/Library/Caches/app.torchsnap`;
+- the log directory, `~/Library/Logs/Torchsnap`.
+
+The checks:
 
 - The manifest is rejected when a rule `cwd`, a `path-under` root or
   a `literal`/`enum` value uses `${gadget-data}`, or, for `cwd` and
@@ -3728,8 +3735,10 @@ own package (`${gadget-archive}`) are off limits:
   resolved roots or fixed absolute paths lie in those areas.
 - A call is denied when its working directory, or a path it passes
   for a `path-under` argument or env value, lies in or contains
-  those areas. `~`, `~/Library` and `~/Library/Application Support`
-  contain the app data directory, so they cannot be used.
+  those areas. `~`, `~/Library`, `~/Library/Application Support`,
+  `~/Library/Caches` and `~/Library/Logs` contain an own directory, so
+  they cannot be used. The error names the folder the path lies in or
+  contains.
 
 The install review says once, for the gadget's command rules, that
 each program runs outside the gadget's sandbox with the user's rights,

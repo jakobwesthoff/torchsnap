@@ -325,9 +325,15 @@ fn replace_edges(
                 .as_deref()
                 .context("the gadget declares no command rule")?;
             caps.command = Some(Arc::new(
-                CommandCap::new(rules, &paths, paths.gadget_data.clone())
-                    .context("compile the command rules")?
-                    .with_search_path(programs.to_str().context("a UTF-8 program folder")?),
+                CommandCap::new(
+                    rules,
+                    &paths,
+                    &[torchsnap_base::app_dirs::OwnDir::Data(
+                        workspace.to_path_buf(),
+                    )],
+                )
+                .context("compile the command rules")?
+                .with_search_path(programs.to_str().context("a UTF-8 program folder")?),
             ));
         }
     }

@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use futures::StreamExt as _;
 use futures::stream::BoxStream;
+use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::paths::PlatformPaths;
 use torchsnap_base::settings::SettingsStore;
 use torchsnap_gadget_runtime::manifest::GadgetId;
@@ -39,13 +40,15 @@ pub struct CoreInstall {
 impl CoreInstall {
     /// Starts the install queue over the gadgets registered at start, and
     /// queues what arrived before. `platform` resolves a gadget's command
-    /// rules as loading would, so a review refuses rules loading refuses.
+    /// rules as loading would, and `own_dirs` are the directories they may
+    /// not point into, so a review refuses rules loading refuses.
     /// `relaunch` is what "Restart now" runs after leaving its marker.
     pub fn start(
         app_data_dir: &Path,
         app_cache_dir: &Path,
         registered: RegisteredGadgets,
         platform: Option<Arc<PlatformPaths>>,
+        own_dirs: Vec<OwnDir>,
         relaunch: Relaunch,
     ) -> Self {
         let installer = GadgetInstaller::new(InstallPaths::new(app_data_dir), registered);
@@ -55,6 +58,7 @@ impl CoreInstall {
             installer: Arc::clone(&installer),
             staging,
             platform,
+            own_dirs,
         });
         process_in_background(&queue, buffered);
         Self {

@@ -39,6 +39,7 @@ use super::provenance::read_provenance;
 use super::review::{InstallReview, build_review};
 use super::staging::{StagedArchive, StagingArea};
 use super::{GadgetInstaller, InstalledGadgetInfo, install_staged};
+use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_gadget_manifest::Manifest;
 
@@ -92,6 +93,11 @@ pub struct QueueContext {
     /// incoming gadget's command rules as loading would. `None` when
     /// they could not be determined; loading then still checks them.
     pub platform: Option<Arc<PlatformPaths>>,
+    /// Torchsnap's own directories ([`AppDirs::own_dirs`]), which the
+    /// incoming gadget's command rules may not point into.
+    ///
+    /// [`AppDirs::own_dirs`]: torchsnap_base::app_dirs::AppDirs::own_dirs
+    pub own_dirs: Vec<OwnDir>,
 }
 
 /// [`decide_install`], plus a check of the incoming gadget's command
@@ -149,7 +155,7 @@ fn command_rule_problem(context: &QueueContext, manifest: &Manifest) -> Option<S
         gadget_data: context.installer.paths().home(gadget_id),
         gadget_archive: context.installer.paths().archive(gadget_id),
     };
-    torchsnap_gadget_services::caps::check_command_rules(rules, &paths, &paths.gadget_data)
+    torchsnap_gadget_services::caps::check_command_rules(rules, &paths, &context.own_dirs)
         .err()
         .map(|e| format!("{e:#}"))
 }

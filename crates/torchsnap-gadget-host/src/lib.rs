@@ -1412,7 +1412,11 @@ impl GadgetHost {
                     let paths = gadget_paths
                         .as_ref()
                         .expect("GadgetPaths built when Command requested");
-                    let cmd_cap = CommandCap::new(permissions, paths, paths.gadget_data.clone())
+                    let own_dirs = ctx
+                        .services
+                        .own_dirs()
+                        .context("resolve Torchsnap's own directories")?;
+                    let cmd_cap = CommandCap::new(permissions, paths, &own_dirs)
                         .context("compile command rules")?
                         .with_console(console.for_gadget(gadget_id.as_str()));
                     caps.command = Some(Arc::new(cmd_cap));

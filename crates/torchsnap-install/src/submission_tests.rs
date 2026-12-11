@@ -31,6 +31,7 @@ impl TestQueue {
             installer: GadgetInstaller::new(paths.clone(), RegisteredGadgets::default()),
             staging: StagingArea::new(root.path().join("staging")),
             platform: None,
+            own_dirs: Vec::new(),
         });
         Self {
             _root: root,

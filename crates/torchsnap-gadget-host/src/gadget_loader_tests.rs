@@ -1210,6 +1210,12 @@ fn a_gadget_with_an_ordinary_name_still_loads() {
 /// Loads the minimal gadget with `extra` appended to its manifest and
 /// returns the one failure the host recorded for it.
 fn failure_of_minimal_gadget_with(extra: &str) -> crate::LoadFailure {
+    failure_of_minimal_gadget_extended(|_| extra.to_owned())
+}
+
+/// [`failure_of_minimal_gadget_with`], with the appended text made from
+/// the fixture's root directory.
+fn failure_of_minimal_gadget_extended(extra: impl FnOnce(&Path) -> String) -> crate::LoadFailure {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
     let manifest = fixture
@@ -1217,7 +1223,7 @@ fn failure_of_minimal_gadget_with(extra: &str) -> crate::LoadFailure {
         .path()
         .join("gadgets/minimal-gadget/manifest.toml");
     let mut text = std::fs::read_to_string(&manifest).expect("read manifest");
-    text.push_str(extra);
+    text.push_str(&extra(fixture.dir.path()));
     std::fs::write(&manifest, text).expect("write manifest");
 
     load_wasm_gadgets(
@@ -1256,6 +1262,25 @@ fn a_bad_command_rule_gives_the_rule_and_the_problem_as_the_reason() {
     assert_eq!(
         failure.reason(),
         "`[[permissions.command]]` rule 0 has empty `binary`"
+    );
+}
+
+/// The host's own directories come from its services, so a rule pointing
+/// into the cache folder fails at load as one pointing into the data
+/// folder does.
+#[test]
+fn a_command_rule_in_the_hosts_cache_folder_does_not_load() {
+    let failure = failure_of_minimal_gadget_extended(|root| {
+        format!(
+            "\n[[permissions.command]]\nbinary = \"/bin/pwd\"\ncwd = \"{}\"\n",
+            root.join("cache/app.torchsnap/icons").display()
+        )
+    });
+
+    assert!(
+        failure.reason().contains("Torchsnap's cache folder"),
+        "{}",
+        failure.reason()
     );
 }
 

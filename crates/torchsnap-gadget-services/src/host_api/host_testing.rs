@@ -140,6 +140,14 @@ impl HostServices for RecordingHost {
     fn app_cache_dir(&self) -> Result<PathBuf, HostError> {
         self.directory("app cache", self.root.join("cache").join("app.torchsnap"))
     }
+    fn own_dirs(&self) -> Result<Vec<torchsnap_base::app_dirs::OwnDir>, HostError> {
+        use torchsnap_base::app_dirs::OwnDir;
+        Ok(vec![
+            OwnDir::Data(self.app_data_dir()?),
+            OwnDir::Cache(self.app_cache_dir()?),
+            OwnDir::Logs(self.directory("logs", self.root.join("logs"))?),
+        ])
+    }
     fn resource_dir(&self) -> Option<PathBuf> {
         None
     }

@@ -39,6 +39,11 @@ impl Fixture {
                 xdg_config: root.path().join("config"),
                 xdg_data: root.path().join("xdg-data"),
             })),
+            own_dirs: vec![
+                OwnDir::Data(root.path().join("data")),
+                OwnDir::Cache(root.path().join("cache")),
+                OwnDir::Logs(root.path().join("logs")),
+            ],
         };
         Self {
             root,
@@ -266,6 +271,35 @@ fn a_command_rule_rooted_in_the_app_data_is_rejected_in_the_review() {
     assert!(!detail.contains("does not allow"), "{detail}");
     // The review shows the error as it is; it carries no Markdown.
     assert!(!detail.contains('`'), "{detail}");
+}
+
+#[test]
+fn a_command_rule_rooted_in_the_cache_or_log_folder_is_rejected_in_the_review() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    for (inside, folder) in [
+        ("cache/icons", "Torchsnap's cache folder"),
+        ("logs", "Torchsnap's log folder"),
+    ] {
+        let (_src, archive) = archive_with_manifest(
+            "weather",
+            "1.0.0",
+            &format!(
+                "[[permissions.command]]\nbinary = \"/bin/pwd\"\ncwd = \"{}\"\n",
+                fixture.root.path().join(inside).display()
+            ),
+        );
+
+        let id = fixture.submit_and_process(&archive);
+
+        let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+            panic!("expected a ready request");
+        };
+        let ReviewAction::Reject { detail, .. } = &review.action else {
+            panic!("{inside}: expected a rejection, got {:?}", review.action);
+        };
+        let detail = detail.as_deref().expect("the rejection carries the error");
+        assert!(detail.contains(folder), "{detail}");
+    }
 }
 
 #[test]

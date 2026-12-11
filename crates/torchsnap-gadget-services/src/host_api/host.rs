@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use crate::host_api::shortcuts::Shortcut;
 use crate::host_api::user_stamp::UserStamp;
+use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::error::{Cause, Chain, SharedError};
 use torchsnap_gadget_manifest::GadgetId;
 
@@ -148,6 +149,10 @@ pub trait HostServices: Send + Sync + 'static {
     /// user gadgets, the control socket).
     fn app_data_dir(&self) -> Result<PathBuf, HostError>;
     fn app_cache_dir(&self) -> Result<PathBuf, HostError>;
+    /// The directories of Torchsnap's own files, which a gadget's command
+    /// rules may not point into (see
+    /// [`torchsnap_base::app_dirs::AppDirs::own_dirs`]).
+    fn own_dirs(&self) -> Result<Vec<OwnDir>, HostError>;
     /// Where bundled resources (the shipped gadgets) live; `None` when
     /// the program runs outside a bundle.
     fn resource_dir(&self) -> Option<PathBuf>;

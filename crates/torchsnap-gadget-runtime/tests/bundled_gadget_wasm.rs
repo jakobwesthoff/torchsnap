@@ -321,8 +321,12 @@ fn provision(
                     gadget_archive: PathBuf::new(),
                 };
                 caps.command = Some(Arc::new(
-                    CommandCap::new(&[], &paths, paths.gadget_data.clone())
-                        .expect("a cap without rules compiles"),
+                    CommandCap::new(
+                        &[],
+                        &paths,
+                        &[torchsnap_base::app_dirs::OwnDir::Data(data.to_path_buf())],
+                    )
+                    .expect("a cap without rules compiles"),
                 ));
             }
             // The other interfaces of the host package a bundled gadget
@@ -1403,9 +1407,13 @@ end if";
                 }
                 CapRequest::Command { permissions } => {
                     caps.command = Some(Arc::new(
-                        CommandCap::new(&permissions, &paths, paths.gadget_data.clone())
-                            .expect("the manifest's command rule compiles")
-                            .with_search_path(programs.to_str().expect("a UTF-8 temporary path")),
+                        CommandCap::new(
+                            &permissions,
+                            &paths,
+                            &[torchsnap_base::app_dirs::OwnDir::Data(data.to_path_buf())],
+                        )
+                        .expect("the manifest's command rule compiles")
+                        .with_search_path(programs.to_str().expect("a UTF-8 temporary path")),
                     ));
                 }
                 _ => {}

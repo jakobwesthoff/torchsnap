@@ -302,6 +302,7 @@ pub fn start(
         xdg_config: dirs.config_dir.clone(),
         xdg_data: dirs.data_dir.clone(),
     });
+    let own_dirs = dirs.own_dirs();
     let bundle = Arc::clone(&platform.bundle);
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let app_discovery = PlatformApps::new(
@@ -448,6 +449,7 @@ pub fn start(
         &app_cache_dir,
         registered,
         Some(platform_paths),
+        own_dirs,
         relaunch,
     ));
     let gadgets: Arc<dyn GadgetsPort> = Arc::new(CoreGadgets::new(

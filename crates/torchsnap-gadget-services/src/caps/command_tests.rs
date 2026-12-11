@@ -949,7 +949,7 @@ fn env_cap(root: &std::path::Path, declaration: &str) -> CommandCap {
     .expect("test manifest parses");
     let rules = manifest.permissions.expect("permissions").command;
     let paths = gadget_paths(root, "env");
-    CommandCap::new(&rules, &paths, paths.gadget_data.clone()).expect("rules compile")
+    CommandCap::new(&rules, &paths, &own_dirs(root)).expect("rules compile")
 }
 
 fn with_env(pairs: &[(&str, &str)]) -> CommandOptions {
@@ -1139,8 +1139,28 @@ fn cap_from_rule(
             "#
     ))?;
     let rules = manifest.permissions.expect("permissions").command;
-    let _ = root;
-    CommandCap::new(&rules, paths, paths.gadget_data.clone())
+    CommandCap::new(&rules, paths, &own_dirs(root))
+}
+
+/// Torchsnap's own directories below `root`, laid out as a profile
+/// lays them out: `app-data`, `cache` and `logs`.
+fn own_dirs(root: &std::path::Path) -> Vec<OwnDir> {
+    vec![
+        OwnDir::Data(root.join("app-data")),
+        OwnDir::Cache(root.join("cache")),
+        OwnDir::Logs(root.join("logs")),
+    ]
+}
+
+/// `root/cache` and `root/logs` with a file below each, created, as
+/// the host and its gadgets fill them.
+fn cache_and_logs(root: &std::path::Path) -> (PathBuf, PathBuf) {
+    let cache = root.join("cache");
+    let logs = root.join("logs");
+    std::fs::create_dir_all(cache.join("icons")).expect("cache dirs");
+    std::fs::create_dir_all(&logs).expect("log dir");
+    std::fs::write(logs.join("torchsnap.log"), "").expect("log file");
+    (cache, logs)
 }
 
 /// `root/app-data` with the gadget's data, another gadget's data and
@@ -1310,17 +1330,79 @@ fn argv_may_name_files_in_the_gadget_package() {
 }
 
 #[test]
-fn gadget_data_dir_outside_gadget_home_fails_to_load() {
+fn roots_and_fixed_values_in_the_cache_or_log_folder_are_rejected() {
     let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let (cache, logs) = cache_and_logs(root.path());
+    let bodies = [
+        format!("cwd = \"{}\"", cache.join("icons").display()),
+        format!("cwd = \"{}\"", logs.display()),
+        format!(
+            "argv = [{{ kind = \"path-under\", root = \"{}\" }}]",
+            logs.display()
+        ),
+        format!(
+            "argv = [{{ kind = \"literal\", value = \"{}\" }}]",
+            logs.join("torchsnap.log").display()
+        ),
+        format!(
+            "[permissions.command.env]\nX = {{ kind = \"path-under\", root = \"{}\" }}",
+            cache.display()
+        ),
+        format!(
+            "[permissions.command.env]\nX = {{ kind = \"literal\", value = \"{}/x\" }}",
+            cache.display()
+        ),
+    ];
+
+    let loaded: Vec<&String> = bodies
+        .iter()
+        .filter(|body| load_error(root.path(), body) == "loaded")
+        .collect();
+
+    assert_eq!(loaded, Vec::<&String>::new());
+}
+
+#[test]
+fn a_rejected_root_names_the_folder_it_lies_in() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    let app_data = app_data(root.path());
+    let (cache, logs) = cache_and_logs(root.path());
+    let cases = [
+        (
+            app_data.join("gadget-home/other"),
+            "Torchsnap's data folder",
+        ),
+        (cache.join("icons"), "Torchsnap's cache folder"),
+        (logs, "Torchsnap's log folder"),
+    ];
+
+    for (cwd, folder) in cases {
+        let error = load_error(root.path(), &format!("cwd = \"{}\"", cwd.display()));
+
+        assert!(error.contains(folder), "{error}");
+    }
+}
+
+/// The package exception holds in whichever own folder the package
+/// lies: an argument may name the gadget's own files there.
+#[test]
+fn argv_may_name_files_in_a_package_in_the_cache_folder() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let (cache, _) = cache_and_logs(root.path());
+    let package = cache.join("packages/w");
+    std::fs::create_dir_all(package.join("scripts")).expect("package");
     let mut paths = gadget_paths(root.path(), "w");
-    paths.gadget_data = root.path().join("somewhere/w");
+    paths.gadget_archive = package.clone();
 
-    let cap = cap_from_rule(root.path(), "", &paths);
-
-    assert!(
-        cap.is_err(),
-        "loaded with a data directory outside gadget-home"
+    let cap = cap_from_rule(
+        root.path(),
+        "argv = [{ kind = \"literal\", value = \"${gadget-archive}/scripts/run.sh\" }]",
+        &paths,
     );
+
+    assert!(cap.is_ok(), "{:?}", cap.err());
 }
 
 /// A root that cannot be resolved at load (a dangling link) loads,
@@ -1466,6 +1548,55 @@ async fn path_under_env_value_in_app_data_is_denied() {
     assert_denied(cap.run("/bin/pwd", opts));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn guest_cwd_in_the_cache_or_log_folder_is_denied() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let (cache, logs) = cache_and_logs(root.path());
+    let cap = broad_cap(root.path());
+
+    assert_denied(cap.run("/bin/pwd", with_cwd(&cache.join("icons"))));
+    assert_denied(cap.run("/bin/pwd", with_cwd(&logs)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn path_under_argv_value_in_the_log_folder_is_denied() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let (_, logs) = cache_and_logs(root.path());
+    std::fs::create_dir_all(root.path().join("projects")).expect("projects");
+    let cap = broad_cap(root.path());
+    let mut opts = with_cwd(&root.path().join("projects"));
+    opts.args = vec![logs.join("torchsnap.log").display().to_string()];
+
+    assert_denied(cap.run("/bin/pwd", opts));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn path_under_env_value_in_the_cache_or_log_folder_is_denied_and_names_it() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let (cache, logs) = cache_and_logs(root.path());
+    std::fs::create_dir_all(root.path().join("projects")).expect("projects");
+    let cap = broad_cap(root.path());
+    let cases = [
+        (cache.join("icons"), "Torchsnap's cache folder"),
+        (logs, "Torchsnap's log folder"),
+    ];
+
+    for (value, folder) in cases {
+        let mut opts = with_cwd(&root.path().join("projects"));
+        opts.env = vec![("GIT_DIR".into(), value.display().to_string())];
+
+        match cap.run("/bin/pwd", opts) {
+            Err(CommandCapError::Denied { message, .. }) => {
+                assert!(message.contains(folder), "{message}");
+            }
+            other => panic!("expected Denied, got {other:?}"),
+        }
+    }
+}
+
 #[test]
 fn stale_spawn_dirs_are_swept() {
     let base = tempfile::TempDir::new().expect("tempdir");
@@ -1500,20 +1631,51 @@ fn sweeping_a_missing_base_does_nothing() {
 }
 
 #[test]
-fn without_a_package_only_the_app_data_is_writable() {
+fn without_a_package_only_the_own_dirs_are_writable() {
     let root = tempfile::TempDir::new().expect("tempdir");
     let app_data = app_data(root.path());
-    let writable = WritableAreas {
-        app_data: app_data.clone(),
-        package: None,
-    };
+    let (cache, logs) = cache_and_logs(root.path());
+    let mut paths = gadget_paths(root.path(), "w");
+    paths.gadget_archive = PathBuf::new();
+    let writable = WritableAreas::for_gadget(&own_dirs(root.path()), &paths);
 
     for scope in [Scope::Configuration, Scope::Argument] {
-        assert_eq!(
-            writable.holds(&app_data.join("x"), scope),
-            Containment::Inside
-        );
+        for own in [&app_data, &cache, &logs] {
+            assert_eq!(writable.holds(&own.join("x"), scope), Containment::Inside);
+        }
         assert_eq!(writable.holds(root.path(), scope), Containment::Outside);
+    }
+}
+
+/// Each own directory counts alone: a path that contains one of them
+/// and none of the others still touches a writable area.
+#[test]
+fn a_path_containing_only_one_own_dir_touches_a_writable_area() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    let mut paths = gadget_paths(root.path(), "w");
+    paths.gadget_archive = PathBuf::new();
+    let separate = [
+        OwnDir::Data(root.path().join("data/app.torchsnap")),
+        OwnDir::Cache(root.path().join("caches/app.torchsnap")),
+        OwnDir::Logs(root.path().join("logs/Torchsnap")),
+    ];
+    for dir in &separate {
+        std::fs::create_dir_all(dir.path()).expect("own dir");
+    }
+    let writable = WritableAreas::for_gadget(&separate, &paths);
+
+    for (parent, folder) in [
+        ("data", "Torchsnap's data folder"),
+        ("caches", "Torchsnap's cache folder"),
+        ("logs", "Torchsnap's log folder"),
+    ] {
+        let path = root.path().join(parent);
+
+        let reason = writable
+            .deny_touching(&path, Scope::Configuration)
+            .expect_err("contains an own dir");
+
+        assert!(reason.contains(folder), "{parent}: {reason}");
     }
 }
 
@@ -1546,7 +1708,7 @@ fn pwd_cap(root: &std::path::Path, rule_cwd: Option<&str>) -> CommandCap {
         max_stdin_bytes: None,
         env: Default::default(),
     };
-    CommandCap::new(&[rule], &paths, paths.gadget_data.clone()).expect("rule compiles")
+    CommandCap::new(&[rule], &paths, &own_dirs(root)).expect("rule compiles")
 }
 
 fn with_cwd(cwd: &std::path::Path) -> CommandOptions {
@@ -1834,7 +1996,7 @@ fn awake_manifest_compiles_into_a_command_cap() {
     let root = tempfile::TempDir::new().expect("tempdir");
     let paths = gadget_paths(root.path(), "awake");
 
-    let cap = CommandCap::new(&rules, &paths, paths.gadget_data.clone())
+    let cap = CommandCap::new(&rules, &paths, &own_dirs(root.path()))
         .expect("awake's command rules compile");
 
     for script in [AWAKE_STATUS_SCRIPT, AWAKE_STOP_SCRIPT, AWAKE_START_SCRIPT] {
@@ -1874,7 +2036,7 @@ async fn osascript_runs_by_name_in_the_command_environment() {
         max_stdin_bytes: None,
         env: Default::default(),
     };
-    let cap = CommandCap::new(&[rule], &paths, paths.gadget_data.clone()).expect("compile");
+    let cap = CommandCap::new(&[rule], &paths, &own_dirs(root.path())).expect("compile");
 
     let result = cap
         .run("osascript", options(&["-e", "return \"ok\""]))

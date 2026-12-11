@@ -23,6 +23,7 @@ use std::path::PathBuf;
 
 use crate::gadget_source::argv_matcher::{self, CompiledCommandRule};
 use crate::gadget_source::path_safety::{Containment, lies_within};
+use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::console::{Collector, Level, Log};
 use torchsnap_base::error::{Cause, Chain};
 use torchsnap_base::paths::PathResolver;
@@ -258,15 +259,17 @@ pub struct CommandCap {
 }
 
 /// Compile `rules_raw` and check that no root or fixed value of them
-/// lies in an area the gadget can write. The install review runs this
-/// so a gadget that would fail to load is refused before it is
-/// installed; [`CommandCap::new`] runs it again at load.
+/// lies in an area the gadget can write: Torchsnap's `own_dirs`
+/// ([`torchsnap_base::app_dirs::AppDirs::own_dirs`]) and the gadget's
+/// package. The install review runs this so a gadget that would fail to
+/// load is refused before it is installed; [`CommandCap::new`] runs it
+/// again at load.
 pub fn check_command_rules(
     rules_raw: &[CommandPermissionDef],
     resolver: &impl PathResolver,
-    gadget_data_dir: &std::path::Path,
+    own_dirs: &[OwnDir],
 ) -> anyhow::Result<()> {
-    let writable = WritableAreas::for_gadget(gadget_data_dir, resolver)?;
+    let writable = WritableAreas::for_gadget(own_dirs, resolver);
     compile_checked_rules(rules_raw, resolver, &writable, &mut Vec::new()).map(|_| ())
 }
 
@@ -290,13 +293,14 @@ impl CommandCap {
     /// manifest against the provided resolver and construct
     /// a capability. Fails on the first rule that cannot be
     /// compiled (consistent with `FilesystemCap::new`), or whose
-    /// roots or fixed values lie in an area the gadget can write.
+    /// roots or fixed values lie in an area the gadget can write (see
+    /// [`check_command_rules`]).
     pub fn new(
         rules_raw: &[CommandPermissionDef],
         resolver: &impl PathResolver,
-        gadget_data_dir: PathBuf,
+        own_dirs: &[OwnDir],
     ) -> anyhow::Result<Self> {
-        let writable = WritableAreas::for_gadget(&gadget_data_dir, resolver)?;
+        let writable = WritableAreas::for_gadget(own_dirs, resolver);
         let mut load_notes = Vec::new();
         let rules = compile_checked_rules(rules_raw, resolver, &writable, &mut load_notes)?;
         let spawn_base = default_spawn_base();
@@ -327,13 +331,13 @@ impl CommandCap {
     /// hatch so integration tests can build fixtures with
     /// hand-crafted rule sets without going through the full
     /// manifest → compile pipeline. `app_data_dir` is taken as the
-    /// gadget's writable area as it is.
+    /// gadget's only writable area, as it is.
     #[cfg(any(test, feature = "test-support"))]
     pub fn from_compiled_rules(rules: Vec<CompiledCommandRule>, app_data_dir: PathBuf) -> Self {
         Self {
             rules,
             writable: WritableAreas {
-                app_data: app_data_dir,
+                own: vec![OwnDir::Data(app_data_dir)],
                 package: None,
             },
             spawn_base: default_spawn_base(),
@@ -525,16 +529,21 @@ impl PreparedRun {
 // look for configuration below the directories they are given.
 // =========================================================
 
-/// The areas whose files the gadget controls.
+/// The areas whose files the gadget controls: Torchsnap's own
+/// directories ([`torchsnap_base::app_dirs::AppDirs::own_dirs`]) and
+/// the gadget's own package.
 ///
-/// macOS-specific in what they hold: `app_data` is the app's data
-/// directory with every gadget's `gadget-home/<id>/`, the installed
-/// packages in `gadgets/`, and the host's own stores, which keep
-/// values gadgets set. Other platforms need their own choice (todo
+/// Each own directory holds files gadgets decide. The data directory
+/// holds every gadget's `gadget-home/<id>/`, the installed packages in
+/// `gadgets/` and the host's stores, which keep values gadgets set. The
+/// cache directory holds the icons gadgets hand over, the log directory
+/// the log file with the gadgets' records. Where these directories lie
+/// is the platform's choice in `AppDirs`. How confinement works beyond
+/// them on other platforms is open (todo
 /// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
 #[derive(Debug, Clone)]
 struct WritableAreas {
-    app_data: PathBuf,
+    own: Vec<OwnDir>,
     /// The gadget's own package (`${gadget-archive}`). A directory for
     /// a development gadget, the archive file for an installed one.
     package: Option<PathBuf>,
@@ -546,49 +555,36 @@ enum Scope {
     /// A working directory or an environment value: everything the
     /// gadget controls, its own package included.
     Configuration,
-    /// A program argument: the app data, except the gadget's own
+    /// A program argument: the own directories, except the gadget's own
     /// package, whose scripts a granted interpreter may run. The review
     /// shows such an argument as written.
     Argument,
 }
 
 impl WritableAreas {
-    /// The areas of the gadget whose data directory is
-    /// `gadget_data_dir`, which the host lays out as
-    /// `<app data>/gadget-home/<id>/`.
-    fn for_gadget(
-        gadget_data_dir: &std::path::Path,
-        resolver: &impl PathResolver,
-    ) -> anyhow::Result<Self> {
-        let gadget_home = gadget_data_dir
-            .parent()
-            .filter(|parent| parent.file_name().is_some_and(|name| name == "gadget-home"));
-        let Some(app_data) = gadget_home.and_then(std::path::Path::parent) else {
-            anyhow::bail!(
-                "the gadget's data directory \"{}\" is not in the host's layout \
-                 <app data>/gadget-home/<id>/",
-                gadget_data_dir.display()
-            );
-        };
+    /// Torchsnap's `own_dirs` and the package `resolver` names as
+    /// `${gadget-archive}`, when it names one.
+    fn for_gadget(own_dirs: &[OwnDir], resolver: &impl PathResolver) -> Self {
         let package = resolver
             .resolve("gadget-archive")
             .filter(|package| !package.as_os_str().is_empty())
             .map(std::path::Path::to_path_buf);
-        Ok(Self {
-            app_data: app_data.to_path_buf(),
+        Self {
+            own: own_dirs.to_vec(),
             package,
-        })
+        }
     }
 
     /// Whether `path` lies in an area of `scope`.
     fn holds(&self, path: &std::path::Path, scope: Scope) -> Containment {
+        let in_own = || any_inside(self.own.iter().map(|own| lies_within(path, own.path())));
         let in_package = || match &self.package {
             Some(package) => lies_within(path, package),
             None => Containment::Outside,
         };
         match scope {
-            Scope::Configuration => any_inside([lies_within(path, &self.app_data), in_package()]),
-            Scope::Argument => match lies_within(path, &self.app_data) {
+            Scope::Configuration => any_inside([in_own(), in_package()]),
+            Scope::Argument => match in_own() {
                 Containment::Inside if in_package() == Containment::Inside => Containment::Outside,
                 other => other,
             },
@@ -597,15 +593,12 @@ impl WritableAreas {
 
     /// Whether `path` lies in an area of `scope` or contains one.
     fn touches(&self, path: &std::path::Path, scope: Scope) -> Containment {
+        let contains_own = any_inside(self.own.iter().map(|own| lies_within(own.path(), path)));
         let contains_package = match (&self.package, scope) {
             (Some(package), Scope::Configuration) => lies_within(package, path),
             _ => Containment::Outside,
         };
-        any_inside([
-            self.holds(path, scope),
-            lies_within(&self.app_data, path),
-            contains_package,
-        ])
+        any_inside([self.holds(path, scope), contains_own, contains_package])
     }
 
     /// `Err` with the reason when `path` lies in or contains an area of
@@ -624,17 +617,31 @@ impl WritableAreas {
     }
 
     /// The area `path` lies in or contains, in words: the gadget's
-    /// package when it is that one, else the app data directory.
+    /// package when it is that one, else the first own directory it lies
+    /// in or contains. Called once `path` was found to touch an area, so
+    /// one of them matches. Should none, the words name the own folders as
+    /// a whole.
     fn describe_area_near(&self, path: &std::path::Path, scope: Scope) -> String {
-        match &self.package {
-            Some(package)
-                if scope == Scope::Configuration
-                    && (lies_within(path, package) == Containment::Inside
-                        || lies_within(package, path) == Containment::Inside) =>
-            {
-                format!("the gadget's package \"{}\"", package.display())
+        let near = |area: &std::path::Path| {
+            lies_within(path, area) == Containment::Inside
+                || lies_within(area, path) == Containment::Inside
+        };
+        if let Some(package) = &self.package
+            && scope == Scope::Configuration
+            && near(package)
+        {
+            return format!("the gadget's package \"{}\"", package.display());
+        }
+        match self.own.iter().find(|own| near(own.path())) {
+            Some(own) => {
+                let folder = match own {
+                    OwnDir::Data(_) => "data folder",
+                    OwnDir::Cache(_) => "cache folder",
+                    OwnDir::Logs(_) => "log folder",
+                };
+                format!("Torchsnap's {folder} \"{}\"", own.path().display())
             }
-            _ => format!("Torchsnap's data folder \"{}\"", self.app_data.display()),
+            None => "one of Torchsnap's own folders".to_owned(),
         }
     }
 }

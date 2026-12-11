@@ -76,6 +76,7 @@ fn helper_queue_primary() {
         &profile.join("cache"),
         RegisteredGadgets::from_entries([]),
         None,
+        Vec::new(),
         Arc::new(|| Ok(())),
     ));
     attach_intake_to(
