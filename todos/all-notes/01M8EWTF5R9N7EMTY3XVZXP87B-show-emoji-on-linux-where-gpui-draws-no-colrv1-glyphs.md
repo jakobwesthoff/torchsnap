@@ -42,6 +42,10 @@ The screenshot harness works around it: it registers the bitmap (CBDT)
 in `/usr/local/share/torchsnap-test-fonts/`
 (`crates/torchsnap-ui/src/test_support/screenshot.rs`, `LINUX_EMOJI_FONT`).
 
+## Decisions
+
+- 2026-12-10, Jakob: the first Linux release ships the bitmap Noto Color Emoji as a fallback.
+
 ## Options
 
 - Ship the CBDT `NotoColorEmoji.ttf` with the app and register it with
@@ -54,6 +58,14 @@ in `/usr/local/share/torchsnap-test-fonts/`
 - Check first how Zed itself shows emoji on Fedora, which may show a fix
   upstream already.
 
+## Open questions
+
+Open for discussion, not answered here (2026-12-10, Jakob's questions):
+
+- Can the missing COLRv1 drawing be fixed without patching GPUI?
+- Can Torchsnap use an installed emoji font that GPUI can render, detect it, and fall back to the shipped font only when there is none?
+
 ## Relations
 
+- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
 - Relates to: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)

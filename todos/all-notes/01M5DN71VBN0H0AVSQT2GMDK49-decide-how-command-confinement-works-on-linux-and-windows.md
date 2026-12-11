@@ -24,11 +24,13 @@ The confinement of gadget command grants (ADR 0021, implemented on macOS) is bui
 
 ## Open questions
 
-- Port the confinement per platform, or leave the command capability unavailable on Linux and Windows until a port exists (today neither platform ships a release, ADR 0024).
+- Port the confinement per platform, or leave the command capability unavailable on Linux and Windows until a port exists. The first Linux release is planned, so this has to be decided for Linux before it ships; Windows ships no release today.
 - If ported: one platform module per OS behind a trait, or per-platform constants in the existing code.
 - Which tests can run per platform in CI.
+- Which of the seven bundled gadgets declare the `command` capability. Not checked.
 
 ## Relations
 
+- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
 - Relates to: [Make the launcher display work on Linux](01KMH12N6QN7N3MTE2ABQP9ZQ9-make-the-launcher-display-work-on-linux.md), the other Linux port work
 - Relates to: [Make the launcher display work on Windows](01KMH12N6R0MQ94RWAV32ECZDM-make-the-launcher-display-work-on-windows.md), the other Windows port work

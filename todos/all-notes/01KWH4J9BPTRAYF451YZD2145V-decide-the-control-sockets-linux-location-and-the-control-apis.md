@@ -3,16 +3,15 @@ title: "Decide the control socket's Linux location and the control API's authent
 kind: improvement
 component: backend
 status: needs-discussion
-impact: low
 tags: [security]
 ---
 # Decide the control socket's Linux location and the control API's authentication
 
-The control server in `crates/torchsnap-control/src/lib.rs` binds its socket directly at `control.sock` and sets mode 0600 (ADR 0057). Two decisions stay open: whether the socket moves to `$XDG_RUNTIME_DIR` on Linux, and whether the uid check stays enough once the control API gets execute-class methods.
+The control server in `crates/torchsnap-control/src/lib.rs` binds its socket directly at `control.sock` and sets mode 0600 (ADR 0057). Two decisions stay open: whether the socket moves to `$XDG_RUNTIME_DIR` on Linux, and whether the uid check stays enough once the control API gets execute-class methods. The first one belongs to the first Linux release: the Linux single-instance endpoint needs a location too, and both sockets are decided together.
 
 ## Linux socket location
 
-On Linux `~/.local/share/app.torchsnap` is 0755 (`create_dir_all` under umask 022), and whether `~` is 0700, 0750 or 0755 depends on the distro. `$XDG_RUNTIME_DIR` (0700 tmpfs, per session, cleaned at logout) is the usual place for such a socket. Moving it changes the documented client contract (`docs/control-api.md`, the user docs, the `info` method's `socket_path`). Only relevant once the GPUI build targets Linux; `torchsnap-platform` has a macOS backend only.
+On Linux `~/.local/share/app.torchsnap` is 0755 (`create_dir_all` under umask 022), and whether `~` is 0700, 0750 or 0755 depends on the distro. `$XDG_RUNTIME_DIR` (0700 tmpfs, per session, cleaned at logout) is the usual place for such a socket. Moving it changes the documented client contract (`docs/control-api.md`, which names the macOS path, the user docs, the `info` method's `socket_path`). The same location serves the single-instance endpoint of the todo "Guard the single instance on Linux and forward the launch".
 
 ## Already in place
 
@@ -23,3 +22,7 @@ On Linux `~/.local/share/app.torchsnap` is 0755 (`create_dir_all` under umask 02
 ## When the control API grows
 
 Execute-class methods (run a result, open a path) are added to the control API: decide then whether the uid check is enough or the API needs authentication.
+
+## Relations
+
+- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)

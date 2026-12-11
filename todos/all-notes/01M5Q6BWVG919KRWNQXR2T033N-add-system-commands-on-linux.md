@@ -21,8 +21,4 @@ A `linux_commands` module next to `macos_commands`, selected by `system_commands
 
 ## Where it stands
 
-Still as described on base `58eff3b4` (2026-11-20): `system_commands()` for `not(target_os = "macos")` in `crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs` returns no commands, and `run_on_enter` carries the `cfg_attr(not(any(target_os = "macos", test)), expect(dead_code, ..))` with its TODO citing this todo. The GPUI app does not build on Linux yet, so the commands can only be tried once it does.
-
-## Relations
-
-- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)
+Still as described on base `58eff3b4` (2026-11-20): `system_commands()` for `not(target_os = "macos")` in `crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs` returns no commands, and `run_on_enter` carries the `cfg_attr(not(any(target_os = "macos", test)), expect(dead_code, ..))` with its TODO citing this todo. GNOME comes first (decided 2026-12-10); KDE Plasma and XFCE use other session commands and follow in step 2.

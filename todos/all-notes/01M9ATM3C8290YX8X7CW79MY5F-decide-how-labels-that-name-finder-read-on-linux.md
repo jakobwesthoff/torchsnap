@@ -29,6 +29,9 @@ Several labels the user sees name Finder, the macOS file manager. On Linux there
 - Which wording Linux gets, and whether macOS keeps "Finder".
 - Whether gadget authors who set their own label should get a platform-dependent default, or a way to name the file manager.
 
+The other macOS-only texts (menu bar, Dock, the update window) are the todo "Show the macOS-only wording per platform", which waits for this decision.
+
 ## Relations
 
+- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
 - Relates to: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)

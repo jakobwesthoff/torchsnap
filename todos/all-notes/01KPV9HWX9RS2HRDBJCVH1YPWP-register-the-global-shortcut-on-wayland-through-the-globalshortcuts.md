@@ -2,13 +2,12 @@
 title: "Register the global shortcut on Wayland through the GlobalShortcuts portal"
 kind: feature
 component: platform
-status: blocked
 impact: high
 ---
 
 # Register the global shortcut on Wayland through the GlobalShortcuts portal
 
-On a Wayland session (Fedora 43 with GNOME 46+ by default) the in-app
+On a Wayland session (Fedora 43 with GNOME 46+ by default; re-verify the version claim before building) the in-app
 global shortcut never fires from normal focus. The fix is to register the
 shortcut through the XDG `GlobalShortcuts` portal on Wayland, and keep the
 X11 path for pure X11 sessions.
@@ -31,8 +30,7 @@ The workaround of the Tauri build was a GNOME custom keybinding that invokes
 the control socket over `socat`. Its recipe lived in the Fedora howto, which is
 deleted, and `docs/control-api.md` documents the socket only with its macOS
 path. Whether the GPUI app's control socket works the same way on Linux is not
-checked, since the app does not build there yet (see the todo for the Linux
-build). Where the socket lives on Linux is open in the todo "Decide the
+checked. Where the socket lives on Linux is open in the todo "Decide the
 control socket's Linux location and the control API's authentication".
 
 ## Decision
@@ -57,11 +55,13 @@ and do not wait for upstream. Ship it as a Linux implementation of the
 ashpd = { version = "0.13", default-features = false, features = ["tokio", "global_shortcuts"] }
 ```
 
-`ashpd` 0.13.10 exposes the portal under `ashpd::desktop::global_shortcuts`
-with a safe async API over `zbus`. The `tokio` feature slots into the
-tokio runtime the app already uses. The licence of the exact version and of
-the crates it pulls in has to be checked before it is added (CLAUDE.md,
-"Dependencies").
+`ashpd` exposes the portal under `ashpd::desktop::global_shortcuts`
+with a safe async API over `zbus`. `Cargo.lock` already holds `ashpd`
+0.14.3 through GPUI's Linux platform crate, which builds it without the
+`global_shortcuts` feature, so the sketch's version has to follow the
+locked one and the licence check covers only the added feature and the
+crates it pulls in (CLAUDE.md, "Dependencies"). `Hotkeys` is a
+main-thread trait while `ashpd` is async, so the module has to bridge the two.
 
 ### Platform module
 
@@ -82,6 +82,10 @@ A Linux module of `crates/torchsnap-platform` (promote the stubs in
   the bindings disappear.
 
 Runtime detection: `std::env::var("WAYLAND_DISPLAY").is_ok()`.
+
+## Decisions
+
+- 2026-12-10, Jakob: Wayland first. X11 sessions keep the `global-hotkey` path, which is tried with XFCE in step 2. The portal path is the one the first Linux release ships.
 
 ## Settings UI impact
 
@@ -167,4 +171,4 @@ with a portal backend of their own.
 
 ## Relations
 
-- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)
+- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)

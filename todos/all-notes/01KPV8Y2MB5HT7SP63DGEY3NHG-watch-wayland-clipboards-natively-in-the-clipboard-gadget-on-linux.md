@@ -2,7 +2,6 @@
 title: "Watch Wayland clipboards natively in the clipboard gadget on Linux"
 kind: improvement
 component: gadgets
-status: blocked
 ---
 
 # Watch Wayland clipboards natively in the clipboard gadget on Linux
@@ -12,6 +11,8 @@ The clipboard gadget watches the clipboard through `clipboard-rs` 0.3
 XWayland bridge, which is lossy at the edges. The fix is to read the
 Wayland data-control protocol directly when it is available, and fall back
 to X11 otherwise.
+
+The watcher is not on the must-have list of the first Linux release (`docs/linux-port/release-gap.md`). The platform `Clipboard` service (`write_text`, `has_type`) is separate and also missing on Linux; the todo "Write the Linux clipboard service and the login item" covers it.
 
 ## Context
 
@@ -102,7 +103,3 @@ quality as native GTK or Qt apps, and it has no process-management hazards.
 
 - Replacing `clipboard-rs` on macOS or Windows. Both platforms have
   first-class support in that crate and no reason to switch.
-
-## Relations
-
-- Depends on: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md), which brings the Linux build these sessions are tested on
