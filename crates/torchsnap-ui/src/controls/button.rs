@@ -39,7 +39,19 @@ pub struct Button {
     focus_handle: Option<FocusHandle>,
     on_click: Option<Handler>,
     ring_group: Option<(RingGroup, usize)>,
+    window_control: bool,
 }
+
+/// The look of a window button that a title bar draws (ADR 81): a grey
+/// icon without a fill at rest, and the accent's step 4 behind an icon in
+/// its step 11 under the pointer.
+const WINDOW_CONTROL_ICON: Color = Color::Neutral(Step::of(11));
+const WINDOW_CONTROL_FILL: Color = Color::Accent(Step::of(4));
+const WINDOW_CONTROL_HOVER_ICON: Color = Color::Accent(Step::of(11));
+
+/// The hover group a window button's icon follows, so the icon changes
+/// colour when the pointer is anywhere on the button.
+const WINDOW_CONTROL_GROUP: &str = "window-control";
 
 impl Button {
     /// The height a button of `size` has: `control_lg` for a regular one,
@@ -116,6 +128,7 @@ impl Button {
             focus_handle: None,
             on_click: None,
             ring_group: None,
+            window_control: false,
         }
     }
 
@@ -139,6 +152,15 @@ impl Button {
     #[must_use]
     pub fn track_focus(mut self, handle: &FocusHandle) -> Self {
         self.focus_handle = Some(handle.clone());
+        self
+    }
+
+    /// Makes the button one of the window buttons a drawn title bar shows
+    /// (close, minimize, maximize). It takes the window buttons' look and
+    /// is no tab stop (ADR 81).
+    #[must_use]
+    pub fn window_control(mut self) -> Self {
+        self.window_control = true;
         self
     }
 
@@ -195,7 +217,12 @@ impl RenderOnce for Button {
             ButtonSize::Small => (TextSize::Sm, 10.),
         };
 
-        let (text, rest, hover, pressed) = kind_colours(self.kind, &theme);
+        let (text, rest, hover, pressed) = if self.window_control {
+            let fill = style::colour(WINDOW_CONTROL_FILL, &theme);
+            (style::colour(WINDOW_CONTROL_ICON, &theme), None, fill, fill)
+        } else {
+            kind_colours(self.kind, &theme)
+        };
 
         // Every button has the `md` corner, which its focus ring follows.
         let corner = theme.metrics.radius_md;
@@ -219,6 +246,12 @@ impl RenderOnce for Button {
         }
         match self.content {
             Content::Label(label) => button = button.px(px(padding)).child(label),
+            Content::Icon(icon) if self.window_control => {
+                button = button.w(height).group(WINDOW_CONTROL_GROUP).child(
+                    icon.color(WINDOW_CONTROL_ICON)
+                        .group_hover_color(WINDOW_CONTROL_GROUP, WINDOW_CONTROL_HOVER_ICON),
+                );
+            }
             Content::Icon(icon) => button = button.w(height).child(icon),
             Content::IconLabel(icon, label) => {
                 button = button.px(px(padding)).gap(px(6.)).child(icon).child(label);
@@ -232,11 +265,12 @@ impl RenderOnce for Button {
         }
         // A disabled button takes no focus, so `interactive` leaves its
         // handle unattached and focusing it from code does nothing.
+        let tab_stop = !self.window_control;
         let handle = match &self.focus_handle {
-            Some(handle) => handle.clone().tab_stop(true),
+            Some(handle) => handle.clone().tab_stop(tab_stop),
             None => window
                 .use_keyed_state((self.id.clone(), "focus"), cx, |_, cx| {
-                    cx.focus_handle().tab_stop(true)
+                    cx.focus_handle().tab_stop(tab_stop)
                 })
                 .read(cx)
                 .clone(),

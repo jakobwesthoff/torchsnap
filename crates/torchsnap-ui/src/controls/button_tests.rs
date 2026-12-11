@@ -318,3 +318,91 @@ fn a_host_button_is_quiet_by_default() {
     assert_eq!(button.kind, ButtonKind::Quiet);
     assert_ne!(button.kind, ButtonKind::default());
 }
+
+// =========================================================
+// Window controls
+// =========================================================
+
+fn window_close(count: &Count) -> Button {
+    let count = count.clone();
+    Button::icon(
+        "window-close",
+        Icon::hero(&HeroIconAssets::new(), "x-mark"),
+        "Close",
+    )
+    .small()
+    .window_control()
+    .on_click(move |_, _| count.bump())
+}
+
+/// `window_close` in a box that keeps its size and that the tests find.
+fn probed_close(count: &Count) -> gpui::Div {
+    gpui::div()
+        .flex_none()
+        .debug_selector(|| "window-close-probe".into())
+        .child(window_close(count))
+}
+
+/// Tab passes over a drawn window button to the next control (ADR 81),
+/// while a click still runs it.
+#[gpui::test]
+fn a_window_control_is_no_tab_stop_but_runs_on_a_click(cx: &mut TestAppContext) {
+    let closed = Count::default();
+    let saved = Count::default();
+    let (_, cx) = probe(cx, {
+        let closed = closed.clone();
+        let saved = saved.clone();
+        move || {
+            crate::flex::h_flex()
+                .child(probed_close(&closed))
+                .child(target(counted(&saved)))
+                .into_any_element()
+        }
+    });
+    focus_first_tab_stop(cx);
+    press(cx, "enter");
+    assert_eq!((closed.get(), saved.get()), (0, 1));
+    click(cx);
+    assert_eq!(saved.get(), 2);
+    crate::controls::testing::click_selector(cx, "window-close-probe");
+    assert_eq!(closed.get(), 1);
+}
+
+/// A window button has no fill until the pointer is on it, and then the
+/// accent's step 4.
+#[gpui::test]
+fn a_window_control_takes_the_soft_accent_only_under_the_pointer(cx: &mut TestAppContext) {
+    use crate::test_support::ring::fill_colour;
+
+    let (_, cx) = probe(cx, || {
+        crate::flex::h_flex()
+            .child(probed_close(&Count::default()))
+            .into_any_element()
+    });
+    let soft_accent = cx.update(|_, cx| {
+        style::colour(
+            Color::Accent(torchsnap_ui_kit::tokens::Step::of(4)),
+            &crate::theme::Theme::of(cx),
+        )
+    });
+    let button = cx
+        .debug_bounds("window-close-probe")
+        .expect("the button is laid out");
+    // The test window's pointer starts at its top-left corner, where the
+    // button sits, so it moves away first.
+    let away = button.bottom_right() + gpui::point(px(40.), px(40.));
+    cx.simulate_mouse_move(away, None, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(fill_colour(cx, "window-close-probe"), None);
+    cx.simulate_mouse_move(button.center(), None, gpui::Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(fill_colour(cx, "window-close-probe"), Some(soft_accent));
+}
+
+#[test]
+fn a_window_control_keeps_its_label() {
+    assert_eq!(
+        window_close(&Count::default()).accessible(),
+        &Accessible::labelled(Role::Button, "Close")
+    );
+}

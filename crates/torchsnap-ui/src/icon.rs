@@ -32,6 +32,9 @@ pub struct Icon {
     source: IconSource,
     size: IconStep,
     color: Color,
+    /// The colour a Heroicon takes while the pointer is on the ancestor
+    /// that carries the named hover group.
+    group_hover: Option<(SharedString, Color)>,
 }
 
 impl Icon {
@@ -67,6 +70,7 @@ impl Icon {
             source,
             size: IconStep::default(),
             color: Self::DEFAULT_COLOR,
+            group_hover: None,
         }
     }
 
@@ -86,6 +90,17 @@ impl Icon {
 }
 
 impl Icon {
+    /// The colour of a Heroicon while the pointer is on the ancestor with
+    /// the hover group `group`.
+    pub(crate) fn group_hover_color(
+        mut self,
+        group: impl Into<SharedString>,
+        color: Color,
+    ) -> Self {
+        self.group_hover = Some((group.into(), color));
+        self
+    }
+
     /// The side of the box.
     pub(crate) fn side(&self, metrics: &Metrics) -> Pixels {
         metrics.icon_step(self.size)
@@ -103,14 +118,24 @@ impl RenderOnce for Icon {
         let color = style::colour(self.color, &theme);
         let side = self.side(&theme.metrics);
         let emoji_font = self.emoji_font_size(&theme.metrics);
+        let group_hover = self
+            .group_hover
+            .map(|(group, hover)| (group, style::colour(hover, &theme)));
         let inner: AnyElement = match self.source {
             // Tests find a drawn Heroicon by its asset path.
-            IconSource::Hero(path) => svg()
-                .path(path.clone())
-                .debug_selector(move || path.to_string())
-                .size(side)
-                .text_color(color)
-                .into_any_element(),
+            IconSource::Hero(path) => {
+                let icon = svg()
+                    .path(path.clone())
+                    .debug_selector(move || path.to_string())
+                    .size(side)
+                    .text_color(color);
+                match group_hover {
+                    Some((group, hover)) => icon
+                        .group_hover(group, move |style| style.text_color(hover))
+                        .into_any_element(),
+                    None => icon.into_any_element(),
+                }
+            }
             // Emoji glyphs carry space above and below; at 80 % of the box
             // they fill it like the outline icons do.
             IconSource::Emoji(emoji) => div()
