@@ -14,7 +14,9 @@
 # Text is typed with US-layout key codes; the guest keyboard layout is
 # `us` (kickstart/base.ks). The pointer is a tablet, which takes absolute
 # positions in 0..32767 per axis, so a click scales pixel coordinates by
-# the screen size the VM is started with (`SCREEN_WIDTH`, `SCREEN_HEIGHT`).
+# the current screen size. The guest's mode can differ from the one the VM
+# starts with: a VNC viewer that resizes the remote session changes it, so
+# `click` measures it from a fresh screendump.
 #
 # Usage:
 #   tools/linux-vm/qmp <socket> screenshot <png>
@@ -29,10 +31,8 @@ import os
 import socket
 import string
 import sys
+import tempfile
 import time
-
-SCREEN_WIDTH = 1920
-SCREEN_HEIGHT = 1080
 
 # The absolute axes of QEMU's input-send-event run from 0 to this value.
 TABLET_MAX = 0x7FFF
@@ -158,6 +158,16 @@ def screendump_command(filename):
     return {"execute": "screendump", "arguments": {"filename": filename, "format": "png"}}
 
 
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def png_size(data):
+    """Width and height from the IHDR chunk, which follows the signature."""
+    if len(data) < 24 or not data.startswith(PNG_SIGNATURE) or data[12:16] != b"IHDR":
+        raise QmpError("the screendump is not a PNG")
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
 def click_events(x, y, button, width, height):
     """input-send-event events: move the tablet, press, release."""
     if button not in ("left", "middle", "right"):
@@ -254,8 +264,13 @@ def main(argv):
         except ValueError as error:
             raise UsageError("click needs integer pixel coordinates") from error
         button = args[2] if len(args) == 3 else "left"
-        events = click_events(x, y, button, SCREEN_WIDTH, SCREEN_HEIGHT)
-        with Client(path) as client:
+        with Client(path) as client, tempfile.TemporaryDirectory() as scratch:
+            # QEMU writes the dump as its own user, which is this user.
+            dump = os.path.join(scratch, "screen.png")
+            client.execute(screendump_command(dump))
+            with open(dump, "rb") as file:
+                width, height = png_size(file.read(24))
+            events = click_events(x, y, button, width, height)
             client.execute({"execute": "input-send-event", "arguments": {"events": events[:2]}})
             client.execute({"execute": "input-send-event", "arguments": {"events": events[2:]}})
     elif verb == "command" and len(args) == 1:

@@ -138,6 +138,18 @@ class MessageCase(unittest.TestCase):
         with self.assertRaises(qmp.UsageError):
             qmp.click_events(1, 1, "thumb", 1920, 1080)
 
+    def test_png_size_reads_the_header(self):
+        # Signature, then the IHDR chunk: length, type, width, height.
+        header = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\x0dIHDR"
+        header += (2080).to_bytes(4, "big") + (1335).to_bytes(4, "big")
+        self.assertEqual(qmp.png_size(header + b"\x08\x06\x00\x00\x00"), (2080, 1335))
+
+    def test_png_size_refuses_other_data(self):
+        with self.assertRaises(qmp.QmpError):
+            qmp.png_size(b"P6\n1920 1080\n255\n")
+        with self.assertRaises(qmp.QmpError):
+            qmp.png_size(b"\x89PNG\r\n\x1a\n")
+
 
 class FakeQmpServer:
     """Speaks the QMP handshake, then answers each command from `replies`."""

@@ -100,7 +100,7 @@ vm copy-in <path> [dest]           # scp -r into the guest, default the home dir
 
 Input goes through QMP as a real keyboard and a USB tablet, so the
 desktop sees what it would see from hardware, including the path a global
-shortcut takes. The screen is 1920x1080. Clicks take pixel coordinates.
+shortcut takes. The VM starts at 1920x1080; a VNC viewer that resizes the remote session changes the mode (TigerVNC did, to 2080x1335). Clicks take pixel coordinates of the current screen, which `click` measures from a screendump.
 The guest takes no input from QMP while it is not running; the commands
 then fail with "VM is not running". SSH listens on `127.0.0.1:2222` of the
 host.
