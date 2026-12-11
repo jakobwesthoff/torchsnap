@@ -55,7 +55,7 @@ pub fn init(cx: &mut App) {
             None => log::warn!("a tray event arrived before the main thread queue"),
         }),
     };
-    let (platform, mut main_thread) = native::build(&sinks);
+    let (platform, mut main_thread) = native::build(&sinks, cx);
     // The start steps run `main_thread` before this one, so the queue is
     // there.
     watch_reduce_motion(&platform.appearance, appearance_target);
@@ -191,7 +191,7 @@ mod native {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use gpui::{Application, WindowingRequest};
+    use gpui::{App, Application, WindowingRequest};
     use torchsnap_base::error::Chain;
     use torchsnap_platform::macos::appearance::MacAppearance;
     use torchsnap_platform::unix::single_instance;
@@ -209,7 +209,7 @@ mod native {
             .expect("the guard ended the process when it found no run directory")
     }
 
-    pub(super) fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
+    pub(super) fn build(sinks: &PlatformSinks, _cx: &App) -> (Platform, MainThreadPlatform) {
         let platform = torchsnap_platform::macos::platform(sinks);
         let main_thread = torchsnap_platform::macos::main_thread(sinks).unwrap_or_else(|error| {
             log::error!("{}", Chain(&error));
@@ -235,7 +235,8 @@ mod native {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use gpui::Application;
+    use gpui::{App, Application};
+    use torchsnap_platform::linux::{DisplayServer, LinuxSession};
     use torchsnap_platform::unix::single_instance;
     use torchsnap_platform::{
         MainThreadPlatform, Platform, PlatformResult, PlatformSinks, SingleInstance,
@@ -251,11 +252,19 @@ mod native {
             .expect("the guard ended the process when it found no run directory")
     }
 
-    pub(super) fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
-        (
-            torchsnap_platform::linux::platform(sinks),
-            MainThreadPlatform::unsupported(),
-        )
+    pub(super) fn build(sinks: &PlatformSinks, cx: &App) -> (Platform, MainThreadPlatform) {
+        let session = LinuxSession::from_environment(display_server(cx.compositor_name()));
+        torchsnap_platform::linux::build(&session, sinks)
+    }
+
+    /// The display server GPUI's `compositor_name` names: `Wayland`, `X11`,
+    /// or `headless` for none. The one place that reads the name.
+    pub(super) fn display_server(compositor_name: &str) -> DisplayServer {
+        match compositor_name {
+            "Wayland" => DisplayServer::Wayland,
+            "X11" => DisplayServer::X11,
+            _ => DisplayServer::None,
+        }
     }
 
     pub(super) fn appearance() -> Arc<dyn SystemAppearance> {

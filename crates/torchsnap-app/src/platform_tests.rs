@@ -208,9 +208,9 @@ fn the_start_installs_what_the_windows_and_models_read(cx: &mut TestAppContext) 
 /// The app on Linux takes the services of `torchsnap_platform::linux`, so a
 /// debug build finds the mascot set in its checkout.
 #[cfg(all(target_os = "linux", debug_assertions))]
-#[test]
-fn the_linux_build_takes_the_linux_platform_services() {
-    let (platform, _) = native::build(&PlatformSinks::discard());
+#[gpui::test]
+fn the_linux_build_takes_the_linux_platform_services(cx: &mut TestAppContext) {
+    let (platform, _) = cx.update(|cx| native::build(&PlatformSinks::discard(), cx));
 
     assert!(
         platform
@@ -273,4 +273,17 @@ fn a_refused_emoji_font_does_not_stop_the_start() {
     let (_repo, resources) = resources_of_a_checkout(true);
 
     register_emoji_font(&resources, |_| Err(anyhow::anyhow!("not a font")));
+}
+
+/// GPUI names the display server it connected to, and the session takes
+/// that name as its display server. A name GPUI does not use is none.
+#[cfg(target_os = "linux")]
+#[test]
+fn gpuis_compositor_name_gives_the_display_server() {
+    use torchsnap_platform::linux::DisplayServer;
+
+    assert_eq!(native::display_server("Wayland"), DisplayServer::Wayland);
+    assert_eq!(native::display_server("X11"), DisplayServer::X11);
+    assert_eq!(native::display_server("headless"), DisplayServer::None);
+    assert_eq!(native::display_server(""), DisplayServer::None);
 }

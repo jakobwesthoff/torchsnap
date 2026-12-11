@@ -4,19 +4,25 @@
 
 //! The Linux implementations. A service without one yet is the
 //! [`Unsupported`](crate::unsupported::Unsupported) one of
-//! [`Platform::unsupported`].
+//! [`Platform::unsupported`] and [`MainThreadPlatform::unsupported`].
+
+mod session;
 
 use std::sync::Arc;
 
-use crate::{InstallLayout, Platform, PlatformSinks, ResourceLookup};
+use crate::{InstallLayout, MainThreadPlatform, Platform, PlatformSinks, ResourceLookup};
 
-/// The `Send + Sync` services of Linux.
-pub fn platform(sinks: &PlatformSinks) -> Platform {
-    Platform {
+pub use session::{DisplayServer, LinuxSession};
+
+/// The Linux services, chosen once from `session`. The only place that
+/// chooses a Linux implementation.
+pub fn build(_session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
+    let platform = Platform {
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::UNIX_PREFIX)),
         single_instance: crate::unix::single_instance::attached(sinks),
         ..Platform::unsupported()
-    }
+    };
+    (platform, MainThreadPlatform::unsupported())
 }
 
 #[cfg(test)]
