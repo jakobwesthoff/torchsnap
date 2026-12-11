@@ -88,7 +88,7 @@ fn open_over(
         let installs = install_model(install_port, cx);
         crate::install::provide(installs, cx);
         crate::windows::settings::init(cx);
-        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
     });
     let request = OpenRequest::Settings {
         section: Some("gadgets".to_owned()),

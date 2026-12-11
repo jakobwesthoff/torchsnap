@@ -62,13 +62,13 @@ use gpui::{
     Text, Window, div, px,
 };
 
-use super::shortcut_combo::{Effect, HintKind, Input, Recorder};
+use super::shortcut_combo::{Effect, HintKind, Input, LABELS, Recorder};
 use super::{Button, ShortcutKeys};
 use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
-use crate::keys::{Modifiers, PhysicalKey, caps_of_accelerator, spoken_combo};
+use crate::keys::{Modifiers, PhysicalKey, caps_of_accelerator, spoken_of_accelerator};
 use crate::theme::{self, IconStep};
 use crate::traits::{Disableable, Sizable};
 
@@ -219,7 +219,12 @@ impl ShortcutRecorder {
     }
 
     fn spoken_value(&self) -> String {
-        spoken_combo(&caps_of_accelerator(&self.value), &self.text.not_set)
+        let spoken = spoken_of_accelerator(&self.value);
+        if spoken.is_empty() {
+            self.text.not_set.to_string()
+        } else {
+            spoken
+        }
     }
 
     /// The key caps as one node whose value is the combination in words,
@@ -381,7 +386,7 @@ impl ShortcutRecorder {
             self.interceptor = None;
         }
         if let Effect::Commit(combo) = &effect {
-            let spoken = spoken_combo(&combo.caps(), &self.text.not_set);
+            let spoken = combo.spoken(LABELS);
             self.announcement = Some((self.text.committed)(&spoken).into());
             cx.emit(ShortcutRecorderEvent::Changed(combo.accelerator()));
         }
@@ -419,7 +424,10 @@ impl Render for ShortcutRecorder {
                     .into_any_element()
             } else {
                 ShortcutKeys::new(caps)
-                    .spoken(element_id(&self.id, "preview"))
+                    .spoken(
+                        element_id(&self.id, "preview"),
+                        self.recorder.preview_spoken(),
+                    )
                     .into_any_element()
             };
             let cancel = Button::icon(

@@ -11,8 +11,9 @@ use gpui::{
 };
 
 use super::*;
-use crate::keys::{Modifiers, PhysicalKey};
+use crate::keys::{KeySystem, Modifiers, PhysicalKey};
 use crate::test_support::{laid_out_height, probe};
+use gpui::OperatingSystem::{Linux, Mac};
 
 /// An action that carries which hint ran it.
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
@@ -103,20 +104,55 @@ fn the_error_line_shows_its_full_text_as_a_tooltip_on_hover(cx: &mut TestAppCont
 #[test]
 fn a_hint_is_a_group_that_names_its_key_and_its_action() {
     assert_eq!(
-        open().accessible(),
+        open().accessible(Mac),
         Accessible::labelled(Role::Group, "Return, Open")
     );
     assert_eq!(
-        item(Modifiers::COMMAND, "C", "Copy").accessible(),
+        item(Modifiers::COMMAND, "C", "Copy").accessible(Mac),
         Accessible::labelled(Role::Group, "Command C, Copy")
     );
+}
+
+#[test]
+fn a_hint_on_linux_names_its_keys_in_the_words_of_linux() {
+    let delete = item(Modifiers::CONTROL, "Backspace", "Delete");
+    assert_eq!(
+        delete.accessible(Linux),
+        Accessible::labelled(Role::Group, "Control Backspace, Delete")
+    );
+    assert_eq!(Face::of(&delete, Linux).caps, [["Ctrl", "⌫"]]);
+    assert_eq!(Face::of(&delete, Mac).caps, [["⌃", "⌫"]]);
+}
+
+/// The width of the bar's primary hint, Cmd+C, with the keys bound for
+/// `os`.
+fn copy_hint_width(os: OperatingSystem, cx: &mut TestAppContext) -> Pixels {
+    cx.update(|cx| cx.set_global(KeySystem(os)));
+    let (_, cx) = probe(cx, || {
+        HintBar::new(
+            "bar",
+            Some(item(Modifiers::COMMAND, "C", "Copy")),
+            Vec::new(),
+        )
+        .into_any_element()
+    });
+    cx.debug_bounds("bar-primary")
+        .expect("the primary hint")
+        .size
+        .width
+}
+
+#[gpui::test]
+fn the_bar_shows_the_keys_of_the_system_they_are_bound_for(cx: &mut TestAppContext) {
+    // `⌘` on macOS, `Super` on Linux: the wider caps show the global is read.
+    assert!(copy_hint_width(Linux, cx) > copy_hint_width(Mac, cx));
 }
 
 #[test]
 fn the_hints_bar_is_a_status_that_lists_every_hint() {
     let items = [open(), item(Modifiers::COMMAND, "C", "Copy")];
     assert_eq!(
-        hints_accessible(items.iter()),
+        hints_accessible(items.iter(), Mac),
         Accessible::labelled(Role::Status, "Return, Open. Command C, Copy")
     );
 }
@@ -192,12 +228,12 @@ fn two_keys() -> HintItem {
 #[test]
 fn a_hint_with_two_combinations_names_both() {
     assert_eq!(
-        two_keys().accessible(),
+        two_keys().accessible(Mac),
         Accessible::labelled(Role::Group, "Return and Escape, Open")
     );
     assert_eq!(two_keys().combos.len(), 2);
     assert_eq!(
-        HintItem::keys(Vec::new(), "Nothing").accessible(),
+        HintItem::keys(Vec::new(), "Nothing").accessible(Mac),
         Accessible::labelled(Role::Group, ", Nothing")
     );
 }
@@ -206,11 +242,11 @@ fn a_hint_with_two_combinations_names_both() {
 fn the_status_of_a_bar_lists_every_hint_in_order() {
     let items = [open(), item(Modifiers::COMMAND, "C", "Copy")];
     assert_eq!(
-        hints_accessible(&items),
+        hints_accessible(&items, Mac),
         Accessible::labelled(Role::Status, "Return, Open. Command C, Copy")
     );
     assert_eq!(
-        hints_accessible(&[]),
+        hints_accessible(&[], Mac),
         Accessible::labelled(Role::Status, "")
     );
 }
@@ -358,6 +394,8 @@ fn host(
     primary: Option<HintItem>,
     others: Vec<HintItem>,
 ) -> (Entity<Host>, &mut VisualTestContext) {
+    // The widths below are measured with the macOS caps.
+    cx.update(|cx| cx.set_global(KeySystem(Mac)));
     let (view, cx) = cx.add_window_view(|_, _| Host {
         width,
         above: 300.0,
@@ -719,5 +757,5 @@ fn the_list_of_a_bar_in_the_right_half_of_the_window_ends_at_the_hint(cx: &mut T
 #[test]
 fn a_row_of_the_list_and_the_hint_read_the_same_to_assistive_technology() {
     let hint = item(Modifiers::COMMAND, "C", "Copy");
-    assert_eq!(hint.spoken(), "Command C, Copy");
+    assert_eq!(hint.spoken(Mac), "Command C, Copy");
 }

@@ -11,7 +11,15 @@
 //! Shift+letter is how capitals are typed. The stored string is what
 //! `global_hotkey::hotkey::HotKey::from_str` parses.
 
-use crate::keys::{Combo, Modifiers, PhysicalKey, caps};
+use gpui::OperatingSystem;
+
+use crate::keys::{Combo, Modifiers, PhysicalKey, caps, spoken};
+
+/// The system whose labels the recorder shows and says a combination in,
+/// on every host.
+// TODO: the labels of the system the keys are bound for (`key_system`),
+// with `caps_of_accelerator` and `spoken_of_accelerator` following it.
+pub(crate) const LABELS: OperatingSystem = OperatingSystem::Mac;
 
 /// Which line the recorder shows below itself. The wording belongs to the
 /// owner of the widget (see `RecorderText`).
@@ -140,7 +148,15 @@ impl Recorder {
     pub fn preview_caps(&self) -> Vec<String> {
         match &self.state {
             State::Idle => Vec::new(),
-            State::Recording { held, key, .. } => caps(*held, *key),
+            State::Recording { held, key, .. } => caps(*held, *key, LABELS),
+        }
+    }
+
+    /// The live preview in words. Empty while nothing is held.
+    pub fn preview_spoken(&self) -> String {
+        match &self.state {
+            State::Idle => String::new(),
+            State::Recording { held, key, .. } => spoken(*held, *key, LABELS),
         }
     }
 

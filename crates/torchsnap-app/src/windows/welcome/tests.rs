@@ -273,10 +273,17 @@ fn the_last_page_has_no_forward_button_and_shows_the_shortcut(cx: &mut TestAppCo
     assert!(!exists(&mut cx, "welcome-forward"));
     assert!(exists(&mut cx, "welcome-keys"));
     assert!(exists(&mut cx, "welcome-open-launcher"));
-    let caps = handle
-        .read_with(&cx, |welcome, cx| welcome.shortcut_caps(cx))
+    let (caps, shortcut) = handle
+        .read_with(&cx, |welcome, cx| {
+            (welcome.shortcut_caps(cx), welcome.shortcut(cx))
+        })
         .expect("the window is open");
     assert_eq!(caps.len(), 3, "{caps:?}");
+    // The row of caps is said in the words of the same labels.
+    assert_eq!(
+        torchsnap_ui::keys::spoken_of_accelerator(&shortcut),
+        "Shift Command Space"
+    );
 }
 
 // =========================================================

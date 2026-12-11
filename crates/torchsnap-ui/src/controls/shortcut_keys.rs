@@ -12,13 +12,13 @@ use gpui::{
 
 use super::key_cap::KeyCap;
 use crate::a11y::{Accessible, Role};
-use crate::keys::spoken_combo;
 
 #[derive(IntoElement)]
 pub struct ShortcutKeys {
     caps: Vec<SharedString>,
-    /// The id of a row that is one node for assistive technology.
-    spoken: Option<ElementId>,
+    /// The id of a row that is one node for assistive technology, and the
+    /// words it is said as.
+    spoken: Option<(ElementId, SharedString)>,
 }
 
 impl ShortcutKeys {
@@ -34,12 +34,13 @@ impl ShortcutKeys {
         }
     }
 
-    /// Makes the row one group a reader says as the combination in words
-    /// ("Command Shift R"), with the caps inside silent. A row inside a
-    /// group that already names the combination stays silent as it is.
+    /// Makes the row one group a reader says as `words`, the combination
+    /// in words ("Command Shift R"), with the caps inside silent. The
+    /// caller has the words from the same labels as the caps. A row inside
+    /// a group that already names the combination stays silent as it is.
     #[must_use]
-    pub fn spoken(mut self, id: impl Into<ElementId>) -> Self {
-        self.spoken = Some(id.into());
+    pub fn spoken(mut self, id: impl Into<ElementId>, words: impl Into<SharedString>) -> Self {
+        self.spoken = Some((id.into(), words.into()));
         self
     }
 
@@ -47,7 +48,7 @@ impl ShortcutKeys {
     fn accessible(&self) -> Option<Accessible> {
         self.spoken
             .as_ref()
-            .map(|_| Accessible::labelled(Role::Group, spoken_combo(&self.caps, "")))
+            .map(|(_, words)| Accessible::labelled(Role::Group, words.to_string()))
     }
 
     #[cfg(test)]
@@ -65,7 +66,7 @@ impl RenderOnce for ShortcutKeys {
             .gap(px(2.))
             .children(self.caps.into_iter().map(KeyCap::new));
         match (accessible, self.spoken) {
-            (Some(accessible), Some(id)) => accessible.apply(row.id(id)).into_any_element(),
+            (Some(accessible), Some((id, _))) => accessible.apply(row.id(id)).into_any_element(),
             _ => row.into_any_element(),
         }
     }

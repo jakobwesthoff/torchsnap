@@ -89,6 +89,19 @@ fn held_modifiers_show_live_in_menu_order() {
 }
 
 #[test]
+fn the_preview_is_said_in_the_words_of_its_caps() {
+    let mut recorder = Recorder::new();
+    assert_eq!(recorder.preview_spoken(), "");
+    recorder.handle(Input::Start);
+    assert_eq!(recorder.preview_spoken(), "");
+    recorder.handle(Input::Modifiers(CMD_SHIFT));
+    assert_eq!(recorder.preview_spoken(), "Shift Command");
+    recorder.handle(key_down(SHIFT, "A"));
+    assert_eq!(recorder.preview_caps(), ["⇧", "A"]);
+    assert_eq!(recorder.preview_spoken(), "Shift A");
+}
+
+#[test]
 fn modifiers_alone_never_commit_or_reject() {
     let mut recorder = recording();
     for held in [CMD, CMD_SHIFT, CTRL, NONE] {

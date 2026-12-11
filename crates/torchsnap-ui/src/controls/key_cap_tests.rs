@@ -10,8 +10,8 @@ use crate::controls::testing::laid_out_width;
 use crate::test_support::laid_out_height;
 
 #[test]
-fn a_spoken_cap_is_a_label_named_by_its_key_and_a_plain_cap_is_silent() {
-    let cap = KeyCap::new("⌘").spoken("cap");
+fn a_spoken_cap_is_a_label_named_by_its_words_and_a_plain_cap_is_silent() {
+    let cap = KeyCap::new("⌘").spoken("cap", "Command");
     assert_eq!(
         cap.accessible(),
         Some(Accessible::labelled(Role::Label, "Command"))

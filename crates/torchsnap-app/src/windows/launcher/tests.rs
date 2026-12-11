@@ -173,8 +173,7 @@ fn launcher_with_settings(
     cx: &mut TestAppContext,
 ) -> (Entity<Launcher>, &mut VisualTestContext) {
     cx.update(|cx| {
-        let all_bindings = crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx);
-        cx.bind_keys(all_bindings);
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = crate::test_support::settings::settings_model(store, cx);
         cx.set_global(
@@ -911,7 +910,7 @@ fn launcher_with_store<'a>(
     let backend = backend(entries(&[("one", &[])]));
     let handle = fake.clone();
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         if let Some(moved_to) = recovery {
             launcher_session.update(cx, |session, cx| {
@@ -1734,8 +1733,7 @@ fn typing_never_resizes_the_window(cx: &mut TestAppContext) {
         .map(|(index, title)| entry(index, title, &[Slot::Primary]))
         .collect();
     let (launcher, cx) = cx.add_window_view(|window, cx| {
-        let all_bindings = crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx);
-        cx.bind_keys(all_bindings);
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         cx.set_global(
@@ -2538,7 +2536,7 @@ fn open_launcher(
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         cx.set_global(
@@ -2774,7 +2772,7 @@ pub(super) fn launcher_with_rows<'a>(
     cx: &'a mut TestAppContext,
 ) -> (Entity<Launcher>, &'a mut VisualTestContext) {
     cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
         let settings = test_settings(cx);
         cx.set_global(

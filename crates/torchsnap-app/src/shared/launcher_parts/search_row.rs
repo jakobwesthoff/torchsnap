@@ -9,16 +9,20 @@ use gpui::{Div, IntoElement, Stateful, div, prelude::*};
 
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::ShortcutKeys;
-use torchsnap_ui::keys::{Combo, PhysicalKey};
+use torchsnap_ui::keys::{Label, PhysicalKey};
 use torchsnap_ui::layout::SearchRow;
 
 /// Half the Escape hint's width (about 15.2) plus the row's right padding.
 const HINT_CENTER_FROM_RIGHT: f32 = 15.2 + SearchRow::PADDING_RIGHT;
 
+/// What Escape is called. It is called the same on every system, so the
+/// row shows it without asking which system the keys are bound for.
+const ESCAPE: Label = PhysicalKey::Escape.labels().mac;
+
 /// The slot of the Escape hint. The caps are drawn text no reader sees, so
 /// the group says what the key does, `does`, as the footer's hints do.
 fn escape_hint(does: &str) -> Stateful<Div> {
-    Accessible::labelled(Role::Group, format!("Escape, {does}"))
+    Accessible::labelled(Role::Group, format!("{}, {does}", ESCAPE.spoken))
         .apply(div().id("search-row-escape"))
 }
 
@@ -36,9 +40,7 @@ pub fn search_row(
     does: &str,
 ) -> SearchRow {
     SearchRow::new(input)
-        .trailing(
-            escape_hint(does).child(ShortcutKeys::new(Combo::key(PhysicalKey::Escape).caps())),
-        )
+        .trailing(escape_hint(does).child(ShortcutKeys::new([ESCAPE.cap])))
         .trailing_margin_right(hint_margin(anchor_from_right))
 }
 

@@ -12,7 +12,7 @@ use gpui::{App, KeyBinding, OperatingSystem};
 use torchsnap_ui::key_table::{KeyTable, mac};
 use torchsnap_ui_kit::Slot;
 
-use torchsnap_ui::keys::host_os;
+use torchsnap_ui::keys::{KeySystem, host_os};
 use torchsnap_ui::text::text_field;
 
 use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Quit};
@@ -57,7 +57,7 @@ pub fn text_field_keys() -> KeyTable {
 /// one installed later wins, so window keys come after the global ones.
 /// `cx` is the platform the bindings made from run-time keystrokes parse
 /// against.
-pub fn all_bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
+fn all_bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
     let mut bindings = app_keys().bindings(os);
     bindings.extend(text_field_keys().bindings(os));
     bindings.extend(windows::launcher::bindings(os, cx));
@@ -72,10 +72,18 @@ pub fn all_bindings(os: OperatingSystem, cx: &App) -> Vec<KeyBinding> {
     bindings
 }
 
+/// Binds every key of `os` and makes `os` the system the hints show keys
+/// for ([`KeySystem`]), so a hint names a key that works. Tests bind the
+/// macOS keys this way on any host.
+pub fn bind(os: OperatingSystem, cx: &mut App) {
+    cx.set_global(KeySystem(os));
+    cx.bind_keys(all_bindings(os, cx));
+}
+
 /// Installs the bindings of `os` and the `app` action handlers.
 pub fn install(os: OperatingSystem, cx: &mut App) {
     crate::actions::init(cx);
-    cx.bind_keys(all_bindings(os, cx));
+    bind(os, cx);
 }
 
 /// Installs the host's bindings and the `app` action handlers.

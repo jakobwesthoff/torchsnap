@@ -9,13 +9,16 @@
 //! A key is a [`PhysicalKey`]. At the edges, where the platform's key
 //! capture reports a key and where an accelerator is stored, it is named
 //! by its accelerator name: `A`, `5`, `F12`, `Space`, `Enter`, `Escape`,
-//! `ArrowUp`, `PageDown`, `Comma`, `Backquote`, `Numpad0`. The cap shows a
-//! glyph or a short name, the spoken name comes from the cap, and the GPUI
-//! keystroke has its own names because GPUI names punctuation by the
+//! `ArrowUp`, `PageDown`, `Comma`, `Backquote`, `Numpad0`. What a key or
+//! modifier is called differs per system: [`PhysicalKey::labels`] and
+//! [`Modifier::labels`] hold the cap and the spoken words for each. The
+//! GPUI keystroke has its own names because GPUI names punctuation by the
 //! character.
 
+use gpui::OperatingSystem;
+
 /// The modifier keys held at some moment. `command` is the Cmd key, which
-/// the accelerator syntax calls `Super`.
+/// the accelerator syntax calls `Super` and Linux the Super key.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Modifiers {
     pub control: bool,
@@ -48,6 +51,15 @@ impl Modifiers {
         ..Self::NONE
     };
 
+    /// The modifier that standard keys such as Copy hold on `os`: Cmd on
+    /// macOS, Ctrl elsewhere.
+    pub fn cmd_or_ctrl(os: OperatingSystem) -> Self {
+        match os {
+            OperatingSystem::Mac => Self::COMMAND,
+            _ => Self::CONTROL,
+        }
+    }
+
     pub fn is_empty(self) -> bool {
         self == Self::default()
     }
@@ -71,11 +83,6 @@ impl Modifiers {
         .filter_map(|(held, modifier)| held.then_some(modifier))
     }
 
-    /// The modifier glyphs, in the order of [`Modifiers::held`].
-    pub fn caps(self) -> impl Iterator<Item = &'static str> {
-        self.held().map(Modifier::cap)
-    }
-
     fn tokens(self) -> impl Iterator<Item = &'static str> {
         self.held().map(Modifier::token)
     }
@@ -96,12 +103,14 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    fn cap(self) -> &'static str {
+    /// What the modifier is called on each system.
+    #[rustfmt::skip]
+    pub const fn labels(self) -> Labels {
         match self {
-            Modifier::Control => "⌃",
-            Modifier::Alt => "⌥",
-            Modifier::Shift => "⇧",
-            Modifier::Super => "⌘",
+            Self::Control => Labels::mac("⌃", "Control").linux("Ctrl", "Control"),
+            Self::Alt     => Labels::mac("⌥", "Option").linux("Alt", "Alt"),
+            Self::Shift   => Labels::mac("⇧", "Shift").linux("Shift", "Shift"),
+            Self::Super   => Labels::mac("⌘", "Command").linux("Super", "Super"),
         }
     }
 
@@ -258,22 +267,15 @@ impl PhysicalKey {
 
     /// The accelerator name, as the key capture reports it and an
     /// accelerator stores it.
-    pub fn name(self) -> &'static str {
-        // A number outside its range is a key no name exists for, built
-        // by hand in code; that is a bug, not input.
-        let numbered = |names: &[&'static str], index: usize| -> &'static str {
-            names
-                .get(index)
-                .copied()
-                .expect("a numbered key is built within its range")
-        };
+    ///
+    /// Panics for a number outside its variant's range. Such a key is built
+    /// by hand in code, never read from input, so it is a bug.
+    pub const fn name(self) -> &'static str {
         match self {
-            PhysicalKey::Letter(letter) => {
-                numbered(&LETTER_NAMES, usize::from(letter as u8 - b'A'))
-            }
-            PhysicalKey::Digit(digit) => numbered(&DIGIT_NAMES, usize::from(digit)),
-            PhysicalKey::Function(number) => numbered(&FUNCTION_NAMES, usize::from(number) - 1),
-            PhysicalKey::NumpadDigit(digit) => numbered(&NUMPAD_DIGIT_NAMES, usize::from(digit)),
+            PhysicalKey::Letter(letter) => LETTER_NAMES[(letter as u8 - b'A') as usize],
+            PhysicalKey::Digit(digit) => DIGIT_NAMES[digit as usize],
+            PhysicalKey::Function(number) => FUNCTION_NAMES[number as usize - 1],
+            PhysicalKey::NumpadDigit(digit) => NUMPAD_DIGIT_NAMES[digit as usize],
             PhysicalKey::NumpadDecimal => "NumpadDecimal",
             PhysicalKey::NumpadMultiply => "NumpadMultiply",
             PhysicalKey::NumpadAdd => "NumpadAdd",
@@ -351,6 +353,56 @@ impl PhysicalKey {
     }
 }
 
+impl PhysicalKey {
+    /// What the key is called on each system: a glyph, the character of a
+    /// punctuation key or a short name on its cap, and the words a screen
+    /// reader says, which name what the glyphs show.
+    #[rustfmt::skip]
+    pub const fn labels(self) -> Labels {
+        match self {
+            Self::ArrowUp       => Labels::all("↑", "Up Arrow"),
+            Self::ArrowDown     => Labels::all("↓", "Down Arrow"),
+            Self::ArrowLeft     => Labels::all("←", "Left Arrow"),
+            Self::ArrowRight    => Labels::all("→", "Right Arrow"),
+            Self::Enter         => Labels::mac("↵", "Return").linux("↵", "Enter"),
+            Self::Escape        => Labels::all("Esc", "Escape"),
+            Self::Tab           => Labels::all("⇥", "Tab"),
+            Self::Backspace     => Labels::mac("⌫", "Delete").linux("⌫", "Backspace"),
+            Self::Delete        => Labels::mac("⌦", "Forward Delete").linux("⌦", "Delete"),
+            Self::PageUp        => Labels::all("PgUp", "Page Up"),
+            Self::PageDown      => Labels::all("PgDn", "Page Down"),
+            Self::Comma         => Labels::all(",", "Comma"),
+            Self::Minus         => Labels::all("-", "Minus"),
+            Self::Equal         => Labels::all("=", "Equal"),
+            Self::Period        => Labels::all(".", "Period"),
+            Self::Slash         => Labels::all("/", "Slash"),
+            Self::Semicolon     => Labels::all(";", "Semicolon"),
+            Self::Quote         => Labels::all("'", "Quote"),
+            Self::Backquote     => Labels::all("`", "Backquote"),
+            Self::BracketLeft   => Labels::all("[", "Left Bracket"),
+            Self::BracketRight  => Labels::all("]", "Right Bracket"),
+            Self::Backslash     => Labels::all("\\", "Backslash"),
+            // The rest show and say their name.
+            Self::Letter(_)
+            | Self::Digit(_)
+            | Self::Function(_)
+            | Self::NumpadDigit(_)
+            | Self::NumpadDecimal
+            | Self::NumpadMultiply
+            | Self::NumpadAdd
+            | Self::NumpadSubtract
+            | Self::NumpadDivide
+            | Self::NumpadEnter
+            | Self::NumpadEqual
+            | Self::NumLock
+            | Self::Space
+            | Self::Insert
+            | Self::Home
+            | Self::End         => Labels::all(self.name(), self.name()),
+        }
+    }
+}
+
 impl std::fmt::Display for PhysicalKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.name())
@@ -391,15 +443,15 @@ impl Combo {
         parts.join("+")
     }
 
-    /// The key caps the combination is shown as.
-    pub fn caps(&self) -> Vec<String> {
-        caps(self.modifiers, Some(self.key))
+    /// The key caps the combination is shown as on `os`.
+    pub fn caps(&self, os: OperatingSystem) -> Vec<String> {
+        caps(self.modifiers, Some(self.key), os)
     }
 
-    /// The combination in words for a screen reader, which does not read
-    /// the glyphs of the caps: `Command Shift R`, `Return`.
-    pub fn spoken(&self) -> String {
-        spoken_combo(&self.caps(), "")
+    /// The combination in words for a screen reader on `os`, which does
+    /// not read the glyphs of the caps: `Command Shift R`, `Return`.
+    pub fn spoken(&self, os: OperatingSystem) -> String {
+        spoken(self.modifiers, Some(self.key), os)
     }
 
     /// The combination as a GPUI keystroke for a key binding
@@ -416,101 +468,109 @@ impl Combo {
     }
 }
 
-/// The caps of some held modifiers and an optional key.
-pub fn caps(modifiers: Modifiers, key: Option<PhysicalKey>) -> Vec<String> {
+// =========================================================
+// Labels
+// =========================================================
+
+/// What a key is called on one system: the text on its cap and the words
+/// a screen reader says for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Label {
+    pub cap: &'static str,
+    pub spoken: &'static str,
+}
+
+/// What a key is called on each system the app binds keys for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Labels {
+    pub mac: Label,
+    pub linux: Label,
+}
+
+/// The macOS half of [`Labels`] that differ per system, completed by
+/// [`MacLabel::linux`]. A row of the label tables reads like a row of the
+/// key tables: `Labels::mac("⌫", "Delete").linux("⌫", "Backspace")`.
+pub struct MacLabel(Label);
+
+impl Labels {
+    /// The same label on every system.
+    const fn all(cap: &'static str, spoken: &'static str) -> Labels {
+        let label = Label { cap, spoken };
+        Labels {
+            mac: label,
+            linux: label,
+        }
+    }
+
+    /// The macOS label of a key whose Linux label differs.
+    const fn mac(cap: &'static str, spoken: &'static str) -> MacLabel {
+        MacLabel(Label { cap, spoken })
+    }
+
+    /// The label on `os`. Every system other than macOS reads the Linux
+    /// label.
+    pub fn on(self, os: OperatingSystem) -> Label {
+        match os {
+            OperatingSystem::Mac => self.mac,
+            _ => self.linux,
+        }
+    }
+}
+
+impl MacLabel {
+    const fn linux(self, cap: &'static str, spoken: &'static str) -> Labels {
+        Labels {
+            mac: self.0,
+            linux: Label { cap, spoken },
+        }
+    }
+}
+
+/// The labels on `os` of some held modifiers and an optional key, in menu
+/// order.
+fn labels(
+    modifiers: Modifiers,
+    key: Option<PhysicalKey>,
+    os: OperatingSystem,
+) -> impl Iterator<Item = Label> {
     modifiers
-        .caps()
-        .map(str::to_owned)
-        .chain(key.map(key_cap))
+        .held()
+        .map(Modifier::labels)
+        .chain(key.map(PhysicalKey::labels))
+        .map(move |labels| labels.on(os))
+}
+
+/// The caps on `os` of some held modifiers and an optional key.
+pub fn caps(modifiers: Modifiers, key: Option<PhysicalKey>, os: OperatingSystem) -> Vec<String> {
+    labels(modifiers, key, os)
+        .map(|label| label.cap.to_owned())
         .collect()
 }
 
-/// How a key reads on a key cap: a glyph, the character of a punctuation
-/// key, or its name.
-pub fn key_cap(key: PhysicalKey) -> String {
-    match key {
-        PhysicalKey::ArrowUp => "↑",
-        PhysicalKey::ArrowDown => "↓",
-        PhysicalKey::ArrowLeft => "←",
-        PhysicalKey::ArrowRight => "→",
-        PhysicalKey::Enter => "↵",
-        PhysicalKey::Escape => "Esc",
-        PhysicalKey::Tab => "⇥",
-        PhysicalKey::Backspace => "⌫",
-        PhysicalKey::Delete => "⌦",
-        PhysicalKey::PageUp => "PgUp",
-        PhysicalKey::PageDown => "PgDn",
-        PhysicalKey::Comma => ",",
-        PhysicalKey::Minus => "-",
-        PhysicalKey::Equal => "=",
-        PhysicalKey::Period => ".",
-        PhysicalKey::Slash => "/",
-        PhysicalKey::Semicolon => ";",
-        PhysicalKey::Quote => "'",
-        PhysicalKey::Backquote => "`",
-        PhysicalKey::BracketLeft => "[",
-        PhysicalKey::BracketRight => "]",
-        PhysicalKey::Backslash => "\\",
-        other => other.name(),
-    }
-    .to_owned()
-}
-
-/// How a cap is said: the glyphs of the modifiers and arrows and the
-/// punctuation characters have names a reader would otherwise skip or
-/// mangle.
-pub fn spoken_cap(cap: &str) -> &str {
-    match cap {
-        "⌃" => "Control",
-        "⌥" => "Option",
-        "⇧" => "Shift",
-        "⌘" => "Command",
-        "↑" => "Up Arrow",
-        "↓" => "Down Arrow",
-        "←" => "Left Arrow",
-        "→" => "Right Arrow",
-        "↵" => "Return",
-        "⇥" => "Tab",
-        "⌫" => "Delete",
-        "⌦" => "Forward Delete",
-        "Esc" => "Escape",
-        "PgUp" => "Page Up",
-        "PgDn" => "Page Down",
-        "," => "Comma",
-        "-" => "Minus",
-        "=" => "Equal",
-        "." => "Period",
-        "/" => "Slash",
-        ";" => "Semicolon",
-        "'" => "Quote",
-        "`" => "Backquote",
-        "[" => "Left Bracket",
-        "]" => "Right Bracket",
-        "\\" => "Backslash",
-        other => other,
-    }
-}
-
-/// The caps as words, `not_set` for none.
-pub fn spoken_combo<S: AsRef<str>>(caps: &[S], not_set: &str) -> String {
-    if caps.is_empty() {
-        return not_set.to_owned();
-    }
-    caps.iter()
-        .map(|cap| spoken_cap(cap.as_ref()))
+/// Some held modifiers and an optional key in words for a screen reader
+/// on `os`; empty for neither.
+pub fn spoken(modifiers: Modifiers, key: Option<PhysicalKey>, os: OperatingSystem) -> String {
+    labels(modifiers, key, os)
+        .map(|label| label.spoken)
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// The key caps of a stored accelerator such as `Super+Shift+V`. Cmd and
-/// Control spellings other than ours (`CmdOrCtrl`) resolve to Cmd, the
-/// way the parser resolves them on macOS.
-pub fn caps_of_accelerator(accelerator: &str) -> Vec<String> {
-    // A shortcut that was never set is stored as nothing; it has no caps
-    // rather than one blank cap.
+// =========================================================
+// Stored accelerators
+// =========================================================
+
+/// The cap and the spoken words of each part of a stored accelerator such
+/// as `Super+Shift+V`, modifiers first in menu order, in the macOS labels.
+/// Cmd and Control spellings other than ours (`CmdOrCtrl`) resolve to Cmd,
+/// the way the parser resolves them on macOS.
+fn accelerator_parts(accelerator: &str) -> Vec<(String, String)> {
+    // A shortcut that was never set is stored as nothing; it has no parts
+    // rather than one blank one.
     if accelerator.trim().is_empty() {
         return Vec::new();
     }
+    let owned = |label: Label| (label.cap.to_owned(), label.spoken.to_owned());
     let mut modifiers = Modifiers::default();
     let mut keys = Vec::new();
     for token in accelerator.split('+') {
@@ -521,16 +581,62 @@ pub fn caps_of_accelerator(accelerator: &str) -> Vec<String> {
             "SUPER" | "COMMAND" | "CMD" | "COMMANDORCONTROL" | "COMMANDORCTRL" | "CMDORCTRL"
             | "CMDORCONTROL" => modifiers.command = true,
             _ => keys.push(match PhysicalKey::from_name(token) {
-                Some(key) => key_cap(key),
+                Some(key) => owned(key.labels().mac),
                 // A hand-edited settings file can hold a token no key is
-                // named by, such as `k`; it shows as written, a single
-                // character in upper case.
-                None if token.len() == 1 => token.to_uppercase(),
-                None => token.to_owned(),
+                // named by, such as `k`; it shows and is said as written,
+                // a single character in upper case.
+                None => {
+                    let written = if token.len() == 1 {
+                        token.to_uppercase()
+                    } else {
+                        token.to_owned()
+                    };
+                    (written.clone(), written)
+                }
             }),
         }
     }
-    modifiers.caps().map(str::to_owned).chain(keys).collect()
+    modifiers
+        .held()
+        .map(|modifier| owned(modifier.labels().mac))
+        .chain(keys)
+        .collect()
+}
+
+/// The key caps of a stored accelerator (see [`accelerator_parts`]).
+pub fn caps_of_accelerator(accelerator: &str) -> Vec<String> {
+    accelerator_parts(accelerator)
+        .into_iter()
+        .map(|(cap, _)| cap)
+        .collect()
+}
+
+/// A stored accelerator in words for a screen reader (see
+/// [`accelerator_parts`]); empty for a shortcut that was never set.
+pub fn spoken_of_accelerator(accelerator: &str) -> String {
+    accelerator_parts(accelerator)
+        .into_iter()
+        .map(|(_, spoken)| spoken)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// =========================================================
+// The system the keys are bound for
+// =========================================================
+
+/// The system whose keys the app has bound, as a GPUI global. Hints show
+/// the keys of this system, so they name the keys that work, also in a
+/// test that binds the macOS keys on a Linux host.
+pub struct KeySystem(pub OperatingSystem);
+
+impl gpui::Global for KeySystem {}
+
+/// The system the app's keys are bound for: the one [`KeySystem`] names,
+/// else the host.
+pub fn key_system(cx: &gpui::App) -> OperatingSystem {
+    cx.try_global::<KeySystem>()
+        .map_or_else(host_os, |system| system.0)
 }
 
 // =========================================================
@@ -541,11 +647,11 @@ pub fn caps_of_accelerator(accelerator: &str) -> Vec<String> {
 /// take. The shipped app runs on macOS, development also on Linux. GPUI reads
 /// the same answer from its platform, which `KeyBinding::load` uses; a
 /// test compares the two.
-pub fn host_os() -> gpui::OperatingSystem {
+pub fn host_os() -> OperatingSystem {
     if cfg!(target_os = "macos") {
-        gpui::OperatingSystem::Mac
+        OperatingSystem::Mac
     } else {
-        gpui::OperatingSystem::Linux
+        OperatingSystem::Linux
     }
 }
 

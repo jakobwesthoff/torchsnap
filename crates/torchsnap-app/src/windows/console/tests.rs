@@ -17,7 +17,7 @@ fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellErr
     cx.update(|cx| {
         crate::test_support::gadgets::install_models(&[], cx);
         init(port, cx);
-        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
     });
     crate::shell::testing::open(OpenRequest::Console, cx)
 }
@@ -1301,7 +1301,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Select")
         .expect("hint");
     assert_eq!(
-        hint_item(select).accessible(),
+        hint_item(select).accessible(gpui::OperatingSystem::Mac),
         Accessible::labelled(Role::Group, "Up Arrow and Down Arrow, Select")
     );
     let fit = hints
@@ -1309,7 +1309,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Fit column")
         .expect("hint");
     assert_eq!(
-        hint_item(fit).accessible(),
+        hint_item(fit).accessible(gpui::OperatingSystem::Mac),
         Accessible::labelled(Role::Group, "W, Fit column")
     );
     let show_all = hints
@@ -1317,7 +1317,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Show all")
         .expect("hint");
     assert_eq!(
-        hint_item(show_all).accessible(),
+        hint_item(show_all).accessible(gpui::OperatingSystem::Mac),
         Accessible::labelled(Role::Group, "Escape, Show all")
     );
     let clear = hints
@@ -1325,7 +1325,7 @@ fn a_hint_is_a_group_that_names_its_keys_and_its_action() {
         .find(|hint| hint.label == "Clear")
         .expect("hint");
     assert_eq!(
-        hint_item(clear).accessible(),
+        hint_item(clear).accessible(gpui::OperatingSystem::Mac),
         Accessible::labelled(Role::Group, "Command K, Clear")
     );
 }
@@ -1337,7 +1337,8 @@ fn the_strip_is_a_status_that_lists_every_hint() {
             &keys::hints(None, false)
                 .iter()
                 .map(hint_item)
-                .collect::<Vec<_>>()
+                .collect::<Vec<_>>(),
+            gpui::OperatingSystem::Mac
         ),
         Accessible::labelled(
             Role::Status,

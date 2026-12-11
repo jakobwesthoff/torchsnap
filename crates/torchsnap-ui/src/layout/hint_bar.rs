@@ -20,14 +20,14 @@ use crate::scroll::ScrollView;
 use crate::text::label::ScaleStyled;
 use gpui::{
     Action, AnyElement, App, AvailableSpace, Bounds, Div, ElementId, InteractiveElement,
-    IntoElement, ParentElement, RenderOnce, SharedString, Stateful, StatefulInteractiveElement,
-    Styled, Window, canvas, div, point, px, size, svg,
+    IntoElement, OperatingSystem, ParentElement, RenderOnce, SharedString, Stateful,
+    StatefulInteractiveElement, Styled, Window, canvas, div, point, px, size, svg,
 };
 use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y::{Accessible, Role};
 use crate::controls::ShortcutKeys;
-use crate::keys::Combo;
+use crate::keys::{Combo, key_system};
 use crate::overlay::popover::Popover;
 use crate::overlay::tooltip::Tooltip;
 use crate::theme::{self, Colors, Metrics};
@@ -126,23 +126,26 @@ impl HintItem {
     }
 
     /// The keys and the label are drawn text no reader sees, so the group
-    /// spells out both: "Return, Open".
-    pub fn accessible(&self) -> Accessible {
-        Accessible::labelled(Role::Group, self.spoken())
+    /// spells out both in the words of `os`: "Return, Open".
+    pub fn accessible(&self, os: OperatingSystem) -> Accessible {
+        Accessible::labelled(Role::Group, self.spoken(os))
     }
 
-    fn spoken(&self) -> String {
-        let keys: Vec<String> = self.combos.iter().map(Combo::spoken).collect();
+    fn spoken(&self, os: OperatingSystem) -> String {
+        let keys: Vec<String> = self.combos.iter().map(|combo| combo.spoken(os)).collect();
         format!("{}, {}", keys.join(" and "), self.label)
     }
 }
 
 /// The whole bar as a status, so the hints of a newly selected entry are
 /// announced when the selection moves.
-pub fn hints_accessible<'a>(items: impl IntoIterator<Item = &'a HintItem>) -> Accessible {
+pub fn hints_accessible<'a>(
+    items: impl IntoIterator<Item = &'a HintItem>,
+    os: OperatingSystem,
+) -> Accessible {
     let label = items
         .into_iter()
-        .map(|item| item.accessible().label.unwrap_or_default())
+        .map(|item| item.accessible(os).label.unwrap_or_default())
         .collect::<Vec<_>>()
         .join(". ");
     Accessible::labelled(Role::Status, label)
@@ -235,12 +238,13 @@ impl RenderOnce for HintBar {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let palette = theme::palette(cx);
         let metrics = theme::metrics(cx);
+        let os = key_system(cx);
         match self.content {
             Content::Hints { primary, others } => {
-                hints_bar(&self.id, primary, others, &palette, &metrics).into_any_element()
+                hints_bar(&self.id, primary, others, os, &palette, &metrics).into_any_element()
             }
             Content::Flow(items) => {
-                flow_bar(&self.id, items, &palette, &metrics).into_any_element()
+                flow_bar(&self.id, items, os, &palette, &metrics).into_any_element()
             }
             Content::Line(level, message) => {
                 line_bar(&self.id, level, message, &palette, &metrics).into_any_element()
@@ -261,12 +265,13 @@ fn hints_bar(
     id: &SharedString,
     primary: Option<HintItem>,
     mut others: Vec<HintItem>,
+    os: OperatingSystem,
     palette: &Colors,
     metrics: &Metrics,
 ) -> Stateful<Div> {
     let selector = id.to_string();
     let (bar_id, palette, metrics) = (id.clone(), *palette, *metrics);
-    hints_accessible(primary.iter().chain(&others))
+    hints_accessible(primary.iter().chain(&others), os)
         .apply(div().id(ElementId::from(id.clone())))
         .debug_selector(move || selector)
         .border_t(px(1.))
@@ -280,13 +285,13 @@ fn hints_bar(
                     let shown = most_that_fit(total, |shown| {
                         let mut probe = line(
                             primary.as_ref().map(|item| {
-                                hint_body(Face::of(item), &palette, &metrics, Label::Cut)
+                                hint_body(Face::of(item, os), &palette, &metrics, Label::Cut)
                                     .into_any_element()
                             }),
                             others[..shown]
                                 .iter()
                                 .map(|item| {
-                                    hint_body(Face::of(item), &palette, &metrics, Label::Cut)
+                                    hint_body(Face::of(item, os), &palette, &metrics, Label::Cut)
                                         .into_any_element()
                                 })
                                 .collect(),
@@ -308,12 +313,13 @@ fn hints_bar(
                     });
                     let hidden = others.split_off(shown);
                     let more = (!hidden.is_empty())
-                        .then(|| more_hint(&bar_id, hidden, &palette, &metrics, window, cx));
+                        .then(|| more_hint(&bar_id, hidden, os, &palette, &metrics, window, cx));
                     let mut drawn = line(
                         primary.map(|item| {
                             hint(
                                 format!("{bar_id}-primary").into(),
                                 item,
+                                os,
                                 &palette,
                                 &metrics,
                                 Label::Cut,
@@ -327,6 +333,7 @@ fn hints_bar(
                                 hint(
                                     format!("{bar_id}-{index}").into(),
                                     item,
+                                    os,
                                     &palette,
                                     &metrics,
                                     Label::Cut,
@@ -414,6 +421,7 @@ fn more_label(hidden: usize) -> String {
 fn more_hint(
     id: &SharedString,
     hidden: Vec<HintItem>,
+    os: OperatingSystem,
     palette: &Colors,
     metrics: &Metrics,
     window: &mut Window,
@@ -465,7 +473,7 @@ fn more_hint(
         .on_dismiss(move |_, cx| dismiss(cx))
         .on_leave(move |_, cx| leave(cx))
         .trigger(trigger)
-        .child(hidden_list(id, hidden, &close, palette, metrics))
+        .child(hidden_list(id, hidden, os, &close, palette, metrics))
         .into_any_element()
 }
 
@@ -476,6 +484,7 @@ fn more_hint(
 fn hidden_list(
     id: &SharedString,
     hidden: Vec<HintItem>,
+    os: OperatingSystem,
     close: &Rc<dyn Fn(&mut App)>,
     palette: &Colors,
     metrics: &Metrics,
@@ -483,7 +492,7 @@ fn hidden_list(
     let rows = hidden.into_iter().enumerate().map(|(index, item)| {
         let row_id = format!("{id}-hidden-{index}");
         let selector = row_id.clone();
-        let row = Accessible::labelled(Role::Button, item.spoken())
+        let row = Accessible::labelled(Role::Button, item.spoken(os))
             .apply(div().id(ElementId::from(SharedString::from(row_id))))
             .debug_selector(move || selector)
             .flex()
@@ -491,7 +500,7 @@ fn hidden_list(
             .px(px(8.))
             .py(px(4.))
             .rounded(metrics.radius_md)
-            .child(hint_body(Face::of(&item), palette, metrics, Label::Cut));
+            .child(hint_body(Face::of(&item, os), palette, metrics, Label::Cut));
         match item.action {
             Some(action) => {
                 let close = Rc::clone(close);
@@ -525,11 +534,12 @@ fn hidden_list(
 fn flow_bar(
     id: &SharedString,
     items: Vec<HintItem>,
+    os: OperatingSystem,
     palette: &Colors,
     metrics: &Metrics,
 ) -> Stateful<Div> {
     let selector = id.to_string();
-    hints_accessible(&items)
+    hints_accessible(&items, os)
         .apply(div().id(ElementId::from(id.clone())))
         .debug_selector(move || selector)
         .flex()
@@ -549,6 +559,7 @@ fn flow_bar(
             hint(
                 format!("{id}-{slot}").into(),
                 item,
+                os,
                 palette,
                 metrics,
                 Label::Plain,
@@ -573,9 +584,9 @@ struct Face {
 }
 
 impl Face {
-    fn of(item: &HintItem) -> Self {
+    fn of(item: &HintItem, os: OperatingSystem) -> Self {
         Self {
-            caps: item.combos.iter().map(Combo::caps).collect(),
+            caps: item.combos.iter().map(|combo| combo.caps(os)).collect(),
             label: item.label.clone(),
         }
     }
@@ -609,13 +620,14 @@ fn hint_body(face: Face, palette: &Colors, metrics: &Metrics, label: Label) -> D
 fn hint(
     id: SharedString,
     item: HintItem,
+    os: OperatingSystem,
     palette: &Colors,
     metrics: &Metrics,
     label: Label,
 ) -> impl IntoElement {
     let selector = id.to_string();
-    item.accessible()
-        .apply(hint_body(Face::of(&item), palette, metrics, label).id(ElementId::from(id)))
+    item.accessible(os)
+        .apply(hint_body(Face::of(&item, os), palette, metrics, label).id(ElementId::from(id)))
         .debug_selector(move || selector)
 }
 

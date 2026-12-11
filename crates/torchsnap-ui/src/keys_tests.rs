@@ -6,6 +6,7 @@ use std::str::FromStr;
 
 use global_hotkey::hotkey::{Code, HotKey, Modifiers as HotKeyModifiers};
 
+use gpui::OperatingSystem::{Linux, Mac};
 use gpui::TestAppContext;
 
 use super::*;
@@ -329,31 +330,61 @@ fn a_combo_shows_modifier_glyphs_then_the_key() {
         alt: true,
         ..Modifiers::NONE
     };
-    assert_eq!(Combo::new(CMD_SHIFT, key("V")).caps(), ["⇧", "⌘", "V"]);
+    assert_eq!(Combo::new(CMD_SHIFT, key("V")).caps(Mac), ["⇧", "⌘", "V"]);
     assert_eq!(
-        Combo::new(control_alt, key("Space")).caps(),
+        Combo::new(control_alt, key("Space")).caps(Mac),
         ["⌃", "⌥", "Space"]
     );
-    assert_eq!(Combo::key(key("F5")).caps(), ["F5"]);
+    assert_eq!(Combo::key(key("F5")).caps(Mac), ["F5"]);
     assert_eq!(
-        Combo::new(Modifiers::COMMAND, key("ArrowUp")).caps(),
+        Combo::new(Modifiers::COMMAND, key("ArrowUp")).caps(Mac),
         ["⌘", "↑"]
     );
     assert_eq!(
-        Combo::new(Modifiers::COMMAND, key("Enter")).caps(),
+        Combo::new(Modifiers::COMMAND, key("Enter")).caps(Mac),
         ["⌘", "↵"]
     );
     assert_eq!(
-        Combo::new(Modifiers::COMMAND, key("Backspace")).caps(),
+        Combo::new(Modifiers::COMMAND, key("Backspace")).caps(Mac),
         ["⌘", "⌫"]
     );
 }
 
 #[test]
-fn the_page_keys_read_as_pgup_and_pgdn() {
-    assert_eq!(Combo::key(key("PageUp")).caps(), ["PgUp"]);
+fn on_linux_the_modifiers_are_words_and_the_keys_keep_their_symbols() {
+    let every = Modifiers {
+        control: true,
+        alt: true,
+        shift: true,
+        command: true,
+    };
     assert_eq!(
-        Combo::new(Modifiers::COMMAND, key("PageDown")).caps(),
+        Combo::new(every, key("Z")).caps(Linux),
+        ["Ctrl", "Alt", "Shift", "Super", "Z"]
+    );
+    assert_eq!(
+        Combo::new(Modifiers::CONTROL, key("Backspace")).caps(Linux),
+        ["Ctrl", "⌫"]
+    );
+    for name in [
+        "Enter",
+        "Delete",
+        "Tab",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+    ] {
+        let labels = key(name).labels();
+        assert_eq!(labels.linux.cap, labels.mac.cap, "{name}");
+    }
+}
+
+#[test]
+fn the_page_keys_read_as_pgup_and_pgdn() {
+    assert_eq!(Combo::key(key("PageUp")).caps(Mac), ["PgUp"]);
+    assert_eq!(
+        Combo::new(Modifiers::COMMAND, key("PageDown")).caps(Mac),
         ["⌘", "PgDn"]
     );
     assert_eq!(caps_of_accelerator("PageDown"), ["PgDn"]);
@@ -375,12 +406,41 @@ fn a_punctuation_key_is_shown_as_its_character() {
         ("Backslash", "\\"),
     ];
     for (name, cap) in cases {
-        assert_eq!(key_cap(key(name)), cap, "{name}");
+        assert_eq!(key(name).labels().mac.cap, cap, "{name}");
+        assert_eq!(key(name).labels().linux.cap, cap, "{name}");
     }
     assert_eq!(
-        Combo::new(Modifiers::COMMAND, key("Comma")).caps(),
+        Combo::new(Modifiers::COMMAND, key("Comma")).caps(Mac),
         ["⌘", ","]
     );
+}
+
+#[test]
+fn letters_digits_and_function_keys_show_their_name() {
+    for name in ["A", "Z", "0", "9", "F1", "F24", "Numpad5", "Home", "Space"] {
+        assert_eq!(
+            key(name).labels().mac,
+            Label {
+                cap: name,
+                spoken: name
+            }
+        );
+        assert_eq!(
+            key(name).labels().linux,
+            Label {
+                cap: name,
+                spoken: name
+            }
+        );
+    }
+}
+
+#[test]
+fn every_system_but_macos_reads_the_linux_labels() {
+    let labels = key("Enter").labels();
+    assert_eq!(labels.on(Mac), labels.mac);
+    assert_eq!(labels.on(Linux), labels.linux);
+    assert_eq!(labels.on(gpui::OperatingSystem::Windows), labels.linux);
 }
 
 #[test]
@@ -394,9 +454,11 @@ fn a_stored_accelerator_shows_the_same_caps() {
 }
 
 #[test]
-fn an_empty_or_blank_accelerator_has_no_caps() {
+fn an_empty_or_blank_accelerator_has_no_caps_and_no_words() {
     assert!(caps_of_accelerator("").is_empty());
     assert!(caps_of_accelerator("  ").is_empty());
+    assert_eq!(spoken_of_accelerator(""), "");
+    assert_eq!(spoken_of_accelerator("  "), "");
 }
 
 #[test]
@@ -407,41 +469,38 @@ fn other_modifier_spellings_in_a_stored_accelerator_resolve_like_the_parser() {
 }
 
 #[test]
-fn a_hand_edited_token_no_key_is_named_by_shows_as_written() {
+fn a_hand_edited_token_no_key_is_named_by_shows_and_is_said_as_written() {
     assert_eq!(caps_of_accelerator("Super+MediaPlay"), ["⌘", "MediaPlay"]);
     assert_eq!(caps_of_accelerator("Alt+escape"), ["⌥", "escape"]);
+    assert_eq!(
+        spoken_of_accelerator("Super+MediaPlay"),
+        "Command MediaPlay"
+    );
+    assert_eq!(spoken_of_accelerator("ctrl+option+k"), "Control Option K");
 }
 
 // ----- spoken -----
 
 #[test]
-fn glyphs_are_said_by_the_name_of_the_key() {
-    assert_eq!(spoken_cap("⌘"), "Command");
-    assert_eq!(spoken_cap("K"), "K");
-    assert_eq!(spoken_combo(&["⌘", "⇧", "R"], "not set"), "Command Shift R");
-    assert_eq!(spoken_combo::<&str>(&[], "not set"), "not set");
-}
-
-#[test]
 fn the_short_names_and_punctuation_are_said_in_full() {
     let cases = [
-        ("Esc", "Escape"),
-        ("PgUp", "Page Up"),
-        ("PgDn", "Page Down"),
-        (",", "Comma"),
-        ("⌦", "Forward Delete"),
-        ("[", "Left Bracket"),
-        ("Space", "Space"),
-        ("F5", "F5"),
+        ("Escape", "Esc", "Escape"),
+        ("PageUp", "PgUp", "Page Up"),
+        ("PageDown", "PgDn", "Page Down"),
+        ("Comma", ",", "Comma"),
+        ("Delete", "⌦", "Forward Delete"),
+        ("BracketLeft", "[", "Left Bracket"),
+        ("Space", "Space", "Space"),
+        ("F5", "F5", "F5"),
     ];
-    for (cap, spoken) in cases {
-        assert_eq!(spoken_cap(cap), spoken, "{cap}");
+    for (name, cap, spoken) in cases {
+        assert_eq!(key(name).labels().mac, Label { cap, spoken }, "{name}");
     }
 }
 
 #[test]
 fn a_combo_is_spoken_modifiers_in_menu_order_then_the_key() {
-    let spoken = |modifiers, name| Combo::new(modifiers, key(name)).spoken();
+    let spoken = |modifiers, name| Combo::new(modifiers, key(name)).spoken(Mac);
     assert_eq!(spoken(Modifiers::NONE, "Enter"), "Return");
     assert_eq!(spoken(Modifiers::COMMAND, "Enter"), "Command Return");
     assert_eq!(spoken(CMD_SHIFT, "R"), "Shift Command R");
@@ -450,6 +509,43 @@ fn a_combo_is_spoken_modifiers_in_menu_order_then_the_key() {
     assert_eq!(spoken(Modifiers::NONE, "ArrowUp"), "Up Arrow");
     assert_eq!(spoken(Modifiers::NONE, "PageUp"), "Page Up");
     assert_eq!(spoken(Modifiers::NONE, "Escape"), "Escape");
+}
+
+#[test]
+fn on_linux_a_combo_is_spoken_in_the_words_of_linux() {
+    let spoken = |modifiers, name| Combo::new(modifiers, key(name)).spoken(Linux);
+    assert_eq!(spoken(Modifiers::NONE, "Enter"), "Enter");
+    assert_eq!(spoken(Modifiers::CONTROL, "Backspace"), "Control Backspace");
+    assert_eq!(spoken(Modifiers::CONTROL, "Delete"), "Control Delete");
+    assert_eq!(spoken(Modifiers::ALT, "Tab"), "Alt Tab");
+    assert_eq!(spoken(CMD_SHIFT, "R"), "Shift Super R");
+    assert_eq!(spoken(Modifiers::NONE, "ArrowUp"), "Up Arrow");
+}
+
+#[test]
+fn spoken_text_and_caps_of_nothing_held_are_empty() {
+    assert!(caps(Modifiers::NONE, None, Mac).is_empty());
+    assert_eq!(spoken(Modifiers::NONE, None, Linux), "");
+    assert_eq!(spoken(Modifiers::SHIFT, None, Mac), "Shift");
+}
+
+#[test]
+fn cmd_or_ctrl_is_the_standard_modifier_of_each_system() {
+    assert_eq!(Modifiers::cmd_or_ctrl(Mac), Modifiers::COMMAND);
+    assert_eq!(Modifiers::cmd_or_ctrl(Linux), Modifiers::CONTROL);
+}
+
+// ----- the system the keys are bound for -----
+
+#[gpui::test]
+fn the_key_system_is_the_bound_one_else_the_host(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        assert_eq!(key_system(cx), host_os());
+        cx.set_global(KeySystem(Mac));
+        assert_eq!(key_system(cx), Mac);
+        cx.set_global(KeySystem(Linux));
+        assert_eq!(key_system(cx), Linux);
+    });
 }
 
 // ----- GPUI keystrokes -----
@@ -482,8 +578,9 @@ fn keystrokes_name_modifiers_in_gpui_order() {
 fn every_captured_key_has_a_cap_a_spoken_name_and_a_keystroke_gpui_parses() {
     for name in KEY_NAMES {
         let combo = Combo::new(Modifiers::COMMAND, key(name));
-        assert!(!combo.caps().is_empty(), "{name}");
-        assert!(!combo.spoken().is_empty(), "{name}");
+        assert!(!combo.caps(Mac).is_empty(), "{name}");
+        assert!(!combo.spoken(Mac).is_empty(), "{name}");
+        assert!(!combo.spoken(Linux).is_empty(), "{name}");
         match combo.keystroke() {
             Some(keystroke) => {
                 let parsed = gpui::Keystroke::parse_with_os(&keystroke, host_os())

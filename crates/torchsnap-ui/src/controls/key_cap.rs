@@ -13,14 +13,14 @@ use torchsnap_ui_kit::tokens::TextSize;
 
 use crate::a11y::{Accessible, Role};
 use crate::assets::{FONT_FAMILY, MONO_FONT_FAMILY};
-use crate::keys::spoken_cap;
 use crate::theme;
 
 #[derive(IntoElement)]
 pub struct KeyCap {
     text: SharedString,
-    /// The id of a cap that is a node of its own for assistive technology.
-    spoken: Option<ElementId>,
+    /// The id of a cap that is a node of its own for assistive
+    /// technology, and the words it is said as.
+    spoken: Option<(ElementId, SharedString)>,
 }
 
 impl KeyCap {
@@ -36,13 +36,13 @@ impl KeyCap {
         }
     }
 
-    /// Makes the cap a node that a reader says by the key's name
-    /// ("Command" for `⌘`) instead of the glyph. A cap inside a group
+    /// Makes the cap a node that a reader says as `words`, the key's name
+    /// ("Command" for `⌘`), instead of the glyph. A cap inside a group
     /// that already names the whole combination stays silent, so the
     /// glyphs are not read twice.
     #[must_use]
-    pub fn spoken(mut self, id: impl Into<ElementId>) -> Self {
-        self.spoken = Some(id.into());
+    pub fn spoken(mut self, id: impl Into<ElementId>, words: impl Into<SharedString>) -> Self {
+        self.spoken = Some((id.into(), words.into()));
         self
     }
 
@@ -50,7 +50,7 @@ impl KeyCap {
     fn accessible(&self) -> Option<Accessible> {
         self.spoken
             .as_ref()
-            .map(|_| Accessible::labelled(Role::Label, spoken_cap(&self.text).to_owned()))
+            .map(|(_, words)| Accessible::labelled(Role::Label, words.to_string()))
     }
 }
 
@@ -92,7 +92,7 @@ impl RenderOnce for KeyCap {
             .text_color(palette.text_muted)
             .child(self.text);
         match (accessible, self.spoken) {
-            (Some(accessible), Some(id)) => accessible.apply(cap.id(id)).into_any_element(),
+            (Some(accessible), Some((id, _))) => accessible.apply(cap.id(id)).into_any_element(),
             _ => cap.into_any_element(),
         }
     }

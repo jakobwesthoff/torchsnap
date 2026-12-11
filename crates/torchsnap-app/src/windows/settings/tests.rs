@@ -85,7 +85,7 @@ fn app_on_platform(
         crate::test_support::maintenance::install_stores(cx);
         crate::test_support::app::on_test_executor(cx);
         init(cx);
-        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
     });
     fake
 }

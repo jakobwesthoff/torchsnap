@@ -40,7 +40,7 @@ use torchsnap_ui::assets::HeroIconAssets;
 use torchsnap_ui::controls::{Button, ShortcutKeys};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::key_table::KeyTable;
-use torchsnap_ui::keys::caps_of_accelerator;
+use torchsnap_ui::keys::{caps_of_accelerator, spoken_of_accelerator};
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::layout::{SwitchRow, selectable};
@@ -209,14 +209,19 @@ impl Welcome {
         }
     }
 
-    /// The launcher shortcut as key caps, empty while none is stored.
-    fn shortcut_caps(&self, cx: &App) -> Vec<String> {
+    /// The stored launcher shortcut, empty while none is stored.
+    fn shortcut(&self, cx: &App) -> String {
         self.settings
             .read(cx)
             .get_raw(SHORTCUT_KEY)
             .and_then(|value| value.as_str())
-            .map(caps_of_accelerator)
             .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// The launcher shortcut as key caps, empty while none is stored.
+    fn shortcut_caps(&self, cx: &App) -> Vec<String> {
+        caps_of_accelerator(&self.shortcut(cx))
     }
 
     /// Why the launcher shortcut does not work, as the sentence the
@@ -577,7 +582,10 @@ impl Welcome {
                 div()
                     .debug_selector(|| "welcome-keys".into())
                     .mt(px(8.))
-                    .child(ShortcutKeys::new(self.shortcut_caps(cx)).spoken("welcome-keys-spoken")),
+                    .child(ShortcutKeys::new(self.shortcut_caps(cx)).spoken(
+                        "welcome-keys-spoken",
+                        spoken_of_accelerator(&self.shortcut(cx)),
+                    )),
             )
             .child(
                 prose(

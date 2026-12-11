@@ -88,7 +88,7 @@ fn rig_scripted(
 ) -> Rig {
     let store = FakeSettings::new(stored.iter().cloned());
     let settings = cx.update(|cx| {
-        cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+        crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         settings_model(store, cx)
     });
     let calls = FakeHostCalls::new();

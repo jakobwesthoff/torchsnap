@@ -282,7 +282,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
         appearance,
         move |cx: &mut App| {
             Theme::set_reduce_motion(true, cx);
-            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
             let launcher_session = cx.new(|_| LauncherSession::default());
             let settings = super::super::tests::test_settings(cx);
             cx.set_global(

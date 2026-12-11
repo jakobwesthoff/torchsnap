@@ -23,8 +23,8 @@ fn each_cap_adds_its_width_and_a_two_point_gap(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn a_spoken_row_is_a_group_named_by_the_combination_in_words() {
-    let keys = ShortcutKeys::new(["⌘", "⇧", "R"]).spoken("keys");
+fn a_spoken_row_is_a_group_named_by_the_words_it_is_given() {
+    let keys = ShortcutKeys::new(["⌘", "⇧", "R"]).spoken("keys", "Command Shift R");
     assert_eq!(
         keys.accessible(),
         Some(Accessible::labelled(Role::Group, "Command Shift R"))

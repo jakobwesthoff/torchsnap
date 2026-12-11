@@ -16,6 +16,13 @@ fn the_escape_hint_is_a_group_that_says_what_the_key_does() {
 }
 
 #[test]
+fn escape_is_called_the_same_on_every_system() {
+    let labels = PhysicalKey::Escape.labels();
+    assert_eq!(labels.mac, labels.linux);
+    assert_eq!(ESCAPE.cap, "Esc");
+}
+
+#[test]
 fn the_escape_hint_says_what_escape_does_now() {
     let hint = escape_hint("Back to search");
     let mut node = Node::new(Role::Group);

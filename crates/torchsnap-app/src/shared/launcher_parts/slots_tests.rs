@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use gpui::OperatingSystem::Mac;
 use torchsnap_ui_kit::Slot;
 
 #[test]
@@ -70,13 +71,13 @@ fn footer_without_actions_is_empty() {
 
 #[test]
 fn key_caps_use_macos_glyphs_in_menu_order() {
-    assert_eq!(slot_key(Slot::Primary).caps(), ["↵"]);
-    assert_eq!(slot_key(Slot::Secondary).caps(), ["⌘", "↵"]);
-    assert_eq!(slot_key(Slot::Copy).caps(), ["⌘", "C"]);
+    assert_eq!(slot_key(Slot::Primary).caps(Mac), ["↵"]);
+    assert_eq!(slot_key(Slot::Secondary).caps(Mac), ["⌘", "↵"]);
+    assert_eq!(slot_key(Slot::Copy).caps(Mac), ["⌘", "C"]);
     // Declared as Cmd+Shift, shown as ⇧⌘.
-    assert_eq!(slot_key(Slot::Reveal).caps(), ["⇧", "⌘", "R"]);
-    assert_eq!(slot_key(Slot::Delete).caps(), ["⌘", "⌫"]);
-    assert_eq!(slot_key(Slot::OpenSettings).caps(), ["⌘", ","]);
+    assert_eq!(slot_key(Slot::Reveal).caps(Mac), ["⇧", "⌘", "R"]);
+    assert_eq!(slot_key(Slot::Delete).caps(Mac), ["⌘", "⌫"]);
+    assert_eq!(slot_key(Slot::OpenSettings).caps(Mac), ["⌘", ","]);
 }
 
 #[test]
@@ -129,7 +130,7 @@ fn keystrokes_use_gpui_names() {
 fn combinations_are_spelled_out_for_a_screen_reader() {
     let spoken: Vec<String> = ALL_SLOTS
         .iter()
-        .map(|slot| slot_key(*slot).spoken())
+        .map(|slot| slot_key(*slot).spoken(Mac))
         .collect();
     assert_eq!(
         spoken,

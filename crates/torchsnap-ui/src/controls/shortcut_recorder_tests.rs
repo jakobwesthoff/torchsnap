@@ -107,21 +107,12 @@ fn recording(cx: &mut VisualTestContext, harness: &Harness) -> bool {
 #[test]
 fn the_combo_is_spelled_out_for_a_reader() {
     assert_eq!(
-        spoken_combo(
-            &caps_of_accelerator("Control+Alt+Shift+Super+ArrowUp"),
-            "not set"
-        ),
+        spoken_of_accelerator("Control+Alt+Shift+Super+ArrowUp"),
         "Control Option Shift Command Up Arrow"
     );
-    assert_eq!(
-        spoken_combo(&caps_of_accelerator("Super+Space"), "not set"),
-        "Command Space"
-    );
-    assert_eq!(
-        spoken_combo(&caps_of_accelerator("Super+V"), "not set"),
-        "Command V"
-    );
-    assert_eq!(spoken_combo::<String>(&[], "not set"), "not set");
+    assert_eq!(spoken_of_accelerator("Super+Space"), "Command Space");
+    assert_eq!(spoken_of_accelerator("Super+V"), "Command V");
+    assert_eq!(spoken_of_accelerator(""), "");
 }
 
 #[test]

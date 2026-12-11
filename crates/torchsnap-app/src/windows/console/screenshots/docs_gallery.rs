@@ -213,7 +213,7 @@ fn console_picture(appearance: WindowAppearance) -> RgbaImage {
             cx.set_global(ClockZone::Fixed(
                 chrono::FixedOffset::east_opt(0).expect("zero is an offset"),
             ));
-            cx.bind_keys(crate::keymap::all_bindings(gpui::OperatingSystem::Mac, cx));
+            crate::keymap::bind(gpui::OperatingSystem::Mac, cx);
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = install_models(&["calculator", "bangs", "open-url"], cx);
