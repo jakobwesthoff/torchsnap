@@ -105,5 +105,30 @@ class TrayIconRecipeTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+@unittest.skipUnless(sys.platform == "linux", "the recipe picks its install hints by os()")
+class DoctorHintsOnLinuxTest(unittest.TestCase):
+    """`just doctor` on Linux names distribution packages, not Homebrew."""
+
+    def run_doctor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            return run_just(restricted_bin(directory), REPO, "doctor")
+
+    def test_no_hint_names_homebrew(self):
+        result = self.run_doctor()
+        self.assertNotIn("brew install", result.stdout)
+
+    def test_a_hint_names_the_distribution_package(self):
+        result = self.run_doctor()
+        self.assertIn("install the `jq` package of your distribution", result.stdout)
+        self.assertIn("install the `ripgrep` package of your distribution", result.stdout)
+        self.assertIn("install the `imagemagick` package of your distribution", result.stdout)
+
+    def test_a_missing_magick_is_optional(self):
+        result = self.run_doctor()
+        required, _, optional = result.stdout.partition("Optional:")
+        self.assertNotIn("magick", required)
+        self.assertRegex(optional, r"-\S*\s+magick\s+missing .*regenerate the tray icon")
+
+
 if __name__ == "__main__":
     unittest.main()

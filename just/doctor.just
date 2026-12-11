@@ -28,6 +28,18 @@ doctor:
         linux=1
     fi
 
+    # The install hint for a tool a package manager provides: the text
+    # given for macOS (a Homebrew command), or on Linux the package name.
+    # Distributions have too many package managers to name a command.
+    hint() {
+        local linux_package="$1" macos_hint="$2"
+        if [ "$macos" = 1 ]; then
+            printf '%s' "$macos_hint"
+        else
+            printf 'install the `%s` package of your distribution' "$linux_package"
+        fi
+    }
+
     check() {
         local cmd="$1" purpose="$2" install="$3"
         if command -v "$cmd" &>/dev/null; then
@@ -62,11 +74,11 @@ doctor:
     echo "Required:"
     check rustup      "installs the Rust release pinned in rust-toolchain.toml" "https://rustup.rs"
     check cargo       "Rust toolchain"              "https://rustup.rs"
-    check jq          "read the app version in the bundle and release recipes" "brew install jq"
-    check shellcheck  "lint shell scripts in \`just lint\`" "brew install shellcheck"
-    check python3     "tool scripts and their tests under tools/" "brew install python"
-    check git         "\`tools/lint-shell\` lists the scripts to lint through git" "xcode-select --install"
-    check rg          "colour-literal scan in \`just lint\`" "brew install ripgrep"
+    check jq          "read the app version in the bundle and release recipes" "$(hint jq "brew install jq")"
+    check shellcheck  "lint shell scripts in \`just lint\`" "$(hint shellcheck "brew install shellcheck")"
+    check python3     "tool scripts and their tests under tools/" "$(hint python3 "brew install python")"
+    check git         "\`tools/lint-shell\` lists the scripts to lint through git" "$(hint git "xcode-select --install")"
+    check rg          "colour-literal scan in \`just lint\`" "$(hint ripgrep "brew install ripgrep")"
 
     # `tools/toml-get` and `tools/list-bundled-gadgets` read TOML with
     # `tomllib`, which Python has from 3.11.
@@ -75,7 +87,7 @@ doctor:
         ok=$((ok + 1))
     else
         printf "  ${red}✗${reset}  %-14s missing — Python 3.11 or newer for tools/toml-get\n" "python3 tomllib"
-        printf "     %-14s install: %s\n" "" "brew install python"
+        printf "     %-14s install: %s\n" "" "$(hint python3 "brew install python")"
         missing=$((missing + 1))
     fi
 
@@ -88,7 +100,7 @@ doctor:
         ok=$((ok + 1))
     else
         printf "  ${red}✗${reset}  %-14s found bash %s, need bash 5 or newer\n" "bash" "$BASH_VERSION"
-        printf "     %-14s install: %s (and put it before /bin/bash on PATH)\n" "" "brew install bash"
+        printf "     %-14s install: %s (and put it before /bin/bash on PATH)\n" "" "$(hint bash "brew install bash")"
         missing=$((missing + 1))
     fi
 
@@ -140,8 +152,8 @@ doctor:
     if [ "$linux" = 1 ]; then
         echo ""
         echo "Linux bundle:"
-        check readelf "inspect the executables of the bundle in \`tools/verify-bundle\`" "install binutils"
-        check desktop-file-validate "validate the desktop file of the bundle in \`tools/verify-bundle\`" "install desktop-file-utils"
+        check readelf "inspect the executables of the bundle in \`tools/verify-bundle\`" "$(hint binutils "install binutils")"
+        check desktop-file-validate "validate the desktop file of the bundle in \`tools/verify-bundle\`" "$(hint desktop-file-utils "install desktop-file-utils")"
     fi
 
     echo ""
@@ -161,8 +173,7 @@ doctor:
     echo ""
     # `just install` runs the whole asset pipeline.
     echo "Asset pipeline:"
-    check magick      "app and tray icons (ImageMagick 7)" "brew install imagemagick"
-    check curl        "download the DuckDuckGo bang database"    "brew install curl"
+    check curl        "download the DuckDuckGo bang database"    "$(hint curl "brew install curl")"
 
     # `dmgbuild` runs through uv.
     if [ "$macos" = 1 ]; then
@@ -174,6 +185,7 @@ doctor:
     echo ""
     echo "Optional:"
     optional=1
+    check magick "regenerate the tray icon after its source changed (ImageMagick 7)" "$(hint imagemagick "brew install imagemagick")"
     check cargo-audit "check Cargo lockfiles in \`just audit\`" "cargo install cargo-audit --locked"
     check cargo-llvm-cov "Rust coverage reports in \`just coverage\`" "cargo install cargo-llvm-cov --locked"
 

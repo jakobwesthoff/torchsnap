@@ -64,9 +64,10 @@ Design rationale for individual subsystems lives in
    among them rustup, jq, git, ripgrep, shellcheck, cargo-about,
    bash 5 or newer (the `/bin/bash` of macOS is 3.2; `brew install
    bash` and put it before `/bin/bash` on `PATH`), Python 3.11 or
-   newer, wasm-tools, ImageMagick and curl, and on macOS Xcode with
-   its Metal toolchain and uv. It lists how to install the missing ones
-   and fails only for the required tools.
+   newer, wasm-tools and curl, and on macOS Xcode with its Metal
+   toolchain and uv. ImageMagick 7 is optional: only regenerating the
+   tray icon after its source changed needs it. `just doctor` lists how
+   to install the missing tools and fails only for the required ones.
 2. Run `just install`. It generates the gitignored assets the build
    reads (the timezone data and the DuckDuckGo bang database, which it
    downloads), regenerates the tray icon in `assets/tray-icon/` when its
