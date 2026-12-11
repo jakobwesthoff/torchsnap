@@ -26,11 +26,18 @@ KEY_TEXT = "MADE-UP-KEY-TEXT-9134"
 
 # The release recipes name `BUNDLE_OUT`, which `macos.just` defines. That
 # file is left out because its recipes are active on a Mac and need the
-# whole recipe tree.
+# whole recipe tree. On a Mac `release-build` of the real file is active
+# too, and its dependencies that this test never runs are empty here.
 STUB_JUSTFILE = """\
+set allow-duplicate-recipes
+
 BUNDLE_OUT := "target/bundle"
 
 import 'just/release.just'
+
+fullcycle:
+update-archive:
+signed-dmg:
 """
 
 # What the recipe's container run leaves in `target/bundle`.
