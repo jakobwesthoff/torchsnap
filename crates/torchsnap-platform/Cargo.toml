@@ -34,13 +34,24 @@ objc2-foundation = "0.3"
 plist = "1.8.0"
 tray-icon = "0.28.0"
 
-# The single-instance service macOS and Linux share (`unix`), the macOS
-# bundle code, and the swap probe, whose tests run on Linux too.
+# The single-instance service and the open runner macOS and Linux share
+# (`unix`), the macOS bundle code, and the swap probe, whose tests run on
+# Linux too.
 [target.'cfg(unix)'.dependencies]
 anyhow = "1"
 dirs = "7"
 libc = "0.2"
+open = "5.4"
 serde_json = "1.0.154"
+
+# The desktop portal and the session bus (`ashpd`, and `zbus` through its
+# re-export), which GPUI's Linux backend already builds with these
+# features, so they add no crate.
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
+async-io = "2"
+futures-lite = "2"
+url = "2"
 
 [dev-dependencies]
 tempfile = "3"

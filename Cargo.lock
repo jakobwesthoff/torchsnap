@@ -8037,8 +8037,11 @@ name = "torchsnap-platform"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "ashpd 0.13.13",
+ "async-io",
  "block2 0.6.2",
  "dirs 7.0.0",
+ "futures-lite",
  "global-hotkey",
  "image",
  "libc",
@@ -8048,6 +8051,7 @@ dependencies = [
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
+ "open",
  "plist",
  "raw-window-handle",
  "serde",
@@ -8056,6 +8060,7 @@ dependencies = [
  "thiserror 2.0.21",
  "torchsnap-test-support",
  "tray-icon",
+ "url",
  "zip",
 ]
 

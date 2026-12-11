@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported) one of
 //! [`Platform::unsupported`] and [`MainThreadPlatform::unsupported`].
 
+mod opener;
 mod overlay;
 mod session;
 
@@ -20,6 +21,7 @@ pub use session::{DisplayServer, LinuxSession};
 /// chooses a Linux implementation.
 pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
     let platform = Platform {
+        opener: Arc::new(opener::XdgOpener::from_session(session)),
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::UNIX_PREFIX)),
         single_instance: crate::unix::single_instance::attached(sinks),
         ..Platform::unsupported()

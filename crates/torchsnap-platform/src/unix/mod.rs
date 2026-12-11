@@ -5,4 +5,5 @@
 //! The implementations macOS and Linux share. What differs between the
 //! two is a private `cfg` pair inside the module that needs it.
 
+pub(crate) mod open_runner;
 pub mod single_instance;

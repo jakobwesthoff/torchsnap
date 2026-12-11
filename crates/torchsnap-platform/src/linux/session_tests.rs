@@ -115,3 +115,36 @@ fn without_a_search_path_no_program_is_found() {
     assert_eq!(session.gio, None);
     assert_eq!(session.systemd_run, None);
 }
+
+#[test]
+fn the_session_bus_is_the_address_the_session_names() {
+    let session = session_of(&[(
+        "DBUS_SESSION_BUS_ADDRESS",
+        "unix:path=/run/user/1000/bus".into(),
+    )]);
+    assert_eq!(
+        session.session_bus.as_deref(),
+        Some("unix:path=/run/user/1000/bus")
+    );
+}
+
+#[test]
+fn without_a_named_address_the_session_bus_is_the_runtime_folders_socket() {
+    let fixture = fixture();
+    write_file(&fixture.runtime.join("bus"), 0o600);
+    let session = session_of(&[("XDG_RUNTIME_DIR", fixture.runtime.clone().into())]);
+    assert_eq!(
+        session.session_bus,
+        Some(format!(
+            "unix:path={}",
+            fixture.runtime.join("bus").display()
+        ))
+    );
+}
+
+#[test]
+fn a_session_without_a_bus_names_none() {
+    let fixture = fixture();
+    let session = session_of(&[("XDG_RUNTIME_DIR", fixture.runtime.clone().into())]);
+    assert_eq!(session.session_bus, None);
+}

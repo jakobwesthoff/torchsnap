@@ -27,6 +27,8 @@ pub struct LinuxSession {
     /// The `systemd-run` program on `PATH`, when the user's service manager
     /// runs, so an app can be started in a scope of its own.
     pub systemd_run: Option<PathBuf>,
+    /// The address of the session's D-Bus, as `zbus` connects to it.
+    pub session_bus: Option<String>,
 }
 
 /// The display server a process draws its windows on.
@@ -50,6 +52,7 @@ impl LinuxSession {
     /// variable's value by its name. Tests hand in a made-up environment.
     fn from_variables(display: DisplayServer, variable: impl Fn(&str) -> Option<OsString>) -> Self {
         let search_path = variable("PATH").unwrap_or_default();
+        let runtime_dir = variable("XDG_RUNTIME_DIR").map(PathBuf::from);
         Self {
             display,
             desktops: variable("XDG_CURRENT_DESKTOP")
@@ -63,9 +66,14 @@ impl LinuxSession {
                 })
                 .unwrap_or_default(),
             gio: find_program(&search_path, "gio"),
-            systemd_run: variable("XDG_RUNTIME_DIR")
-                .filter(|runtime_dir| user_manager_runs(Path::new(runtime_dir)))
+            systemd_run: runtime_dir
+                .as_deref()
+                .filter(|runtime_dir| user_manager_runs(runtime_dir))
                 .and_then(|_| find_program(&search_path, "systemd-run")),
+            session_bus: session_bus_address(
+                variable("DBUS_SESSION_BUS_ADDRESS"),
+                runtime_dir.as_deref(),
+            ),
         }
     }
 }
@@ -75,6 +83,21 @@ impl LinuxSession {
 /// file is cheaper at start than asking `systemctl --user`.
 fn user_manager_runs(runtime_dir: &Path) -> bool {
     runtime_dir.join("systemd/private").exists()
+}
+
+/// The session bus's address: the one the session names, else the bus
+/// socket systemd keeps in the runtime folder, where the D-Bus
+/// specification lets a client look when the session names none.
+fn session_bus_address(named: Option<OsString>, runtime_dir: Option<&Path>) -> Option<String> {
+    named
+        .map(|address| address.to_string_lossy().into_owned())
+        .filter(|address| !address.is_empty())
+        .or_else(|| {
+            let socket = runtime_dir?.join("bus");
+            socket
+                .exists()
+                .then(|| format!("unix:path={}", socket.display()))
+        })
 }
 
 /// The first executable file named `name` in the folders of `search_path`,
