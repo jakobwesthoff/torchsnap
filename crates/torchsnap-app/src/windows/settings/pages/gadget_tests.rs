@@ -9,7 +9,7 @@ use gpui::{AppContext as _, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 use torchsnap_base::settings::page::{Item, Section as PageSection, SettingsPage};
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
-use torchsnap_platform::Platform;
+use torchsnap_platform::{Features, Platform};
 
 use super::*;
 use crate::app_state::{AppState, Models};
@@ -26,6 +26,15 @@ const SHORTCUT_KEY: &str = "gadgets.calculator.shortcut.open";
 /// `calculator` declares a page of one shortcut and one switch,
 /// `bangs` declares none.
 fn app(
+    problems: &[(&'static str, ShortcutProblem)],
+    cx: &mut TestAppContext,
+) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
+    app_on(Features::ALL, problems, cx)
+}
+
+/// [`app`] on a platform with `features`.
+fn app_on(
+    features: Features,
     problems: &[(&'static str, ShortcutProblem)],
     cx: &mut TestAppContext,
 ) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
@@ -59,7 +68,10 @@ fn app(
         let settings = settings_model(store.clone(), cx);
         let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
-        let mut state = AppState::new(Platform::unsupported());
+        let mut state = AppState::new(Platform {
+            features,
+            ..Platform::unsupported()
+        });
         state.models = Some(Models {
             settings,
             gadgets,
@@ -175,6 +187,101 @@ fn a_shortcut_without_a_problem_shows_no_sentence(cx: &mut TestAppContext) {
     assert!(
         cx.debug_bounds("gadget-shortcut-calculator-shortcut.open-problem-slot")
             .is_none()
+    );
+}
+
+#[gpui::test]
+fn without_a_global_shortcut_the_page_has_no_shortcut_item(cx: &mut TestAppContext) {
+    let problem = ShortcutProblem::TakenBy {
+        label: "Launcher".to_owned(),
+    };
+    let features = Features {
+        global_shortcut: false,
+        ..Features::ALL
+    };
+    let (store, _) = app_on(features, &[(SHORTCUT_KEY, problem)], cx);
+    let mut cx = open_at(cx, "calculator");
+    assert!(
+        cx.debug_bounds("gadget-shortcut-calculator-shortcut.open-problem-slot")
+            .is_none()
+    );
+    // The switch is the page's only item left.
+    assert!(cx.debug_bounds("control-0-1").is_none());
+    let toggle = cx.debug_bounds("control-0-0").expect("the declared switch");
+    cx.simulate_click(toggle.center(), Modifiers::none());
+    settle(&mut cx);
+    assert_eq!(
+        store.stored("gadgets.calculator.scientific"),
+        Some(json!(true))
+    );
+}
+
+fn shortcut_item(key: &str) -> Item {
+    Item::Shortcut {
+        key: key.to_owned(),
+        label: key.to_owned(),
+        description: None,
+    }
+}
+
+fn toggle_item(key: &str) -> Item {
+    Item::Toggle {
+        key: key.to_owned(),
+        label: key.to_owned(),
+        description: None,
+        enabled_when: Vec::new(),
+    }
+}
+
+#[test]
+fn without_shortcuts_drops_the_shortcut_items_and_keeps_the_rest_in_order() {
+    let page = SettingsPage {
+        sections: vec![PageSection {
+            title: Some("Keys".to_owned()),
+            items: vec![
+                toggle_item("first"),
+                shortcut_item("open"),
+                toggle_item("second"),
+            ],
+        }],
+    };
+    let shown = without_shortcuts(page);
+    assert_eq!(
+        shown.sections,
+        vec![PageSection {
+            title: Some("Keys".to_owned()),
+            items: vec![toggle_item("first"), toggle_item("second")],
+        }]
+    );
+}
+
+/// A section left without items would draw an empty card, with its title
+/// above when it has one.
+#[test]
+fn without_shortcuts_drops_a_section_that_held_only_shortcuts() {
+    let page = SettingsPage {
+        sections: vec![
+            PageSection {
+                title: None,
+                items: vec![shortcut_item("open")],
+            },
+            PageSection {
+                title: Some("Keys".to_owned()),
+                items: vec![shortcut_item("close"), shortcut_item("paste")],
+            },
+            PageSection {
+                title: None,
+                items: vec![toggle_item("scientific")],
+            },
+        ],
+    };
+    let shown = without_shortcuts(page);
+    assert_eq!(
+        shown.sections,
+        vec![PageSection {
+            title: None,
+            items: vec![toggle_item("scientific")],
+        }]
     );
 }
 

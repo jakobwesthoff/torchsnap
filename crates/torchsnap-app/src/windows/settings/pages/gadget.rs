@@ -8,6 +8,10 @@
 //! The card that says a gadget failed to start belongs to the window
 //! shell, which draws it above every gadget page, so this page does not
 //! draw one. A gadget that declares no page ends after the switch.
+//!
+//! Where the app registers no global shortcut (`Features`), the declared
+//! page shows without its `shortcut` items, since a recorded shortcut
+//! would never fire there.
 
 use std::rc::Rc;
 use torchsnap_ui::text::label::ScaleStyled;
@@ -18,7 +22,7 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use serde_json::json;
-use torchsnap_base::settings::page::Item;
+use torchsnap_base::settings::page::{Item, SettingsPage as DeclaredPage};
 use torchsnap_builtin_gadgets::PrefixClaim;
 use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_platform::MainThreadPlatform;
@@ -30,7 +34,7 @@ use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme;
 
-use crate::app_state;
+use crate::app_state::{self, AppState};
 use crate::install;
 use crate::models::gadgets::{GadgetsModel, prefix_conflict_text};
 use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
@@ -104,6 +108,14 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
     for prefixes in prefix_sections(id, &models.gadgets, cx) {
         column = column.child(prefixes);
     }
+    let global_shortcut = cx.global::<AppState>().platform.features.global_shortcut;
+    let declared = declared.map(|page| {
+        if global_shortcut {
+            page
+        } else {
+            without_shortcuts(page)
+        }
+    });
     if let Some(page) = declared {
         let key = SharedString::from(format!("gadget-page-{id}"));
         let gadget = id.clone();
@@ -253,6 +265,18 @@ fn prefix_row(
 // =========================================================
 // Shortcut items
 // =========================================================
+
+/// `page` without its `shortcut` items, and without the sections that
+/// leaves empty, which would draw as empty cards.
+fn without_shortcuts(mut page: DeclaredPage) -> DeclaredPage {
+    for section in &mut page.sections {
+        section
+            .items
+            .retain(|item| !matches!(item, Item::Shortcut { .. }));
+    }
+    page.sections.retain(|section| !section.items.is_empty());
+    page
+}
 
 fn shortcut_spec(gadget: &GadgetId, item: &Item) -> Option<ShortcutSpec> {
     let Item::Shortcut { key, label, .. } = item else {
