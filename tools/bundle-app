@@ -10,19 +10,25 @@
 # `packaging/macos/resources.manifest`. No signing; `just signed-bundle`
 # does that to the result.
 #
+# With `--platform linux` it assembles the install prefix of ADR 78
+# instead, `torchsnap/` with the executables in `bin/` and the files of
+# `packaging/linux/resources.manifest`, whose destinations are relative
+# to the prefix. There is no Info.plist, so `--version` is not needed.
+#
 # The helpers are taken from the directory of the binary, where the one
 # cargo call of the build recipes puts them. The app starts each helper
-# from its own `Contents/MacOS`, so a bundle without one would fail at
-# run time; a missing helper fails the assembly instead.
+# from the directory of its own executable, so a bundle without one
+# would fail at run time; a missing helper fails the assembly instead.
 #
 # The bundle is built next to its final place and renamed into it, so a
-# failed assembly never leaves a half-built Torchsnap.app for a later
-# step to pick up. Permissions are set explicitly (0755 for the
+# failed assembly never leaves a half-built bundle for a later step to
+# pick up. Permissions are set explicitly (0755 for the
 # executables and directories, 0644 for everything else) so the result does not
 # depend on the umask or on the modes of the sources.
 #
 # Usage:
 #   tools/bundle-app --binary <path> --version <semver> --out <dir>
+#                    [--platform macos|linux]
 #                    [--resources <manifest>] [--min-macos <file>]
 #                    [--source-root <dir>] [--helpers <table>]
 #
@@ -37,8 +43,24 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 PACKAGING = REPO / "packaging/macos"
-BUNDLE_NAME = "Torchsnap.app"
 EXECUTABLE = "torchsnap"
+
+# Where each platform's bundle keeps its parts, relative to the bundle.
+# The manifest destinations are relative to `resources`.
+LAYOUTS = {
+    "macos": {
+        "name": "Torchsnap.app",
+        "executables": "Contents/MacOS",
+        "resources": "Contents/Resources",
+        "manifest": REPO / "packaging/macos/resources.manifest",
+    },
+    "linux": {
+        "name": "torchsnap",
+        "executables": "bin",
+        "resources": ".",
+        "manifest": REPO / "packaging/linux/resources.manifest",
+    },
+}
 
 SEMVER = re.compile(r"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")
 MACOS_VERSION = re.compile(r"^\d+\.\d+(\.\d+)?$")
@@ -159,40 +181,44 @@ def helper_executables(binary, table):
 
 
 def assemble(args):
+    layout = LAYOUTS[args.platform]
     binary = pathlib.Path(args.binary)
     if not binary.is_file():
         raise AssemblyError(f"binary {binary} does not exist")
     helpers = helper_executables(binary, args.helpers)
     source_root = pathlib.Path(args.source_root)
-    min_macos = read_min_macos(pathlib.Path(args.min_macos))
-    plist = render_plist(PACKAGING / "Info.plist.in", args.version, min_macos)
-    entries = read_manifest(pathlib.Path(args.resources))
+    entries = read_manifest(pathlib.Path(args.resources or layout["manifest"]))
+    if args.platform == "macos":
+        min_macos = read_min_macos(pathlib.Path(args.min_macos))
+        plist = render_plist(PACKAGING / "Info.plist.in", args.version, min_macos)
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    final = out / BUNDLE_NAME
-    partial = out / (BUNDLE_NAME + ".partial")
+    final = out / layout["name"]
+    partial = out / (layout["name"] + ".partial")
     shutil.rmtree(partial, ignore_errors=True)
     try:
-        macos = partial / "Contents/MacOS"
-        resources = partial / "Contents/Resources"
-        macos.mkdir(parents=True)
-        resources.mkdir(parents=True)
-        shutil.copyfile(binary, macos / EXECUTABLE)
+        executables = partial / layout["executables"]
+        resources = partial / layout["resources"]
+        executables.mkdir(parents=True)
+        resources.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(binary, executables / EXECUTABLE)
         for helper in helpers:
-            shutil.copyfile(helper, macos / helper.name)
-        (partial / "Contents/Info.plist").write_text(plist)
+            shutil.copyfile(helper, executables / helper.name)
+        if args.platform == "macos":
+            (partial / "Contents/Info.plist").write_text(plist)
         copy_resources(entries, source_root, resources)
         set_modes(partial)
         for executable in [EXECUTABLE, *(helper.name for helper in helpers)]:
-            (macos / executable).chmod(0o755)
-        lint = subprocess.run(
-            ["plutil", "-lint", str(partial / "Contents/Info.plist")],
-            capture_output=True,
-            text=True,
-        )
-        if lint.returncode != 0:
-            raise AssemblyError("plutil rejects the Info.plist: " + lint.stdout + lint.stderr)
+            (executables / executable).chmod(0o755)
+        if args.platform == "macos":
+            lint = subprocess.run(
+                ["plutil", "-lint", str(partial / "Contents/Info.plist")],
+                capture_output=True,
+                text=True,
+            )
+            if lint.returncode != 0:
+                raise AssemblyError("plutil rejects the Info.plist: " + lint.stdout + lint.stderr)
     except BaseException:
         shutil.rmtree(partial, ignore_errors=True)
         raise
@@ -202,11 +228,12 @@ def assemble(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Assemble Torchsnap.app")
+    parser = argparse.ArgumentParser(description="Assemble Torchsnap.app or the Linux prefix")
+    parser.add_argument("--platform", choices=sorted(LAYOUTS), default="macos")
     parser.add_argument("--binary", required=True)
-    parser.add_argument("--version", required=True)
+    parser.add_argument("--version", help="the semantic version, needed for macOS")
     parser.add_argument("--out", required=True)
-    parser.add_argument("--resources", default=str(PACKAGING / "resources.manifest"))
+    parser.add_argument("--resources", help="a manifest other than the platform's own")
     parser.add_argument("--min-macos", default=str(PACKAGING / "min-macos"))
     parser.add_argument("--helpers", default=str(REPO / "packaging/helpers.toml"))
     parser.add_argument(
@@ -215,6 +242,8 @@ def main():
         help="where the manifest's sources are looked up (default: the repository)",
     )
     args = parser.parse_args()
+    if args.platform == "macos" and args.version is None:
+        parser.error("--version is required for macos")
     try:
         app = assemble(args)
     except AssemblyError as error:

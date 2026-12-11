@@ -23,6 +23,8 @@ MIN_MACOS = REPO / "packaging/macos/min-macos"
 REQUIRED = REPO / "packaging/macos/required-resources.txt"
 REQUIRED_GADGET_ASSETS = REPO / "packaging/macos/required-gadget-assets.txt"
 LIST_HELPERS = REPO / "tools/list-helpers"
+LINUX_MANIFEST = REPO / "packaging/linux/resources.manifest"
+LINUX_REQUIRED = REPO / "packaging/linux/required-files.txt"
 
 
 def helper_executables():
@@ -91,8 +93,8 @@ def write_gadget_archive(path, entries=None):
             archive.writestr(name, data)
 
 
-def populate_source_tree(root, skip=()):
-    """Create a file for every manifest source below `root`.
+def populate_source_tree(root, skip=(), manifest=MANIFEST, required_file=REQUIRED):
+    """Create a file for every source of `manifest` below `root`.
 
     A source without a file suffix is a directory with one file in it,
     a glob gets one match. Sources named in `skip` are left out, to
@@ -100,14 +102,19 @@ def populate_source_tree(root, skip=()):
     """
     required = [
         l.strip()
-        for l in REQUIRED.read_text().splitlines()
+        for l in required_file.read_text().splitlines()
         if l.strip() and not l.startswith("#")
     ]
-    for source, destination in manifest_entries():
+    for source, destination in manifest_entries(manifest):
         if source in skip:
             continue
         if source == MASCOT_PACK_SOURCE:
             write_mascot_pack(root / source)
+            continue
+        if (REPO / source).is_dir():
+            # A tracked directory, such as the icon theme tree, is copied
+            # as it is: its file names are part of what the check reads.
+            shutil.copytree(REPO / source, root / source)
             continue
         if source.endswith("*.torchsnap"):
             write_gadget_archive(root / source.replace("*", "bangs"))
@@ -199,6 +206,43 @@ class BundleCase(unittest.TestCase):
         compiled = compile_stub(workdir, **{"text": "helper", **stub})
         for name in helper_executables():
             shutil.copyfile(compiled, directory / name)
+
+    def assemble_ok(self, **kwargs):
+        result = self.assemble(**kwargs)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+
+class LinuxBundleCase(unittest.TestCase):
+    """A scratch directory with a stub binary and a source tree for the
+    Linux bundle. The assembly does not look into the binary, so a text
+    file stands in for the ELF executable and no compiler is needed."""
+
+    def setUp(self):
+        self.scratch = pathlib.Path(tempfile.mkdtemp(prefix="bundle-linux-test-"))
+        self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
+        self.sources = self.scratch / "sources"
+        self.sources.mkdir()
+        populate_source_tree(self.sources, manifest=LINUX_MANIFEST, required_file=LINUX_REQUIRED)
+        self.out = self.scratch / "out"
+        self.prefix = self.out / "torchsnap"
+        self.build = self.scratch / "build"
+        self.build.mkdir()
+        self.binary = self.build / "torchsnap"
+        self.binary.write_bytes(b"stub executable")
+
+    def place_helpers(self):
+        for name in helper_executables():
+            (self.build / name).write_bytes(b"helper " + name.encode())
+
+    def assemble(self, helpers=True, extra=()):
+        if helpers:
+            self.place_helpers()
+        return subprocess.run(
+            [str(BUNDLE_APP), "--platform", "linux", "--binary", str(self.binary),
+             "--out", str(self.out), "--source-root", str(self.sources), *map(str, extra)],
+            capture_output=True, text=True,
+        )
 
     def assemble_ok(self, **kwargs):
         result = self.assemble(**kwargs)

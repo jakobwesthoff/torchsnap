@@ -149,6 +149,91 @@ class PlistTest(fx.BundleCase):
         self.assertNotRegex(text, r"@[A-Z_]+@")
 
 
+class LinuxLayoutTest(fx.LinuxBundleCase):
+    def test_the_executables_land_in_bin_and_are_executable(self):
+        self.assemble_ok()
+        names = ["torchsnap", *fx.helper_executables()]
+        self.assertEqual(sorted(p.name for p in (self.prefix / "bin").iterdir()), sorted(names))
+        for name in names:
+            self.assertEqual(stat.S_IMODE((self.prefix / "bin" / name).stat().st_mode), 0o755, name)
+
+    def test_the_helper_is_the_file_built_next_to_the_binary(self):
+        self.assemble_ok()
+        name = fx.helper_executables()[0]
+        self.assertEqual((self.prefix / "bin" / name).read_bytes(), b"helper " + name.encode())
+
+    def test_every_manifest_entry_lands_below_the_prefix(self):
+        self.assemble_ok()
+        for _, destination in fx.manifest_entries(fx.LINUX_MANIFEST):
+            with self.subTest(destination=destination):
+                self.assertTrue((self.prefix / destination).exists())
+
+    def test_the_icon_tree_is_copied_as_it_is(self):
+        self.assemble_ok()
+        icons = self.prefix / "share/icons/hicolor"
+        self.assertTrue((icons / "scalable/apps/app.torchsnap.svg").is_file())
+        self.assertTrue((icons / "256x256/apps/app.torchsnap.png").is_file())
+
+    def test_the_real_list_of_required_files_is_satisfied(self):
+        self.assemble_ok()
+        for line in fx.LINUX_REQUIRED.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.endswith("/"):
+                self.assertTrue(any(p.is_file() for p in (self.prefix / line).rglob("*")), line)
+            else:
+                self.assertTrue((self.prefix / line).is_file(), line)
+
+    def test_there_is_no_macos_bundle_structure(self):
+        self.assemble_ok()
+        self.assertEqual([p.name for p in self.out.iterdir()], ["torchsnap"])
+        self.assertFalse((self.prefix / "Contents").exists())
+
+    def test_files_and_directories_have_fixed_permissions(self):
+        for path in self.sources.rglob("*"):
+            path.chmod(0o700 if path.is_dir() else 0o600)
+        self.assemble_ok()
+        for path in (self.prefix / "share").rglob("*"):
+            expected = 0o755 if path.is_dir() else 0o644
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), expected, path)
+
+    def test_a_second_assembly_replaces_the_first(self):
+        self.assemble_ok()
+        stale = self.prefix / "share/torchsnap/stale.txt"
+        stale.write_text("old")
+        self.assemble_ok()
+        self.assertFalse(stale.exists())
+
+
+class LinuxFailureTest(fx.LinuxBundleCase):
+    def test_a_missing_source_fails_and_names_it(self):
+        (self.sources / "target/mascot/mascots.pack").unlink()
+        result = self.assemble()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("target/mascot/mascots.pack", result.stderr)
+
+    def test_a_failed_assembly_leaves_nothing_and_keeps_the_previous_bundle(self):
+        self.assemble_ok()
+        (self.sources / "target/mascot/mascots.pack").unlink()
+        self.assertNotEqual(self.assemble().returncode, 0)
+        self.assertEqual([p.name for p in self.out.iterdir()], ["torchsnap"])
+        self.assertTrue((self.prefix / "share/torchsnap/gadgets").is_dir())
+
+    def test_a_missing_helper_fails_and_names_it(self):
+        result = self.assemble(helpers=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("torchsnap-helper-compile", result.stderr)
+        self.assertFalse(self.prefix.exists())
+
+    def test_a_destination_outside_the_prefix_fails(self):
+        manifest = self.scratch / "escape.manifest"
+        manifest.write_text("THIRD-PARTY-NOTICES ../Evil\n")
+        result = self.assemble(extra=["--resources", manifest])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("../Evil", result.stderr)
+
+
 class TemplateTest(fx.BundleCase):
     def test_tracked_document_icon_is_an_icns_file(self):
         icon = fx.REPO / "assets/document-icon/gadget-document.icns"
