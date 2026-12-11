@@ -6,8 +6,8 @@ use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
-fn paths_derive_from_the_app_data_dir() {
-    let paths = InstallPaths::new(Path::new("/data"));
+fn paths_derive_from_the_app_data_and_cache_dirs() {
+    let paths = InstallPaths::new(Path::new("/data"), Path::new("/cache"));
 
     assert_eq!(
         paths.archive(&gid("weather")),
@@ -29,11 +29,15 @@ fn paths_derive_from_the_app_data_dir() {
         paths.reopen_settings_marker,
         Path::new("/data/.reopen-gadget-settings")
     );
+    assert_eq!(
+        paths.compile_cache(&gid("weather")),
+        Path::new("/cache/compile-cache/weather")
+    );
 }
 
 #[test]
 fn the_id_of_an_archive_in_the_gadgets_directory_is_its_file_stem() {
-    let paths = InstallPaths::new(Path::new("/data"));
+    let paths = InstallPaths::new(Path::new("/data"), Path::new("/cache"));
 
     assert_eq!(
         paths.unloaded_archive_id(Path::new("/data/gadgets/weather.torchsnap")),
@@ -47,7 +51,7 @@ fn the_id_of_an_archive_in_the_gadgets_directory_is_its_file_stem() {
 
 #[test]
 fn a_path_that_is_not_exactly_an_archive_of_the_gadgets_directory_has_no_id() {
-    let paths = InstallPaths::new(Path::new("/data"));
+    let paths = InstallPaths::new(Path::new("/data"), Path::new("/cache"));
 
     for refused in [
         "/elsewhere/gadgets/weather.torchsnap",

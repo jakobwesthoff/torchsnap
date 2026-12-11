@@ -138,7 +138,9 @@ impl OwnDir {
 
 /// Where the compiled files of `gadget_id` live:
 /// `<app cache dir>/compile-cache/<id>`. They are rebuilt from the
-/// gadget's WASM when missing, so they belong in the cache directory.
+/// gadget's WASM when missing, so they belong in the cache directory. The
+/// gadget loader writes them and the start that finishes an uninstall
+/// removes them.
 pub fn compile_cache_dir(app_cache_dir: &Path, gadget_id: &GadgetId) -> PathBuf {
     app_cache_dir.join("compile-cache").join(gadget_id.as_str())
 }

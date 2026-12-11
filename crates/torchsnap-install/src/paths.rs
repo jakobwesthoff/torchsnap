@@ -4,8 +4,9 @@
 
 //! Filesystem locations used by gadget install and uninstall.
 //!
-//! Built once at startup from the app data dir, so install code never
-//! resolves paths itself and tests can point everything at a temp dir.
+//! Built once at startup from the app data and cache dirs, so install
+//! code never resolves paths itself and tests can point everything at a
+//! temp dir.
 
 use std::path::{Path, PathBuf};
 
@@ -29,17 +30,21 @@ pub struct InstallPaths {
     pub gadgets_dir: PathBuf,
     /// `<app_data_dir>/gadget-home/`, one state tree per gadget id.
     pub gadget_home_dir: PathBuf,
+    /// The app cache directory, which holds the compiled code of every
+    /// gadget.
+    pub app_cache_dir: PathBuf,
     /// Marker that makes the next start open Settings on the Gadgets
     /// section, written by "Restart now".
     pub reopen_settings_marker: PathBuf,
 }
 
 impl InstallPaths {
-    pub fn new(app_data_dir: &Path) -> Self {
+    pub fn new(app_data_dir: &Path, app_cache_dir: &Path) -> Self {
         Self {
             app_data_dir: app_data_dir.to_path_buf(),
             gadgets_dir: app_data_dir.join("gadgets"),
             gadget_home_dir: app_data_dir.join("gadget-home"),
+            app_cache_dir: app_cache_dir.to_path_buf(),
             reopen_settings_marker: app_data_dir.join(".reopen-gadget-settings"),
         }
     }
@@ -75,6 +80,11 @@ impl InstallPaths {
     /// The gadget's state tree, `gadget-home/<id>/`.
     pub fn home(&self, gadget_id: &GadgetId) -> PathBuf {
         self.gadget_home_dir.join(gadget_id.as_str())
+    }
+
+    /// The gadget's compiled code, `<app cache>/compile-cache/<id>/`.
+    pub fn compile_cache(&self, gadget_id: &GadgetId) -> PathBuf {
+        torchsnap_base::app_dirs::compile_cache_dir(&self.app_cache_dir, gadget_id)
     }
 
     /// Marker left by uninstall, `gadgets/.<id>.uninstall`. The leading

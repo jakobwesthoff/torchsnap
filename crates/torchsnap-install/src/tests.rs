@@ -13,7 +13,7 @@ use torchsnap_gadget_services::gadget_source::test_helpers::{
 
 fn temp_paths() -> (tempfile::TempDir, InstallPaths) {
     let root = tempfile::tempdir().expect("create temp app data dir");
-    let paths = InstallPaths::new(root.path());
+    let paths = InstallPaths::new(root.path(), &root.path().join("cache"));
     (root, paths)
 }
 
@@ -743,7 +743,10 @@ fn a_marker_that_cannot_be_written_does_not_stop_the_relaunch() {
     // created below it.
     let blocked = root.path().join("blocked");
     std::fs::write(&blocked, b"").expect("write blocker");
-    let installer = GadgetInstaller::new(InstallPaths::new(&blocked), RegisteredGadgets::default());
+    let installer = GadgetInstaller::new(
+        InstallPaths::new(&blocked, &root.path().join("cache")),
+        RegisteredGadgets::default(),
+    );
     let mut relaunched = false;
 
     installer

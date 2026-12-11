@@ -30,7 +30,7 @@ impl Fixture {
         let published = Mutex::new(queue.subscribe());
         let context = QueueContext {
             installer: GadgetInstaller::new(
-                InstallPaths::new(&root.path().join("data")),
+                InstallPaths::new(&root.path().join("data"), &root.path().join("cache")),
                 registered,
             ),
             staging: StagingArea::new(root.path().join("staging")),

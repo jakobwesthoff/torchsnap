@@ -27,10 +27,16 @@ use torchsnap_gadget_runtime::manifest::GadgetId;
 /// The app data directory the fake's gadgets directory lies in.
 pub const APP_DATA_DIR: &str = "/data";
 
+/// The install paths of the fake. Its gadgets have no compiled code, so
+/// the cache directory is only a placeholder.
+fn fake_paths() -> InstallPaths {
+    InstallPaths::new(Path::new(APP_DATA_DIR), Path::new("/cache"))
+}
+
 /// The archive `<APP_DATA_DIR>/gadgets/<id>.torchsnap`, where a gadget
 /// that failed to load lies.
 pub fn unloaded_archive(id: &str) -> PathBuf {
-    InstallPaths::new(Path::new(APP_DATA_DIR)).archive(&gid(id))
+    fake_paths().archive(&gid(id))
 }
 
 #[derive(Default)]
@@ -190,7 +196,7 @@ impl InstallPort for FakeInstall {
     }
 
     fn unloaded_gadget_id(&self, path: &Path) -> Option<GadgetId> {
-        InstallPaths::new(Path::new(APP_DATA_DIR)).unloaded_archive_id(path)
+        fake_paths().unloaded_archive_id(path)
     }
 
     /// Succeeds like core: the gadget is then pending as uninstalled, named

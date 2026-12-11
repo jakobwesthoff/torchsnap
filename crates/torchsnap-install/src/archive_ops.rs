@@ -130,7 +130,8 @@ pub fn take_reopen_marker(paths: &InstallPaths) -> anyhow::Result<bool> {
 }
 
 /// Finish every uninstall from the previous session: delete the
-/// gadget's state tree, settings and usage history, then its marker.
+/// gadget's state tree, compiled code, settings and usage history, then
+/// its marker.
 /// Returns the ids that were cleaned up.
 ///
 /// Runs in `setup` before settings are initialized and before gadgets
@@ -184,6 +185,11 @@ pub fn process_uninstall_markers(
         if home.exists() {
             std::fs::remove_dir_all(&home)
                 .with_context(|| format!("remove the gadget-home directory of `{gadget_id}`"))?;
+        }
+        let compiled = paths.compile_cache(gadget_id);
+        if compiled.exists() {
+            std::fs::remove_dir_all(&compiled)
+                .with_context(|| format!("remove the compiled code of `{gadget_id}`"))?;
         }
         strip_gadget_settings(settings, gadget_id)?;
         // A gadget of the same id installed later reads its own usage

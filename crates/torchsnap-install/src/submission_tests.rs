@@ -25,7 +25,7 @@ struct TestQueue {
 impl TestQueue {
     fn new() -> Self {
         let root = tempfile::tempdir().expect("create temp dir");
-        let paths = InstallPaths::new(&root.path().join("data"));
+        let paths = InstallPaths::new(&root.path().join("data"), &root.path().join("cache"));
         let queue = Arc::new(InstallQueue::new());
         queue.start(QueueContext {
             installer: GadgetInstaller::new(paths.clone(), RegisteredGadgets::default()),

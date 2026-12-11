@@ -42,7 +42,7 @@ fn started() -> (CoreInstall, tempfile::TempDir) {
 fn started_with(relaunch: Relaunch) -> (CoreInstall, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("tempdir");
     let data = dir.path().join("data");
-    let paths = InstallPaths::new(&data);
+    let paths = InstallPaths::new(&data, &dir.path().join("cache"));
     std::fs::create_dir_all(&paths.gadgets_dir).expect("gadgets dir");
     let (_built, archive) = archive_with_manifest("weather", "1.0.0", "");
     std::fs::copy(archive, paths.archive(&gid("weather"))).expect("the archive is in place");
@@ -81,7 +81,7 @@ fn an_uninstall_leaves_a_pending_change() {
         Some(PendingKind::Uninstalled)
     );
     assert!(
-        !InstallPaths::new(&dir.path().join("data"))
+        !InstallPaths::new(&dir.path().join("data"), &dir.path().join("cache"))
             .archive(&gid("weather"))
             .exists()
     );
@@ -90,7 +90,7 @@ fn an_uninstall_leaves_a_pending_change() {
 #[test]
 fn a_failed_load_is_uninstalled_by_its_archive_path() {
     let (install, dir) = started();
-    let paths = InstallPaths::new(&dir.path().join("data"));
+    let paths = InstallPaths::new(&dir.path().join("data"), &dir.path().join("cache"));
     let (_built, broken) = archive_with_manifest("tides", "nightly", "");
     std::fs::copy(&broken, paths.archive(&gid("tides"))).expect("the broken archive is in place");
     let path = paths.archive(&gid("tides"));
@@ -107,7 +107,8 @@ fn a_failed_load_is_uninstalled_by_its_archive_path() {
 #[test]
 fn the_archive_of_a_loaded_gadget_is_not_uninstalled_as_a_failed_load() {
     let (install, dir) = started();
-    let path = InstallPaths::new(&dir.path().join("data")).archive(&gid("weather"));
+    let path = InstallPaths::new(&dir.path().join("data"), &dir.path().join("cache"))
+        .archive(&gid("weather"));
 
     let error = install.uninstall_unloaded(&path).expect_err("refused");
 
@@ -349,11 +350,13 @@ fn leftovers() -> Leftovers {
     let dir = tempfile::tempdir().expect("tempdir");
     let data = dir.path().join("data");
     let cache = dir.path().join("cache");
-    let paths = InstallPaths::new(&data);
+    let paths = InstallPaths::new(&data, &cache);
     std::fs::create_dir_all(&paths.gadgets_dir).expect("gadgets dir");
-    // An uninstall of the last session: marker, state tree, settings.
+    // An uninstall of the last session: marker, state tree, compiled
+    // code, settings.
     std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("marker");
     std::fs::create_dir_all(paths.home(&gid("weather"))).expect("state tree");
+    std::fs::create_dir_all(paths.compile_cache(&gid("weather"))).expect("compiled code");
     // A staged copy nobody can refer to now.
     let staging = cache.join(STAGING_DIR);
     std::fs::create_dir_all(&staging).expect("staging dir");
@@ -374,9 +377,13 @@ fn the_start_finishes_last_sessions_uninstalls_and_sweeps_what_it_left() {
 
     run_startup(&left.data, &left.cache, left.store.as_ref());
 
-    let paths = InstallPaths::new(&left.data);
+    let paths = InstallPaths::new(&left.data, &left.cache);
     assert!(!paths.uninstall_marker(&gid("weather")).exists(), "marker");
     assert!(!paths.home(&gid("weather")).exists(), "state tree");
+    assert!(
+        !paths.compile_cache(&gid("weather")).exists(),
+        "compiled code"
+    );
     assert_eq!(left.store.get("enabled.weather"), None, "settings");
     assert!(!left.cache.join(STAGING_DIR).exists(), "staging");
 }
@@ -384,7 +391,7 @@ fn the_start_finishes_last_sessions_uninstalls_and_sweeps_what_it_left() {
 #[test]
 fn the_reopen_marker_is_taken_once() {
     let left = leftovers();
-    let paths = InstallPaths::new(&left.data);
+    let paths = InstallPaths::new(&left.data, &left.cache);
     std::fs::write(&paths.reopen_settings_marker, b"").expect("marker");
 
     let first = run_startup(&left.data, &left.cache, left.store.as_ref());

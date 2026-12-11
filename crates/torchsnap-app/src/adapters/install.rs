@@ -51,7 +51,8 @@ impl CoreInstall {
         own_dirs: Vec<OwnDir>,
         relaunch: Relaunch,
     ) -> Self {
-        let installer = GadgetInstaller::new(InstallPaths::new(app_data_dir), registered);
+        let installer =
+            GadgetInstaller::new(InstallPaths::new(app_data_dir, app_cache_dir), registered);
         let queue = Arc::new(InstallQueue::new());
         let staging = StagingArea::new(app_cache_dir.join(STAGING_DIR));
         let buffered = queue.start(QueueContext {
@@ -90,7 +91,7 @@ pub fn run_startup(
     app_cache_dir: &Path,
     settings: &dyn SettingsStore,
 ) -> Startup {
-    let paths = InstallPaths::new(app_data_dir);
+    let paths = InstallPaths::new(app_data_dir, app_cache_dir);
     match process_uninstall_markers(&paths, settings) {
         Ok(removed) if !removed.is_empty() => {
             log::info!("finished the uninstall of {}", removed.join(", "));

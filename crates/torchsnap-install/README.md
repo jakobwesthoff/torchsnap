@@ -32,7 +32,7 @@ macOS extended attributes that say where a downloaded archive came from.
    Settings. `StagingArea::sweep` clears the staging directory.
 
    ```rust
-   let paths = InstallPaths::new(app_data_dir);
+   let paths = InstallPaths::new(app_data_dir, app_cache_dir);
    let removed = process_uninstall_markers(&paths, settings)?;
    let reopen_settings = take_reopen_marker(&paths)?;
    ```
@@ -40,7 +40,7 @@ macOS extended attributes that say where a downloaded archive came from.
 2. Create the installer and start the queue.
 
    ```rust
-   let installer = GadgetInstaller::new(InstallPaths::new(app_data_dir), registered);
+   let installer = GadgetInstaller::new(InstallPaths::new(app_data_dir, app_cache_dir), registered);
    let queue = Arc::new(InstallQueue::new());
    let buffered = queue.start(QueueContext {
        installer: Arc::clone(&installer),

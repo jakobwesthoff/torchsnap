@@ -8,7 +8,7 @@ use torchsnap_gadget_manifest::test_support::{entry as address, gid};
 
 fn temp_paths() -> (tempfile::TempDir, InstallPaths) {
     let root = tempfile::tempdir().expect("create temp app data dir");
-    let paths = InstallPaths::new(root.path());
+    let paths = InstallPaths::new(root.path(), &root.path().join("cache"));
     (root, paths)
 }
 
@@ -123,6 +123,44 @@ fn startup_processing_deletes_state_settings_and_marker() {
     assert!(!paths.home(&gid("weather")).exists());
     assert!(!paths.uninstall_marker(&gid("weather")).exists());
     assert_eq!(settings.keys(), vec!["appearance.theme"]);
+}
+
+/// The compiled code would only be rebuilt from an archive that is gone,
+/// so it goes with the gadget.
+#[test]
+fn startup_processing_deletes_the_compiled_code_of_the_gadget() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+    let compiled = paths.compile_cache(&gid("weather"));
+    std::fs::create_dir_all(&compiled).expect("create compile cache");
+    std::fs::write(compiled.join("code.cwasm"), b"code").expect("write compiled code");
+    std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("write marker");
+
+    process_uninstall_markers(&paths, &MemorySettings::with_keys(&[]))
+        .expect("processing should succeed");
+
+    assert!(!compiled.exists());
+    assert!(!paths.uninstall_marker(&gid("weather")).exists());
+}
+
+/// A compile cache that cannot be removed keeps the marker, so the next
+/// start tries again, as it does for the gadget's home.
+#[test]
+fn startup_processing_keeps_the_marker_when_the_compiled_code_stays() {
+    let (_root, paths) = temp_paths();
+    std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
+    let compiled = paths.compile_cache(&gid("weather"));
+    std::fs::create_dir_all(&compiled).expect("create compile cache");
+    std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("write marker");
+    let _locked = torchsnap_test_support::ReadOnlyDir::new(
+        compiled
+            .parent()
+            .expect("the cache has a parent")
+            .to_path_buf(),
+    );
+
+    assert!(process_uninstall_markers(&paths, &MemorySettings::with_keys(&[])).is_err());
+    assert!(paths.uninstall_marker(&gid("weather")).exists());
 }
 
 /// A gadget installed later under the same id must not read the usage

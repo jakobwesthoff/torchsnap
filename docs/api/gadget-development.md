@@ -3888,8 +3888,9 @@ gadget **code** which lives under
 
 Uninstalling a user gadget removes `gadgets/<id>.torchsnap` at once
 and leaves a marker. The gadget keeps running until the next start.
-The next start deletes `gadget-home/<id>/` and the gadget's settings
-before any gadget loads.
+The next start deletes `gadget-home/<id>/`, the gadget's compiled code
+(`<app_cache_dir>/compile-cache/<id>/`) and its settings before any
+gadget loads.
 See ADR 0018 (distribution), ADR 0018 (install review) and ADR 0010
 (SQL storage).
 
