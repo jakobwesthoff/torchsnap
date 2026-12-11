@@ -45,6 +45,17 @@ in `/usr/local/share/torchsnap-test-fonts/`
 ## Decisions
 
 - 2026-12-10, Jakob: the first Linux release ships the bitmap Noto Color Emoji as a fallback.
+- 2026-12-10, Jakob (asqr): embed it like Inter, under its own family name, and register it at start; nothing is installed. Carried out in the plan's order, after the foundations.
+
+## Approach
+
+Without a change to GPUI, read in the 0.3.0 sources on 2026-12-10, not tried:
+
+- Rename the CBDT `NotoColorEmoji.ttf` to a family of its own, such as "Torchsnap Emoji", with fontTools, as `crates/torchsnap-ui/src/assets.rs` did for Inter (name IDs 16/17). Its OFL-1.1 licence names no Reserved Font Name, so a renamed copy is allowed; the licence goes into the notices.
+- Embed it with `include_bytes!` in the Linux build only (+10.7 MB) and register it in `load_fonts` next to Inter.
+- Name it in `font_fallbacks` of the windows' root text style. GPUI tries the app's fallback chain for every grapheme the primary font lacks, before cosmic-text's own fallback (`gpui_renderer_wgpu-0.3.0/src/cosmic_text_system.rs`, `compute_run_spans`, `pick_covering_slot`), so Fedora's COLRv1 face of the same original name never gets a turn.
+- Limit: a grapheme whose first character the UI font covers stays text, such as ❤️ (U+2764 U+FE0F), ★ and ©; GPUI does not read the variation selector. Changing that needs GPUI.
+- Leaving the COLRv1 face out of the text system instead would need a patch: the Linux platform builds its `CosmicTextSystem` itself with all system fonts.
 
 ## Options
 
