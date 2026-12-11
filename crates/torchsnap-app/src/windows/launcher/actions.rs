@@ -22,7 +22,7 @@ use gpui::{
     KeyDownEvent, Keystroke, MouseDownEvent, OperatingSystem, Window, actions,
 };
 use torchsnap_ui::actions::{FocusNext, FocusPrev, focus_keys};
-use torchsnap_ui::key_table::{KeyTable, all, mac};
+use torchsnap_ui::key_table::{KeyTable, all};
 use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::primitive::SCROLLER_FOCUS;
 use torchsnap_ui_kit::Slot;
@@ -119,8 +119,8 @@ pub fn keys() -> KeyTable {
         .bind(all("left"),     MoveSelection(ViewSelectionMove::Left),       grid)
         .bind(all("right"),    MoveSelection(ViewSelectionMove::Right),      grid)
         .bind(all("escape"),   Cancel,                                       launcher)
-        .bind(mac("ctrl-d"),   ScrollDetail(true),                           detail)
-        .bind(mac("ctrl-u"),   ScrollDetail(false),                          detail)
+        .bind(all("ctrl-d"),   ScrollDetail(true),                           detail)
+        .bind(all("ctrl-u"),   ScrollDetail(false),                          detail)
         // The arrows step between a confirmation's two buttons, as Tab does.
         .bind(all("left"),     FocusPrev,                                    confirm)
         .bind(all("up"),       FocusPrev,                                    confirm)

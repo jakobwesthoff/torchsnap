@@ -67,9 +67,34 @@ fn no_two_bindings_share_a_keystroke_and_context_on_any_system(cx: &mut TestAppC
 }
 
 #[test]
-fn the_keys_the_ui_shows_exist_on_macos() {
+fn the_keys_the_ui_shows_exist_on_every_system() {
     assert_eq!(app_keys().key_of::<Quit>(Mac), Some("cmd-q"));
     assert_eq!(app_keys().key_of::<OpenSettings>(Mac), Some("cmd-,"));
+    assert_eq!(app_keys().key_of::<Quit>(Linux), Some("ctrl-q"));
+    assert_eq!(app_keys().key_of::<OpenSettings>(Linux), Some("ctrl-,"));
+}
+
+/// Minimize and the hide keys are macOS only.
+#[test]
+fn the_window_keys_on_linux_hold_ctrl() {
+    let names: BTreeMap<String, String> = app_keys()
+        .bindings(Linux)
+        .iter()
+        .map(|binding| {
+            (
+                binding.keystrokes()[0].inner().unparse(Linux),
+                binding.action().name().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        BTreeMap::from([
+            ("ctrl-q".to_owned(), "app::Quit".to_owned()),
+            ("ctrl-w".to_owned(), "app::CloseWindow".to_owned()),
+            ("ctrl-,".to_owned(), "app::OpenSettings".to_owned()),
+        ])
+    );
 }
 
 #[gpui::test]
@@ -144,6 +169,14 @@ fn accelerators_follow_the_tray_menu_notation() {
     assert_eq!(accelerator(quit), "CmdOrCtrl+Q");
     assert_eq!(accelerator(settings), "CmdOrCtrl+,");
     assert_eq!(accelerator("cmd-shift-k"), "CmdOrCtrl+Shift+K");
+}
+
+#[test]
+fn the_tray_quit_accelerator_on_linux_holds_ctrl() {
+    let quit = app_keys()
+        .key_of::<Quit>(Linux)
+        .expect("Quit has a Linux key");
+    assert_eq!(accelerator(quit), "Ctrl+Q");
 }
 
 #[gpui::test]

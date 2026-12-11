@@ -19,18 +19,18 @@ use crate::actions::{CloseWindow, HideApp, HideOthers, Minimize, OpenSettings, Q
 use crate::shared::launcher_parts::slots;
 use crate::windows;
 
-/// The `app` keys, active in every window: the macOS standard keys every
-/// window shares. Escape, Return and the arrows belong to the components
-/// and windows that take them.
+/// The `app` keys, active in every window: the standard keys every window
+/// shares. Escape, Return and the arrows belong to the components and
+/// windows that take them.
 #[rustfmt::skip]
 pub fn app_keys() -> KeyTable {
     KeyTable::new()
-        .bind(mac("cmd-q"),     Quit,         None)
-        .bind(mac("cmd-w"),     CloseWindow,  None)
-        .bind(mac("cmd-m"),     Minimize,     None)
-        .bind(mac("cmd-,"),     OpenSettings, None)
-        .bind(mac("cmd-h"),     HideApp,      None)
-        .bind(mac("alt-cmd-h"), HideOthers,   None)
+        .bind(mac("cmd-q").linux("ctrl-q"), Quit,         None)
+        .bind(mac("cmd-w").linux("ctrl-w"), CloseWindow,  None)
+        .bind(mac("cmd-m"),                 Minimize,     None)
+        .bind(mac("cmd-,").linux("ctrl-,"), OpenSettings, None)
+        .bind(mac("cmd-h"),                 HideApp,      None)
+        .bind(mac("alt-cmd-h"),             HideOthers,   None)
 }
 
 /// The keys of every text field, which each window that shows a field

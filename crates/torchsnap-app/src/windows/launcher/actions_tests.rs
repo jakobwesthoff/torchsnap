@@ -34,6 +34,26 @@ fn the_slot_keys_stay_out_of_the_keymap(cx: &mut TestAppContext) {
     assert!(bound.is_empty(), "{bound:?}");
 }
 
+#[test]
+fn ctrl_d_and_ctrl_u_scroll_the_detail_on_every_system() {
+    for os in [gpui::OperatingSystem::Mac, gpui::OperatingSystem::Linux] {
+        let scrolls: Vec<(String, bool)> = keys()
+            .bindings(os)
+            .iter()
+            .filter_map(|binding| {
+                let scroll = binding.action().as_any().downcast_ref::<ScrollDetail>()?;
+                let keystroke = binding.keystrokes()[0].inner().unparse(os);
+                Some((keystroke, scroll.0))
+            })
+            .collect();
+        assert_eq!(
+            scrolls,
+            [("ctrl-d".to_owned(), true), ("ctrl-u".to_owned(), false)],
+            "{os:?}"
+        );
+    }
+}
+
 /// The key contexts from the window's root down to the focused element.
 fn focus_path(contexts: &[&str]) -> Vec<gpui::KeyContext> {
     contexts
