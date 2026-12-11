@@ -250,9 +250,9 @@ pub enum InstanceRole {
 pub trait SingleInstance: Send + Sync {
     fn acquire(&self) -> PlatformResult<InstanceRole>;
     fn forward(&self, launch: &ForwardedLaunch) -> PlatformResult<()>;
-    /// Gives the endpoint up at quit: stops serving it and removes it, so
-    /// the next start does not have to probe a stale one. Does nothing
-    /// for a secondary or a second call.
+    /// Gives the endpoint up at quit: stops serving it, removes it and
+    /// lets the next start become the primary at once. Does nothing for a
+    /// secondary or a second call.
     fn release(&self) -> PlatformResult<()>;
 }
 

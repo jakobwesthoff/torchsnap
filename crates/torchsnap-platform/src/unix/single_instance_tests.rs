@@ -2,6 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::os::unix::fs::MetadataExt;
 use std::sync::mpsc;
 
 use super::*;
@@ -18,7 +19,6 @@ fn short_tmp() -> tempfile::TempDir {
 fn quick() -> Timing {
     Timing {
         retry_window: Duration::from_millis(600),
-        ping_wait: Duration::from_millis(150),
         poll: Duration::from_millis(10),
     }
 }
@@ -300,6 +300,77 @@ fn launches_before_the_sink_attaches_are_delivered_in_order_on_attach() {
 }
 
 #[test]
+fn the_primary_holds_the_lock_for_its_life_whatever_happens_to_its_socket() {
+    let dir = short_tmp();
+    let primary = instance(dir.path());
+    primary.acquire().expect("acquires");
+    fs::remove_file(endpoint(dir.path())).expect("something removes the socket");
+
+    assert_eq!(
+        instance(dir.path()).acquire().expect("acquires"),
+        InstanceRole::Secondary
+    );
+}
+
+#[test]
+fn a_socket_file_whose_owner_holds_no_lock_is_replaced_at_once() {
+    let dir = short_tmp();
+    // Something listens at the path without holding the lock. The lock
+    // alone decides who is the primary.
+    let leftover = UnixListener::bind(endpoint(dir.path())).expect("binds");
+
+    let started = Instant::now();
+    let fresh = instance(dir.path());
+
+    assert_eq!(fresh.acquire().expect("acquires"), InstanceRole::Primary);
+    assert!(started.elapsed() < quick().retry_window);
+    drop(leftover);
+    let received = collecting(&fresh);
+    instance(dir.path())
+        .forward(&launch(&["to-the-new-one"]))
+        .expect("forwards");
+    assert_eq!(next(&received), launch(&["to-the-new-one"]));
+}
+
+#[test]
+fn dropping_the_primary_frees_the_lock_for_the_next_start() {
+    let dir = short_tmp();
+    let primary = instance(dir.path());
+    primary.acquire().expect("acquires");
+
+    drop(primary);
+
+    assert_eq!(
+        instance(dir.path()).acquire().expect("acquires"),
+        InstanceRole::Primary
+    );
+}
+
+#[test]
+fn a_secondary_waits_for_a_primary_that_binds_after_it_took_the_lock() {
+    let dir = short_tmp();
+    let lock = File::create(dir.path().join(LOCK_FILE)).expect("creates");
+    lock.lock().expect("locks");
+    let second = instance(dir.path());
+    assert_eq!(second.acquire().expect("acquires"), InstanceRole::Secondary);
+    let socket = endpoint(dir.path());
+    let primary = thread::spawn(move || {
+        pause(Duration::from_millis(100));
+        let listener = UnixListener::bind(&socket).expect("binds late");
+        let (stream, _) = listener.accept().expect("accepts");
+        let request = read_line(&stream).expect("reads the request");
+        (&stream).write_all(b"ok\n").expect("answers");
+        request
+    });
+
+    second.forward(&launch(&["late"])).expect("forwards");
+
+    let request = primary.join().expect("the primary finishes");
+    assert!(request.contains("\"late\""), "{request}");
+    drop(lock);
+}
+
+#[test]
 fn a_stale_socket_file_is_taken_over() {
     let dir = short_tmp();
     // A socket file nobody listens on, as a killed process leaves it.
@@ -313,39 +384,6 @@ fn a_stale_socket_file_is_taken_over() {
         second.acquire().expect("sees the new primary"),
         InstanceRole::Secondary
     );
-}
-
-#[test]
-fn a_predecessor_that_never_answers_is_taken_over_after_the_retry_window() {
-    let dir = short_tmp();
-    // The fake predecessor listens and accepts nothing, like a
-    // wedged process.
-    let predecessor = UnixListener::bind(endpoint(dir.path())).expect("binds");
-
-    let started = Instant::now();
-    let fresh = instance(dir.path());
-    assert_eq!(fresh.acquire().expect("takes over"), InstanceRole::Primary);
-    assert!(started.elapsed() >= quick().retry_window);
-    drop(predecessor);
-}
-
-#[test]
-fn a_predecessor_that_answers_late_is_waited_for() {
-    let dir = short_tmp();
-    let predecessor = UnixListener::bind(endpoint(dir.path())).expect("binds");
-    // Answers the second ping only: the first one times out while the
-    // predecessor is "busy".
-    let answerer = thread::spawn(move || {
-        let (first, _) = predecessor.accept().expect("first ping");
-        let (mut second, _) = predecessor.accept().expect("second ping");
-        drop(first);
-        read_line(&second).expect("reads the ping");
-        second.write_all(b"ok\n").expect("answers");
-    });
-
-    let second = instance(dir.path());
-    assert_eq!(second.acquire().expect("waits"), InstanceRole::Secondary);
-    answerer.join().expect("answerer finishes");
 }
 
 #[test]
@@ -421,56 +459,6 @@ fn dropping_the_primary_removes_its_endpoint() {
     assert!(!endpoint(dir.path()).exists());
 }
 
-/// What a successor does that found the primary silent: it removes
-/// the socket file and binds its own at the same path. The listener
-/// does not block, so the test can ask whether anyone connected.
-fn take_over(endpoint: &Path) -> UnixListener {
-    fs::remove_file(endpoint).expect("the successor removes the old file");
-    let listener = UnixListener::bind(endpoint).expect("the successor binds its own");
-    listener
-        .set_nonblocking(true)
-        .expect("the listener can stop blocking");
-    listener
-}
-
-/// The successor's socket is still at the path and nobody connected
-/// to it.
-fn assert_untouched(endpoint: &Path, successor: &UnixListener, id: Option<(u64, u64)>) {
-    assert!(endpoint.exists(), "the successor's endpoint was removed");
-    assert_eq!(file_id(endpoint), id, "the endpoint is another file");
-    let accepted = successor.accept();
-    assert!(
-        matches!(&accepted, Err(error) if error.kind() == io::ErrorKind::WouldBlock),
-        "the successor got a connection: {accepted:?}"
-    );
-}
-
-#[test]
-fn release_leaves_the_endpoint_of_a_successor_that_took_the_path_over() {
-    let dir = short_tmp();
-    let primary = instance(dir.path());
-    primary.acquire().expect("acquires");
-    let successor = take_over(&endpoint(dir.path()));
-    let id = file_id(&endpoint(dir.path()));
-
-    primary.release().expect("releases");
-
-    assert_untouched(&endpoint(dir.path()), &successor, id);
-}
-
-#[test]
-fn dropping_a_primary_leaves_the_endpoint_of_a_successor_that_took_the_path_over() {
-    let dir = short_tmp();
-    let primary = instance(dir.path());
-    primary.acquire().expect("acquires");
-    let successor = take_over(&endpoint(dir.path()));
-    let id = file_id(&endpoint(dir.path()));
-
-    drop(primary);
-
-    assert_untouched(&endpoint(dir.path()), &successor, id);
-}
-
 // ---------- peer check ----------
 
 fn euid() -> u32 {
@@ -485,7 +473,10 @@ fn a_primary_of_another_user_gets_no_request() {
 
     let error = exchange(
         &endpoint(dir.path()),
-        &Request::Ping,
+        &Request::Launch {
+            args: Vec::new(),
+            cwd: "/".into(),
+        },
         Duration::from_millis(500),
         euid().wrapping_add(1),
     )
@@ -529,38 +520,6 @@ fn forwarding_to_a_primary_of_another_user_names_both_users() {
         received.try_recv().is_err(),
         "the launch reached the primary"
     );
-}
-
-#[test]
-fn a_primary_of_another_user_is_taken_over_on_the_probe_path_after_the_retry_window() {
-    let dir = short_tmp();
-    let primary = instance(dir.path());
-    primary.acquire().expect("acquires");
-    let mut second = instance(dir.path());
-    second.owner = euid().wrapping_add(1);
-
-    // The probe cannot talk to a socket of another user, so it counts
-    // as silent and the retry window ends in a takeover.
-    let role = second.acquire().expect("acquires after the window");
-
-    assert!(matches!(role, InstanceRole::Primary));
-}
-
-#[test]
-fn a_primary_of_the_same_user_is_served() {
-    let dir = short_tmp();
-    let primary = instance(dir.path());
-    primary.acquire().expect("acquires");
-
-    let reply = exchange(
-        &endpoint(dir.path()),
-        &Request::Ping,
-        Duration::from_millis(500),
-        euid(),
-    )
-    .expect("the primary answers");
-
-    assert_eq!(reply, REPLY_OK);
 }
 
 #[test]

@@ -93,9 +93,8 @@ fn remove_socket_if(path: &std::path::Path, id: SocketId) -> bool {
 
 /// Binds `path` and leaves the socket to its owner. The single instance
 /// guard has already decided that this process is the primary, so a socket
-/// file that is still there belongs to a predecessor that is on its way
-/// out, as when an update restarts the app, or is a leftover of a crash.
-/// It is removed before the bind.
+/// file that is still there is left over from a predecessor that ended
+/// without removing it. It is removed before the bind.
 ///
 /// The file's presence alone decides the log line. A connect to ask the
 /// predecessor would block on Linux when its accept queue is full, and the
@@ -497,9 +496,8 @@ impl ControlHandle {
     }
 
     /// Stops the server and removes its socket file, unless another
-    /// process has bound the path since: a predecessor that quits after
-    /// an update restarted the app must leave its successor's socket.
-    /// The reactor starts no server after this.
+    /// process has bound the path since: that socket is not this server's
+    /// to remove. The reactor starts no server after this.
     pub fn stop(&self) {
         let mut state = lock_ignoring_poison(&self.state);
         state.stopped = true;

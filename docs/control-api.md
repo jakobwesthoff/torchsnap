@@ -602,14 +602,13 @@ start real windows.
 
 ## Socket takeover
 
-When Torchsnap starts and finds a control socket file, a predecessor is
-on its way out (an update restarts the app) or a crash left the file
-behind. The single instance guard has already decided that the new
-process is the primary, so it removes the file and binds its own socket
-directly at the path, then sets the mode to 0600. A predecessor that
-quits later removes its socket file only if it is still the file it
-bound, so it leaves the new socket alone. Stopping the server removes
-the file it bound.
+When Torchsnap starts and finds a control socket file, a crash left it
+behind: a Torchsnap that quits removes its socket before it lets the next
+start become the running instance. The single instance guard has already
+decided that the new process is the running one, so it removes the file
+and binds its own socket directly at the path, then sets the mode to
+0600. Stopping the server removes the file it bound, and only while it is
+still that file.
 
 Who may connect is decided by the kernel-reported user of each
 connecting process: a connection from any user other than the one

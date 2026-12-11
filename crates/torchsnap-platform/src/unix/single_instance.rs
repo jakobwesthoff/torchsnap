@@ -2,12 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! One running Torchsnap per user, decided by a Unix socket, on macOS and
-//! Linux alike.
+//! One running Torchsnap per user, on macOS and Linux alike.
 //!
-//! The first process binds the endpoint and serves it. Every later
-//! process finds an answering peer, sends it argv and the working
-//! directory as one JSON line and exits.
+//! The process that takes the lock file is the primary and holds the lock
+//! until it quits or dies, when the kernel frees it. The primary binds
+//! the endpoint, a Unix socket, and serves it. Every later process finds
+//! the lock taken, sends the primary its argv and working directory as
+//! one JSON line and exits.
 //!
 //! The endpoint, its lock file and the control socket share one run
 //! directory per profile ([`run_dir`]). A socket path in it that does not
@@ -17,13 +18,13 @@
 //! app attaches its sink wait in a buffer that
 //! [`UnixSingleInstance::attach`] drains in arrival order.
 
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File, Permissions, TryLockError};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -121,12 +122,6 @@ fn prepare_run_dir(dir: &Path) -> anyhow::Result<()> {
     }
 }
 
-/// The device and inode of the file at `path`, not following a link.
-fn file_id(path: &Path) -> Option<(u64, u64)> {
-    let metadata = fs::symlink_metadata(path).ok()?;
-    Some((metadata.dev(), metadata.ino()))
-}
-
 /// The user id a peer must have: the effective one, since that is what
 /// the kernel reports for a connecting process.
 fn own_uid() -> u32 {
@@ -141,12 +136,7 @@ fn own_uid() -> u32 {
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Request {
-    /// Asks whether a live primary serves the endpoint.
-    Ping,
-    Launch {
-        args: Vec<String>,
-        cwd: String,
-    },
+    Launch { args: Vec<String>, cwd: String },
 }
 
 const REPLY_OK: &str = "ok";
@@ -297,14 +287,12 @@ impl Shared {
             // thread of the primary for long.
             stream.set_read_timeout(Some(Duration::from_secs(2)))?;
             stream.set_write_timeout(Some(Duration::from_secs(2)))?;
-            let request: Request =
+            let Request::Launch { args, cwd } =
                 serde_json::from_str(&read_line(&stream)?).map_err(io::Error::other)?;
-            if let Request::Launch { args, cwd } = request {
-                self.deliver(ForwardedLaunch {
-                    args,
-                    cwd: PathBuf::from(cwd),
-                });
-            }
+            self.deliver(ForwardedLaunch {
+                args,
+                cwd: PathBuf::from(cwd),
+            });
             (&stream).write_all(format!("{REPLY_OK}\n").as_bytes())
         })();
         if let Err(error) = handled {
@@ -317,14 +305,12 @@ impl Shared {
 // The service
 // =========================================================
 
-/// How long each step of the protocol waits.
+/// How long a forwarding start waits for the primary.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// A busy primary is retried for this long, and a primary that stays
-    /// silent this long is taken over.
+    /// A primary that holds the lock but has not bound the endpoint yet is
+    /// retried for this long, and its reply is waited for this long.
     pub retry_window: Duration,
-    /// How long a ping waits for its answer.
-    pub ping_wait: Duration,
     /// Pause between two attempts.
     pub poll: Duration,
 }
@@ -333,7 +319,6 @@ impl Default for Timing {
     fn default() -> Self {
         Self {
             retry_window: Duration::from_secs(5),
-            ping_wait: Duration::from_secs(1),
             poll: Duration::from_millis(50),
         }
     }
@@ -350,25 +335,14 @@ fn pause(duration: Duration) {
     thread::sleep(duration);
 }
 
-enum Probe {
-    /// A primary answered.
-    Alive,
-    /// Nobody listens: the file is left over from a process that died.
-    Dead,
-    /// Something listens or listened but did not answer in time.
-    Silent,
-}
-
 pub struct UnixSingleInstance {
     run_dir: PathBuf,
     endpoint: PathBuf,
     timing: Timing,
     shared: Arc<Shared>,
-    primary: AtomicBool,
-    /// The device and inode of the socket file this primary bound. A
-    /// successor that took the path over binds a file of its own there,
-    /// which this primary must leave alone.
-    bound: Mutex<Option<(u64, u64)>>,
+    /// The locked lock file while this process is the primary. Closing
+    /// it frees the lock.
+    lock: Mutex<Option<File>>,
     /// The effective uid a peer must have to be served.
     owner: u32,
 }
@@ -427,8 +401,7 @@ impl UnixSingleInstance {
                 delivery: Mutex::new(Delivery::Buffering(Vec::new())),
                 stopped: AtomicBool::new(false),
             }),
-            primary: AtomicBool::new(false),
-            bound: Mutex::new(None),
+            lock: Mutex::new(None),
             owner: own_uid(),
         }
     }
@@ -449,34 +422,6 @@ impl UnixSingleInstance {
             }
         }
         *delivery = Delivery::Attached(sink);
-    }
-
-    fn probe(&self) -> Probe {
-        // A listener whose backlog is full refuses like a dead socket on
-        // macOS, so a refusal counts only when three tries in a row see it.
-        let mut refusals = 0;
-        loop {
-            match exchange(
-                &self.endpoint,
-                &Request::Ping,
-                self.timing.ping_wait,
-                self.owner,
-            ) {
-                Ok(reply) if reply == REPLY_OK => return Probe::Alive,
-                Ok(_) => return Probe::Silent,
-                Err(error) => match error.kind() {
-                    io::ErrorKind::NotFound => return Probe::Dead,
-                    io::ErrorKind::ConnectionRefused => {
-                        refusals += 1;
-                        if refusals == 3 {
-                            return Probe::Dead;
-                        }
-                        pause(self.timing.poll);
-                    }
-                    _ => return Probe::Silent,
-                },
-            }
-        }
     }
 
     /// Serves the endpoint on its own thread. A connection whose peer is
@@ -509,14 +454,8 @@ impl UnixSingleInstance {
             .expect("the operating system starts a thread");
     }
 
-    /// Serializes concurrent starts: without it, two processes that both
-    /// find the endpoint stale could remove each other's fresh socket.
-    fn lock_endpoint(&self) -> anyhow::Result<File> {
-        let lock_path = self.run_dir.join(LOCK_FILE);
-        let file = File::create(&lock_path)
-            .with_context(|| format!("create the lock file {}", lock_path.display()))?;
-        file.lock().context("lock the endpoint")?;
-        Ok(file)
+    fn lock_file(&self) -> MutexGuard<'_, Option<File>> {
+        self.lock.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -534,36 +473,33 @@ impl UnixSingleInstance {
             check_socket_path(socket)?;
         }
         prepare_run_dir(&self.run_dir).context("prepare the run directory")?;
-        let _lock = self.lock_endpoint()?;
-        let deadline = Instant::now() + self.timing.retry_window;
-        loop {
-            match UnixListener::bind(&self.endpoint) {
-                Ok(listener) => {
-                    fs::set_permissions(&self.endpoint, Permissions::from_mode(0o600))
-                        .context("restrict the endpoint to its owner")?;
-                    *self.bound_file() = file_id(&self.endpoint);
-                    self.primary.store(true, Ordering::Release);
-                    self.serve(listener);
-                    return Ok(InstanceRole::Primary);
-                }
-                Err(error) if error.kind() == io::ErrorKind::AddrInUse => {}
-                Err(error) => {
-                    return Err(error).with_context(|| format!("bind {}", self.endpoint.display()));
-                }
-            }
-            match self.probe() {
-                Probe::Alive => return Ok(InstanceRole::Secondary),
-                Probe::Dead => self.remove_stale_endpoint()?,
-                Probe::Silent if Instant::now() >= deadline => {
-                    log::warn!(
-                        "single instance: taking over {}, its owner stayed silent",
-                        self.endpoint.display()
-                    );
-                    self.remove_stale_endpoint()?;
-                }
-                Probe::Silent => pause(self.timing.poll),
+        let lock_path = self.run_dir.join(LOCK_FILE);
+        let lock = File::create(&lock_path)
+            .with_context(|| format!("create the lock file {}", lock_path.display()))?;
+        match lock.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(InstanceRole::Secondary),
+            Err(TryLockError::Error(error)) => {
+                return Err(error).with_context(|| format!("lock {}", lock_path.display()));
             }
         }
+        // Only the lock holder binds, so a socket file at the path is left
+        // over from a primary that ended without releasing it.
+        match fs::remove_file(&self.endpoint) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("remove the stale {}", self.endpoint.display()));
+            }
+        }
+        let listener = UnixListener::bind(&self.endpoint)
+            .with_context(|| format!("bind {}", self.endpoint.display()))?;
+        fs::set_permissions(&self.endpoint, Permissions::from_mode(0o600))
+            .context("restrict the endpoint to its owner")?;
+        self.serve(listener);
+        *self.lock_file() = Some(lock);
+        Ok(InstanceRole::Primary)
     }
 
     fn forward_launch(&self, launch: &ForwardedLaunch) -> anyhow::Result<()> {
@@ -597,52 +533,25 @@ impl UnixSingleInstance {
         }
     }
 
+    /// Removes the endpoint before it frees the lock, so the next primary
+    /// never finds its own socket removed.
     fn release_endpoint(&self) -> anyhow::Result<()> {
-        if !self.primary.swap(false, Ordering::AcqRel) {
+        let Some(lock) = self.lock_file().take() else {
             return Ok(());
-        }
+        };
         self.shared.stopped.store(true, Ordering::Release);
-        // A successor that found this primary silent may have removed its
-        // socket file and bound its own at the path. Under the lock no
-        // start is between those two steps, so the file at the path is
-        // either still this primary's or the successor's for good. The
-        // successor's is left alone, and not connected to either; this
-        // primary's accept loop then sleeps on until the process ends.
-        let _lock = self.lock_endpoint()?;
-        let bound = *self.bound_file();
-        if bound.is_none() || file_id(&self.endpoint) != bound {
-            log::info!(
-                "single instance: {} belongs to a successor, leaving it",
-                self.endpoint.display()
-            );
-            return Ok(());
-        }
         // The accept loop sleeps in `accept`; a connection wakes it to see
         // the flag, so it connects before the endpoint goes.
         if let Err(error) = UnixStream::connect(&self.endpoint) {
             log::debug!("cannot wake the accept loop: {error}");
         }
-        match fs::remove_file(&self.endpoint) {
+        let removed = match fs::remove_file(&self.endpoint) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error).with_context(|| format!("remove {}", self.endpoint.display())),
-        }
-    }
-
-    fn bound_file(&self) -> MutexGuard<'_, Option<(u64, u64)>> {
-        self.bound
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    fn remove_stale_endpoint(&self) -> anyhow::Result<()> {
-        match fs::remove_file(&self.endpoint) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => {
-                Err(error).with_context(|| format!("remove the stale {}", self.endpoint.display()))
-            }
-        }
+        };
+        drop(lock);
+        removed
     }
 }
 

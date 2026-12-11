@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for a socket, as for a user name of more than 36 bytes, Torchsnap does
   not start and says why on stderr, where it used to move the sockets to
   a temporary directory.
+- A second start no longer replaces a running Torchsnap that does not
+  answer within five seconds. It says on stderr that it cannot reach the
+  running one and exits, so two instances never share a profile.
 
 ## [0.18.0-beta.1] - 2026-12-10
 
