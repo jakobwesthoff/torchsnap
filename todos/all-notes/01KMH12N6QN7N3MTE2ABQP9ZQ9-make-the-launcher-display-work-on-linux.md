@@ -29,7 +29,13 @@ The launcher is shown in three ways on Linux: by the global shortcut, by a furth
 - `Window::activate` asks for a fresh token of its own (`wayland/window.rs`, `fn activate`). Without a recent input in the app, its own comment says, KWin and Mutter only mark the window as demanding attention.
 - GPUI has no call that activates a window with a token from outside. A token forwarded by a second start, or handed over by the GlobalShortcuts portal's `Activated` signal (not checked), cannot reach the window without a change to GPUI.
 
-First test in the GNOME VM: does Mutter focus the launcher anyway when the window is mapped anew on `show`? If not, the options are an upstream change to GPUI that accepts a token for `activate`, or a patch carried on the dependency.
+Tried in the GNOME 50 VM on 2026-12-10 with the settings window (the launcher does not open on Linux yet), opened through the control socket and through a custom keyboard shortcut while Text Editor had the focus. Focus was judged by where typed letters landed:
+
+- A window mapped anew takes the keyboard focus without a token, from the socket and from the shortcut alike (7 of 7 runs, one earlier run kept the focus in the editor).
+- An existing window that the app raises gets neither raise nor focus, and GNOME shows no "ready" notification. GPUI's own token request in `activate` does nothing here.
+- The process a custom keyboard shortcut starts has no `XDG_ACTIVATION_TOKEN` and no `DESKTOP_STARTUP_ID` in its environment, so there is no token to forward.
+
+The launcher already closes its window on hide (`fade::close_faded` in `session.rs`, `hide_window`) and opens a new one on `show`, so it is the case that works. No GPUI change is needed for the launcher. Not tried: KDE, and the other windows when they are open behind another app (they stay behind; Settings from the launcher is the case to check).
 
 ## Testing targets
 
