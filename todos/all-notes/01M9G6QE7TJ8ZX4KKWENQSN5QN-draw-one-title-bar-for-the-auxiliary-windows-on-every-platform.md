@@ -30,12 +30,12 @@ GPUI 0.3.0 asks for server-side decorations when the compositor offers `xdg-deco
 - 2026-12-10, Jakob: Console and Update get the transparent bar on macOS as well; their macOS references are checked on the Mac.
 - 2026-12-10, Jakob: before implementing, he reviews how the bar is structured so it does not split into many code paths.
 - 2026-12-10, Jakob, after the overview (design: one `WindowChrome` in `torchsnap-ui` that asks GPUI's `window.window_decorations()` per window whether the system or the app draws the buttons; `TitleBar`, `WindowButtons`, `ClientFrame`; one `auxiliary_options` in the app): agreed. Title centred; Settings keeps no title. Drawn window buttons are no tab stops, recorded as an exception in the ADR. macOS keeps AppKit's drag and double click.
+- 2026-12-10, Jakob: the drawn buttons are our `Button::icon` with the heroicons `x-mark`, `minus`, `arrows-pointing-out` and `arrows-pointing-in`, placed by the desktop's `button-layout` (GPUI `App::button_layout()`), live when it changes. The look is Torchsnap's, the placement the system's.
+- 2026-12-10, Jakob: the Settings page keeps the same top strip free as the sidebar, so a drawn button on either side never sits over content; check that the macOS references do not change.
 - The registry registers `on_window_should_close` with `may_close`; today nothing does, so on Wayland Alt+F4 or the window menu would close an unfinished Welcome.
 
 ## Open questions
 
-- Button order on Linux: the desktop's `button-layout` (GPUI `App::button_layout()`), or one fixed order on every system.
-- Settings on Linux: the floating bar has no title, and drawn buttons on the right would sit over the page's top edge; the page reserves the bar's height or the buttons sit in the sidebar strip.
 
 - Whether the launcher, which has no title bar on any platform, needs anything on GNOME.
 
