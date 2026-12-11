@@ -157,9 +157,12 @@ fn try_discover_app(path: &Path) -> anyhow::Result<DiscoveredApp> {
         .map(String::from);
 
     Ok(DiscoveredApp {
+        // Two copies of one app are two entries.
+        id: path.to_string_lossy().into_owned(),
         name,
         path: path.to_owned(),
         bundle_id,
+        keywords: Vec::new(),
     })
 }
 

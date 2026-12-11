@@ -50,6 +50,8 @@ fn a_top_level_app_is_listed_with_its_plist_metadata() {
     assert_eq!(app.name, "Safari Display");
     assert_eq!(app.path, bundle);
     assert_eq!(app.bundle_id.as_deref(), Some("com.apple.Safari"));
+    assert_eq!(app.id, bundle.to_string_lossy());
+    assert!(app.keywords.is_empty());
 }
 
 #[test]

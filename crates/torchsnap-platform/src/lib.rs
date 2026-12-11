@@ -316,9 +316,19 @@ pub trait BundleInstaller: Send + Sync {
 /// An installed application.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveredApp {
+    /// What identifies the app across scans, for the launcher's history
+    /// and its icon. macOS: the bundle path. Linux: the desktop file ID,
+    /// such as `org.gnome.Nautilus.desktop`.
+    pub id: String,
+    /// The name to show, in the system language.
     pub name: String,
+    /// The bundle on macOS, the `.desktop` file on Linux.
     pub path: PathBuf,
     pub bundle_id: Option<String>,
+    /// Further texts a search finds the app by, besides its name. Each is
+    /// any string, a phrase with spaces as well as a single word; the
+    /// search matches against them as written and never shows them.
+    pub keywords: Vec<String>,
 }
 
 pub trait AppDiscovery: Send + Sync {

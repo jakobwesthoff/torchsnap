@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported) one of
 //! [`Platform::unsupported`] and [`MainThreadPlatform::unsupported`].
 
+mod entries;
 mod opener;
 mod overlay;
 mod session;
@@ -20,7 +21,9 @@ pub use session::{DisplayServer, LinuxSession};
 /// The Linux services, chosen once from `session`. The only place that
 /// chooses a Linux implementation.
 pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
+    let entries = entries::DesktopEntries::from_session(session);
     let platform = Platform {
+        app_discovery: Arc::new(entries::apps::DesktopApps::new(entries)),
         opener: Arc::new(opener::XdgOpener::from_session(session)),
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::UNIX_PREFIX)),
         single_instance: crate::unix::single_instance::attached(sinks),

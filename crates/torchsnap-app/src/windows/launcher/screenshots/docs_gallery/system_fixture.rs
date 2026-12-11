@@ -133,9 +133,11 @@ impl SystemSource {
                 ));
             }
             apps.push(DiscoveredApp {
+                id: app.path.to_owned(),
                 name: app.name.to_owned(),
                 path,
                 bundle_id: None,
+                keywords: Vec::new(),
             });
         }
 

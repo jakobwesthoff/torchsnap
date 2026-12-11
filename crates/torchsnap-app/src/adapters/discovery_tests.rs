@@ -24,9 +24,11 @@ fn png(side: u32) -> Vec<u8> {
 
 fn safari() -> DiscoveredApp {
     DiscoveredApp {
+        id: "/Applications/Safari.app".to_owned(),
         name: "Safari".to_owned(),
         path: PathBuf::from("/Applications/Safari.app"),
         bundle_id: Some("com.apple.Safari".to_owned()),
+        keywords: Vec::new(),
     }
 }
 
@@ -47,6 +49,22 @@ fn apps_of(fake: &Fake) -> PlatformApps {
 fn panes_of(fake: &Fake) -> PlatformPanes {
     let platform = fake.platform();
     PlatformPanes::new(platform.settings_discovery, platform.icons)
+}
+
+#[test]
+fn an_app_is_known_by_the_id_the_platform_gives_it() {
+    let fake = Fake::new();
+    fake.state().apps = vec![DiscoveredApp {
+        id: "org.gnome.Nautilus.desktop".to_owned(),
+        name: "Files".to_owned(),
+        path: PathBuf::from("/usr/share/applications/org.gnome.Nautilus.desktop"),
+        bundle_id: None,
+        keywords: Vec::new(),
+    }];
+
+    let apps = apps_of(&fake).discover().expect("the fake lists its apps");
+
+    assert_eq!(apps[0].id, "org.gnome.Nautilus.desktop");
 }
 
 #[test]

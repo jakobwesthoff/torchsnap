@@ -148,3 +148,102 @@ fn a_session_without_a_bus_names_none() {
     let session = session_of(&[("XDG_RUNTIME_DIR", fixture.runtime.clone().into())]);
     assert_eq!(session.session_bus, None);
 }
+
+#[test]
+fn the_program_folders_are_the_search_path_in_its_order() {
+    let session = session_of(&[("PATH", "/usr/local/bin:/usr/bin".into())]);
+    assert_eq!(
+        session.program_folders,
+        [PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")]
+    );
+}
+
+// =========================================================
+// Applications folders
+// =========================================================
+
+fn folders(session: &LinuxSession) -> Vec<String> {
+    session
+        .application_folders
+        .iter()
+        .map(|folder| folder.display().to_string())
+        .collect()
+}
+
+#[test]
+fn the_applications_folders_follow_the_xdg_defaults_and_add_the_exports() {
+    let session = session_of(&[("HOME", "/home/ada".into())]);
+    assert_eq!(
+        folders(&session),
+        [
+            "/home/ada/.local/share/applications",
+            "/usr/local/share/applications",
+            "/usr/share/applications",
+            "/home/ada/.local/share/flatpak/exports/share/applications",
+            "/var/lib/flatpak/exports/share/applications",
+            "/var/lib/snapd/desktop/applications",
+        ]
+    );
+}
+
+#[test]
+fn the_named_data_folders_keep_their_order_and_an_export_they_list() {
+    let session = session_of(&[
+        ("HOME", "/home/ada".into()),
+        ("XDG_DATA_HOME", "/data/ada".into()),
+        (
+            "XDG_DATA_DIRS",
+            "/var/lib/flatpak/exports/share:/usr/share:relative/share".into(),
+        ),
+    ]);
+    assert_eq!(
+        folders(&session),
+        [
+            "/data/ada/applications",
+            "/var/lib/flatpak/exports/share/applications",
+            "/usr/share/applications",
+            "/home/ada/.local/share/flatpak/exports/share/applications",
+            "/var/lib/snapd/desktop/applications",
+        ]
+    );
+}
+
+#[test]
+fn without_a_home_folder_only_the_system_folders_count() {
+    let session = session_of(&[]);
+    assert_eq!(
+        folders(&session),
+        [
+            "/usr/local/share/applications",
+            "/usr/share/applications",
+            "/var/lib/flatpak/exports/share/applications",
+            "/var/lib/snapd/desktop/applications",
+        ]
+    );
+}
+
+// =========================================================
+// Languages
+// =========================================================
+
+#[test]
+fn the_language_is_the_locale_without_its_encoding() {
+    let session = session_of(&[("LANG", "de_DE.UTF-8".into())]);
+    assert_eq!(session.languages, ["de_DE"]);
+}
+
+#[test]
+fn the_language_list_comes_before_the_locale_and_lc_all_before_lang() {
+    let session = session_of(&[
+        ("LANGUAGE", "sr_RS.UTF-8@latin:en_GB".into()),
+        ("LC_ALL", "fr_FR.UTF-8".into()),
+        ("LANG", "de_DE.UTF-8".into()),
+    ]);
+    assert_eq!(session.languages, ["sr_RS@latin", "en_GB", "fr_FR"]);
+}
+
+#[test]
+fn the_c_locale_names_no_language() {
+    let session = session_of(&[("LANG", "C.UTF-8".into())]);
+    assert!(session.languages.is_empty());
+}

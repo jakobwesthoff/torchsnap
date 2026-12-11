@@ -41,12 +41,10 @@ impl core_apps::AppDiscovery for PlatformApps {
             .apps
             .applications()
             .map_err(|error| AppDiscoveryError::Scan(error.into()))?;
-        // The bundle path is the app's id on macOS: two copies of one
-        // app are two entries.
         Ok(apps
             .into_iter()
             .map(|app| core_apps::DiscoveredApp {
-                id: app.path.to_string_lossy().into_owned(),
+                id: app.id,
                 name: app.name,
                 path: app.path,
                 bundle_id: app.bundle_id,

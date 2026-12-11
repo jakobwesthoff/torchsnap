@@ -29,6 +29,17 @@ pub struct LinuxSession {
     pub systemd_run: Option<PathBuf>,
     /// The address of the session's D-Bus, as `zbus` connects to it.
     pub session_bus: Option<String>,
+    /// The folders `PATH` names, in its order.
+    pub program_folders: Vec<PathBuf>,
+    /// The folders that hold the `.desktop` files of the session's apps, in
+    /// priority order: the user's data folder, the system's data folders,
+    /// then the export folders of Flatpak and Snap where the data folders
+    /// lack them.
+    pub application_folders: Vec<PathBuf>,
+    /// The languages the user reads, preferred first, as locale names
+    /// without encoding such as `de_DE` or `sr@latin`. A `.desktop` file
+    /// is shown in the first of them it has a translation for.
+    pub languages: Vec<String>,
 }
 
 /// The display server a process draws its windows on.
@@ -51,7 +62,8 @@ impl LinuxSession {
     /// The session `variable` describes, which answers an environment
     /// variable's value by its name. Tests hand in a made-up environment.
     fn from_variables(display: DisplayServer, variable: impl Fn(&str) -> Option<OsString>) -> Self {
-        let search_path = variable("PATH").unwrap_or_default();
+        let program_folders: Vec<PathBuf> =
+            std::env::split_paths(&variable("PATH").unwrap_or_default()).collect();
         let runtime_dir = variable("XDG_RUNTIME_DIR").map(PathBuf::from);
         Self {
             display,
@@ -65,16 +77,106 @@ impl LinuxSession {
                         .collect()
                 })
                 .unwrap_or_default(),
-            gio: find_program(&search_path, "gio"),
+            gio: find_program(&program_folders, Path::new("gio")),
             systemd_run: runtime_dir
                 .as_deref()
                 .filter(|runtime_dir| user_manager_runs(runtime_dir))
-                .and_then(|_| find_program(&search_path, "systemd-run")),
+                .and_then(|_| find_program(&program_folders, Path::new("systemd-run"))),
             session_bus: session_bus_address(
                 variable("DBUS_SESSION_BUS_ADDRESS"),
                 runtime_dir.as_deref(),
             ),
+            application_folders: application_folders(&variable),
+            languages: languages(&variable),
+            program_folders,
         }
+    }
+}
+
+// =========================================================
+// Applications folders
+// =========================================================
+
+/// The export folders of the sandboxed app formats, which their installers
+/// usually add to `XDG_DATA_DIRS`. Each is added where the session's data
+/// folders lack it. The first is below the home folder.
+const FLATPAK_USER_EXPORTS: &str = ".local/share/flatpak/exports/share";
+const FLATPAK_SYSTEM_EXPORTS: &str = "/var/lib/flatpak/exports/share";
+const SNAP_EXPORTS: &str = "/var/lib/snapd/desktop";
+
+/// The `applications` folders of the XDG data folders, in the order of the
+/// XDG base directory specification and with its defaults.
+fn application_folders(variable: &impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let home = variable("HOME").map(PathBuf::from);
+    let non_empty = |name: &str| variable(name).filter(|value| !value.is_empty());
+
+    let data_home = non_empty("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|home| home.join(".local/share")));
+    let data_dirs: Vec<PathBuf> = std::env::split_paths(
+        &non_empty("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
+    )
+    .filter(|folder| folder.is_absolute())
+    .collect();
+
+    let mut folders: Vec<PathBuf> = data_home.into_iter().chain(data_dirs).collect();
+    let exports = [
+        home.map(|home| home.join(FLATPAK_USER_EXPORTS)),
+        Some(PathBuf::from(FLATPAK_SYSTEM_EXPORTS)),
+        Some(PathBuf::from(SNAP_EXPORTS)),
+    ];
+    for export in exports.into_iter().flatten() {
+        if !folders.contains(&export) {
+            folders.push(export);
+        }
+    }
+    folders
+        .into_iter()
+        .map(|folder| folder.join("applications"))
+        .collect()
+}
+
+// =========================================================
+// Languages
+// =========================================================
+
+/// The languages of gettext's order: the list in `LANGUAGE`, then the
+/// first of `LC_ALL`, `LC_MESSAGES` and `LANG` that is set. The C locale
+/// names no language.
+fn languages(variable: &impl Fn(&str) -> Option<OsString>) -> Vec<String> {
+    let text = |name: &str| {
+        variable(name)
+            .map(|value| value.to_string_lossy().into_owned())
+            .filter(|value| !value.is_empty())
+    };
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter().find_map(text);
+    let listed = text("LANGUAGE").unwrap_or_default();
+
+    let mut languages: Vec<String> = Vec::new();
+    for name in listed.split(':').chain(locale.as_deref()) {
+        let language = without_encoding(name);
+        if !language.is_empty()
+            && language != "C"
+            && language != "POSIX"
+            && !languages.contains(&language)
+        {
+            languages.push(language);
+        }
+    }
+    languages
+}
+
+/// `de_DE.UTF-8` as `de_DE`, keeping a modifier: `sr_RS.UTF-8@latin` as
+/// `sr_RS@latin`.
+fn without_encoding(locale: &str) -> String {
+    let (name, modifier) = match locale.split_once('@') {
+        Some((name, modifier)) => (name, Some(modifier)),
+        None => (locale, None),
+    };
+    let name = name.split_once('.').map_or(name, |(name, _encoding)| name);
+    match modifier {
+        Some(modifier) => format!("{name}@{modifier}"),
+        None => name.to_owned(),
     }
 }
 
@@ -85,9 +187,9 @@ fn user_manager_runs(runtime_dir: &Path) -> bool {
     runtime_dir.join("systemd/private").exists()
 }
 
-/// The session bus's address: the one the session names, else the bus
-/// socket systemd keeps in the runtime folder, where the D-Bus
-/// specification lets a client look when the session names none.
+/// The session bus's address: the one the session names, else the socket
+/// `bus` in the runtime folder, which is where zbus looks as well when the
+/// session names none.
 fn session_bus_address(named: Option<OsString>, runtime_dir: Option<&Path>) -> Option<String> {
     named
         .map(|address| address.to_string_lossy().into_owned())
@@ -100,16 +202,19 @@ fn session_bus_address(named: Option<OsString>, runtime_dir: Option<&Path>) -> O
         })
 }
 
-/// The first executable file named `name` in the folders of `search_path`,
-/// the way a shell finds a command.
-fn find_program(search_path: &std::ffi::OsStr, name: &str) -> Option<PathBuf> {
-    std::env::split_paths(search_path)
+/// The first executable file named `name` in `folders`, the way a shell
+/// finds a command.
+pub(super) fn find_program(folders: &[PathBuf], name: &Path) -> Option<PathBuf> {
+    folders
+        .iter()
         .map(|folder| folder.join(name))
-        .find(|candidate| {
-            candidate.metadata().is_ok_and(|metadata| {
-                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-            })
-        })
+        .find(|candidate| is_executable(candidate))
+}
+
+/// Whether `path` is a file someone may execute.
+pub(super) fn is_executable(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
 }
 
 #[cfg(test)]
