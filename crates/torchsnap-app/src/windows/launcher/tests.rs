@@ -3341,6 +3341,78 @@ fn a_toggle_during_the_fade_out_shows_the_launcher(cx: &mut TestAppContext) {
     assert!(cx.update(|cx| session::is_visible(cx)));
 }
 
+/// A window the user's focus can move to.
+struct Elsewhere;
+
+impl gpui::Render for Elsewhere {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::div()
+    }
+}
+
+/// Moves the focus to another window, which hides the launcher.
+fn move_focus_away(cx: &mut TestAppContext) {
+    let other = cx.add_window(|_, _| Elsewhere);
+    cx.update(|cx| {
+        other
+            .update(cx, |_, window, _| window.activate_window())
+            .expect("the window exists");
+    });
+    cx.run_until_parked();
+}
+
+// The global shortcut of an X11 desktop takes the focus from the launcher
+// before the app is asked to toggle it.
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn a_toggle_right_after_a_focus_loss_keeps_the_launcher_hidden(cx: &mut TestAppContext) {
+    let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+    move_focus_away(cx);
+    assert!(
+        !cx.update(|cx| session::is_visible(cx)),
+        "the focus loss hides the launcher"
+    );
+
+    cx.update(session::toggle);
+    cx.run_until_parked();
+
+    assert!(
+        !cx.update(|cx| session::is_visible(cx)),
+        "the toggle that follows the focus loss shows the launcher again"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn a_second_toggle_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext) {
+    let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+    move_focus_away(cx);
+    cx.update(session::toggle);
+
+    cx.update(session::toggle);
+    cx.run_until_parked();
+
+    assert!(cx.update(|cx| session::is_visible(cx)));
+}
+
+#[cfg(target_os = "linux")]
+#[gpui::test]
+fn a_toggle_long_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext) {
+    let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+    move_focus_away(cx);
+    cx.executor()
+        .advance_clock(session::FOCUS_LOSS_TOGGLE_GRACE * 2);
+
+    cx.update(session::toggle);
+    cx.run_until_parked();
+
+    assert!(cx.update(|cx| session::is_visible(cx)));
+}
+
 #[gpui::test]
 fn a_kept_query_stays_on_screen_when_the_launcher_returns(cx: &mut TestAppContext) {
     let (handle, _fake) = open_launcher(backend(entries(&[("alpha", &[])])), cx);

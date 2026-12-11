@@ -496,7 +496,7 @@ impl Launcher {
         let activation = cx.observe_window_activation(window, |_, window, cx| {
             // A window that is fading out has already been hidden.
             if !window.is_window_active() && session::is_visible(cx) {
-                cx.defer(session::dismiss);
+                cx.defer(session::dismiss_after_focus_loss);
             }
         });
 

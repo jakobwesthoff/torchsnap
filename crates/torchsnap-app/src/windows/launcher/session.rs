@@ -22,6 +22,7 @@
 //! TODO: a window-scoped `LauncherModel` (F6).
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use gpui::{AnyWindowHandle, App, Entity, Global, WindowHandle};
 use torchsnap_control::host::StatusReport;
@@ -116,10 +117,46 @@ pub fn launcher_window(cx: &App) -> Option<WindowHandle<Launcher>> {
     registry::window_handle::<Launcher>(cx)
 }
 
+/// How long after a focus loss hid the launcher a toggle still counts as
+/// the press that took the focus. On XFCE the global shortcut's key press
+/// moves the focus away from the open launcher, which hides it, before the
+/// command the shortcut runs reaches the app and asks for the toggle (about
+/// 300 ms on the test VM). Without this the toggle finds the launcher
+/// hidden and shows it again, so the shortcut never closes it. Zero on
+/// other platforms, where a toggle after a focus loss shows the launcher.
+pub(super) const FOCUS_LOSS_TOGGLE_GRACE: Duration = if cfg!(target_os = "linux") {
+    Duration::from_millis(750)
+} else {
+    Duration::ZERO
+};
+
+/// When a focus loss last hid the launcher, until a toggle uses it up.
+struct FocusLossHide(Instant);
+
+impl Global for FocusLossHide {}
+
+/// Hides the launcher because it lost the focus, and notes when.
+pub fn dismiss_after_focus_loss(cx: &mut App) {
+    let now = cx.background_executor().now();
+    cx.set_global(FocusLossHide(now));
+    dismiss(cx);
+}
+
+/// Whether this toggle is the press that took the focus, which has hidden
+/// the launcher already. The note is used up either way, so the next toggle
+/// shows the launcher.
+fn follows_a_focus_loss(cx: &mut App) -> bool {
+    if !cx.has_global::<FocusLossHide>() {
+        return false;
+    }
+    let FocusLossHide(hidden_at) = cx.remove_global::<FocusLossHide>();
+    cx.background_executor().now().duration_since(hidden_at) < FOCUS_LOSS_TOGGLE_GRACE
+}
+
 pub fn toggle(cx: &mut App) {
     if is_visible(cx) {
         dismiss(cx);
-    } else {
+    } else if !follows_a_focus_loss(cx) {
         show(cx);
     }
 }
