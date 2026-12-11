@@ -75,7 +75,7 @@ class BundleRecipeTest(unittest.TestCase):
         self.assertIn("--remap-path-prefix=$checkout=/torchsnap", body)
 
     def test_the_linux_packages_are_built_from_the_bundle(self):
-        for recipe in ("tarball",):
+        for recipe in ("tarball", "appimage"):
             with self.subTest(recipe=recipe):
                 self.assertIn("bundle", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1).split())
 

@@ -97,3 +97,43 @@ tarball: bundle
     tar -xzf "$archive" -C "$scratch/unpacked"
     tools/verify-bundle --platform linux "$scratch/unpacked/$directory" --check-glibc
     echo "tarball: $archive"
+
+# The AppImage is a squashfs of the bundle behind the runtime of the
+# AppImage project (`packaging/linux/Containerfile` downloads it with
+# appimagetool). `AppRun` starts the app, and the executable finds
+# its resources from where the runtime mounted it (ADR 78). The icon and
+# the desktop file sit at the top as the AppImage format demands. The
+# file registers nothing on the system: Gear Lever or AppImageLauncher do
+# that for users who want a menu entry.
+APPIMAGE_RUNTIME := "/usr/local/share/type2-runtime-x86_64"
+
+# Pack the Linux bundle as an AppImage (Linux, in the build container)
+[linux]
+appimage: bundle
+    #!/usr/bin/env bash
+    set -euo pipefail
+    appimage="{{ BUNDLE_OUT }}/Torchsnap-x86_64.AppImage"
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+
+    appdir="$scratch/Torchsnap.AppDir"
+    mkdir "$appdir"
+    cp -a "{{ BUNDLE_OUT }}/torchsnap" "$appdir/usr"
+    ln -s usr/bin/torchsnap "$appdir/AppRun"
+    cp packaging/linux/app.torchsnap.desktop "$appdir/"
+    cp packaging/linux/icons/256x256/apps/app.torchsnap.png "$appdir/"
+    ln -s app.torchsnap.png "$appdir/.DirIcon"
+
+    # appimagetool names the runtime's architecture from ARCH. Without
+    # AppStream data in the AppDir there is nothing to check.
+    rm -f "$appimage"
+    ARCH=x86_64 appimagetool --no-appstream --runtime-file "{{ APPIMAGE_RUNTIME }}" "$appdir" "$appimage"
+
+    # What a user runs has to pass the checks of the bundle. The AppImage
+    # unpacks itself without FUSE, so this works in the container.
+    mkdir "$scratch/unpacked"
+    absolute="$PWD/$appimage"
+    (cd "$scratch/unpacked" && "$absolute" --appimage-extract >/dev/null)
+    tools/verify-bundle --platform linux "$scratch/unpacked/squashfs-root/usr" --check-glibc --check-helpers
+
+    echo "appimage: $appimage"
