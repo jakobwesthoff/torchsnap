@@ -134,6 +134,21 @@ impl WasmGadget {
                 archive.display()
             ));
         }
+        // An archive staged for another gadget API would only fail when the
+        // gadget starts, as a test that waits for an answer until it times
+        // out. Its manifest names the API, so it is judged here.
+        let source = ArchiveSource::open(&archive).map_err(|error| {
+            format!(
+                "the build of {id} at {} does not open: {error:#}. Run `{build}`",
+                archive.display()
+            )
+        })?;
+        source.manifest().check_gadget_api().map_err(|mismatch| {
+            format!(
+                "the build of {id} at {} is stale, {mismatch}. Run `{build}`",
+                archive.display()
+            )
+        })?;
         Ok(Self { id, archive, edge })
     }
 }

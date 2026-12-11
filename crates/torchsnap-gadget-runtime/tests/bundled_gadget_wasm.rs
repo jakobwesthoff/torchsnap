@@ -84,6 +84,11 @@ fn built_gadget(id: &str) -> Option<(Arc<dyn GadgetSource + Send + Sync>, tempfi
         .join(format!("{id}.torchsnap"));
     if staged.is_file() {
         let source = ArchiveSource::open(&staged).expect("the staged archive opens");
+        // An archive staged for another gadget API would only fail when the
+        // gadget starts, as a test that waits until it times out.
+        if let Err(mismatch) = source.manifest().check_gadget_api() {
+            panic!("the staged {id} is stale, {mismatch}. Run `just stage-bundled-gadgets`");
+        }
         return Some((Arc::new(source), keep_alive));
     }
 

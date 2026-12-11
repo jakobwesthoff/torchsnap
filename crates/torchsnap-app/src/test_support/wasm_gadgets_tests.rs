@@ -24,6 +24,22 @@ fn no_caps() -> ProvisionedCaps {
 // The builds
 // =========================================================
 
+/// A staged archive of `calculator` that declares gadget API `api`.
+fn archive_for_api(api: &str) -> (tempfile::TempDir, PathBuf) {
+    let manifest = format!(
+        "[gadget]\nid = \"calculator\"\nname = \"Calculator\"\ndescription = \"A test\"\n\
+         version = \"0.1.0\"\nwasm = \"calculator.wasm\"\nicon = \"heroicons:beaker\"\n\
+         api = \"{api}\"\n"
+    );
+    torchsnap_gadget_services::gadget_source::test_helpers::write_archive(&manifest, &[])
+}
+
+fn hosts_api() -> String {
+    torchsnap_gadget_runtime::manifest::api::GADGET_PACKAGE_API
+        .track()
+        .to_string()
+}
+
 #[test]
 fn a_gadget_without_a_build_is_an_error_that_names_the_command_to_run() {
     let missing = Path::new("/no/such/folder/calculator.torchsnap").to_path_buf();
@@ -49,10 +65,43 @@ fn a_gadget_without_a_build_is_an_error_that_names_the_command_to_run() {
 }
 
 #[test]
-fn a_gadget_with_a_build_is_found_where_it_lies() {
+fn a_build_for_another_gadget_api_fails_at_once_and_names_the_command_to_run() {
+    let (_folder, archive) = archive_for_api("0.1");
+
+    let Err(error) = WasmGadget::at(
+        "calculator",
+        archive,
+        Edge::Host,
+        "just stage-bundled-gadgets",
+    ) else {
+        panic!("a build for another gadget API is not loaded");
+    };
+
+    assert!(error.starts_with("the build of calculator at "), "{error}");
+    assert!(error.contains("built for gadget API 0.1"), "{error}");
+    assert!(
+        error.contains("Run `just stage-bundled-gadgets`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_build_that_is_no_archive_is_an_error_that_names_the_command_to_run() {
     let folder = tempfile::tempdir().expect("tempdir");
     let archive = folder.path().join("calculator.torchsnap");
-    std::fs::write(&archive, b"an archive").expect("the file is written");
+    std::fs::write(&archive, b"not a zip").expect("the file is written");
+
+    let Err(error) = WasmGadget::at("calculator", archive, Edge::Host, "just build-gadget x")
+    else {
+        panic!("a file that is no archive is not loaded");
+    };
+
+    assert!(error.contains("Run `just build-gadget x`"), "{error}");
+}
+
+#[test]
+fn a_gadget_with_a_build_is_found_where_it_lies() {
+    let (_folder, archive) = archive_for_api(&hosts_api());
 
     let found = WasmGadget::at(
         "calculator",
@@ -114,9 +163,7 @@ fn a_test_without_a_build_fails_when_builds_are_required() {
 
 #[test]
 fn a_test_with_a_build_runs_whether_or_not_builds_are_required() {
-    let folder = tempfile::tempdir().expect("tempdir");
-    let archive = folder.path().join("calculator.torchsnap");
-    std::fs::write(&archive, b"an archive").expect("the file is written");
+    let (_folder, archive) = archive_for_api(&hosts_api());
     for required in [false, true] {
         let found = WasmGadget::at("calculator", archive.clone(), Edge::Host, "x");
 
