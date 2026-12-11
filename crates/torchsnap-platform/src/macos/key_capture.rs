@@ -50,6 +50,10 @@ impl KeyCapture for MacKeyCapture {
         let event = NSApplication::sharedApplication(self.mtm).currentEvent()?;
         key_code_of(event.r#type(), || event.keyCode())
     }
+
+    fn key_name(&self, code: KeyCode) -> Option<&'static str> {
+        accelerator_name(code)
+    }
 }
 
 /// The key code of a key event. `keyCode` raises an Objective-C exception on
@@ -65,7 +69,7 @@ fn key_code_of(kind: NSEventType, key_code: impl FnOnce() -> u16) -> Option<KeyC
 /// `HotKey::from_str` with the `Key` and `Digit` prefixes dropped (`A`, `1`).
 /// `None` for modifiers and for keys `HotKey::from_str` has no name for
 /// (the ISO and JIS extra keys), which no global shortcut could register.
-pub fn accelerator_name(code: KeyCode) -> Option<&'static str> {
+fn accelerator_name(code: KeyCode) -> Option<&'static str> {
     let name = match code.0 {
         0x00 => "A",
         0x0B => "B",

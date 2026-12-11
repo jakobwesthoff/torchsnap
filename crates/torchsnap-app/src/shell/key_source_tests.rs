@@ -35,15 +35,12 @@ fn nothing_is_read_before_a_recording_starts() {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "macos"),
-    ignore = "names macOS key codes, see 01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md"
-)]
 fn a_recording_reads_the_code_and_the_accelerator_name() {
     let fake = Fake::new();
     let source = source(&fake);
     source.pause_hotkeys();
     fake.state().captured_key = Some(KeyCode(0x31));
+    fake.state().key_names.insert(KeyCode(0x31), "Space");
     assert_eq!(source.physical_code(), Some(0x31));
     assert_eq!(source.physical_name(), Some("Space"));
 }

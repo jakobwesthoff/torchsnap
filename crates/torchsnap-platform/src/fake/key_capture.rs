@@ -20,4 +20,7 @@ impl KeyCapture for Fake {
         let state = self.state();
         state.capturing.then_some(state.captured_key).flatten()
     }
+    fn key_name(&self, code: KeyCode) -> Option<&'static str> {
+        self.state().key_names.get(&code).copied()
+    }
 }

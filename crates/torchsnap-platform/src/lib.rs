@@ -541,6 +541,11 @@ pub trait KeyCapture {
     /// The key code of the key event being dispatched while a recording is
     /// active. Valid only inside a key callback.
     fn current_key(&self) -> Option<KeyCode>;
+    /// The accelerator name of `code`, in the vocabulary of
+    /// `HotKey::from_str` with the `Key` and `Digit` prefixes dropped (`A`,
+    /// `1`). `None` for a modifier and for a key no global shortcut can
+    /// register.
+    fn key_name(&self, code: KeyCode) -> Option<&'static str>;
 }
 
 // =========================================================

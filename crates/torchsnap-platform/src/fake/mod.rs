@@ -118,6 +118,8 @@ pub struct FakeState {
     pub tray_id: Option<String>,
     pub capturing: bool,
     pub captured_key: Option<KeyCode>,
+    /// What `KeyCapture::key_name` answers; a key not listed has no name.
+    pub key_names: HashMap<KeyCode, &'static str>,
     /// Every alert `Alerts::show` was asked to show, in order.
     pub alerts: Vec<Alert>,
 }
@@ -169,6 +171,7 @@ impl Default for FakeState {
             tray_id: None,
             capturing: false,
             captured_key: None,
+            key_names: HashMap::new(),
             alerts: Vec::new(),
         }
     }

@@ -16,7 +16,7 @@ const CMD_SHIFT: Modifiers = Modifiers {
     ..Modifiers::NONE
 };
 
-/// The names the platform's key capture produces (`accelerator_name`).
+/// The names the platform's key capture produces (`KeyCapture::key_name`).
 pub(crate) const KEY_NAMES: &[&str] = &[
     "A",
     "M",

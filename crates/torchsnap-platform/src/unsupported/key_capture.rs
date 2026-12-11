@@ -16,4 +16,9 @@ impl KeyCapture for Unsupported {
     fn current_key(&self) -> Option<KeyCode> {
         None
     }
+    // TODO: name the physical keys of a Linux key capture, see
+    // 01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md.
+    fn key_name(&self, _code: KeyCode) -> Option<&'static str> {
+        None
+    }
 }
