@@ -2,7 +2,6 @@
 title: "Choose and package the Linux app icon"
 kind: feature
 component: project
-status: needs-discussion
 origin: discussion
 tags: [linux]
 ---
@@ -14,10 +13,13 @@ A Linux package needs an app icon for the `.desktop` file and the AppImage. An S
 
 The icon is confirmed, and the Linux layout carries it in the form a `.desktop` file and an AppImage need (SVG, PNG sizes or both). Generated assets follow the repository's asset rules (ADR 0030).
 
+## Decisions
+
+- 2026-12-11, Jakob (asqr 01M9JFY9G8): the Linux icon is the app icon `aurora-rise` (ADR 29, `assets/app-icon/aurora-rise/aurora-rise.svg`, a full-bleed square) with rounded corners, generated from that SVG by a tool and shipped as SVG plus PNG sizes. `snappy-emblem-flat.svg` is not the icon.
+
 ## Open questions
 
-- Whether `snappy-emblem-flat.svg` is the icon.
-- Which sizes and formats the AppImage and the `.desktop` file need.
+- Which PNG sizes the AppImage and the desktop file need, and the corner radius.
 
 ## Relations
 

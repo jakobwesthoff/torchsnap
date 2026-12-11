@@ -2,7 +2,6 @@
 title: "Build, bundle and verify a Linux release"
 kind: feature
 component: project
-status: needs-discussion
 origin: discussion
 tags: [linux]
 ---
@@ -15,6 +14,14 @@ macOS has a release path: `just bundle`, signing, notarization, the DMG, `releas
 - 2026-12-10, Jakob: the formats are an AppImage plus a tarball of the same layout. The first beta tester may get a hand-assembled tarball before this todo is done.
 - 2026-12-10, Jakob: x86_64 first.
 - 2026-12-10, Jakob: no promise for any distribution.
+- 2026-12-11, Jakob (asqr 01M9JFY9G8): the release is built locally on mother in a container, and the local release step signs the feed entry as on macOS. CI may later build the artifact only. Keep the container setup able to run on a Mac in an emergency (podman or Docker there); not a priority, but it should steer choices such as the base image and the tool downloads.
+- 2026-12-11, Jakob: the build container is Debian 12 (glibc 2.36). First check that GPUI and the workspace build there; if not, discuss again. Check that the result runs as it should on Fedora (the GNOME VM).
+- 2026-12-11, Jakob: the AppImage bundles no system libraries, only Torchsnap's own files. The libraries the binary needs (`ldd`) are listed on the docs install page.
+- 2026-12-11, Jakob: the AppImage is built with `appimagetool` of the AppImage project, at a pinned version with a checked hash, in the build container.
+- 2026-12-11, Jakob: the app id is `app.torchsnap`: the desktop file `app.torchsnap.desktop`, the Wayland app id and the X11 `WM_CLASS`, as the macOS bundle id.
+- 2026-12-11, Jakob: the tarball carries `install.sh` and `uninstall.sh`, which install into `~/.local` in the ADR 78 layout with the desktop file, the icon and the MIME type, without root. The AppImage does not register itself in the first release; the docs install page names Gear Lever and AppImageLauncher.
+- 2026-12-11, Jakob: no hand-assembled beta tarball; the first tarball comes from the new recipe. The rebuild of the just recipes is discussed first (a soft order, not a blocker).
+- 2026-12-11, Jakob: the docs get a section on building Torchsnap from source, for Linux in particular, where users may compile it themselves.
 
 ## Goal
 
@@ -31,8 +38,7 @@ A recipe that builds the release binary and assembles the Linux layout, from it 
 
 ## Open questions
 
-- Where the Linux release is built. ADR 0024 keeps every signing key and token off GitHub, and the update feed is signed with the updater key (ADR 0025). Jakob would build Linux releases in CI, since no notarization is needed. Either CI holds the updater key as a secret, which ADR 0024 forbids today, or CI builds the artifact only and the local release step verifies it and signs the feed. Not decided.
-- Which container or distribution the build uses for the glibc floor.
+- Whether GPUI and the workspace build on Debian 12 with its development packages.
 
 ## Relations
 
