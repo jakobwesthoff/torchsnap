@@ -21,6 +21,8 @@
 # Usage:
 #   tools/linux-vm/qmp <socket> screenshot <png>
 #   tools/linux-vm/qmp <socket> key <combo>        e.g. ctrl+alt+t
+#   tools/linux-vm/qmp <socket> keydown <combo>    keys stay down until keyup
+#   tools/linux-vm/qmp <socket> keyup <combo>      the same combo, released
 #   tools/linux-vm/qmp <socket> type <text>
 #   tools/linux-vm/qmp <socket> click <x> <y> [left|middle|right]
 #   tools/linux-vm/qmp <socket> command <name>     e.g. system_powerdown
@@ -106,12 +108,17 @@ def key_object(code):
     return {"type": "qcode", "data": code}
 
 
-def key_combo(combo):
-    """The keys of `ctrl+alt+t`, in the order written, held together."""
+def key_combo_parts(combo):
+    """The key names of `ctrl+alt+t`, in the order written."""
     parts = combo.split("+")
     if not combo or any(not part.strip() for part in parts):
         raise UsageError(f"empty key in combo: {combo!r}")
-    return [key_object(qcode(part)) for part in parts]
+    return parts
+
+
+def key_combo(combo):
+    """The keys of `ctrl+alt+t`, in the order written, held together."""
+    return [key_object(qcode(part)) for part in key_combo_parts(combo)]
 
 
 # Characters of a US keyboard that need no shift, and those that need it.
@@ -154,6 +161,21 @@ def text_to_strokes(text):
 
 def send_key_command(codes):
     return {"execute": "send-key", "arguments": {"keys": [key_object(c) for c in codes]}}
+
+
+def key_events(combo, down):
+    """The input-send-event events that press or release a combo.
+
+    `key` releases its keys 100 ms after pressing them, too soon to take a
+    screenshot of a window switcher that shows while Alt is held. Pressing
+    and releasing in two calls leaves that time to the caller. Keys go up
+    in reverse order, as on a keyboard whose user lets go of the last key
+    first.
+    """
+    codes = [qcode(part) for part in key_combo_parts(combo)]
+    if not down:
+        codes.reverse()
+    return [{"type": "key", "data": {"down": down, "key": key_object(code)}} for code in codes]
 
 
 def screendump_command(filename):
@@ -248,7 +270,7 @@ class Client:
 
 def main(argv):
     if len(argv) < 3:
-        raise UsageError("usage: qmp <socket> <screenshot|key|type|click|command> ...")
+        raise UsageError("usage: qmp <socket> <screenshot|key|keydown|keyup|type|click|command> ...")
     path, verb, args = argv[1], argv[2], argv[3:]
 
     if verb == "screenshot" and len(args) == 1:
@@ -260,6 +282,10 @@ def main(argv):
         message = {"execute": "send-key", "arguments": {"keys": key_combo(args[0])}}
         with Client(path) as client:
             client.execute(message)
+    elif verb in ("keydown", "keyup") and len(args) == 1:
+        events = key_events(args[0], down=verb == "keydown")
+        with Client(path) as client:
+            client.execute({"execute": "input-send-event", "arguments": {"events": events}})
     elif verb == "type" and len(args) == 1:
         strokes = text_to_strokes(args[0])
         with Client(path) as client:

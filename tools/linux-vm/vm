@@ -80,6 +80,7 @@ Usage:
   vm ssh [command...]           shell or command in the guest
   vm screenshot <png>           save the screen as PNG
   vm key <combo>                press keys together, for example ctrl+alt+t
+  vm keydown <combo>            press keys and keep them down until `vm keyup <combo>`
   vm type <text>                type US-layout text
   vm click <x> <y> [button]     click at pixel x, y (left, middle or right)
   vm copy-in <path> [dest]      copy a file or directory into the guest (default ~/)
@@ -461,6 +462,10 @@ case "$subcommand" in
     key)
         [ $# -eq 1 ] || usage_error "key needs a combo such as ctrl+alt+t"
         qmp key "$1"
+        ;;
+    keydown | keyup)
+        [ $# -eq 1 ] || usage_error "$subcommand needs a combo such as alt+tab"
+        qmp "$subcommand" "$1"
         ;;
     type)
         [ $# -eq 1 ] || usage_error "type needs one text argument"

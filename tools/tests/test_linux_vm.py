@@ -107,6 +107,25 @@ class MessageCase(unittest.TestCase):
             [{"type": "qcode", "data": "shift"}, {"type": "qcode", "data": "a"}],
         )
 
+    def test_key_down_presses_the_keys_in_the_order_written(self):
+        events = qmp.key_events("alt+tab", down=True)
+        self.assertEqual(
+            events,
+            [
+                {"type": "key", "data": {"down": True, "key": {"type": "qcode", "data": "alt"}}},
+                {"type": "key", "data": {"down": True, "key": {"type": "qcode", "data": "tab"}}},
+            ],
+        )
+
+    def test_key_up_releases_the_keys_in_reverse_order(self):
+        events = qmp.key_events("alt+tab", down=False)
+        self.assertEqual([e["data"]["key"]["data"] for e in events], ["tab", "alt"])
+        self.assertEqual([e["data"]["down"] for e in events], [False, False])
+
+    def test_key_events_refuse_an_unknown_key(self):
+        with self.assertRaises(qmp.UsageError):
+            qmp.key_events("alt+bogus", down=True)
+
     def test_screendump_asks_for_png(self):
         message = qmp.screendump_command("/tmp/x.png")
         self.assertEqual(
@@ -257,6 +276,11 @@ class VmScriptCase(unittest.TestCase):
     def test_screenshot_needs_a_file_name(self):
         result = self.run_vm("screenshot")
         self.assertEqual(result.returncode, 2)
+
+    def test_keydown_and_keyup_need_a_combo(self):
+        for subcommand in ("keydown", "keyup"):
+            with self.subTest(subcommand=subcommand):
+                self.assertEqual(self.run_vm(subcommand).returncode, 2)
 
     def test_click_needs_numeric_coordinates(self):
         result = self.run_vm("click", "left", "top")

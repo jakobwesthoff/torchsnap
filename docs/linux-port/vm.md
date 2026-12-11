@@ -97,6 +97,8 @@ with the agents' QMP input.
 ```
 vm screenshot /abs/path/shot.png   # PNG straight from QEMU
 vm key ctrl+alt+t                  # keys held together: ctrl, alt, shift, super, f1..f12, ...
+vm keydown alt+tab                 # keys stay down, for a screenshot of a switcher
+vm keyup alt+tab                   # releases them, last key first
 vm type 'hello world'              # US-layout ASCII
 vm click 960 540 [left|middle|right]
 vm ssh [command...]                # account torchsnap, key login, passwordless sudo
