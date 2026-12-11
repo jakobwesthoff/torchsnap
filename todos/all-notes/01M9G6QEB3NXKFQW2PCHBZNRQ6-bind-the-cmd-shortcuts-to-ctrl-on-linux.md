@@ -15,6 +15,11 @@ The key bindings of the app and its components are written with `cmd-`, such as 
 - The text field binds Emacs keys with `ctrl-` on macOS (`ctrl-a`, `ctrl-e`, `ctrl-w`, tests in `crates/torchsnap-ui/src/text/text_field_tests.rs`). On Linux `ctrl-a` must select all, so those bindings stay macOS only.
 - The key hints and the shortcut labels take their spelling from `host_os()` (`crates/torchsnap-ui/src/keys.rs`); check that they show "Ctrl" on Linux once the bindings change.
 - The global shortcut is a separate matter (GlobalShortcuts portal todo).
+- Word keys are a second split that `secondary-` does not cover. The field moves and deletes by word with Option on macOS (`alt-left`, `alt-right`, `alt-backspace`, `alt-delete`, and the `shift-alt-` selections) and deletes to the start with `cmd-backspace`. GTK uses Ctrl for these (`ctrl-left`, `ctrl-backspace` and so on), and Alt+Left there is "back". So the word bindings are a macOS list and a Linux list, like the Emacs keys.
+
+## Decisions
+
+- 2026-12-10, Jakob: the command keys use `secondary-`; the Emacs keys of the text field stay macOS only.
 
 ## Done when
 
