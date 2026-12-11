@@ -16,9 +16,26 @@
 #
 # Version bump and CHANGELOG section are prepared by hand and committed
 # before `release-build`; both recipes only check them.
+#
+# The Linux files are built first, on a Linux machine with podman or
+# Docker, because the release is signed and published from the Mac:
+#
+#   just release-build-linux <version>   on Linux: builds the AppImage and
+#                                        the tarball in the container,
+#                                        signs the AppImage, stages both
+#   (copy target/release-dist-linux to the same place on the Mac)
+#   just release-build <version>         checks the Linux files, builds
+#                                        macOS and writes one feed for both
+#
+# `release-build` refuses to run without the Linux files of the same
+# version and commit, so no feed ever names one platform only.
 
 # Where `release-build` stages what `release-publish` uploads.
 RELEASE_DIST := "target/release-dist"
+
+# Where `release-build-linux` stages the Linux files and where
+# `release-build` on the Mac expects them.
+LINUX_RELEASE_DIST := "target/release-dist-linux"
 
 # The published 0.16.0 update archive is the real archive that the ignored
 # tests of the updater's verification and extraction read. The pin is the
@@ -196,6 +213,101 @@ update-archive: build-sign-update notarized-bundle
         || fail "the app in $archive rejects its own update archive"
     echo "update-archive: $archive"
 
+# The updater key and its password are the only credentials the Linux
+# build needs. The names are reported, never the values.
+
+# Check that the release file or the environment holds the updater key of a release
+[private]
+[script('tools/with-release-env', 'bash', '-euo', 'pipefail')]
+release-check-credentials-linux:
+    fail() { echo "release-build-linux: $*" >&2; exit 1; }
+
+    [ -n "${TORCHSNAP_UPDATER_KEY_PATH:-}" ] \
+        || fail "TORCHSNAP_UPDATER_KEY_PATH is set neither in the release file nor in the environment (see README, 'Releasing')"
+    [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
+        || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set"
+    [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
+
+# The container signs the AppImage, so the release file and the updater
+# key are mounted into it read-only, and nothing else of the host's
+# credentials. Inside, `tools/with-release-env` hands them to the signing
+# command only, as on the Mac. The release file also holds the Apple
+# credentials, which no command in the container reads.
+
+# Build the Linux release files in the container, sign the AppImage and stage them for release-build
+release-build-linux version: (release-check-version version) release-check-credentials-linux
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version="{{ version }}"
+    dist="{{ LINUX_RELEASE_DIST }}"
+    fail() { echo "release-build-linux: $*" >&2; exit 1; }
+
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+        || fail "'$version' is not a semver version such as 0.17.0 or 0.17.0-beta.1"
+    [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || fail "not on main"
+    [ -z "$(git status --porcelain)" ] || fail "working tree has uncommitted or untracked changes"
+    git fetch --quiet origin main
+    [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] \
+        || fail "main differs from origin/main; pull or push first"
+
+    release_file="${TORCHSNAP_RELEASE_ENV:-${HOME:-}/.config/torchsnap/release.env}"
+    [ -f "$release_file" ] || fail "the release file $release_file does not exist (see README, 'Releasing')"
+    key_path=$(tools/with-release-env printenv TORCHSNAP_UPDATER_KEY_PATH)
+
+    tools/linux-container \
+        --mount "$release_file:/run/torchsnap/release.env:ro" \
+        --mount "$key_path:/run/torchsnap/updater.key:ro" \
+        --env TORCHSNAP_RELEASE_ENV=/run/torchsnap/release.env \
+        --env TORCHSNAP_UPDATER_KEY_PATH=/run/torchsnap/updater.key \
+        update-archive tarball
+
+    [ -z "$(git status --porcelain)" ] || fail "the build changed tracked files: $(git status --porcelain | head -5)"
+
+    rm -rf "$dist"
+    mkdir -p "$dist"
+    for asset in Torchsnap-x86_64.AppImage Torchsnap-x86_64.AppImage.sig Torchsnap-x86_64.tar.gz; do
+        [ -f "{{ BUNDLE_OUT }}/$asset" ] || fail "the build left no {{ BUNDLE_OUT }}/$asset"
+        cp "{{ BUNDLE_OUT }}/$asset" "$dist/$asset"
+    done
+    sha256_of() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
+    jq -n --arg version "$version" --arg commit "$(git rev-parse HEAD)" \
+        --arg appimage "$(sha256_of "$dist/Torchsnap-x86_64.AppImage")" \
+        --arg tarball "$(sha256_of "$dist/Torchsnap-x86_64.tar.gz")" \
+        '{version: $version, commit: $commit, appimage_sha256: $appimage, tarball_sha256: $tarball}' \
+        > "$dist/linux.json"
+
+    echo
+    echo "Staged the Linux files for v$version in $dist."
+    echo "Copy that directory to the same place on the Mac, then run: just release-build $version"
+
+# The Linux files are built elsewhere, so they are checked as early as
+# anything else: a Mac build of half an hour must not end in a missing
+# file.
+
+# Check that the staged Linux files belong to this version and commit and are unchanged
+[macos]
+[private]
+release-check-linux version:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version="{{ version }}"
+    dist="{{ LINUX_RELEASE_DIST }}"
+    fail() { echo "release-build: $*" >&2; exit 1; }
+
+    [ -f "$dist/linux.json" ] \
+        || fail "$dist/linux.json is missing; build the Linux files first (README, 'Releasing') and copy $dist here"
+    [ "$(jq -r .version "$dist/linux.json")" = "$version" ] \
+        || fail "the Linux files are for $(jq -r .version "$dist/linux.json"), not $version"
+    [ "$(jq -r .commit "$dist/linux.json")" = "$(git rev-parse HEAD)" ] \
+        || fail "the Linux files were built from another commit than HEAD; build them again"
+    for pair in "Torchsnap-x86_64.AppImage appimage_sha256" "Torchsnap-x86_64.tar.gz tarball_sha256"; do
+        read -r asset field <<<"$pair"
+        [ -f "$dist/$asset" ] || fail "$dist/$asset is missing"
+        [ "$(shasum -a 256 "$dist/$asset" | cut -d' ' -f1)" = "$(jq -r ".$field" "$dist/linux.json")" ] \
+            || fail "$dist/$asset changed since release-build-linux"
+    done
+    [ -f "$dist/Torchsnap-x86_64.AppImage.sig" ] || fail "$dist/Torchsnap-x86_64.AppImage.sig is missing"
+
 # Everything about the release that can be checked before the build starts, so
 # a release that cannot succeed fails in seconds. The gadget API and the real
 # archive are the slow checks and come last.
@@ -203,7 +315,7 @@ update-archive: build-sign-update notarized-bundle
 # Check the version, the git state, the CHANGELOG and the live feed of a release
 [macos]
 [private]
-release-check version: && (release-check-version version) release-check-credentials release-check-gadget-api release-real-archive-tests
+release-check version: && (release-check-version version) (release-check-linux version) release-check-credentials release-check-gadget-api release-real-archive-tests
     #!/usr/bin/env bash
     set -euo pipefail
     version="{{ version }}"
@@ -355,6 +467,13 @@ release-build version: (release-check version) fullcycle update-archive signed-d
     cp "{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz" "$archive"
     cp "{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz.sig" "$archive.sig"
 
+    # The Linux files were built and checked before the build started
+    # (`release-check-linux`) and go out under the names they have.
+    linux_dist="{{ LINUX_RELEASE_DIST }}"
+    for asset in Torchsnap-x86_64.AppImage Torchsnap-x86_64.AppImage.sig Torchsnap-x86_64.tar.gz; do
+        cp "$linux_dist/$asset" "$dist/$asset"
+    done
+
     sha256=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
     # `release-feed` also checks that the signature names this version
     # and comes from the key in `packaging/updater/pubkey.txt`.
@@ -367,6 +486,9 @@ release-build version: (release-check version) fullcycle update-archive signed-d
         --signature "$archive.sig" \
         --pubkey-file packaging/updater/pubkey.txt \
         --min-macos "$(tr -d '[:space:]' < packaging/macos/min-macos)" \
+        --linux-signature "$dist/Torchsnap-x86_64.AppImage.sig" \
+        --appimage-sha256 "$(jq -r .appimage_sha256 "$linux_dist/linux.json")" \
+        --tarball-sha256 "$(jq -r .tarball_sha256 "$linux_dist/linux.json")" \
         --repo "{{ RELEASE_REPO }}" \
         > "$dist/release.json" \
         || fail "could not write $dist/release.json"
@@ -374,7 +496,7 @@ release-build version: (release-check version) fullcycle update-archive signed-d
     [ -z "$(git status --porcelain)" ] || fail "staging changed tracked files: $(git status --porcelain | head -5)"
 
     echo
-    echo "Staged Torchsnap.dmg, the update archive and release.json for v$version in $dist (DMG sha256 $sha256)."
+    echo "Staged Torchsnap.dmg, the update archive, the Linux files and release.json for v$version in $dist (DMG sha256 $sha256)."
     echo "Try it, then run: just release-publish $version"
 
 # Tag, push and publish the release staged by release-build
@@ -393,9 +515,18 @@ release-publish version:
         || fail "HEAD moved since release-build; build again"
     sha256=$(shasum -a 256 "$dist/Torchsnap.dmg" | cut -d' ' -f1)
     [ "$sha256" = "$(jq -r .dmg_sha256 "$dist/release.json")" ] || fail "$dist/Torchsnap.dmg changed since release-build"
-    for asset in Torchsnap.app.tar.gz Torchsnap.app.tar.gz.sig; do
+    for asset in Torchsnap.app.tar.gz Torchsnap.app.tar.gz.sig \
+        Torchsnap-x86_64.AppImage Torchsnap-x86_64.AppImage.sig Torchsnap-x86_64.tar.gz; do
         [ -f "$dist/$asset" ] || fail "$dist/$asset is missing; build again"
     done
+    appimage_sha256=$(shasum -a 256 "$dist/Torchsnap-x86_64.AppImage" | cut -d' ' -f1)
+    tarball_sha256=$(shasum -a 256 "$dist/Torchsnap-x86_64.tar.gz" | cut -d' ' -f1)
+    [ "$appimage_sha256" = "$(jq -r .appimage_sha256 "$dist/release.json")" ] \
+        || fail "$dist/Torchsnap-x86_64.AppImage changed since release-build"
+    [ "$tarball_sha256" = "$(jq -r .tarball_sha256 "$dist/release.json")" ] \
+        || fail "$dist/Torchsnap-x86_64.tar.gz changed since release-build"
+    [ "$(tr -d '[:space:]' < "$dist/Torchsnap-x86_64.AppImage.sig")" = "$(jq -r '.platforms["linux-x86_64"].signature' "$dist/release.json")" ] \
+        || fail "$dist/Torchsnap-x86_64.AppImage.sig does not match release.json; build again"
     [ "$(tr -d '[:space:]' < "$dist/Torchsnap.app.tar.gz.sig")" = "$(jq -r '.platforms["darwin-aarch64"].signature' "$dist/release.json")" ] \
         || fail "$dist/Torchsnap.app.tar.gz.sig does not match release.json; build again"
 
@@ -419,6 +550,10 @@ release-publish version:
         echo "Installation: https://docs.torchsnap.app/start/installation/"
         echo
         echo "SHA-256 of \`Torchsnap.dmg\`: \`$sha256\`"
+        echo
+        echo "SHA-256 of \`Torchsnap-x86_64.AppImage\`: \`$appimage_sha256\`"
+        echo
+        echo "SHA-256 of \`Torchsnap-x86_64.tar.gz\`: \`$tarball_sha256\`"
     } >> "$notes"
 
     # A pre-release must not become "latest": the website's download link
@@ -432,10 +567,13 @@ release-publish version:
     git tag -a "v$version" -m "Torchsnap $version"
     git push origin "v$version"
     gh release create "v$version" \
-        "$dist/Torchsnap.dmg" "$dist/Torchsnap.app.tar.gz" "$dist/Torchsnap.app.tar.gz.sig" "$dist/release.json" \
+        "$dist/Torchsnap.dmg" "$dist/Torchsnap.app.tar.gz" "$dist/Torchsnap.app.tar.gz.sig" \
+        "$dist/Torchsnap-x86_64.AppImage" "$dist/Torchsnap-x86_64.AppImage.sig" "$dist/Torchsnap-x86_64.tar.gz" \
+        "$dist/release.json" \
         --verify-tag --title "Torchsnap $version" --notes-file "$notes" "${release_kind[@]}"
 
-    expected_assets="Torchsnap.app.tar.gz,Torchsnap.app.tar.gz.sig,Torchsnap.dmg,release.json"
+    # `sort` orders by bytes, and `-` comes before `.`.
+    expected_assets="Torchsnap-x86_64.AppImage,Torchsnap-x86_64.AppImage.sig,Torchsnap-x86_64.tar.gz,Torchsnap.app.tar.gz,Torchsnap.app.tar.gz.sig,Torchsnap.dmg,release.json"
     assets=$(gh release view "v$version" --json assets -q '[.assets[].name] | sort | join(",")')
     [ "$assets" = "$expected_assets" ] || fail "release v$version has assets '$assets', expected $expected_assets"
     repo=$(gh repo view --json nameWithOwner -q .nameWithOwner)
@@ -444,7 +582,7 @@ release-publish version:
         [ "$latest" = "v$version" ] || fail "latest release is $latest, not v$version"
         # The public download URLs only answer for a public repository.
         if [ "$(gh repo view --json visibility -q .visibility)" = PUBLIC ]; then
-            for asset in Torchsnap.dmg release.json; do
+            for asset in Torchsnap.dmg Torchsnap-x86_64.AppImage release.json; do
                 status=$(curl -sIL -o /dev/null -w '%{http_code}' "https://github.com/$repo/releases/latest/download/$asset")
                 [ "$status" = 200 ] || fail "releases/latest/download/$asset answers $status"
             done

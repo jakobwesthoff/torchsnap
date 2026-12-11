@@ -124,11 +124,18 @@ while [ $# -gt 0 ]; do
         --commit) commit="$2" ;;
         --dmg-sha256) sha="$2" ;;
         --signature) signature="$(tr -d '[:space:]' < "$2")" ;;
+        --linux-signature) linux_signature="$(tr -d '[:space:]' < "$2")" ;;
+        --appimage-sha256) appimage_sha="$2" ;;
+        --tarball-sha256) tarball_sha="$2" ;;
     esac
     shift
 done
 jq -n --arg v "$version" --arg c "$commit" --arg s "$sha" --arg sig "$signature" \\
-    '{version: $v, commit: $c, dmg_sha256: $s, notes: "notes", platforms: {"darwin-aarch64": {signature: $sig}}}'
+    --arg lsig "${linux_signature:-}" --arg asha "${appimage_sha:-}" --arg tsha "${tarball_sha:-}" \\
+    '{version: $v, commit: $c, dmg_sha256: $s, notes: "notes", platforms: {"darwin-aarch64": {signature: $sig}}}
+     | if $lsig == "" then . else
+         .platforms["linux-x86_64"] = {signature: $lsig} | .appimage_sha256 = $asha | .tarball_sha256 = $tsha
+       end'
 """,
 }
 
@@ -245,7 +252,7 @@ printf '{"version":"%s"}' "$STUB_FEED_VERSION"
 #!/usr/bin/env bash
 echo "gh $*" >> "$STUB_LOG"
 case "$*" in
-    "release view"*) echo "${STUB_ASSETS:-Torchsnap.app.tar.gz,Torchsnap.app.tar.gz.sig,Torchsnap.dmg,release.json}" ;;
+    "release view"*) echo "${STUB_ASSETS:-Torchsnap-x86_64.AppImage,Torchsnap-x86_64.AppImage.sig,Torchsnap-x86_64.tar.gz,Torchsnap.app.tar.gz,Torchsnap.app.tar.gz.sig,Torchsnap.dmg,release.json}" ;;
     "repo view --json nameWithOwner"*) echo "jakobwesthoff/torchsnap" ;;
     "repo view --json visibility"*) echo PRIVATE ;;
     "api "*) echo "${STUB_LATEST_TAG:-v0.17.0}" ;;
@@ -415,7 +422,31 @@ class ReleaseCase(unittest.TestCase):
     def cache_archive(self):
         return self.home / ".cache/torchsnap/release/real-archives/0.16.0/Torchsnap.app.tar.gz"
 
-    def build(self, version=VERSION, **env):
+    LINUX_FILES = {
+        "Torchsnap-x86_64.AppImage": "appimage bytes",
+        "Torchsnap-x86_64.AppImage.sig": "LINUX-SIGNATURE\n",
+        "Torchsnap-x86_64.tar.gz": "tarball bytes",
+    }
+
+    def stage_linux(self, version=VERSION):
+        """The files `release-build-linux` stages on the Linux machine and
+        that are copied here, for the commit the repository is at now."""
+        directory = self.repo / "target/release-dist-linux"
+        shutil.rmtree(directory, ignore_errors=True)
+        directory.mkdir(parents=True)
+        for name, text in self.LINUX_FILES.items():
+            (directory / name).write_text(text)
+        (directory / "linux.json").write_text(json.dumps({
+            "version": version,
+            "commit": git(self.repo, "rev-parse", "HEAD").strip(),
+            "appimage_sha256": hashlib.sha256(self.LINUX_FILES["Torchsnap-x86_64.AppImage"].encode()).hexdigest(),
+            "tarball_sha256": hashlib.sha256(self.LINUX_FILES["Torchsnap-x86_64.tar.gz"].encode()).hexdigest(),
+        }))
+        return directory
+
+    def build(self, version=VERSION, linux=True, **env):
+        if linux:
+            self.stage_linux(version)
         return self.run_recipe(BUILD, version, **env)
 
     def calls(self):
@@ -574,6 +605,57 @@ class UpdateArchiveTest(ReleaseCase):
         result = self.make_archive(STUB_NOTARIZE_APP_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.calls_starting("cargo run"), [])
+
+
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
+class BuildLinuxFilesTest(ReleaseCase):
+    def test_the_linux_files_are_staged_with_the_macos_ones(self):
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in self.LINUX_FILES:
+            self.assertEqual((self.dist / name).read_text(), self.LINUX_FILES[name], name)
+
+    def test_the_feed_gets_the_signature_and_checksums_of_the_receipt(self):
+        self.build()
+        [call] = self.calls_starting("release-feed")
+        self.assertIn("--linux-signature target/release-dist/Torchsnap-x86_64.AppImage.sig", call)
+        receipt = json.loads((self.repo / "target/release-dist-linux/linux.json").read_text())
+        self.assertIn(f"--appimage-sha256 {receipt['appimage_sha256']}", call)
+        self.assertIn(f"--tarball-sha256 {receipt['tarball_sha256']}", call)
+        feed = json.loads((self.dist / "release.json").read_text())
+        self.assertEqual(feed["platforms"]["linux-x86_64"]["signature"], "LINUX-SIGNATURE")
+
+    def assert_refused_before_the_build(self, result, message):
+        self.assert_build_fails(result, message)
+        self.assertEqual(self.calls_starting("fullcycle"), [], "the check must come before the build")
+
+    def test_a_build_without_the_linux_files_is_refused(self):
+        self.assert_refused_before_the_build(self.build(linux=False), "linux.json is missing")
+
+    def test_linux_files_of_another_version_are_refused(self):
+        self.stage_linux("0.16.0")
+        self.assert_refused_before_the_build(self.run_recipe(BUILD), "are for 0.16.0")
+
+    def test_linux_files_of_another_commit_are_refused(self):
+        self.stage_linux()
+        (self.repo / "later.txt").write_text("x")
+        self.commit_and_push("later")
+        self.assert_refused_before_the_build(self.run_recipe(BUILD), "another commit than HEAD")
+
+    def test_a_changed_appimage_is_refused(self):
+        self.stage_linux()
+        (self.repo / "target/release-dist-linux/Torchsnap-x86_64.AppImage").write_text("tampered")
+        self.assert_refused_before_the_build(self.run_recipe(BUILD), "changed since release-build-linux")
+
+    def test_a_changed_tarball_is_refused(self):
+        self.stage_linux()
+        (self.repo / "target/release-dist-linux/Torchsnap-x86_64.tar.gz").write_text("tampered")
+        self.assert_refused_before_the_build(self.run_recipe(BUILD), "changed since release-build-linux")
+
+    def test_a_missing_appimage_signature_is_refused(self):
+        directory = self.stage_linux()
+        (directory / "Torchsnap-x86_64.AppImage.sig").unlink()
+        self.assert_refused_before_the_build(self.run_recipe(BUILD), "AppImage.sig is missing")
 
 
 @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
@@ -868,6 +950,31 @@ class BuildPreconditionsTest(ReleaseCase):
         git(self.repo, "commit", "-m", "unpushed")
         self.assert_build_fails(self.build(), "main differs from origin/main")
 
+    def test_a_changed_appimage_fails(self):
+        (self.dist / "Torchsnap-x86_64.AppImage").write_text("tampered")
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AppImage changed since release-build", result.stderr)
+        self.assertEqual(self.calls_starting("gh release create"), [])
+
+    def test_a_changed_tarball_fails(self):
+        (self.dist / "Torchsnap-x86_64.tar.gz").write_text("tampered")
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("tar.gz changed since release-build", result.stderr)
+
+    def test_an_appimage_signature_that_does_not_match_the_feed_fails(self):
+        (self.dist / "Torchsnap-x86_64.AppImage.sig").write_text("OTHER\n")
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AppImage.sig does not match release.json", result.stderr)
+
+    def test_a_missing_linux_file_fails(self):
+        (self.dist / "Torchsnap-x86_64.tar.gz").unlink()
+        result = self.publish()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Torchsnap-x86_64.tar.gz is missing", result.stderr)
+
     def test_an_existing_tag_fails(self):
         git(self.repo, "tag", f"v{VERSION}")
         self.assert_build_fails(self.build(), f"tag v{VERSION} already exists")
@@ -1074,7 +1181,8 @@ class PublishTest(ReleaseCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"v{VERSION}", git(self.origin, "tag"))
         [create] = self.calls_starting("gh release create")
-        for asset in ("Torchsnap.dmg", "Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig", "release.json"):
+        for asset in ("Torchsnap.dmg", "Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig", "release.json",
+                      "Torchsnap-x86_64.AppImage", "Torchsnap-x86_64.AppImage.sig", "Torchsnap-x86_64.tar.gz"):
             self.assertIn(f"target/release-dist/{asset}", create)
         self.assertIn("--latest", create)
         self.assertIn("--verify-tag", create)
@@ -1084,6 +1192,8 @@ class PublishTest(ReleaseCase):
         notes = (self.dist / "notes.md").read_text()
         self.assertTrue(notes.startswith("notes\n"))
         self.assertIn("SHA-256 of `Torchsnap.dmg`", notes)
+        self.assertIn("SHA-256 of `Torchsnap-x86_64.AppImage`", notes)
+        self.assertIn("SHA-256 of `Torchsnap-x86_64.tar.gz`", notes)
 
     def test_the_website_deploy_starts_and_the_feed_is_polled_with_a_cache_buster(self):
         result = self.publish()
@@ -1208,7 +1318,8 @@ class RecipeTextTest(unittest.TestCase):
                 self.assertTrue((REPO / path).exists(), f"just/release.just names {path}, which does not exist")
 
     def test_the_credential_file_is_never_read_out_loud(self):
-        for name in (BUILD, PUBLISH, "update-archive", "release-check", "release-check-credentials"):
+        for name in (BUILD, PUBLISH, "update-archive", "release-check", "release-check-credentials",
+                     "release-build-linux", "release-check-linux", "release-check-credentials-linux"):
             body = recipe_body(name)
             self.assertNotRegex(body, r"(cat|echo|printf)[^\n|]*\$\{?(env_file|TORCHSNAP_UPDATER_KEY_PATH|APPLE_API_KEY_PATH)")
             self.assertNotRegex(body, r"set -x|set -.*x\b")
@@ -1218,7 +1329,8 @@ class RecipeTextTest(unittest.TestCase):
         if not shellcheck:
             self.skipTest("needs shellcheck")
         for name in (BUILD, PUBLISH, REAL_RECIPE, "update-archive", "release-check",
-                     "release-check-gadget-api", "release-check-credentials"):
+                     "release-check-gadget-api", "release-check-credentials",
+                     "release-build-linux", "release-check-linux", "release-check-credentials-linux"):
             with self.subTest(recipe=name):
                 result = subprocess.run(
                     [shellcheck, "-s", "bash", "-"], input=recipe_body(name), capture_output=True, text=True

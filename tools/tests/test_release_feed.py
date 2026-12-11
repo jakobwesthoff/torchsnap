@@ -274,5 +274,71 @@ class CommandLine(unittest.TestCase):
         self.assertIn("absent.txt", err)
 
 
+class LinuxPlatform(unittest.TestCase):
+    LINUX = {"signature": signature("0.12.0") + "\n", "appimage_sha256": "a" * 64, "tarball_sha256": "b" * 64}
+
+    def feed(self, linux=LINUX):
+        return release_feed.build_feed(
+            CHANGELOG, "0.12.0", "2026-10-02T14:03:00Z", "abc123", "f00d", signature("0.12.0"),
+            "owner/repo", linux=linux,
+        )
+
+    def test_the_linux_entry_names_the_appimage_of_this_version(self):
+        entry = self.feed()["platforms"]["linux-x86_64"]
+        self.assertEqual(
+            entry["url"],
+            "https://github.com/owner/repo/releases/download/v0.12.0/Torchsnap-x86_64.AppImage",
+        )
+        self.assertEqual(entry["signature"], signature("0.12.0"))
+
+    def test_the_macos_entry_stays(self):
+        self.assertEqual(
+            set(self.feed()["platforms"]), {"darwin-aarch64", "linux-x86_64"}
+        )
+
+    def test_the_receipt_holds_the_checksums_of_both_linux_files(self):
+        feed = self.feed()
+        self.assertEqual((feed["appimage_sha256"], feed["tarball_sha256"]), ("a" * 64, "b" * 64))
+
+    def test_without_linux_files_the_feed_has_no_linux_entry(self):
+        feed = self.feed(linux=None)
+        self.assertEqual(set(feed["platforms"]), {"darwin-aarch64"})
+        self.assertNotIn("appimage_sha256", feed)
+
+
+class LinuxCommandLine(unittest.TestCase):
+    """The command line of `CommandLine` with the three Linux flags."""
+
+    run_tool = CommandLine.run_tool
+
+    def run_linux(self, signature_text, extra=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            sig = pathlib.Path(tmp) / "appimage.sig"
+            sig.write_text(signature_text, encoding="utf-8")
+            return self.run_tool([
+                "--pubkey", PUBKEY, "--linux-signature", str(sig),
+                "--appimage-sha256", "a" * 64, "--tarball-sha256", "b" * 64, *extra,
+            ])
+
+    def test_the_linux_flags_add_the_entry(self):
+        code, out, _ = self.run_linux(signature("0.12.0"))
+        self.assertEqual(code, 0)
+        self.assertIn("linux-x86_64", json.loads(out)["platforms"])
+
+    def test_a_linux_signature_for_another_version_is_refused(self):
+        code, out, err = self.run_linux(signature("0.11.1"))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("version:0.12.0", err)
+
+    def test_a_linux_signature_from_another_key_is_refused(self):
+        code, out, err = self.run_linux(signature("0.12.0", key=b"\x02" * 8))
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("another key", err)
+
+    def test_the_three_linux_flags_come_together(self):
+        code, _, _ = self.run_tool(["--pubkey", PUBKEY, "--appimage-sha256", "a" * 64])
+        self.assertEqual(code, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
