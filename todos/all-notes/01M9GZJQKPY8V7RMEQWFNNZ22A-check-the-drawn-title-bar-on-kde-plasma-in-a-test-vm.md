@@ -7,7 +7,7 @@ tags: [linux, testing, ux]
 ---
 # Check the drawn title bar on KDE Plasma in a test VM
 
-The auxiliary windows (Settings, Welcome, Console, Software Update) ask every Linux desktop to let the app draw their frame, KDE Plasma included (ADR 81). Filed 2026-12-10 while implementing the drawn title bar, which was tried only on GNOME then. The test VM of `tools/linux-vm` has a KDE Plasma desktop since `3a674f914` (`kickstart/desktop-kde.ks`, `kde` in `implemented_desktops`, `tools/linux-vm/vm build kde`). The checks in it are not done.
+The auxiliary windows (Settings, Welcome, Console, Software Update) ask every Linux desktop to let the app draw their frame, KDE Plasma included (ADR 81). Filed 2026-12-10 while implementing the drawn title bar, which was tried only on GNOME then. The test VM of `tools/linux-vm` has a KDE Plasma desktop since `bc98241a9` (`kickstart/desktop-kde.ks`, `kde` in `implemented_desktops`, `tools/linux-vm/vm build kde`). The checks in it are not done.
 
 ## Scope
 

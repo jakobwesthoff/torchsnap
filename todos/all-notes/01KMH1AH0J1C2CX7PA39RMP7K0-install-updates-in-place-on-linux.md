@@ -41,7 +41,7 @@ The first Linux release is out.
 ## What exists already
 
 - The AppImage is signed with the updater key as the Linux update archive
-  (`just update-archive` on Linux, `e6bab7ff1`), so the archive an in-place
+  (`just update-archive` on Linux, `0b2bfdd0e`), so the archive an in-place
   updater would fetch is published with every release.
 - `release.json` (written by `tools/release-feed`) takes more `platforms`
   entries.

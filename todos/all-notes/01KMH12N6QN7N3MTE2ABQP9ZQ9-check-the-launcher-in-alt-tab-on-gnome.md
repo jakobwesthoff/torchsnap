@@ -17,7 +17,7 @@ On GNOME on Wayland the launcher works since 2026-12-11 (ADR 83): it opens as a 
 
 ## Checks
 
-- **Alt-Tab.** Whether the dialog shows in Alt-Tab was not checked: `vm key alt+tab` releases the keys after the 100 ms QEMU holds them by default, before a screenshot can show the switcher. `keydown` and `keyup` of the VM tool (`552e8a9ba`) hold keys now.
+- **Alt-Tab.** Whether the dialog shows in Alt-Tab was not checked: `vm key alt+tab` releases the keys after the 100 ms QEMU holds them by default, before a screenshot can show the switcher. `keydown` and `keyup` of the VM tool (`cf3e854b5`) hold keys now.
 
 ## Done when
 

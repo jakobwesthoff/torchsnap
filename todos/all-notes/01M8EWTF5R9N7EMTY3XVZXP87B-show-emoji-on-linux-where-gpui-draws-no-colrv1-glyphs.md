@@ -9,7 +9,7 @@ tags: [gpui-rewrite]
 
 Found on 2026-11-27 while giving the Linux screenshot harness emoji. With Fedora's default emoji font, GPUI draws every emoji as empty space, so a stock Fedora desktop would show no emoji. Fedora's `google-noto-color-emoji-fonts` ships only `Noto-COLRv1.ttf`, a font with a version 1 `COLR` table and no bitmaps, and GPUI 0.3.0 rasterises only `COLR` version 0 layers and `CBDT` or `sbix` bitmaps (zed-industries/zed#42255, open). No fix exists without patching GPUI.
 
-The app ships the bitmap (`CBDT`) Noto Color Emoji under its own family name "Torchsnap Emoji" (`assets/fonts/TorchsnapEmoji.ttf`, ADR 85, `725415714`) and names it in `font_fallbacks` on Linux. The Linux bundle carries the file and the OFL text (`2c248039e`, ADR 90). In the GNOME VM at scale 1 (2026-12-11) the running app drew 😀 🎉 👍🏽 🇩🇪 in colour, with Fedora's COLRv1 font installed: in the emoji picker and pasted into the launcher's search field. What is left is the same check at scale 2.
+The app ships the bitmap (`CBDT`) Noto Color Emoji under its own family name "Torchsnap Emoji" (`assets/fonts/TorchsnapEmoji.ttf`, ADR 85, `ff74361bb`) and names it in `font_fallbacks` on Linux. The Linux bundle carries the file and the OFL text (`744b6d2ba`, ADR 90). In the GNOME VM at scale 1 (2026-12-11) the running app drew 😀 🎉 👍🏽 🇩🇪 in colour, with Fedora's COLRv1 font installed: in the emoji picker and pasted into the launcher's search field. What is left is the same check at scale 2.
 
 ## Decisions
 
