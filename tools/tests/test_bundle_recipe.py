@@ -13,6 +13,7 @@ import unittest
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 RECIPE = (REPO / "just/bundle.just").read_text()
 MACOS = (REPO / "just/macos.just").read_text()
+LINUX = (REPO / "just/linux.just").read_text()
 
 
 def recipe_body(text, name):
@@ -38,6 +39,7 @@ class BundleRecipeTest(unittest.TestCase):
         # The compile helper's engine hash covers wasmtime's features, and
         # cargo unifies features within one call only.
         for file, recipe in [("macos.just", "bundle"), ("macos.just", "bundle-smoke"),
+                             ("linux.just", "bundle"), ("linux.just", "bundle-smoke"),
                              ("start.just", "start")]:
             with self.subTest(recipe=recipe):
                 body = recipe_body((REPO / "just" / file).read_text(), recipe)
@@ -48,11 +50,33 @@ class BundleRecipeTest(unittest.TestCase):
                 self.assertIn("    helpers=$(tools/list-helpers --cargo-args)", body)
 
     def test_the_bundles_are_checked_with_their_helpers_running(self):
-        for recipe in ("bundle", "bundle-smoke"):
+        for recipes, recipe in [(MACOS, "bundle"), (MACOS, "bundle-smoke"),
+                                (LINUX, "bundle"), (LINUX, "bundle-smoke")]:
             with self.subTest(recipe=recipe):
-                checks = [line for line in recipe_body(MACOS, recipe) if "tools/verify-bundle" in line]
+                # A command continued with a backslash is one line.
+                body = "\n".join(recipe_body(recipes, recipe)).replace("\\\n", " ")
+                checks = [line for line in body.splitlines() if "tools/verify-bundle" in line]
                 self.assertEqual(len(checks), 1, checks)
                 self.assertIn("--check-helpers", checks[0])
+
+    def test_the_linux_release_bundle_checks_glibc_and_build_paths(self):
+        check = "\n".join(recipe_body(LINUX, "bundle"))
+        self.assertIn("--check-glibc", check)
+        self.assertIn("--check-paths", check)
+
+    def test_the_linux_smoke_bundle_leaves_out_what_a_debug_build_cannot_pass(self):
+        check = "\n".join(recipe_body(LINUX, "bundle-smoke"))
+        self.assertNotIn("--check-glibc", check)
+        self.assertNotIn("--check-paths", check)
+
+    def test_the_linux_release_build_remaps_the_home_and_the_checkout(self):
+        body = "\n".join(recipe_body(LINUX, "bundle"))
+        self.assertIn("--remap-path-prefix=$HOME=/home", body)
+        self.assertIn("--remap-path-prefix=$checkout=/torchsnap", body)
+
+    def test_both_linux_recipes_stage_the_resources_first(self):
+        for recipe in ("bundle", "bundle-smoke"):
+            self.assertIn("bundle-resources", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1))
 
 
 if __name__ == "__main__":

@@ -23,6 +23,10 @@ doctor:
     if [ "{{ os() }}" = macos ]; then
         macos=1
     fi
+    linux=0
+    if [ "{{ os() }}" = linux ]; then
+        linux=1
+    fi
 
     check() {
         local cmd="$1" purpose="$2" install="$3"
@@ -129,6 +133,15 @@ doctor:
             printf "     %-14s install: %s\n" "" "xcodebuild -downloadComponent MetalToolchain"
             missing=$((missing + 1))
         fi
+    fi
+
+    # `tools/verify-bundle --platform linux` reads the executables with
+    # readelf and validates the desktop file.
+    if [ "$linux" = 1 ]; then
+        echo ""
+        echo "Linux bundle:"
+        check readelf "inspect the executables of the bundle in \`tools/verify-bundle\`" "install binutils"
+        check desktop-file-validate "validate the desktop file of the bundle in \`tools/verify-bundle\`" "install desktop-file-utils"
     fi
 
     echo ""
