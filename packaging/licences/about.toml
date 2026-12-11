@@ -21,6 +21,10 @@ accepted = [
     "BSD-3-Clause",
     "ISC",
     "Zlib",
+    # A public-domain dedication. `tiny-keccak` carries only this one; it
+    # comes in through the X11 input-method crates of GPUI's Linux
+    # platform. Accepted by the maintainer on 2026-12-10.
+    "CC0-1.0",
     # The Unicode data and table crates.
     "Unicode-3.0",
     "Unicode-DFS-2016",
