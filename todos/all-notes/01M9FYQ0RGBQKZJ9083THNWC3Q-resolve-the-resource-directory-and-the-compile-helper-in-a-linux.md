@@ -2,6 +2,7 @@
 title: "Resolve the resource directory and the compile helper in a Linux install layout"
 kind: feature
 component: platform
+status: needs-discussion
 origin: discussion
 ---
 # Resolve the resource directory and the compile helper in a Linux install layout
@@ -14,13 +15,19 @@ A Linux install layout and the lookup that goes with it: where the resource dire
 
 ## Proposal
 
-- A Linux `Resources` implementation in `crates/torchsnap-platform`.
-- A layout such as `bin/` next to `share/torchsnap/`. The survey names this as an example, not a decision.
+- The resource directory is `../share/torchsnap` relative to the executable's directory, accepted when it is a directory. Inside an AppImage `/proc/self/exe` points into the mounted image, so no `$APPDIR` is needed (standard AppImage behaviour, not tried yet).
+- The helper needs no change: `locate` in `crates/torchsnap-base/src/helper/program.rs` finds it next to the executable.
+- The macOS lookup (`crates/torchsnap-platform/src/macos/resources.rs`) differs only in how it derives the bundle directory. One shared implementation with a per-system bundle directory, not a second copy. `REQUIRED_RESOURCES` (`resource_name.rs`) names `icon.icns` and `Assets.car`, which are macOS only, so the check needs a list per system.
 - A test that installs a fake layout in a temporary directory and resolves the resources and the helper from it.
+
+## Decisions
+
+- 2026-12-10, Jakob: `bin/` plus `share/torchsnap/`, resolved relative to the executable, for AppImage, tarball and later distro packages.
+- 2026-12-10, Jakob: before implementing, he reviews how it is structured, so the lookup does not turn into many `cfg` branches.
 
 ## Open questions
 
-- The layout itself. It has to work unchanged inside an AppImage and from an unpacked tarball.
+- Whether the first AppImage build finds the resources in extract-and-run mode too.
 
 ## Relations
 

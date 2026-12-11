@@ -31,7 +31,7 @@ A beta tester on Fedora with GNOME on Wayland on x86_64 can install Torchsnap fr
 The order of work:
 
 1. The test VMs come first, so every later step can be tried on GNOME. The VM is built outside the todo list. Next to it, "Build the GPUI app on Linux" brings the development recipe and the build guide.
-2. The small foundations: "Write the log file below the XDG state directory on Linux", "Resolve the resource directory and the compile helper in a Linux install layout", and "Guard the single instance on Linux and forward the launch", which also moves the control socket.
+2. The small foundations: "Put the log, settings and regenerable files in their XDG directories", "Resolve the resource directory and the compile helper in a Linux install layout", and "Guard the single instance on Linux and forward the launch", which also moves the control socket.
 3. The windows and keys: "Draw the window decorations on GNOME" and "Bind the Cmd shortcuts to Ctrl on Linux". Then the launcher window and the global shortcut: "Make the launcher display work on Linux" and "Register the global shortcut on Wayland through the GlobalShortcuts portal". The launcher todo also checks that the Settings and Quit commands, which exist already, work, and that a second start shows the launcher in front.
 4. App discovery and the opener: "Discover and launch apps and read their icons from .desktop files on Linux" and "Open links and paths and reveal them in the file manager on Linux".
 5. The rest of the must-have list: "Show emoji on Linux, where GPUI draws no COLRv1 glyphs", "Hide the Awake gadget on Linux", "Decide how command confinement works on Linux and Windows" and "Check for updates on Linux and notify with a download link".
