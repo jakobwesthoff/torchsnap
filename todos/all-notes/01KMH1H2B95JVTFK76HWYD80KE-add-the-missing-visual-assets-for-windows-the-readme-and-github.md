@@ -3,6 +3,7 @@ title: "Add the missing visual assets for Windows, the README and GitHub"
 kind: feature
 component: project
 horizon: someday
+tags: [windows]
 ---
 # Add the missing visual assets for Windows, the README and GitHub
 
@@ -22,3 +23,7 @@ Torchsnap's visual identity exists: the app icon (ADR 0029), the macOS tray temp
 ## Revisit when
 
 A Windows release is prepared.
+
+## Relations
+
+- Part of: [Support Windows](01M9H3QDA0EWFMJYT941029D2Y-support-windows.md)

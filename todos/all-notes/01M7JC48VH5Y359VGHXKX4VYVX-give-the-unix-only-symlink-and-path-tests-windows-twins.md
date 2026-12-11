@@ -24,4 +24,5 @@ The security-relevant symlink and traversal tests have `cfg(windows)` versions t
 
 ## Relations
 
+- Part of: [Support Windows](01M9H3QDA0EWFMJYT941029D2Y-support-windows.md)
 - Relates to: [Extend CI with full app builds on Linux and Windows and release builds on tag push](01KMH1WKMSRENPK98DBKHCQ3CC-extend-ci-with-full-app-builds-on-linux-and-windows-and-release-builds.md), which holds the state of the Windows CI job

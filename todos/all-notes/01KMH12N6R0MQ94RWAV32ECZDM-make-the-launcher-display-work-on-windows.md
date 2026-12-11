@@ -2,6 +2,7 @@
 title: "Make the launcher display work on Windows"
 kind: improvement
 component: platform
+tags: [windows]
 ---
 # Make the launcher display work on Windows
 
@@ -26,3 +27,7 @@ The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` an
 - Windows 11 (primary)
 - Windows 10 (secondary)
 - Multi-monitor with mixed DPI scaling
+
+## Relations
+
+- Part of: [Support Windows](01M9H3QDA0EWFMJYT941029D2Y-support-windows.md)
