@@ -336,6 +336,7 @@ fn open_spec<W: WindowSpec>(request: OpenRequest, cx: &mut App) -> Result<(), Sh
         // Before the first frame, so that frame is already transparent.
         fade::opened::<W>(window, cx);
         follow_appearance(window, cx);
+        close_through_the_registry::<W>(window, cx);
         cx.new(|cx| W::build(params, window, cx))
     });
     // GPUI runs its creation task before this continuation, so dropping
@@ -434,6 +435,21 @@ fn present_created<W: WindowSpec>(
 /// window as it opens and whenever that window's appearance changes. A
 /// window opened from the menu bar while no other window is shown would
 /// otherwise draw in the appearance the app last saw.
+/// Sends the system's close of the window (the close button the system
+/// draws, a close the desktop asks for such as Alt+F4) through [`close`], so
+/// `may_close` and the fade apply to it as to every other close. GPUI is
+/// told no, and the registry closes the window on a later turn, once
+/// GPUI is done with the request.
+fn close_through_the_registry<W: WindowSpec>(window: &mut Window, cx: &mut App) {
+    window.on_window_should_close(cx, |_, cx| {
+        cx.spawn(async |cx| {
+            cx.update(|cx| close(W::ID, cx));
+        })
+        .detach();
+        false
+    });
+}
+
 fn follow_appearance(window: &mut Window, cx: &mut App) {
     theme::set_appearance(window.appearance(), cx);
     window

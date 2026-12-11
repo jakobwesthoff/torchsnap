@@ -59,7 +59,7 @@ pub fn sidebar(
     };
 
     let mut sidebar = Sidebar::new(SIDEBAR_ID)
-        .under_traffic_lights(true)
+        .under_title_bar(true)
         .group(
             SidebarGroup::new()
                 .item(fixed(Destination::General, cx))

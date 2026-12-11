@@ -42,7 +42,6 @@ use torchsnap_ui::icon::Icon;
 use torchsnap_ui::key_table::KeyTable;
 use torchsnap_ui::keys::{caps_of_accelerator, spoken_of_accelerator};
 use torchsnap_ui::layout::section::Section;
-use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::layout::{SwitchRow, selectable};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, Metrics, Theme};
@@ -56,8 +55,10 @@ use crate::shared::launcher_parts::mascot;
 use crate::shared::shortcut_section::{
     DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec, problem_sentence,
 };
+use crate::shell::chrome::window_chrome;
 use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
+use crate::shell::spec::WindowId;
 use crate::shortcuts;
 
 pub mod model;
@@ -289,7 +290,6 @@ impl Focusable for Welcome {
 
 impl Render for Welcome {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = theme::palette(cx);
         let page = self.model.read(cx).page();
         let (top, right, bottom, left) = PAGE_PADDING;
 
@@ -314,10 +314,10 @@ impl Render for Welcome {
         let root = theme::window_root(cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .bg(palette.surface)
             .child(
-                WindowChrome::new()
+                window_chrome(WindowId::Welcome)
                     .title(Page::Welcome.heading())
+                    .closable(crate::welcome::state(cx).may_close())
                     .child(content),
             );
         root.focus_cycling(cx)

@@ -132,13 +132,13 @@ fn the_sidebar_has_its_width_and_pads_its_first_group(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn room_for_the_traffic_lights_pushes_the_groups_down(cx: &mut TestAppContext) {
+fn room_for_the_title_bar_pushes_the_groups_down(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, || {
         div()
             .h(px(400.))
             .child(
                 Sidebar::new("nav")
-                    .under_traffic_lights(true)
+                    .under_title_bar(true)
                     .group(SidebarGroup::new().item(SidebarItem::new("general", "General"))),
             )
             .into_any_element()
@@ -147,7 +147,7 @@ fn room_for_the_traffic_lights_pushes_the_groups_down(cx: &mut TestAppContext) {
     let item = cx.debug_bounds("sidebar-item-general").expect("the item");
     assert_eq!(
         item.top() - sidebar.top(),
-        px(Sidebar::PADDING + Sidebar::TRAFFIC_LIGHT_INSET)
+        px(Sidebar::PADDING + Sidebar::TITLE_BAR_INSET)
     );
 }
 
@@ -492,13 +492,13 @@ fn the_heavier_label_of_the_selected_item_shifts_no_layout(cx: &mut TestAppConte
 
 /// A sidebar of `LONG_LIST` items in a window too short to show them
 /// all, with item `selected` marked as the selection.
-fn long_list(selected: Option<usize>, lights: bool) -> impl Fn() -> gpui::AnyElement + 'static {
+fn long_list(selected: Option<usize>, under_bar: bool) -> impl Fn() -> gpui::AnyElement + 'static {
     move || {
         div()
             .h(px(SHORT_WINDOW))
             .child(
                 Sidebar::new("nav")
-                    .under_traffic_lights(lights)
+                    .under_title_bar(under_bar)
                     .group((0..LONG_LIST).fold(SidebarGroup::new(), |group, index| {
                         group.item(
                             SidebarItem::new(("entry", index), format!("Entry {index}"))
@@ -774,18 +774,52 @@ fn the_ring_of_an_item_scrolled_to_the_top_edge_is_whole(cx: &mut TestAppContext
 }
 
 #[gpui::test]
-fn the_drag_area_stays_put_while_the_groups_scroll(cx: &mut TestAppContext) {
+fn the_room_for_the_title_bar_stays_put_while_the_groups_scroll(cx: &mut TestAppContext) {
     let (_, cx) = probe(cx, long_list(Some(LONG_LIST - 1), true));
     settle(cx);
     let sidebar = cx.debug_bounds("sidebar").expect("the sidebar");
-    let drag = cx.debug_bounds("sidebar-drag-area").expect("the drag area");
-    assert_eq!(drag.top(), sidebar.top());
-    assert_eq!(f32::from(drag.size.height), Sidebar::TRAFFIC_LIGHT_INSET);
+    let room_bottom = sidebar.top() + px(Sidebar::TITLE_BAR_INSET);
     let first = entry(cx, 0);
     assert!(
-        first.bottom() <= drag.bottom() || first.top() >= drag.bottom(),
-        "the first item at {first:?} runs under the drag area {drag:?}"
+        first.bottom() <= room_bottom || first.top() >= room_bottom,
+        "the first item at {first:?} runs under the title bar's room ending at {room_bottom:?}"
     );
+}
+
+/// In a window whose frame the app draws with rounded corners, the
+/// sidebar's fill keeps to the corners it shares with the window.
+#[gpui::test]
+fn the_sidebar_rounds_the_window_corners_it_fills(cx: &mut TestAppContext) {
+    let radius = px(17.);
+    let (_, cx) = probe(cx, move || {
+        div()
+            .h(px(400.))
+            .child(
+                Sidebar::new("nav")
+                    .window_corners(gpui::Corners::all(radius))
+                    .group(SidebarGroup::new().item(SidebarItem::new("general", "General"))),
+            )
+            .into_any_element()
+    });
+    let fill = palette_of(cx).surface_subtle;
+    let radii = cx.update(|window, _| {
+        let scale = window.scale_factor();
+        crate::test_support::quads::painted_quads(window)
+            .into_iter()
+            .find(|quad| quad.background.as_solid() == Some(fill))
+            .map(|quad| {
+                let radii = quad.corner_radii;
+                [
+                    radii.top_left,
+                    radii.top_right,
+                    radii.bottom_right,
+                    radii.bottom_left,
+                ]
+                .map(|radius| radius.0 / scale)
+            })
+    });
+    // The right corners border the page, not the window.
+    assert_eq!(radii, Some([17.0, 0.0, 0.0, 17.0]));
 }
 
 #[gpui::test]

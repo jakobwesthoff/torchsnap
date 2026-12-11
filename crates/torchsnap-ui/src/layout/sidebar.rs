@@ -11,9 +11,9 @@ use torchsnap_ui_kit::tokens::TextSize;
 
 use gpui::prelude::FluentBuilder;
 use gpui::{
-    AnyElement, App, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement, Styled,
-    Text, Window, WindowControlArea, div, px,
+    AnyElement, App, Corners, ElementId, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, Pixels, RenderOnce, ScrollHandle, SharedString, StatefulInteractiveElement,
+    Styled, Text, Window, div, px,
 };
 
 use super::Handler;
@@ -35,11 +35,12 @@ use crate::traits::Selectable;
 
 /// A column of groups. `Sidebar::WIDTH` wide and as tall as its parent.
 /// The groups scroll when the parent is too short for them. Room for the
-/// traffic lights stays fixed above the scrolling part.
+/// title bar stays fixed above the scrolling part.
 #[derive(IntoElement)]
 pub struct Sidebar {
     id: ElementId,
-    under_traffic_lights: bool,
+    under_title_bar: bool,
+    window_corners: Corners<Pixels>,
     groups: Vec<SidebarGroup>,
 }
 
@@ -47,9 +48,9 @@ impl Sidebar {
     pub const WIDTH: f32 = 200.0;
     /// The space between the sidebar's edge and its first group.
     pub const PADDING: f32 = 8.0;
-    /// The extra space at the top when the window's traffic lights sit
-    /// inside the sidebar.
-    pub const TRAFFIC_LIGHT_INSET: f32 = 36.0;
+    /// The extra space at the top when the window's title bar runs over
+    /// the sidebar, with the traffic lights or the drawn window buttons.
+    pub const TITLE_BAR_INSET: f32 = 36.0;
     /// The space between two groups.
     const GROUP_GAP: f32 = 12.0;
     /// The space between the items' right edge and the sidebar's inner
@@ -72,16 +73,25 @@ impl Sidebar {
     pub fn new(id: impl Into<ElementId>) -> Self {
         Self {
             id: id.into(),
-            under_traffic_lights: false,
+            under_title_bar: false,
+            window_corners: Corners::default(),
             groups: Vec::new(),
         }
     }
 
-    /// Leaves room above the first group for the native traffic lights
-    /// and makes that room a drag area.
+    /// Leaves room above the first group for the window's title bar.
     #[must_use]
-    pub fn under_traffic_lights(mut self, under: bool) -> Self {
-        self.under_traffic_lights = under;
+    pub fn under_title_bar(mut self, under: bool) -> Self {
+        self.under_title_bar = under;
+        self
+    }
+
+    /// The radii of the window's rounded corners, of which the sidebar
+    /// rounds its left ones: GPUI clips no fill to a rounded frame, so the
+    /// sidebar keeps its own inside it.
+    #[must_use]
+    pub fn window_corners(mut self, radii: Corners<Pixels>) -> Self {
+        self.window_corners = radii;
         self
     }
 
@@ -338,21 +348,11 @@ impl RenderOnce for Sidebar {
             });
         }
 
-        let inset = if self.under_traffic_lights {
-            Self::TRAFFIC_LIGHT_INSET
+        let inset = if self.under_title_bar {
+            Self::TITLE_BAR_INSET
         } else {
             0.0
         };
-        let drag_area = self.under_traffic_lights.then(|| {
-            div()
-                .debug_selector(|| "sidebar-drag-area".into())
-                .absolute()
-                .top_0()
-                .left_0()
-                .w_full()
-                .h(px(inset))
-                .window_control_area(WindowControlArea::Drag)
-        });
 
         list_accessible().apply(
             div()
@@ -366,9 +366,10 @@ impl RenderOnce for Sidebar {
                 .relative()
                 .pt(px(inset))
                 .bg(palette.surface_subtle)
+                .rounded_tl(self.window_corners.top_left)
+                .rounded_bl(self.window_corners.bottom_left)
                 .border_r_1()
                 .border_color(palette.border)
-                .children(drag_area)
                 .child(
                     ScrollView::new((self.id, "scroll"))
                         .track(&scroll)

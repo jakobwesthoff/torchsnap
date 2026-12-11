@@ -1613,3 +1613,39 @@ fn a_screenshot_of_a_panel_that_is_created_but_not_shown_waits_for_its_fade_in(
     cx.run_until_parked();
     assert_eq!(answered.get(), 1);
 }
+
+// =========================================================
+// The system's close
+// =========================================================
+
+/// Asks the window of the probe to close as the system does: its close
+/// button, or a close the desktop sends. Returns whether GPUI may close
+/// the window at once.
+fn system_close(cx: &mut TestAppContext) -> bool {
+    let handle = probe(cx);
+    let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+    let closes_at_once = visual.simulate_close();
+    visual.run_until_parked();
+    closes_at_once
+}
+
+#[gpui::test]
+fn the_systems_close_goes_through_close(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
+    assert!(!system_close(cx), "the registry closes the window itself");
+    assert!(!cx.update(|cx| is_open(WindowId::Settings, cx)));
+    assert!(cx.windows().is_empty());
+}
+
+#[gpui::test]
+fn a_window_whose_may_close_is_false_stays_open_on_the_systems_close(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.set_global(crate::shell::surface::Surface::gpui()));
+    CLOSABLE.with(|closable| closable.set(false));
+    cx.update(register::<Probe>);
+    testing::open(settings("general"), cx).expect("opens");
+    assert!(!system_close(cx));
+    assert!(cx.update(|cx| is_open(WindowId::Settings, cx)));
+    CLOSABLE.with(|closable| closable.set(true));
+}

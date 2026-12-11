@@ -1062,6 +1062,26 @@ fn the_window_refuses_to_close_on_every_page(cx: &mut TestAppContext) {
     }
 }
 
+/// A Linux desktop that leaves the frame to the app shows the welcome's
+/// bar without a close button, and its own close (Alt+F4) is refused.
+#[gpui::test]
+fn the_drawn_bar_offers_no_close_and_the_systems_close_is_refused(cx: &mut TestAppContext) {
+    app(&[], &[], cx);
+    let (handle, mut visual) = open(cx);
+    visual.simulate_window_decorations_change(
+        handle.into(),
+        gpui::Decorations::Client {
+            tiling: gpui::Tiling::default(),
+        },
+    );
+    visual.run_until_parked();
+    assert!(exists(&mut visual, "window-button-minimize"));
+    assert!(!exists(&mut visual, "window-button-close"));
+    assert!(!visual.simulate_close());
+    visual.run_until_parked();
+    assert!(is_open(cx));
+}
+
 #[gpui::test]
 fn a_finished_window_releases_its_models_and_resets_the_state(cx: &mut TestAppContext) {
     let rig = app(&[], &[], cx);

@@ -4,12 +4,10 @@
 
 //! The settings window as a window of the registry.
 
-use gpui::{
-    App, Bounds, Context, TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, point,
-    px, size,
-};
+use gpui::{App, Context, Window, WindowOptions};
 
 use super::{MINIMUM_SIZE, Settings, WINDOW_SIZE, gadgets_model};
+use crate::shell::chrome::auxiliary_options;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
 /// Where the traffic lights sit: inside the sidebar's top inset.
@@ -29,23 +27,14 @@ impl WindowSpec for Settings {
         }
     }
 
-    fn options(_: &Self::Params, _: &App) -> WindowOptions {
-        let (width, height) = WINDOW_SIZE;
-        let (min_width, min_height) = MINIMUM_SIZE;
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                point(px(0.), px(0.)),
-                size(px(width), px(height)),
-            ))),
-            window_min_size: Some(size(px(min_width), px(min_height))),
-            titlebar: Some(TitlebarOptions {
-                title: Some(Self::ID.title().into()),
-                appears_transparent: true,
-                traffic_light_position: Some(point(px(TRAFFIC_LIGHTS.0), px(TRAFFIC_LIGHTS.1))),
-            }),
-            kind: WindowKind::Normal,
-            ..Default::default()
-        }
+    fn options(_: &Self::Params, cx: &App) -> WindowOptions {
+        auxiliary_options(
+            Self::ID,
+            WINDOW_SIZE,
+            MINIMUM_SIZE,
+            Some(TRAFFIC_LIGHTS),
+            cx,
+        )
     }
 
     fn build(section: Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {

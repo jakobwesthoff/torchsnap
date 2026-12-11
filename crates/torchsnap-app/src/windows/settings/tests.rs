@@ -642,6 +642,62 @@ fn cmd_w_typed_in_the_open_settings_window_closes_it(cx: &mut TestAppContext) {
 }
 
 // =========================================================
+// The frame the app draws
+// =========================================================
+
+/// The open settings window as a Linux desktop that leaves the frame to
+/// the app shows it, untiled.
+fn open_with_a_drawn_frame(cx: &mut TestAppContext) -> VisualTestContext {
+    app(cx, &[]);
+    let (handle, window) = open_at(cx, None);
+    window.simulate_window_decorations_change(
+        handle.into(),
+        gpui::Decorations::Client {
+            tiling: gpui::Tiling::default(),
+        },
+    );
+    window.run_until_parked();
+    window
+}
+
+#[gpui::test]
+fn the_drawn_close_button_closes_the_window(cx: &mut TestAppContext) {
+    let mut window = open_with_a_drawn_frame(cx);
+    click(&mut window, "window-button-close");
+    window.run_until_parked();
+    assert!(!cx.update(|cx| registry::is_open(WindowId::Settings, cx)));
+}
+
+/// The drawn window buttons sit in the title bar's strip, which the
+/// page and the sidebar leave free: the page under an opaque strip as
+/// high as the bar, so the buttons never sit on its text when it scrolls.
+#[gpui::test]
+fn the_drawn_window_buttons_sit_in_a_strip_the_page_and_sidebar_leave_free(
+    cx: &mut TestAppContext,
+) {
+    use torchsnap_ui::layout::window_chrome::WindowChrome;
+
+    let mut window = open_with_a_drawn_frame(cx);
+    let buttons = window
+        .debug_bounds("window-buttons")
+        .expect("the window buttons");
+    let first_item = window
+        .debug_bounds("sidebar-item-settings-nav-general")
+        .expect("the first sidebar item");
+    let content = window
+        .debug_bounds("settings-content")
+        .expect("the page column");
+    let cover = window
+        .debug_bounds("settings-title-bar-cover")
+        .expect("the strip");
+    assert!(buttons.bottom() <= first_item.top());
+    assert_eq!(cover.origin, content.origin);
+    assert_eq!(cover.size.width, content.size.width);
+    assert_eq!(f32::from(cover.size.height), WindowChrome::TITLE_HEIGHT);
+    assert!(buttons.top() >= cover.top() && buttons.bottom() <= cover.bottom());
+}
+
+// =========================================================
 // A failed save
 // =========================================================
 
@@ -1066,7 +1122,7 @@ fn a_system_that_shows_scrollbars_shows_the_pages_scrollbar(cx: &mut TestAppCont
 fn the_pages_thumb_stays_below_the_title_bar_and_above_the_rounded_corners(
     cx: &mut TestAppContext,
 ) {
-    use crate::shell::spec::{TITLE_BAR_HEIGHT, WINDOW_CORNER_RADIUS};
+    use torchsnap_ui::layout::window_chrome::WindowChrome;
 
     let (_system, handle, mut cx) = general_page_on(false, cx);
     let page = cx
@@ -1075,7 +1131,7 @@ fn the_pages_thumb_stays_below_the_title_bar_and_above_the_rounded_corners(
 
     let first = page_thumb(&mut cx).expect("the page shows its bar");
     assert!(
-        first.top() >= page.top() + px(TITLE_BAR_HEIGHT),
+        first.top() >= page.top() + px(WindowChrome::TITLE_HEIGHT),
         "the thumb starts at {:?}, inside the title bar",
         first.top()
     );
@@ -1091,7 +1147,7 @@ fn the_pages_thumb_stays_below_the_title_bar_and_above_the_rounded_corners(
     cx.run_until_parked();
     let last = page_thumb(&mut cx).expect("the page shows its bar");
     assert!(
-        last.bottom() <= page.bottom() - px(WINDOW_CORNER_RADIUS),
+        last.bottom() <= page.bottom() - px(WindowChrome::CORNER_RADIUS),
         "the thumb ends at {:?}, in the rounded corner",
         last.bottom()
     );

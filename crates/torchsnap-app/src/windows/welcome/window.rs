@@ -4,12 +4,10 @@
 
 //! The welcome as a window of the registry.
 
-use gpui::{
-    App, Bounds, Context, TitlebarOptions, Window, WindowBounds, WindowKind, WindowOptions, point,
-    px, size,
-};
+use gpui::{App, Context, Window, WindowOptions};
 
 use super::{MINIMUM_SIZE, WINDOW_SIZE, Welcome};
+use crate::shell::chrome::auxiliary_options;
 use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
 impl WindowSpec for Welcome {
@@ -21,23 +19,8 @@ impl WindowSpec for Welcome {
         matches!(request, OpenRequest::Welcome).then_some(())
     }
 
-    fn options((): &Self::Params, _: &App) -> WindowOptions {
-        let (width, height) = WINDOW_SIZE;
-        let (min_width, min_height) = MINIMUM_SIZE;
-        WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                point(px(0.), px(0.)),
-                size(px(width), px(height)),
-            ))),
-            window_min_size: Some(size(px(min_width), px(min_height))),
-            titlebar: Some(TitlebarOptions {
-                title: Some(Self::ID.title().into()),
-                appears_transparent: true,
-                traffic_light_position: None,
-            }),
-            kind: WindowKind::Normal,
-            ..Default::default()
-        }
+    fn options((): &Self::Params, cx: &App) -> WindowOptions {
+        auxiliary_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, None, cx)
     }
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -47,8 +30,9 @@ impl WindowSpec for Welcome {
     /// Show Welcome on an open window only brings it forward.
     fn reopen(&mut self, (): Self::Params, _: &mut Window, _: &mut Context<Self>) {}
 
-    /// The window closes only through the finish: the close button is
-    /// disabled, Cmd+W goes through here as well, and quitting forces it.
+    /// The window closes only through the finish: the native close button
+    /// is disabled, the drawn bar shows none, Cmd+W and the system's close
+    /// go through here as well, and quitting forces it.
     fn may_close(&self, cx: &App) -> bool {
         crate::welcome::state(cx).may_close()
     }

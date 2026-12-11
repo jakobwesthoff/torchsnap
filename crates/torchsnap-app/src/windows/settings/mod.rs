@@ -23,6 +23,7 @@ use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
 use torchsnap_ui::flex::v_flex;
 use torchsnap_ui::key_table::KeyTable;
 use torchsnap_ui::layout::banner::{Banner, BannerKind};
+use torchsnap_ui::layout::window_chrome::{Chrome, WindowChrome};
 use torchsnap_ui::overlay::modal::BehindModal;
 use torchsnap_ui::scroll::scroll_view::ScrollView;
 use torchsnap_ui::theme;
@@ -31,8 +32,9 @@ use crate::app_state;
 use crate::models::gadgets::{GadgetsModel, crash_banner_text, problem_banner_text};
 use crate::models::install::InstallRequestArrived;
 use crate::models::settings::{RETRYING_SAVE, SaveState, SettingsModel};
+use crate::shell::chrome::window_chrome;
 use crate::shell::registry;
-use crate::shell::spec::{TITLE_BAR_HEIGHT, WINDOW_CORNER_RADIUS};
+use crate::shell::spec::WindowId;
 
 mod destination;
 mod navigation;
@@ -61,7 +63,7 @@ pub const WINDOW_SIZE: (f32, f32) = (720.0, 520.0);
 pub const MINIMUM_SIZE: (f32, f32) = (600.0, 400.0);
 
 /// The space around the page, which keeps its first line below the
-/// traffic lights' row. The top is larger than the sides so the page
+/// title bar. The top is larger than the sides so the page
 /// starts where the sidebar's first item does.
 const PAGE_PADDING: (f32, f32, f32, f32) = (48.0, 32.0, 24.0, 24.0);
 
@@ -298,6 +300,7 @@ impl Focusable for Settings {
 impl Render for Settings {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = theme::palette(cx);
+        let corners = Chrome::of(window, cx).corner_radii();
         let destination = self.destination(cx);
         let listed = self.gadgets.read(cx).gadgets().to_vec();
         let sidebar = navigation::sidebar(
@@ -306,28 +309,43 @@ impl Render for Settings {
             &self.gadgets,
             window.scale_factor(),
             cx,
-        );
+        )
+        .window_corners(corners);
         let failure = self.start_failure(&destination, cx);
         let save_failure = self.save_failure_banner();
         let page = routes::page(&destination, window, cx);
         let (top, right, bottom, left) = PAGE_PADDING;
-        // The banner takes the first line's place below the traffic
-        // lights, so the page starts a gap below it.
+        // The banner takes the first line's place below the title bar, so
+        // the page starts a gap below it.
         let page_top = if save_failure.is_some() {
             PAGE_GAP
         } else {
             top
         };
 
-        // The page scrolls under the transparent title bar, so its bar
-        // starts below it, and stops above the window's rounded corners.
-        // With the save banner above, the scroll area already starts
-        // below the title bar.
+        // The page scrolls under the title bar, so its bar starts below
+        // it, and stops above the window's rounded corners. With the save
+        // banner above, the scroll area already starts below the title
+        // bar.
         let track_top = if save_failure.is_some() {
             0.0
         } else {
-            TITLE_BAR_HEIGHT
+            WindowChrome::TITLE_HEIGHT
         };
+
+        // The title bar's strip of the page column stays empty: an opaque
+        // strip covers the page that scrolls under it, so the drawn window
+        // buttons never sit on the page's text.
+        let title_bar_cover = div()
+            .debug_selector(|| "settings-title-bar-cover".into())
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .h(px(WindowChrome::TITLE_HEIGHT))
+            .bg(palette.surface)
+            .rounded_tr(corners.top_right)
+            .occlude();
 
         // A review that waits for the person takes the window over. The
         // sidebar and the page are then out of reach of a screen reader,
@@ -341,6 +359,7 @@ impl Render for Settings {
             .child(
                 div()
                     .debug_selector(|| "settings-content".into())
+                    .relative()
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -364,7 +383,7 @@ impl Render for Settings {
                                 ScrollView::new("settings-page")
                                     .aria_label("Settings page")
                                     .track(&self.scroll)
-                                    .inset_track(track_top, WINDOW_CORNER_RADIUS)
+                                    .inset_track(track_top, WindowChrome::CORNER_RADIUS)
                                     .size_full()
                                     .child(
                                         v_flex()
@@ -381,15 +400,19 @@ impl Render for Settings {
                                             .child(page),
                                     ),
                             ),
-                    ),
+                    )
+                    .child(title_bar_cover),
             );
         let root = theme::window_root(cx)
             .key_context(CONTEXT)
             .track_focus(&self.focus)
-            .bg(palette.surface)
-            .child(content)
-            // A direct child of the root, as the modal's scrim needs.
-            .children(review);
+            .child(
+                window_chrome(WindowId::Settings)
+                    .child(content)
+                    // Next to the content, as the modal's scrim covers
+                    // the parent it is placed in.
+                    .children(review),
+            );
         Self::on_actions(root, cx)
     }
 }
