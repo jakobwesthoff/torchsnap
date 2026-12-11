@@ -16,7 +16,7 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 4. Opener: open URL, open path, reveal in file manager (`Opener`, unsupported). Todo 01M9FYQ0KJZYX70PBRC9BZ4BFT.
 5. Resources: done. `ResourceLookup` (`crates/torchsnap-platform/src/resources.rs`) finds the resource directory at `share/torchsnap` next to `bin/` (ADR 78).
 6. Single instance and control socket location: done. The guard of the shared `unix` module of `torchsnap-platform` runs on Linux, with both sockets in `$XDG_RUNTIME_DIR/app.torchsnap`. A plain second start toggles the launcher, `--show-launcher` shows it (ADR 79).
-7. Log directory: `AppDirs` hard-codes `~/Library/Logs/Torchsnap` on every OS. Todo 01M9FYQ127ESJ97NQY56QW81SX.
+7. Log directory: done. The log, `crash.log`, `settings.json` and the compiled gadget code lie in the XDG directories on Linux (ADR 0077).
 8. Emoji: GPUI draws Fedora's COLRv1 emoji font as nothing. Todo 01M8EWTF5R9N7EMTY3XVZXP87B.
 9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry, as an AppImage and a tarball. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ25CPHQJ30KT0M8TGB9N (icon).
 10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todo 01KMH12N6QN7N3MTE2ABQP9ZQ9).
@@ -79,7 +79,7 @@ All rows below: macOS file in `crates/torchsnap-platform/src/macos/`, Linux file
 | Command confinement | `COMMAND_PATH` has `/opt/homebrew/bin` (`gadget-services/src/caps/command.rs:1126`), `DYLD_*`, `__CF_USER_TEXT_ENCODING` | Same values on Linux | Linux constants or switch the capability off. The bundled gadgets that need it were not checked | S to M | 01M5DN71VBN0H0AVSQT2GMDK49 |
 | Download provenance | `provenance.rs:67` reads the quarantine xattr | Returns `None` (`provenance.rs:108`) | Optional: `user.xdg.origin.url` | S | none |
 | Fonts and emoji | embedded Inter and Geist Mono (`packaging/macos/resources.manifest`) | Text works; COLRv1-only emoji font draws as empty space (todo 01M8EWTF5R9N7EMTY3XVZXP87B) | Ship the bitmap Noto Color Emoji (10.7 MB, OFL-1.1) as a fallback; whether COLRv1 can be fixed without patching GPUI, or an installed font used first, is open | M | 01M8EWTF5R9N7EMTY3XVZXP87B |
-| Paths and logs | `dirs` crate; log in `~/Library/Logs/Torchsnap` | Data `~/.local/share/app.torchsnap`. Log dir is the macOS string on Linux (`torchsnap-base/src/app_dirs.rs:81`) | `$XDG_STATE_HOME/app.torchsnap` (decided 2026-12-10, with `settings.json` in the config dir and `compile-cache` and `crash.log` moved). Fix the doc comment at `file_log.rs:5`; `paths.rs:117-120` already treats `/Library/` as foreign | S | 01M9FYQ127ESJ97NQY56QW81SX |
+| Paths and logs | `dirs` crate; log in `~/Library/Logs/Torchsnap` | Done (ADR 0077): data `~/.local/share/app.torchsnap`, `settings.json` in `~/.config/app.torchsnap`, log and `crash.log` in `$XDG_STATE_HOME/app.torchsnap`, compiled gadget code in `~/.cache/app.torchsnap/compile-cache` | None | done | none |
 | Key labels | Cmd glyphs | `host_os()` returns `Linux` off macOS (`ui/src/keys.rs:311-316`); `keymap.rs` has nine `cmd-` bindings (count by `rg -c`) | Check the `cmd-` bindings map to Ctrl on Linux | S | none |
 | Accessibility | VoiceOver, ADR 0038 | No AT-SPI work recorded | GPUI builds its tree only with assistive technology connected (ADR 0038). Not a release gate | later | 01KMH2C7PEM81PX3TWGQHSZ4TJ |
 | Notifications, keychain | Not used (no matching dependency in any `Cargo.toml`) | n/a | None | none | none |
@@ -167,7 +167,7 @@ Filed on 2026-12-10, adjusted to the decisions of section 6. All carry *Part of*
 2. 01M9FYQ0KJZYX70PBRC9BZ4BFT, "Open links and paths and reveal them in the file manager on Linux" (platform, feature).
 3. 01M9FYQ0RGBQKZJ9083THNWC3Q, "Resolve the resource directory and the compile helper in a Linux install layout" (platform, feature). Done, ADR 78.
 4. 01M9FYQ0X8AW8P8DVCND87Z4WS, "Guard the single instance on Linux and forward the launch" (platform, feature). Done, ADR 79.
-5. 01M9FYQ127ESJ97NQY56QW81SX, "Put the log, settings and regenerable files in their XDG directories" (backend, bug).
+5. "Put the log, settings and regenerable files in their XDG directories" (backend, bug). Done (ADR 0077).
 6. 01M9FYQ1697BA58S218GZG9FMS, "Write the Linux clipboard service and the login item" (platform, feature). Not part of the plan, should have.
 7. 01M9FYQ1AQRSPYT5TRHR0ADQ75, "Build, bundle and verify a Linux release" (project, feature, `needs-discussion` for the CI question).
 8. 01M9FYQ1EZTJTRPB98AHVV9G8Z, "Show the macOS-only wording per platform" (ui, improvement, blocked by the Finder labels decision).

@@ -8,6 +8,8 @@ Accepted
 
 Amends [37. Collect flat log records only while the dev console is enabled](0037-collect-flat-log-records-only-while-the-dev-console-is-enabled.md)
 
+Amended by [77. Put the log, the crash report, the settings and the compile cache in the platform's directories](0077-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
+
 ## Context
 
 The developer console is opt-in (ADR 37). With the console off, a release

@@ -16,6 +16,8 @@ Amended by [73. Run helper work in helper processes of one generic kind and comp
 
 Amended by [74. Compile gadgets with Cranelift](0074-compile-gadgets-with-cranelift.md)
 
+Amended by [77. Put the log, the crash report, the settings and the compile cache in the platform's directories](0077-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
+
 ## Context
 
 With the built-in gadgets as WebAssembly, the idle resident memory of the host
