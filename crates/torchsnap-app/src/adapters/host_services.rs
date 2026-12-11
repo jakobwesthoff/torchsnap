@@ -276,11 +276,17 @@ impl HostServices for GpuiHostServices {
     }
 
     /// Core calls this on the main thread during start and from its
-    /// tokio threads afterwards.
+    /// tokio threads afterwards. A platform without global shortcuts
+    /// registers none and refuses none: the user binds a desktop
+    /// shortcut to the executable instead, and a refusal per key would
+    /// only show and log problems that cannot be fixed in the app.
     fn register_shortcuts(
         &self,
         registrations: Vec<ShortcutRegistration>,
     ) -> Result<BTreeMap<String, SharedError>, HostError> {
+        if !self.platform.features.global_shortcut {
+            return Ok(BTreeMap::new());
+        }
         if self.main_thread.is_current() {
             return Ok(replace_hotkeys(
                 MainThreadPlatform::current(),

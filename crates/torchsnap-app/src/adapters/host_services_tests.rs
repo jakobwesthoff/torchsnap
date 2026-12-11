@@ -418,6 +418,27 @@ fn register_shortcuts_on_the_main_thread_registers_directly(cx: &mut TestAppCont
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
 }
 
+/// Without a refusal no shortcut shows a problem, and nothing logs a
+/// registration that cannot work on such a platform.
+#[gpui::test]
+fn register_shortcuts_registers_nothing_where_the_app_has_no_global_shortcut(
+    _cx: &mut TestAppContext,
+) {
+    let fake = Fake::new();
+    fake.state().features.global_shortcut = false;
+    fake.main_thread().install();
+    let (main_thread, _recorder) = MainThread::recording();
+    let (services, _events) = services(&fake, main_thread);
+    let presses = Arc::new(AtomicUsize::new(0));
+
+    let refused = services
+        .register_shortcuts(vec![registration("global_shortcut", "Alt+Space", &presses)])
+        .expect("the host answers");
+
+    assert!(refused.is_empty());
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+}
+
 /// Settings shows the OS's reason, not the platform call's name.
 #[gpui::test]
 fn a_refused_shortcut_reports_the_reason_of_the_os(_cx: &mut TestAppContext) {
