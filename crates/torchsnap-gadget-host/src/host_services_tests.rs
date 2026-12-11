@@ -3915,6 +3915,14 @@ fn a_show_settings_outcome_opens_settings_without_a_section() {
 }
 
 #[test]
+fn a_check_for_updates_outcome_starts_an_update_check() {
+    let (calls, effects, _) = execute_with(NativeOutcome::check_for_updates());
+
+    assert_eq!(calls, vec!["check_for_updates"]);
+    assert_eq!(effects, [Effect::Dismiss]);
+}
+
+#[test]
 fn a_show_devtools_outcome_opens_the_developer_tools() {
     let (calls, effects, _) = execute_with(NativeOutcome::show_devtools());
 
@@ -4238,6 +4246,7 @@ fn a_gadget_shortcut_carries_out_the_host_effect_its_outcome_asks_for() {
             "show_settings Some(\"things\")",
         ),
         (NativeOutcome::show_devtools(), "show_devtools"),
+        (NativeOutcome::check_for_updates(), "check_for_updates"),
     ] {
         let (calls, records) = press_shortcut_answering(outcome);
 

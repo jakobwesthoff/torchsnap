@@ -27,6 +27,7 @@ pub enum HostEffect {
     Quit,
     ShowSettings,
     ShowDevtools,
+    CheckForUpdates,
 }
 
 /// What a native gadget's `execute` and `handle_shortcut` return: the
@@ -101,6 +102,10 @@ impl NativeOutcome {
 
     pub fn show_devtools() -> Self {
         Self::host_effect(HostEffect::ShowDevtools)
+    }
+
+    pub fn check_for_updates() -> Self {
+        Self::host_effect(HostEffect::CheckForUpdates)
     }
 }
 

@@ -259,6 +259,18 @@ fn app_with_welcome(ready: bool, cx: &mut TestAppContext) {
 /// The welcome's finishing needs the models, so these tests stop at
 /// whether the press is consumed: the launcher does not toggle.
 #[gpui::test]
+fn check_for_updates_asks_the_main_thread_to_start_the_check(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    let (main_thread, mut recorder) = MainThread::recording();
+    let (services, _events) = services(&fake, main_thread);
+
+    services.check_for_updates();
+
+    // The app has no update model here; the post is what the test pins.
+    assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
+}
+
+#[gpui::test]
 fn the_launcher_shortcut_toggles_the_launcher_before_the_last_welcome_page(
     cx: &mut TestAppContext,
 ) {

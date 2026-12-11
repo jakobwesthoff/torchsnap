@@ -187,6 +187,9 @@ impl HostServices for HeadlessServices {
     fn show_devtools(&self) {
         eprintln!("developer tools requested");
     }
+    fn check_for_updates(&self) {
+        eprintln!("update check requested");
+    }
     fn on_launcher_shortcut(&self) {}
     fn show_launcher_with_gadget_view(
         &self,

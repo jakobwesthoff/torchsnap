@@ -5,8 +5,8 @@
 // =========================================================
 // Built-in Commands Gadget
 //
-// Provides always-available app commands: Quit, Settings, and
-// Developer Tools.
+// Provides always-available app commands: Quit, Settings,
+// Check for Updates, and Developer Tools.
 // These appear in the launcher's result list alongside results
 // from other gadgets.
 // =========================================================
@@ -23,7 +23,7 @@ use torchsnap_gadget_services::host_api::commands::types::{
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 
 /// The name no WASM gadget may take: the host's own commands (Quit,
-/// Settings, Developer Tools).
+/// Settings, Check for Updates, Developer Tools).
 pub const LABEL: &str = "Commands";
 
 /// The id of the gadget, built once from a literal that follows the id rule.
@@ -56,6 +56,7 @@ impl Gadget for BuiltInCommandsGadget {
 pub enum Command {
     Quit,
     ShowSettings,
+    CheckForUpdates,
     ShowDevtools,
 }
 
@@ -81,6 +82,14 @@ impl Search for BuiltInCommandsGadget {
                 actions: EntryActions::new().primary("Open", Command::ShowSettings),
             },
             CatalogEntry {
+                id: "check-for-updates".into(),
+                title: "Check for Updates".into(),
+                subtitle: Some("Look for a new version of Torchsnap".into()),
+                icon: Some(Icon::HeroIcon("arrow-path".into())),
+                keywords: vec!["update".into(), "upgrade".into(), "new version".into()],
+                actions: EntryActions::new().primary("Check", Command::CheckForUpdates),
+            },
+            CatalogEntry {
                 id: "devtools".into(),
                 title: "Developer Tools".into(),
                 subtitle: Some("Open Torchsnap developer tools".into()),
@@ -100,6 +109,7 @@ impl Search for BuiltInCommandsGadget {
         Ok(match command {
             Command::Quit => NativeOutcome::quit(),
             Command::ShowSettings => NativeOutcome::show_settings(),
+            Command::CheckForUpdates => NativeOutcome::check_for_updates(),
             Command::ShowDevtools => NativeOutcome::show_devtools(),
         })
     }

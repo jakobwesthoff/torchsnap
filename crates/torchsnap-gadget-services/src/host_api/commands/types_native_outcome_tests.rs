@@ -30,6 +30,11 @@ fn native_outcome_constructors_set_effects_and_host_share() {
             vec![],
             Some(HostEffect::ShowDevtools),
         ),
+        (
+            NativeOutcome::check_for_updates(),
+            vec![],
+            Some(HostEffect::CheckForUpdates),
+        ),
     ];
     for (outcome, effects, host) in cases {
         assert_eq!(outcome.effects, effects);

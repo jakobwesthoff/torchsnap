@@ -209,6 +209,9 @@ impl HostServices for RecordingHost {
     fn show_devtools(&self) {
         self.record("show_devtools");
     }
+    fn check_for_updates(&self) {
+        self.record("check_for_updates");
+    }
     fn on_launcher_shortcut(&self) {
         self.record("on_launcher_shortcut");
     }

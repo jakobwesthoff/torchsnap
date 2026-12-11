@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--show-launcher` on the command line shows the launcher, whether
   Torchsnap is already running or starts with it. When the welcome is
   due at that start, the welcome opens instead.
+- The launcher has a "Check for Updates" command that starts the same check
+  as the menu item and shows the update window.
 
 ### Changed
 

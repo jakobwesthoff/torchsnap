@@ -188,6 +188,10 @@ pub trait HostServices: Send + Sync + 'static {
 
     fn show_devtools(&self);
 
+    /// Check for a new version of Torchsnap and show the update window
+    /// with the answer.
+    fn check_for_updates(&self);
+
     /// The launcher's global shortcut was pressed.
     fn on_launcher_shortcut(&self);
 

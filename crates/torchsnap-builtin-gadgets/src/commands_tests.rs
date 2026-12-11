@@ -18,6 +18,7 @@ fn each_entry_runs_its_own_command() {
         [
             ("quit".to_string(), Command::Quit),
             ("settings".to_string(), Command::ShowSettings),
+            ("check-for-updates".to_string(), Command::CheckForUpdates),
             ("devtools".to_string(), Command::ShowDevtools),
         ]
     );
@@ -33,6 +34,10 @@ fn commands_map_to_host_outcomes() {
     assert_eq!(
         Search::execute(&gadget, Command::ShowSettings).expect("runs"),
         NativeOutcome::show_settings()
+    );
+    assert_eq!(
+        Search::execute(&gadget, Command::CheckForUpdates).expect("runs"),
+        NativeOutcome::check_for_updates()
     );
     assert_eq!(
         Search::execute(&gadget, Command::ShowDevtools).expect("runs"),

@@ -281,6 +281,7 @@ fn apply_host_effect(services: &dyn HostServices, effect: Option<HostEffect>) {
         Some(HostEffect::Quit) => services.quit(),
         Some(HostEffect::ShowSettings) => services.show_settings(None),
         Some(HostEffect::ShowDevtools) => services.show_devtools(),
+        Some(HostEffect::CheckForUpdates) => services.check_for_updates(),
         None => {}
     }
 }
