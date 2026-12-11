@@ -92,7 +92,18 @@ pub struct CommandPermissionDef {
 /// registered for it. A command rule for one would let the gadget start
 /// any application with any file or URL, far beyond what its argv
 /// constraints show in the review.
-const OPENER_BINARIES: &[&str] = &["open", "xdg-open", "start"];
+const OPENER_BINARIES: &[&str] = &[
+    "open",
+    "xdg-open",
+    "start",
+    "kde-open",
+    "kde-open5",
+    "gnome-open",
+    "exo-open",
+    "gtk-launch",
+    "mimeopen",
+    "handlr",
+];
 
 /// Whether `file_name` names an opener. The comparison ignores case
 /// because the default macOS file system does: `/usr/bin/OPEN` runs
@@ -644,10 +655,13 @@ fn validate_argv_constraint(
 
 /// Keys a rule can never declare, compared case-insensitively. They
 /// make a program load or run other code: the dynamic loader, `PATH`
-/// lookups, interpreter startup hooks, and programs a tool starts on
-/// its own (pagers, editors, ssh, askpass helpers, git config from the
+/// lookups, interpreter startup hooks, the modules of GTK, GIO, Qt,
+/// GStreamer, glibc and OpenSSL, and programs a tool starts on its own
+/// (pagers, editors, ssh, askpass helpers, git config from the
 /// environment). `HOME` and `TMPDIR` are the spawn's own empty
-/// directories; declaring them would undo that. The list is defense in
+/// directories; declaring them would undo that. The session keys are the
+/// ones Torchsnap passes to the program on Linux, which no rule may
+/// override. The list is defense in
 /// depth on top of declared, reviewed keys, not the guarantee.
 const REJECTED_ENV_KEYS: &[&str] = &[
     "PATH",
@@ -686,12 +700,28 @@ const REJECTED_ENV_KEYS: &[&str] = &[
     "GIT_EXEC_PATH",
     "GIT_CONFIG_COUNT",
     "GIT_CONFIG_PARAMETERS",
+    "GTK_MODULES",
+    "GTK3_MODULES",
+    "GTK_PATH",
+    "GIO_EXTRA_MODULES",
+    "GIO_MODULE_DIR",
+    "QT_PLUGIN_PATH",
+    "QT_QPA_PLATFORM_PLUGIN_PATH",
+    "GST_PLUGIN_PATH",
+    "GST_PLUGIN_SYSTEM_PATH",
+    "GCONV_PATH",
+    "OPENSSL_CONF",
+    "OPENSSL_ENGINES",
+    "OPENSSL_MODULES",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_RUNTIME_DIR",
 ];
 
 /// Key prefixes a rule can never declare, compared case-insensitively.
-/// `DYLD_` is the macOS dynamic loader and `LD_` its Linux twin; other
-/// platforms need their own entries (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
+/// `DYLD_` is the macOS dynamic loader and `LD_` the Linux one.
 /// `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` set git configuration
 /// such as `core.pager`, and `npm_config_*` sets npm's.
 const REJECTED_ENV_KEY_PREFIXES: &[&str] = &[

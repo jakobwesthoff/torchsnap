@@ -119,6 +119,27 @@ fn reject_opener_class_binaries() {
 }
 
 #[test]
+fn reject_the_openers_of_the_linux_desktops() {
+    for binary in [
+        "kde-open",
+        "kde-open5",
+        "gnome-open",
+        "exo-open",
+        "gtk-launch",
+        "mimeopen",
+        "handlr",
+        "/usr/bin/kde-open5",
+        "GTK-LAUNCH",
+    ] {
+        let err = Manifest::parse(&minimal(&format!(
+            "[[permissions.command]]\nbinary = \"{binary}\""
+        )))
+        .expect_err(binary);
+        assert!(err.to_string().contains("opener"), "{binary}: {err}");
+    }
+}
+
+#[test]
 fn accept_binaries_that_only_contain_an_opener_name() {
     for binary in [
         "opener-tool",
@@ -219,6 +240,41 @@ fn reject_env_key_with_loader_prefix() {
         "DYLD_FALLBACK_LIBRARY_PATH",
         "ld_preload",
         "Dyld_Insert_Libraries",
+    ];
+    assert_eq!(accepted_keys(&keys), Vec::<&str>::new());
+}
+
+#[test]
+fn reject_env_keys_that_make_a_program_load_modules() {
+    let keys = [
+        "GTK_MODULES",
+        "GTK3_MODULES",
+        "GTK_PATH",
+        "GIO_EXTRA_MODULES",
+        "GIO_MODULE_DIR",
+        "QT_PLUGIN_PATH",
+        "QT_QPA_PLATFORM_PLUGIN_PATH",
+        "GST_PLUGIN_PATH",
+        "GST_PLUGIN_SYSTEM_PATH",
+        "GCONV_PATH",
+        "OPENSSL_CONF",
+        "OPENSSL_ENGINES",
+        "OPENSSL_MODULES",
+        "gtk_modules",
+    ];
+    assert_eq!(accepted_keys(&keys), Vec::<&str>::new());
+}
+
+/// The session keys are the host's to pass on, so no rule sets them.
+#[test]
+fn reject_the_keys_of_the_desktop_session() {
+    let keys = [
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_RUNTIME_DIR",
+        "display",
     ];
     assert_eq!(accepted_keys(&keys), Vec::<&str>::new());
 }
