@@ -870,7 +870,16 @@ The crates below the app follow the same rule, with these seams:
 
 `src/shell/registry.rs` opens, focuses and closes the windows. A window
 implements `WindowSpec` (`src/shell/spec.rs`) and registers with the
-registry. A new window is created on a later turn: `registry::open`
+registry. Every close goes through `registry::close`, which asks the
+window's `may_close`: the drawn close button, and the system's close
+(the close button the system draws, Alt+F4, the window menu's Close),
+which the registry refuses to GPUI and carries out on a later turn. An auxiliary
+window takes its options from `shell::chrome::auxiliary_options` and draws
+its frame with `shell::chrome::window_chrome` (ADR 81): the
+`WindowChrome` of `torchsnap-ui` asks GPUI per window whether the system
+or the app draws the frame, and draws the title bar, and where the app
+draws the frame, the window buttons, the resize border, the rounded
+corners and the shadow. A new window is created on a later turn: `registry::open`
 returns once the request is taken, and `registry::open_then` calls back
 once the window is shown or the open failed. A second request for a
 window that is still being created creates no second window; the latest
@@ -1108,9 +1117,8 @@ the edge lines, the shadow and the three window buttons macOS draws round
 it. The drawing is in `crates/torchsnap-app/src/test_support/docs_window.rs`,
 outside the renderer, and its numbers are measured from two screenshots of
 a real macOS window (the file's documentation names them). The frame has no
-bar of its own: a window that opens with a transparent title bar (Settings,
-Welcome) needs none, and one with the system's standard bar gets a drawn bar
-first (below). A window's own `screenshots.rs` holds its sample as an ignored
+bar of its own: every window opens with a transparent title bar and draws
+its own (ADR 81). A window's own `screenshots.rs` holds its sample as an ignored
 `docs_gallery_window_*` test that gives `write_window_samples` the window's
 picture and the place of its buttons.
 
@@ -1164,15 +1172,6 @@ fixtures of their own (an offer from 0.17.0 to 0.18.0 whose notes hold no
 link, a console session with invented records), so no reference changes.
 Welcome's last page needs the mascot pack in the scene's resource directory
 (`Variant::WithMascot`).
-
-The Update and Developer Tools windows have the system's standard title bar,
-which their capture does not hold. `with_title_bar` in `docs_window.rs` draws
-it: the title rendered by GPUI in the system font at 13 points, a 32 point
-bar in the appearance's colour and the hairline under it, stacked on the
-capture before `framed` puts the edge, the shadow and the buttons round the
-whole. The file's documentation says which of its numbers were measured from
-the real Developer Tools screenshots and which are estimated. The title
-stands next to the buttons, as in the screenshots, not in the middle.
 
 ## Test executables and kache
 
@@ -1329,3 +1328,6 @@ does today.
   build. Give each string of one owner its own `part`.
 - A modal sets `modal` on its `Accessible`, as GPUI has no setter for
   it, and traps focus with `FocusTrap`.
+- The window buttons a drawn title bar shows (`Button::window_control`)
+  are no tab stops, an exception to the rule that every interactive
+  component is one (ADR 81). They keep their role and their labels.

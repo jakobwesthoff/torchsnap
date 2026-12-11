@@ -12,8 +12,7 @@
 use torchsnap_updates::state::{Available, FailedStep, Phase};
 
 use super::{release, update_image};
-use crate::shell::spec::WindowId;
-use crate::test_support::docs_window::{TrafficLights, with_title_bar, write_framed_samples};
+use crate::test_support::docs_window::{TrafficLights, write_framed_samples};
 
 fn docs_available() -> Phase {
     Phase::Available(Available {
@@ -51,10 +50,7 @@ fn write_site(name: &str, phase: fn() -> Phase) {
         ),
         name,
         TrafficLights::standard(),
-        |appearance| {
-            let window = update_image(appearance, docs_available(), phase());
-            with_title_bar(&window, WindowId::Update.title(), appearance)
-        },
+        |appearance| update_image(appearance, docs_available(), phase()),
     );
 }
 

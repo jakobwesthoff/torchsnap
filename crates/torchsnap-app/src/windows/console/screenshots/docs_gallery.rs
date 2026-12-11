@@ -26,9 +26,8 @@ use super::super::model::RecordSelectionMove;
 use super::super::{ClockZone, ConsoleWindow, WINDOW_SIZE};
 use super::record;
 use crate::ports::console::ConsolePort;
-use crate::shell::spec::WindowId;
 use crate::test_support::console::FakeConsole;
-use crate::test_support::docs_window::{TrafficLights, with_title_bar, write_framed_samples};
+use crate::test_support::docs_window::{TrafficLights, write_framed_samples};
 use crate::test_support::gadgets::install_models;
 
 /// The second of the day the session starts at, 12:38:07 in the fixed
@@ -247,10 +246,7 @@ fn docs_gallery_site_devtools_console() {
         ),
         "devtools-console",
         TrafficLights::standard(),
-        |appearance| {
-            let window = console_picture(appearance);
-            with_title_bar(&window, WindowId::Console.title(), appearance)
-        },
+        console_picture,
     );
 }
 

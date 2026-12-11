@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contains one of them. The install review refuses a gadget whose rules
   do, and such a gadget that is already installed no longer loads. The
   error names the folder.
+- The Developer Tools and Software Update windows have the title bar of
+  Settings and Welcome: the window's content runs up to the top edge, and
+  the title sits in the middle of a bar that Torchsnap draws.
+- A scrolled Settings page no longer shows under the title bar.
 - Running the `torchsnap` binary again while Torchsnap runs toggles the
   launcher as the global shortcut does, where it used to only show it. A
   first start without arguments still shows nothing.

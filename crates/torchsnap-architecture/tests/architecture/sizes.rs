@@ -250,16 +250,6 @@ fn size_constants(file: &syn::File) -> Vec<String> {
 /// size of the interface (a count of pixels decoded, a limit of bytes).
 const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
     (
-        "torchsnap-app/src/shell/spec.rs",
-        "TITLE_BAR_HEIGHT",
-        "the macOS title bar's height, measured from a real window, which no step of the app's metrics states",
-    ),
-    (
-        "torchsnap-app/src/test_support/docs_window.rs",
-        "TITLE_SIZE",
-        "the macOS title's text size, estimated from a real window, which no step of the app's metrics states",
-    ),
-    (
         "torchsnap-ui/src/controls/key_cap.rs",
         "HEIGHT",
         "the key cap's own height, which no control step states",
@@ -353,11 +343,6 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "torchsnap-app/src/shell/present.rs",
         "FALLBACK_SIZE",
         "a window's size in points when its options name none",
-    ),
-    (
-        "torchsnap-app/src/shell/spec.rs",
-        "WINDOW_CORNER_RADIUS",
-        "the corner radius of a macOS window, measured from a screenshot, which no step of the app's metrics states",
     ),
     (
         "torchsnap-app/src/windows/console/mod.rs",

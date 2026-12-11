@@ -15,7 +15,7 @@ mod rows;
 
 use std::sync::Arc;
 use std::time::Duration;
-use torchsnap_ui::flex::h_flex;
+use torchsnap_ui::flex::{h_flex, v_flex};
 use torchsnap_ui::text::label::ScaleStyled;
 use torchsnap_ui_kit::components::ButtonKind;
 use torchsnap_ui_kit::tokens::Scale;
@@ -47,8 +47,9 @@ pub use self::rows::ClockZone;
 use crate::app_state;
 use crate::models::gadgets::GadgetsModel;
 use crate::ports::console::ConsolePort;
+use crate::shell::chrome::{auxiliary_options, window_chrome};
 use crate::shell::registry;
-use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec, centered_options};
+use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 use crate::tokens::AppColors;
 
 /// The key context of the window's root.
@@ -471,7 +472,7 @@ impl WindowSpec for ConsoleWindow {
     }
 
     fn options((): &Self::Params, cx: &App) -> WindowOptions {
-        centered_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, cx)
+        auxiliary_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, None, cx)
     }
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -773,112 +774,161 @@ impl Render for ConsoleWindow {
             .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
                 this.focus_filter(window, cx);
             }))
-            .flex()
-            .flex_col()
-            .bg(palette.surface)
-            .child(first_row)
-            .child(second_row)
             .child(
-                div()
-                    .flex_none()
-                    .h(px(HEADER_HEIGHT))
-                    .flex()
-                    .items_center()
-                    .border_t_1()
-                    .border_color(palette.border)
-                    .font_family(theme::Theme::of(cx).fonts.mono)
-                    .text_scale_size(rows::ROW_TEXT, &torchsnap_ui::theme::metrics(cx))
-                    .child(ColumnHeader::new(self.columns.clone(), rows::INSETS)),
-            )
-            .child(
-                div()
-                    .debug_selector(|| "console-list".into())
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .border_t_1()
-                    .border_color(palette.border)
+                window_chrome(WindowId::Console)
+                    .title(WindowId::Console.title())
                     .child(
-                        records_accessible()
-                            .apply(div().id("console-records").size_full())
-                            .key_context(LIST_CONTEXT)
-                            .track_focus(&self.list_focus)
-                            .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| {
-                                this.select(RecordSelectionMove::Previous, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectNext, _, cx| {
-                                this.select(RecordSelectionMove::Next, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectPagePrevious, _, cx| {
-                                this.select(RecordSelectionMove::PagePrevious, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectPageNext, _, cx| {
-                                this.select(RecordSelectionMove::PageNext, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
-                                this.select(RecordSelectionMove::First, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
-                                this.select(RecordSelectionMove::Last, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &FilterBySource, _, cx| {
-                                this.filter_by_selection(
-                                    |model, record, cx| model.only_source(&Source::of(record), cx),
-                                    cx,
-                                );
-                            }))
-                            .on_action(cx.listener(|this, _: &FilterByOperation, _, cx| {
-                                this.filter_by_selection(
-                                    |model, record, cx| {
-                                        if record.op.is_some() {
-                                            model.set_operation(record.op, cx);
-                                        }
-                                    },
-                                    cx,
-                                );
-                            }))
-                            .on_action(cx.listener(|this, _: &FilterByThread, _, cx| {
-                                this.filter_by_selection(
-                                    |model, record, cx| {
-                                        if let Some(next) = model.view().next_thread_of(record) {
-                                            model.set_thread(Some(next), cx);
-                                        }
-                                    },
-                                    cx,
-                                );
-                            }))
-                            .on_action(cx.listener(|this, _: &ClearNarrowing, _, cx| {
-                                this.clear_narrowing(cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &ToggleDetails, window, cx| {
-                                this.toggle_selected_details(window, cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &CopyRecord, _, cx| {
-                                this.copy_selected(cx);
-                            }))
-                            .on_action(cx.listener(|this, _: &FitSourceColumn, _, cx| {
-                                this.fit_source_column(cx);
-                            }))
-                            .child(self.list.clone())
-                            // The list fills its bordered panel, so the ring
-                            // follows the list's own edge.
-                            .child(focus_ring(&self.list_focus, 0., Placement::Inside, cx))
-                            .child(self.ring_group.ring(cx)),
-                    )
-                    .children(empty)
-                    .children(new_pill),
+                        v_flex()
+                            .size_full()
+                            .child(first_row)
+                            .child(second_row)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .h(px(HEADER_HEIGHT))
+                                    .flex()
+                                    .items_center()
+                                    .border_t_1()
+                                    .border_color(palette.border)
+                                    .font_family(theme::Theme::of(cx).fonts.mono)
+                                    .text_scale_size(
+                                        rows::ROW_TEXT,
+                                        &torchsnap_ui::theme::metrics(cx),
+                                    )
+                                    .child(ColumnHeader::new(self.columns.clone(), rows::INSETS)),
+                            )
+                            .child(
+                                div()
+                                    .debug_selector(|| "console-list".into())
+                                    .relative()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .border_t_1()
+                                    .border_color(palette.border)
+                                    .child(
+                                        records_accessible()
+                                            .apply(div().id("console-records").size_full())
+                                            .key_context(LIST_CONTEXT)
+                                            .track_focus(&self.list_focus)
+                                            .on_action(cx.listener(
+                                                |this, _: &SelectPrevious, _, cx| {
+                                                    this.select(RecordSelectionMove::Previous, cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &SelectNext, _, cx| {
+                                                    this.select(RecordSelectionMove::Next, cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &SelectPagePrevious, _, cx| {
+                                                    this.select(
+                                                        RecordSelectionMove::PagePrevious,
+                                                        cx,
+                                                    );
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &SelectPageNext, _, cx| {
+                                                    this.select(RecordSelectionMove::PageNext, cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &SelectFirst, _, cx| {
+                                                    this.select(RecordSelectionMove::First, cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &SelectLast, _, cx| {
+                                                    this.select(RecordSelectionMove::Last, cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &FilterBySource, _, cx| {
+                                                    this.filter_by_selection(
+                                                        |model, record, cx| {
+                                                            model.only_source(
+                                                                &Source::of(record),
+                                                                cx,
+                                                            )
+                                                        },
+                                                        cx,
+                                                    );
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &FilterByOperation, _, cx| {
+                                                    this.filter_by_selection(
+                                                        |model, record, cx| {
+                                                            if record.op.is_some() {
+                                                                model.set_operation(record.op, cx);
+                                                            }
+                                                        },
+                                                        cx,
+                                                    );
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &FilterByThread, _, cx| {
+                                                    this.filter_by_selection(
+                                                        |model, record, cx| {
+                                                            if let Some(next) =
+                                                                model.view().next_thread_of(record)
+                                                            {
+                                                                model.set_thread(Some(next), cx);
+                                                            }
+                                                        },
+                                                        cx,
+                                                    );
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &ClearNarrowing, _, cx| {
+                                                    this.clear_narrowing(cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &ToggleDetails, window, cx| {
+                                                    this.toggle_selected_details(window, cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &CopyRecord, _, cx| {
+                                                    this.copy_selected(cx);
+                                                },
+                                            ))
+                                            .on_action(cx.listener(
+                                                |this, _: &FitSourceColumn, _, cx| {
+                                                    this.fit_source_column(cx);
+                                                },
+                                            ))
+                                            .child(self.list.clone())
+                                            // The list fills its bordered panel, so the ring
+                                            // follows the list's own edge.
+                                            .child(focus_ring(
+                                                &self.list_focus,
+                                                0.,
+                                                Placement::Inside,
+                                                cx,
+                                            ))
+                                            .child(self.ring_group.ring(cx)),
+                                    )
+                                    .children(empty)
+                                    .children(new_pill),
+                            )
+                            .child(HintBar::flow(
+                                "console-hints",
+                                keys::hints(
+                                    self.model.read(cx).selected_record().as_deref(),
+                                    self.model.read(cx).view().narrowed(),
+                                    torchsnap_ui::keys::key_system(cx),
+                                )
+                                .iter()
+                                .map(hint_item)
+                                .collect(),
+                            )),
+                    ),
             )
-            .child(HintBar::flow(
-                "console-hints",
-                keys::hints(
-                    self.model.read(cx).selected_record().as_deref(),
-                    self.model.read(cx).view().narrowed(),
-                    torchsnap_ui::keys::key_system(cx),
-                )
-                .iter()
-                .map(hint_item)
-                .collect(),
-            ))
     }
 }
 

@@ -24,7 +24,7 @@ mod tests;
 mod screenshots;
 
 use std::sync::Arc;
-use torchsnap_ui::flex::h_flex;
+use torchsnap_ui::flex::{h_flex, v_flex};
 
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, Global, InteractiveElement, IntoElement,
@@ -42,8 +42,9 @@ use self::words::{
 };
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::update::UpdateModel;
+use crate::shell::chrome::{auxiliary_options, window_chrome};
 use crate::shell::registry;
-use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec, centered_options};
+use crate::shell::spec::{OpenRequest, Presentation, WindowId, WindowSpec};
 
 /// The key context of the window root.
 pub const CONTEXT: &str = "UpdateWindow";
@@ -201,7 +202,7 @@ impl WindowSpec for UpdateWindow {
     }
 
     fn options((): &Self::Params, cx: &App) -> WindowOptions {
-        centered_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, cx)
+        auxiliary_options(Self::ID, WINDOW_SIZE, MINIMUM_SIZE, None, cx)
     }
 
     fn build((): Self::Params, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -237,7 +238,6 @@ impl WindowSpec for UpdateWindow {
 
 impl Render for UpdateWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = theme::palette(cx);
         let phase = self.phase(cx);
         let this = cx.weak_entity();
 
@@ -258,19 +258,24 @@ impl Render for UpdateWindow {
                 this.press_primary(window, cx);
             }))
             .focus_cycling(cx)
-            .flex()
-            .flex_col()
-            .gap(px(16.))
-            .p(px(24.))
-            .bg(palette.surface)
-            .child(body::header(&phase))
-            .child(body::content(self, &phase, cx))
             .child(
-                h_flex()
-                    .flex_none()
-                    .justify_end()
-                    .gap(px(8.))
-                    .children(buttons),
+                window_chrome(WindowId::Update)
+                    .title(WindowId::Update.title())
+                    .child(
+                        v_flex()
+                            .size_full()
+                            .gap(px(16.))
+                            .p(px(24.))
+                            .child(body::header(&phase))
+                            .child(body::content(self, &phase, cx))
+                            .child(
+                                h_flex()
+                                    .flex_none()
+                                    .justify_end()
+                                    .gap(px(8.))
+                                    .children(buttons),
+                            ),
+                    ),
             )
     }
 }

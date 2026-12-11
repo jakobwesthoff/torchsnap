@@ -8,23 +8,9 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{
-    App, Bounds, Context, Render, TitlebarOptions, Window, WindowBounds, WindowOptions, px, size,
-};
+use gpui::{App, Context, Render, Window, WindowOptions};
 use torchsnap_base::error::Cause;
 use torchsnap_platform::Rect;
-
-/// The height of a standard macOS title bar in points, measured from a
-/// real window: the bar runs from the window's top edge to the hairline
-/// below it. A window whose content runs under a transparent title bar
-/// keeps its scroll bar clear of this height.
-pub const TITLE_BAR_HEIGHT: f32 = 32.0;
-
-/// The corner radius of a macOS window in points, measured from a
-/// screenshot: the arc of the top corners fits a radius of 34 pixels at
-/// the test platform's scale of 2. The corners clip what a window draws
-/// there, so a scroll bar stops this far above the bottom edge.
-pub const WINDOW_CORNER_RADIUS: f32 = 17.0;
 
 /// One id per kind of window; at most one window of each exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -91,30 +77,6 @@ impl WindowId {
 pub enum Presentation {
     Activate,
     Panel,
-}
-
-/// The options of a window with the native title bar: titled as `id`
-/// titles it, opened centred at `window_size` (width, height in points)
-/// and no smaller than `minimum_size`.
-pub fn centered_options(
-    id: WindowId,
-    window_size: (f32, f32),
-    minimum_size: (f32, f32),
-    cx: &App,
-) -> WindowOptions {
-    WindowOptions {
-        titlebar: Some(TitlebarOptions {
-            title: Some(id.title().into()),
-            ..TitlebarOptions::default()
-        }),
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(window_size.0), px(window_size.1)),
-            cx,
-        ))),
-        window_min_size: Some(size(px(minimum_size.0), px(minimum_size.1))),
-        ..WindowOptions::default()
-    }
 }
 
 /// A request to open a window, with that window's parameters. Callers

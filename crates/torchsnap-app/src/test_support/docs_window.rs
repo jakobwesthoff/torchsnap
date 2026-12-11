@@ -8,34 +8,30 @@
 //! The framed one adds what the system draws around such a window: its
 //! edge, the shadow and the three window buttons.
 //!
-//! The Settings and Welcome windows open with a transparent title bar, so
-//! their content runs under the bar and the buttons float on it, and the
-//! system draws no title there (GPUI hides it, `gpui_platform_macos` `window.rs`
-//! `setTitleVisibility`). Their frame needs no bar. The Update and
-//! Developer Tools windows have the system's standard bar with their title.
-//! Their capture holds the content only, so [`with_title_bar`] stacks a
-//! drawn bar on top of it before the frame goes round the whole.
+//! Every window opens with a transparent title bar, so its content runs
+//! under the bar and the buttons float on it, and the system draws no
+//! title there (GPUI hides it, `gpui_platform_macos` `window.rs`
+//! `setTitleVisibility`). The window draws its own title bar (ADR 81), so
+//! the frame needs none.
 //!
 //! The numbers come from two screenshots of a real macOS window with a
 //! standard title bar, the earlier Developer Tools window of this app,
 //! `src/assets/screenshots/devtools-console-{light,dark}.png` of the
 //! `torchsnap-docs` repository (2 pixels to a point): the window's corner
 //! radius, the buttons' diameter, pitch, colours and their position in a
-//! default title bar, the edge lines and the shadow of each appearance,
-//! and the bar's height, colours, hairline and title position.
+//! default title bar, and the edge lines and the shadow of each
+//! appearance.
 //! What the screenshots do not hold (the look of a disabled button, where
 //! GPUI puts a button that it moves) is estimated, and says so below.
 
 use std::path::Path;
 
-use gpui::{
-    App, AppContext as _, Context, FontWeight, HeadlessAppContext, IntoElement, ParentElement as _,
-    Render, Styled as _, Window, WindowAppearance, WindowHandle, black, div, px, size, white,
-};
+use gpui::WindowAppearance;
 use image::{Rgba, RgbaImage};
-use torchsnap_ui::test_support::screenshot::{Scene, capture};
+use torchsnap_ui::layout::window_chrome::WindowChrome;
 
-use crate::shell::spec::{TITLE_BAR_HEIGHT, WINDOW_CORNER_RADIUS as CORNER_RADIUS};
+/// The corner radius of a macOS window in points.
+const CORNER_RADIUS: f32 = WindowChrome::CORNER_RADIUS;
 
 /// The test platform's scale: pixels to a point.
 const SCALE: f32 = 2.0;
@@ -54,17 +50,6 @@ const BUTTON_RING: f32 = 2.0;
 /// 15.75 points from the top (the screenshots: 26 and 31.5 pixels).
 const DEFAULT_LEFT: f32 = 13.0;
 const DEFAULT_CENTRE_Y: f32 = 15.75;
-
-/// How far the title's first letter lies from the window's left edge in
-/// points: 170 pixels in the screenshots, 14 points after the zoom button.
-/// The system sets the title of this window to the left, next to the
-/// buttons, not in the middle of the bar.
-const TITLE_LEFT: f32 = 85.0;
-
-/// The size of the title in points. Estimated: the ascender-to-descender
-/// extent of "Developer Tools" in the screenshots is 12 points, which is
-/// what a 13 point face has.
-const TITLE_SIZE: f32 = 13.0;
 
 /// The room the frame leaves round the window for the shadow, in pixels.
 /// The shadow is fainter than 1 % beyond it.
@@ -351,133 +336,6 @@ fn button_colours(appearance: WindowAppearance, index: usize, enabled: bool) -> 
         fill,
         ring: (!dark).then_some(ring),
     }
-}
-
-// =========================================================
-// The title bar
-// =========================================================
-
-/// What the bar looks like in an appearance.
-struct BarColours {
-    /// The bar's background: white in the light appearance. In the dark
-    /// one the screenshot's bar is tinted by the desktop behind the
-    /// translucent bar, and this is its measured colour.
-    background: [u8; 3],
-    /// The line between the bar and the content, one pixel high.
-    hairline: [u8; 3],
-    /// The title's colour: the darkest (light) and the brightest (dark)
-    /// pixel of the screenshots' title, 89 and (176, 171, 169). The strokes
-    /// of the screenshots' face never reach the label colour itself, so
-    /// the colour that draws the bar's title as dark and as bright is
-    /// taken, and the title's weight is an estimate.
-    title: [u8; 3],
-}
-
-impl BarColours {
-    fn of(appearance: WindowAppearance) -> Self {
-        match appearance {
-            WindowAppearance::Dark | WindowAppearance::VibrantDark => Self {
-                background: [52, 47, 45],
-                hairline: [41, 41, 41],
-                title: [176, 171, 169],
-            },
-            WindowAppearance::Light | WindowAppearance::VibrantLight => Self {
-                background: [255, 255, 255],
-                hairline: [227, 227, 227],
-                title: [89, 89, 89],
-            },
-        }
-    }
-}
-
-/// The view the title's glyphs are drawn from: black on white, in the
-/// system font so that a Mac draws them as the system would, at the title's
-/// offset. The picture holds only how much of each pixel the glyphs cover.
-/// The bar's measured colours are not GPUI's to paint, so
-/// [`tint_title`] puts them in.
-struct TitleGlyphs {
-    title: String,
-}
-
-impl Render for TitleGlyphs {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .items_center()
-            .pl(px(TITLE_LEFT))
-            .bg(white())
-            .font_family(".SystemUIFont")
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_size(px(TITLE_SIZE))
-            .text_color(black())
-            .child(self.title.clone())
-    }
-}
-
-/// The title bar of `glyphs`, a picture of black glyphs on white: every
-/// pixel is the bar's background where the glyphs leave it alone and the
-/// title's colour where they cover it, and the share of coverage in
-/// between at an antialiased edge.
-fn tint_title(glyphs: &RgbaImage, appearance: WindowAppearance) -> RgbaImage {
-    let colours = BarColours::of(appearance);
-    let mut bar = RgbaImage::new(glyphs.width(), glyphs.height());
-    for (x, y, glyph) in glyphs.enumerate_pixels() {
-        let darkness = glyph.0[..3].iter().map(|&c| f32::from(c)).sum::<f32>() / 3.0;
-        let coverage = 1.0 - darkness / 255.0;
-        let mixed = |channel: usize| {
-            let background = f32::from(colours.background[channel]);
-            let title = f32::from(colours.title[channel]);
-            (background + (title - background) * coverage).round() as u8
-        };
-        bar.put_pixel(x, y, Rgba([mixed(0), mixed(1), mixed(2), 255]));
-    }
-    bar
-}
-
-/// The picture of a title bar with `title`, `width` pixels wide.
-pub fn title_bar(title: &str, width: u32, appearance: WindowAppearance) -> RgbaImage {
-    let title = title.to_owned();
-    let glyphs = capture(Scene::new(
-        size(px(width as f32 / SCALE), px(TITLE_BAR_HEIGHT)),
-        appearance,
-        |_: &mut App| {},
-        move |_: &mut Window, cx: &mut App| cx.new(|_| TitleGlyphs { title }),
-        |_: &mut HeadlessAppContext, _: &WindowHandle<TitleGlyphs>| {},
-    ));
-    tint_title(&glyphs, appearance)
-}
-
-/// `bar` above one pixel of hairline above `content`. The hairline is the
-/// system's line between a title bar and the window below it.
-pub fn stack_title_bar(
-    bar: &RgbaImage,
-    content: &RgbaImage,
-    appearance: WindowAppearance,
-) -> RgbaImage {
-    assert_eq!(bar.width(), content.width(), "the bar spans the window");
-    let hairline = BarColours::of(appearance).hairline;
-    let mut stacked = RgbaImage::new(bar.width(), bar.height() + 1 + content.height());
-    image::imageops::replace(&mut stacked, bar, 0, 0);
-    for x in 0..bar.width() {
-        stacked.put_pixel(
-            x,
-            bar.height(),
-            Rgba([hairline[0], hairline[1], hairline[2], 255]),
-        );
-    }
-    image::imageops::replace(&mut stacked, content, 0, i64::from(bar.height()) + 1);
-    stacked
-}
-
-/// `content`, the capture of a window with a standard title bar, under the
-/// bar the system draws for it, titled `title`.
-pub fn with_title_bar(content: &RgbaImage, title: &str, appearance: WindowAppearance) -> RgbaImage {
-    stack_title_bar(
-        &title_bar(title, content.width(), appearance),
-        content,
-        appearance,
-    )
 }
 
 // =========================================================

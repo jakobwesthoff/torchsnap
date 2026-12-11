@@ -10,6 +10,7 @@ use crate::shell::spec::ShellError;
 use crate::test_support::console::FakeConsole;
 use torchsnap_ui::keys::runtime_binding;
 use torchsnap_ui::layout::hint_bar::hints_accessible;
+use torchsnap_ui::layout::window_chrome::WindowChrome;
 use torchsnap_ui::theme::Colors;
 
 fn open(fake: &Arc<FakeConsole>, cx: &mut TestAppContext) -> Result<(), ShellError> {
@@ -1959,7 +1960,12 @@ fn console_with_rich_rows(
     let fake = FakeConsole::new();
     open_in_utc(&fake, cx);
     let (handle, visual) = window(cx);
-    visual.simulate_resize(gpui::size(gpui::px(width), gpui::px(500.)));
+    // 500 points below the title strip hold the rows without a scroll
+    // bar, also once a wider source column wraps their messages.
+    visual.simulate_resize(gpui::size(
+        gpui::px(width),
+        gpui::px(500. + WindowChrome::TITLE_HEIGHT),
+    ));
     fake.send(vec![rich(1), rich(2)], 0);
     visual.run_until_parked();
     focus_list(handle, visual);
