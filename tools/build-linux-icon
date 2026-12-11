@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Build the Linux app icon from the app icon's SVG (ADR 0029).
+#
+# The app icon is a full-bleed square, because macOS applies its own
+# tile shape. Linux desktops show the file as it is, so the icon here
+# carries its own shape: the picture inset to 896 of 1024 and clipped to
+# a rounded square with a corner radius of 180, about a fifth of its
+# edge. The margin keeps the corners of the shape from touching the edge
+# of the icon, as the icons of other applications leave theirs.
+#
+# It writes the freedesktop icon theme layout that the Linux bundle
+# copies to `share/icons/hicolor/`:
+#
+#   scalable/apps/app.torchsnap.svg    the icon as one SVG
+#   <N>x<N>/apps/app.torchsnap.png     the same drawing rendered at N px
+#
+# The PNGs come from `rsvg-convert` (librsvg, `brew install librsvg`),
+# the only tool needed besides Python. Like the macOS icon (ADR 0030)
+# the outputs are tracked and the tool is not pinned: a different librsvg
+# draws the edges slightly differently, so run it when the icon changes,
+# not on every build.
+#
+# Usage:
+#   tools/build-linux-icon [--source <icon.svg>] [--out packaging/linux/icons]
+#
+
+import argparse
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+SOURCE = REPO / "assets/app-icon/aurora-rise/aurora-rise.svg"
+OUT = REPO / "packaging/linux/icons"
+ICON_NAME = "app.torchsnap"
+
+CANVAS = 1024
+INSET = 64  # 1024 - 2 * 64 = 896
+CORNER_RADIUS = 180
+SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
+
+
+class IconError(Exception):
+    pass
+
+
+def shaped_svg(source_text):
+    """The source drawing inset and clipped to the rounded square."""
+    root = re.match(r"\s*<svg[^>]*>", source_text)
+    if root is None or not source_text.rstrip().endswith("</svg>"):
+        raise IconError("the source is not one <svg> element")
+    drawing = source_text.rstrip()[root.end() : -len("</svg>")]
+    edge = CANVAS - 2 * INSET
+    # The clip path is in the coordinates of the group that uses it, which
+    # are the icon's own. The nested <svg> maps the source's 1024 square
+    # onto the inset square.
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {CANVAS} {CANVAS}" '
+        f'width="{CANVAS}" height="{CANVAS}">'
+        f'<clipPath id="icon-shape"><rect x="{INSET}" y="{INSET}" width="{edge}" '
+        f'height="{edge}" rx="{CORNER_RADIUS}"/></clipPath>'
+        f'<g clip-path="url(#icon-shape)">'
+        f'<svg x="{INSET}" y="{INSET}" width="{edge}" height="{edge}" '
+        f'viewBox="0 0 {CANVAS} {CANVAS}">{drawing}</svg></g></svg>\n'
+    )
+
+
+def render(svg_path, png_path, size):
+    png_path.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["rsvg-convert", "--width", str(size), "--height", str(size),
+         "--output", str(png_path), str(svg_path)],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise IconError(f"rsvg-convert failed for {size} px:\n{result.stderr}")
+
+
+def build(source, out):
+    if shutil.which("rsvg-convert") is None:
+        raise IconError("rsvg-convert is not installed (`brew install librsvg`)")
+    scalable = out / "scalable/apps" / f"{ICON_NAME}.svg"
+    scalable.parent.mkdir(parents=True, exist_ok=True)
+    scalable.write_text(shaped_svg(source.read_text()))
+    for size in SIZES:
+        render(scalable, out / f"{size}x{size}/apps" / f"{ICON_NAME}.png", size)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", type=pathlib.Path, default=SOURCE)
+    parser.add_argument("--out", type=pathlib.Path, default=OUT)
+    args = parser.parse_args(argv)
+    try:
+        build(args.source, args.out)
+    except (IconError, OSError) as error:
+        print(f"build-linux-icon: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

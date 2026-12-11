@@ -207,3 +207,11 @@ ensure-bang-data:
     else
         "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . asset-bang-data
     fi
+
+# The Linux icon is the app icon in a rounded square with a margin.
+# Its outputs in `packaging/linux/icons/` are tracked like the macOS
+# icon (ADR 30), and rebuilding needs `rsvg-convert` (librsvg).
+
+# Rebuild the Linux app icon (SVG and PNG sizes) in packaging/linux/icons/ from the app icon
+app-icon-linux:
+    tools/build-linux-icon
