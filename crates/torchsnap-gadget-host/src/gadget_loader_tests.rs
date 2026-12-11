@@ -290,8 +290,9 @@ fn a_bundled_list_with_an_invalid_id_is_refused() {
 fn the_native_gadgets_register_as_builtin() {
     let mut fixture = fixture();
 
-    register_builtin_gadgets(
+    register_builtin_gadgets_on(
         &mut fixture.host,
+        Some(GadgetPlatform::Macos),
         &fixture.context,
         NoApps,
         NoPanes,
@@ -319,6 +320,53 @@ fn the_native_gadgets_register_as_builtin() {
     );
 }
 
+#[test]
+fn clipboard_is_registered_on_macos_and_left_out_on_linux() {
+    for (system, registered) in [
+        (Some(GadgetPlatform::Macos), true),
+        (Some(GadgetPlatform::Linux), false),
+        (None, false),
+    ] {
+        let mut fixture = fixture();
+        let (log, collector) = collecting_console();
+        fixture.host.set_console(log);
+
+        register_builtin_gadgets_on(
+            &mut fixture.host,
+            system,
+            &fixture.context,
+            NoApps,
+            NoPanes,
+            NoSystem,
+            Arc::new(NoSystem),
+        );
+
+        let sources = fixture.host.gadget_sources();
+        assert_eq!(
+            sources.contains_key("clipboard-manager"),
+            registered,
+            "{system:?}"
+        );
+        assert!(sources.contains_key("builtin-commands"), "{system:?}");
+        assert!(fixture.host.load_failures().is_empty(), "{system:?}");
+        let skipped: Vec<_> = collector
+            .records()
+            .into_iter()
+            .filter(|record| record.message.starts_with("Skipped the built-in gadget"))
+            .collect();
+        if registered {
+            assert!(skipped.is_empty(), "{system:?}");
+        } else {
+            assert_eq!(skipped.len(), 1, "{system:?}");
+            assert_eq!(skipped[0].level, torchsnap_base::console::Level::Info);
+            assert_eq!(
+                skipped[0].message,
+                "Skipped the built-in gadget clipboard-manager: it runs on macOS only"
+            );
+        }
+    }
+}
+
 /// The clipboard gadget asks for the app's directories while it is
 /// registered, so a host that cannot name them fails that one
 /// registration. The start goes on without it and reports why.
@@ -333,8 +381,9 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
         ..fixture.context
     };
 
-    register_builtin_gadgets(
+    register_builtin_gadgets_on(
         &mut fixture.host,
+        Some(GadgetPlatform::Macos),
         &context,
         NoApps,
         NoPanes,
@@ -382,8 +431,9 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
         ..fixture.context
     };
 
-    register_builtin_gadgets(
+    register_builtin_gadgets_on(
         &mut fixture.host,
+        Some(GadgetPlatform::Macos),
         &context,
         NoApps,
         NoPanes,
@@ -433,8 +483,9 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
         ..fixture.context
     };
 
-    register_builtin_gadgets(
+    register_builtin_gadgets_on(
         &mut fixture.host,
+        Some(GadgetPlatform::Macos),
         &context,
         NoApps,
         NoPanes,
@@ -532,6 +583,115 @@ fn the_loader_hands_the_bundled_ids_to_the_host() {
 
     let ids = fixture.host.bundled_dev_ids();
     assert!(ids.iter().any(|id| id == "calculator"), "{ids:?}");
+}
+
+// ---- platforms ------------------------------------------
+
+/// Installs the minimal gadget in the User root as `folder`, with
+/// `platforms` added to its `[gadget]` table.
+fn install_minimal_for(root: &Path, folder: &str, platforms: &str) {
+    install_minimal(root, folder);
+    let manifest = root.join("gadgets").join(folder).join("manifest.toml");
+    let text = std::fs::read_to_string(&manifest).expect("read manifest");
+    std::fs::write(
+        &manifest,
+        text.replace("api = ", &format!("platforms = {platforms}\napi = ")),
+    )
+    .expect("write manifest");
+}
+
+/// Scans `<dir>/resources` (System) and `<dir>` (User) as if the app ran
+/// on `system`, with `minimal-gadget` listed as a bundled id.
+fn load_on(
+    fixture: &mut Fixture,
+    system: Option<GadgetPlatform>,
+    console: &torchsnap_base::console::Log,
+) {
+    let resources = fixture.dir.path().join("resources");
+    let registry = new_registry();
+    let mut ctx = GadgetLoadContext::new(
+        BundledGadgets {
+            gadgets: vec![gid("minimal-gadget")],
+            ..BundledGadgets::embedded()
+        },
+        torchsnap_gadget_runtime::runtime::WasmRuntime::new(
+            torchsnap_gadget_runtime::runtime::Compiler::InProcess,
+        )
+        .expect("the runtime builds"),
+        &mut fixture.host,
+        console,
+        &registry,
+        fixture.dir.path(),
+        &fixture.context,
+    );
+    ctx.system = system;
+    load_wasm_gadgets_with(ctx, Some(&resources)).expect("scan succeeds");
+}
+
+#[test]
+fn a_gadget_that_does_not_run_here_is_skipped_with_an_info_record_and_no_failure() {
+    let mut fixture = fixture();
+    install_minimal_for(
+        &fixture.dir.path().join("resources"),
+        "minimal-gadget",
+        r#"["macos"]"#,
+    );
+    let (log, collector) = collecting_console();
+
+    load_on(&mut fixture, Some(GadgetPlatform::Linux), &log);
+
+    assert_eq!(fixture.host.gadget_sources().get("minimal-gadget"), None);
+    assert!(fixture.host.load_failures().is_empty());
+    let skipped: Vec<_> = collector
+        .records()
+        .into_iter()
+        .filter(|record| record.message.starts_with("Skipped minimal-gadget"))
+        .collect();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].level, torchsnap_base::console::Level::Info);
+    assert_eq!(
+        skipped[0].message,
+        "Skipped minimal-gadget 0.0.0: it runs on macOS only"
+    );
+}
+
+#[test]
+fn a_gadget_that_runs_here_loads() {
+    let mut fixture = fixture();
+    install_minimal_for(
+        &fixture.dir.path().join("resources"),
+        "minimal-gadget",
+        r#"["macos", "linux"]"#,
+    );
+
+    load_on(&mut fixture, Some(GadgetPlatform::Linux), &quiet_console());
+
+    assert_eq!(
+        fixture.host.gadget_sources().get("minimal-gadget"),
+        Some(&GadgetSourceKind::System)
+    );
+}
+
+#[test]
+fn a_gadget_that_does_not_run_here_keeps_its_id_reserved_for_a_user_copy() {
+    let mut fixture = fixture();
+    install_minimal_for(
+        &fixture.dir.path().join("resources"),
+        "minimal-gadget",
+        r#"["macos"]"#,
+    );
+    install_minimal(fixture.dir.path(), "minimal-gadget-copy");
+
+    load_on(&mut fixture, Some(GadgetPlatform::Linux), &quiet_console());
+
+    assert_eq!(fixture.host.gadget_sources().get("minimal-gadget"), None);
+    assert!(failure_at(&fixture, "minimal-gadget").is_none());
+    let refused = failure_at(&fixture, "minimal-gadget-copy").expect("the user copy is refused");
+    assert!(
+        refused.reason().contains("reserved"),
+        "{}",
+        refused.reason()
+    );
 }
 
 #[test]

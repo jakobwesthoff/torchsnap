@@ -118,7 +118,7 @@ fn empty_caps() -> ProvisionedCaps {
 #[test]
 fn split_a_versioned_name() {
     assert_eq!(
-        split_import("torchsnap:host/sql-storage@0.15.0"),
+        split_import("torchsnap:host/sql-storage@0.16.0"),
         Some(("torchsnap:host", "sql-storage")),
     );
 }

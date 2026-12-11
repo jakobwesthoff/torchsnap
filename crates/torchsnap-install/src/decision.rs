@@ -11,7 +11,7 @@
 
 use super::pending::{PendingChange, PendingChanges};
 use super::registered::{RegisteredGadgets, Registration};
-use torchsnap_gadget_manifest::{GadgetId, Manifest};
+use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::host_api::gadget_name::{
     ProtectedName, check_display_name, fixed_protected_names,
 };
@@ -82,6 +82,14 @@ pub fn name_problem(
                 incoming.gadget.name
             )
         })
+}
+
+/// The sentence that refuses the incoming gadget when its `platforms`
+/// leave out `system`, the system the app runs on.
+pub fn platform_problem(incoming: &Manifest, system: Option<GadgetPlatform>) -> Option<String> {
+    let platforms = &incoming.gadget.platforms;
+    (!runs_on(platforms, system))
+        .then(|| format!("This gadget runs on {} only.", in_words(platforms)))
 }
 
 pub fn decide_install(

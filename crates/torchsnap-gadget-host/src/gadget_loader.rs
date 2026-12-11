@@ -5,7 +5,11 @@
 use std::sync::Arc;
 
 use anyhow::Context as _;
-use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, in_words, runs_on};
+
+/// The systems the Clipboard gadget runs on. Its backend exists for
+/// macOS only.
+const CLIPBOARD_PLATFORMS: [GadgetPlatform; 1] = [GadgetPlatform::Macos];
 
 // =========================================================
 // Built-in gadgets
@@ -16,12 +20,39 @@ use torchsnap_gadget_manifest::GadgetId;
 /// uninstall action. The app launcher and the system settings gadget
 /// list what the embedding application's discoveries find.
 ///
+/// A built-in gadget names the systems it runs on at its registration,
+/// with the type a manifest's `platforms` uses. One that does not run on
+/// this system is left out with an Info record in the console.
+///
 /// A registration that fails is logged and recorded as a load failure,
 /// like a WASM gadget that does not load, so the other gadgets still
 /// start. It fails when the host cannot name a directory the gadget asks
 /// for.
 pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
+    prov_ctx: &crate::ProvisioningContext,
+    app_discovery: impl torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery + 'static,
+    settings_discovery: impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery
+    + 'static,
+    clipboard: impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform + 'static,
+    scripts: std::sync::Arc<dyn torchsnap_builtin_gadgets::platform::scripts::ScriptRunner>,
+) {
+    register_builtin_gadgets_on(
+        host,
+        GadgetPlatform::current(),
+        prov_ctx,
+        app_discovery,
+        settings_discovery,
+        clipboard,
+        scripts,
+    );
+}
+
+/// [`register_builtin_gadgets`] for `system`, so a test can register for
+/// each system on one machine.
+fn register_builtin_gadgets_on(
+    host: &mut crate::GadgetHost,
+    system: Option<GadgetPlatform>,
     prov_ctx: &crate::ProvisioningContext,
     app_discovery: impl torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery + 'static,
     settings_discovery: impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery
@@ -97,22 +128,34 @@ pub fn register_builtin_gadgets(
             torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
-    outcomes.push((
-        torchsnap_builtin_gadgets::clipboard::gadget_id(),
-        torchsnap_builtin_gadgets::clipboard::metadata().label,
-        host.register_with_caps::<torchsnap_builtin_gadgets::clipboard::ClipboardGadget, _>(
+    if runs_on(&CLIPBOARD_PLATFORMS, system) {
+        outcomes.push((
             torchsnap_builtin_gadgets::clipboard::gadget_id(),
-            torchsnap_builtin_gadgets::clipboard::ClipboardGadget::cap_requests(),
-            prov_ctx,
-            None,
-            |caps| {
-                Ok(torchsnap_builtin_gadgets::clipboard::ClipboardGadget::new(
-                    caps, clipboard,
-                ))
-            },
-            torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
-        ),
-    ));
+            torchsnap_builtin_gadgets::clipboard::metadata().label,
+            host.register_with_caps::<torchsnap_builtin_gadgets::clipboard::ClipboardGadget, _>(
+                torchsnap_builtin_gadgets::clipboard::gadget_id(),
+                torchsnap_builtin_gadgets::clipboard::ClipboardGadget::cap_requests(),
+                prov_ctx,
+                None,
+                |caps| {
+                    Ok(torchsnap_builtin_gadgets::clipboard::ClipboardGadget::new(
+                        caps, clipboard,
+                    ))
+                },
+                torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
+            ),
+        ));
+    } else {
+        let clipboard_id = torchsnap_builtin_gadgets::clipboard::gadget_id();
+        torchsnap_base::record!(
+            host.console(),
+            Info,
+            "gadget.load",
+            source = format!("{:?}", torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin);
+            "Skipped the built-in gadget {clipboard_id}: it runs on {} only",
+            in_words(&CLIPBOARD_PLATFORMS)
+        );
+    }
 
     for (id, name, outcome) in outcomes {
         if let Err(error) = outcome {
@@ -309,6 +352,23 @@ fn load_wasm_gadgets_with(
                     ),
                 );
             }
+
+            // Skipped, not failed: Settings lists no gadget that was never
+            // meant to run here. Its id and name stay reserved above.
+            let platforms = &source.manifest().gadget.platforms;
+            if !runs_on(platforms, ctx.system) {
+                torchsnap_base::record!(
+                    console.for_gadget(gadget_id.as_str()),
+                    Info,
+                    "gadget.load",
+                    version = version,
+                    source = format!("{source_kind:?}"),
+                    path = path;
+                    "Skipped {gadget_id} {version}: it runs on {} only",
+                    in_words(platforms)
+                );
+                continue;
+            }
             match load_single_wasm_gadget(&mut ctx, source, source_kind) {
                 Ok(gadget_id) => {
                     torchsnap_base::record!(
@@ -462,6 +522,9 @@ struct GadgetLoadContext<'a> {
         &'a torchsnap_gadget_services::gadget_source::source_registry::GadgetSourceRegistry,
     app_data_dir: &'a std::path::Path,
     prov_ctx: &'a crate::ProvisioningContext,
+    /// The system the app runs on; a gadget whose `platforms` leave it out
+    /// does not load.
+    system: Option<GadgetPlatform>,
 }
 
 impl<'a> GadgetLoadContext<'a> {
@@ -483,6 +546,7 @@ impl<'a> GadgetLoadContext<'a> {
             source_registry,
             app_data_dir,
             prov_ctx,
+            system: GadgetPlatform::current(),
         }
     }
 }

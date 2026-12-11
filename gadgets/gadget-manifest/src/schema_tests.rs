@@ -308,6 +308,27 @@ fn the_action_styles_of_the_schema_parse_and_no_other_does() {
     .expect_err("a style outside the set");
 }
 
+#[test]
+fn the_platform_values_of_the_schema_parse_and_no_other_does() {
+    let schema = schema();
+    let values: Vec<&str> = schema["values"]["gadget.platforms"]
+        .as_array()
+        .expect("platform values")
+        .iter()
+        .map(|value| value.as_str().expect("a string"))
+        .collect();
+    assert!(!values.is_empty());
+    for value in values {
+        let source = crate::test_helpers::minimal("").replacen(
+            "api = ",
+            &format!("platforms = [\"{value}\"]\napi = "),
+            1,
+        );
+        Manifest::parse(&source)
+            .unwrap_or_else(|error| panic!("{value}: {}", crate::chain::Chain(&error)));
+    }
+}
+
 // ----- the manifest that uses every key -------------------------------
 
 fn all_keys() -> String {

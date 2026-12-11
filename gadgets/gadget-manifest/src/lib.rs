@@ -32,6 +32,8 @@ pub mod chain;
 pub mod gadget_path;
 pub mod page;
 pub mod page_error;
+pub mod platforms;
+pub use platforms::{GadgetPlatform, in_words, runs_on};
 pub mod vars;
 
 mod error;
@@ -163,6 +165,12 @@ pub struct GadgetMeta {
     /// names the mismatch. The manifest must carry it: `cargo torchsnap
     /// build` writes it.
     pub api: String,
+
+    /// The systems the gadget runs on, `platforms = ["macos"]`. Empty when
+    /// the key is absent, which is every system; a list in a manifest
+    /// names at least one system.
+    #[serde(default, deserialize_with = "platforms::deserialize_platforms")]
+    pub platforms: Vec<GadgetPlatform>,
 }
 
 // =========================================================
@@ -590,7 +598,7 @@ pub(crate) const ROOT_KEYS: [&str; 7] = [
 ];
 
 /// The keys of `[gadget]` that the host reads, as their TOML names.
-pub(crate) const GADGET_KEYS: [&str; 7] = [
+pub(crate) const GADGET_KEYS: [&str; 8] = [
     "id",
     "name",
     "description",
@@ -598,6 +606,7 @@ pub(crate) const GADGET_KEYS: [&str; 7] = [
     "wasm",
     "icon",
     "api",
+    "platforms",
 ];
 
 /// The keys of the manifest's root and of its `[gadget]` table that no

@@ -5,7 +5,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.2.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.15"
+api = "0.16"
 
 [permissions]
 clipboard = true

@@ -5,4 +5,4 @@ description = "Test-only fixture: exports a lifecycle interface whose types diff
 version = "0.0.0"
 wasm = "changed_lifecycle_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.15"
+api = "0.16"

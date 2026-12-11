@@ -5,7 +5,7 @@ package test:query-only;
 
 /// A gadget that exports `lifecycle` and `query`.
 world query-only {
-  export torchsnap:gadget/lifecycle@0.15.0;
-  export torchsnap:gadget/query@0.15.0;
-  export torchsnap:gadget/gadget-events@0.15.0;
+  export torchsnap:gadget/lifecycle@0.16.0;
+  export torchsnap:gadget/query@0.16.0;
+  export torchsnap:gadget/gadget-events@0.16.0;
 }

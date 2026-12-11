@@ -9,12 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- For gadget authors: the manifest key `[gadget] platforms`, a list of
+  `"macos"` and `"linux"`, names the systems a gadget runs on. Without it
+  the gadget runs everywhere. On another system the gadget does not load,
+  Settings do not list it and the install review refuses it with "This
+  gadget runs on macOS only.". An empty list or an unknown value fails the
+  manifest load.
 - `--show-launcher` on the command line shows the launcher, whether
   Torchsnap is already running or starts with it. When the welcome is
   due at that start, the welcome opens instead.
 
 ### Changed
 
+- For gadget authors: the gadget API is at 0.16. A gadget built for 0.15
+  does not load: set `api = "0.16"` and build it again with
+  `cargo torchsnap build`.
 - For gadget authors: folders, paths and fixed values in a command rule
   cannot point into Torchsnap's cache folder
   (`~/Library/Caches/app.torchsnap`) or log folder

@@ -9,7 +9,7 @@ description = "Torchsnap's gadget installation: archive intake, review of the pe
 [dependencies]
 torchsnap-base = { path = "../torchsnap-base" }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }
-torchsnap-gadget-manifest = { version = "0.15.0", path = "../../gadgets/gadget-manifest" }
+torchsnap-gadget-manifest = { version = "0.16.0", path = "../../gadgets/gadget-manifest" }
 anyhow = "1"
 log = { version = "0.4.35", features = ["kv"] }
 plist = "1.8.0"
@@ -22,7 +22,7 @@ url = "2"
 libc = "0.2.186"
 
 [dev-dependencies]
-torchsnap-gadget-manifest = { version = "0.15.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
+torchsnap-gadget-manifest = { version = "0.16.0", path = "../../gadgets/gadget-manifest", features = ["test-support"] }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }

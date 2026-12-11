@@ -116,7 +116,7 @@ fn version_of(resolve: &Resolve) -> Option<String> {
 }
 
 /// The versions of the gadget package on both sides, such as `0.10.0`
-/// released and `0.15.0` live.
+/// released and `0.16.0` live.
 #[derive(Debug)]
 struct Versions {
     released: String,

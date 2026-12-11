@@ -5,7 +5,7 @@ description = "A month calendar with ISO week numbers"
 version = "0.1.0"
 wasm = "calendar_gadget.wasm"
 icon = "heroicons:calendar-days"
-api = "0.15"
+api = "0.16"
 
 # The calendar answers only behind its view's prefix.
 [query]

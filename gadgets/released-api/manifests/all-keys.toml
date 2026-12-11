@@ -10,6 +10,7 @@ version = "1.0.0"
 wasm = "all_keys.wasm"
 icon = "heroicons:beaker"
 api = "0.15"
+platforms = ["macos", "linux"]
 
 [settings]
 enabled = true

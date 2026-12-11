@@ -13,13 +13,15 @@ gadget exports and the types the exports share (ADR 0026). The Rust SDK
 types in front of them. When this guide and the WIT disagree, the WIT
 wins.
 
-The gadget API is at version 0.15: both packages, the SDK crate
+The gadget API is at version 0.16: both packages, the SDK crate
 `torchsnap-gadget-sdk` and the model crate `torchsnap-gadget-ui` are
-`0.15.0` (ADR 0026), and a manifest declares `api = "0.15"`. The cut from
-0.14 added `local-now` to `platform` (`time::local_now` in the SDK), the
-host's time with its UTC offset, so a gadget can tell the local date. A
-gadget built for 0.14 does not load: set `api = "0.15"` and build it
-again against the 0.15 SDK with `cargo torchsnap build`. The cut from
+`0.16.0` (ADR 0026), and a manifest declares `api = "0.16"`. The cut from
+0.15 added the manifest key `platforms` (see [`[gadget]`](#gadget-required)),
+which names the systems a gadget runs on. A gadget built for 0.15 does
+not load: set `api = "0.16"` and build it again against the 0.16 SDK with
+`cargo torchsnap build`. The cut from 0.14 to 0.15 added `local-now` to
+`platform` (`time::local_now` in the SDK), the host's time with its UTC
+offset, so a gadget can tell the local date. The cut from
 0.13 to 0.14 gave the `full`, `too-large` and `busy` cases of `sql-error`
 a text, like the other cases, so the error of a statement whose failure
 made SQLite roll back the transaction can say so (ADR 0070): code that
@@ -2707,7 +2709,8 @@ description = "Short one-liner"
 version     = "0.1.0"               # a semantic version
 wasm        = "mygadget_gadget.wasm" # gadget-relative path to the component
 icon        = "heroicons:bolt"       # or "emoji:🧮", a data URL, or a gadget-relative path to a WebP image
-api         = "0.15"                 # required; written by `cargo torchsnap build`
+api         = "0.16"                 # required; written by `cargo torchsnap build`
+platforms   = ["macos"]              # optional: the systems the gadget runs on
 ```
 
 There is no `prefixes` key: a manifest that has one does not load, and
@@ -2723,7 +2726,7 @@ Install an updated version of the gadget.", and the install review
 refuses it with the same sentence. A gadget built for a newer API than
 the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
-the versions: "built for gadget API 0.14, this Torchsnap needs 0.15,
+the versions: "built for gadget API 0.15, this Torchsnap needs 0.16,
 rebuild the gadget against the current SDK". A manifest without `api`
 does not load and says so (ADR 0056). A component that declares the
 host's `api` but imports another version of an interface fails to link
@@ -2735,6 +2738,14 @@ archive. A value that is not
 The host checks `api` before it parses the settings page and before it
 refuses a `prefixes` key, so a gadget for another API gets the version
 message and not a page or prefix error.
+
+`platforms` names the systems the gadget runs on: a list of `"macos"` and
+`"linux"`. Without the key the gadget runs on every system. An empty list
+or another value fails the manifest load. On a system the list leaves
+out, the host does not load the gadget: Settings do not list it, and its
+console holds one Info record saying so. The install review refuses it
+with "This gadget runs on macOS only.". The gadget's id and display name
+stay reserved all the same.
 
 An `icon` is one of four forms: `heroicons:<name>`, `emoji:<character>`
 (the character is drawn as text), a `data:image/<type>` URL, or a path to an image file. It shows in the settings sidebar and on
@@ -3997,7 +4008,7 @@ description = "Evaluate math expressions with history tracking"
 version = "0.1.0"
 wasm = "calculator_gadget.wasm"
 icon = "heroicons:calculator"
-api = "0.15"
+api = "0.16"
 
 [permissions]
 clipboard = true
@@ -4261,7 +4272,7 @@ description = "A month calendar with ISO week numbers"
 version = "0.1.0"
 wasm = "calendar_gadget.wasm"
 icon = "heroicons:calendar-days"
-api = "0.15"
+api = "0.16"
 
 [query]
 root = false

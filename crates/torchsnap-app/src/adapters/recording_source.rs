@@ -32,7 +32,7 @@ impl RecordingSource {
             version = "1.0.0"
             wasm = "pictured.wasm"
             icon = "{icon}"
-            api = "0.15"
+            api = "0.16"
             "#
         ))
         .expect("the manifest parses");

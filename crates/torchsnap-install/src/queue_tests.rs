@@ -334,7 +334,7 @@ fn a_name_that_looks_like_an_installed_gadget_is_rejected_in_the_review() {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.15"
+            api = "0.16"
         "#;
     let (_src, archive) = write_archive(manifest, &[("gadget.wasm", b"fake wasm")]);
 
@@ -348,6 +348,44 @@ fn a_name_that_looks_like_an_installed_gadget_is_rejected_in_the_review() {
     };
     assert!(reason.contains("looks like \"Gadget weather\""), "{reason}");
     assert_eq!(detail, &None);
+}
+
+#[test]
+fn a_gadget_for_another_system_is_rejected_in_the_review() {
+    let fixture = Fixture::started(RegisteredGadgets::default());
+    // The one system this build does not run on.
+    let (other, other_in_words) = if cfg!(target_os = "macos") {
+        ("linux", "Linux")
+    } else {
+        ("macos", "macOS")
+    };
+    let manifest = format!(
+        r#"
+            [gadget]
+            id = "weather"
+            name = "Weather"
+            description = "Forecasts"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+            api = "0.16"
+            platforms = ["{other}"]
+        "#
+    );
+    let (_src, archive) = write_archive(&manifest, &[("gadget.wasm", b"fake wasm")]);
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+        panic!("expected a ready request");
+    };
+    assert_eq!(
+        review.action,
+        ReviewAction::Reject {
+            reason: format!("This gadget runs on {other_in_words} only."),
+            detail: None,
+        }
+    );
 }
 
 #[test]
@@ -395,7 +433,7 @@ fn an_archive_without_its_component_fails_with_the_read_error() {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.15"
+            api = "0.16"
             "#,
         &[],
     );

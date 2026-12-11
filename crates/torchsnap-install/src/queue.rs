@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use anyhow::Context;
 use tokio::sync::watch;
 
-use super::decision::{InstallDecision, decide_install, name_problem};
+use super::decision::{InstallDecision, decide_install, name_problem, platform_problem};
 use super::intake::{InstallOrigin, archive_path};
 use super::pending::PendingChanges;
 use super::provenance::read_provenance;
@@ -41,7 +41,7 @@ use super::staging::{StagedArchive, StagingArea};
 use super::{GadgetInstaller, InstalledGadgetInfo, install_staged};
 use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
-use torchsnap_gadget_manifest::Manifest;
+use torchsnap_gadget_manifest::{GadgetPlatform, Manifest};
 
 /// Names one request of the install queue, from its submission until it is
 /// confirmed or dismissed.
@@ -125,6 +125,12 @@ fn decide(
         return decision;
     }
     if let Some(reason) = name_problem(context.installer.registered(), pending, manifest) {
+        return InstallDecision::Reject {
+            reason,
+            detail: None,
+        };
+    }
+    if let Some(reason) = platform_problem(manifest, GadgetPlatform::current()) {
         return InstallDecision::Reject {
             reason,
             detail: None,

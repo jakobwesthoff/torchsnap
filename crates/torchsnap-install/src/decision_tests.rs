@@ -4,7 +4,7 @@
 
 use super::*;
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_manifest::{Manifest, api};
+use torchsnap_gadget_manifest::{GadgetPlatform, Manifest, api};
 
 /// The manifest line of a gadget built for the minor after this host's.
 fn newer_api() -> String {
@@ -149,7 +149,7 @@ fn named(id: &str, name: &str) -> Manifest {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.15"
+            api = "0.16"
             "#
     ))
     .expect("test manifest parses")
@@ -646,4 +646,64 @@ fn non_user_gadgets_cannot_be_uninstalled() {
         };
         assert!(message.contains("only user-installed gadgets can be uninstalled"));
     }
+}
+
+#[test]
+fn a_gadget_without_platforms_runs_on_every_system() {
+    let incoming = manifest("1.0.0", "");
+
+    for system in [
+        Some(GadgetPlatform::Macos),
+        Some(GadgetPlatform::Linux),
+        None,
+    ] {
+        assert_eq!(platform_problem(&incoming, system), None, "{system:?}");
+    }
+}
+
+#[test]
+fn a_gadget_for_another_system_is_refused_with_the_sentence() {
+    let incoming = manifest_for(r#"["macos"]"#);
+
+    assert_eq!(
+        platform_problem(&incoming, Some(GadgetPlatform::Linux)),
+        Some("This gadget runs on macOS only.".to_owned())
+    );
+    assert_eq!(
+        platform_problem(&incoming, None),
+        Some("This gadget runs on macOS only.".to_owned())
+    );
+    assert_eq!(
+        platform_problem(&incoming, Some(GadgetPlatform::Macos)),
+        None
+    );
+}
+
+#[test]
+fn the_sentence_names_every_system_of_the_list() {
+    let incoming = manifest_for(r#"["macos", "linux"]"#);
+
+    assert_eq!(
+        platform_problem(&incoming, None),
+        Some("This gadget runs on macOS and Linux only.".to_owned())
+    );
+}
+
+/// A manifest that names `platforms`, a line of the `[gadget]` table.
+fn manifest_for(platforms: &str) -> Manifest {
+    let hosts_api = api::GADGET_PACKAGE_API.track();
+    Manifest::parse(&format!(
+        r#"
+            [gadget]
+            id = "weather"
+            name = "Weather"
+            description = "Forecasts"
+            version = "1.0.0"
+            wasm = "gadget.wasm"
+            icon = "heroicons:beaker"
+            api = "{hosts_api}"
+            platforms = {platforms}
+            "#
+    ))
+    .expect("test manifest parses")
 }

@@ -5,4 +5,4 @@ description = "Test-only fixture: exports a search interface whose types differ 
 version = "0.0.0"
 wasm = "changed_type_gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.15"
+api = "0.16"

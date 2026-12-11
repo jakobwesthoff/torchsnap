@@ -770,7 +770,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.15"
+api = "0.16"
 "#,
     )
     .expect("write manifest");
@@ -806,7 +806,7 @@ description = "fixture for runtime unit tests"
 version = "0.0.0"
 wasm = "gadget.wasm"
 icon = "heroicons:beaker"
-api = "0.15"
+api = "0.16"
 "#;
     let (dir, path) = torchsnap_gadget_services::gadget_source::test_helpers::write_archive(
         manifest,
