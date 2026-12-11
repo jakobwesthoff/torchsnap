@@ -1,0 +1,26 @@
+---
+title: "Decide which gadgets and wording Windows gets"
+kind: investigation
+component: gadgets
+status: needs-discussion
+horizon: someday
+origin: discussion
+tags: [windows, ux]
+---
+# Decide which gadgets and wording Windows gets
+
+Some of the app is written for macOS. `crates/torchsnap-builtin-gadgets/src/system_commands/mod.rs` offers no system commands on any system but macOS. The bundled Awake gadget (`gadgets/bundled.toml`) wraps a macOS tool, and the first Linux release hides it. The settings and the welcome window say Dock, menu bar and Finder; the Linux todos about that wording ("Show the macOS-only wording per platform", "Decide how labels that name Finder read on Linux") do not cover Windows. `Features` in `crates/torchsnap-platform/src/lib.rs` hides the settings rows of features a platform lacks.
+
+## Open questions
+
+- Which bundled gadgets work on Windows as they are, which need a Windows implementation and which stay hidden.
+- Which Windows system commands are worth offering.
+- How the wording reads on Windows (taskbar and notification area for the Dock and menu bar, Explorer for Finder).
+
+## Revisit when
+
+When Windows support starts.
+
+## Relations
+
+- Part of: [Support Windows](01M9H3QDA0EWFMJYT941029D2Y-support-windows.md)
