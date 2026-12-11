@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use crate::{PlatformSinks, ResourceName};
+use crate::{OverlayCreation, PlatformSinks, ResourceName};
 
 use super::{DisplayServer, LinuxSession};
 
@@ -33,4 +33,38 @@ fn the_session_holds_the_display_server_it_was_given() {
 #[test]
 fn the_default_session_has_no_display_server() {
     assert_eq!(LinuxSession::default().display, DisplayServer::None);
+}
+
+fn overlay_creation(display: DisplayServer) -> OverlayCreation {
+    let (_, main_thread) = super::build(
+        &LinuxSession::from_environment(display),
+        &PlatformSinks::discard(),
+    );
+    main_thread.overlay.creation()
+}
+
+#[test]
+fn a_session_with_a_display_server_opens_the_launcher_as_a_dialog() {
+    assert_eq!(
+        overlay_creation(DisplayServer::Wayland),
+        OverlayCreation::Dialog
+    );
+    assert_eq!(
+        overlay_creation(DisplayServer::X11),
+        OverlayCreation::Dialog
+    );
+}
+
+/// The unsupported overlay has no work area, so the launcher is closed
+/// again before it shows.
+#[test]
+fn a_headless_session_keeps_the_unsupported_overlay() {
+    let (_, main_thread) = super::build(&LinuxSession::default(), &PlatformSinks::discard());
+    assert_eq!(main_thread.overlay.creation(), OverlayCreation::Popup);
+    assert_eq!(
+        main_thread
+            .overlay
+            .work_area(Some(crate::Rect::new(0.0, 0.0, 800.0, 600.0))),
+        None
+    );
 }
