@@ -24,9 +24,13 @@ VERSION = "0.17.0"
 PASSWORD = "made-up-password-2208"
 KEY_TEXT = "MADE-UP-KEY-TEXT-9134"
 
+# The release recipes name `BUNDLE_OUT`, which `macos.just` defines. That
+# file is left out because its recipes are active on a Mac and need the
+# whole recipe tree.
 STUB_JUSTFILE = """\
+BUNDLE_OUT := "target/bundle"
+
 import 'just/release.just'
-import 'just/macos.just'
 """
 
 # What the recipe's container run leaves in `target/bundle`.
@@ -79,8 +83,7 @@ class ReleaseBuildLinuxTest(unittest.TestCase):
         write_executable(self.repo / "tools/linux-container", LINUX_CONTAINER)
         write_executable(self.repo / "tools/with-release-env", (REPO / "tools/with-release-env").read_text())
         (self.repo / "just").mkdir(exist_ok=True)
-        for name in ("release", "macos"):
-            shutil.copy(REPO / f"just/{name}.just", self.repo / f"just/{name}.just")
+        shutil.copy(REPO / "just/release.just", self.repo / "just/release.just")
         (self.repo / "Justfile").write_text(STUB_JUSTFILE)
         (self.repo / "Cargo.lock").write_text(
             f'[[package]]\nname = "torchsnap-app"\nversion = "{VERSION}"\n'
