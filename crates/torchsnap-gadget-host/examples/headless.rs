@@ -75,7 +75,11 @@ impl AppDiscovery for NoDesktop {
         Ok(Vec::new())
     }
 
-    fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
+    fn icon(
+        &self,
+        _app: &DiscoveredApp,
+    ) -> Result<Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>, AppDiscoveryError>
+    {
         Ok(None)
     }
 }
@@ -108,7 +112,8 @@ impl SettingsDiscovery for NoDesktop {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError> {
+    ) -> Result<Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>, SettingsDiscoveryError>
+    {
         Ok(None)
     }
 

@@ -9,17 +9,25 @@ use torchsnap_base::error::{Chain, find_source};
 use torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery as CoreAppDiscovery;
 use torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
 use torchsnap_platform::fake::Fake;
-use torchsnap_platform::{DiscoveredApp, PlatformError, SettingsPane};
+use torchsnap_platform::{DiscoveredApp, IconImage, PlatformError, SettingsPane};
 
 use super::*;
 
-fn png(side: u32) -> Vec<u8> {
+fn png(side: u32) -> IconImage {
     let image = image::RgbaImage::from_pixel(side, side, image::Rgba([1, 2, 3, 255]));
     let mut bytes = Cursor::new(Vec::new());
     image
         .write_to(&mut bytes, image::ImageFormat::Png)
         .expect("encode a PNG");
-    bytes.into_inner()
+    IconImage::Png(bytes.into_inner())
+}
+
+/// The picture of an icon the adapter hands out.
+fn picture(icon: SystemIcon) -> DynamicImage {
+    match icon {
+        SystemIcon::Picture(picture) => picture,
+        SystemIcon::TemplateIcon(svg) => panic!("a template icon: {}", svg.display()),
+    }
 }
 
 fn safari() -> DiscoveredApp {
@@ -110,16 +118,68 @@ fn an_app_icon_is_the_decoded_file_icon_at_the_cache_size() {
     let apps = apps_of(&fake);
     let app = apps.discover().expect("listed").remove(0);
 
-    let icon = apps.icon(&app).expect("drawn").expect("an icon");
+    let icon = picture(apps.icon(&app).expect("drawn").expect("an icon"));
 
     assert_eq!((icon.width(), icon.height()), (4, 4));
     assert!(
         fake.calls().contains(&format!(
-            "Icons::file_icon_png /Applications/Safari.app {ICON_SIZE}"
+            "Icons::file_icon /Applications/Safari.app {ICON_SIZE}"
         )),
         "{:?}",
         fake.calls()
     );
+}
+
+#[test]
+fn a_template_icon_is_handed_on_as_its_svg_file() {
+    let fake = Fake::new();
+    fake.state().apps = vec![safari()];
+    let svg = PathBuf::from("/usr/share/icons/Adwaita/symbolic/apps/safari-symbolic.svg");
+    fake.state().file_icons.insert(
+        PathBuf::from("/Applications/Safari.app"),
+        IconImage::TemplateIcon(svg.clone()),
+    );
+    let apps = apps_of(&fake);
+    let app = apps.discover().expect("listed").remove(0);
+
+    let icon = apps.icon(&app).expect("found").expect("an icon");
+
+    assert!(
+        matches!(&icon, SystemIcon::TemplateIcon(file) if *file == svg),
+        "{icon:?}"
+    );
+}
+
+#[test]
+fn a_template_icon_is_no_picture_where_a_picture_is_needed() {
+    let fake = Fake::new();
+    fake.state().file_icons.insert(
+        PathBuf::from("/usr/share/applications/org.gnome.Terminal.desktop"),
+        IconImage::TemplateIcon(PathBuf::from("/icons/terminal-symbolic.svg")),
+    );
+
+    let error = file_icon(
+        fake.platform().icons.as_ref(),
+        Path::new("/usr/share/applications/org.gnome.Terminal.desktop"),
+    )
+    .expect_err("no picture");
+
+    assert_eq!(
+        error.to_string(),
+        "the icon of /usr/share/applications/org.gnome.Terminal.desktop is the template icon \
+         /icons/terminal-symbolic.svg, which is no picture"
+    );
+}
+
+#[test]
+fn the_icon_theme_is_the_platforms() {
+    let fake = Fake::new();
+    assert_eq!(apps_of(&fake).icon_theme(), None);
+
+    fake.state().icon_theme = Some("Adwaita".to_owned());
+
+    assert_eq!(apps_of(&fake).icon_theme().as_deref(), Some("Adwaita"));
+    assert_eq!(panes_of(&fake).icon_theme().as_deref(), Some("Adwaita"));
 }
 
 #[test]
@@ -168,10 +228,12 @@ fn a_pane_icon_is_drawn_from_its_bundle() {
     let panes = panes_of(&fake);
     let pane = panes.discover().expect("listed").remove(0);
 
-    let icon = panes
-        .icon(&pane.icon_source)
-        .expect("drawn")
-        .expect("an icon");
+    let icon = picture(
+        panes
+            .icon(&pane.icon_source)
+            .expect("drawn")
+            .expect("an icon"),
+    );
 
     assert_eq!((icon.width(), icon.height()), (2, 2));
 }

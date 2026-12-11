@@ -369,24 +369,24 @@ fn a_fixture_without_panes_asks_the_system_for_none() {
 fn the_icon_log_counts_every_request_and_keeps_the_first_failure() {
     struct DrawsOnlyFirst;
     impl Icons for DrawsOnlyFirst {
-        fn file_icon_png(
+        fn file_icon(
             &self,
             path: &std::path::Path,
             _size: u32,
-        ) -> torchsnap_platform::PlatformResult<Vec<u8>> {
+        ) -> torchsnap_platform::PlatformResult<torchsnap_platform::IconImage> {
             if path.ends_with("first.app") {
-                Ok(vec![1])
+                Ok(torchsnap_platform::IconImage::Png(vec![1]))
             } else {
-                Err(PlatformError::failed("Icons::file_icon_png", "no icon"))
+                Err(PlatformError::failed("Icons::file_icon", "no icon"))
             }
         }
     }
     let (icons, log): (LoggedIcons, Arc<IconLog>) = LoggedIcons::new(Arc::new(DrawsOnlyFirst));
 
-    assert!(icons.file_icon_png("/first.app".as_ref(), 8).is_ok());
+    assert!(icons.file_icon("/first.app".as_ref(), 8).is_ok());
     assert_eq!(log.failure(), None);
-    assert!(icons.file_icon_png("/second.app".as_ref(), 8).is_err());
-    assert!(icons.file_icon_png("/third.app".as_ref(), 8).is_err());
+    assert!(icons.file_icon("/second.app".as_ref(), 8).is_err());
+    assert!(icons.file_icon("/third.app".as_ref(), 8).is_err());
 
     assert_eq!(log.requested(), 3);
     let failure = log.failure().expect("the second request failed");
@@ -534,12 +534,12 @@ fn a_scene_whose_app_is_missing_fails_instead_of_drawing_a_wrong_icon() {
 fn a_scene_whose_icon_cannot_be_drawn_fails_naming_the_app() {
     struct DrawsNothing;
     impl Icons for DrawsNothing {
-        fn file_icon_png(
+        fn file_icon(
             &self,
             _path: &std::path::Path,
             _size: u32,
-        ) -> torchsnap_platform::PlatformResult<Vec<u8>> {
-            Err(PlatformError::failed("Icons::file_icon_png", "no icon"))
+        ) -> torchsnap_platform::PlatformResult<torchsnap_platform::IconImage> {
+            Err(PlatformError::failed("Icons::file_icon", "no icon"))
         }
     }
     let source = SystemSource {

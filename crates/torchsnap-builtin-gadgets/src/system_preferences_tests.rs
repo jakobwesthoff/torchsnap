@@ -45,7 +45,7 @@ impl SettingsDiscovery for FakeDiscovery {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
         Ok(None)
     }
 
@@ -303,8 +303,10 @@ impl SettingsDiscovery for ScriptedPanes {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError> {
-        Ok(Some(image::DynamicImage::new_rgba8(16, 16)))
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
+        Ok(Some(crate::platform::icon::SystemIcon::Picture(
+            image::DynamicImage::new_rgba8(16, 16),
+        )))
     }
 
     fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
@@ -568,7 +570,7 @@ impl SettingsDiscovery for PanicsOnce {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
         Ok(None)
     }
 
@@ -607,5 +609,55 @@ fn a_rescan_after_a_panicking_discovery_still_runs() {
     assert_eq!(
         rescan(&gadget).notice.as_deref(),
         Some("Found 1 settings pane")
+    );
+}
+
+/// Every pane's icon is the template icon `svg`.
+struct TemplatePanes {
+    svg: PathBuf,
+}
+
+impl SettingsDiscovery for TemplatePanes {
+    fn discover(&self) -> Result<Vec<SettingsPane>, SettingsDiscoveryError> {
+        Ok(Vec::new())
+    }
+
+    fn icon(
+        &self,
+        _source: &std::path::Path,
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
+        Ok(Some(crate::platform::icon::SystemIcon::TemplateIcon(
+            self.svg.clone(),
+        )))
+    }
+
+    fn icon_theme(&self) -> Option<String> {
+        Some("Adwaita".to_owned())
+    }
+
+    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
+        Ok(format!("fake:{pane_id}"))
+    }
+}
+
+#[test]
+fn a_pane_with_a_template_icon_shows_its_svg() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let cache = IconCache::new(dir.path().to_path_buf());
+    let svg = PathBuf::from("/usr/share/icons/Adwaita/symbolic/devices/display-symbolic.svg");
+    let mut panes = [pane("Displays")];
+
+    let keys = cache_pane_icons(&cache, &TemplatePanes { svg: svg.clone() }, &mut panes);
+
+    assert_eq!(
+        panes[0].icon_path.as_deref(),
+        Some(torchsnap_gadget_services::images::icons::template_icon_url(&svg).as_str())
+    );
+    assert_eq!(
+        keys,
+        HashSet::from([crate::platform::icon::icon_key(
+            &panes[0].id,
+            Some("Adwaita")
+        )])
     );
 }

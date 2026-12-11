@@ -14,10 +14,11 @@ use std::sync::{Arc, Mutex};
 use anyhow::Context;
 use image::DynamicImage;
 use torchsnap_builtin_gadgets::platform::app_discovery::{self as core_apps, AppDiscoveryError};
+use torchsnap_builtin_gadgets::platform::icon::SystemIcon;
 use torchsnap_builtin_gadgets::platform::settings_discovery::{
     self as core_panes, SettingsDiscoveryError,
 };
-use torchsnap_platform::{AppDiscovery, Icons, SettingsDiscovery};
+use torchsnap_platform::{AppDiscovery, IconImage, Icons, SettingsDiscovery};
 
 /// The side in pixels icons are drawn at: the size core's icon cache
 /// stores them at (`TARGET_SIZE` in `icons/icon_processing.rs`).
@@ -56,10 +57,14 @@ impl core_apps::AppDiscovery for PlatformApps {
     fn icon(
         &self,
         app: &core_apps::DiscoveredApp,
-    ) -> Result<Option<DynamicImage>, AppDiscoveryError> {
-        file_icon(self.icons.as_ref(), &app.path)
+    ) -> Result<Option<SystemIcon>, AppDiscoveryError> {
+        system_icon(self.icons.as_ref(), &app.path)
             .map(Some)
             .map_err(|error| AppDiscoveryError::Icon(error.into()))
+    }
+
+    fn icon_theme(&self) -> Option<String> {
+        self.icons.icon_theme()
     }
 }
 
@@ -104,10 +109,14 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
             .collect())
     }
 
-    fn icon(&self, source: &Path) -> Result<Option<DynamicImage>, SettingsDiscoveryError> {
-        file_icon(self.icons.as_ref(), source)
+    fn icon(&self, source: &Path) -> Result<Option<SystemIcon>, SettingsDiscoveryError> {
+        system_icon(self.icons.as_ref(), source)
             .map(Some)
             .map_err(|error| SettingsDiscoveryError::Icon(error.into()))
+    }
+
+    fn icon_theme(&self) -> Option<String> {
+        self.icons.icon_theme()
     }
 
     fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
@@ -124,12 +133,31 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
     }
 }
 
-/// The icon Finder shows for `path`, decoded for core's icon cache.
+/// The platform's icon for `path`: a picture decoded for core's icon
+/// cache, or a template icon as its SVG file.
+fn system_icon(icons: &dyn Icons, path: &Path) -> anyhow::Result<SystemIcon> {
+    match icons
+        .file_icon(path, ICON_SIZE)
+        .with_context(|| format!("draw the icon of {}", path.display()))?
+    {
+        IconImage::Png(png) => image::load_from_memory(&png)
+            .map(SystemIcon::Picture)
+            .with_context(|| format!("decode the icon of {}", path.display())),
+        IconImage::TemplateIcon(svg) => Ok(SystemIcon::TemplateIcon(svg)),
+    }
+}
+
+/// The platform's icon for `path` as a picture, for an icon that must
+/// be one: a template icon has no colours of its own to show.
 pub(super) fn file_icon(icons: &dyn Icons, path: &Path) -> anyhow::Result<DynamicImage> {
-    let png = icons
-        .file_icon_png(path, ICON_SIZE)
-        .with_context(|| format!("draw the icon of {}", path.display()))?;
-    image::load_from_memory(&png).with_context(|| format!("decode the icon of {}", path.display()))
+    match system_icon(icons, path)? {
+        SystemIcon::Picture(picture) => Ok(picture),
+        SystemIcon::TemplateIcon(svg) => anyhow::bail!(
+            "the icon of {} is the template icon {}, which is no picture",
+            path.display(),
+            svg.display()
+        ),
+    }
 }
 
 #[cfg(test)]

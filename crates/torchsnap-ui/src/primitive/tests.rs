@@ -61,6 +61,8 @@ struct TestHost {
     overlay: bool,
     /// When the bars of the tree's scroll views show.
     scrollbars: ScrollbarVisibility,
+    /// The SVG file every picture icon is the template icon of.
+    template_icon: Option<std::path::PathBuf>,
 }
 
 impl TestHost {
@@ -133,6 +135,10 @@ impl TreeOwner<String> for TestHost {
     fn icon_image(&self, _: &Icon, side: f32) -> Picture {
         self.icon_sides.borrow_mut().push(side);
         self.picture()
+    }
+
+    fn template_icon(&self, _: &Icon) -> Option<std::path::PathBuf> {
+        self.template_icon.clone()
     }
 
     fn document(
@@ -2611,6 +2617,22 @@ fn a_picture_icon_on_its_way_shows_the_placeholder_in_its_box_after_the_wait(
     let painted = painted_in(cx, placeholder_tint());
     assert_eq!(painted.len(), 1, "{painted:?}");
     assert_eq!(painted[0].size, gpui::size(px(20.0), px(20.0)));
+}
+
+#[gpui::test]
+fn a_template_icon_is_drawn_from_its_svg_and_never_waits_for_a_picture(cx: &mut TestAppContext) {
+    cx.update(|cx| Theme::set_reduce_motion(true, cx));
+    let host = Rc::new(TestHost {
+        template_icon: Some("/usr/share/icons/display-symbolic.svg".into()),
+        ..TestHost::default()
+    });
+    let cx = draw(cx, Rc::clone(&host), framed_picture_icon());
+    past_the_wait(cx);
+    assert!(painted_in(cx, placeholder_tint()).is_empty());
+    assert!(
+        host.icon_sides.borrow().is_empty(),
+        "no picture was asked for"
+    );
 }
 
 #[gpui::test]

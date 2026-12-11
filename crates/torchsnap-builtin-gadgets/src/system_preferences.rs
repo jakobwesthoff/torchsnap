@@ -32,6 +32,7 @@ use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 use anyhow::Context;
 
+use crate::platform::icon::{entry_icon, icon_key};
 use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_services::host_api::commands::types::{
@@ -175,11 +176,13 @@ fn cache_pane_icons(
     panes: &mut [SettingsPane],
 ) -> HashSet<StorageKey> {
     let mut valid_keys = HashSet::with_capacity(panes.len());
+    let theme = discovery.icon_theme();
 
     for pane in panes.iter_mut() {
-        let key = StorageKey::new(&pane.id);
+        let key = icon_key(&pane.id, theme.as_deref());
 
-        if let Some(path) = icon_cache.ensure_icon(
+        if let Some(path) = entry_icon(
+            icon_cache,
             &ID,
             &key,
             None, // System icons don't change between OS updates.

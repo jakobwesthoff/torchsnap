@@ -37,6 +37,7 @@ use torchsnap_ui_kit::Icon;
 use anyhow::Context;
 
 use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
+use crate::platform::icon::{entry_icon, icon_key};
 use torchsnap_base::time::now_unix_seconds;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
@@ -373,17 +374,21 @@ fn extract_icons(
     apps: &mut [DiscoveredApp],
 ) -> HashSet<StorageKey> {
     let mut valid_keys = HashSet::with_capacity(apps.len());
+    let theme = discovery.icon_theme();
 
     for app in apps.iter_mut() {
-        let key = StorageKey::new(&format!(
-            "{}:{}",
-            app.path.display(),
-            app.bundle_id.as_deref().unwrap_or("")
-        ));
+        let key = icon_key(
+            &format!(
+                "{}:{}",
+                app.path.display(),
+                app.bundle_id.as_deref().unwrap_or("")
+            ),
+            theme.as_deref(),
+        );
 
         let source_mtime = torchsnap_gadget_services::images::icons::source_mtime(&app.path);
 
-        if let Some(path) = icon_cache.ensure_icon(&ID, &key, source_mtime, || {
+        if let Some(path) = entry_icon(icon_cache, &ID, &key, source_mtime, || {
             discovery
                 .icon(app)
                 .context("draw the icon of an application")

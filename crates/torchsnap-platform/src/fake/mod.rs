@@ -33,7 +33,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::{
-    Alert, DiscoveredApp, Features, HotKey, HotkeyBinding, InstanceRole, KeyCode,
+    Alert, DiscoveredApp, Features, HotKey, HotkeyBinding, IconImage, InstanceRole, KeyCode,
     MainThreadPlatform, OverlayCreation, Platform, PlatformError, PlatformResult, Rect, Screen,
     SettingsPane, TrayMenuItem,
 };
@@ -103,7 +103,8 @@ pub struct FakeState {
     pub bundle_errors: BTreeMap<&'static str, ErrorFactory>,
     pub apps: Vec<DiscoveredApp>,
     pub settings_panes: Vec<SettingsPane>,
-    pub file_icons: HashMap<PathBuf, Vec<u8>>,
+    pub file_icons: HashMap<PathBuf, IconImage>,
+    pub icon_theme: Option<String>,
     /// The path of each application by its bundle identifier.
     pub applications: HashMap<String, PathBuf>,
     /// What each AppleScript answers with, by its text.
@@ -170,6 +171,7 @@ impl Default for FakeState {
             apps: Vec::new(),
             settings_panes: Vec::new(),
             file_icons: HashMap::new(),
+            icon_theme: None,
             applications: HashMap::new(),
             script_outputs: HashMap::new(),
             clipboard_types: BTreeSet::new(),

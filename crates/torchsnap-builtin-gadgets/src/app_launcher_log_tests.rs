@@ -38,7 +38,10 @@ impl AppDiscovery for FixedDiscovery {
             .collect())
     }
 
-    fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
+    fn icon(
+        &self,
+        _app: &DiscoveredApp,
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
         Ok(None)
     }
 }
@@ -50,7 +53,10 @@ impl AppDiscovery for Failing {
         Err(AppDiscoveryError::Scan("mdfind timed out".into()))
     }
 
-    fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
+    fn icon(
+        &self,
+        _app: &DiscoveredApp,
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
         Ok(None)
     }
 }
@@ -62,7 +68,10 @@ impl AppDiscovery for PanickingWith {
         panic!("{}", self.0);
     }
 
-    fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
+    fn icon(
+        &self,
+        _app: &DiscoveredApp,
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
         Ok(None)
     }
 }

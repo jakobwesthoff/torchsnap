@@ -124,8 +124,13 @@ impl AppDiscovery for ScriptedDiscovery {
             .unwrap_or_else(|| Err(AppDiscoveryError::Scan("script exhausted".into())))
     }
 
-    fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
-        Ok(Some(image::DynamicImage::new_rgba8(16, 16)))
+    fn icon(
+        &self,
+        _app: &DiscoveredApp,
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+        Ok(Some(crate::platform::icon::SystemIcon::Picture(
+            image::DynamicImage::new_rgba8(16, 16),
+        )))
     }
 }
 
@@ -528,7 +533,10 @@ impl AppDiscovery for PanickingDiscovery {
         panic!("discovery panics on purpose");
     }
 
-    fn icon(&self, _app: &DiscoveredApp) -> Result<Option<image::DynamicImage>, AppDiscoveryError> {
+    fn icon(
+        &self,
+        _app: &DiscoveredApp,
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
         Ok(None)
     }
 }
@@ -1083,4 +1091,63 @@ fn a_panicking_rescan_releases_the_refresh_flag() {
         !a_discovery_runs(&gadget),
         "the refresh flag stays set after a panic"
     );
+}
+
+/// Every app's icon is `icon`, drawn from `theme`.
+struct ThemedIcons {
+    icon: crate::platform::icon::SystemIcon,
+    theme: Option<String>,
+}
+
+impl AppDiscovery for ThemedIcons {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+        Ok(Vec::new())
+    }
+
+    fn icon(
+        &self,
+        _app: &DiscoveredApp,
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+        Ok(Some(self.icon.clone()))
+    }
+
+    fn icon_theme(&self) -> Option<String> {
+        self.theme.clone()
+    }
+}
+
+#[test]
+fn an_app_with_a_template_icon_shows_its_svg_and_caches_nothing() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let cache = IconCache::new(dir.path().to_path_buf());
+    let svg = PathBuf::from("/usr/share/icons/Adwaita/symbolic/apps/terminal-symbolic.svg");
+    let discovery = ThemedIcons {
+        icon: crate::platform::icon::SystemIcon::TemplateIcon(svg.clone()),
+        theme: Some("Adwaita".to_owned()),
+    };
+    let mut apps = [app("Terminal")];
+
+    extract_icons(&cache, &discovery, &mut apps);
+
+    assert_eq!(
+        apps[0].icon_path.as_deref(),
+        Some(torchsnap_gadget_services::images::icons::template_icon_url(&svg).as_str())
+    );
+    assert!(files_below(dir.path()).is_empty());
+}
+
+#[test]
+fn another_icon_theme_draws_the_icons_again_under_other_keys() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let cache = IconCache::new(dir.path().to_path_buf());
+    let in_theme = |theme: &str| ThemedIcons {
+        icon: crate::platform::icon::SystemIcon::Picture(image::DynamicImage::new_rgba8(16, 16)),
+        theme: Some(theme.to_owned()),
+    };
+
+    let adwaita = extract_icons(&cache, &in_theme("Adwaita"), &mut [app("Files")]);
+    let papirus = extract_icons(&cache, &in_theme("Papirus"), &mut [app("Files")]);
+
+    assert!(adwaita.is_disjoint(&papirus));
+    assert_eq!(files_below(dir.path()).len(), 2);
 }

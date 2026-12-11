@@ -40,7 +40,7 @@ impl torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery for NoApps
         &self,
         _app: &torchsnap_builtin_gadgets::platform::app_discovery::DiscoveredApp,
     ) -> Result<
-        Option<image::DynamicImage>,
+        Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>,
         torchsnap_builtin_gadgets::platform::app_discovery::AppDiscoveryError,
     > {
         Ok(None)
@@ -86,7 +86,7 @@ impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery 
         &self,
         _source: &Path,
     ) -> Result<
-        Option<image::DynamicImage>,
+        Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>,
         torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError,
     > {
         Ok(None)

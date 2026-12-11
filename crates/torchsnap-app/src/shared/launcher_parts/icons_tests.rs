@@ -63,3 +63,19 @@ fn a_picture_that_does_not_decode_is_logged_with_the_cause() {
         records[0].message
     );
 }
+
+#[test]
+fn only_an_asset_icon_under_the_template_scheme_is_a_template_icon() {
+    let svg = Path::new("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg");
+    let template = Icon::AssetIcon(torchsnap_gadget_services::images::icons::template_icon_url(
+        svg,
+    ));
+    assert_eq!(template_icon_file(&template), Some(svg));
+    for other in [
+        Icon::AssetIcon("/cache/app.webp".into()),
+        Icon::HeroIcon("cog".into()),
+        Icon::DataUrl("data:image/png;base64,AA==".into()),
+    ] {
+        assert_eq!(template_icon_file(&other), None, "{other:?}");
+    }
+}

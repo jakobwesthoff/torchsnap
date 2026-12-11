@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 
 use torchsnap_base::error::Cause;
 
+use super::icon::SystemIcon;
+
 /// Why a settings pane scan, an icon or a pane URL failed.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsDiscoveryError {
@@ -64,10 +66,17 @@ pub trait SettingsDiscovery: Send + Sync {
     /// support on macOS) is handled by the implementation.
     fn discover(&self) -> Result<Vec<SettingsPane>, SettingsDiscoveryError>;
 
-    /// Get the icon of a settings pane as a decoded image, from the
-    /// `icon_source` that `discover` stored on the pane. Returns
-    /// `Ok(None)` if no icon is available.
-    fn icon(&self, source: &Path) -> Result<Option<image::DynamicImage>, SettingsDiscoveryError>;
+    /// The icon of a settings pane, from the `icon_source` that
+    /// `discover` stored on the pane. Returns `Ok(None)` if no icon is
+    /// available.
+    fn icon(&self, source: &Path) -> Result<Option<SystemIcon>, SettingsDiscoveryError>;
+
+    /// The icon theme `icon` draws from now, if icons have one. The
+    /// gadget keys its cached icons by it, so a theme change draws them
+    /// again.
+    fn icon_theme(&self) -> Option<String> {
+        None
+    }
 
     /// The URL that opens the pane with this id (`SettingsPane::id`),
     /// for example `x-apple.systempreferences:<id>`. The gadget hands

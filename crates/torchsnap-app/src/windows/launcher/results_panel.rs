@@ -26,7 +26,7 @@ use super::inline_owner::InlineOwner;
 use super::inline_view::{self, InlineFrame};
 use super::results::{Hovered, ROW_HEIGHT};
 use super::{FooterLevel, FooterLine, Launcher, Runnable, ShownInline, Stop, session};
-use crate::shared::launcher_parts::icons::{IconKey, IconState};
+use crate::shared::launcher_parts::icons::{IconKey, IconState, template_icon_file};
 use crate::shared::launcher_parts::{LauncherFooter, ResultRow};
 use crate::views::owner;
 
@@ -362,6 +362,10 @@ impl Launcher {
             // The host rewrites an app icon into an asset icon before the
             // launcher gets it.
             Some(Icon::AppIcon(_)) => return fallback(),
+            // The row draws a template icon from its file.
+            Some(template @ Icon::AssetIcon(_)) if template_icon_file(template).is_some() => {
+                return (template.clone(), None);
+            }
             Some(asset @ Icon::AssetIcon(path)) => (asset, Icon::AssetIcon(path.clone())),
             Some(asset @ Icon::DataUrl(url)) => (asset, Icon::DataUrl(url.clone())),
         };

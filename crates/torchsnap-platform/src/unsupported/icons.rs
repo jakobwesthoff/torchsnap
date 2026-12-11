@@ -4,14 +4,14 @@
 
 use std::path::Path;
 
-use crate::{Icons, PlatformError, PlatformResult};
+use crate::{IconImage, Icons, PlatformError, PlatformResult};
 
 use super::Unsupported;
 
 impl Icons for Unsupported {
-    fn file_icon_png(&self, _path: &Path, _size: u32) -> PlatformResult<Vec<u8>> {
+    fn file_icon(&self, _path: &Path, _size: u32) -> PlatformResult<IconImage> {
         Err(PlatformError::Unsupported {
-            operation: "Icons::file_icon_png",
+            operation: "Icons::file_icon",
         })
     }
 }

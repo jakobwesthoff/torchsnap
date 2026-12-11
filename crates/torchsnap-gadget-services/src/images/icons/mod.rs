@@ -15,8 +15,10 @@
 mod app_icon;
 mod icon_cache;
 mod icon_processing;
+mod template_icon;
 
 pub use app_icon::{AppIconResolver, AppLookup, ResolveAppIcon};
 pub use icon_cache::IconCache;
 pub use icon_cache::source_mtime;
 pub use icon_processing::process_icon;
+pub use template_icon::{template_icon_file, template_icon_url};

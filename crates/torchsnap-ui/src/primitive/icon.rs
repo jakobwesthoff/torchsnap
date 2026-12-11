@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! An `icon`: a Heroicon in its colour per state, an emoji, or a picture
-//! from the owner, which shows the placeholder of a picture until it is
-//! there. A spin of the `animate` above turns a Heroicon.
+//! An `icon`: a Heroicon in its colour per state, an emoji, a template
+//! icon from the owner in the icon's colour, or a picture from the owner,
+//! which shows the placeholder of a picture until it is there. A spin of
+//! the `animate` above turns a Heroicon.
 
 use std::rc::Rc;
 use std::time::Duration;
@@ -80,6 +81,11 @@ pub(super) fn render<A: Clone + 'static>(
             .justify_center()
             .text_size(px(style::emoji_size(props.size)))
             .child(SharedString::from(emoji.clone()))
+            .into_any_element(),
+        other if let Some(svg_file) = owner.template_icon(other) => svg()
+            .external_path(svg_file.to_string_lossy().into_owned())
+            .size(side)
+            .text_color(colour)
             .into_any_element(),
         other => match owner.icon_image(other, f32::from(side)) {
             super::Picture::Ready(image) => img(image).size(side).into_any_element(),

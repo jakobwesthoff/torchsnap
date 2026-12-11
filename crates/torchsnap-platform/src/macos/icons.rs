@@ -11,24 +11,24 @@ use objc2::AnyThread;
 use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSWorkspace};
 use objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
-use crate::{Icons, PlatformError, PlatformResult};
+use crate::{IconImage, Icons, PlatformError, PlatformResult};
 
 pub struct MacIcons;
 
 impl Icons for MacIcons {
-    /// The representation AppKit picks for `size` x `size` pixels.
-    fn file_icon_png(&self, path: &Path, size: u32) -> PlatformResult<Vec<u8>> {
+    /// The representation AppKit picks for `size` x `size` pixels, as PNG.
+    fn file_icon(&self, path: &Path, size: u32) -> PlatformResult<IconImage> {
         // Icon passes loop over every app and pane on a worker thread that
         // has no run loop to drain its autorelease pool. Without a pool per
         // icon, the images and bitmap objects AppKit autoreleases while
         // drawing all stay alive until the thread ends.
-        objc2::rc::autoreleasepool(|_| Self::draw_png(path, size))
+        objc2::rc::autoreleasepool(|_| Self::draw_png(path, size)).map(IconImage::Png)
     }
 }
 
 impl MacIcons {
     fn draw_png(path: &Path, size: u32) -> PlatformResult<Vec<u8>> {
-        const OPERATION: &str = "Icons::file_icon_png";
+        const OPERATION: &str = "Icons::file_icon";
         let workspace = NSWorkspace::sharedWorkspace();
         let image = workspace.iconForFile(&NSString::from_str(&path.to_string_lossy()));
         let side = f64::from(size);

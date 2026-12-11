@@ -451,10 +451,15 @@ impl LauncherPort for MockLauncher {
         };
         let path = std::path::Path::new(path);
         if path.extension().is_some_and(|ext| ext == "app") {
+            // 72x72 pixels: a 36 pt row icon at 2x.
+            let torchsnap_platform::IconImage::Png(bytes) =
+                self.platform.icons.file_icon(path, 72).ok()?
+            else {
+                return None;
+            };
             return Some(IconBytes {
                 format: IconFormat::Png,
-                // 72x72 pixels: a 36 pt row icon at 2x.
-                bytes: self.platform.icons.file_icon_png(path, 72).ok()?,
+                bytes,
             });
         }
         let format = IconFormat::from_extension(path.extension()?.to_str()?)?;

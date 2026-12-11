@@ -18,7 +18,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_platform::{
-    ApplicationLookup, DiscoveredApp, Icons, PlatformResult, SettingsDiscovery, SettingsPane,
+    ApplicationLookup, DiscoveredApp, IconImage, Icons, PlatformResult, SettingsDiscovery,
+    SettingsPane,
 };
 
 /// An app the picture lists, as the user's Applications folder would show
@@ -175,8 +176,8 @@ impl SystemSource {
 struct OneIcon(Vec<u8>);
 
 impl Icons for OneIcon {
-    fn file_icon_png(&self, _path: &Path, _size: u32) -> PlatformResult<Vec<u8>> {
-        Ok(self.0.clone())
+    fn file_icon(&self, _path: &Path, _size: u32) -> PlatformResult<IconImage> {
+        Ok(IconImage::Png(self.0.clone()))
     }
 }
 
@@ -243,8 +244,8 @@ impl LoggedIcons {
 }
 
 impl Icons for LoggedIcons {
-    fn file_icon_png(&self, path: &Path, size: u32) -> PlatformResult<Vec<u8>> {
-        let drawn = self.inner.file_icon_png(path, size);
+    fn file_icon(&self, path: &Path, size: u32) -> PlatformResult<IconImage> {
+        let drawn = self.inner.file_icon(path, size);
         if let Err(error) = &drawn {
             self.log
                 .failure

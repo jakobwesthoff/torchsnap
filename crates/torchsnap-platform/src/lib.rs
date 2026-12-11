@@ -353,10 +353,29 @@ pub trait SettingsDiscovery: Send + Sync {
     fn panes(&self) -> PlatformResult<Vec<SettingsPane>>;
 }
 
+/// An icon as [`Icons`] hands it out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IconImage {
+    /// A picture in its own colours, as PNG.
+    Png(Vec<u8>),
+    /// A one-colour SVG file that the UI fills with its text colour, such
+    /// as a freedesktop `-symbolic` icon. It is drawn by the UI, never
+    /// into a picture.
+    TemplateIcon(PathBuf),
+}
+
 /// File and app icons as the system draws them.
 pub trait Icons: Send + Sync {
-    /// The icon Finder shows for `path`, as PNG of `size` points square.
-    fn file_icon_png(&self, path: &Path, size: u32) -> PlatformResult<Vec<u8>>;
+    /// The icon for `path`, `size` pixels square where it is a picture.
+    /// macOS: the icon Finder shows, as PNG. Linux: for a `.desktop` file,
+    /// the icon its `Icon=` key names in the current icon theme.
+    fn file_icon(&self, path: &Path, size: u32) -> PlatformResult<IconImage>;
+
+    /// The name of the icon theme [`Icons::file_icon`] draws from now.
+    /// `None` where icons have no theme (macOS).
+    fn icon_theme(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Facts about the running system.

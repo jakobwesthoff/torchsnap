@@ -82,3 +82,20 @@ fn the_owner_gives_a_picture_the_launcher_has_not_decoded_as_on_its_way() {
         Picture::Loading
     ));
 }
+
+#[test]
+fn the_row_hands_out_a_template_icons_svg_and_nothing_for_others() {
+    let owner = RowOwner {
+        selected: false,
+        picture: None,
+    };
+    let svg = std::path::Path::new("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg");
+    let template = Icon::AssetIcon(torchsnap_gadget_services::images::icons::template_icon_url(
+        svg,
+    ));
+    assert_eq!(owner.template_icon(&template).as_deref(), Some(svg));
+    assert_eq!(
+        owner.template_icon(&Icon::AssetIcon("/cache/app.webp".into())),
+        None
+    );
+}

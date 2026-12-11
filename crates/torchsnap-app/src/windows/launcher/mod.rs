@@ -46,7 +46,7 @@ use crate::models::settings::{SaveState, SettingsModel};
 use crate::ports::launcher::{
     Action, InlineView, LauncherPort, PostAction, SearchHandle, SearchMessage, SourcedEntry,
 };
-use crate::shared::launcher_parts::icons::{IconCache, IconKey};
+use crate::shared::launcher_parts::icons::{IconCache, IconKey, template_icon_file};
 use crate::shared::launcher_parts::mascot;
 use crate::shared::launcher_parts::mascot_info_overlay::MascotInfoOverlay;
 use crate::shared::launcher_parts::slots::{self, FooterState};
@@ -1792,7 +1792,10 @@ impl Launcher {
         let inline = inline.chain(view);
         let assets: Vec<(Icon, u32, GadgetId)> = inline
             .chain(rows)
-            .filter(|(icon, _, _)| matches!(icon, Icon::AssetIcon(_) | Icon::DataUrl(_)))
+            .filter(|(icon, _, _)| {
+                matches!(icon, Icon::AssetIcon(_) | Icon::DataUrl(_))
+                    && template_icon_file(icon).is_none()
+            })
             .collect();
         let mut in_view = HashSet::new();
         for (asset, pixel_size, owner) in assets {

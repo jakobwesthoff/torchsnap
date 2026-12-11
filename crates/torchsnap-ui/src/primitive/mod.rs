@@ -148,6 +148,14 @@ pub trait TreeOwner<A> {
         Picture::Failed
     }
 
+    /// The SVG file of an icon that is a template icon: one colour, drawn
+    /// as a mask in the icon's colour like a Heroicon, such as a
+    /// freedesktop `-symbolic` icon. Asked before
+    /// [`icon_image`](Self::icon_image); no icon is one by default.
+    fn template_icon(&self, _icon: &Icon) -> Option<std::path::PathBuf> {
+        None
+    }
+
     /// The parsed document of the markdown at `path`, whose source in the
     /// tree drawn is `source`. `None` draws nothing. An owner that parses
     /// the source itself returns that; one whose document comes parsed

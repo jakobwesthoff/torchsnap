@@ -39,18 +39,24 @@ fn physical_footprint() -> u64 {
 
 #[test]
 fn an_icon_is_a_png_of_the_requested_size() {
-    let png = MacIcons
-        .file_icon_png(Path::new(SYSTEM_APPLICATIONS[0]), ICON_SIZE)
-        .expect("Finder has an icon");
+    let IconImage::Png(png) = MacIcons
+        .file_icon(Path::new(SYSTEM_APPLICATIONS[0]), ICON_SIZE)
+        .expect("Finder has an icon")
+    else {
+        panic!("Finder icons are pictures");
+    };
 
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
 }
 
 #[test]
 fn a_missing_file_still_gets_the_generic_icon() {
-    let png = MacIcons
-        .file_icon_png(Path::new("/no/such/file.app"), ICON_SIZE)
-        .expect("Finder draws a generic icon for unknown paths");
+    let IconImage::Png(png) = MacIcons
+        .file_icon(Path::new("/no/such/file.app"), ICON_SIZE)
+        .expect("Finder draws a generic icon for unknown paths")
+    else {
+        panic!("Finder icons are pictures");
+    };
 
     assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
 }
@@ -73,7 +79,7 @@ fn drawing_icons_on_a_worker_thread_does_not_pile_up_autoreleased_objects() {
         let draw_all = || {
             for path in SYSTEM_APPLICATIONS {
                 MacIcons
-                    .file_icon_png(Path::new(path), ICON_SIZE)
+                    .file_icon(Path::new(path), ICON_SIZE)
                     .expect("every system application has an icon");
             }
         };

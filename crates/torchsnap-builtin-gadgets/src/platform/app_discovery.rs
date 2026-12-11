@@ -16,9 +16,9 @@
 
 use std::path::PathBuf;
 
-use image::DynamicImage;
-
 use torchsnap_base::error::Cause;
+
+use super::icon::SystemIcon;
 
 /// Why an application scan or an icon failed.
 #[derive(Debug, thiserror::Error)]
@@ -82,12 +82,14 @@ pub trait AppDiscovery: Send + Sync {
     /// list without any app.
     fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError>;
 
-    /// Extract the icon for an application as a decoded image.
-    ///
-    /// Returns `Ok(Some(image))` on success, `Ok(None)` if the
-    /// platform doesn't support icon extraction, or `Err` on failure.
-    ///
-    /// The returned image may be any resolution — the icon cache
-    /// handles resizing and format conversion.
-    fn icon(&self, app: &DiscoveredApp) -> Result<Option<DynamicImage>, AppDiscoveryError>;
+    /// The icon of an application. Returns `Ok(None)` if the platform
+    /// has no icons, or `Err` on failure.
+    fn icon(&self, app: &DiscoveredApp) -> Result<Option<SystemIcon>, AppDiscoveryError>;
+
+    /// The icon theme `icon` draws from now, if icons have one. The
+    /// gadget keys its cached icons by it, so a theme change draws them
+    /// again.
+    fn icon_theme(&self) -> Option<String> {
+        None
+    }
 }

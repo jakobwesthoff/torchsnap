@@ -2290,6 +2290,30 @@ fn a_data_url_icon_is_requested_like_an_asset_icon(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui::test]
+fn a_template_icon_is_drawn_from_its_file_and_never_loaded(cx: &mut TestAppContext) {
+    let icon = Icon::AssetIcon(torchsnap_gadget_services::images::icons::template_icon_url(
+        std::path::Path::new("/usr/share/icons/Adwaita/symbolic/display-symbolic.svg"),
+    ));
+    let mut with_icon = entry(0, "Displays", &[]);
+    with_icon.icon = Some(icon.clone());
+    let (launcher, cx) = launcher(backend(Vec::new()), cx);
+    let key = cx.update(|window, _| IconKey::new(icon.clone(), icon_pixel_size(window)));
+
+    launcher.update(cx, |launcher, cx| {
+        launcher.results.apply_batch("test".into(), vec![with_icon]);
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    launcher.update_in(cx, |launcher, window, _| {
+        assert!(launcher.icons.peek(&key).is_none(), "no load was asked for");
+        let (drawn, picture) = launcher.row_icon(Some(&icon), icon_pixel_size(window));
+        assert_eq!(drawn, icon);
+        assert!(picture.is_none());
+    });
+}
+
 // ---- user stamps ----
 
 fn stamps(backend: &TestBackend) -> Vec<u64> {

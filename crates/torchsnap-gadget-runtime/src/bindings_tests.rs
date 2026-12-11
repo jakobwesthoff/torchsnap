@@ -454,6 +454,20 @@ fn already_qualified_url_drops_icon_and_warns() {
 }
 
 #[test]
+fn a_template_icon_of_a_wasm_gadget_drops_the_icon_and_warns() {
+    // The scheme is the host's own gadgets': a WASM gadget must not name
+    // an arbitrary host file through it.
+    let mut slot = Some(torchsnap_ui_kit::Icon::AssetIcon(
+        "torchsnap-template-icon:///etc/secret.svg".into(),
+    ));
+    let mut warnings = Vec::new();
+    resolve_entry_icon(&mut slot, &gid("zerotier"), None, &mut warnings);
+    assert!(slot.is_none());
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("torchsnap-template-icon://"));
+}
+
+#[test]
 fn parent_segments_drop_the_icon_and_warn() {
     for path in [
         "../secret.svg",

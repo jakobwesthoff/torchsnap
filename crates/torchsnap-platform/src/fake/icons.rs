@@ -4,17 +4,21 @@
 
 use std::path::Path;
 
-use crate::{Icons, PlatformError, PlatformResult};
+use crate::{IconImage, Icons, PlatformError, PlatformResult};
 
 use super::Fake;
 
 impl Icons for Fake {
-    fn file_icon_png(&self, path: &Path, size: u32) -> PlatformResult<Vec<u8>> {
-        self.record("Icons::file_icon_png", format!("{} {size}", path.display()))?;
+    fn file_icon(&self, path: &Path, size: u32) -> PlatformResult<IconImage> {
+        self.record("Icons::file_icon", format!("{} {size}", path.display()))?;
         self.state()
             .file_icons
             .get(path)
             .cloned()
-            .ok_or_else(|| PlatformError::failed("Icons::file_icon_png", "no icon set"))
+            .ok_or_else(|| PlatformError::failed("Icons::file_icon", "no icon set"))
+    }
+
+    fn icon_theme(&self) -> Option<String> {
+        self.state().icon_theme.clone()
     }
 }

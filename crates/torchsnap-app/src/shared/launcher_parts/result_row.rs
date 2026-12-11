@@ -213,6 +213,10 @@ impl TreeOwner<String> for RowOwner {
             .map_or(Picture::Loading, Picture::Ready)
     }
 
+    fn template_icon(&self, icon: &Icon) -> Option<std::path::PathBuf> {
+        super::icons::template_icon_file(icon).map(std::path::Path::to_path_buf)
+    }
+
     fn now(&self) -> Now {
         SystemClock.now()
     }

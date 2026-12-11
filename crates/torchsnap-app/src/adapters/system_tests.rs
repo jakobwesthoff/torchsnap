@@ -100,9 +100,10 @@ fn a_failed_lookup_finds_no_application() {
 #[test]
 fn the_icon_of_an_application_is_the_decoded_icon_the_platform_draws() {
     let fake = Fake::new();
-    fake.state()
-        .file_icons
-        .insert(PathBuf::from("/Applications/Notes.app"), png(512));
+    fake.state().file_icons.insert(
+        PathBuf::from("/Applications/Notes.app"),
+        torchsnap_platform::IconImage::Png(png(512)),
+    );
 
     let icon = lookup_of(&fake)
         .icon_for_path("/Applications/Notes.app")
