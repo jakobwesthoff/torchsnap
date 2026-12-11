@@ -27,6 +27,7 @@ use crate::unix::open_runner::{AtLimit, POLL_INTERVAL, Stop, run_until_one_succe
 use crate::{OpenLimit, Opener, PlatformError, PlatformResult};
 
 use super::LinuxSession;
+use super::launch::without_output;
 
 /// The commands that open a target, in the order they are tried.
 type OpenCommands = Box<dyn Fn(&OsStr) -> Vec<Command> + Send + Sync>;
@@ -51,7 +52,11 @@ impl XdgOpener {
         target: &OsStr,
         limit: &OpenLimit,
     ) -> PlatformResult<()> {
-        run_until_one_succeeds((self.commands)(target), limit, AtLimit::LetRun)
+        let commands = (self.commands)(target)
+            .into_iter()
+            .map(without_output)
+            .collect();
+        run_until_one_succeeds(commands, limit, AtLimit::LetRun)
             .map_err(|source| PlatformError::failed(operation, source))
     }
 }

@@ -83,6 +83,33 @@ fn an_open_tries_the_launchers_in_the_crates_order_until_one_succeeds() {
     );
 }
 
+/// An app the launcher starts writes nothing into Torchsnap's log.
+#[test]
+fn an_open_runs_the_launcher_without_torchsnaps_output() {
+    let launchers = Launchers::new();
+    let path = launchers.dir.path().join("xdg-open");
+    std::fs::write(
+        &path,
+        "#!/bin/sh\n\
+         [ /proc/$$/fd/1 -ef /dev/null ] && [ /proc/$$/fd/2 -ef /dev/null ] \\\n\
+         && echo quiet > \"${0%/*}/output\"\n",
+    )
+    .expect("the stand-in is written");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+        .expect("the stand-in is executable");
+
+    launchers
+        .opener(None)
+        .open_url("https://example.org", &OpenLimit::none())
+        .expect("xdg-open opens");
+
+    assert_eq!(
+        std::fs::read_to_string(launchers.dir.path().join("output")).unwrap_or_default(),
+        "quiet\n",
+        "the launcher's output and error go to /dev/null"
+    );
+}
+
 #[test]
 fn an_open_skips_the_launchers_that_are_missing() {
     let launchers = Launchers::new();

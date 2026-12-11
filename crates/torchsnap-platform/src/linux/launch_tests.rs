@@ -116,6 +116,29 @@ fn with_systemd_gio_runs_in_a_scope_of_its_own() {
     );
 }
 
+/// A launched app writes to its own output, not into Torchsnap's log:
+/// gio and the app it starts inherit their standard output and error.
+#[test]
+fn the_launched_app_writes_nothing_into_torchsnaps_output() {
+    let programs = Programs::new();
+    programs.write(
+        "gio",
+        "[ /proc/$$/fd/1 -ef /dev/null ] && [ /proc/$$/fd/2 -ef /dev/null ] \\\n\
+         && echo quiet > \"${0%/*}/output\"",
+    );
+
+    programs
+        .launcher(true)
+        .launch(Path::new(CALCULATOR), &OpenLimit::none())
+        .expect("gio succeeds");
+
+    assert_eq!(
+        std::fs::read_to_string(programs.path("output")).unwrap_or_default(),
+        "quiet\n",
+        "gio's output and error go to /dev/null"
+    );
+}
+
 #[test]
 fn a_failing_gio_is_an_error_that_names_it() {
     let programs = Programs::new();
