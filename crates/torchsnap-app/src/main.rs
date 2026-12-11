@@ -29,8 +29,12 @@ fn main() {
         std::process::exit(code);
     }
 
-    let application =
-        gpui_platform::application().with_assets(torchsnap_ui::assets::HeroIconAssets::new());
+    // The app lives on without windows: the launcher closes on every
+    // hide, and a later start or shortcut opens it again. GPUI's default
+    // quits with the last window everywhere but on macOS.
+    let application = gpui_platform::application()
+        .with_assets(torchsnap_ui::assets::HeroIconAssets::new())
+        .with_quit_mode(gpui::QuitMode::Explicit);
     let application = platform::start_accessory(application);
     let application = bridge::open_intake::register(application);
     let application = bridge::on_reopen(application);
