@@ -34,6 +34,13 @@ pub(crate) enum AtLimit {
     /// Stops waiting and leaves the program running. A Linux launcher such
     /// as `xdg-open` may still be handing the target over to the app, and
     /// ending it would lose the open.
+    #[cfg_attr(
+        not(any(target_os = "linux", test)),
+        expect(
+            dead_code,
+            reason = "only the Linux opener and the tests let a launcher run past the limit"
+        )
+    )]
     LetRun,
 }
 
