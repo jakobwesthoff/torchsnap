@@ -14,6 +14,8 @@ Amended by [16. Give the gadget API its shape, schedule gadget work from the man
 
 Amended by [82. Keep command rules out of all of Torchsnap's own directories](0082-keep-command-rules-out-of-all-of-torchsnap-s-own-directories.md)
 
+Amended by [87. Run gadget programs on Linux with a per-system command profile](0087-run-gadget-programs-on-linux-with-a-per-system-command-profile.md)
+
 ## Context
 
 A meaningful class of gadgets wraps a command line program: git, a package
@@ -332,9 +334,8 @@ A replace that raises a limit does not name the old value.
   earlier call. Opening the directory and changing into it by file
   descriptor would close that gap and is not done.
 - The per-call directories, the fixed `PATH` and the inherited
-  `__CF_USER_TEXT_ENCODING` are chosen for macOS; other platforms have
-  their own open decision in todo
-  `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`.
+  `__CF_USER_TEXT_ENCODING` are the values of macOS. ADR 87 gives Linux
+  its own.
 
 - Homebrew tools work from both Homebrew prefixes without absolute
   paths in the manifest, so one manifest covers Intel and Apple silicon

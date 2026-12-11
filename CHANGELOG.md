@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   due at that start, the welcome opens instead.
 - The launcher has a "Check for Updates" command that starts the same check
   as the menu item and shows the update window.
+- For gadget authors: command rules work on Linux. The program gets the
+  variables of the desktop session (`DISPLAY`, `WAYLAND_DISPLAY`,
+  `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`) next to the
+  locale, so `notify-send` can show a notification. A bare `binary` is
+  looked up on `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/flatpak/exports/bin:/home/linuxbrew/.linuxbrew/bin`,
+  then `.local/bin` and `.local/share/flatpak/exports/bin` in the home
+  folder. The folders of a call lie in Torchsnap's run directory
+  instead of `/tmp`.
 
 ### Changed
 
@@ -34,6 +42,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contains one of them. The install review refuses a gadget whose rules
   do, and such a gadget that is already installed no longer loads. The
   error names the folder.
+- For gadget authors: on macOS and Linux a command rule cannot name
+  `kde-open`, `kde-open5`, `gnome-open`, `exo-open`, `gtk-launch`,
+  `mimeopen` or `handlr` as its `binary`, as it cannot name `open`,
+  `xdg-open` or `start`. It cannot declare `GTK_MODULES`, `GTK3_MODULES`,
+  `GTK_PATH`, `GIO_EXTRA_MODULES`, `GIO_MODULE_DIR`, `QT_PLUGIN_PATH`,
+  `QT_QPA_PLATFORM_PLUGIN_PATH`, `GST_PLUGIN_PATH`,
+  `GST_PLUGIN_SYSTEM_PATH`, `GCONV_PATH`, `OPENSSL_CONF`,
+  `OPENSSL_ENGINES`, `OPENSSL_MODULES`, `DISPLAY`, `WAYLAND_DISPLAY`,
+  `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS` or `XDG_RUNTIME_DIR` either.
+  The manifest of a gadget that does fails to load.
+- For gadget authors: a `path-under` argument of a command reaches the
+  program as its canonical path, as a `path-under` environment value
+  already did.
 - The Developer Tools and Software Update windows have the title bar of
   Settings and Welcome: the window's content runs up to the top edge, and
   the title sits in the middle of a bar that Torchsnap draws.

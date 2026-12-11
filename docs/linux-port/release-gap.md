@@ -21,7 +21,7 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry, as an AppImage and a tarball. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ25CPHQJ30KT0M8TGB9N (icon).
 10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todo 01KMH12N6QN7N3MTE2ABQP9ZQ9).
 11. Moved out of the first release by decision 11 in section 6. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todos 01M9ATM3C8290YX8X7CW79MY5F (Finder labels, decision) and 01M9FYQ1EZTJTRPB98AHVV9G8Z (the rest).
-12. Command capability on Linux: a macOS `PATH` is fixed in the code (`command.rs:1126`). Todo 01M5DN71VBN0H0AVSQT2GMDK49 (decision).
+12. Command capability on Linux: done (ADR 0087), a per-system `CommandProfile` with a Linux `PATH`, the run directory as spawn base and the session keys.
 13. Update check that only notifies with a download link. Done, ADR 86.
 14. Awake gadget hidden on Linux. Done, ADR 84.
 
@@ -76,7 +76,7 @@ All rows below: macOS file in `crates/torchsnap-platform/src/macos/`, Linux file
 | `SystemInfo` | `system.rs` | `locale` none, `os_version` unsupported | Locale from the environment, kernel or distro version only if the feed needs it | S | none |
 | System commands gadget | `system_commands/macos_commands/` | Registers with no commands (`system_commands/mod.rs:78-80`) | `loginctl lock-session`, `systemctl suspend`, restart, power off, log-out per desktop. GNOME first; KDE, XFCE use other session commands (todo). Remove the `expect(dead_code)` at `mod.rs:121` | M | 01M5Q6BWVG919KRWNQXR2T033N |
 | Settings panes | `settings_discovery.rs` | Unsupported | `.desktop` files of the panels, GNOME first; KDE `systemsettings`, `kcmshell6` later (todo) | M | 01M5Q6BWT7QFZP9T6ZYMS7VBYF |
-| Command confinement | `COMMAND_PATH` has `/opt/homebrew/bin` (`gadget-services/src/caps/command.rs:1126`), `DYLD_*`, `__CF_USER_TEXT_ENCODING` | Same values on Linux | Linux constants or switch the capability off. The bundled gadgets that need it were not checked | S to M | 01M5DN71VBN0H0AVSQT2GMDK49 |
+| Command confinement | `COMMAND_PATH` had `/opt/homebrew/bin`, `DYLD_*`, `__CF_USER_TEXT_ENCODING` | Done (ADR 0087): `CommandProfile` per system, Linux `PATH`, run directory as spawn base, session keys passed | None | done | none |
 | Download provenance | `provenance.rs:67` reads the quarantine xattr | Returns `None` (`provenance.rs:108`) | Optional: `user.xdg.origin.url` | S | none |
 | Fonts and emoji | embedded Inter and Geist Mono (`packaging/macos/resources.manifest`) | Text works; COLRv1-only emoji font draws as empty space (todo 01M8EWTF5R9N7EMTY3XVZXP87B) | Ship the bitmap Noto Color Emoji (10.7 MB, OFL-1.1) as a fallback; whether COLRv1 can be fixed without patching GPUI, or an installed font used first, is open | M | 01M8EWTF5R9N7EMTY3XVZXP87B |
 | Paths and logs | `dirs` crate; log in `~/Library/Logs/Torchsnap` | Done (ADR 0077): data `~/.local/share/app.torchsnap`, `settings.json` in `~/.config/app.torchsnap`, log and `crash.log` in `$XDG_STATE_HOME/app.torchsnap`, compiled gadget code in `~/.cache/app.torchsnap/compile-cache` | None | done | none |
@@ -139,7 +139,6 @@ The verdicts below were applied on 2026-12-10, adjusted to the decisions of sect
 | 01KMH1WKMSRENPK98DBKHCQ3CC CI | Update | Says "17 portable crates" while `ci.yml` and `check-portable` list ten (`ci.yml:97`). Linux system packages are now known from the working build, so the "settles" clause can go. Add a Linux job for `torchsnap-ui` and `torchsnap-app`. Keep the tag-push part as a decision (CLAUDE.md says no CI releases) |
 | 01M5Q6BWVG919KRWNQXR2T033N System commands | Update | Remove "GPUI app does not build on Linux yet" and the Depends-on. Add GNOME first, KDE/XFCE as step 2. Stays `needs-discussion` for the command list |
 | 01M5Q6BWT7QFZP9T6ZYMS7VBYF Settings panes | Update | Same cleanup of the build dependency. The seam and the icon trait problem are accurate (checked in `lib.rs:338-352`) |
-| 01M5DN71VBN0H0AVSQT2GMDK49 Command confinement | Keep, update | Facts hold (`command.rs:1126`). "Neither platform ships a release" becomes false when Linux ships. Needs the decision before release, so give it `horizon: next` once Jakob chooses |
 | 01KWH4J9BPTRAYF451YZD2145V Control socket location | Update | Still accurate. Now a release item: drop `impact: low`, add the single-instance socket and `$XDG_RUNTIME_DIR` as one decision, and the `docs/control-api.md` path |
 | 01M399736658AFGK6XV4AB68WR deb/rpm file type | Keep | Valid once a format is chosen. Add `x-scheme-handler` only with the `torchsnap://` todo |
 | 01M399736658AFGK6XV4AB68WS AppImage runtime registration | Keep | Only needed if an AppImage ships |
@@ -199,6 +198,5 @@ Made on 2026-12-10 (asqr 01M9FY0HXCJ45BKR145PRTPSE5, and in chat).
 
 - Emoji: whether the missing COLRv1 drawing can be fixed without patching GPUI, and whether Torchsnap can detect an installed emoji font that GPUI can render and use it before it falls back to the shipped font. Recorded in todo 01M8EWTF5R9N7EMTY3XVZXP87B.
 - Release builds in CI (decision 9): ADR 0024 keeps every signing key and token off GitHub, and the update feed is signed (ADR 0025). CI would either need the updater key as a secret, or CI builds the artifact only and the local release step verifies it and signs the feed. Recorded in todo 01M9FYQ1AQRSPYT5TRHR0ADQ75.
-- Command capability: a Linux `PATH` and locale keys instead of switching the capability off, after checking which bundled or installed gadgets use `command`. None of the seven bundled manifests was inspected. Todo 01M5DN71VBN0H0AVSQT2GMDK49.
 - Minimum versions: the repo names none for Linux. `openat2` needs Linux 5.6 but falls back (`torchsnap-base/src/fs_read.rs:125`). Recommendation: take the minimum from the oldest distribution the release supports and record it as an ADR next to ADR 0065 (macOS 12).
 - The build environment of releases: a container on the oldest supported distribution fixes the glibc a release links against (recommendation, not decided). It belongs to the CI question above.

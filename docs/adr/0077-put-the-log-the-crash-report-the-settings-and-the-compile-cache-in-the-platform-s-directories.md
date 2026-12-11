@@ -69,9 +69,8 @@ Decided by Jakob on 2026-12-10.
   `~/.local/share/app.torchsnap`. That file is no longer read, so such an
   install starts on the default settings. No Linux release had shipped.
 - On Linux, `settings.json` lies outside the app data directory that the
-  command capability keeps a gadget's rules out of. How command
-  confinement works on Linux is open in todo
-  `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`.
+  command capability keeps a gadget's rules out of. ADR 87 records this
+  for the command capability on Linux.
 - On a system without a state directory (Windows), `AppDirs::resolve`
   fails. Windows is not a target.
 - Tools and tests that seed a profile write `settings.json` to
