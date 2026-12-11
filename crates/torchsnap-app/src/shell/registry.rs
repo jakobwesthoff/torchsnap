@@ -15,7 +15,10 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gpui::{AnyWindowHandle, App, AppContext as _, AsyncApp, Global, Task, Window, WindowHandle};
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, AsyncApp, Global, Task, Window, WindowHandle,
+    WindowOptions,
+};
 use torchsnap_base::error::Chain;
 use torchsnap_control::host::{StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
@@ -186,6 +189,17 @@ pub fn register<W: WindowSpec>(cx: &mut App) {
     );
 }
 
+/// Gives a window the app id a Linux desktop matches against the desktop
+/// file `app.torchsnap.desktop`: Wayland compositors take it as the
+/// window's app id (taskbar icon, startup notification) and X11 window
+/// managers as `WM_CLASS`. macOS has no such property.
+fn with_app_id(mut options: WindowOptions) -> WindowOptions {
+    if cfg!(target_os = "linux") {
+        options.app_id = Some(crate::adapters::core::APP_IDENTIFIER.to_owned());
+    }
+    options
+}
+
 /// Registers a window that opens itself through `open` rather than as a
 /// [`WindowSpec`], for tests that need no window of their own.
 #[cfg(test)]
@@ -316,7 +330,7 @@ fn open_spec<W: WindowSpec>(request: OpenRequest, cx: &mut App) -> Result<(), Sh
     }
 
     let platform = MainThreadPlatform::current();
-    let mut options = W::options(&params, cx);
+    let mut options = with_app_id(W::options(&params, cx));
     match W::PRESENTATION {
         Presentation::Activate => {
             let screen = platform

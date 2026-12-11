@@ -106,6 +106,13 @@ fn a_window_that_fails_to_open_logs_the_cause_of_the_failure(cx: &mut TestAppCon
     );
 }
 
+#[test]
+fn every_window_gets_the_app_identifier_as_its_app_id_on_linux() {
+    let options = with_app_id(WindowOptions::default());
+    let expected = cfg!(target_os = "linux").then(|| "app.torchsnap".to_owned());
+    assert_eq!(options.app_id, expected);
+}
+
 fn settings(section: &str) -> OpenRequest {
     OpenRequest::Settings {
         section: Some(section.into()),
