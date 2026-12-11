@@ -2,7 +2,6 @@
 title: "Put the log, settings and regenerable files in their XDG directories"
 kind: bug
 component: backend
-status: needs-discussion
 origin: discussion
 tags: [logging, linux]
 ---
@@ -27,10 +26,7 @@ Read in the code on 2026-12-10, not run on Linux.
 - 2026-12-10, Jakob: `compile-cache` and `crash.log` move in this work too, on macOS as well.
 - 2026-12-10, Jakob: before implementing, he reviews an overview of the structure and names.
 - 2026-12-10, Jakob, after the overview: `crash.log` and `crash.seen` go to the log directory on every system (`~/Library/Logs/Torchsnap` on macOS). A profile keeps `settings.json` in `<profile>/config/app.torchsnap`. No migration code: old files stay where they are, and the CHANGELOG entry names the old paths a user may delete (`gadget-home/<id>/compile-cache`, `crash.log` and `crash.seen` in the app data dir).
-
-## Open questions
-
-- Whether uninstalling a gadget removes its `compile-cache/<id>` from the cache dir too. It takes a cache dir in `InstallPaths` (`crates/torchsnap-install/src/paths.rs`), which has two callers in production code (`crates/torchsnap-app/src/adapters/install.rs`) and about fifteen in tests. Jakob wants to discuss it.
+- 2026-12-10, Jakob: uninstalling a gadget removes its `compile-cache/<id>` from the cache dir too. `InstallPaths` (`crates/torchsnap-install/src/paths.rs`) gets the cache dir; it has two callers in production code (`crates/torchsnap-app/src/adapters/install.rs`), the rest are tests.
 
 ## Done when
 
