@@ -120,6 +120,22 @@ What remains:
   and in CI. In the registry there is no sibling `../gpui`, so its build
   script finds the shader sources through `cargo metadata`.
 
+- The drawn title bar of the auxiliary windows (ADR 81, 2026-12-10,
+  built and tested on Linux only). Record the macOS references of
+  `torchsnap-ui` (`window-chrome-titled-*` with the 32 point strip, and
+  the new `window-chrome-client-titled-*`, `-buttons-left-*`,
+  `-untitled-*` and `-maximized-*`) and of `torchsnap-app` (`welcome-*`,
+  six scenes; `console*`, seven scenes; `update-*`, four scenes); the
+  Settings references must come out unchanged. Then check by hand: the
+  Developer Tools and Software Update windows with the transparent bar,
+  their traffic lights at AppKit's place and their content at the size
+  `WINDOW_SIZE` now leaves (Jakob decides whether the sizes stay); a
+  drag and a double click on each bar; that the red button and Cmd+W
+  close Settings, Console and Update with their fade, and that the
+  Welcome refuses both until it has finished (the system's close now
+  goes through `registry::close`); and that a scrolled Settings page
+  stays below the 32 point strip under the traffic lights.
+
 ## Done when
 
 - Every item above is done on the Mac and its result recorded here or in
