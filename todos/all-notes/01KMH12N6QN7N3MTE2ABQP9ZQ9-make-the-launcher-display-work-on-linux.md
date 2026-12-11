@@ -27,7 +27,7 @@ Read in the GPUI 0.3.0 source on 2026-12-10 (`gpui-0.3.0` and `gpui_platform_lin
 
 ## Proposal
 
-- Keep the window as it is, without the `NativeWindow` placement on Linux, and let it take the focus there. How the window options differ per platform without a `cfg` in the app is settled during the work ("Call the platform crate only through its traits from the app").
+- Keep the window as it is, without the `NativeWindow` placement on Linux, and let it take the focus there. The app picks platform code in one place, `mod native` in `crates/torchsnap-app/src/platform.rs`, so a per-platform difference in the window options goes there or behind a platform trait, not into a `cfg` in the launcher.
 - Hide on focus loss through GPUI's `on_focus_lost` and `observe_window_activation` (`crates/torchsnap-app/src/windows/launcher/mod.rs`, around lines 496 and 579), untried on Linux.
 
 ## Focus on Wayland

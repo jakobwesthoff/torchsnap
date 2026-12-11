@@ -14,10 +14,8 @@
 //! - `TORCHSNAP_GPUI_SHOW`, `TORCHSNAP_GPUI_QUERY`: see
 //!   `windows::launcher::init`.
 
-#[cfg(target_os = "macos")]
-use gpui::WindowingRequest;
 use torchsnap_app::start::{self, AppStart};
-use torchsnap_app::{bridge, helper_check, single_instance, update};
+use torchsnap_app::{bridge, helper_check, platform, single_instance, update};
 
 fn main() {
     if let Some(code) = update::verify_mode() {
@@ -30,17 +28,9 @@ fn main() {
         std::process::exit(code);
     }
 
-    // Headless on macOS means the Accessory policy before the run loop
-    // starts: no Dock icon and no menu bar, like the Tauri build (ADR 0004).
-    // `platform::init` shows the app as Regular for a moment so window
-    // managers attach to it.
-    let application = gpui_platform::application()
-        .with_assets(torchsnap_ui::assets::HeroIconAssets::new());
-    // Only macOS has an activation policy to hold back. On Linux, headless
-    // means no display server at all, and the app has no code that
-    // switches to windowed later.
-    #[cfg(target_os = "macos")]
-    let application = application.with_windowing(WindowingRequest::Headless);
+    let application =
+        gpui_platform::application().with_assets(torchsnap_ui::assets::HeroIconAssets::new());
+    let application = platform::start_accessory(application);
     let application = bridge::open_intake::register(application);
     let application = bridge::on_reopen(application);
 

@@ -8,10 +8,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{App, Global};
+use gpui::{App, Application, Global};
 use torchsnap_base::app_dirs::test_instance_from_env;
-#[cfg(target_os = "macos")]
-use torchsnap_base::error::Chain;
 use torchsnap_platform::{
     MainThreadPlatform, NativeWindow, Platform, PlatformSinks, SystemAppearance,
 };
@@ -55,7 +53,7 @@ pub fn init(cx: &mut App) {
             None => log::warn!("a tray event arrived before the main thread queue"),
         }),
     };
-    let (platform, mut main_thread) = build(&sinks);
+    let (platform, mut main_thread) = native::build(&sinks);
     // The start steps run `main_thread` before this one, so the queue is
     // there.
     watch_reduce_motion(&platform.appearance, appearance_target);
@@ -93,9 +91,9 @@ pub(crate) fn install_app_services(
 /// and 1 ms fail, 10 ms to 100 ms succeed).
 const REGULAR_DURATION: Duration = Duration::from_millis(100);
 
-/// The app runs as an Accessory app from the first moment (`main.rs`), and
-/// tiling window managers such as yabai only attach to apps they have seen
-/// as Regular. Windows of an app they never attached to stay unmanaged, so
+/// The app runs as an Accessory app from the first moment
+/// (`start_accessory`), and tiling window managers such as yabai only
+/// attach to apps they have seen as Regular. Windows of an app they never attached to stay unmanaged, so
 /// the app is Regular for [`REGULAR_DURATION`] before it drops back to
 /// Accessory. With "Show in Dock" on it stays Regular: the phase ends in
 /// the state `dock::shown` holds, which `dock::init` sets while the phase
@@ -124,19 +122,71 @@ fn alerts_isolated(test_instance: &anyhow::Result<bool>) -> bool {
     test_instance.as_ref().map_or(true, |on| *on)
 }
 
+/// Sets how `application` starts, before its run loop does. On macOS that
+/// is the Accessory policy: no Dock icon and no menu bar, like the Tauri
+/// build (ADR 0004). `init` then shows the app as Regular for a moment so
+/// window managers attach to it. Elsewhere `application` starts as it is.
+/// Only macOS has an activation policy to hold back: on Linux, GPUI's
+/// headless means no display server at all, and the app has no code that
+/// switches to windowed later.
+pub fn start_accessory(application: Application) -> Application {
+    native::start_accessory(application)
+}
+
+// =========================================================
+// Composition
+// =========================================================
+
+/// The platform crate's implementation for the system the app is built
+/// for. The app picks one by target here and nowhere else.
 #[cfg(target_os = "macos")]
-fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
-    let platform = torchsnap_platform::macos::platform(sinks);
-    let main_thread = torchsnap_platform::macos::main_thread(sinks).unwrap_or_else(|error| {
-        log::error!("{}", Chain(&error));
-        MainThreadPlatform::unsupported()
-    });
-    (platform, main_thread)
+mod native {
+    use std::sync::Arc;
+
+    use gpui::{Application, WindowingRequest};
+    use torchsnap_base::error::Chain;
+    use torchsnap_platform::macos::appearance::MacAppearance;
+    use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
+
+    pub(super) fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
+        let platform = torchsnap_platform::macos::platform(sinks);
+        let main_thread = torchsnap_platform::macos::main_thread(sinks).unwrap_or_else(|error| {
+            log::error!("{}", Chain(&error));
+            MainThreadPlatform::unsupported()
+        });
+        (platform, main_thread)
+    }
+
+    /// The appearance service on its own, for the theme step, which runs
+    /// before `init` has the sinks. `macos::platform` would attach the
+    /// single-instance service to them and hand it the launches it buffered.
+    pub(super) fn appearance() -> Arc<dyn SystemAppearance> {
+        Arc::new(MacAppearance::new())
+    }
+
+    pub(super) fn start_accessory(application: Application) -> Application {
+        application.with_windowing(WindowingRequest::Headless)
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
-fn build(_sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
-    (Platform::unsupported(), MainThreadPlatform::unsupported())
+mod native {
+    use std::sync::Arc;
+
+    use gpui::Application;
+    use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
+
+    pub(super) fn build(_sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
+        (Platform::unsupported(), MainThreadPlatform::unsupported())
+    }
+
+    pub(super) fn appearance() -> Arc<dyn SystemAppearance> {
+        Platform::unsupported().appearance
+    }
+
+    pub(super) fn start_accessory(application: Application) -> Application {
+        application
+    }
 }
 
 // =========================================================
@@ -178,13 +228,7 @@ pub fn watch_reduce_motion(
 /// this reads the system itself instead of going through `AppState`.
 /// Later changes arrive through [`watch_reduce_motion`].
 pub fn read_system_reduce_motion(cx: &mut App) {
-    #[cfg(target_os = "macos")]
-    apply_reduce_motion(
-        &torchsnap_platform::macos::appearance::MacAppearance::new(),
-        cx,
-    );
-    #[cfg(not(target_os = "macos"))]
-    apply_reduce_motion(&*Platform::unsupported().appearance, cx);
+    apply_reduce_motion(&*native::appearance(), cx);
 }
 
 /// Reads Reduce Motion again from the platform services in `AppState` and
