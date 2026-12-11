@@ -127,6 +127,18 @@ pub fn launcher_shortcut_pressed(cx: &mut App) -> bool {
     carry_out(finish, cx)
 }
 
+/// What the launcher shortcut does, and a plain second start of the app:
+/// on the welcome's last page it finishes the welcome, which shows the
+/// launcher, and otherwise it toggles the launcher.
+pub fn toggle_launcher(cx: &mut App) {
+    if launcher_shortcut_pressed(cx) {
+        return;
+    }
+    if let Some(launcher) = registry::launcher_control(cx) {
+        (launcher.toggle)(cx);
+    }
+}
+
 /// Does what finishing asks of the app, if `finish` is one. Returns
 /// whether it was.
 fn carry_out(finish: Option<Finish>, cx: &mut App) -> bool {

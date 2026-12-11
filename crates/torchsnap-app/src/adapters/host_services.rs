@@ -272,16 +272,7 @@ impl HostServices for GpuiHostServices {
     }
 
     fn on_launcher_shortcut(&self) {
-        self.main_thread.post(|cx| {
-            // On the welcome's last page the press finishes the welcome,
-            // which shows the launcher itself.
-            if crate::welcome::launcher_shortcut_pressed(cx) {
-                return;
-            }
-            if let Some(launcher) = registry::launcher_control(cx) {
-                (launcher.toggle)(cx);
-            }
-        });
+        self.main_thread.post(crate::welcome::toggle_launcher);
     }
 
     /// Core calls this on the main thread during start and from its

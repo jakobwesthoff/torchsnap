@@ -74,6 +74,9 @@ impl StartSteps for Recording {
     fn welcome(&mut self, _: &mut App) {
         self.steps.push("welcome");
     }
+    fn command_line(&mut self, _: &mut App) {
+        self.steps.push("command_line");
+    }
     fn update_schedule(&mut self, _: &mut App) {
         self.steps.push("update_schedule");
     }
@@ -108,6 +111,7 @@ fn the_steps_run_in_the_order_of_the_architecture(cx: &mut TestAppContext) {
             "reopen_settings",
             "update_marker",
             "welcome",
+            "command_line",
             "update_schedule",
         ]
     );

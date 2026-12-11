@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Two real processes on a temporary profile: the second start forwards
-//! its arguments and exits 0, a start without paths makes the first show
-//! the launcher, and a start with an archive puts a request into the
-//! first one's install queue. A start whose profile leaves no usable run
+//! its arguments and exits 0, a start without paths makes the first toggle
+//! the launcher or, with `--show-launcher`, show it, and a start with an
+//! archive puts a request into the first one's install queue. A start whose profile leaves no usable run
 //! directory exits 1 and says why.
 //!
 //! The processes are this test binary run again with `TORCHSNAP_SI_ROLE`
@@ -50,6 +50,7 @@ fn helper_primary() {
     assert_eq!(single_instance::guard(), None, "the first start is primary");
     attach(|launch| match single_instance::route(&launch) {
         LaunchAction::ShowLauncher => println!("action: show-launcher"),
+        LaunchAction::Toggle => println!("action: toggle"),
         LaunchAction::Open(paths) => println!("action: open {paths:?}"),
     });
     println!("ready");
@@ -193,6 +194,12 @@ fn a_second_start_forwards_to_the_first_and_exits_zero() {
         .output()
         .expect("the secondary runs");
     assert_eq!(without_paths.status.code(), Some(0));
+    assert_eq!(next_line_with(&mut output, "action:"), "action: toggle");
+
+    let with_the_flag = helper("secondary", &profile.0, "--show-launcher")
+        .output()
+        .expect("the secondary runs");
+    assert_eq!(with_the_flag.status.code(), Some(0));
     assert_eq!(
         next_line_with(&mut output, "action:"),
         "action: show-launcher"

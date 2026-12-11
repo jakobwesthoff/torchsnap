@@ -36,7 +36,10 @@ use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use crate::{dock, install, keymap, models, platform, shortcuts, tray, update, welcome, windows};
+use crate::{
+    dock, install, keymap, models, platform, shortcuts, single_instance, tray, update, welcome,
+    windows,
+};
 
 /// One method per start step, in the order [`run`] calls them.
 pub trait StartSteps {
@@ -65,6 +68,7 @@ pub trait StartSteps {
     fn reopen_settings(&mut self, cx: &mut App);
     fn update_marker(&mut self, cx: &mut App);
     fn welcome(&mut self, cx: &mut App);
+    fn command_line(&mut self, cx: &mut App);
     fn update_schedule(&mut self, cx: &mut App);
 }
 
@@ -92,6 +96,7 @@ pub fn run(steps: &mut impl StartSteps, cx: &mut App) -> bool {
     steps.reopen_settings(cx);
     steps.update_marker(cx);
     steps.welcome(cx);
+    steps.command_line(cx);
     steps.update_schedule(cx);
     true
 }
@@ -268,6 +273,10 @@ impl StartSteps for AppStart {
 
     fn welcome(&mut self, cx: &mut App) {
         welcome::maybe_open(cx);
+    }
+
+    fn command_line(&mut self, cx: &mut App) {
+        single_instance::start(cx);
     }
 
     fn update_schedule(&mut self, cx: &mut App) {

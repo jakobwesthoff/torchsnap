@@ -2,9 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::cell::Cell;
+
+use gpui::TestAppContext;
 use torchsnap_platform::fake::Fake;
 
 use super::*;
+use crate::shell::registry::{self, LauncherControl};
 
 fn launch(args: &[&str]) -> ForwardedLaunch {
     ForwardedLaunch {
@@ -35,15 +39,28 @@ fn forwarded_paths_go_to_the_open_intake(cx: &mut gpui::TestAppContext) {
 }
 
 #[test]
-fn a_launch_without_arguments_shows_the_launcher() {
-    assert_eq!(route(&launch(&[])), LaunchAction::ShowLauncher);
+fn a_launch_without_arguments_toggles_the_launcher() {
+    assert_eq!(route(&launch(&[])), LaunchAction::Toggle);
 }
 
 #[test]
-fn a_launch_with_only_flags_or_empty_arguments_shows_the_launcher() {
+fn a_launch_with_only_unknown_flags_or_empty_arguments_toggles_the_launcher() {
+    assert_eq!(route(&launch(&["--verbose", ""])), LaunchAction::Toggle);
+}
+
+#[test]
+fn the_show_launcher_flag_shows_the_launcher() {
     assert_eq!(
-        route(&launch(&["--verbose", ""])),
+        route(&launch(&["--verbose", "--show-launcher"])),
         LaunchAction::ShowLauncher
+    );
+}
+
+#[test]
+fn paths_win_over_the_show_launcher_flag() {
+    assert_eq!(
+        route(&launch(&["--show-launcher", "a.tgz"])),
+        LaunchAction::Open(vec![PathBuf::from("/work/dir/a.tgz")])
     );
 }
 
@@ -57,6 +74,88 @@ fn relative_paths_resolve_against_the_forwarding_processs_directory() {
         ])
     );
 }
+
+// =========================================================
+// What the launcher does
+// =========================================================
+
+thread_local! {
+    static SHOWN: Cell<usize> = const { Cell::new(0) };
+    static TOGGLED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// An app whose launcher counts shows and toggles, with the welcome
+/// opened at start when `welcome_pending`.
+fn app_with_counting_launcher(welcome_pending: bool, cx: &mut TestAppContext) {
+    SHOWN.set(0);
+    TOGGLED.set(0);
+    cx.update(|cx| {
+        crate::welcome::init(std::sync::Arc::default(), cx);
+        if welcome_pending {
+            crate::welcome::set_pending(cx);
+        }
+        registry::register_launcher_control(
+            LauncherControl {
+                show: |_| SHOWN.set(SHOWN.get() + 1),
+                hide: |_| {},
+                toggle: |_| TOGGLED.set(TOGGLED.get() + 1),
+                dismiss: |_| {},
+                set_query: |_, _| {},
+                status: |_| unreachable!("a launch reads no status"),
+                snapshot: |_| unreachable!("a launch takes no snapshot"),
+            },
+            cx,
+        );
+    });
+}
+
+#[gpui::test]
+fn a_forwarded_plain_launch_toggles_the_launcher(cx: &mut TestAppContext) {
+    app_with_counting_launcher(false, cx);
+    cx.update(|cx| deliver_to(LaunchAction::Toggle, &OpenIntake::default(), cx));
+    cx.update(|cx| deliver_to(LaunchAction::Toggle, &OpenIntake::default(), cx));
+    assert_eq!((TOGGLED.get(), SHOWN.get()), (2, 0));
+}
+
+#[gpui::test]
+fn a_forwarded_show_launcher_flag_shows_the_launcher(cx: &mut TestAppContext) {
+    app_with_counting_launcher(false, cx);
+    cx.update(|cx| deliver_to(LaunchAction::ShowLauncher, &OpenIntake::default(), cx));
+    cx.update(|cx| deliver_to(LaunchAction::ShowLauncher, &OpenIntake::default(), cx));
+    assert_eq!((SHOWN.get(), TOGGLED.get()), (2, 0));
+}
+
+#[gpui::test]
+fn a_plain_first_start_shows_nothing(cx: &mut TestAppContext) {
+    app_with_counting_launcher(false, cx);
+    cx.update(|cx| start_with(LaunchAction::Toggle, cx));
+    assert_eq!((SHOWN.get(), TOGGLED.get()), (0, 0));
+}
+
+#[gpui::test]
+fn a_first_start_with_paths_leaves_the_launcher_alone(cx: &mut TestAppContext) {
+    app_with_counting_launcher(false, cx);
+    cx.update(|cx| start_with(LaunchAction::Open(vec![PathBuf::from("/a.tgz")]), cx));
+    assert_eq!((SHOWN.get(), TOGGLED.get()), (0, 0));
+}
+
+#[gpui::test]
+fn a_first_start_with_the_show_launcher_flag_shows_the_launcher(cx: &mut TestAppContext) {
+    app_with_counting_launcher(false, cx);
+    cx.update(|cx| start_with(LaunchAction::ShowLauncher, cx));
+    assert_eq!(SHOWN.get(), 1);
+}
+
+#[gpui::test]
+fn the_welcome_wins_over_the_show_launcher_flag_of_a_first_start(cx: &mut TestAppContext) {
+    app_with_counting_launcher(true, cx);
+    cx.update(|cx| start_with(LaunchAction::ShowLauncher, cx));
+    assert_eq!(SHOWN.get(), 0);
+}
+
+// =========================================================
+// The guard
+// =========================================================
 
 #[test]
 fn the_primary_goes_on_and_forwards_nothing() {

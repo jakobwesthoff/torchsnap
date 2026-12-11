@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `--show-launcher` on the command line shows the launcher, whether
+  Torchsnap is already running or starts with it. When the welcome is
+  due at that start, the welcome opens instead.
+
 ### Changed
 
 - For gadget authors: folders, paths and fixed values in a command rule
@@ -17,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contains one of them. The install review refuses a gadget whose rules
   do, and such a gadget that is already installed no longer loads. The
   error names the folder.
+- Running the `torchsnap` binary again while Torchsnap runs toggles the
+  launcher as the global shortcut does, where it used to only show it. A
+  first start without arguments still shows nothing.
+
 - The control socket moved to
   `~/Library/Application Support/app.torchsnap/run/control.sock`, next to
   the socket that hands a second start to the running Torchsnap. A test
