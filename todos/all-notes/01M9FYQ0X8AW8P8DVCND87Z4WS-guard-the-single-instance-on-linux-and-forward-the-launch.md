@@ -29,8 +29,12 @@ A second start on Linux hands its arguments and working directory to the running
 - 2026-12-10, Jakob: both sockets, the single-instance one and the control socket, and the lock live in the private short directory on every system: below `$XDG_RUNTIME_DIR` on Linux, the user temp dir on macOS, with today's fallback. The control socket leaves the data dir on macOS too.
 - 2026-12-10, Jakob: before implementing, he reviews an architecture overview: what goes away, where the code lives, the names, and how the peer check is split per platform.
 - 2026-12-10, Jakob, after the overview: the peer uid is a private `cfg` pair in the platform crate's shared Unix module, no trait of its own. Not the macOS user temp dir, which `dirhelper` cleans of files older than three days: macOS uses a private `run/` directory below the app data dir, Linux `$XDG_RUNTIME_DIR/app.torchsnap`. A second start without arguments does what the global shortcut does (toggle). The control crate keeps getting its path through `ControlHost` (ADR 0033). Open, asked in a follow-up: dropping the path-length fallback, and a `--show-launcher` flag for the app grid entry.
+- 2026-12-10, Jakob: no path-length fallback. macOS `<app data>/run`, Linux `$XDG_RUNTIME_DIR/app.torchsnap` or, when it is unset, the macOS rule; a profile `<profile>/run`. A path over the `sun_path` limit stops the start with a clear message; the user temp dir, `/tmp`, the hashed directories and the foreign-directory checks go.
+- 2026-12-10, Jakob: a plain start stays silent on every system; a flag shows the launcher, set by the Linux app grid entry and not by the autostart entry. He doubts the name `--show-launcher` while a second start toggles.
 
 ## Open questions
+
+- The flag's meaning on a second start. Proposed: the forwarded launch carries it, so `torchsnap --show-launcher` always shows (cold or forwarded) and a plain second start toggles. `route` then has three outcomes: paths open, the flag shows, nothing toggles.
 
 - Snap and Flatpak block the endpoint unless the manifest declares it (the file type todo for deb and rpm has the details). Not relevant for an AppImage or a tarball.
 
