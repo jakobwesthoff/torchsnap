@@ -9,7 +9,8 @@
 use std::sync::Arc;
 
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
-use torchsnap_platform::Platform;
+use torchsnap_platform::fake::Fake;
+use torchsnap_platform::{Features, Platform};
 
 use super::*;
 use crate::app_state::{AppState, Models};
@@ -45,19 +46,35 @@ fn app_over(
     app_over_on(cx, gadgets, store, settings_model)
 }
 
-/// [`app_over`] with the settings model `make_settings` builds.
+/// [`app_over`] with the settings model `make_settings` builds, on a
+/// platform with every feature whose services all refuse.
 fn app_over_on(
     cx: &mut TestAppContext,
     gadgets: &[(&str, &str)],
     store: Arc<FakeSettings>,
     make_settings: MakeSettings,
 ) -> Arc<FakeGadgets> {
+    let platform = Platform {
+        features: Features::ALL,
+        ..Platform::unsupported()
+    };
+    app_on_platform(cx, gadgets, store, make_settings, platform)
+}
+
+/// [`app_over_on`] on `platform`.
+fn app_on_platform(
+    cx: &mut TestAppContext,
+    gadgets: &[(&str, &str)],
+    store: Arc<FakeSettings>,
+    make_settings: MakeSettings,
+    platform: Platform,
+) -> Arc<FakeGadgets> {
     let fake = FakeGadgets::new(gadgets.iter().map(|(id, name)| native(id, name)).collect());
     cx.update(|cx| {
         let settings = make_settings(store, cx);
         let gadgets = gadgets_model(fake.clone(), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
-        let mut state = AppState::new(Platform::unsupported());
+        let mut state = AppState::new(platform);
         state.models = Some(Models {
             settings,
             gadgets,
@@ -1078,4 +1095,39 @@ fn the_pages_thumb_stays_below_the_title_bar_and_above_the_rounded_corners(
         "the thumb ends at {:?}, in the rounded corner",
         last.bottom()
     );
+}
+
+// =========================================================
+// Features of the platform
+// =========================================================
+
+/// Whether opening the window on General asked `fake`'s login item
+/// anything.
+fn general_asks_the_login_item(fake: &Fake, cx: &mut TestAppContext) -> bool {
+    app_on_platform(
+        cx,
+        &[],
+        FakeSettings::new([]),
+        settings_model,
+        fake.platform(),
+    );
+    let (_, cx) = open_at(cx, None);
+    cx.run_until_parked();
+    fake.calls()
+        .iter()
+        .any(|call| call.starts_with("LoginItem::"))
+}
+
+#[gpui::test]
+fn general_reads_the_login_item_where_the_platform_has_one(cx: &mut TestAppContext) {
+    assert!(general_asks_the_login_item(&Fake::new(), cx));
+}
+
+/// The read would fail on such a platform and log an error each time
+/// the page opens.
+#[gpui::test]
+fn general_reads_no_login_item_where_the_platform_has_none(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    fake.state().features.login_item = false;
+    assert!(!general_asks_the_login_item(&fake, cx));
 }

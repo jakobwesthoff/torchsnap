@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 
 use gpui::{Element, ElementId, Modifiers, TestAppContext, VisualTestContext, accesskit::Node};
 use serde_json::json;
+use torchsnap_platform::Features;
 use torchsnap_platform::fake::Fake;
 
 use torchsnap_ui::a11y::Role;
@@ -94,9 +95,13 @@ fn rig_over<'a>(
             shortcuts_model(shortcuts, cx),
         )
     });
+    let features = platform.features;
     let login_item = platform.login_item;
-    let login = cx.update(|cx| cx.new(|cx| LoginItemModel::on_test_executor(login_item, cx)));
+    let login = features
+        .login_item
+        .then(|| cx.update(|cx| cx.new(|cx| LoginItemModel::on_test_executor(login_item, cx))));
     let services = Services {
+        features,
         login,
         opener: if core_pool {
             cx.update(|cx| OpenerJobs::new(platform.opener, cx))
@@ -145,7 +150,13 @@ impl Rig {
     /// task ran: whether the switch is on and whether it takes input.
     fn change(&self, enabled: bool, cx: &mut VisualTestContext) -> (bool, bool) {
         cx.update(|_, cx| {
-            let login = self.page.read(cx).services.login.clone();
+            let login = self
+                .page
+                .read(cx)
+                .services
+                .login
+                .clone()
+                .expect("the platform has a login item");
             login.update(cx, |login, cx| {
                 login.set(enabled, cx);
                 (login.shown(), login.ready())
@@ -549,6 +560,67 @@ fn the_dock_switch_sits_under_launch_at_login(cx: &mut TestAppContext) {
         .debug_bounds("general-show-in-dock")
         .expect("the dock switch");
     assert!(login.bottom() <= dock.top());
+}
+
+/// A fake platform with `features`.
+fn fake_with(features: Features) -> Fake {
+    let fake = Fake::new();
+    fake.state().features = features;
+    fake
+}
+
+#[gpui::test]
+fn the_startup_section_holds_both_switches(cx: &mut TestAppContext) {
+    let (_rig, cx) = rig(Fake::new(), &[], cx);
+    cx.run_until_parked();
+
+    let startup = cx
+        .debug_bounds("general-startup")
+        .expect("the startup section");
+    for selector in ["general-launch-at-login", "general-show-in-dock"] {
+        let switch = cx.debug_bounds(selector).expect(selector);
+        assert!(startup.contains(&switch.center()), "{selector}");
+    }
+}
+
+#[gpui::test]
+fn without_a_dock_the_page_has_no_dock_switch(cx: &mut TestAppContext) {
+    let features = Features {
+        dock: false,
+        ..Features::ALL
+    };
+    let (_rig, cx) = rig(fake_with(features), &[], cx);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("general-show-in-dock").is_none());
+    assert!(cx.debug_bounds("general-launch-at-login").is_some());
+}
+
+#[gpui::test]
+fn without_a_login_item_the_page_has_no_login_switch(cx: &mut TestAppContext) {
+    let features = Features {
+        login_item: false,
+        ..Features::ALL
+    };
+    let (_rig, cx) = rig(fake_with(features), &[], cx);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("general-launch-at-login").is_none());
+    assert!(cx.debug_bounds("general-show-in-dock").is_some());
+}
+
+/// A titled section without a row would show as an empty card.
+#[gpui::test]
+fn without_both_the_page_has_no_startup_section(cx: &mut TestAppContext) {
+    let features = Features {
+        dock: false,
+        login_item: false,
+        ..Features::ALL
+    };
+    let (_rig, cx) = rig(fake_with(features), &[], cx);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("general-startup").is_none());
 }
 
 // =========================================================

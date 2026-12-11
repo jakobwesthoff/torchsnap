@@ -11,6 +11,9 @@
 //! shows at once and is taken back if the system refuses it. Every other
 //! switch writes its key through `SettingsModel`.
 //!
+//! The Startup rows show only where the platform has the feature behind
+//! them (`Features`), and the section goes when neither row is left.
+//!
 //! The three things that belong to other windows (build info, Check for
 //! Updates, Show Welcome) go through [`GeneralHost`], so those windows can
 //! land without this page changing.
@@ -33,7 +36,7 @@ use torchsnap_base::settings::keys::{
     UpdatesAutomaticChecks,
 };
 use torchsnap_control::host::BuildInfo;
-use torchsnap_platform::{MainThreadPlatform, ResourceName, Resources};
+use torchsnap_platform::{Features, MainThreadPlatform, ResourceName, Resources};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::Button;
 use torchsnap_ui::controls::segmented_control::{SegmentOption, SegmentedControl};
@@ -137,7 +140,11 @@ pub fn install_host(host: Rc<dyn GeneralHost>, cx: &mut App) {
 
 /// Everything the page reads or calls, so a test can replace each part.
 pub struct Services {
-    pub login: Entity<LoginItemModel>,
+    pub features: Features,
+    /// `None` where the platform has no login item, which then is never
+    /// read: the read would fail and log an error each time the page
+    /// opens.
+    pub login: Option<Entity<LoginItemModel>>,
     pub opener: OpenerJobs,
     pub resources: Arc<dyn Resources>,
     pub keys: Rc<dyn KeySource>,
@@ -153,11 +160,15 @@ impl Services {
         let platform = cx.global::<AppState>().platform.clone();
         let main_thread =
             MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
+        let features = platform.features;
         let login_item = platform.login_item;
         let opener = OpenerJobs::new(platform.opener, cx);
         let shortcuts = shortcuts::model(cx);
         Self {
-            login: cx.new(|cx| LoginItemModel::new(login_item, cx)),
+            features,
+            login: features
+                .login_item
+                .then(|| cx.new(|cx| LoginItemModel::new(login_item, cx))),
             opener,
             resources: platform.resources,
             keys: Rc::new(PlatformKeySource::new(
@@ -214,20 +225,25 @@ impl General {
             cx.new(|cx| EmblemLink::new(opener, cx))
         };
         let open_focus = cx.focus_handle();
-        let settings = cx.observe(&services.settings, |_, _, cx| cx.notify());
-        let login = cx.observe(&services.login, |_, _, cx| cx.notify());
+        let mut subscriptions = vec![cx.observe(&services.settings, |_, _, cx| cx.notify())];
+        if let Some(login) = &services.login {
+            subscriptions.push(cx.observe(login, |_, _, cx| cx.notify()));
+        }
         Self {
             services,
             shortcut,
             emblem,
             open_focus,
-            _subscriptions: vec![settings, login],
+            _subscriptions: subscriptions,
         }
     }
 
     /// Whether the launch-at-login switch shows on.
     pub fn launch_at_login(&self, cx: &App) -> bool {
-        self.services.login.read(cx).shown()
+        self.services
+            .login
+            .as_ref()
+            .is_some_and(|login| login.read(cx).shown())
     }
 
     /// What Escape does in the launcher, as the control shows it.
@@ -242,13 +258,17 @@ impl General {
 
     /// Whether the switch takes input: not while the system answers.
     pub fn login_ready(&self, cx: &App) -> bool {
-        self.services.login.read(cx).ready()
+        self.services
+            .login
+            .as_ref()
+            .is_some_and(|login| login.read(cx).ready())
     }
 
     /// Why the last change of launch at login did not happen.
     pub fn login_error(&self, cx: &App) -> Option<String> {
         self.services
             .login
+            .as_ref()?
             .read(cx)
             .error()
             .map(|error| format!("Launch at login could not be changed: {error}"))
@@ -351,51 +371,53 @@ impl Render for General {
         // Startup
         // =====================================================
 
-        let launch = self.launch_at_login(cx);
-        let ready = self.login_ready(cx);
-        let toggle_login = {
-            let login = self.services.login.clone();
-            move |enabled: bool, cx: &mut App| {
+        let login_row = self.services.login.clone().map(|login| {
+            let launch = self.launch_at_login(cx);
+            let ready = self.login_ready(cx);
+            SwitchRow::new(
+                "general-launch-row",
+                "general-launch-switch",
+                "Launch at login",
+                launch,
+            )
+            .selector("general-launch-at-login")
+            .disabled(!ready)
+            .on_change(move |enabled, _, cx| {
                 login.update(cx, |login, cx| login.set(enabled, cx));
-            }
-        };
-        let login_row = SwitchRow::new(
-            "general-launch-row",
-            "general-launch-switch",
-            "Launch at login",
-            launch,
-        )
-        .selector("general-launch-at-login")
-        .disabled(!ready)
-        .on_change(move |enabled, _, cx| toggle_login(enabled, cx));
+            })
+        });
         // The Dock icon follows the key at once (`dock.rs` observes the
         // settings model), so the page only writes it.
-        let in_dock = settings.read(cx).get::<ShowInDock>();
-        let write_in_dock = {
+        let dock_row = self.services.features.dock.then(|| {
+            let in_dock = settings.read(cx).get::<ShowInDock>();
             let settings = settings.clone();
-            move |enabled: bool, cx: &mut App| {
+            SwitchRow::new(
+                "general-dock-row",
+                "general-dock-switch",
+                "Show in Dock",
+                in_dock,
+            )
+            .description(DOCK_DESCRIPTION)
+            .selector("general-show-in-dock")
+            .on_change(move |enabled, _, cx| {
                 crate::dock::choose_show_in_dock(&settings, enabled, cx);
-            }
-        };
-        let dock_row = SwitchRow::new(
-            "general-dock-row",
-            "general-dock-switch",
-            "Show in Dock",
-            in_dock,
-        )
-        .description(DOCK_DESCRIPTION)
-        .selector("general-show-in-dock")
-        .on_change(move |enabled, _, cx| write_in_dock(enabled, cx));
-        let startup = Section::new("general-startup")
-            .title("Startup")
-            .child(login_row)
-            .child(dock_row)
-            .children(self.login_error(cx).map(|error| {
-                login_error_line(&error)
-                    .debug_selector(|| "general-launch-error".to_owned())
-                    .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
-                    .text_color(palette.danger_text)
-            }));
+            })
+        });
+        let has_startup_row = login_row.is_some() || dock_row.is_some();
+        let login_error = self.login_error(cx).map(|error| {
+            login_error_line(&error)
+                .debug_selector(|| "general-launch-error".to_owned())
+                .text_scale_size(TextSize::Sm, &torchsnap_ui::theme::metrics(cx))
+                .text_color(palette.danger_text)
+        });
+        let startup = has_startup_row.then(|| {
+            let section = Section::new("general-startup")
+                .title("Startup")
+                .children(login_row)
+                .children(dock_row)
+                .children(login_error);
+            selectable("general-startup", section)
+        });
 
         // =====================================================
         // Shortcut
@@ -556,7 +578,7 @@ impl Render for General {
             }));
 
         SettingsPage::new("page-title-General", "General")
-            .child(startup)
+            .children(startup)
             .child(shortcut)
             .child(launcher)
             .child(updates)
