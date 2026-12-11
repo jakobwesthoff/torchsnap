@@ -2,9 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Starts the host crates on the `app.torchsnap` profile, the one 0.16
-//! used: the data directory and `settings.json` are shared with it. Returns the ports the app's models use and core's
-//! shutdown.
+//! Starts the host crates on the `app.torchsnap` profile. On macOS it is
+//! the one 0.16 used: the data directory and `settings.json` are shared
+//! with it. Returns the ports the app's models use and core's shutdown.
 //!
 //! The settings store opens first (start step 11), on its own, because
 //! the install start-up (step 12) reads it before the gadget host starts.
@@ -100,14 +100,11 @@ pub struct StartedCore {
     pub shutdown: Shutdown,
 }
 
-/// Opens `settings.json` in `app_data_dir` and writes the defaults the
-/// Tauri build writes at start-up into keys that are missing. A file that
-/// does not parse is an error.
-pub fn open_settings(app_data_dir: &Path) -> anyhow::Result<Arc<dyn SettingsStore>> {
-    open_in(app_data_dir, |path| {
-        open_file(path).map(|store| (store, None))
-    })
-    .map(|(store, _)| store)
+/// Opens `settings.json` in `dir` (the app config directory) and writes
+/// the defaults the Tauri build writes at start-up into keys that are
+/// missing. A file that does not parse is an error.
+pub fn open_settings(dir: &Path) -> anyhow::Result<Arc<dyn SettingsStore>> {
+    open_in(dir, |path| open_file(path).map(|store| (store, None))).map(|(store, _)| store)
 }
 
 /// The app's `settings.json`: a save waits for the disk, so a setting the
@@ -129,18 +126,17 @@ fn open_file_or_recover(path: PathBuf) -> anyhow::Result<(FileSettingsStore, Opt
 /// A damaged file proves the app ran before, so the welcome counts as seen
 /// in the fresh settings: it explains a first launch, and this is not one.
 pub fn open_settings_or_recover(
-    app_data_dir: &Path,
+    dir: &Path,
 ) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
-    open_in(app_data_dir, open_file_or_recover)
+    open_in(dir, open_file_or_recover)
 }
 
 fn open_in(
-    app_data_dir: &Path,
+    dir: &Path,
     open: impl FnOnce(PathBuf) -> anyhow::Result<(FileSettingsStore, Option<Recovered>)>,
 ) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
-    std::fs::create_dir_all(app_data_dir).context("create the app data directory")?;
-    let (store, recovered) =
-        open(app_data_dir.join("settings.json")).context("open settings.json")?;
+    std::fs::create_dir_all(dir).context("create the app config directory")?;
+    let (store, recovered) = open(dir.join("settings.json")).context("open settings.json")?;
     let store: Arc<dyn SettingsStore> = Arc::new(store);
     if recovered.is_some() {
         store.set(SEEN_REVISION_KEY, serde_json::Value::from(WELCOME_REVISION));
@@ -177,8 +173,12 @@ fn open_store_in(
     dirs: &AppDirs,
     test_instance: bool,
 ) -> anyhow::Result<(Arc<dyn SettingsStore>, Option<Recovered>)> {
+    // Later steps open stores in the app data directory and, on Linux,
+    // bind the control socket there without creating it, so it exists
+    // from here on, as the settings directory does.
+    std::fs::create_dir_all(&dirs.app_data_dir).context("create the app data directory")?;
     let (store, recovered) =
-        open_settings_or_recover(&dirs.app_data_dir).context("open the settings store")?;
+        open_settings_or_recover(&dirs.app_config_dir).context("open the settings store")?;
     if let Some(recovered) = &recovered {
         log::warn!(
             "settings.json was damaged ({}); it was moved to {} and the settings start on their defaults",

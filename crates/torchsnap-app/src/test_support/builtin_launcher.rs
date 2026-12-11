@@ -198,6 +198,7 @@ impl BuiltinLauncher {
                 home_dir: dir.into(),
                 config_dir: dir.into(),
                 data_dir: dir.into(),
+                app_config_dir: dir.into(),
                 app_data_dir: dir.into(),
                 app_cache_dir: dir.into(),
                 log_dir: dir.into(),

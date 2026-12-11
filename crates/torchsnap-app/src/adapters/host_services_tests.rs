@@ -19,6 +19,7 @@ fn dirs() -> AppDirs {
         home_dir: "/Users/jane".into(),
         config_dir: "/Users/jane/Library/Application Support".into(),
         data_dir: "/Users/jane/Library/Application Support".into(),
+        app_config_dir: "/Users/jane/Library/Application Support/app.torchsnap".into(),
         app_data_dir: "/Users/jane/Library/Application Support/app.torchsnap".into(),
         app_cache_dir: "/Users/jane/Library/Caches/app.torchsnap".into(),
         log_dir: "/Users/jane/Library/Logs/Torchsnap".into(),

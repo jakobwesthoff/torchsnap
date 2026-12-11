@@ -16,6 +16,7 @@ fn a_profile_override_puts_every_app_directory_inside_the_profile() {
     for dir in [
         &dirs.config_dir,
         &dirs.data_dir,
+        &dirs.app_config_dir,
         &dirs.app_data_dir,
         &dirs.app_cache_dir,
         &dirs.log_dir,
@@ -27,6 +28,16 @@ fn a_profile_override_puts_every_app_directory_inside_the_profile() {
         );
     }
     assert_ne!(dirs.app_data_dir, dirs.app_cache_dir);
+}
+
+#[test]
+fn a_profile_keeps_the_settings_in_its_config_directory() {
+    let profile = Path::new("/tmp/ts-profile");
+
+    let dirs =
+        AppDirs::resolve_in("app.torchsnap", Some(profile)).expect("a test machine has a home");
+
+    assert_eq!(dirs.app_config_dir, profile.join("config/app.torchsnap"));
 }
 
 #[cfg(target_os = "macos")]
@@ -99,6 +110,7 @@ fn without_the_flag_or_with_an_empty_one_the_instance_is_a_normal_one() {
 fn the_app_directories_sit_under_the_identifier() {
     let dirs = AppDirs::resolve("app.torchsnap").expect("a test machine has a home");
 
+    assert_eq!(dirs.app_config_dir, dirs.config_dir.join("app.torchsnap"));
     assert_eq!(dirs.app_data_dir, dirs.data_dir.join("app.torchsnap"));
     assert_eq!(
         dirs.app_cache_dir
@@ -168,4 +180,22 @@ fn on_macos_the_data_dir_is_application_support() {
         dirs.app_cache_dir,
         dirs.home_dir.join("Library/Caches/app.torchsnap")
     );
+    assert_eq!(
+        dirs.app_config_dir, dirs.app_data_dir,
+        "settings.json stays the file earlier versions wrote"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_the_settings_are_in_the_xdg_config_directory() {
+    let dirs = AppDirs::resolve("app.torchsnap").expect("a test machine has a home");
+
+    assert_eq!(
+        dirs.app_config_dir,
+        dirs::config_dir()
+            .expect("Linux has a config directory")
+            .join("app.torchsnap")
+    );
+    assert_ne!(dirs.app_config_dir, dirs.app_data_dir);
 }

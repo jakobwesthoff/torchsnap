@@ -32,6 +32,10 @@ pub struct AppDirs {
     pub home_dir: PathBuf,
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
+    /// `<config_dir>/<identifier>`, where `settings.json` lives. On macOS
+    /// the config and data directories are both Application Support, so
+    /// this is the same directory as `app_data_dir`.
+    pub app_config_dir: PathBuf,
     /// `<data_dir>/<identifier>`.
     pub app_data_dir: PathBuf,
     /// `<cache dir>/<identifier>`.
@@ -72,6 +76,7 @@ impl AppDirs {
                 home_dir,
                 config_dir: profile.join("config"),
                 data_dir: profile.join("data"),
+                app_config_dir: profile.join("config").join(identifier),
                 app_data_dir: profile.join("data").join(identifier),
                 app_cache_dir: profile.join("cache").join(identifier),
                 log_dir: profile.join("logs"),
@@ -88,10 +93,12 @@ impl AppDirs {
                 .context("resolve the state directory")?
                 .join(identifier)
         };
+        let config_dir = dirs::config_dir().context("resolve the config directory")?;
         Ok(Self {
             log_dir,
             home_dir,
-            config_dir: dirs::config_dir().context("resolve the config directory")?,
+            app_config_dir: config_dir.join(identifier),
+            config_dir,
             app_data_dir: data_dir.join(identifier),
             app_cache_dir: cache_dir.join(identifier),
             data_dir,

@@ -814,6 +814,7 @@ fn launcher_over<G: Gadget + 'static>(
                 home_dir: dir.path().into(),
                 config_dir: dir.path().into(),
                 data_dir: dir.path().into(),
+                app_config_dir: dir.path().into(),
                 app_data_dir: dir.path().into(),
                 app_cache_dir: dir.path().into(),
                 log_dir: dir.path().into(),

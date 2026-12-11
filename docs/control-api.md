@@ -591,14 +591,14 @@ profile, so it never touches the profile of the person running the test:
 
 | Variable | Effect |
 |----------|--------|
-| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint lie in `run/` below it. Two profiles never share an endpoint, so their instances run side by side. A socket path is limited to 103 bytes on macOS and 107 bytes on Linux, so the profile path must leave room for `/run/instance.sock` |
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`config/app.torchsnap` with `settings.json`, `data/app.torchsnap`, `cache/app.torchsnap`, `config` and `logs`). The control socket and the single-instance endpoint lie in `run/` below it. Two profiles never share an endpoint, so their instances run side by side. A socket path is limited to 103 bytes on macOS and 107 bytes on Linux, so the profile path must leave room for `/run/instance.sock` |
 | `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
 
 Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is
 then `<profile>/run/control.sock`, the path `info.socket_path` reports. A test also needs a settings
 file that keeps the instance quiet:
 `{"welcome.seen_revision": 999, "updates.automatic_checks": false}` in
-`<profile>/data/app.torchsnap/settings.json`.
+`<profile>/config/app.torchsnap/settings.json`.
 
 `tests/control.rs` in the app crate does this and runs through `just
 test-control`. The recipe holds a lock in the per-user temporary

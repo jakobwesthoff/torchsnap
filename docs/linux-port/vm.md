@@ -137,7 +137,7 @@ vm ssh 'cd ~/ts && XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
 ```
 
 The control socket is off by default. Set `control_channel.enabled` to
-`true` in `~/ts/profile/data/app.torchsnap/settings.json` (the app writes
+`true` in `~/ts/profile/config/app.torchsnap/settings.json` (the app writes
 the file at its first start) and restart. The socket is then
 `~/ts/profile/run/control.sock`; see `docs/control-api.md`.
 The guest has `python3` but not `socat`.

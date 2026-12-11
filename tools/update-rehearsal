@@ -367,7 +367,7 @@ def rehearse(scratch, args):
         run(["ditto", str(old_app), str(installed)])
 
         profile = scratch / "profile"
-        settings = profile / "data/app.torchsnap"
+        settings = profile / "config/app.torchsnap"
         settings.mkdir(parents=True)
         # A quiet instance: no welcome window, no scheduled check.
         (settings / "settings.json").write_text(

@@ -284,10 +284,10 @@ if [[ -d "$APP_BUNDLE" && "$APP_BUNDLE" == *.app ]]; then
 fi
 
 PROFILE="$(mktemp -d /tmp/ts-bench.XXXXXX)"
-mkdir -p "$PROFILE/data/app.torchsnap"
+mkdir -p "$PROFILE/config/app.torchsnap"
 # Keeps the instance quiet: no welcome window, no update check.
 echo '{"welcome.seen_revision": 999, "updates.automatic_checks": false}' \
-    >"$PROFILE/data/app.torchsnap/settings.json"
+    >"$PROFILE/config/app.torchsnap/settings.json"
 SOCK="$("$SCRIPT_DIR/test-instance-socket" "$PROFILE")"
 
 # =========================================================

@@ -132,9 +132,9 @@ fn a_migrated_profile_opens_as_it_is() {
 #[test]
 fn a_new_profile_gets_the_defaults_of_the_tauri_build() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let app_data_dir = dir.path().join("app.torchsnap");
+    let app_config_dir = dir.path().join("app.torchsnap");
 
-    let store = open_settings(&app_data_dir).expect("opens");
+    let store = open_settings(&app_config_dir).expect("opens");
 
     assert_eq!(
         store.get("global_shortcut"),
@@ -148,11 +148,22 @@ fn dirs_in(dir: &tempfile::TempDir) -> AppDirs {
 }
 
 #[test]
+fn the_settings_file_lies_in_the_app_config_directory() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dirs = dirs_in(&dir);
+
+    open_store_in(&dirs, false).expect("opens");
+
+    assert!(dirs.app_config_dir.join("settings.json").is_file());
+    assert!(!dirs.app_data_dir.join("settings.json").exists());
+}
+
+#[test]
 fn a_damaged_settings_file_starts_on_defaults_and_stays_next_to_the_new_one() {
     let dir = tempfile::tempdir().expect("tempdir");
     let dirs = dirs_in(&dir);
-    std::fs::create_dir_all(&dirs.app_data_dir).expect("mkdir");
-    std::fs::write(dirs.app_data_dir.join("settings.json"), "{ broken").expect("write");
+    std::fs::create_dir_all(&dirs.app_config_dir).expect("mkdir");
+    std::fs::write(dirs.app_config_dir.join("settings.json"), "{ broken").expect("write");
 
     let (store, recovered) = open_store_in(&dirs, false).expect("the start goes on");
 
@@ -163,7 +174,7 @@ fn a_damaged_settings_file_starts_on_defaults_and_stays_next_to_the_new_one() {
     );
     assert_eq!(store.get("control_channel.enabled"), Some(json!(false)));
     assert_eq!(
-        file_entries(&dirs.app_data_dir.join("settings.json")).get("global_shortcut"),
+        file_entries(&dirs.app_config_dir.join("settings.json")).get("global_shortcut"),
         Some(&json!("CmdOrCtrl+Shift+Space")),
         "the fresh file holds the defaults"
     );
@@ -173,8 +184,8 @@ fn a_damaged_settings_file_starts_on_defaults_and_stays_next_to_the_new_one() {
 fn a_recovered_profile_does_not_get_the_welcome_again() {
     let dir = tempfile::tempdir().expect("tempdir");
     let dirs = dirs_in(&dir);
-    std::fs::create_dir_all(&dirs.app_data_dir).expect("mkdir");
-    std::fs::write(dirs.app_data_dir.join("settings.json"), "{ broken").expect("write");
+    std::fs::create_dir_all(&dirs.app_config_dir).expect("mkdir");
+    std::fs::write(dirs.app_config_dir.join("settings.json"), "{ broken").expect("write");
 
     let (store, _) = open_store_in(&dirs, false).expect("the start goes on");
 
@@ -182,7 +193,7 @@ fn a_recovered_profile_does_not_get_the_welcome_again() {
         store.get(SEEN_REVISION_KEY).as_ref()
     ));
     assert_eq!(
-        file_entries(&dirs.app_data_dir.join("settings.json")).get(SEEN_REVISION_KEY),
+        file_entries(&dirs.app_config_dir.join("settings.json")).get(SEEN_REVISION_KEY),
         Some(&json!(WELCOME_REVISION)),
         "the answer is written, not only held"
     );
@@ -205,7 +216,7 @@ fn a_file_that_cannot_be_read_still_stops_the_start() {
     let dir = tempfile::tempdir().expect("tempdir");
     let dirs = dirs_in(&dir);
     // A directory where the file belongs cannot be read as a file.
-    std::fs::create_dir_all(dirs.app_data_dir.join("settings.json")).expect("mkdir");
+    std::fs::create_dir_all(dirs.app_config_dir.join("settings.json")).expect("mkdir");
 
     assert!(open_store_in(&dirs, false).is_err());
 }

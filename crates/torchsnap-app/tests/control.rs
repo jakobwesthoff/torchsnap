@@ -86,9 +86,9 @@ impl Instance {
             .prefix("ts-control-")
             .tempdir_in("/tmp")
             .expect("a profile directory under /tmp");
-        let app_data = profile.path().join("data/app.torchsnap");
-        std::fs::create_dir_all(&app_data).expect("the app data directory");
-        std::fs::write(app_data.join("settings.json"), settings.to_string())
+        let app_config = profile.path().join("config/app.torchsnap");
+        std::fs::create_dir_all(&app_config).expect("the app config directory");
+        std::fs::write(app_config.join("settings.json"), settings.to_string())
             .expect("the seeded settings");
 
         // A profile keeps its sockets in its own run directory, which the
