@@ -74,6 +74,11 @@ class BundleRecipeTest(unittest.TestCase):
         self.assertIn("--remap-path-prefix=$HOME=/home", body)
         self.assertIn("--remap-path-prefix=$checkout=/torchsnap", body)
 
+    def test_the_linux_packages_are_built_from_the_bundle(self):
+        for recipe in ("tarball",):
+            with self.subTest(recipe=recipe):
+                self.assertIn("bundle", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1).split())
+
     def test_both_linux_recipes_stage_the_resources_first(self):
         for recipe in ("bundle", "bundle-smoke"):
             self.assertIn("bundle-resources", re.search(rf"(?m)^{recipe}:([^\n]*)", LINUX).group(1))

@@ -77,6 +77,13 @@ class LinuxContainerToolTest(unittest.TestCase):
         self.assertIn("TORCHSNAP_RELEASE_TARGET_DIR=/target", run)
         self.assertIn("label=disable", run)
 
+    def test_the_run_gets_the_commit_time_for_equal_archives(self):
+        _, calls = self.run_tool("tarball")
+        head = subprocess.run(
+            ["git", "log", "-1", "--format=%ct"], cwd=REPO, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertIn(f"SOURCE_DATE_EPOCH={head}", calls[1])
+
     def test_the_recipes_follow_the_image_name(self):
         _, calls = self.run_tool("update-archive", "tarball")
         run = calls[1]

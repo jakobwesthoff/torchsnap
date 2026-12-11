@@ -62,3 +62,38 @@ bundle-smoke: bundle-resources
 
     tools/bundle-app --platform linux --binary target/debug/torchsnap --out target/bundle-smoke
     tools/verify-bundle --platform linux target/bundle-smoke/torchsnap --check-helpers
+
+# The tarball unpacks into one directory that has the layout of the
+# install prefix and the two scripts of `packaging/linux`, so what
+# `install.sh` copies below ~/.local is what `tools/verify-bundle`
+# checked. The archive is made to be the same for the same commit: sorted
+# entries, no owners, the commit's time (`SOURCE_DATE_EPOCH`, which
+# `tools/linux-container` sets) and a gzip header without a name or a time.
+
+# Pack the Linux bundle with its install and uninstall scripts as the tarball (Linux)
+[linux]
+tarball: bundle
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail() { echo "tarball: $*" >&2; exit 1; }
+
+    version=$(cargo metadata --no-deps --format-version 1 \
+        | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
+    [ -n "$version" ] || fail "no torchsnap-app version in cargo metadata"
+    directory="Torchsnap-$version-x86_64"
+    archive="{{ BUNDLE_OUT }}/Torchsnap-x86_64.tar.gz"
+
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    cp -a "{{ BUNDLE_OUT }}/torchsnap" "$scratch/$directory"
+    install -m 755 packaging/linux/install.sh packaging/linux/uninstall.sh "$scratch/$directory/"
+
+    rm -f "$archive"
+    tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}" \
+        -cf - -C "$scratch" "$directory" | gzip -n > "$archive"
+
+    # What a user unpacks has to pass the checks of the bundle.
+    mkdir "$scratch/unpacked"
+    tar -xzf "$archive" -C "$scratch/unpacked"
+    tools/verify-bundle --platform linux "$scratch/unpacked/$directory" --check-glibc
+    echo "tarball: $archive"

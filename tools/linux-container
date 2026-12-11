@@ -66,6 +66,16 @@ def build_command(engine_name):
     return command + ["--file", "packaging/linux/Containerfile", "packaging/linux"]
 
 
+def commit_time():
+    """The time of the checkout's commit, which makes the archives of one
+    commit equal. The container gets it as a value because the `.git` of
+    a worktree points to a path the container does not have."""
+    log = subprocess.run(
+        ["git", "log", "-1", "--format=%ct"], cwd=REPO, capture_output=True, text=True, check=True
+    )
+    return log.stdout.strip()
+
+
 def run_command(engine_name, mounts, environment, recipe):
     # SELinux hosts (Fedora) deny the container access to the checkout
     # unless the label is switched off for it.
@@ -75,6 +85,7 @@ def run_command(engine_name, mounts, environment, recipe):
     command += ["--volume", "torchsnap-cargo-git:/usr/local/cargo/git"]
     command += ["--volume", f"torchsnap-cargo-target:{TARGET_DIRECTORY}"]
     command += ["--env", f"TORCHSNAP_RELEASE_TARGET_DIR={TARGET_DIRECTORY}"]
+    command += ["--env", f"SOURCE_DATE_EPOCH={commit_time()}"]
     for mount in mounts:
         command += ["--volume", mount]
     for assignment in environment:
