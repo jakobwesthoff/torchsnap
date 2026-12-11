@@ -7,6 +7,8 @@
 //! [`Platform::unsupported`] and [`MainThreadPlatform::unsupported`].
 
 mod entries;
+mod icon_theme;
+mod icons;
 mod opener;
 mod overlay;
 mod session;
@@ -24,6 +26,7 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
     let entries = entries::DesktopEntries::from_session(session);
     let platform = Platform {
         app_discovery: Arc::new(entries::apps::DesktopApps::new(entries)),
+        icons: Arc::new(icons::XdgIcons::new(icon_theme::spawn(session))),
         opener: Arc::new(opener::XdgOpener::from_session(session)),
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::UNIX_PREFIX)),
         single_instance: crate::unix::single_instance::attached(sinks),

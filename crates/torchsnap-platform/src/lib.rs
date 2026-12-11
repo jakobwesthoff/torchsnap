@@ -46,6 +46,7 @@ mod swap_probe;
 #[cfg(unix)]
 pub mod unix;
 pub mod unsupported;
+pub mod watched;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
