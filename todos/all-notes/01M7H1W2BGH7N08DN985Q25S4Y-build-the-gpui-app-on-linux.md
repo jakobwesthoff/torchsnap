@@ -43,6 +43,10 @@ The Tauri-era testbed (`tools/linux-testbed/` and the docs and tests that go wit
 
 Seen in the GNOME test VM (`tools/linux-vm/`, branch `linux-vm`): the app starts, the control socket answers, `window.open settings` returns ok, but no window appears and the process maps no Wayland, X11 or Vulkan library. Cause, read in the crate sources: `gpui_platform` 0.3.0 depends on `gpui_platform_linux` with `default-features = false` and passes on only its own `wayland` and `x11` features. The workspace enables only `font-kit` on `gpui_platform` (`Cargo.toml`), so neither backend is compiled in and `current_platform` falls back to the headless platform. Fix: enable `wayland` and `x11` on `gpui_platform` for Linux, with the licence check of every crate they pull in. The launcher needs the Linux `NativeWindow` work of the launcher todo on top, since the unsupported platform's `prepare_panel` and `set_frame` refuse.
 
+## Build packages on Fedora (2026-12-10)
+
+With GPUI's `wayland` and `x11` features on, a Linux build needs the headers of `libxcb-devel`, `libxkbcommon-devel`, `libxkbcommon-x11-devel` and `fontconfig-devel` (`dnf install` pulls 36 more packages with them, about 59 MiB). Without them clippy stops at `yeslogic-fontconfig-sys` and the link fails on `-lxcb` and `-lxkbcommon-x11`. Installed on the development machine and built without workarounds on 2026-12-10. The build guide of this todo lists them.
+
 ## Relations
 
 - Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
