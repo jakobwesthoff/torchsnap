@@ -36,7 +36,7 @@ use gpui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::a11y::{Accessible, Role};
-use crate::key_table::{KeyTable, Keys, all, mac};
+use crate::key_table::{KeyTable, Keys, all, linux, mac};
 use crate::text::editor_state::EditorState;
 use crate::theme;
 use crate::traits::Disableable;
@@ -63,11 +63,11 @@ actions!(
     [
         Backspace,
         Delete,
-        /// Option+Backspace.
+        /// Option+Backspace, Ctrl+Backspace on Linux.
         DeleteWordBackward,
-        /// Option+Delete.
+        /// Option+Delete, Ctrl+Delete on Linux.
         DeleteWordForward,
-        /// Cmd+Backspace and Ctrl+U.
+        /// Cmd+Backspace and Ctrl+U, macOS only.
         DeleteToStart,
         /// Ctrl+K.
         DeleteToEnd,
@@ -106,6 +106,11 @@ pub const DELETE_TO_START_KEYS: Keys = mac("cmd-backspace");
 /// [`DELETE_TO_START_KEYS`].
 pub const LINE_DISCARD_KEYS: Keys = mac("ctrl-u");
 
+/// Ctrl+Backspace, [`DeleteWordBackward`] on Linux, public for the same
+/// reason as [`DELETE_TO_START_KEYS`]. It is a row of its own so the app
+/// can narrow it without touching Option+Backspace on macOS.
+pub const DELETE_WORD_LINUX_KEYS: Keys = linux("ctrl-backspace");
+
 /// The field's keys under [`CONTEXT`]. Each window that shows a field
 /// binds these once. A binding in a window's own context loses against
 /// these while the field has focus, since the field's context is deeper;
@@ -118,42 +123,44 @@ pub fn keys() -> KeyTable {
     let caret = format!("{CONTEXT} && !{LEFT_RIGHT_TAKEN}");
     let caret = Some(caret.as_str());
     KeyTable::new()
-        .bind(all("backspace"),         Backspace,                  field)
-        .bind(all("shift-backspace"),   Backspace,                  field)
-        .bind(all("delete"),            Delete,                     field)
-        .bind(mac("alt-backspace"),     DeleteWordBackward,         field)
-        .bind(mac("alt-delete"),        DeleteWordForward,          field)
-        .bind(DELETE_TO_START_KEYS,     DeleteToStart,              field)
-        .bind(all("left"),              Left,                       caret)
-        .bind(all("right"),             Right,                      caret)
-        .bind(mac("alt-left"),          WordLeft,                   field)
-        .bind(mac("alt-right"),         WordRight,                  field)
-        .bind(all("home"),              Home,                       field)
-        .bind(mac("cmd-left"),          Home,                       field)
-        .bind(all("end"),               End,                        field)
-        .bind(mac("cmd-right"),         End,                        field)
-        .bind(all("shift-left"),        SelectLeft,                 field)
-        .bind(all("shift-right"),       SelectRight,                field)
-        .bind(mac("shift-alt-left"),    SelectWordLeft,             field)
-        .bind(mac("shift-alt-right"),   SelectWordRight,            field)
-        .bind(all("shift-home"),        SelectToStart,              field)
-        .bind(mac("shift-cmd-left"),    SelectToStart,              field)
-        .bind(all("shift-end"),         SelectToEnd,                field)
-        .bind(mac("shift-cmd-right"),   SelectToEnd,                field)
-        .bind(mac("cmd-a"),             SelectAll,                  field)
-        .bind(mac("cmd-c"),             Copy,                       with_selection)
-        .bind(mac("cmd-x"),             Cut,                        with_selection)
-        .bind(mac("cmd-v"),             Paste,                      field)
-        .bind(mac("cmd-z"),             Undo,                       field)
-        .bind(mac("shift-cmd-z"),       Redo,                       field)
-        .bind(all("enter"),             Submit,                     field)
-        // Readline keys. Ctrl and Cmd are separate modifiers on macOS, so
-        // these never collide with the Cmd keys above.
-        .bind(mac("ctrl-a"),            Home,                       field)
-        .bind(mac("ctrl-e"),            End,                        field)
-        .bind(LINE_DISCARD_KEYS,        DeleteToStart,              field)
-        .bind(mac("ctrl-k"),            DeleteToEnd,                field)
-        .bind(mac("ctrl-w"),            DeleteToPreviousWhitespace, field)
+        .bind(all("backspace"),                                 Backspace,                  field)
+        .bind(all("shift-backspace"),                           Backspace,                  field)
+        .bind(all("delete"),                                    Delete,                     field)
+        .bind(mac("alt-backspace"),                             DeleteWordBackward,         field)
+        .bind(DELETE_WORD_LINUX_KEYS,                           DeleteWordBackward,         field)
+        .bind(mac("alt-delete").linux("ctrl-delete"),           DeleteWordForward,          field)
+        .bind(DELETE_TO_START_KEYS,                             DeleteToStart,              field)
+        .bind(all("left"),                                      Left,                       caret)
+        .bind(all("right"),                                     Right,                      caret)
+        .bind(mac("alt-left").linux("ctrl-left"),               WordLeft,                   field)
+        .bind(mac("alt-right").linux("ctrl-right"),             WordRight,                  field)
+        .bind(all("home"),                                      Home,                       field)
+        .bind(mac("cmd-left"),                                  Home,                       field)
+        .bind(all("end"),                                       End,                        field)
+        .bind(mac("cmd-right"),                                 End,                        field)
+        .bind(all("shift-left"),                                SelectLeft,                 field)
+        .bind(all("shift-right"),                               SelectRight,                field)
+        .bind(mac("shift-alt-left").linux("ctrl-shift-left"),   SelectWordLeft,             field)
+        .bind(mac("shift-alt-right").linux("ctrl-shift-right"), SelectWordRight,            field)
+        .bind(all("shift-home"),                                SelectToStart,              field)
+        .bind(mac("shift-cmd-left"),                            SelectToStart,              field)
+        .bind(all("shift-end"),                                 SelectToEnd,                field)
+        .bind(mac("shift-cmd-right"),                           SelectToEnd,                field)
+        .bind(mac("cmd-a").linux("ctrl-a"),                     SelectAll,                  field)
+        .bind(mac("cmd-c").linux("ctrl-c"),                     Copy,                       with_selection)
+        .bind(mac("cmd-x").linux("ctrl-x"),                     Cut,                        with_selection)
+        .bind(mac("cmd-v").linux("ctrl-v"),                     Paste,                      field)
+        .bind(mac("cmd-z").linux("ctrl-z"),                     Undo,                       field)
+        .bind(mac("shift-cmd-z").linux("ctrl-shift-z"),         Redo,                       field)
+        .bind(all("enter"),                                     Submit,                     field)
+        // Readline keys, macOS only. Ctrl and Cmd are separate modifiers
+        // there, so these never collide with the Cmd keys above; on Linux
+        // Ctrl takes Cmd's place and Ctrl+A selects all.
+        .bind(mac("ctrl-a"),                                    Home,                       field)
+        .bind(mac("ctrl-e"),                                    End,                        field)
+        .bind(LINE_DISCARD_KEYS,                                DeleteToStart,              field)
+        .bind(mac("ctrl-k"),                                    DeleteToEnd,                field)
+        .bind(mac("ctrl-w"),                                    DeleteToPreviousWhitespace, field)
 }
 
 // =========================================================

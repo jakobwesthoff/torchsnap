@@ -85,20 +85,22 @@ fn the_table_binds_every_key_of_the_console(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_table_has_every_key_of_the_text_field_once(cx: &mut TestAppContext) {
-    let table: Vec<(String, String)> = table_of(Mac, cx).iter().map(key_of).collect();
-    for binding in text_field::keys().bindings(Mac) {
-        let (keystroke, context) = key_of(&binding);
-        // Cmd+Backspace and Ctrl+U are bound under another context.
-        let expected = if keystroke == unparsed("cmd-backspace") {
-            (keystroke, "TextField && !slot_delete".to_owned())
-        } else if keystroke == unparsed("ctrl-u") {
-            (keystroke, "TextField && !detail_overflow".to_owned())
-        } else {
-            (keystroke, context)
-        };
-        let count = table.iter().filter(|key| **key == expected).count();
-        assert_eq!(count, 1, "{expected:?} is bound {count} times");
+fn the_table_has_every_key_of_the_text_field_once_on_every_system(cx: &mut TestAppContext) {
+    for os in SYSTEMS {
+        let table: Vec<(String, String)> = table_of(os, cx).iter().map(key_of).collect();
+        for binding in text_field::keys().bindings(os) {
+            let (keystroke, context) = key_of(&binding);
+            // Cmd+Backspace and Ctrl+U are bound under another context.
+            let expected = if keystroke == unparsed("cmd-backspace") {
+                (keystroke, "TextField && !slot_delete".to_owned())
+            } else if keystroke == unparsed("ctrl-u") {
+                (keystroke, "TextField && !detail_overflow".to_owned())
+            } else {
+                (keystroke, context)
+            };
+            let count = table.iter().filter(|key| **key == expected).count();
+            assert_eq!(count, 1, "{expected:?} is bound {count} times on {os:?}");
+        }
     }
 }
 

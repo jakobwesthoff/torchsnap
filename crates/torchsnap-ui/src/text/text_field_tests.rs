@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext,
-    VisualTestContext, point,
+    ClipboardItem, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, OperatingSystem,
+    TestAppContext, VisualTestContext, point,
 };
 
 use super::*;
@@ -39,12 +39,26 @@ impl Render for Host {
     }
 }
 
+/// The host with the macOS keys bound.
 fn host(cx: &mut TestAppContext) -> (Entity<Host>, Entity<TextField>, &mut VisualTestContext) {
+    host_on(OperatingSystem::Mac, cx)
+}
+
+/// The host with the keys of `os` bound; its own copy key is that
+/// system's too.
+fn host_on(
+    os: OperatingSystem,
+    cx: &mut TestAppContext,
+) -> (Entity<Host>, Entity<TextField>, &mut VisualTestContext) {
+    let host_copy = mac("cmd-c")
+        .linux("ctrl-c")
+        .on(os)
+        .expect("both systems have a copy key");
     cx.update(|cx| {
-        cx.bind_keys(keys().bindings(gpui::OperatingSystem::Mac));
-        cx.bind_keys(focus_keys("Host").bindings(gpui::OperatingSystem::Mac));
+        cx.bind_keys(keys().bindings(os));
+        cx.bind_keys(focus_keys("Host").bindings(os));
         cx.bind_keys([
-            gpui::KeyBinding::new("cmd-c", HostCopy, Some("Host")),
+            gpui::KeyBinding::new(host_copy, HostCopy, Some("Host")),
             gpui::KeyBinding::new("enter", HostConfirm, Some("Host")),
             gpui::KeyBinding::new("up", HostUp, Some("Host")),
         ]);
@@ -96,10 +110,19 @@ fn record(
     (events, subscription)
 }
 
-/// Sets each row's text, presses its keys and collects the rows whose
-/// text or selection differ.
+/// [`check_keys_on`] with the macOS keys.
 fn check_keys(rows: &[(&str, &str, &str, Range<usize>)], cx: &mut TestAppContext) {
-    let (_, field, cx) = host(cx);
+    check_keys_on(OperatingSystem::Mac, rows, cx);
+}
+
+/// Sets each row's text, presses its keys with the keys of `os` bound and
+/// collects the rows whose text or selection differ.
+fn check_keys_on(
+    os: OperatingSystem,
+    rows: &[(&str, &str, &str, Range<usize>)],
+    cx: &mut TestAppContext,
+) {
+    let (_, field, cx) = host_on(os, cx);
     let failures: Vec<String> = rows
         .iter()
         .filter_map(|(before, keys, text, selection)| {
@@ -168,6 +191,42 @@ fn readline_keys(cx: &mut TestAppContext) {
     ], cx);
 }
 
+/// On Linux, Ctrl takes Option's place for words and Cmd's for the rest.
+#[gpui::test]
+#[rustfmt::skip]
+fn editing_and_movement_keys_on_linux(cx: &mut TestAppContext) {
+    check_keys_on(OperatingSystem::Linux, &[
+        ("foo bar", "ctrl-left", "foo bar", 4..4),
+        ("foo bar", "ctrl-left ctrl-left ctrl-right", "foo bar", 3..3),
+        ("foo bar", "ctrl-backspace", "foo ", 4..4),
+        ("foo bar", "home ctrl-delete", " bar", 0..0),
+        ("foo bar", "ctrl-shift-left", "foo bar", 4..7),
+        ("foo bar", "home ctrl-shift-right", "foo bar", 0..3),
+        ("foo bar", "shift-home", "foo bar", 0..7),
+        ("foo bar", "home shift-end", "foo bar", 0..7),
+        ("foo bar", "ctrl-a", "foo bar", 0..7),
+        ("foo bar", "ctrl-a backspace", "", 0..0),
+    ], cx);
+}
+
+/// The macOS keys without a Linux counterpart are not bound on Linux:
+/// Option and Cmd move nothing, and Ctrl+A selects all instead of
+/// readline's Home, so the other readline keys stay unbound with it.
+#[gpui::test]
+#[rustfmt::skip]
+fn the_macos_only_keys_do_nothing_on_linux(cx: &mut TestAppContext) {
+    check_keys_on(OperatingSystem::Linux, &[
+        ("foo bar", "alt-left", "foo bar", 7..7),
+        ("foo bar", "alt-backspace", "foo bar", 7..7),
+        ("foo bar", "cmd-left", "foo bar", 7..7),
+        ("foo bar", "left cmd-backspace", "foo bar", 6..6),
+        ("foo bar", "ctrl-e", "foo bar", 7..7),
+        ("foo bar", "left left ctrl-u", "foo bar", 5..5),
+        ("foo bar", "left left ctrl-k", "foo bar", 5..5),
+        ("foo bar", "ctrl-w", "foo bar", 7..7),
+    ], cx);
+}
+
 #[gpui::test]
 fn keys_the_field_does_not_handle_reach_the_window(cx: &mut TestAppContext) {
     let (host, _, cx) = host(cx);
@@ -214,6 +273,26 @@ fn cut_and_paste_go_through_the_clipboard(cx: &mut TestAppContext) {
     assert_eq!(read(&field, cx), ("a b c".into(), 5..5));
 }
 
+#[gpui::test]
+fn the_clipboard_keys_on_linux_hold_ctrl(cx: &mut TestAppContext) {
+    let (host, field, cx) = host_on(OperatingSystem::Linux, cx);
+    cx.simulate_input("abc");
+    cx.simulate_keystrokes("ctrl-c");
+    host.read_with(cx, |host, _| assert!(host.copied));
+
+    host.update(cx, |host, _| host.copied = false);
+    cx.simulate_keystrokes("ctrl-a ctrl-c");
+    host.read_with(cx, |host, _| assert!(!host.copied));
+    cx.simulate_keystrokes("ctrl-x");
+    assert_eq!(read(&field, cx), ("".into(), 0..0));
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some("abc".into())
+    );
+    cx.simulate_keystrokes("ctrl-v ctrl-v");
+    assert_eq!(read(&field, cx), ("abcabc".into(), 6..6));
+}
+
 // =========================================================
 // Undo, IME, events
 // =========================================================
@@ -230,6 +309,21 @@ fn cmd_z_undoes_and_shift_cmd_z_redoes(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("cmd-z");
     assert_eq!(read(&field, cx), ("".into(), 0..0));
     cx.simulate_keystrokes("cmd-shift-z cmd-shift-z");
+    assert_eq!(read(&field, cx), ("axb".into(), 2..2));
+}
+
+/// Ctrl+Shift+Z redoes on Linux, and Ctrl+Y does not.
+#[gpui::test]
+fn ctrl_z_undoes_and_ctrl_shift_z_redoes_on_linux(cx: &mut TestAppContext) {
+    let (_, field, cx) = host_on(OperatingSystem::Linux, cx);
+    cx.simulate_input("ab");
+    cx.simulate_keystrokes("left");
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("ctrl-z ctrl-z");
+    assert_eq!(read(&field, cx), ("".into(), 0..0));
+    cx.simulate_keystrokes("ctrl-y");
+    assert_eq!(read(&field, cx), ("".into(), 0..0));
+    cx.simulate_keystrokes("ctrl-shift-z ctrl-shift-z");
     assert_eq!(read(&field, cx), ("axb".into(), 2..2));
 }
 
