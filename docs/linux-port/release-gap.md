@@ -2,7 +2,7 @@
 
 Read from the `linux-port` worktree (branch from `main`, HEAD `7e52127dd`) and `origin/linux-testbed`. Nothing was built or run for this document. "Unsupported" means the call returns `PlatformError::Unsupported`. Sizes (S, M, L) are my estimates, not measured.
 
-First target: GNOME on Wayland. Step 2: KDE Plasma, XFCE and other large desktops (Jakob's decision for this port).
+First target: GNOME on Wayland. Step 2: KDE Plasma, XFCE and other large desktops (Jakob's decision for this port). The decisions of 2026-12-10 are in section 6; the plan todo 01M9FYKC9TSP8QMV13R1WWRHME (Ship a first Linux release) orders the work.
 
 ## 1. Summary
 
@@ -12,34 +12,35 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 
 1. Linux window layer: show the launcher on the active monitor, take focus, hide on focus loss (`NativeWindow`, unsupported). Todo 01KMH12N6QN7N3MTE2ABQP9ZQ9.
 2. Global shortcut through the GlobalShortcuts portal (`Hotkeys`, unsupported). Todo 01KPV9HWX9RS2HRDBJCVH1YPWP.
-3. App discovery from `.desktop` files, with icons from the icon theme (`AppDiscovery`, `Icons`, unsupported). No todo.
-4. Opener: open URL, open path, reveal in file manager (`Opener`, unsupported). No todo.
-5. Resources: the bundle layout lookup (`Resources` returns `None` on Linux), without which bundled gadgets, mascots and licence files are not found. No todo.
-6. Single instance and control socket location (`single_instance::guard` returns `None` on Linux, so a second start runs a second app). Todo 01KWH4J9BPTRAYF451YZD2145V covers the socket only.
-7. Log directory: `AppDirs` hard-codes `~/Library/Logs/Torchsnap` on every OS. No todo.
+3. App discovery from `.desktop` files, with icons from the icon theme (`AppDiscovery`, `Icons`, unsupported). Todo 01M9FYQ0EXW9MYZS43HJ7AEZ96.
+4. Opener: open URL, open path, reveal in file manager (`Opener`, unsupported). Todo 01M9FYQ0KJZYX70PBRC9BZ4BFT.
+5. Resources: the bundle layout lookup (`Resources` returns `None` on Linux), without which bundled gadgets, mascots and licence files are not found. Todo 01M9FYQ0RGBQKZJ9083THNWC3Q.
+6. Single instance and control socket location (`single_instance::guard` returns `None` on Linux, so a second start runs a second app). Todos 01M9FYQ0X8AW8P8DVCND87Z4WS (guard) and 01KWH4J9BPTRAYF451YZD2145V (socket location).
+7. Log directory: `AppDirs` hard-codes `~/Library/Logs/Torchsnap` on every OS. Todo 01M9FYQ127ESJ97NQY56QW81SX.
 8. Emoji: GPUI draws Fedora's COLRv1 emoji font as nothing. Todo 01M8EWTF5R9N7EMTY3XVZXP87B.
-9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry. No todo.
-10. A way to reach Settings and Quit on GNOME, which shows no tray icon without an extension (todos 01M7H1W2BGH7N08DN985Q25S4Y, 01KMH12N6QN7N3MTE2ABQP9ZQ9). No todo.
-11. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todo 01M9ATM3C8290YX8X7CW79MY5F covers Finder only.
+9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry, as an AppImage and a tarball. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ25CPHQJ30KT0M8TGB9N (icon).
+10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todos 01KMH12N6QN7N3MTE2ABQP9ZQ9 and 01M9FYQ0X8AW8P8DVCND87Z4WS).
+11. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todos 01M9ATM3C8290YX8X7CW79MY5F (Finder labels, decision) and 01M9FYQ1EZTJTRPB98AHVV9G8Z (the rest).
 12. Command capability on Linux: a macOS `PATH` is fixed in the code (`command.rs:1126`). Todo 01M5DN71VBN0H0AVSQT2GMDK49 (decision).
+13. Update check that only notifies with a download link. Todo 01M9FYQ215FQZ8YMJ0S95GERH8.
+14. Awake gadget hidden on Linux. Todo 01M9FYQ1KS4SPCB9MZJSMJVQ5A.
 
 ### Should have
 
-- Clipboard service (`write_text`, `has_type`) and a Wayland-native clipboard watcher. Todo 01KPV8Y2MB5HT7SP63DGEY3NHG for the watcher, none for the service.
-- Login item (autostart through an XDG autostart entry or the Background portal). No todo.
+- Clipboard service (`write_text`, `has_type`) and a Wayland-native clipboard watcher. Todo 01KPV8Y2MB5HT7SP63DGEY3NHG for the watcher, 01M9FYQ1697BA58S218GZG9FMS for the service.
+- Login item (autostart through an XDG autostart entry or the Background portal). Todo 01M9FYQ1697BA58S218GZG9FMS.
 - System commands (lock, suspend, restart, shut down, log out). Todo 01M5Q6BWVG919KRWNQXR2T033N.
 - System settings panes. Todo 01M5Q6BWT7QFZP9T6ZYMS7VBYF.
 - Key capture for the shortcut recorder (`KeyCapture`, unsupported). Part of todo 01M7H1W2BGH7N08DN985Q25S4Y.
 - `.torchsnap` file type registration. Todos 01M399736658AFGK6XV4AB68WR and 01M399736658AFGK6XV4AB68WS.
-- Update check that only notifies (see section 3). Todo 01KMH1AH0J1C2CX7PA39RMP7K0.
 - CI job that builds the app on Linux. Todo 01KMH1WKMSRENPK98DBKHCQ3CC.
-- Visual assets for Linux (icon packaging). Todo 01KMH1H2B95JVTFK76HWYD80KE.
-- Tray through StatusNotifierItem for desktops that show it (KDE, GNOME with the extension). Todo 01M7H1W2BGH7N08DN985Q25S4Y (scope list).
-- Awake gadget: its only backend is Amphetamine (`gadgets/awake/src/tests.rs:37-39`), so the bundled gadget has nothing to do on Linux. No todo.
+- Visual assets for Linux (icon packaging): todo 01M9FYQ25CPHQJ30KT0M8TGB9N. The remaining missing assets (Windows tray icon, README banner, social preview) are todo 01KMH1H2B95JVTFK76HWYD80KE.
 
 ### Later
 
 - Self-update on Linux (AppImage first). Todo 01KMH1AH0J1C2CX7PA39RMP7K0.
+- Tray through StatusNotifierItem for desktops that show it (KDE, GNOME with the extension), step 2. Todo 01M9FYQ1WMYRJ0BG7Y04W34HX9.
+- Awake gadget backend on Linux (`systemd-inhibit` or the portal `Inhibit`). Its only backend is Amphetamine (`gadgets/awake/src/tests.rs:37-39`). Todo 01M9FYQ1RDCQDH2Q8JNNBHEEZ4.
 - KDE Plasma, XFCE, wlroots: X11 hotkey path, layer-shell, desktop-specific commands and panes.
 - `torchsnap://` links. Todo 01M399736658AFGK6XV4AB68WT (parked).
 - Click-through beside the launcher card on Linux. Todo 01M7J92MXXS7QWVFZ3NP23QS5P.
@@ -57,18 +58,18 @@ All rows below: macOS file in `crates/torchsnap-platform/src/macos/`, Linux file
 | Hide on focus loss | GPUI `on_focus_lost`, `observe_window_activation` (`windows/launcher/mod.rs:496,579`) | GPUI code, untried on Linux | Verify per desktop. Wayland gives a window no way to place itself, so placement under the cursor needs a different method; GNOME will decide it | M | 01KMH12N6QN7N3MTE2ABQP9ZQ9 |
 | Global shortcut (`Hotkeys`) | `hotkeys.rs` over `global-hotkey` 0.8 | Unsupported. `global-hotkey` on Linux is X11 only (todo 01KPV9HWX9RS2HRDBJCVH1YPWP) | GNOME: GlobalShortcuts portal through `ashpd`, hold the session, read back the negotiated trigger, hide the recorder in settings. Step 2: KDE implements the same portal (todo). XFCE and X11 sessions: `global-hotkey` X11 grab. labwc: no portal interface (todo), needs a keybind calling the control socket | L | 01KPV9HWX9RS2HRDBJCVH1YPWP |
 | Key capture (`KeyCapture`) | `key_capture.rs` | Unsupported. `accelerator_name` is a stub returning `None` (`shell/key_source.rs:105`) | Name table for Linux key codes. Pointless on Wayland if the portal owns the binding | S | 01M7H1W2BGH7N08DN985Q25S4Y |
-| Tray (`Tray`) | `tray.rs` over `tray-icon` and `muda` | Unsupported. The crates sit in the macOS dependency table (`torchsnap-platform/Cargo.toml`) and need GTK on Linux | StatusNotifierItem, a Linux icon (the macOS one is a template mask, `app/src/tray.rs` `ICON_PNG`). GNOME: no tray without the AppIndicator extension, so the app needs another way to reach Settings and Quit. Step 2: KDE shows SNI natively; XFCE needs a tray plugin | M | 01M7H1W2BGH7N08DN985Q25S4Y |
-| App discovery (`AppDiscovery`) | `app_discovery.rs`: `mdfind`, polled every 5 minutes (`builtin-gadgets/src/app_launcher.rs:11`) | Unsupported | Read `.desktop` files from the XDG data dirs (`DiscoveredApp` has name, path, `bundle_id`, `lib.rs:326`). Live updates: inotify on the dirs. Same on every desktop | M | none (macOS twin: 01KXJEARRC1FX4NBDDXZAGVQ0P) |
+| Tray (`Tray`) | `tray.rs` over `tray-icon` and `muda` | Unsupported. The crates sit in the macOS dependency table (`torchsnap-platform/Cargo.toml`) and need GTK on Linux | StatusNotifierItem, a Linux icon (the macOS one is a template mask, `app/src/tray.rs` `ICON_PNG`). Step 2: the first release has no tray, and Settings and Quit are launcher commands. KDE shows SNI natively; GNOME needs the AppIndicator extension; XFCE needs a tray plugin | M | 01M9FYQ1WMYRJ0BG7Y04W34HX9 |
+| App discovery (`AppDiscovery`) | `app_discovery.rs`: `mdfind`, polled every 5 minutes (`builtin-gadgets/src/app_launcher.rs:11`) | Unsupported | Read `.desktop` files from the XDG data dirs (`DiscoveredApp` has name, path, `bundle_id`, `lib.rs:326`). Live updates: inotify on the dirs. Same on every desktop | M | 01M9FYQ0EXW9MYZS43HJ7AEZ96 (macOS twin: 01KXJEARRC1FX4NBDDXZAGVQ0P) |
 | Icons (`Icons`) | `icons.rs`: NSWorkspace | Unsupported | Icon theme lookup by `Icon=` name. The trait takes a path (`file_icon_png`), so themed names need a trait change (todo 01M5Q6BWT7QFZP9T6ZYMS7VBYF). Theme differs per desktop | M | 01M5Q6BWT7QFZP9T6ZYMS7VBYF |
-| Launching apps | `Opener::open_path` on the `.app` | Unsupported | Launch a `.desktop` entry (`gio launch` or the portal). `bundle_id` used by the App Launcher (`app_launcher.rs:381`) needs a Linux meaning (desktop file id) | M | none |
-| Opener (`Opener`) | `opener.rs`: `open(1)` | Unsupported | URL and path: `xdg-open` or the OpenURI portal (GPUI already builds `ashpd` with `open_uri`, `gpui_platform_linux/Cargo.toml:91-100`). Reveal: FileManager1 D-Bus or the portal `OpenDirectory`. File manager differs per desktop | M | none (see 01KWH4J9BPTRAYF451YZD2145N for the root-constraint rules the Opener must keep) |
-| Clipboard write (`Clipboard`) | `clipboard.rs`: NSPasteboard | Unsupported | `write_text` and `has_type` (concealed type check) for X11 and Wayland | M | none |
+| Launching apps | `Opener::open_path` on the `.app` | Unsupported | Launch a `.desktop` entry (`gio launch` or the portal). `bundle_id` used by the App Launcher (`app_launcher.rs:381`) needs a Linux meaning (desktop file id) | M | 01M9FYQ0EXW9MYZS43HJ7AEZ96 |
+| Opener (`Opener`) | `opener.rs`: `open(1)` | Unsupported | URL and path: `xdg-open` or the OpenURI portal (GPUI already builds `ashpd` with `open_uri`, `gpui_platform_linux/Cargo.toml:91-100`). Reveal: FileManager1 D-Bus or the portal `OpenDirectory`. File manager differs per desktop | M | 01M9FYQ0KJZYX70PBRC9BZ4BFT (see 01KWH4J9BPTRAYF451YZD2145N for the root-constraint rules the Opener must keep) |
+| Clipboard write (`Clipboard`) | `clipboard.rs`: NSPasteboard | Unsupported | `write_text` and `has_type` (concealed type check) for X11 and Wayland | M | 01M9FYQ1697BA58S218GZG9FMS |
 | Clipboard watch (gadget) | `clipboard-rs` 0.3 (`builtin-gadgets/Cargo.toml:24`) | Works only through XWayland (todo 01KPV8Y2MB5HT7SP63DGEY3NHG); fails without a reachable X server (`clipboard/mod.rs:157`) | `wl-clipboard-rs` or data-control, with fallback. Needs data-control protocol on the compositor, unverified for Mutter (todo) | M | 01KPV8Y2MB5HT7SP63DGEY3NHG |
-| Login item (`LoginItem`) | `login_item.rs` | Unsupported | XDG autostart file or Background portal. Same on every desktop | S | none |
+| Login item (`LoginItem`) | `login_item.rs` | Unsupported | XDG autostart file or Background portal. Same on every desktop | S | 01M9FYQ1697BA58S218GZG9FMS |
 | System appearance (`SystemAppearance`) | `appearance.rs`: Reduce Motion | Answers `false`, never changes (`unsupported/appearance.rs`) | Read `org.gnome.desktop.interface enable-animations` or the portal setting. GPUI already reads the portal color scheme (`xdg_desktop_portal.rs:225`) | S | none |
-| Single instance (`SingleInstance`) | `single_instance.rs`: socket in the user temp dir | `guard()` returns `None` (`app/src/single_instance.rs:129-132`), the trait refuses | Socket in `$XDG_RUNTIME_DIR`, forwarding of args, peer uid check. Snap and Flatpak would block it (todo 01M399736658AFGK6XV4AB68WR) | M | partly 01KWH4J9BPTRAYF451YZD2145V |
+| Single instance (`SingleInstance`) | `single_instance.rs`: socket in the user temp dir | `guard()` returns `None` (`app/src/single_instance.rs:129-132`), the trait refuses | Socket in `$XDG_RUNTIME_DIR`, forwarding of args, peer uid check. Snap and Flatpak would block it (todo 01M399736658AFGK6XV4AB68WR) | M | 01M9FYQ0X8AW8P8DVCND87Z4WS, 01KWH4J9BPTRAYF451YZD2145V |
 | Control socket | `process_control_socket`, `prepare_socket_dir` | In the data dir `~/.local/share/app.torchsnap` (`control_host.rs:114-126,251-259`) | Move to `$XDG_RUNTIME_DIR` or accept the data dir (decision in the todo) and update `docs/control-api.md`, which names the macOS path | S | 01KWH4J9BPTRAYF451YZD2145V |
-| Resources (`Resources`) | `resources.rs`: `Contents/Resources`, `TORCHSNAP_RESOURCE_DIR`, debug checkout | Returns `None`; release builds have no checkout fallback (`macos/resources.rs`, `checkout_root`) | Linux layout (for example `share/torchsnap` next to `bin/`) and its lookup | S | none |
+| Resources (`Resources`) | `resources.rs`: `Contents/Resources`, `TORCHSNAP_RESOURCE_DIR`, debug checkout | Returns `None`; release builds have no checkout fallback (`macos/resources.rs`, `checkout_root`) | Linux layout (for example `share/torchsnap` next to `bin/`) and its lookup | S | 01M9FYQ0RGBQKZJ9083THNWC3Q |
 | Bundle installer (`BundleInstaller`) | `bundle.rs`: atomic swap of the `.app` | Unsupported | Not needed if the first release only notifies (section 3) | L | 01KMH1AH0J1C2CX7PA39RMP7K0 |
 | Alerts (`Alerts`) | `alerts.rs`: NSAlert | Unsupported | A GPUI window or a portal dialog for start failures. Without it a failed start is silent | S | none |
 | Scripts (`Scripts`), `ApplicationLookup` | AppleScript, bundle id lookup | Unsupported | `run_apple_script` only serves macOS system commands; drop or leave. Lookup by desktop id if a gadget needs it | S | none |
@@ -77,8 +78,8 @@ All rows below: macOS file in `crates/torchsnap-platform/src/macos/`, Linux file
 | Settings panes | `settings_discovery.rs` | Unsupported | `.desktop` files of the panels, GNOME first; KDE `systemsettings`, `kcmshell6` later (todo) | M | 01M5Q6BWT7QFZP9T6ZYMS7VBYF |
 | Command confinement | `COMMAND_PATH` has `/opt/homebrew/bin` (`gadget-services/src/caps/command.rs:1126`), `DYLD_*`, `__CF_USER_TEXT_ENCODING` | Same values on Linux | Linux constants or switch the capability off. The bundled gadgets that need it were not checked | S to M | 01M5DN71VBN0H0AVSQT2GMDK49 |
 | Download provenance | `provenance.rs:67` reads the quarantine xattr | Returns `None` (`provenance.rs:108`) | Optional: `user.xdg.origin.url` | S | none |
-| Fonts and emoji | embedded Inter and Geist Mono (`packaging/macos/resources.manifest`) | Text works; COLRv1-only emoji font draws as empty space (todo 01M8EWTF5R9N7EMTY3XVZXP87B) | Ship the bitmap Noto Color Emoji (10.7 MB, OFL-1.1) or fix COLRv1 in GPUI | M | 01M8EWTF5R9N7EMTY3XVZXP87B |
-| Paths and logs | `dirs` crate; log in `~/Library/Logs/Torchsnap` | Data `~/.local/share/app.torchsnap` (todo 01KWH4J9BPTRAYF451YZD2145V). Log dir is the macOS string on Linux (`torchsnap-base/src/app_dirs.rs:81`) | `~/.local/state/torchsnap` or `$XDG_STATE_HOME`. Fix the doc comment at `file_log.rs:5`; `paths.rs:117-120` already treats `/Library/` as foreign | S | none |
+| Fonts and emoji | embedded Inter and Geist Mono (`packaging/macos/resources.manifest`) | Text works; COLRv1-only emoji font draws as empty space (todo 01M8EWTF5R9N7EMTY3XVZXP87B) | Ship the bitmap Noto Color Emoji (10.7 MB, OFL-1.1) as a fallback; whether COLRv1 can be fixed without patching GPUI, or an installed font used first, is open | M | 01M8EWTF5R9N7EMTY3XVZXP87B |
+| Paths and logs | `dirs` crate; log in `~/Library/Logs/Torchsnap` | Data `~/.local/share/app.torchsnap` (todo 01KWH4J9BPTRAYF451YZD2145V). Log dir is the macOS string on Linux (`torchsnap-base/src/app_dirs.rs:81`) | `~/.local/state/torchsnap` or `$XDG_STATE_HOME`. Fix the doc comment at `file_log.rs:5`; `paths.rs:117-120` already treats `/Library/` as foreign | S | 01M9FYQ127ESJ97NQY56QW81SX |
 | Key labels | Cmd glyphs | `host_os()` returns `Linux` off macOS (`ui/src/keys.rs:311-316`); `keymap.rs` has nine `cmd-` bindings (count by `rg -c`) | Check the `cmd-` bindings map to Ctrl on Linux | S | none |
 | Accessibility | VoiceOver, ADR 0038 | No AT-SPI work recorded | GPUI builds its tree only with assistive technology connected (ADR 0038). Not a release gate | later | 01KMH2C7PEM81PX3TWGQHSZ4TJ |
 | Notifications, keychain | Not used (no matching dependency in any `Cargo.toml`) | n/a | None | none | none |
@@ -105,16 +106,16 @@ What macOS does today (sources in `CLAUDE.md`, `just/`, `tools/`, `packaging/mac
 
 What a Linux release needs:
 
-1. A `bundle`-like recipe for Linux and a layout, plus a Linux `Resources` lookup. Files: the same resource list without `.icns` and `Assets.car`; an SVG or PNG icon set (`assets/app-icon/snappy-emblem-flat.svg` is the likely candidate, not final, todo 01KMH1H2B95JVTFK76HWYD80KE), a `.desktop` file, a MIME XML.
+1. A `bundle`-like recipe for Linux and a layout, plus a Linux `Resources` lookup. Files: the same resource list without `.icns` and `Assets.car`; an SVG or PNG icon set (`assets/app-icon/snappy-emblem-flat.svg` is the likely candidate, not final, todo 01M9FYQ25CPHQJ30KT0M8TGB9N), a `.desktop` file, a MIME XML. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ0RGBQKZJ9083THNWC3Q.
 2. Build environment. This machine is Fedora (`Linux 7.2 fc45`); the Tauri build was verified on Fedora 43 (todo 01M7H1W2BGH7N08DN985Q25S4Y). GPUI's wgpu renderer builds Vulkan and GLES backends (`gpui_renderer_wgpu-0.3.0/Cargo.toml:167-173`), so users need a working GPU driver. The glibc a release links against is set by the build machine; a container on the oldest supported distro fixes it (my recommendation, not in the repo).
 3. `verify-bundle`, `bundle-app`, `fullcycle` (its last step `bundle-smoke` fails on Linux, todo 01M7H1W2BGH7N08DN985Q25S4Y) need Linux variants, and the `just` recipes need platform gating (todo 01M9076G6Z74M9XNGHZAR0T2T7 reworks them).
 4. Licences: `tools/generate-licences` and `packaging/licences/about.toml` already cover the shipped crates; check that the Linux target adds no crate outside the accepted list (GPUI's Linux backends pull wayland, x11rb, ashpd, wgpu). `THIRD-PARTY-NOTICES` and the emoji font (OFL-1.1) travel with the package.
 5. Signing: macOS signing and notarisation do not apply. The update archive signature does. A package signature (deb, rpm, AppImage) would be new.
-6. Update feed: add a `linux-x86_64` platform entry (and `aarch64` if built), a Linux archive name in `tools/release-feed`, and a Linux `BundleInstaller` or a notify-only path. Until then the update window reports "not running from an app bundle and cannot update itself. Download the new version instead." (`torchsnap-updates/src/location.rs`, `NotInBundle`).
+6. Update feed: add a `linux-x86_64` platform entry, a Linux archive name in `tools/release-feed`, and a notify-only path (decided for the first release, todo 01M9FYQ215FQZ8YMJ0S95GERH8; a Linux `BundleInstaller` stays open in 01KMH1AH0J1C2CX7PA39RMP7K0). Until then the update window reports "not running from an app bundle and cannot update itself. Download the new version instead." (`torchsnap-updates/src/location.rs`, `NotInBundle`).
 7. Gadget API snapshot (`just api-snapshot`) and `release-check-version` are platform independent.
-8. Architectures: macOS ships arm64 only (CLAUDE.md). Whether Linux ships x86_64, aarch64 or both is open. The 2026-10 testbed used Raspberry Pi OS arm64 (todo 01M7H1W2BGH7N08DN985Q25S4Y).
+8. Architectures: macOS ships arm64 only (CLAUDE.md). Linux ships x86_64 first (section 6). The 2026-10 testbed used Raspberry Pi OS arm64 (todo 01M7H1W2BGH7N08DN985Q25S4Y).
 
-Format facts from the todos: only an AppImage can be replaced in place by an own updater; deb, rpm and Flatpak are updated by their package managers (todo 01KMH1AH0J1C2CX7PA39RMP7K0). deb and rpm register the file type system-wide, AppImage needs runtime registration (todos 01M399736658AFGK6XV4AB68WR/WS). Snap and Flatpak block the single-instance endpoint unless the manifest declares it (todo WR).
+Format facts from the todos (the first release ships an AppImage and a tarball, section 6): only an AppImage can be replaced in place by an own updater; deb, rpm and Flatpak are updated by their package managers (todo 01KMH1AH0J1C2CX7PA39RMP7K0). deb and rpm register the file type system-wide, AppImage needs runtime registration (todos 01M399736658AFGK6XV4AB68WR/WS). Snap and Flatpak block the single-instance endpoint unless the manifest declares it (todo WR).
 
 Lessons from `origin/linux-testbed` that still apply:
 
@@ -125,6 +126,8 @@ Lessons from `origin/linux-testbed` that still apply:
 - `docs/Howto-test-on-a-raspberry-pi.md` (branch) holds GNOME provisioning, remote clipboard and tray steps that may help to set up a GNOME test machine.
 
 ## 4. Todo review
+
+The verdicts below were applied on 2026-12-10, adjusted to the decisions of section 6: the build todo no longer blocks its dependants (the app builds on Linux), "Support in-app updates on Linux and Windows" is now "Install updates in place on Linux and Windows", and the Linux icon part of the visual assets todo is split into 01M9FYQ25CPHQJ30KT0M8TGB9N (the todo is now "Add the missing visual assets for Windows, the README and GitHub"). The CI todo is `needs-discussion` since its release-build part overlaps with the open CI question in section 6.
 
 | Todo | Verdict | Reason and change |
 | --- | --- | --- |
@@ -156,33 +159,43 @@ Branch-only todos of `origin/linux-testbed` (webview launcher memory, GDK in con
 
 Counts: 14 todos to update, 0 whole todos obsolete (one section of 01M7H1W2 obsolete), 9 keep unchanged or with a one-line note.
 
-## 5. Proposed new todos
+## 5. New todos
 
-Not filed.
+Filed on 2026-12-10, adjusted to the decisions of section 6. All carry *Part of* the plan 01M9FYKC9TSP8QMV13R1WWRHME ("Ship a first Linux release") except where noted.
 
-1. "Implement app discovery and icons from .desktop files on Linux", kind feature, component platform. `AppDiscovery`, `Icons` and the desktop id for `bundle_id`, with inotify for live updates (GNOME first).
-2. "Open links, paths and reveal in the file manager on Linux", kind feature, component platform. `Opener` through `xdg-open` or the portals, keeping the root-constraint rules of 01KWH4J9BPTRAYF451YZD2145N.
-3. "Resolve the resource directory and the compile helper in a Linux install layout", kind feature, component platform. Linux `Resources` and where `Helper::bundled` finds the helper (`helper/program.rs:49`).
-4. "Guard the single instance on Linux and forward the launch", kind feature, component platform. Linux `SingleInstance` in `$XDG_RUNTIME_DIR`, second launch opens Settings.
-5. "Write the log file below the XDG state directory on Linux", kind bug, component backend. `app_dirs.rs:81` uses `~/Library/Logs` on every OS.
-6. "Write the Linux clipboard service and the login item", kind feature, component platform. `Clipboard::write_text`, `has_type`, XDG autostart.
-7. "Build, bundle and verify a Linux release", kind feature, component project. Bundle recipe, layout, `.desktop`, icon, MIME XML, `release-build` for Linux, feed key, `verify-bundle` variant.
-8. "Show the macOS-only wording per platform", kind improvement, component ui. Menu bar, Dock, `needs_macos`, hide "Show in Dock" without a Dock. Sibling of 01M9ATM3C8290YX8X7CW79MY5F.
-9. "Decide what the Awake gadget does on Linux", kind investigation, component gadgets, `needs-discussion`. Its only backend is Amphetamine; options are hiding it, `systemd-inhibit` or the portal Inhibit.
-10. "Implement the StatusNotifierItem tray on Linux", kind feature, component platform. Split from the build todo (step 2 desktops, and GNOME with the extension). Needs the choice of how GNOME users reach Settings and Quit.
-11. "Show where Settings and Quit are on a desktop without a tray", kind investigation, component ui, `needs-discussion`. Decision in section 6, point 4.
+1. 01M9FYQ0EXW9MYZS43HJ7AEZ96, "Discover and launch apps and read their icons from .desktop files on Linux" (platform, feature). Includes launching an entry and the themed-icon trait change.
+2. 01M9FYQ0KJZYX70PBRC9BZ4BFT, "Open links and paths and reveal them in the file manager on Linux" (platform, feature).
+3. 01M9FYQ0RGBQKZJ9083THNWC3Q, "Resolve the resource directory and the compile helper in a Linux install layout" (platform, feature).
+4. 01M9FYQ0X8AW8P8DVCND87Z4WS, "Guard the single instance on Linux and forward the launch" (platform, feature). The app already shows the launcher on a forwarded launch without paths, so only the platform service is missing.
+5. 01M9FYQ127ESJ97NQY56QW81SX, "Write the log file below the XDG state directory on Linux" (backend, bug).
+6. 01M9FYQ1697BA58S218GZG9FMS, "Write the Linux clipboard service and the login item" (platform, feature). Not part of the plan, should have.
+7. 01M9FYQ1AQRSPYT5TRHR0ADQ75, "Build, bundle and verify a Linux release" (project, feature, `needs-discussion` for the CI question).
+8. 01M9FYQ1EZTJTRPB98AHVV9G8Z, "Show the macOS-only wording per platform" (ui, improvement, blocked by the Finder labels decision).
+9. 01M9FYQ1KS4SPCB9MZJSMJVQ5A, "Hide the Awake gadget on Linux" (gadgets, improvement), and 01M9FYQ1RDCQDH2Q8JNNBHEEZ4, "Add a keep-awake backend for the Awake gadget on Linux" (gadgets, feature, `needs-discussion`, not part of the plan).
+10. 01M9FYQ1WMYRJ0BG7Y04W34HX9, "Show the Torchsnap tray through StatusNotifierItem on Linux" (platform, feature, `horizon: someday`: step 2, not part of the plan).
+11. The todo for reaching Settings and Quit without a tray is not filed. The commands exist already, so the second-start behaviour is part of item 4 and the checks are in 01KMH12N6QN7N3MTE2ABQP9ZQ9.
+12. 01M9FYQ215FQZ8YMJ0S95GERH8, "Check for updates on Linux and notify with a download link" (backend, feature).
+13. 01M9FYQ25CPHQJ30KT0M8TGB9N, "Choose and package the Linux app icon" (project, feature, `needs-discussion`).
 
-## 6. Decisions for Jakob
+## 6. Decisions
 
-1. Distributions and desktops. Recommendation: Fedora (the one the Tauri build was verified on, todo 01M7H1W2BGH7N08DN985Q25S4Y) and Ubuntu LTS as first targets, because both ship GNOME on Wayland. Promise KDE Plasma and XFCE only at step 2. Raspberry Pi OS stays a test machine.
-2. Wayland and X11. GPUI ships both backends (`gpui_platform_linux/Cargo.toml:32-35`). Recommendation: Wayland first, X11 working but without any extra work in step 1. The shortcut and the launcher placement are where X11 and Wayland diverge, so XFCE belongs to step 2.
-3. Global shortcut on GNOME. Recommendation: the GlobalShortcuts portal as in the todo, and the documented control-socket keybinding as fallback. Reason: `global-hotkey` does not reach Wayland-native windows (todo 01KPV9HWX9RS2HRDBJCVH1YPWP).
-4. Reaching Settings and Quit on GNOME (no tray by default). Recommendation: make a second launch from the app grid open Settings, which needs the Linux single-instance guard, and ship the SNI tray in step 2. Needs your decision because the product is "a launcher that lives in your menu bar" (`welcome/pages.rs:44`).
-5. Package format. Recommendation: AppImage plus a tarball of the same layout for the first release. Reason: an AppImage is the only format the own updater can replace in place (todo 01KMH1AH0J1C2CX7PA39RMP7K0), and it avoids a package repository. deb and rpm follow once the file type and update-notify paths exist. Flatpak last: sandboxing conflicts with host app discovery and the socket (todo 01M399736658AFGK6XV4AB68WR for the socket; the discovery conflict is my reading, not checked).
-6. Updates in the first release. Recommendation: check and notify with a download link, no in-app install. Reason: the Linux `BundleInstaller` is a large piece (section 2) and the first release can send the user to the download page (existing `NotInBundle` message).
-7. Architectures. Recommendation: x86_64 first, aarch64 when a build machine exists. macOS ships arm64 only (CLAUDE.md), so this is a new choice.
-8. Where releases are built. Recommendation: locally on a Linux machine inside a container with the oldest supported distro, keeping "never from CI" (ADR 0024) and adding a Linux build job to CI only for compile checks (todo 01KMH1WKMSRENPK98DBKHCQ3CC).
-9. Emoji. Recommendation: ship the bitmap Noto Color Emoji and register it at start, as the screenshot harness already does. Cost 10.7 MB and an OFL-1.1 notice (todo 01M8EWTF5R9N7EMTY3XVZXP87B). It works the same on every desktop, and a COLRv1 fix upstream can replace it later.
-10. Command capability. Recommendation: give Linux its own `COMMAND_PATH` and locale keys (small) instead of disabling the capability, after checking which bundled or installed gadgets use it. The check is open; none of the seven bundled manifests was inspected for `command`.
-11. Minimum versions. The repo names none for Linux. Evidence: `openat2` needs Linux 5.6 but falls back (`torchsnap-base/src/fs_read.rs:125`). Recommendation: pick the minimum from the oldest supported distro (decision 1) and record it as an ADR next to ADR 0065 (macOS 12).
-12. Awake gadget on Linux (new todo 9): hide it or implement a backend.
+Made on 2026-12-10 (asqr 01M9FY0HXCJ45BKR145PRTPSE5, and in chat).
+
+1. Test desktop: QEMU/KVM VMs on mother with a Fedora Workstation guest (GNOME) installed by kickstart, images on `/data`. KDE and XFCE follow as further images.
+2. Distributions: no promise, best effort. Development and the first beta tester are on Fedora.
+3. Wayland first. X11 runs (GPUI ships both backends, `gpui_platform_linux/Cargo.toml:32-35`) but gets no work of its own in step 1. X11 is tested with XFCE in step 2.
+4. No tray in step 1. Settings and Quit are launcher commands, and a further start of the app, for example from the app grid, opens the launcher and brings it to the front. The StatusNotifierItem tray is step 2.
+5. Package format: an AppImage plus a tarball of the same layout. Packaging is the last piece of work. The first beta tester may get a hand-assembled tarball earlier.
+6. Updates in the first Linux release: check and notify with a download link, no install.
+7. Emoji: ship the bitmap Noto Color Emoji as a fallback (10.7 MB, OFL-1.1 notice, todo 01M8EWTF5R9N7EMTY3XVZXP87B).
+8. Architecture: x86_64 first. Whether aarch64 follows is not decided.
+9. Release builds: Jakob would build Linux releases in CI, since no notarization is needed.
+10. Awake gadget: hidden on Linux in the first release. A backend (`systemd-inhibit` or the portal `Inhibit`) is its own todo, 01M9FYQ1RDCQDH2Q8JNNBHEEZ4.
+
+## 7. Still open
+
+- Emoji: whether the missing COLRv1 drawing can be fixed without patching GPUI, and whether Torchsnap can detect an installed emoji font that GPUI can render and use it before it falls back to the shipped font. Recorded in todo 01M8EWTF5R9N7EMTY3XVZXP87B.
+- Release builds in CI (decision 9): ADR 0024 keeps every signing key and token off GitHub, and the update feed is signed (ADR 0025). CI would either need the updater key as a secret, or CI builds the artifact only and the local release step verifies it and signs the feed. Recorded in todo 01M9FYQ1AQRSPYT5TRHR0ADQ75.
+- Command capability: a Linux `PATH` and locale keys instead of switching the capability off, after checking which bundled or installed gadgets use `command`. None of the seven bundled manifests was inspected. Todo 01M5DN71VBN0H0AVSQT2GMDK49.
+- Minimum versions: the repo names none for Linux. `openat2` needs Linux 5.6 but falls back (`torchsnap-base/src/fs_read.rs:125`). Recommendation: take the minimum from the oldest distribution the release supports and record it as an ADR next to ADR 0065 (macOS 12).
+- The build environment of releases: a container on the oldest supported distribution fixes the glibc a release links against (recommendation, not decided). It belongs to the CI question above.
