@@ -21,6 +21,26 @@
 //! `GeistMono-Italic.ttf` and `GeistMono-SemiBoldItalic.ttf` from the
 //! `GeistMono/ttf/` folder of the v1.9.0 release, unmodified.
 //!
+//! On Linux the text font has a colour emoji fallback, the bitmap (CBDT)
+//! `NotoColorEmoji.ttf` of `googlefonts/noto-emoji` (`2D/fonts/`, release
+//! `v2026-09-24-unicode18_0`, version 2.057, SIL Open Font License 1.1,
+//! `assets/fonts/NotoColorEmoji-OFL.txt`, which names no Reserved Font
+//! Name), with its family renamed to "Torchsnap Emoji" so that it wins
+//! over a COLRv1 "Noto Color Emoji" the system has, which GPUI draws as
+//! blanks. It is not embedded: the file `assets/fonts/TorchsnapEmoji.ttf`
+//! ships in the resource directory of a Linux install
+//! (`ResourceName::EmojiFont`) and [`load_emoji_font`] registers it at
+//! start. Made with fontTools 4.69.1:
+//!
+//! ```text
+//! font = TTFont("NotoColorEmoji.ttf")
+//! for name_id, value in {1: "Torchsnap Emoji", 3: "Torchsnap Emoji",
+//!                        4: "Torchsnap Emoji", 6: "TorchsnapEmoji"}.items():
+//!     font["name"].setName(value, name_id, 3, 1, 0x409)  # Windows, English
+//!     font["name"].setName(value, name_id, 1, 0, 0)      # Macintosh, Roman
+//! font.save("TorchsnapEmoji.ttf")
+//! ```
+//!
 //! The Heroicons are SVGs from Heroicons v2.2.0 (MIT,
 //! `assets/heroicons/LICENSE`), converted from
 //! `@heroicons/react/24/outline`. `build.rs` lists them into a sorted
@@ -41,6 +61,11 @@ pub const FONT_FAMILY: &str = "Inter";
 /// The monospace font of key caps, code and the developer console: the
 /// embedded Geist Mono faces of [`MONO_FONT_FACES`].
 pub const MONO_FONT_FAMILY: &str = "Geist Mono";
+
+/// The family of the shipped colour emoji font, named as a fallback after
+/// [`FONT_FAMILY`] on Linux.
+#[cfg(target_os = "linux")]
+pub const EMOJI_FONT_FAMILY: &str = "Torchsnap Emoji";
 
 /// One embedded font file and the weight and style GPUI selects it for.
 pub struct FontFace {
@@ -123,6 +148,25 @@ pub fn load_fonts(cx: &App) -> gpui::Result<()> {
         |fonts| text_system.add_fonts(fonts),
         &MONO_FONT_FACES,
     )
+}
+
+/// Registers the emoji font file at `path`. Without it emoji draw as blank
+/// space, and the error says why.
+#[cfg(target_os = "linux")]
+pub fn load_emoji_font(cx: &App, path: &std::path::Path) -> gpui::Result<()> {
+    register_emoji_font(path, |fonts| cx.text_system().add_fonts(fonts))
+}
+
+/// [`load_emoji_font`] with the text system's registration as `add`.
+#[cfg(target_os = "linux")]
+pub(crate) fn register_emoji_font(
+    path: &std::path::Path,
+    add: impl FnOnce(Vec<Cow<'static, [u8]>>) -> gpui::Result<()>,
+) -> gpui::Result<()> {
+    let bytes =
+        std::fs::read(path).with_context(|| format!("read the emoji font {}", path.display()))?;
+    add(vec![Cow::Owned(bytes)])
+        .with_context(|| format!("register the emoji font {}", path.display()))
 }
 
 /// Hands the bytes of `faces` to `add`, the text system's registration,

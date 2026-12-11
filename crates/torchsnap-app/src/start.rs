@@ -143,6 +143,8 @@ impl StartSteps for AppStart {
 
     fn platform(&mut self, cx: &mut App) {
         platform::init(cx);
+        #[cfg(target_os = "linux")]
+        platform::load_emoji_font(cx);
     }
 
     fn open_store(&mut self, cx: &mut App) {

@@ -210,3 +210,23 @@ fn a_window_root_sets_inter_and_the_text_colour(cx: &mut TestAppContext) {
         assert_eq!(text.color, Some(Theme::of(cx).colors.text));
     });
 }
+
+/// Linux draws emoji with the shipped bitmap font, which every window
+/// root names as a fallback after Inter. macOS names none.
+#[gpui::test]
+fn a_window_root_names_the_emoji_font_as_a_fallback_on_linux_only(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut root = window_root(cx);
+        let fallbacks = root
+            .style()
+            .text
+            .font_fallbacks
+            .as_ref()
+            .map(|fallbacks| fallbacks.fallback_list().to_vec());
+        if cfg!(target_os = "linux") {
+            assert_eq!(fallbacks, Some(vec!["Torchsnap Emoji".to_owned()]));
+        } else {
+            assert_eq!(fallbacks, None);
+        }
+    });
+}

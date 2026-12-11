@@ -232,10 +232,27 @@ pub fn metrics(cx: &App) -> Metrics {
 /// starts here.
 pub fn window_root(cx: &App) -> Div {
     let theme = Theme::of(cx);
-    div()
+    let root = div()
         .size_full()
         .font_family(theme.fonts.sans)
-        .text_color(theme.colors.text)
+        .text_color(theme.colors.text);
+    with_emoji_fallback(root)
+}
+
+/// GPUI draws colour glyphs only from a font it can read, which Linux's
+/// COLRv1 emoji fonts are not, so a window there falls back to the shipped
+/// bitmap font after Inter.
+#[cfg(target_os = "linux")]
+fn with_emoji_fallback(mut root: Div) -> Div {
+    root.text_style().font_fallbacks = Some(gpui::FontFallbacks::from_fonts(vec![
+        crate::assets::EMOJI_FONT_FAMILY.to_owned(),
+    ]));
+    root
+}
+
+#[cfg(not(target_os = "linux"))]
+fn with_emoji_fallback(root: Div) -> Div {
+    root
 }
 
 #[cfg(test)]

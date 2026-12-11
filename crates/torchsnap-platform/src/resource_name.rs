@@ -19,9 +19,14 @@ pub enum ResourceName {
     /// and licence text of the bundle in one file. A checkout has only
     /// `THIRD-PARTY-NOTICES`, the part of it a developer can read there.
     Acknowledgements,
+    /// The colour emoji font of a Linux install, a file `fonts/TorchsnapEmoji.ttf`
+    /// in the resource directory and `assets/fonts/TorchsnapEmoji.ttf` in a
+    /// checkout. A macOS bundle does not ship it, so it is not in [`Self::ALL`].
+    EmojiFont,
 }
 
 impl ResourceName {
+    /// The names every install ships, which the macOS bundle check lists.
     pub const ALL: [ResourceName; 3] = [Self::Mascots, Self::Gadgets, Self::Acknowledgements];
 
     /// The place below the resource directory, as `tools/bundle-app` copies
@@ -31,6 +36,7 @@ impl ResourceName {
             Self::Mascots => "mascots.pack",
             Self::Gadgets => "gadgets",
             Self::Acknowledgements => "ACKNOWLEDGEMENTS.txt",
+            Self::EmojiFont => "fonts/TorchsnapEmoji.ttf",
         }
     }
 
@@ -41,6 +47,7 @@ impl ResourceName {
             Self::Mascots => "assets/mascot",
             Self::Gadgets => "target/bundled-gadgets",
             Self::Acknowledgements => "THIRD-PARTY-NOTICES",
+            Self::EmojiFont => "assets/fonts/TorchsnapEmoji.ttf",
         }
     }
 }

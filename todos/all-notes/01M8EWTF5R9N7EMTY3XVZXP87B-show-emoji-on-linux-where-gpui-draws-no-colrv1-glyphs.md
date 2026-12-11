@@ -2,7 +2,6 @@
 title: "Show emoji on Linux, where GPUI draws no COLRv1 glyphs"
 kind: bug
 component: platform
-status: needs-discussion
 origin: implementation
 tags: [gpui-rewrite]
 ---
@@ -36,38 +35,26 @@ the app does not open a window on Linux yet.
 - GTK, Firefox and Chrome draw the same font, since they bring renderers
   that read COLRv1.
 
-The screenshot harness works around it: it registers the bitmap (CBDT)
-`NotoColorEmoji.ttf` of `googlefonts/noto-emoji` (`2D/fonts/`, release
-`v2026-09-24-unicode18_0`, OFL-1.1, about 10.7 MB), installed on mother
-in `/usr/local/share/torchsnap-test-fonts/`
-(`crates/torchsnap-ui/src/test_support/screenshot.rs`, `LINUX_EMOJI_FONT`).
+The screenshot harness and the app now draw emoji with the shipped, renamed copy of the bitmap (CBDT) `NotoColorEmoji.ttf` of `googlefonts/noto-emoji` (see Done).
 
 ## Decisions
 
 - 2026-12-10, Jakob: the first Linux release ships the bitmap Noto Color Emoji as a fallback.
 - 2026-12-10, Jakob (asqr): embed it like Inter, under its own family name, and register it at start; nothing is installed. Carried out in the plan's order, after the foundations.
 
-## Approach
+- 2026-12-11, Jakob (asqr): the font is not embedded. It is a resource file next to the mascots, found through the resource lookup (ADR 78), registered at start on Linux only; a missing file means no emoji and one log line.
 
-Without a change to GPUI, read in the 0.3.0 sources on 2026-12-10, not tried:
+## Done (branch step5-platforms)
 
-- Rename the CBDT `NotoColorEmoji.ttf` to a family of its own, such as "Torchsnap Emoji", with fontTools, as `crates/torchsnap-ui/src/assets.rs` did for Inter (name IDs 16/17). Its OFL-1.1 licence names no Reserved Font Name, so a renamed copy is allowed; the licence goes into the notices.
-- Embed it with `include_bytes!` in the Linux build only (+10.7 MB) and register it in `load_fonts` next to Inter.
-- Name it in `font_fallbacks` of the windows' root text style. GPUI tries the app's fallback chain for every grapheme the primary font lacks, before cosmic-text's own fallback (`gpui_renderer_wgpu-0.3.0/src/cosmic_text_system.rs`, `compute_run_spans`, `pick_covering_slot`), so Fedora's COLRv1 face of the same original name never gets a turn.
+- `assets/fonts/TorchsnapEmoji.ttf`: the CBDT `NotoColorEmoji.ttf` of release `v2026-09-24-unicode18_0` (version 2.057), name IDs 1, 3, 4 and 6 set to "Torchsnap Emoji" (the file has no name IDs 16 and 17). OFL text in `assets/fonts/NotoColorEmoji-OFL.txt`, which names no Reserved Font Name; entry in `THIRD-PARTY-NOTICES`. The provenance is in the module comment of `crates/torchsnap-ui/src/assets.rs`.
+- `ResourceName::EmojiFont` (`fonts/TorchsnapEmoji.ttf` in an install, `assets/fonts/TorchsnapEmoji.ttf` in a checkout); `torchsnap_ui::assets::load_emoji_font`, called in the platform start step on Linux; `window_root` names the family in `font_fallbacks` on Linux only; the screenshot harness reads the file from the checkout and no longer needs `/usr/local/share/torchsnap-test-fonts`.
+
+## Remaining
+
+- Run the app in the GNOME VM with Fedora's COLRv1 font still installed and check that 😀 🎉 👍🏽 🇩🇪 draw in colour. The approach was read in the sources and tested in the harness, not yet seen in the running app.
+- The Linux package must copy `fonts/TorchsnapEmoji.ttf` into `share/torchsnap/` and carry `NotoColorEmoji-OFL.txt`. No Linux packaging recipe exists yet; it is part of todo 01M9FYQ1AQRSPYT5TRHR0ADQ75. The macOS bundle does not ship the font, and a test pins that.
 - Limit: a grapheme whose first character the UI font covers stays text, such as ❤️ (U+2764 U+FE0F), ★ and ©; GPUI does not read the variation selector. Changing that needs GPUI.
-- Leaving the COLRv1 face out of the text system instead would need a patch: the Linux platform builds its `CosmicTextSystem` itself with all system fonts.
-
-## Options
-
-- Ship the CBDT `NotoColorEmoji.ttf` with the app and register it with
-  GPUI's text system at start on Linux, as the harness does. Costs about
-  10.7 MB in the package and an OFL-1.1 notice; the emoji set is the one
-  shipped, not the system's.
-- Teach GPUI's Linux rasteriser COLRv1 (an upstream change to Zed's
-  `gpui_wgpu`, or a patch carried on the GPUI dependency), so the system font works
-  and nothing ships.
-- Check first how Zed itself shows emoji on Fedora, which may show a fix
-  upstream already.
+- Preferring an installed font GPUI can draw is a separate todo.
 
 ## Findings on Jakob's questions (2026-12-10)
 

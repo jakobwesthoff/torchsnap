@@ -917,9 +917,9 @@ appearances before it fails and names every image that differs.
 
 On macOS the renderer is GPUI's Metal one, drawing into an off-screen
 texture, so the machine needs Metal. No window opens and a locked screen
-does not matter. On Linux the harness needs one font file under
-`/usr/local/share/torchsnap-test-fonts/` and panics with a message that
-says what to install when it is missing.
+does not matter. On Linux the harness draws emoji with
+`assets/fonts/TorchsnapEmoji.ttf`, the font file a Linux install ships, and
+panics when the checkout lacks it.
 
 `just test-visual` runs only these tests. They are in no cargo feature,
 so `cargo test --workspace` runs them as well. In nextest they form the

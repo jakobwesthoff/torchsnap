@@ -19,6 +19,11 @@ fn bundle(root: &Path, names: &[ResourceName]) -> PathBuf {
             ResourceName::Acknowledgements => {
                 fs::write(&path, b"text").expect("create acknowledgements");
             }
+            ResourceName::EmojiFont => {
+                fs::create_dir_all(path.parent().expect("a file below fonts/"))
+                    .expect("create fonts dir");
+                fs::write(&path, b"font").expect("create emoji font");
+            }
             _ => fs::create_dir_all(&path).expect("create resource"),
         }
     }
@@ -239,4 +244,61 @@ fn a_release_build_has_no_checkout_place() {
 fn a_debug_build_finds_its_checkout() {
     let root = super::checkout_root().expect("debug builds know the checkout");
     assert!(root.join("packaging/macos/resources.manifest").is_file());
+}
+
+/// A Linux install keeps the emoji font under `share/torchsnap/fonts/`,
+/// where the lookup finds it like the mascot pack.
+#[test]
+fn the_emoji_font_of_a_unix_prefix_install_is_found() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let share = tmp.path().join("prefix/share/torchsnap");
+    fs::create_dir_all(share.join("fonts")).expect("create fonts dir");
+    fs::write(share.join(ResourceName::EmojiFont.bundle_path()), b"font").expect("create font");
+    fs::create_dir_all(tmp.path().join("prefix/bin")).expect("create bin");
+    let exe = tmp.path().join("prefix/bin/torchsnap");
+    let resources = ResourceLookup::with_places(InstallLayout::UNIX_PREFIX, None, Some(exe), None);
+
+    assert_eq!(
+        resources.resolve(ResourceName::EmojiFont),
+        Some(share.join("fonts/TorchsnapEmoji.ttf"))
+    );
+}
+
+#[test]
+fn the_emoji_font_of_a_checkout_is_found_without_an_install() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let repo = tmp.path().join("repo");
+    fs::create_dir_all(repo.join("assets/fonts")).expect("create fonts dir");
+    fs::write(repo.join("assets/fonts/TorchsnapEmoji.ttf"), b"font").expect("create font");
+    let resources =
+        ResourceLookup::with_places(InstallLayout::UNIX_PREFIX, None, None, Some(repo.clone()));
+
+    assert_eq!(
+        resources.resolve(ResourceName::EmojiFont),
+        Some(repo.join("assets/fonts/TorchsnapEmoji.ttf"))
+    );
+}
+
+/// The shipped font is the one file of the checkout the lookup must find
+/// for a debug build on Linux.
+#[test]
+fn the_checkout_has_the_emoji_font_the_name_points_at() {
+    let font = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(ResourceName::EmojiFont.checkout_path());
+    assert!(font.is_file(), "{}", font.display());
+}
+
+/// The macOS bundle does not ship the font, so its lists must not name it.
+#[test]
+fn the_macos_bundle_lists_do_not_name_the_emoji_font() {
+    for list in ["required-resources.txt", "resources.manifest"] {
+        let text = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../packaging/macos")
+                .join(list),
+        )
+        .expect("the packaging list exists in the checkout");
+        assert!(!text.contains("TorchsnapEmoji"), "{list}");
+    }
 }

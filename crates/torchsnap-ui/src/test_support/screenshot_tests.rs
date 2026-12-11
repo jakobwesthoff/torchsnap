@@ -273,3 +273,47 @@ fn a_wrong_light_picture_does_not_hide_the_dark_one() {
         "the dark image was rendered although the light one failed"
     );
 }
+
+/// A window with one line of text under the theme's window root.
+#[cfg(target_os = "linux")]
+struct EmojiLine;
+
+#[cfg(target_os = "linux")]
+impl gpui::Render for EmojiLine {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        crate::theme::window_root(cx)
+            .text_size(gpui::px(32.0))
+            .child("😀 👍🏽 🇩🇪")
+    }
+}
+
+/// The text system of the harness has no emoji font but the shipped
+/// one, so emoji that draw in colour show that the family fallback of
+/// `window_root` reaches the renderer. Inter's glyphs and the theme's
+/// background are grey, so every pixel with a clear colour cast is emoji.
+#[cfg(target_os = "linux")]
+#[test]
+fn emoji_draw_in_colour_with_the_shipped_font() {
+    let image = capture(Scene::new(
+        gpui::size(gpui::px(400.0), gpui::px(60.0)),
+        WindowAppearance::Light,
+        crate::theme::init,
+        |_: &mut Window, cx: &mut App| cx.new(|_| EmojiLine),
+        |_: &mut HeadlessAppContext, _: &WindowHandle<EmojiLine>| {},
+    ));
+
+    let coloured = image
+        .pixels()
+        .filter(|pixel| {
+            let [red, green, blue, _] = pixel.0;
+            red.max(green).max(blue) - red.min(green).min(blue) > 48
+        })
+        .count();
+    // Each of the three emoji fills a good part of a 32 px cell, so a
+    // sixth of one cell is far below what they draw and far above noise.
+    assert!(
+        coloured > 300,
+        "only {coloured} coloured pixels: the emoji drew blank"
+    );
+}

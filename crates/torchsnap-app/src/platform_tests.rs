@@ -219,3 +219,58 @@ fn the_linux_build_takes_the_linux_platform_services() {
             .is_some()
     );
 }
+
+/// A checkout laid out like the repository, with the emoji font in it or not.
+#[cfg(target_os = "linux")]
+fn resources_of_a_checkout(
+    with_font: bool,
+) -> (tempfile::TempDir, impl torchsnap_platform::Resources) {
+    let repo = tempfile::tempdir().expect("tempdir");
+    if with_font {
+        let font = repo
+            .path()
+            .join(torchsnap_platform::ResourceName::EmojiFont.checkout_path());
+        std::fs::create_dir_all(font.parent().expect("below fonts/")).expect("create fonts dir");
+        std::fs::write(font, b"font").expect("create font");
+    }
+    let resources = torchsnap_platform::ResourceLookup::with_places(
+        torchsnap_platform::InstallLayout::UNIX_PREFIX,
+        None,
+        None,
+        Some(repo.path().to_owned()),
+    );
+    (repo, resources)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_emoji_font_of_the_install_goes_to_the_text_system() {
+    let (repo, resources) = resources_of_a_checkout(true);
+    let mut registered = None;
+
+    register_emoji_font(&resources, |path| {
+        registered = Some(path.to_owned());
+        Ok(())
+    });
+
+    assert_eq!(
+        registered,
+        Some(repo.path().join("assets/fonts/TorchsnapEmoji.ttf"))
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_install_without_the_emoji_font_registers_nothing() {
+    let (_repo, resources) = resources_of_a_checkout(false);
+
+    register_emoji_font(&resources, |_| panic!("there is no font to register"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refused_emoji_font_does_not_stop_the_start() {
+    let (_repo, resources) = resources_of_a_checkout(true);
+
+    register_emoji_font(&resources, |_| Err(anyhow::anyhow!("not a font")));
+}

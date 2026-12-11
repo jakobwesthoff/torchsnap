@@ -111,31 +111,22 @@ pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     std::sync::Arc::new(gpui_platform_apple::AppleTextSystem::new())
 }
 
-/// The emoji font the Linux harness draws emoji with: the bitmap (CBDT)
-/// Noto Color Emoji of `googlefonts/noto-emoji` (`2D/fonts/`, release
-/// `v2026-09-24-unicode18_0`, OFL-1.1). GPUI's Linux text system draws
-/// colour glyphs only for a font named `NotoColorEmoji`, and only from
-/// bitmaps or COLRv0 layers; Fedora's package of the font is COLRv1, which
-/// it draws as nothing. It lies outside fontconfig's search path, so the
-/// desktop's own emoji stay as they are.
-#[cfg(target_os = "linux")]
-const LINUX_EMOJI_FONT: &str = "/usr/local/share/torchsnap-test-fonts/NotoColorEmoji.ttf";
-
 /// On Linux the text system knows only the fonts the harness registers,
-/// the embedded ones and one emoji font, so a rendering does not depend on
-/// the other fonts the machine has installed.
+/// the embedded ones and the shipped emoji font of the checkout, so a
+/// rendering does not depend on the other fonts the machine has installed.
+/// The emoji font is the one a Linux install ships
+/// (`ResourceName::EmojiFont`), found in the checkout as a debug build
+/// finds it.
 #[cfg(target_os = "linux")]
 pub(crate) fn text_system() -> std::sync::Arc<dyn gpui::PlatformTextSystem> {
     let system =
         gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts(crate::assets::FONT_FAMILY);
-    let emoji = std::fs::read(LINUX_EMOJI_FONT).unwrap_or_else(|error| {
-        panic!(
-            "the screenshot harness draws emoji with {LINUX_EMOJI_FONT}, the CBDT \
-             NotoColorEmoji.ttf of googlefonts/noto-emoji (2D/fonts): {error}"
-        )
-    });
-    gpui::PlatformTextSystem::add_fonts(&system, vec![emoji.into()])
-        .expect("the emoji font reads as a font");
+    let emoji_font = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/fonts/TorchsnapEmoji.ttf");
+    crate::assets::register_emoji_font(&emoji_font, |fonts| {
+        gpui::PlatformTextSystem::add_fonts(&system, fonts)
+    })
+    .expect("the checkout ships the emoji font");
     std::sync::Arc::new(system)
 }
 

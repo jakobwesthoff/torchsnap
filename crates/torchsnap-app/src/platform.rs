@@ -87,6 +87,33 @@ pub(crate) fn install_app_services(
     cx.set_global(crate::shell::surface::Surface::gpui());
 }
 
+/// Registers the colour emoji font of the install, which Linux draws
+/// emoji with. An install without the file, or one the text system
+/// refuses, logs one line and starts without emoji.
+#[cfg(target_os = "linux")]
+pub(crate) fn load_emoji_font(cx: &mut App) {
+    let resources = Arc::clone(&cx.global::<AppState>().platform.resources);
+    register_emoji_font(resources.as_ref(), |path| {
+        torchsnap_ui::assets::load_emoji_font(cx, path)
+    });
+}
+
+/// [`load_emoji_font`] with the registration as `register`, which gets the
+/// path the resources name for the font.
+#[cfg(target_os = "linux")]
+fn register_emoji_font(
+    resources: &dyn torchsnap_platform::Resources,
+    register: impl FnOnce(&std::path::Path) -> gpui::Result<()>,
+) {
+    let Some(path) = resources.resolve(torchsnap_platform::ResourceName::EmojiFont) else {
+        log::warn!("the install has no emoji font, so emoji draw as blank space");
+        return;
+    };
+    if let Err(error) = register(&path) {
+        log::warn!("{error:#}, so emoji draw as blank space");
+    }
+}
+
 /// How long the app stays Regular. yabai notices the switch to Regular
 /// from a notification and reads the policy when it handles it, so a
 /// switch back within the same run loop turn goes unseen (measured: 0 ms

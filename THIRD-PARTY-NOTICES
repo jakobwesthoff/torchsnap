@@ -56,6 +56,15 @@ crates/torchsnap-ui/assets/fonts/GeistMono-*.ttf
   Licensed under the SIL Open Font License, Version 1.1
   (crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt).
 
+assets/fonts/TorchsnapEmoji.ttf
+  The bitmap (CBDT) NotoColorEmoji.ttf of googlefonts/noto-emoji
+  (https://github.com/googlefonts/noto-emoji, release
+  v2026-09-24-unicode18_0, 2D/fonts/, version 2.057) with its family
+  renamed to "Torchsnap Emoji". It ships in the Linux package only.
+  Copyright 2022 Google Inc.
+  Licensed under the SIL Open Font License, Version 1.1
+  (assets/fonts/NotoColorEmoji-OFL.txt).
+
 crates/torchsnap-ui/assets/heroicons/
   The icons are SVGs from Heroicons v2.2.0 (24 px outline set,
   https://github.com/tailwindlabs/heroicons), copied from the npm

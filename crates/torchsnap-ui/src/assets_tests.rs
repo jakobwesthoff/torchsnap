@@ -36,6 +36,20 @@ fn the_embedded_fonts_register(cx: &mut gpui::TestAppContext) {
         .expect("the crate ships its fonts");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_emoji_font_is_an_error_that_names_the_file_and_registers_nothing() {
+    let missing = Path::new("/nonexistent/TorchsnapEmoji.ttf");
+
+    let error = register_emoji_font(missing, |_| panic!("nothing to register"))
+        .expect_err("the file does not exist");
+
+    assert!(
+        format!("{error:#}").contains("/nonexistent/TorchsnapEmoji.ttf"),
+        "{error:#}"
+    );
+}
+
 #[test]
 fn hero_icons_fall_back_to_command_line() {
     let assets = HeroIconAssets::new();
