@@ -623,6 +623,28 @@ fn without_both_the_page_has_no_startup_section(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("general-startup").is_none());
 }
 
+#[gpui::test]
+fn the_page_records_the_global_shortcut_where_the_app_registers_it(cx: &mut TestAppContext) {
+    let (_rig, cx) = rig(Fake::new(), &[], cx);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("general-shortcut-label").is_some());
+    assert!(cx.debug_bounds("general-desktop-shortcut").is_none());
+}
+
+#[gpui::test]
+fn without_a_global_shortcut_the_page_explains_the_desktop_shortcut(cx: &mut TestAppContext) {
+    let features = Features {
+        global_shortcut: false,
+        ..Features::ALL
+    };
+    let (_rig, cx) = rig(fake_with(features), &[], cx);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("general-desktop-shortcut").is_some());
+    assert!(cx.debug_bounds("general-shortcut-label").is_none());
+}
+
 // =========================================================
 // Actions and footer
 // =========================================================

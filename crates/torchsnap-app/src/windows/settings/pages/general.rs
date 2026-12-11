@@ -13,6 +13,8 @@
 //!
 //! The Startup rows show only where the platform has the feature behind
 //! them (`Features`), and the section goes when neither row is left.
+//! Where the app registers no global shortcut, the shortcut section
+//! explains the desktop's shortcut in place of the recorder.
 //!
 //! The three things that belong to other windows (build info, Check for
 //! Updates, Show Welcome) go through [`GeneralHost`], so those windows can
@@ -52,7 +54,7 @@ use crate::models::login_item::LoginItemModel;
 use crate::models::opener_jobs::OpenerJobs;
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
-use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
+use crate::shared::shortcut_section::{DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shell::spec::OpenRequest;
@@ -68,6 +70,9 @@ const ACKNOWLEDGEMENTS_DESCRIPTION: &str = "The licences of the software Torchsn
 /// The name of the Open button for assistive technology: the row's label
 /// and description are not part of the button.
 const ACKNOWLEDGEMENTS_OPEN: &str = "Open acknowledgements";
+
+/// The name of the shortcut row, the recorder's or the explanation's.
+const SHORTCUT_LABEL: &str = "Global shortcut";
 
 /// Under the Show in Dock switch.
 const DOCK_DESCRIPTION: &str = "Keeps the Torchsnap icon in the Dock and the app switcher, \
@@ -195,7 +200,8 @@ pub fn render(window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
 
 pub struct General {
     services: Services,
-    shortcut: Entity<ShortcutSection>,
+    /// The recorder, `None` where the app registers no global shortcut.
+    shortcut: Option<Entity<ShortcutSection>>,
     emblem: Entity<EmblemLink>,
     /// The focus handle of the About section's Open button, which the
     /// page owns so a test finds it in the tab order.
@@ -205,20 +211,22 @@ pub struct General {
 
 impl General {
     pub fn new(services: Services, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let shortcut = cx.new(|cx| {
-            ShortcutSection::new(
-                ShortcutSpec {
-                    id: "general-shortcut".into(),
-                    label: "Global shortcut".into(),
-                    show_label: true,
-                    settings_key: GlobalShortcut::KEY.to_owned(),
-                },
-                services.keys.clone(),
-                services.settings.clone(),
-                services.shortcuts.clone(),
-                window,
-                cx,
-            )
+        let shortcut = services.features.global_shortcut.then(|| {
+            cx.new(|cx| {
+                ShortcutSection::new(
+                    ShortcutSpec {
+                        id: "general-shortcut".into(),
+                        label: SHORTCUT_LABEL.into(),
+                        show_label: true,
+                        settings_key: GlobalShortcut::KEY.to_owned(),
+                    },
+                    services.keys.clone(),
+                    services.settings.clone(),
+                    services.shortcuts.clone(),
+                    window,
+                    cx,
+                )
+            })
         });
         let emblem = {
             let opener = services.opener.clone();
@@ -423,7 +431,15 @@ impl Render for General {
         // Shortcut
         // =====================================================
 
-        let shortcut = Section::new("general-shortcut-section").child(self.shortcut.clone());
+        let shortcut = Section::new("general-shortcut-section").child(match &self.shortcut {
+            Some(recorder) => recorder.clone().into_any_element(),
+            None => selectable(
+                "general-desktop-shortcut",
+                Row::new("general-desktop-shortcut-row", SHORTCUT_LABEL)
+                    .description(DESKTOP_SHORTCUT),
+            )
+            .into_any_element(),
+        });
 
         // =====================================================
         // Launcher

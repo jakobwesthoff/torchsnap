@@ -31,6 +31,13 @@ use torchsnap_ui::theme;
 use crate::models::settings::{SettingChanged, SettingsModel, SettingsSaveFailed, SettingsSaved};
 use crate::models::shortcuts::ShortcutsModel;
 
+/// How to open the launcher where the app registers no global shortcut
+/// (`Features::global_shortcut`): a shortcut of the desktop runs the
+/// executable, and a second start toggles the launcher. Settings and
+/// welcome show it in place of the recorder.
+pub const DESKTOP_SHORTCUT: &str = "Add a custom shortcut in your desktop's keyboard settings \
+    that runs torchsnap. The shortcut opens the launcher, and pressing it again closes it.";
+
 /// The wording of every shortcut recorder: what a recording asks for and
 /// how the recorder names itself to a screen reader.
 pub fn recorder_text() -> RecorderText {
