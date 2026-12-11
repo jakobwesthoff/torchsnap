@@ -248,6 +248,12 @@ class VmScriptCase(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("not implemented", result.stderr)
 
+    def test_xfce_is_a_known_desktop(self):
+        result = self.run_vm("start", "xfce")
+        self.assertNotIn("not implemented", result.stderr)
+        self.assertNotIn("unknown desktop", result.stderr)
+        self.assertIn("no image for xfce", result.stderr)
+
     def test_build_needs_a_desktop(self):
         result = self.run_vm("build")
         self.assertEqual(result.returncode, 2)

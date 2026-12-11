@@ -50,9 +50,9 @@ ovmf_code=/usr/share/edk2/ovmf/OVMF_CODE.fd
 ovmf_vars=/usr/share/edk2/ovmf/OVMF_VARS.fd
 
 # Desktops with a kickstart part in kickstart/desktop-<name>.ks. KDE Plasma
-# and XFCE are planned; each needs its own part and nothing else.
-implemented_desktops="gnome"
-planned_desktops="kde xfce"
+# is planned; it needs its own part and an entry in session_process.
+implemented_desktops="gnome xfce"
+planned_desktops="kde"
 
 # =========================================================
 # Small helpers
@@ -84,7 +84,7 @@ Usage:
   vm type <text>                type US-layout text
   vm click <x> <y> [button]     click at pixel x, y (left, middle or right)
   vm copy-in <path> [dest]      copy a file or directory into the guest (default ~/)
-Desktops: gnome (kde and xfce are planned).
+Desktops: gnome, xfce (kde is planned).
 EOF
 }
 
@@ -274,11 +274,21 @@ wait_for_ssh() {
     done
 }
 
-# wait_for_session SECONDS: gnome-shell of the test account is running,
-# which is when autologin has reached the desktop.
+# session_process DESKTOP: the process whose presence under the test
+# account shows that autologin has reached the desktop.
+session_process() {
+    case $1 in
+        gnome) echo gnome-shell ;;
+        xfce) echo xfce4-session ;;
+    esac
+}
+
+# wait_for_session SECONDS DESKTOP: the session process of the test
+# account is running.
 wait_for_session() {
-    local seconds=$1 waited=0
-    until guest_ssh pgrep -u "$guest_user" -x gnome-shell >/dev/null 2>&1; do
+    local seconds=$1 process waited=0
+    process=$(session_process "$2")
+    until guest_ssh pgrep -u "$guest_user" -x "$process" >/dev/null 2>&1; do
         [ "$waited" -lt "$seconds" ] || return 1
         sleep 3
         waited=$((waited + 3))
@@ -320,12 +330,14 @@ cmd_start() {
     echo "$desktop" >"$run_dir/desktop"
 
     wait_for_ssh 180 || die "the guest does not answer on SSH port $ssh_port"
-    wait_for_session 180 || die "autologin did not reach a GNOME session"
-    # GNOME Shell opens its overview on the first login. Escape closes it
-    # and does nothing when it is closed.
+    wait_for_session 180 "$desktop" || die "autologin did not reach a $desktop session"
     sleep 20
-    qmp key esc
-    sleep 2
+    if [ "$desktop" = gnome ]; then
+        # GNOME Shell opens its overview on the first login. Escape closes
+        # it and does nothing when it is closed.
+        qmp key esc
+        sleep 2
+    fi
     echo "$desktop is up: ssh port $ssh_port, vnc port $((5900 + vnc_display))"
 }
 

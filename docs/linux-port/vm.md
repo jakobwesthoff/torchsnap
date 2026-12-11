@@ -7,9 +7,11 @@ says nothing about speed, since the guest renders with software Vulkan
 (lavapipe). The choice of a VM over containers is in
 `desktop-environment.md`.
 
-Only GNOME on Wayland is implemented. KDE Plasma and XFCE come as
-further images: `vm build kde` needs a `kickstart/desktop-kde.ks` and an
-entry in `implemented_desktops` in `tools/linux-vm/vm`, nothing else.
+GNOME on Wayland (`gnome`) and XFCE on X11 (`xfce`, lightdm autologin)
+are implemented. KDE Plasma comes as a further image: `vm build kde`
+needs a `kickstart/desktop-kde.ks`, an entry in `implemented_desktops`
+and one in `session_process` in `tools/linux-vm/vm`. Fedora 45 has no
+GNOME X11 session (its repositories lack `gnome-session-xsession`).
 
 ## Files
 
@@ -19,6 +21,7 @@ entry in `implemented_desktops` in `tools/linux-vm/vm`, nothing else.
 | `tools/linux-vm/qmp` | QMP client for screenshots, keys, text and clicks (Python, run with `python3 -I`) |
 | `tools/linux-vm/kickstart/base.ks` | Kickstart part shared by all desktops: disk, account, SSH, no updates |
 | `tools/linux-vm/kickstart/desktop-gnome.ks` | Kickstart part for GNOME: packages, gdm autologin, dconf defaults |
+| `tools/linux-vm/kickstart/desktop-xfce.ks` | Kickstart part for XFCE: packages, lightdm autologin, power defaults |
 | `tools/tests/test_linux_vm.py` | Tests of the QMP message building and the argument checks |
 
 Everything the VM creates lives in `/data/jakob/torchsnap-vms` (override
