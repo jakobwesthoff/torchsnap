@@ -27,7 +27,10 @@ fallback in every case.
 - Keep the shipped font always. Same emoji on every Linux desktop.
 - At start, look for an installed emoji font GPUI can draw (font config
   query for the emoji family, then check its tables for COLR version 0
-  or CBDT) and name it before the shipped one.
+  or CBDT) and name it before the shipped one. GPUI's text system already
+  scans the system fonts with fontdb and `ttf-parser` is in `Cargo.lock`;
+  estimated 60 to 80 lines with tests. The shipped font stays in the
+  package either way, since Fedora ships COLRv1 only.
 
 ## Open questions
 

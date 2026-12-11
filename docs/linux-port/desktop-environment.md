@@ -64,7 +64,7 @@ headless GNOME session had no keyboard, pointer or Xwayland (see option 2).
   features include `vulkan` and `gles` (`wgpu-31.0.1/Cargo.toml:52-57`).
 - GPUI's Wayland backend implements `zwlr_layer_shell_v1`
   (`gpui_platform_linux-0.3.0/src/linux/wayland.rs:10`, `layer_shell`),
-  which, per the todo "Make the launcher display work on Linux", mutter
+  which, per ADR 83, mutter
   does not offer.
 - Torchsnap's open Linux todos: GlobalShortcuts portal through `ashpd`
   on Wayland, `global-hotkey` (X11 grab) on X11, tray through
@@ -219,7 +219,7 @@ headless GNOME session had no keyboard, pointer or Xwayland (see option 2).
 - `~/.cargo/registry/src/*/gpui_renderer_wgpu-0.3.0/src/wgpu_context.rs`,
   `wgpu_renderer.rs`; `gpui_platform_linux-0.3.0/src/linux/wayland.rs`;
   `wgpu-31.0.1/Cargo.toml`.
-- Repo todos: `todos/all-notes/01KMH12N6QN7N3MTE2ABQP9ZQ9-make-the-launcher-display-work-on-linux.md`,
+- Repo todos: `todos/all-notes/01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-on-two-displays-and-in-alt-tab-on-gnome.md`,
   `todos/all-notes/01KPV9HWX9RS2HRDBJCVH1YPWP-register-the-global-shortcut-on-wayland-through-the-globalshortcuts.md`.
 - QEMU virtio-gpu docs: https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html
 - QMP reference: https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html

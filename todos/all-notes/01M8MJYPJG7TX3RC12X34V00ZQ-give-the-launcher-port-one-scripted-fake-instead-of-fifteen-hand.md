@@ -64,7 +64,7 @@ I filed the same finding a minute after this one and folded it in here. Agreed o
 
 - `view_session_tests.rs`'s `ViewPort` (189 lines) already does what `MockViews` inside the mock does: it routes prefixes to views, records every call as `ViewCall` and keeps the sink of each session for the test to drive. So the mock's view scripting and its three tests of it (`a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins`, `view_calls_are_recorded_in_the_order_they_came`, `a_test_drives_a_session_through_its_sink`) duplicate a fake that the view tests use. `ViewPort` is the natural seed of the shared fake, and `ViewCall` should move next to it.
 - `content_images_tests.rs` never calls the port: its tests count decodes on the pool. Any inert port does, so step one (delete the mock, hand that file an inert port) is a small change of its own and needs nothing from the shared fake.
-- Todo `01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md` ("Switched off on Linux") plans a Linux twin of `app_icons_come_from_the_workspace`, a test of the mock. Deleting the mock removes that item; that todo needs its line removed in the same change.
+- `app_icons_come_from_the_workspace` and its Linux twin `app_icons_come_from_the_desktop_file` in `mock_launcher_tests.rs` test the mock's icon path against the real platform. Deleting the mock removes both.
 - On the cheaper first step: I would not put default bodies on `LauncherPort` itself, since `CoreLauncher` would then no longer be forced to implement them. A test-only helper (a base fake whose methods a test overrides through closures) keeps the product trait strict.
 - I would leave `CorePort` (`adapters/launcher_window_tests.rs`) and `HeldSearches` alone if folding them makes the fake a second launcher; they carry real state of their own.
 
@@ -74,4 +74,4 @@ Found by Opus in the review of 2026-11-29 (tests).
 
 - Verdict: do. Effort: medium.
 - Holds exactly (15 test impls, `MockLauncher` 596 + 234 lines). Opus's points are the plan: `ViewPort` is the seed, `ViewCall` moves with it, no default bodies on the product trait, leave `CorePort` and `HeldSearches` alone.
-- First step on its own: delete `MockLauncher` and hand `content_images_tests.rs` an inert port, after the image-key work in that file lands. Remove its line from `01M7H1W2BG`.
+- First step on its own: delete `MockLauncher` and hand `content_images_tests.rs` an inert port, after the image-key work in that file lands.

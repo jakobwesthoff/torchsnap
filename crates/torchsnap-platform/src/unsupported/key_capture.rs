@@ -17,7 +17,7 @@ impl KeyCapture for Unsupported {
         None
     }
     // TODO: name the physical keys of a Linux key capture, see
-    // 01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md.
+    // 01KPV9HWX9RS2HRDBJCVH1YPWP-register-the-global-shortcut-on-wayland-through-the-globalshortcuts.md.
     fn key_name(&self, _code: KeyCode) -> Option<&'static str> {
         None
     }

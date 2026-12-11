@@ -52,4 +52,4 @@ The layer-shell todo is picked up, or a user reports the taskbar entry.
 ## Relations
 
 - Relates to: [Show the launcher through layer-shell where the compositor offers it](01M9GM4YQCBEK0MWW0PB5T6SGA-show-the-launcher-through-layer-shell-where-the-compositor-offers-it.md), removes the entry on Wayland
-- Relates to: [Make the launcher display work on Linux](01KMH12N6QN7N3MTE2ABQP9ZQ9-make-the-launcher-display-work-on-linux.md)
+- Relates to: [Check the launcher on two displays and in Alt-Tab on GNOME](01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-on-two-displays-and-in-alt-tab-on-gnome.md)

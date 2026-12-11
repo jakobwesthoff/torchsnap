@@ -33,8 +33,7 @@ backend exists.
 
 Until this lands, the global shortcut is a keyboard shortcut the user
 defines in the desktop that runs the executable; a second start toggles
-the launcher ("Guard the single instance on Linux and forward the
-launch"). Gadget shortcuts do nothing on Linux until then.
+the launcher (ADR 79). Gadget shortcuts do nothing on Linux until then.
 
 ## Decision
 
@@ -98,8 +97,19 @@ The portal identifies an app by its sandbox. An app without one calls
 before any other portal call, and the app id must match the basename of
 an installed `.desktop` file
 (<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html>).
-So the shortcut needs the packaged `.desktop` file. How GNOME's and KDE's
+So the shortcut needs the packaged `.desktop` file, which exists as
+`packaging/linux/app.torchsnap.desktop` (ADR 90). How GNOME's and KDE's
 portal backends behave without the registration is not checked.
+
+## Key capture
+
+The recorder of the X11 path needs a key capture with names for Linux key
+codes: `KeyCapture::key_name` returns `None` in
+`crates/torchsnap-platform/src/unsupported/key_capture.rs`, and
+`PlatformKeySource` in `crates/torchsnap-app/src/shell/key_source.rs` asks
+it for the physical key. The table belongs next to the capture in
+`torchsnap-platform`, and the stub goes with it. On Wayland the portal owns
+the binding, so the recorder and its capture are not needed there.
 
 ## Settings UI impact
 
@@ -186,4 +196,4 @@ After the first Linux release ships.
 
 ## Relations
 
-- Relates to: [Make the launcher display work on Linux](01KMH12N6QN7N3MTE2ABQP9ZQ9-make-the-launcher-display-work-on-linux.md), the shortcut path of the first Linux release
+- Relates to: [Check the launcher on two displays and in Alt-Tab on GNOME](01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-on-two-displays-and-in-alt-tab-on-gnome.md), the shortcut path of the first Linux release
