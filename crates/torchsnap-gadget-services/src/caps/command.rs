@@ -642,6 +642,7 @@ impl WritableAreas {
             Some(own) => {
                 let folder = match own {
                     OwnDir::Data(_) => "data folder",
+                    OwnDir::Config(_) => "settings folder",
                     OwnDir::Cache(_) => "cache folder",
                     OwnDir::Logs(_) => "log folder",
                 };

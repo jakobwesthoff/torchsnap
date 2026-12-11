@@ -8,6 +8,8 @@ Accepted
 
 Amends [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
 
+Amends [82. Keep command rules out of all of Torchsnap's own directories](0082-keep-command-rules-out-of-all-of-torchsnap-s-own-directories.md)
+
 ## Context
 
 ADR 21 built the confinement of a gadget's `command` capability on macOS values. Three of them are per system: the directory below which each call's `cwd/`, `home/` and `tmp/` are created (the temporary directory, which is the shared `/tmp` on Linux), the fixed `PATH` (`/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`) and the host environment keys that pass to the program (the locale keys and `__CF_USER_TEXT_ENCODING`). The child's environment is cleared, so on Linux it lacked the variables that reach the desktop session.
@@ -34,11 +36,12 @@ The macOS values are those ADR 21 describes. On Linux `~` in the search path is 
 
 **A `path-under` argument reaches the program as its canonical path**, as a `path-under` environment value and the working directory already do. The path that was checked is the path the program reads, so a link such as `/proc/self/cwd` cannot lead somewhere else in the child.
 
+**The folder with `settings.json` is an own directory where it is a folder of its own.** ADR 82 says `settings.json` lies in the app data directory, which holds on macOS. On Linux it lies in `~/.config/app.torchsnap`. `AppDirs::own_dirs` lists that folder as `OwnDir::Config` when it differs from the app data directory, so a command rule cannot reach it, at load, in the install review and at each call, as it cannot reach the data, cache and log folders. A refusal names it "Torchsnap's settings folder". On macOS the list is unchanged.
+
 **No operating system sandbox**, on either system.
 
 ## Consequences
 
 - On macOS a rule that declares one of the added keys or names one of the added openers is refused, in the install review and at load.
-- On Linux, `settings.json` lies in `~/.config/app.torchsnap`, which `AppDirs::own_dirs` (ADR 82) does not list, so a rule may point into it.
 - The opener check compares the name of the resolved file. On macOS the system kills a verbatim copy of `/usr/bin/open` at its start; on Linux nothing in the host stops a copy of an opener under another name.
 - The containment checks compare path components ignoring case. On a case-sensitive file system they can report a path as inside an own directory that is not, which errs toward denying.

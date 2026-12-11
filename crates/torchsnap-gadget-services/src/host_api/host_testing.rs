@@ -144,6 +144,9 @@ impl HostServices for RecordingHost {
         use torchsnap_base::app_dirs::OwnDir;
         Ok(vec![
             OwnDir::Data(self.app_data_dir()?),
+            OwnDir::Config(
+                self.directory("config", self.root.join("config").join("app.torchsnap"))?,
+            ),
             OwnDir::Cache(self.app_cache_dir()?),
             OwnDir::Logs(self.directory("logs", self.root.join("logs"))?),
         ])

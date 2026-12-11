@@ -107,16 +107,20 @@ impl AppDirs {
     }
 
     /// The directories that hold Torchsnap's own files: the app data
-    /// directory (`settings.json`, the databases, every gadget's data and
-    /// the installed packages), the cache directory and the log
-    /// directory. `config_dir` and `data_dir` are not among them: they
-    /// are the system's roots that every app shares.
+    /// directory (the databases, every gadget's data and the installed
+    /// packages), the app config directory with `settings.json`, the
+    /// cache directory and the log directory. The config directory is
+    /// listed only where it is a directory of its own: on macOS it is the
+    /// data directory. `config_dir` and `data_dir` are not among them:
+    /// they are the system's roots that every app shares.
     pub fn own_dirs(&self) -> Vec<OwnDir> {
-        vec![
-            OwnDir::Data(self.app_data_dir.clone()),
-            OwnDir::Cache(self.app_cache_dir.clone()),
-            OwnDir::Logs(self.log_dir.clone()),
-        ]
+        let mut own = vec![OwnDir::Data(self.app_data_dir.clone())];
+        if self.app_config_dir != self.app_data_dir {
+            own.push(OwnDir::Config(self.app_config_dir.clone()));
+        }
+        own.push(OwnDir::Cache(self.app_cache_dir.clone()));
+        own.push(OwnDir::Logs(self.log_dir.clone()));
+        own
     }
 }
 
@@ -124,6 +128,7 @@ impl AppDirs {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnDir {
     Data(PathBuf),
+    Config(PathBuf),
     Cache(PathBuf),
     Logs(PathBuf),
 }
@@ -131,7 +136,7 @@ pub enum OwnDir {
 impl OwnDir {
     pub fn path(&self) -> &Path {
         match self {
-            Self::Data(path) | Self::Cache(path) | Self::Logs(path) => path,
+            Self::Data(path) | Self::Config(path) | Self::Cache(path) | Self::Logs(path) => path,
         }
     }
 }

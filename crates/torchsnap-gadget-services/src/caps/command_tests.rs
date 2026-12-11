@@ -1248,6 +1248,7 @@ fn cap_from_rule(
 fn own_dirs(root: &std::path::Path) -> Vec<OwnDir> {
     vec![
         OwnDir::Data(root.join("app-data")),
+        OwnDir::Config(root.join("config")),
         OwnDir::Cache(root.join("cache")),
         OwnDir::Logs(root.join("logs")),
     ]
@@ -1483,6 +1484,50 @@ fn a_rejected_root_names_the_folder_it_lies_in() {
 
         assert!(error.contains(folder), "{error}");
     }
+}
+
+/// Where `settings.json` lies when it is not in the data folder, as on Linux.
+#[test]
+fn a_rule_rooted_in_the_settings_folder_is_rejected_and_names_it() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let settings = root.path().join("config");
+    std::fs::create_dir_all(&settings).expect("settings dir");
+    std::fs::write(settings.join("settings.json"), "{}").expect("settings file");
+    let bodies = [
+        format!("cwd = \"{}\"", settings.display()),
+        format!(
+            "argv = [{{ kind = \"path-under\", root = \"{}\" }}]",
+            settings.display()
+        ),
+        format!(
+            "argv = [{{ kind = \"literal\", value = \"{}\" }}]",
+            settings.join("settings.json").display()
+        ),
+    ];
+
+    for body in bodies {
+        let error = load_error(root.path(), &body);
+
+        assert!(
+            error.contains("Torchsnap's settings folder"),
+            "{body}: {error}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn path_under_argv_value_in_the_settings_folder_is_denied() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    app_data(root.path());
+    let settings = root.path().join("config");
+    std::fs::create_dir_all(&settings).expect("settings dir");
+    std::fs::create_dir_all(root.path().join("projects")).expect("projects");
+    let cap = broad_cap(root.path());
+    let mut opts = with_cwd(&root.path().join("projects"));
+    opts.args = vec![settings.join("settings.json").display().to_string()];
+
+    assert_denied(cap.run("/bin/pwd", opts));
 }
 
 /// The package exception holds in whichever own folder the package

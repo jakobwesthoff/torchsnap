@@ -134,9 +134,26 @@ fn the_app_directories_sit_under_the_identifier() {
 }
 
 #[test]
-fn the_own_dirs_are_the_app_data_cache_and_log_directories() {
+fn the_own_dirs_are_the_app_data_config_cache_and_log_directories() {
     let dirs = AppDirs::resolve_in("app.torchsnap", Some(Path::new("/tmp/ts-profile")))
         .expect("a test machine has a home");
+
+    assert_eq!(
+        dirs.own_dirs(),
+        vec![
+            OwnDir::Data(dirs.app_data_dir.clone()),
+            OwnDir::Config(dirs.app_config_dir.clone()),
+            OwnDir::Cache(dirs.app_cache_dir.clone()),
+            OwnDir::Logs(dirs.log_dir.clone()),
+        ]
+    );
+}
+
+#[test]
+fn a_config_directory_that_is_the_data_directory_is_listed_once() {
+    let mut dirs = AppDirs::resolve_in("app.torchsnap", Some(Path::new("/tmp/ts-profile")))
+        .expect("a test machine has a home");
+    dirs.app_config_dir = dirs.app_data_dir.clone();
 
     assert_eq!(
         dirs.own_dirs(),
@@ -172,6 +189,7 @@ fn an_own_dir_hands_out_its_path_whatever_it_holds() {
 
     for dir in [
         OwnDir::Data(path.into()),
+        OwnDir::Config(path.into()),
         OwnDir::Cache(path.into()),
         OwnDir::Logs(path.into()),
     ] {

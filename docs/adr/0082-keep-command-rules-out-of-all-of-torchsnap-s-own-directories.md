@@ -8,6 +8,8 @@ Accepted
 
 Amends [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
 
+Amended by [87. Run gadget programs on Linux with a per-system command profile](0087-run-gadget-programs-on-linux-with-a-per-system-command-profile.md)
+
 ## Context
 
 ADR 21 keeps a command rule, and every path a call passes, away from

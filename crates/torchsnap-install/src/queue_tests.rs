@@ -41,6 +41,7 @@ impl Fixture {
             })),
             own_dirs: vec![
                 OwnDir::Data(root.path().join("data")),
+                OwnDir::Config(root.path().join("config")),
                 OwnDir::Cache(root.path().join("cache")),
                 OwnDir::Logs(root.path().join("logs")),
             ],
@@ -274,9 +275,10 @@ fn a_command_rule_rooted_in_the_app_data_is_rejected_in_the_review() {
 }
 
 #[test]
-fn a_command_rule_rooted_in_the_cache_or_log_folder_is_rejected_in_the_review() {
+fn a_command_rule_rooted_in_the_settings_cache_or_log_folder_is_rejected_in_the_review() {
     let fixture = Fixture::started(RegisteredGadgets::default());
     for (inside, folder) in [
+        ("config", "Torchsnap's settings folder"),
         ("cache/icons", "Torchsnap's cache folder"),
         ("logs", "Torchsnap's log folder"),
     ] {
