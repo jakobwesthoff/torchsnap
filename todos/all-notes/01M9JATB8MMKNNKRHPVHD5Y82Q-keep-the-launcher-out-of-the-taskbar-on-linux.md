@@ -17,19 +17,22 @@ nothing and comes and goes each time the launcher opens. Jakob asked on
 
 ## Context
 
-- The launcher opens as a GPUI `WindowKind::Dialog` without a parent
-  (`crates/torchsnap-platform/src/linux/overlay.rs`, `DialogOverlay`;
-  ADR 0083). On X11, gpui_linux sets `_NET_WM_WINDOW_TYPE_DIALOG` for it
-  (`gpui_linux/src/linux/x11/window.rs`), and a dialog without a
-  transient-for parent gets a taskbar entry.
+- The launcher opens as a GPUI `WindowKind::Dialog` without a parent:
+  `DialogOverlay` on Wayland (`crates/torchsnap-platform/src/linux/overlay.rs`,
+  ADR 0083) and `X11Overlay` on X11
+  (`crates/torchsnap-platform/src/linux/x11_overlay.rs`, ADR 0088). On
+  X11, gpui_linux sets `_NET_WM_WINDOW_TYPE_DIALOG` for it
+  (`gpui_linux/src/linux/x11/window.rs`), and the window managers tried
+  give such a dialog a taskbar entry. The VM checks of ADR 0088 still saw
+  the entry with client decorations.
 - Not checked on GNOME: GNOME has no taskbar by default, but the dash
   and the overview may still list the window.
 
 ## Options
 
 - **X11:** set `_NET_WM_STATE_SKIP_TASKBAR` (and `_SKIP_PAGER`) on the
-  launcher window, through x11rb on the raw window id, next to where the
-  X11 overlay places the window. GPUI exposes no setting for it.
+  launcher window, through x11rb on the raw window id, in
+  `X11Overlay::place`. GPUI exposes no setting for it.
 - **Wayland:** xdg-shell has no skip-taskbar hint. A layer-shell surface
   has no taskbar entry, so the layer-shell route (see Relations) would
   remove it on compositors that offer layer-shell. Whether KDE offers a
