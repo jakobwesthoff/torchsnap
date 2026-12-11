@@ -4,8 +4,9 @@
 
 //! Operating system services for Torchsnap, each behind a trait with a
 //! macOS implementation, a recording fake (`fake`) and an implementation
-//! that refuses every call (`unsupported`). Depends on neither GPUI nor
-//! a crate of the core family (ADR 0033).
+//! that refuses every call (`unsupported`). An implementation macOS and
+//! Linux share lives in `unix`. Depends on neither GPUI nor a crate of
+//! the core family (ADR 0033).
 //!
 //! The services come in two bundles, by the thread they may run on:
 //!
@@ -38,6 +39,8 @@ mod resource_name;
 mod resources;
 #[cfg(all(unix, any(test, target_os = "macos")))]
 mod swap_probe;
+#[cfg(unix)]
+pub mod unix;
 pub mod unsupported;
 
 use std::cell::RefCell;
@@ -240,27 +243,6 @@ pub enum InstanceRole {
     Primary,
     /// Another instance runs; forward this launch and exit.
     Secondary,
-}
-
-/// Where the directory of a socket lies, which decides how strictly the
-/// directory is checked before the socket is bound in it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SocketHome {
-    /// The app's data directory: the user's own, possibly a link to
-    /// another volume, so it is not held to the private rules.
-    DataDir,
-    /// A short directory in the user's own temporary directory.
-    UserTemp,
-    /// A short directory in the shared `/tmp`, whose names anyone can
-    /// predict.
-    SharedTmp,
-}
-
-/// A socket path together with the kind of directory it lies in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SocketLocation {
-    pub path: PathBuf,
-    pub home: SocketHome,
 }
 
 /// One running Torchsnap per user. Runs before GPUI starts, so it needs

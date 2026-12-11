@@ -21,15 +21,9 @@ use super::snapshot::LauncherSnapshot;
 use super::view_trace::Answer as ViewTraceAnswer;
 
 pub trait ControlHost: Send + Sync + 'static {
-    /// Where the server listens (`<app data dir>/control.sock`).
+    /// Where the server listens. The host makes sure its directory
+    /// exists before the server starts.
     fn socket_path(&self) -> PathBuf;
-
-    /// Makes the directory of `socket_path` ready to bind in. The server
-    /// calls it before it binds. An error keeps the server from binding.
-    /// A host whose socket directory always exists leaves the default.
-    fn prepare_socket_dir(&self) -> std::io::Result<()> {
-        Ok(())
-    }
 
     fn status(&self) -> Result<StatusReport, ControlError>;
 

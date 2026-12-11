@@ -160,7 +160,6 @@ impl ControlServer {
     /// bind leaves the server stopped.
     fn start(&mut self, host: &Arc<dyn ControlHost>) -> std::io::Result<()> {
         let path = host.socket_path();
-        host.prepare_socket_dir()?;
         let (listener, id) = bind_over(&path)?;
 
         let (shutdown_tx, shutdown_rx) = tokio_watch::channel(false);

@@ -191,7 +191,8 @@ fn mock_host_at(socket: &std::path::Path) -> Arc<MockControlHost> {
 }
 
 fn start_attempts(host: &MockControlHost) -> usize {
-    host.prepare_calls.load(std::sync::atomic::Ordering::SeqCst)
+    host.socket_path_calls
+        .load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// `stop` can run before the reactor task takes the lock for the first

@@ -132,53 +132,6 @@ async fn stop_keeps_a_socket_another_process_bound_in_the_meantime() {
     assert!(socket.exists());
 }
 
-/// A server over a mock host that a test can tell what to do when the
-/// server prepares the socket directory.
-fn server_with_mock(socket: &std::path::Path) -> (ControlServer, Arc<MockControlHost>) {
-    let host = Arc::new(MockControlHost::default());
-    *host.socket.lock().expect("not poisoned") = Some(socket.to_path_buf());
-    let mut registry = HandlerRegistry::new();
-    handlers::register_all(&mut registry);
-    (ControlServer::new(Arc::new(registry)), host)
-}
-
-fn prepare_calls(host: &MockControlHost) -> usize {
-    host.prepare_calls.load(std::sync::atomic::Ordering::SeqCst)
-}
-
-#[tokio::test]
-async fn starting_prepares_the_socket_directory_before_binding() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let missing = dir.path().join("short");
-    let socket = missing.join("control.sock");
-    let (mut server, host) = server_with_mock(&socket);
-    *host.prepare_creates.lock().expect("not poisoned") = Some(missing);
-
-    server
-        .start(&(host.clone() as Arc<dyn ControlHost>))
-        .expect("starts");
-
-    assert_eq!(prepare_calls(&host), 1);
-    assert_eq!(status(&socket).await["result"]["ready"], true);
-    server.stop();
-}
-
-#[tokio::test]
-async fn a_directory_that_cannot_be_prepared_keeps_the_server_from_starting() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let socket = dir.path().join("control.sock");
-    let (mut server, host) = server_with_mock(&socket);
-    host.prepare_failures
-        .store(1, std::sync::atomic::Ordering::SeqCst);
-
-    let error = server
-        .start(&(host.clone() as Arc<dyn ControlHost>))
-        .expect_err("start fails");
-
-    assert!(error.to_string().contains("refused"), "{error}");
-    assert!(!socket.exists());
-}
-
 #[tokio::test]
 async fn the_startup_takeover_still_replaces_a_stale_socket() {
     let dir = tempfile::tempdir().expect("temp dir");

@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-SOCK="$HOME/Library/Application Support/app.torchsnap/control.sock"
+SOCK="$HOME/Library/Application Support/app.torchsnap/run/control.sock"
 
 if [[ ! -S "$SOCK" ]]; then
     echo "Error: Control socket not found at $SOCK"

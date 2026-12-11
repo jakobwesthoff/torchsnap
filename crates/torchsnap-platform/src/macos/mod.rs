@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The macOS implementations. A service without one yet is wired to
-//! [`Unsupported`]; the TODO next to it
+//! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
 //! names the package that implements it.
 
 pub mod alerts;
@@ -19,7 +19,6 @@ pub mod login_item;
 pub mod opener;
 pub mod scripts;
 pub mod settings_discovery;
-pub mod single_instance;
 pub mod system;
 pub mod tray;
 pub mod window;
@@ -29,7 +28,6 @@ use std::sync::Arc;
 
 use objc2::MainThreadMarker;
 
-use crate::unsupported::Unsupported;
 use crate::{
     InstallLayout, MainThreadPlatform, Platform, PlatformError, PlatformResult, PlatformSinks,
     ResourceLookup,
@@ -44,7 +42,6 @@ pub(crate) fn is_main_thread() -> bool {
 
 /// The `Send + Sync` services of macOS.
 pub fn platform(sinks: &PlatformSinks) -> Platform {
-    let unsupported = Arc::new(Unsupported);
     let system = Arc::new(system::MacSystemInfo);
     Platform {
         opener: Arc::new(opener::MacOpener),
@@ -52,7 +49,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         login_item: Arc::new(login_item::MacLoginItem::for_current_process()),
         appearance: Arc::new(appearance::MacAppearance::new()),
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::APP_BUNDLE)),
-        single_instance: attached_single_instance(sinks, &unsupported),
+        single_instance: crate::unix::single_instance::attached(sinks),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
         app_discovery: Arc::new(app_discovery::MacAppDiscovery),
         settings_discovery: Arc::new(settings_discovery::MacSettingsDiscovery::new(
@@ -62,25 +59,6 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         applications: Arc::new(application_lookup::MacApplicationLookup),
         scripts: Arc::new(scripts::MacScripts),
         system,
-    }
-}
-
-/// The process's single-instance service with `sinks.on_launch` attached,
-/// which also delivers the launches the guard buffered before this point.
-/// Without an endpoint the service refuses its calls.
-fn attached_single_instance(
-    sinks: &PlatformSinks,
-    unsupported: &Arc<Unsupported>,
-) -> Arc<dyn crate::SingleInstance> {
-    match single_instance::process_instance() {
-        Ok(instance) => {
-            instance.attach(sinks.on_launch.clone());
-            instance
-        }
-        Err(error) => {
-            log::error!("{:#}", anyhow::Error::new(error));
-            unsupported.clone()
-        }
     }
 }
 

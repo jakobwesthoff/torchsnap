@@ -19,15 +19,16 @@ clients.
 
 ## Connecting
 
-The socket is located in the Torchsnap application data directory:
-`~/Library/Application Support/app.torchsnap/control.sock`. Torchsnap has
-platform code for macOS only. Under a test profile, or when the data
-directory path is too long for a socket address (a user name of more than
-41 bytes), the socket is in a `ts-<hash>/` directory below the user's
-temporary directory, which `getconf DARWIN_USER_TEMP_DIR` prints (see
-"Test instances"). Only when the system names no usable temporary
-directory, or one whose path is longer than 71 bytes, the directory is
-`/tmp/torchsnap-<uid>-<hash>/` instead.
+The socket lies in Torchsnap's run directory, next to the socket of the
+single instance guard:
+
+- macOS: `~/Library/Application Support/app.torchsnap/run/control.sock`.
+- Under a test profile: `<profile>/run/control.sock` (see "Test
+  instances").
+
+A socket path holds at most 103 bytes on macOS. When a path in the run
+directory is longer, for example for a user name of more than 36 bytes,
+Torchsnap does not start and says so on stderr.
 
 The socket file has mode `0600`, read and write for your user only, from
 the moment it appears at this path, whatever the umask. The server
@@ -43,7 +44,7 @@ is available via Homebrew (`brew install socat`).
 ### Interactive session
 
 ```bash
-socat - UNIX-CONNECT:"$HOME/Library/Application Support/app.torchsnap/control.sock"
+socat - UNIX-CONNECT:"$HOME/Library/Application Support/app.torchsnap/run/control.sock"
 ```
 
 Type JSON-RPC requests line by line. Press Ctrl-D to disconnect.
@@ -51,7 +52,7 @@ Type JSON-RPC requests line by line. Press Ctrl-D to disconnect.
 ### One-shot command
 
 ```bash
-SOCK="$HOME/Library/Application Support/app.torchsnap/control.sock"
+SOCK="$HOME/Library/Application Support/app.torchsnap/run/control.sock"
 echo '{"jsonrpc":"2.0","id":1,"method":"status"}' | socat - UNIX-CONNECT:"$SOCK"
 ```
 
@@ -291,7 +292,7 @@ them apart.
 | `version` | string | The app version |
 | `git_hash` | string | The short git hash the app was built from |
 | `data_dir` | string | The app data folder |
-| `socket_path` | string | The control socket's path, in the data folder. Under a test profile (see "Test instances"), or for a data folder path too long for a socket address, it is in a `ts-<hash>/` directory below the user's temporary directory |
+| `socket_path` | string | The control socket's path, in the run directory (see "Connecting") |
 | `tray_id` | string | The tray icon's id, `<pid>-<n>` with the process id and a per-process counter, or `null` until the tray is shown |
 | `display` | null | Always `null` in this build |
 
@@ -300,7 +301,7 @@ them apart.
 echo '{"jsonrpc":"2.0","id":1,"method":"info"}' | socat - UNIX-CONNECT:"$SOCK"
 # → {"jsonrpc":"2.0","id":1,"result":{"pid":4242,"version":"0.15.0","git_hash":"1d9cc637",
 #    "data_dir":"/Users/pi/Library/Application Support/app.torchsnap",
-#    "socket_path":"/Users/pi/Library/Application Support/app.torchsnap/control.sock",
+#    "socket_path":"/Users/pi/Library/Application Support/app.torchsnap/run/control.sock",
 #    "tray_id":"4242-1","display":null}}
 ```
 
@@ -585,11 +586,11 @@ profile, so it never touches the profile of the person running the test:
 
 | Variable | Effect |
 |----------|--------|
-| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint go to `ts-<hash>/` below the user's temporary directory (`getconf DARWIN_USER_TEMP_DIR`, the hash is FNV-1a of the profile path), because a socket path is limited to 104 bytes and a temporary profile path is longer. Two profiles never share an endpoint, so their instances run side by side |
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint lie in `run/` below it. Two profiles never share an endpoint, so their instances run side by side. A socket path is limited to 103 bytes on macOS, so the profile path must leave room for `/run/instance.sock` |
 | `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
 
 Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is
-then at the path `info.socket_path` reports. A test also needs a settings
+then `<profile>/run/control.sock`, the path `info.socket_path` reports. A test also needs a settings
 file that keeps the instance quiet:
 `{"welcome.seen_revision": 999, "updates.automatic_checks": false}` in
 `<profile>/data/app.torchsnap/settings.json`.
@@ -656,7 +657,7 @@ beyond the launcher itself.
 ### Show the launcher, search, then dismiss
 
 ```bash
-SOCK="$HOME/Library/Application Support/app.torchsnap/control.sock"
+SOCK="$HOME/Library/Application Support/app.torchsnap/run/control.sock"
 
 # Open a persistent connection with socat in bidirectional mode
 {
@@ -671,7 +672,7 @@ SOCK="$HOME/Library/Application Support/app.torchsnap/control.sock"
 ### Check if the launcher is visible
 
 ```bash
-SOCK="$HOME/Library/Application Support/app.torchsnap/control.sock"
+SOCK="$HOME/Library/Application Support/app.torchsnap/run/control.sock"
 VISIBLE=$(echo '{"jsonrpc":"2.0","id":1,"method":"status"}' \
   | socat - UNIX-CONNECT:"$SOCK" \
   | jq -r '.result.visible')

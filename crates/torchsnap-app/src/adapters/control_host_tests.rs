@@ -109,32 +109,11 @@ struct Rig {
 }
 
 fn rig(cx: &mut TestAppContext) -> Rig {
-    rig_at(
-        cx,
-        SocketLocation {
-            path: PathBuf::from("/tmp/control.sock"),
-            home: SocketHome::DataDir,
-        },
-    )
-}
-
-fn rig_at(cx: &mut TestAppContext, socket: SocketLocation) -> Rig {
-    rig_with(cx, socket, crate::bridge::main_thread::ASK_TIMEOUT)
+    rig_with_timeout(cx, crate::bridge::main_thread::ASK_TIMEOUT)
 }
 
 /// A rig whose asks give up after `timeout`.
 fn rig_with_timeout(cx: &mut TestAppContext, timeout: std::time::Duration) -> Rig {
-    rig_with(
-        cx,
-        SocketLocation {
-            path: PathBuf::from("/tmp/control.sock"),
-            home: SocketHome::DataDir,
-        },
-        timeout,
-    )
-}
-
-fn rig_with(cx: &mut TestAppContext, socket: SocketLocation, timeout: std::time::Duration) -> Rig {
     let fake = Fake::new();
     fake.main_thread().install();
     let (main_thread, recorder) = MainThread::recording();
@@ -144,7 +123,7 @@ fn rig_with(cx: &mut TestAppContext, socket: SocketLocation, timeout: std::time:
         let tray_id = tray_id(cx);
         let control = GpuiControl::new(
             main_thread,
-            socket,
+            PathBuf::from("/tmp/control.sock"),
             PathBuf::from("/data"),
             tray_id.clone(),
             commands(cx),
@@ -183,56 +162,6 @@ fn serve_until_done<T>(
         std::thread::yield_now();
     }
     caller.join().expect("the caller did not panic")
-}
-
-#[cfg(target_os = "macos")]
-#[gpui::test]
-fn the_host_makes_its_socket_directory_private_again_through_the_platform(cx: &mut TestAppContext) {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let dir = tempfile::tempdir_in("/tmp").expect("a temp dir");
-    let short = dir.path().join("ts-00000000");
-    let rig = rig_at(
-        cx,
-        SocketLocation {
-            path: short.join("control.sock"),
-            home: SocketHome::SharedTmp,
-        },
-    );
-
-    rig.control
-        .prepare_socket_dir()
-        .expect("the host creates the missing directory");
-
-    let mode = std::fs::metadata(&short)
-        .expect("the directory exists")
-        .permissions()
-        .mode();
-    assert_eq!(mode & 0o777, 0o700);
-}
-
-#[cfg(target_os = "macos")]
-#[gpui::test]
-fn the_host_reports_a_refused_socket_directory(cx: &mut TestAppContext) {
-    let dir = tempfile::tempdir_in("/tmp").expect("a temp dir");
-    let target = dir.path().join("target");
-    std::fs::create_dir(&target).expect("creates");
-    let link = dir.path().join("ts-link");
-    std::os::unix::fs::symlink(&target, &link).expect("links");
-    let rig = rig_at(
-        cx,
-        SocketLocation {
-            path: link.join("control.sock"),
-            home: SocketHome::SharedTmp,
-        },
-    );
-
-    let error = rig
-        .control
-        .prepare_socket_dir()
-        .expect_err("a link is refused");
-
-    assert!(error.to_string().contains("symbolic link"), "{error}");
 }
 
 #[gpui::test]

@@ -99,10 +99,10 @@ def control_socket(profile):
 
 def check_scratch_path(scratch):
     """Refuse a scratch directory whose sockets would not fit an address."""
-    # Nothing of the app's own sockets lives below the scratch directory
-    # (they go to `ts-<hash>` below the user's temporary directory), but a stand-in server or
-    # a debugging session might put one there.
-    longest = len(f"{scratch}/profile/data/app.torchsnap/control.sock")
+    # The profile below the scratch directory keeps the app's sockets in its
+    # `run/` directory; the app refuses to start when the longer of the two
+    # does not fit.
+    longest = len(f"{scratch}/profile/run/instance.sock")
     if longest > SOCKET_LIMIT:
         raise RehearsalError(
             f"{scratch} is too long: a socket below it would need {longest} bytes, "
@@ -444,9 +444,6 @@ def rehearse(scratch, args):
         check(set(leftovers(scratch)) <= tmp_before, "no update staging directory is left in the temp folder")
     finally:
         stop_bundle_processes(scratch / "Applications/Torchsnap.app")
-        # The app's sockets live outside the scratch directory, in a
-        # directory named after the profile path.
-        shutil.rmtree(pathlib.Path(control_socket(scratch / "profile")).parent, ignore_errors=True)
         server.terminate()
         server.wait(timeout=10)
 

@@ -23,7 +23,6 @@
 
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -31,7 +30,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use torchsnap_platform::macos::single_instance::{prepare_socket_dir, socket_location};
 
 /// How long an instance may take to answer `status` with `ready: true`.
 const START_TIMEOUT: Duration = Duration::from_secs(60);
@@ -44,7 +42,7 @@ const SETTLE_TIMEOUT: Duration = Duration::from_secs(15);
 // =========================================================
 
 /// A running app on its own profile. Dropping it ends the process and
-/// removes the profile and the socket directory.
+/// removes the profile with the sockets in it.
 struct Instance {
     child: Child,
     profile: TempDir,
@@ -93,14 +91,11 @@ impl Instance {
         std::fs::write(app_data.join("settings.json"), settings.to_string())
             .expect("the seeded settings");
 
-        // The directory belongs to this user, which is how the socket's
-        // location is found without asking the system for the user id.
-        let uid = std::fs::metadata(profile.path())
-            .expect("the profile exists")
-            .uid();
-        let location = socket_location(Some(profile.path()), &app_data, uid, "control.sock");
-        prepare_socket_dir(&location).expect("the socket directory");
-        let socket = location.path;
+        // A profile keeps its sockets in its own run directory, which the
+        // app creates at its start; `prepare` may need it earlier.
+        let run_dir = profile.path().join("run");
+        std::fs::create_dir_all(&run_dir).expect("the run directory");
+        let socket = run_dir.join("control.sock");
         prepare(&socket);
 
         let log = File::create(profile.path().join("app.log")).expect("a log file");
@@ -207,19 +202,6 @@ impl Drop for Instance {
     fn drop(&mut self) {
         torchsnap_base::best_effort::discard(self.child.kill(), "test cleanup");
         torchsnap_base::best_effort::discard(self.child.wait(), "test cleanup");
-        // The socket directory of a profile lies outside the profile, in
-        // `ts-<hash>` below the user's temporary directory (or in
-        // `torchsnap-<uid>-<hash>` below `/tmp` when that directory
-        // names no room). The name test keeps this from removing a data
-        // directory.
-        if let Some(dir) = self.socket.parent()
-            && dir.file_name().is_some_and(|name| {
-                let name = name.to_string_lossy();
-                name.starts_with("ts-") || name.starts_with("torchsnap-")
-            })
-        {
-            torchsnap_base::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
-        }
     }
 }
 

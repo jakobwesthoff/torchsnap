@@ -18,7 +18,6 @@ use torchsnap_control::view_trace::Answer as ViewTraceAnswer;
 
 use torchsnap_base::error::Chain;
 use torchsnap_base::settings::notifier::SettingsNotifier;
-use torchsnap_platform::{SocketHome, SocketLocation};
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
 use crate::shell::registry::{self, LauncherControl};
@@ -102,35 +101,20 @@ fn follow_setting(
 // =========================================================
 
 /// The control socket of the profile whose app data directory is
-/// `data_dir`, with its directory made ready for the server to bind in.
-///
-/// With `TORCHSNAP_PROFILE_DIR` set, or when the data directory path is
-/// too long for a socket address, the socket sits in a short directory
-/// below the user's temporary directory, next to the single-instance
-/// endpoint. A directory that cannot be made or is refused is logged and
-/// the socket falls back to `data_dir`, where the server tries again at
-/// its start and says why it cannot bind if the path is too long.
-pub fn socket_location(data_dir: &Path) -> SocketLocation {
+/// `data_dir`. It lies in the run directory of the single-instance
+/// endpoint, which the guard created at the start. When the platform
+/// names none, the error is logged and the socket lies in `data_dir`.
+pub fn socket_location(data_dir: &Path) -> PathBuf {
     #[cfg(target_os = "macos")]
     {
-        match torchsnap_platform::macos::single_instance::process_control_socket(data_dir) {
-            Ok(location) => location,
-            Err(error) => {
-                log::error!("control: {}", Chain(&error));
-                in_data_dir(data_dir)
-            }
-        }
+        torchsnap_platform::unix::single_instance::control_socket().unwrap_or_else(|error| {
+            log::error!("control: {}", Chain(&error));
+            data_dir.join("control.sock")
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
-        in_data_dir(data_dir)
-    }
-}
-
-fn in_data_dir(data_dir: &Path) -> SocketLocation {
-    SocketLocation {
-        path: data_dir.join("control.sock"),
-        home: SocketHome::DataDir,
+        data_dir.join("control.sock")
     }
 }
 
@@ -140,7 +124,7 @@ fn in_data_dir(data_dir: &Path) -> SocketLocation {
 
 pub struct GpuiControl {
     main_thread: MainThread,
-    socket: SocketLocation,
+    socket: PathBuf,
     data_dir: PathBuf,
     tray_id: TrayId,
     commands: ControlCommands,
@@ -149,7 +133,7 @@ pub struct GpuiControl {
 impl GpuiControl {
     pub fn new(
         main_thread: MainThread,
-        socket: SocketLocation,
+        socket: PathBuf,
         data_dir: PathBuf,
         tray_id: TrayId,
         commands: ControlCommands,
@@ -244,19 +228,7 @@ fn open_request(id: WindowId, params: Option<&Value>) -> Result<OpenRequest, Con
 
 impl ControlHost for GpuiControl {
     fn socket_path(&self) -> PathBuf {
-        self.socket.path.clone()
-    }
-
-    fn prepare_socket_dir(&self) -> std::io::Result<()> {
-        #[cfg(target_os = "macos")]
-        {
-            torchsnap_platform::macos::single_instance::prepare_socket_dir(&self.socket)
-                .map_err(|error| std::io::Error::other(Chain(&error).to_string()))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Ok(())
-        }
+        self.socket.clone()
     }
 
     /// Before the launcher is registered the app is running but not

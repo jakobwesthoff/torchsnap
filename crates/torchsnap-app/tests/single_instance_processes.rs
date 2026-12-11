@@ -119,7 +119,7 @@ fn helper_secondary() {
         .split_whitespace()
         .map(str::to_owned)
         .collect();
-    let service = torchsnap_platform::macos::single_instance::process_instance()
+    let service = torchsnap_platform::unix::single_instance::process_instance()
         .expect("the endpoint resolves");
     let cwd = std::env::current_dir().expect("the helper has a directory");
     let code = single_instance::guard_with(&*service, args, cwd);
@@ -216,9 +216,9 @@ fn a_second_start_with_an_archive_puts_a_request_into_the_first_ones_queue() {
     primary.wait().expect("the primary is reaped");
 }
 
-/// A profile directory for this test, and the short endpoint directory
-/// the processes derive from it, both removed on drop. The path is
-/// longer than a socket may be, as a real temporary profile is.
+/// A profile directory for this test, with the run directory the
+/// processes keep their sockets in, removed on drop. It lies in `/tmp`,
+/// whose short path leaves room for the socket paths below it.
 struct Profile(PathBuf);
 
 impl Profile {
@@ -227,27 +227,17 @@ impl Profile {
         // and so its own endpoint.
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir =
-            std::env::temp_dir().join(format!("torchsnap-si-test-{}-{number}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("the temp dir is writable");
+        let dir = PathBuf::from(format!(
+            "/tmp/torchsnap-si-test-{}-{number}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("/tmp is writable");
         Self(dir)
     }
 }
 
 impl Drop for Profile {
     fn drop(&mut self) {
-        // SAFETY: `getuid` has no preconditions and cannot fail.
-        let uid = unsafe { libc_getuid() };
-        let endpoint =
-            torchsnap_platform::macos::single_instance::endpoint_path(Some(&self.0), &self.0, uid);
-        if let Some(dir) = endpoint.parent() {
-            torchsnap_base::best_effort::discard(std::fs::remove_dir_all(dir), "test cleanup");
-        }
         torchsnap_base::best_effort::discard(std::fs::remove_dir_all(&self.0), "test cleanup");
     }
-}
-
-unsafe extern "C" {
-    #[link_name = "getuid"]
-    fn libc_getuid() -> u32;
 }

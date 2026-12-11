@@ -2,27 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! One running Torchsnap per user, decided by a Unix socket.
+//! One running Torchsnap per user, decided by a Unix socket, on macOS and
+//! Linux alike.
 //!
 //! The first process binds the endpoint and serves it. Every later
 //! process finds an answering peer, sends it argv and the working
-//! directory as one JSON line and exits. The endpoint is a file in the
-//! app's data directory, or in a short `ts-<hash>/` directory below the
-//! user's temporary directory (`/var/folders/.../T/`, which only the
-//! user can write; the guard refuses it otherwise) when
-//! `TORCHSNAP_PROFILE_DIR` names a throw-away profile or the data
-//! directory path is too long for a socket (`sun_path` holds 104 bytes
-//! including the terminating NUL). Only when the system names no
-//! temporary directory, or its path leaves no room, does the short
-//! directory fall back to `/tmp/torchsnap-<uid>-<hash>/`.
+//! directory as one JSON line and exits.
 //!
-//! The endpoint name differs from the one the Tauri build's plugin used
-//! (`/tmp/app_torchsnap_si.sock`), so a 0.16 instance and this build do
-//! not mistake each other for the primary.
+//! The endpoint, its lock file and the control socket share one run
+//! directory per profile ([`run_dir`]). A socket path in it that does not
+//! fit a socket address stops the start with an error naming the path.
 //!
 //! The guard runs before GPUI exists, so launches that arrive before the
-//! app attaches its sink wait in a buffer that [`MacSingleInstance::attach`]
-//! drains in arrival order.
+//! app attaches its sink wait in a buffer that
+//! [`UnixSingleInstance::attach`] drains in arrival order.
 
 use std::fs::{self, File, Permissions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -37,282 +30,108 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
+use crate::unsupported::Unsupported;
 use crate::{
-    ForwardedLaunch, InstanceRole, PlatformError, PlatformResult, SingleInstance, SocketHome,
-    SocketLocation,
+    ForwardedLaunch, InstanceRole, PlatformError, PlatformResult, PlatformSinks, SingleInstance,
 };
 
-/// The bundle identifier, which names the app's data directory.
+/// The bundle identifier. It names the app's data directory and the run
+/// directory below the system's runtime directory.
 const IDENTIFIER: &str = "app.torchsnap";
-const ENDPOINT_FILE: &str = "single-instance.sock";
+/// The run directory's name below a profile or the app data directory.
+const RUN_DIR: &str = "run";
+const ENDPOINT_FILE: &str = "instance.sock";
+const LOCK_FILE: &str = "instance.lock";
 const CONTROL_FILE: &str = "control.sock";
-/// The longest socket path `bind` accepts: `sun_path` is 104 bytes and
-/// the last one is the NUL.
-const MAX_SOCKET_PATH_BYTES: usize = 103;
 const PROFILE_DIR_ENV: &str = "TORCHSNAP_PROFILE_DIR";
+/// The longest socket path `bind` accepts: `sun_path` less its
+/// terminating NUL, 103 bytes on macOS and 107 on Linux.
+const MAX_SOCKET_PATH_BYTES: usize =
+    size_of::<libc::sockaddr_un>() - std::mem::offset_of!(libc::sockaddr_un, sun_path) - 1;
 /// A request or its reply is one short line. The cap stops a stray
 /// client from making the primary buffer without end.
 const MAX_LINE_BYTES: u64 = 1024 * 1024;
 
 // =========================================================
-// Endpoint location
+// The run directory
 // =========================================================
 
-/// FNV-1a over the path's bytes. `DefaultHasher` makes no promise to
-/// give the same hash in two builds, and two processes must agree on the
-/// directory name.
-fn short_hash(path: &Path) -> u32 {
-    path.as_os_str()
-        .as_encoded_bytes()
-        .iter()
-        .fold(0x811c_9dc5_u32, |hash, byte| {
-            (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193)
-        })
-}
-
-/// The directory of the current user's temporary files, which only that
-/// user can enter. `None` when the system names none.
-fn user_temp_dir() -> Option<PathBuf> {
-    use std::os::unix::ffi::OsStrExt;
-
-    let mut buffer = [0_u8; libc::PATH_MAX as usize];
-    // SAFETY: the buffer is writable for the length passed, and `confstr`
-    // writes at most that many bytes including the terminating NUL.
-    let needed = unsafe {
-        libc::confstr(
-            libc::_CS_DARWIN_USER_TEMP_DIR,
-            buffer.as_mut_ptr().cast(),
-            buffer.len(),
-        )
-    };
-    // 0 is a failure; a result longer than the buffer was cut short.
-    if needed == 0 || needed > buffer.len() {
-        return None;
-    }
-    let path = Path::new(std::ffi::OsStr::from_bytes(&buffer[..needed - 1]));
-    path.is_absolute()
-        .then(|| path.to_path_buf())
-        .and_then(|path| trusted_temp_dir(&path, own_uid()))
-}
-
-/// `path` if it can serve as the user's temporary directory: a real
-/// directory (not a link) of `euid` that no one else can write to, so that
-/// nobody else can replace what the short directories below it hold.
-/// Anything else makes the sockets use the shared `/tmp`, where the same
-/// checks apply to every directory.
-fn trusted_temp_dir(path: &Path, euid: u32) -> Option<PathBuf> {
-    let meta = fs::symlink_metadata(path).ok()?;
-    (meta.file_type().is_dir() && meta.uid() == euid && meta.mode() & 0o022 == 0)
-        .then(|| path.to_path_buf())
-}
-
-/// The name of a short socket directory: `ts-` and the anchor's hash.
-fn short_name(anchor: &Path) -> String {
-    format!("ts-{:08x}", short_hash(anchor))
-}
-
-/// The room the sockets of one profile need below their short directory:
-/// the longer of the two file names, plus the separator before it.
-const SHORT_DIR_ROOM: usize = 1 + {
-    let endpoint = ENDPOINT_FILE.len();
-    let control = CONTROL_FILE.len();
-    if endpoint > control {
-        endpoint
-    } else {
-        control
-    }
-};
-
-/// The short directory of the sockets that belong to `anchor`: below
-/// `user_temp`, as long as the longest socket of the profile fits. The
-/// choice does not depend on which socket is asked for, so all sockets of
-/// one profile share a directory. Without a usable `user_temp` it is a
-/// directory of the shared `/tmp`, whose name carries the user id.
-fn short_dir(user_temp: Option<&Path>, uid: u32, anchor: &Path) -> (PathBuf, SocketHome) {
-    let name = short_name(anchor);
-    if let Some(user_temp) = user_temp {
-        let dir = user_temp.join(&name);
-        if dir.as_os_str().len() + SHORT_DIR_ROOM <= MAX_SOCKET_PATH_BYTES {
-            return (dir, SocketHome::UserTemp);
+/// Where the sockets and the lock of a profile live. `profile` is the
+/// value of `TORCHSNAP_PROFILE_DIR`, `runtime_dir` the system's directory
+/// for this user's runtime files (`XDG_RUNTIME_DIR`, which macOS does not
+/// have) and `app_data_dir` the app's data directory.
+///
+/// A relative or empty profile is refused: its sockets would depend on
+/// the directory the process starts in.
+pub fn run_dir(
+    profile: Option<&Path>,
+    runtime_dir: Option<&Path>,
+    app_data_dir: &Path,
+) -> anyhow::Result<PathBuf> {
+    Ok(match (profile, runtime_dir) {
+        (Some(profile), _) => {
+            anyhow::ensure!(
+                profile.is_absolute(),
+                "{PROFILE_DIR_ENV} must be an absolute path, got {:?}",
+                profile.display().to_string()
+            );
+            profile.join(RUN_DIR)
         }
-    }
-    (
-        PathBuf::from(format!("/tmp/torchsnap-{uid}-{:08x}", short_hash(anchor))),
-        SocketHome::SharedTmp,
+        (None, Some(runtime_dir)) => runtime_dir.join(IDENTIFIER),
+        (None, None) => app_data_dir.join(RUN_DIR),
+    })
+}
+
+/// The run directory of this process.
+fn process_run_dir() -> anyhow::Result<PathBuf> {
+    let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
+    let app_data_dir = dirs::data_dir()
+        .context("the system names no data directory")?
+        .join(IDENTIFIER);
+    run_dir(
+        profile.as_deref(),
+        dirs::runtime_dir().as_deref(),
+        &app_data_dir,
     )
 }
 
-/// The user id a directory of ours belongs to and a peer must have: the
-/// effective one, since that is the owner of what this process creates and
-/// what the kernel reports for a connecting process.
+/// Refuses a socket path that does not fit a socket address. `bind` would
+/// refuse it too, without naming the path or the limit.
+fn check_socket_path(path: &Path) -> anyhow::Result<()> {
+    let len = path.as_os_str().len();
+    anyhow::ensure!(
+        len <= MAX_SOCKET_PATH_BYTES,
+        "the socket path {} is {len} bytes long, more than the {MAX_SOCKET_PATH_BYTES} bytes a socket address holds",
+        path.display()
+    );
+    Ok(())
+}
+
+/// Creates the run directory private to the user (0700). Its missing
+/// parents, such as the app data directory on a first start, get the
+/// usual mode.
+fn prepare_run_dir(dir: &Path) -> anyhow::Result<()> {
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
+    }
+    match fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error).with_context(|| format!("create {}", dir.display())),
+    }
+}
+
 /// The device and inode of the file at `path`, not following a link.
 fn file_id(path: &Path) -> Option<(u64, u64)> {
     let metadata = fs::symlink_metadata(path).ok()?;
     Some((metadata.dev(), metadata.ino()))
 }
 
+/// The user id a peer must have: the effective one, since that is what
+/// the kernel reports for a connecting process.
 fn own_uid() -> u32 {
     // SAFETY: `geteuid` has no preconditions and cannot fail.
     unsafe { libc::geteuid() }
-}
-
-/// Where the single-instance endpoint of a profile lives. `profile_override`
-/// is the value of `TORCHSNAP_PROFILE_DIR`; `data_dir` is the app's data
-/// directory. Pure: [`prepare_dir`] creates the directory.
-pub fn endpoint_location(
-    profile_override: Option<&Path>,
-    data_dir: &Path,
-    uid: u32,
-) -> SocketLocation {
-    socket_location(profile_override, data_dir, uid, ENDPOINT_FILE)
-}
-
-/// The path of [`endpoint_location`].
-pub fn endpoint_path(profile_override: Option<&Path>, data_dir: &Path, uid: u32) -> PathBuf {
-    endpoint_location(profile_override, data_dir, uid).path
-}
-
-/// Where the socket `file_name` of a profile lives. A profile override
-/// always selects the short directory, because a test profile sits in a
-/// temporary directory whose path is already long, and so the sockets of a
-/// profile share a directory. Without one the socket lies in `data_dir`,
-/// unless the socket's path there would not fit a socket address. That
-/// second choice is made per socket, so for a data directory path that fits
-/// the control socket but not the longer endpoint name the two sockets lie
-/// in different directories.
-pub fn socket_location(
-    profile_override: Option<&Path>,
-    data_dir: &Path,
-    uid: u32,
-    file_name: &str,
-) -> SocketLocation {
-    socket_location_in(
-        user_temp_dir().as_deref(),
-        profile_override,
-        data_dir,
-        uid,
-        file_name,
-    )
-}
-
-/// The path of [`socket_location`].
-pub fn socket_path(
-    profile_override: Option<&Path>,
-    data_dir: &Path,
-    uid: u32,
-    file_name: &str,
-) -> PathBuf {
-    socket_location(profile_override, data_dir, uid, file_name).path
-}
-
-/// [`socket_location`] with the user's temporary directory given.
-fn socket_location_in(
-    user_temp: Option<&Path>,
-    profile_override: Option<&Path>,
-    data_dir: &Path,
-    uid: u32,
-    file_name: &str,
-) -> SocketLocation {
-    let (dir, home) = if let Some(profile) = profile_override {
-        short_dir(user_temp, uid, profile)
-    } else if data_dir.join(file_name).as_os_str().len() <= MAX_SOCKET_PATH_BYTES {
-        (data_dir.to_path_buf(), SocketHome::DataDir)
-    } else {
-        short_dir(user_temp, uid, data_dir)
-    };
-    SocketLocation {
-        path: dir.join(file_name),
-        home,
-    }
-}
-
-/// Creates the directory of the control socket, under the same rules as
-/// the single-instance endpoint's.
-pub fn prepare_socket_dir(location: &SocketLocation) -> PlatformResult<()> {
-    prepare_dir(location, own_uid())
-        .map_err(|source| PlatformError::failed("ControlServer::prepare_socket", source))
-}
-
-/// The control socket of this process: in `data_dir`, or in the short
-/// directory of `TORCHSNAP_PROFILE_DIR` or of a data directory that is too
-/// long, with that directory created.
-/// The socket file itself is the control server's to bind.
-pub fn process_control_socket(data_dir: &Path) -> PlatformResult<SocketLocation> {
-    let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
-    let location = socket_location(profile.as_deref(), data_dir, own_uid(), CONTROL_FILE);
-    warn_if_shared_tmp(&location);
-    prepare_socket_dir(&location)?;
-    Ok(location)
-}
-
-/// The shared `/tmp` is the last resort for the socket directory: another
-/// account can create the name first, and the app then cannot start.
-fn warn_if_shared_tmp(location: &SocketLocation) {
-    if location.home == SocketHome::SharedTmp {
-        log::warn!(
-            "single instance: the user's temporary directory is not usable, so {} lies in the shared /tmp",
-            location.path.display()
-        );
-    }
-}
-
-/// Refuses `dir` unless it is a real directory (not a link another user
-/// could point elsewhere) of `uid` that nobody else can enter. In `/tmp`
-/// the sticky bit lets only the owner rename or remove `dir`, so what this
-/// finds still holds when the sockets are bound.
-fn check_private_dir(dir: &Path, uid: u32) -> anyhow::Result<()> {
-    let meta = fs::symlink_metadata(dir).with_context(|| format!("inspect {}", dir.display()))?;
-    anyhow::ensure!(
-        !meta.file_type().is_symlink(),
-        "{} is a symbolic link",
-        dir.display()
-    );
-    anyhow::ensure!(
-        meta.file_type().is_dir(),
-        "{} is not a directory",
-        dir.display()
-    );
-    if meta.uid() != uid || meta.mode() & 0o077 != 0 {
-        anyhow::bail!(
-            "{} is not a private directory of this user (owner {}, mode {:o})",
-            dir.display(),
-            meta.uid(),
-            meta.mode() & 0o777
-        );
-    }
-    Ok(())
-}
-
-/// Creates the directory of an endpoint. Unless it is the data directory
-/// it is created private (0700) and checked by [`check_private_dir`] when
-/// it exists already.
-fn prepare_dir(location: &SocketLocation, uid: u32) -> anyhow::Result<()> {
-    let endpoint = &location.path;
-    let dir = endpoint
-        .parent()
-        .with_context(|| format!("find the directory of the endpoint {}", endpoint.display()))?;
-    let private = location.home != SocketHome::DataDir;
-    match fs::DirBuilder::new().mode(0o700).create(dir) {
-        Ok(()) => return Ok(()),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound && private => {
-            fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(dir)
-                .with_context(|| format!("create {}", dir.display()))?;
-        }
-        // The data directory has parents that may not exist yet; they
-        // are the user's own, so the umask-derived mode is fine there.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()));
-        }
-        Err(error) => return Err(error).with_context(|| format!("create {}", dir.display())),
-    }
-    if private {
-        check_private_dir(dir, uid)?;
-    }
-    Ok(())
 }
 
 // =========================================================
@@ -338,6 +157,7 @@ const REPLY_OK: &str = "ok";
 
 /// The effective uid of the peer on the other end of `stream`, as the
 /// kernel recorded it at connect.
+#[cfg(not(target_os = "linux"))]
 fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
     use std::os::fd::AsRawFd;
 
@@ -347,6 +167,38 @@ fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
     // both out-pointers point at live locals.
     if unsafe { libc::getpeereid(stream.as_raw_fd(), &mut uid, &mut gid) } == 0 {
         Ok(uid)
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// The effective uid of the peer on the other end of `stream`, as the
+/// kernel recorded it at connect. Linux has no `getpeereid`; its
+/// `SO_PEERCRED` reports the same credentials.
+#[cfg(target_os = "linux")]
+fn peer_uid(stream: &UnixStream) -> io::Result<u32> {
+    use std::os::fd::AsRawFd;
+
+    let mut credentials = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut len =
+        libc::socklen_t::try_from(size_of::<libc::ucred>()).expect("a ucred is a few bytes long");
+    // SAFETY: the descriptor stays open while `stream` is borrowed, and
+    // `credentials` is a live `ucred` whose size `len` holds.
+    let result = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut credentials).cast(),
+            &mut len,
+        )
+    };
+    if result == 0 {
+        Ok(credentials.uid)
     } else {
         Err(io::Error::last_os_error())
     }
@@ -507,11 +359,9 @@ enum Probe {
     Silent,
 }
 
-pub struct MacSingleInstance {
+pub struct UnixSingleInstance {
+    run_dir: PathBuf,
     endpoint: PathBuf,
-    /// The kind of directory the endpoint lies in.
-    home: SocketHome,
-    uid: u32,
     timing: Timing,
     shared: Arc<Shared>,
     primary: AtomicBool,
@@ -523,37 +373,55 @@ pub struct MacSingleInstance {
     owner: u32,
 }
 
-static PROCESS_INSTANCE: OnceLock<Option<Arc<MacSingleInstance>>> = OnceLock::new();
+/// The instance of this process, or why its run directory is unknown.
+static PROCESS_INSTANCE: OnceLock<Result<Arc<UnixSingleInstance>, String>> = OnceLock::new();
 
 /// The instance of this process, shared by the guard that runs before
-/// GPUI and the `Platform` that `main_thread` builds later. Its endpoint
-/// follows `TORCHSNAP_PROFILE_DIR`.
-pub fn process_instance() -> PlatformResult<Arc<MacSingleInstance>> {
+/// GPUI and the `Platform` built later. Its run directory follows
+/// `TORCHSNAP_PROFILE_DIR`.
+pub fn process_instance() -> PlatformResult<Arc<UnixSingleInstance>> {
     PROCESS_INSTANCE
         .get_or_init(|| {
-            let data_dir = dirs::data_dir()?.join(IDENTIFIER);
-            let profile = std::env::var_os(PROFILE_DIR_ENV).map(PathBuf::from);
-            let uid = own_uid();
-            let endpoint = endpoint_location(profile.as_deref(), &data_dir, uid);
-            warn_if_shared_tmp(&endpoint);
-            Some(Arc::new(MacSingleInstance::new(
-                endpoint,
-                uid,
-                Timing::default(),
-            )))
+            process_run_dir()
+                .map(|run_dir| Arc::new(UnixSingleInstance::new(run_dir, Timing::default())))
+                .map_err(|error| format!("{error:#}"))
         })
         .clone()
-        .ok_or_else(|| {
-            PlatformError::failed("SingleInstance::acquire", "the data directory is unknown")
-        })
+        .map_err(|reason| PlatformError::failed("SingleInstance::acquire", reason))
 }
 
-impl MacSingleInstance {
-    pub fn new(endpoint: SocketLocation, uid: u32, timing: Timing) -> Self {
+/// The control socket of this process, in the run directory of its
+/// single-instance endpoint. The guard has created the directory; the
+/// socket file is the control server's to bind.
+pub fn control_socket() -> PlatformResult<PathBuf> {
+    Ok(process_instance()?.control_socket())
+}
+
+/// The process's single-instance service with `sinks.on_launch` attached,
+/// which also delivers the launches the guard buffered before this point.
+/// Without a run directory the service refuses its calls.
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "only macOS builds a platform bundle so far")
+)]
+pub(crate) fn attached(sinks: &PlatformSinks) -> Arc<dyn SingleInstance> {
+    match process_instance() {
+        Ok(instance) => {
+            instance.attach(sinks.on_launch.clone());
+            instance
+        }
+        Err(error) => {
+            log::error!("{:#}", anyhow::Error::new(error));
+            Arc::new(Unsupported)
+        }
+    }
+}
+
+impl UnixSingleInstance {
+    pub fn new(run_dir: PathBuf, timing: Timing) -> Self {
         Self {
-            endpoint: endpoint.path,
-            home: endpoint.home,
-            uid,
+            endpoint: run_dir.join(ENDPOINT_FILE),
+            run_dir,
             timing,
             shared: Arc::new(Shared {
                 delivery: Mutex::new(Delivery::Buffering(Vec::new())),
@@ -563,6 +431,11 @@ impl MacSingleInstance {
             bound: Mutex::new(None),
             owner: own_uid(),
         }
+    }
+
+    /// The control socket that belongs to this endpoint.
+    pub fn control_socket(&self) -> PathBuf {
+        self.run_dir.join(CONTROL_FILE)
     }
 
     /// Hands every launch that waited in the buffer to `sink`, in arrival
@@ -639,7 +512,7 @@ impl MacSingleInstance {
     /// Serializes concurrent starts: without it, two processes that both
     /// find the endpoint stale could remove each other's fresh socket.
     fn lock_endpoint(&self) -> anyhow::Result<File> {
-        let lock_path = self.endpoint.with_extension("lock");
+        let lock_path = self.run_dir.join(LOCK_FILE);
         let file = File::create(&lock_path)
             .with_context(|| format!("create the lock file {}", lock_path.display()))?;
         file.lock().context("lock the endpoint")?;
@@ -647,7 +520,7 @@ impl MacSingleInstance {
     }
 }
 
-impl Drop for MacSingleInstance {
+impl Drop for UnixSingleInstance {
     fn drop(&mut self) {
         if let Err(error) = self.release_endpoint() {
             log::debug!("single instance: {error:#}");
@@ -655,13 +528,12 @@ impl Drop for MacSingleInstance {
     }
 }
 
-impl MacSingleInstance {
+impl UnixSingleInstance {
     fn acquire_role(&self) -> anyhow::Result<InstanceRole> {
-        let location = SocketLocation {
-            path: self.endpoint.clone(),
-            home: self.home,
-        };
-        prepare_dir(&location, self.uid).context("prepare the endpoint directory")?;
+        for socket in [&self.endpoint, &self.control_socket()] {
+            check_socket_path(socket)?;
+        }
+        prepare_run_dir(&self.run_dir).context("prepare the run directory")?;
         let _lock = self.lock_endpoint()?;
         let deadline = Instant::now() + self.timing.retry_window;
         loop {
@@ -774,7 +646,7 @@ impl MacSingleInstance {
     }
 }
 
-impl SingleInstance for MacSingleInstance {
+impl SingleInstance for UnixSingleInstance {
     fn acquire(&self) -> PlatformResult<InstanceRole> {
         self.acquire_role()
             .map_err(|source| PlatformError::failed("SingleInstance::acquire", source))

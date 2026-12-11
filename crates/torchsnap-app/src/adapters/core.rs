@@ -3,8 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Starts the host crates on the `app.torchsnap` profile, the one 0.16
-//! used: the data directory, `settings.json` and `control.sock` are
-//! shared with it. Returns the ports the app's models use and core's
+//! used: the data directory and `settings.json` are shared with it. Returns the ports the app's models use and core's
 //! shutdown.
 //!
 //! The settings store opens first (start step 11), on its own, because

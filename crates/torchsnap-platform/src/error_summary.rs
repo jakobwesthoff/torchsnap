@@ -22,7 +22,7 @@ pub(crate) fn chain(error: &(dyn std::error::Error + 'static)) -> String {
 }
 
 /// The first error of type `T` among `error`'s sources, `error` included.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 pub(crate) fn find_source<'a, T: std::error::Error + 'static>(
     error: &'a (dyn std::error::Error + 'static),
 ) -> Option<&'a T> {

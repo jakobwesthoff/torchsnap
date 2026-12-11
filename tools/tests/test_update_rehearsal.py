@@ -14,12 +14,9 @@ import pathlib
 import socket
 import socketserver
 import subprocess
-import sys
 import tempfile
 import threading
 import unittest
-
-MACOS_ONLY = "tools/test-instance-socket asks getconf for DARWIN_USER_TEMP_DIR, which only macOS has"
 
 _path = pathlib.Path(__file__).resolve().parent.parent / "update-rehearsal"
 _loader = importlib.machinery.SourceFileLoader("update_rehearsal", str(_path))
@@ -38,14 +35,13 @@ FEED = {
 }
 
 
-@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
 class SocketLocationTest(unittest.TestCase):
     def test_the_control_socket_is_the_one_the_helper_names_for_the_profile(self):
         helper = _path.parent / "test-instance-socket"
         profile = "/tmp/ts-rehearsal.abc/profile"
         expected = subprocess.check_output([str(helper), profile], text=True).strip()
         self.assertEqual(rehearsal.control_socket(profile), expected)
-        self.assertRegex(expected, r"/ts-[0-9a-f]{8}/control\.sock$")
+        self.assertEqual(expected, "/tmp/ts-rehearsal.abc/profile/run/control.sock")
 
 
 class ScratchPathTest(unittest.TestCase):

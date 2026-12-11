@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   contains one of them. The install review refuses a gadget whose rules
   do, and such a gadget that is already installed no longer loads. The
   error names the folder.
+- The control socket moved to
+  `~/Library/Application Support/app.torchsnap/run/control.sock`, next to
+  the socket that hands a second start to the running Torchsnap. A test
+  profile keeps both in `<profile>/run/`. When a path there is too long
+  for a socket, as for a user name of more than 36 bytes, Torchsnap does
+  not start and says why on stderr, where it used to move the sockets to
+  a temporary directory.
 
 ## [0.18.0-beta.1] - 2026-12-10
 

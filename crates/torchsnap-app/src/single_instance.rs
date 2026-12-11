@@ -111,7 +111,7 @@ fn guard_reporting(
 /// The guard for this process, over the real endpoint.
 #[cfg(target_os = "macos")]
 pub fn guard() -> Option<i32> {
-    let service = match torchsnap_platform::macos::single_instance::process_instance() {
+    let service = match torchsnap_platform::unix::single_instance::process_instance() {
         Ok(service) => service,
         Err(error) => {
             report(&format!(

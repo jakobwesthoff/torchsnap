@@ -8,8 +8,8 @@
 // The directories a host without Tauri's path resolver hands to
 // `HostServices`. They resolve exactly as Tauri's resolver does for
 // the same bundle identifier, so a build without Tauri finds the
-// profile of the Tauri build: `settings.json`, the databases, user
-// gadgets and the control socket.
+// profile of the Tauri build: `settings.json`, the databases and user
+// gadgets.
 // =========================================================
 
 use std::ffi::OsStr;
@@ -18,9 +18,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, bail};
 
 /// Names a throw-away profile directory. With it set, every directory
-/// the app writes to lies inside it, and the single-instance and control
-/// sockets move to a short directory below the user's temporary directory
-/// (see `torchsnap-platform`).
+/// the app writes to lies inside it, the single-instance and control
+/// sockets in its `run` directory (see `torchsnap-platform`).
 pub const PROFILE_DIR_ENV: &str = "TORCHSNAP_PROFILE_DIR";
 
 /// Marks an instance driven by a test harness. It switches the control
