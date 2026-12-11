@@ -50,6 +50,24 @@ fn a_missing_emoji_font_is_an_error_that_names_the_file_and_registers_nothing() 
     );
 }
 
+/// The text system leaves a face without a Latin "m" out of the families
+/// it resolves by name, and a font fallback is resolved by name. The
+/// shipped emoji font has no "m", so it must still be found as a family
+/// for the fallback of `window_root` to reach it.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_shipped_emoji_font_resolves_as_a_family() {
+    let text_system = crate::test_support::screenshot::text_system();
+
+    let resolved = text_system.font_id(&gpui::font(EMOJI_FONT_FAMILY));
+
+    assert!(
+        resolved.is_ok(),
+        "the family {EMOJI_FONT_FAMILY} does not resolve: {:#}",
+        resolved.expect_err("not resolved")
+    );
+}
+
 #[test]
 fn hero_icons_fall_back_to_command_line() {
     let assets = HeroIconAssets::new();

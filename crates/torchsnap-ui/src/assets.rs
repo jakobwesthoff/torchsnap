@@ -30,7 +30,10 @@
 //! blanks. It is not embedded: the file `assets/fonts/TorchsnapEmoji.ttf`
 //! ships in the resource directory of a Linux install
 //! (`ResourceName::EmojiFont`) and `load_emoji_font` (Linux only)
-//! registers it at start. Made with fontTools 4.69.1:
+//! registers it at start. GPUI's text system resolves a fallback family
+//! only from faces whose character map has an "m", which the emoji font
+//! lacks, so "m" is mapped to the empty "space" glyph. Made with
+//! fontTools 4.69.1:
 //!
 //! ```text
 //! font = TTFont("NotoColorEmoji.ttf")
@@ -38,6 +41,9 @@
 //!                        4: "Torchsnap Emoji", 6: "TorchsnapEmoji"}.items():
 //!     font["name"].setName(value, name_id, 3, 1, 0x409)  # Windows, English
 //!     font["name"].setName(value, name_id, 1, 0, 0)      # Macintosh, Roman
+//! for table in font["cmap"].tables:
+//!     if table.format == 12:
+//!         table.cmap[ord("m")] = table.cmap[0x20]
 //! font.save("TorchsnapEmoji.ttf")
 //! ```
 //!
