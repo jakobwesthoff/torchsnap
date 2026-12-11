@@ -2,10 +2,15 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The launcher as a dialog without a parent on Wayland, which the
-//! compositor places itself: GNOME's Mutter centres such a dialog on the
-//! monitor and gives a newly mapped window the keyboard focus (tried with
-//! one monitor). A
+//! The launcher as a dialog on Wayland, which the compositor places itself.
+//! GPUI marks the window as a modal dialog through `xdg_wm_dialog_v1` when
+//! the compositor offers that protocol. GNOME's Mutter offers it from
+//! version 47 on, centres such a dialog on the monitor and gives a newly
+//! mapped window the keyboard focus (tried with one monitor on GNOME 51).
+//! Mutter 46 and older lack the protocol, so the launcher stays an
+//! ordinary window there, which Mutter cascades to the top left of the work
+//! area unless the user switched on `org.gnome.mutter center-new-windows`
+//! (seen on GNOME 42; the Linux page of the docs names the setting). A
 //! Wayland window cannot place itself, and the core protocol tells it no
 //! work area, so the app only sizes the window, through GPUI.
 //!
