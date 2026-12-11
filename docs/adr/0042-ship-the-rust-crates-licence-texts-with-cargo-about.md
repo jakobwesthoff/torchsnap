@@ -6,6 +6,8 @@ Date: 2026-11-17
 
 Accepted
 
+Amended by [89. Collect the Rust licence texts before the bundle build](0089-collect-the-rust-licence-texts-before-the-bundle-build.md)
+
 ## Context
 
 MIT, BSD, Apache-2.0 and similar licences ask for their copyright and
