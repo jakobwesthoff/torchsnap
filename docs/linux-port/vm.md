@@ -127,18 +127,92 @@ built image reaches the desktop in 20 to 40 seconds.
 
 ## Running Torchsnap in the guest
 
-Build on the host, copy the binary and start it inside the session:
+A debug build reads the mascot export, the bundled gadgets and
+`THIRD-PARTY-NOTICES` from a checkout, by default the one it was built
+from, which the guest does not have. `TORCHSNAP_REPO_ROOT` names a copy
+of those files in the guest. The compile helper must sit next to the
+binary, since the app looks for it only there.
+
+Build on the host:
 
 ```
+cargo build -p torchsnap-app -p torchsnap-helper-compile
+just stage-bundled-gadgets
+```
+
+Copy the build to `~/ts` in the guest, and the checkout files to
+`~/ts/repo`, each at its path in the checkout:
+
+```
+stage=$(mktemp -d)
+mkdir -p "$stage/repo/assets" "$stage/repo/target"
+cp -R assets/mascot "$stage/repo/assets/"
+cp -R target/bundled-gadgets "$stage/repo/target/"
+cp THIRD-PARTY-NOTICES "$stage/repo/"
+vm ssh 'mkdir -p ~/ts'
 vm copy-in target/debug/torchsnap ts/
+vm copy-in target/debug/torchsnap-helper-compile ts/
+vm copy-in "$stage/repo" ts/
+```
+
+Every start goes through one script, `~/ts/torchsnap-run`, since the
+profile names the run directory in which a second start looks for the
+running app:
+
+```
+vm ssh 'cat > ~/ts/torchsnap-run && chmod +x ~/ts/torchsnap-run' <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+export TORCHSNAP_PROFILE_DIR="$HOME/ts/profile"
+export TORCHSNAP_REPO_ROOT="$HOME/ts/repo"
+exec "$HOME/ts/torchsnap" "$@"
+EOF
+```
+
+Start it inside the session:
+
+```
 vm ssh 'cd ~/ts && XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
   DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
-  TORCHSNAP_PROFILE_DIR=$HOME/ts/profile setsid nohup ./torchsnap >log 2>&1 &'
+  setsid nohup ./torchsnap-run >log 2>&1 </dev/null &'
+```
+
+`vm ssh` does not return while the app runs; run it with `timeout` or
+in the background. The first start of a new profile opens the welcome,
+which cannot be closed before it finished. To skip it, stop the app, set
+`"welcome.seen_revision": 1` (and `"updates.automatic_checks": false`)
+in `~/ts/profile/config/app.torchsnap/settings.json`, which the app
+writes at its first start, and start again.
+Without the welcome, the first start shows nothing; a second start opens
+the launcher, and one more closes it.
+
+To open the launcher with a key as a user would, bind the start script
+to Super+Space. GNOME binds Super+Space to switching the input source by
+default, and while it does, the custom binding fails ("Failed to grab
+accelerator" in `journalctl --user`), so that binding goes first:
+
+```
+vm ssh 'export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+  gsettings set org.gnome.desktop.wm.keybindings switch-input-source "[]"
+  gsettings set org.gnome.desktop.wm.keybindings switch-input-source-backward "[]"
+  base=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/torchsnap/
+  gsettings set org.gnome.settings-daemon.plugins.media-keys custom-keybindings "[\"$base\"]"
+  schema=org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$base
+  gsettings set "$schema" name Torchsnap
+  gsettings set "$schema" command "$HOME/ts/torchsnap-run"
+  gsettings set "$schema" binding "<Super>space"'
+vm key super+space
+```
+
+The display scale changes live with `gdctl`, for example to 1.5:
+
+```
+vm ssh 'XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  gdctl set --logical-monitor --primary --monitor Virtual-1 --scale 1.5'
 ```
 
 The control socket is off by default. Set `control_channel.enabled` to
-`true` in `~/ts/profile/config/app.torchsnap/settings.json` (the app writes
-the file at its first start) and restart. The socket is then
+`true` in the same `settings.json` and restart. The socket is then
 `~/ts/profile/run/control.sock`; see `docs/control-api.md`.
 The guest has `python3` but not `socat`.
 
