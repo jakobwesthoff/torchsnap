@@ -1,0 +1,76 @@
+# Build container for the Linux release of Torchsnap.
+#
+# The binary links against the glibc of the machine that builds it, so
+# the release is built on the oldest distribution it should run on:
+# Debian 12 has glibc 2.36, and every newer distribution runs what it
+# builds. The image holds the toolchain and the system development
+# packages only. The checkout, the cargo registry and the cargo target
+# directory are mounted at run time, so the image carries no host path
+# and a rebuild of the image does not discard compiled crates.
+#
+# Plain Containerfile syntax, no BuildKit or podman-only features: it
+# builds with `podman build` and with `docker build`.
+#
+# Build the image:
+#
+#   podman build -t torchsnap-linux-build -f packaging/linux/Containerfile packaging/linux
+#
+# Build the release binary and the compile helper (the cargo call of
+# `just bundle`, minus the macOS-only parts). The checkout is mounted
+# read-only, so the target directory and the registry are volumes:
+#
+#   podman run --rm \
+#       -v "$PWD":/src:ro \
+#       -v torchsnap-cargo-registry:/usr/local/cargo/registry \
+#       -v torchsnap-cargo-target:/target \
+#       -e CARGO_TARGET_DIR=/target \
+#       torchsnap-linux-build \
+#       bash -c 'cargo build --release --locked -p torchsnap-app --bin torchsnap \
+#                $(tools/list-helpers --cargo-args)'
+#
+# Add `:Z` to the checkout mount on a host with SELinux (Fedora).
+#
+# The base is pinned by tag, not by digest. A tag moves with Debian's
+# point releases, which only bring security fixes inside the same glibc,
+# and a digest would need a manual bump for each of them.
+FROM docker.io/library/debian:12
+
+# Must equal `channel` in rust-toolchain.toml. rustup would fetch the
+# toolchain named there on the first cargo call anyway, so a stale value
+# only costs a download at build time.
+ARG RUST_VERSION=1.100.0
+ARG JUST_VERSION=1.59.0
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH
+
+# build-essential, pkg-config and curl are the base of any Rust build.
+# git and python3 are what the repository's tools/ scripts call.
+# libxcb, libxkbcommon(-x11), libwayland and libfontconfig are the
+# headers GPUI's x11, wayland and font-kit features link against.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        build-essential \
+        ca-certificates \
+        curl \
+        git \
+        pkg-config \
+        python3 \
+        libfontconfig-dev \
+        libwayland-dev \
+        libxcb1-dev \
+        libxkbcommon-dev \
+        libxkbcommon-x11-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# The wasm target is for the bundled gadgets, which `cargo torchsnap
+# build` compiles to wasm32-wasip2.
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+        | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
+            --target wasm32-wasip2 \
+    && cargo install --locked just --version "${JUST_VERSION}" \
+    && rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
+
+WORKDIR /src
