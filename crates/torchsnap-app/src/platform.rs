@@ -138,7 +138,8 @@ pub fn start_accessory(application: Application) -> Application {
 // =========================================================
 
 /// The platform crate's implementation for the system the app is built
-/// for. The app picks one by target here and nowhere else.
+/// for. The app picks one by target here and nowhere else, for exactly
+/// macOS and Linux: it is not built for other systems (ADR 78).
 #[cfg(target_os = "macos")]
 mod native {
     use std::sync::Arc;
@@ -169,15 +170,18 @@ mod native {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 mod native {
     use std::sync::Arc;
 
     use gpui::Application;
     use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
 
-    pub(super) fn build(_sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
-        (Platform::unsupported(), MainThreadPlatform::unsupported())
+    pub(super) fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
+        (
+            torchsnap_platform::linux::platform(sinks),
+            MainThreadPlatform::unsupported(),
+        )
     }
 
     pub(super) fn appearance() -> Arc<dyn SystemAppearance> {

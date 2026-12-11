@@ -14,7 +14,7 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 2. Global shortcut: a keyboard shortcut the user defines in the desktop runs the executable, and a second start toggles the launcher (item 6). The GlobalShortcuts portal (`Hotkeys`, unsupported) comes after the first release. Todo 01KPV9HWX9RS2HRDBJCVH1YPWP.
 3. App discovery from `.desktop` files, with icons from the icon theme (`AppDiscovery`, `Icons`, unsupported). Todo 01M9FYQ0EXW9MYZS43HJ7AEZ96.
 4. Opener: open URL, open path, reveal in file manager (`Opener`, unsupported). Todo 01M9FYQ0KJZYX70PBRC9BZ4BFT.
-5. Resources: the bundle layout lookup (`Resources` returns `None` on Linux), without which bundled gadgets, mascots and licence files are not found. Todo 01M9FYQ0RGBQKZJ9083THNWC3Q.
+5. Resources: done. `ResourceLookup` (`crates/torchsnap-platform/src/resources.rs`) finds the resource directory at `share/torchsnap` next to `bin/` (ADR 78).
 6. Single instance and control socket location (`single_instance::guard` returns `None` on Linux, so a second start runs a second app). Todo 01M9FYQ0X8AW8P8DVCND87Z4WS (guard and the location of both sockets).
 7. Log directory: `AppDirs` hard-codes `~/Library/Logs/Torchsnap` on every OS. Todo 01M9FYQ127ESJ97NQY56QW81SX.
 8. Emoji: GPUI draws Fedora's COLRv1 emoji font as nothing. Todo 01M8EWTF5R9N7EMTY3XVZXP87B.
@@ -69,7 +69,7 @@ All rows below: macOS file in `crates/torchsnap-platform/src/macos/`, Linux file
 | System appearance (`SystemAppearance`) | `appearance.rs`: Reduce Motion | Answers `false`, never changes (`unsupported/appearance.rs`) | Read `org.gnome.desktop.interface enable-animations` or the portal setting. GPUI already reads the portal color scheme (`xdg_desktop_portal.rs:225`) | S | none |
 | Single instance (`SingleInstance`) | `single_instance.rs`: socket in the user temp dir | `guard()` returns `None` (`app/src/single_instance.rs:129-132`), the trait refuses | Socket in `$XDG_RUNTIME_DIR`, forwarding of args, peer uid check. Snap and Flatpak would block it (todo 01M399736658AFGK6XV4AB68WR) | M | 01M9FYQ0X8AW8P8DVCND87Z4WS |
 | Control socket | `process_control_socket`, `prepare_socket_dir` | In the data dir `~/.local/share/app.torchsnap` (`control_host.rs:114-126,251-259`) | Move to the private directory below `$XDG_RUNTIME_DIR`, with the single-instance socket (decided 2026-12-10), and update `docs/control-api.md`, which names the macOS path | S | 01M9FYQ0X8AW8P8DVCND87Z4WS |
-| Resources (`Resources`) | `resources.rs`: `Contents/Resources`, `TORCHSNAP_RESOURCE_DIR`, debug checkout | Returns `None`; release builds have no checkout fallback (`macos/resources.rs`, `checkout_root`) | Linux layout (for example `share/torchsnap` next to `bin/`) and its lookup | S | 01M9FYQ0RGBQKZJ9083THNWC3Q |
+| Resources (`Resources`) | `resources.rs`: `Contents/Resources`, `TORCHSNAP_RESOURCE_DIR`, debug checkout | Done: `share/torchsnap` next to `bin/`, the shared `resources.rs` (ADR 78) | none | S | none |
 | Bundle installer (`BundleInstaller`) | `bundle.rs`: atomic swap of the `.app` | Unsupported | Not needed if the first release only notifies (section 3) | L | 01KMH1AH0J1C2CX7PA39RMP7K0 |
 | Alerts (`Alerts`) | `alerts.rs`: NSAlert | Unsupported | A GPUI window or a portal dialog for start failures. Without it a failed start is silent | S | none |
 | Scripts (`Scripts`), `ApplicationLookup` | AppleScript, bundle id lookup | Unsupported | `run_apple_script` only serves macOS system commands; drop or leave. Lookup by desktop id if a gadget needs it | S | none |
@@ -106,7 +106,7 @@ What macOS does today (sources in `CLAUDE.md`, `just/`, `tools/`, `packaging/mac
 
 What a Linux release needs:
 
-1. A `bundle`-like recipe for Linux and a layout, plus a Linux `Resources` lookup. Files: the same resource list without `.icns` and `Assets.car`; an SVG or PNG icon set (`assets/app-icon/snappy-emblem-flat.svg` is the likely candidate, not final, todo 01M9FYQ25CPHQJ30KT0M8TGB9N), a `.desktop` file, a MIME XML. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ0RGBQKZJ9083THNWC3Q.
+1. A `bundle`-like recipe for Linux that assembles the layout of ADR 78 (`bin/`, `share/torchsnap/`). Files: the same resource list without `.icns` and `Assets.car`; an SVG or PNG icon set (`assets/app-icon/snappy-emblem-flat.svg` is the likely candidate, not final, todo 01M9FYQ25CPHQJ30KT0M8TGB9N), a `.desktop` file, a MIME XML. Todo 01M9FYQ1AQRSPYT5TRHR0ADQ75.
 2. Build environment. This machine is Fedora (`Linux 7.2 fc45`); the Tauri build was verified on Fedora 43 (todo 01M7H1W2BGH7N08DN985Q25S4Y). GPUI's wgpu renderer builds Vulkan and GLES backends (`gpui_renderer_wgpu-0.3.0/Cargo.toml:167-173`), so users need a working GPU driver. The glibc a release links against is set by the build machine; a container on the oldest supported distro fixes it (my recommendation, not in the repo).
 3. `verify-bundle`, `bundle-app`, `fullcycle` (its last step `bundle-smoke` fails on Linux, todo 01M7H1W2BGH7N08DN985Q25S4Y) need Linux variants, and the `just` recipes need platform gating (todo 01M9076G6Z74M9XNGHZAR0T2T7 reworks them).
 4. Licences: `tools/generate-licences` and `packaging/licences/about.toml` already cover the shipped crates; check that the Linux target adds no crate outside the accepted list (GPUI's Linux backends pull wayland, x11rb, ashpd, wgpu). `THIRD-PARTY-NOTICES` and the emoji font (OFL-1.1) travel with the package.
@@ -165,7 +165,7 @@ Filed on 2026-12-10, adjusted to the decisions of section 6. All carry *Part of*
 
 1. 01M9FYQ0EXW9MYZS43HJ7AEZ96, "Discover and launch apps and read their icons from .desktop files on Linux" (platform, feature). Includes launching an entry and the themed-icon trait change.
 2. 01M9FYQ0KJZYX70PBRC9BZ4BFT, "Open links and paths and reveal them in the file manager on Linux" (platform, feature).
-3. 01M9FYQ0RGBQKZJ9083THNWC3Q, "Resolve the resource directory and the compile helper in a Linux install layout" (platform, feature).
+3. 01M9FYQ0RGBQKZJ9083THNWC3Q, "Resolve the resource directory and the compile helper in a Linux install layout" (platform, feature). Done, ADR 78.
 4. 01M9FYQ0X8AW8P8DVCND87Z4WS, "Guard the single instance on Linux and forward the launch" (platform, feature). The app already shows the launcher on a forwarded launch without paths, so only the platform service is missing.
 5. 01M9FYQ127ESJ97NQY56QW81SX, "Put the log, settings and regenerable files in their XDG directories" (backend, bug).
 6. 01M9FYQ1697BA58S218GZG9FMS, "Write the Linux clipboard service and the login item" (platform, feature). Not part of the plan, should have.

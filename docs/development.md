@@ -571,7 +571,7 @@ test that serves as the helper; it is not for you to set.
 | Variable | Effect |
 |----------|--------|
 | `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascot export and the bundled gadgets from, by default the one it was built from. A release build has no checkout fallback. |
-| `TORCHSNAP_RESOURCE_DIR` | A directory laid out like `Contents/Resources`, read before the bundle's own. For a binary that runs outside a bundle. |
+| `TORCHSNAP_RESOURCE_DIR` | A directory laid out like the resource directory of an install (`Contents/Resources` on macOS, `share/torchsnap` on Linux), read before the install's own. For a binary that runs outside an install. |
 | `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: the tests of `torchsnap-gadget-runtime` and the app that load the built gadgets fail for a gadget without a build instead of skipping it. `just test` and `just coverage` set it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
 | `TORCHSNAP_BANG_URL` | Read by `just asset-bang-data`: the URL it downloads the bang database from, instead of `https://duckduckgo.com/bang.js`. The recipe tests point it at a local server. |
 | `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
@@ -715,6 +715,13 @@ A new service is a trait plus three implementations, one file each:
   service would.
 - `fake/<service>.rs`, an implementation on the shared `Fake`.
 
+`linux/mod.rs` builds the Linux `Platform` from the services Linux has
+and takes the rest from `Platform::unsupported()`. A service whose code
+is the same on both systems lives once at the crate root and gets what
+differs as a value: `resources.rs` is the `Resources` of both, and each
+system's `platform()` passes its `InstallLayout` (`Contents/MacOS` with
+`Contents/Resources`, `bin/` with `share/torchsnap/`, ADR 78).
+
 Tests build a `Fake`, take `platform()` or `main_thread()` from it and
 hand those to the code under test. `Fake::state()` scripts what the
 services answer (`FakeState` has a field per service) and `Fake::calls()`
@@ -733,6 +740,14 @@ holds for the other test doubles (`torchsnap-app/src/test_support/`,
 The app calls the operating system only through these traits. A direct
 `objc2` dependency of `torchsnap-app` or `torchsnap-ui` fails the
 architecture test.
+
+The app branches for exactly macOS (`cfg(target_os = "macos")`) and Linux
+(`cfg(target_os = "linux")`), with no placeholder for other systems: it
+is not compiled for them. The library crates compile on every target CI
+checks, Windows included, through `cfg(unix)` and
+`cfg(target_os = "linux")` gating and `Platform::unsupported()`, without
+code written ahead for Windows. Windows gets its own branch when it is
+supported (ADR 78).
 
 ## Searchable lists
 

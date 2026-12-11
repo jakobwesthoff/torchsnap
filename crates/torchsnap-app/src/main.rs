@@ -6,8 +6,9 @@
 //! section 5.6, steps 1 to 5), then [`start::run`] inside the run closure.
 //!
 //! Environment:
-//! - `TORCHSNAP_RESOURCE_DIR`: a directory laid out like
-//!   `Contents/Resources`, read before the bundle's own.
+//! - `TORCHSNAP_RESOURCE_DIR`: a directory laid out like the resource
+//!   directory of an install (`Contents/Resources`, `share/torchsnap`),
+//!   read before the install's own.
 //! - `TORCHSNAP_REPO_ROOT`: the checkout the mascot export and the bundled
 //!   gadgets come from in a debug build, by default the one it was built
 //!   from. A release build has no checkout fallback.

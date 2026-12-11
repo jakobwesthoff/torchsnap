@@ -77,8 +77,8 @@ struct OpenedStore(Option<anyhow::Result<(AppDirs, Arc<dyn SettingsStore>)>>);
 impl Global for OpenedStore {}
 
 /// Where bundled (System) gadgets come from: the resource directory of
-/// the platform, when it holds a `gadgets/` directory. A binary outside a
-/// bundle has none unless `TORCHSNAP_RESOURCE_DIR` names one.
+/// the platform, when it holds a `gadgets/` directory. A binary outside an
+/// install has none unless `TORCHSNAP_RESOURCE_DIR` names one.
 fn gadget_resource_dir(resources: &dyn Resources) -> Option<PathBuf> {
     let dir = resources.resource_dir()?;
     dir.join(ResourceName::Gadgets.bundle_path())

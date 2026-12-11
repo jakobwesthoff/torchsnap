@@ -22,7 +22,8 @@ A recipe that builds the release binary and assembles the Linux layout, from it 
 
 ## Scope
 
-- The layout defined by the resources todo (linked below), the same resource list as the macOS manifest without `.icns` and `Assets.car`, the `torchsnap-helper-compile` helper next to the executable, a `.desktop` file, the icon from the icon todo, a MIME XML for the `.torchsnap` file type.
+- The layout of ADR 78: the executable and the `torchsnap-helper-compile` helper in `bin/`, the resource directory `share/torchsnap/` with the names the files have in `Contents/Resources`. In it the same resource list as the macOS manifest without `.icns` and `Assets.car`; next to it a `.desktop` file, the icon from the icon todo, a MIME XML for the `.torchsnap` file type.
+- A Linux list of the required files, the counterpart of `packaging/macos/required-resources.txt`, for the Linux `verify-bundle`. `REQUIRED_RESOURCES` in `crates/torchsnap-platform/src/resource_name.rs` stays the list of the macOS bundle (decided 2026-12-10).
 - `tools/verify-bundle` and `tools/bundle-app` build Mach-O stubs in their tests, and `just fullcycle` ends in `just bundle-smoke`, which fails on Linux. They need Linux variants. The todo that reworks the just recipes touches the same files (linked below).
 - A `linux-x86_64` entry in the feed written by `tools/release-feed`. The client side is the notify todo.
 - The licences: `THIRD-PARTY-NOTICES` and the Noto Color Emoji notice (OFL-1.1) travel with the package, and the Linux target must add no crate outside the accepted licences.
@@ -36,5 +37,4 @@ A recipe that builds the release binary and assembles the Linux layout, from it 
 ## Relations
 
 - Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
-- Depends on: [Resolve the resource directory and the compile helper in a Linux install layout](01M9FYQ0RGBQKZJ9083THNWC3Q-resolve-the-resource-directory-and-the-compile-helper-in-a-linux.md)
 - Relates to: [Rebuild the just recipes as a few generic recipes that compose by dependencies](01M9076G6Z74M9XNGHZAR0T2T7-rebuild-the-just-recipes-as-a-few-generic-recipes-that-compose-by.md), both rework the recipes

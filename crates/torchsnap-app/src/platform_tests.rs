@@ -204,3 +204,18 @@ fn the_start_installs_what_the_windows_and_models_read(cx: &mut TestAppContext) 
     });
     assert_eq!(recorder.activations(), 0, "the recorder was replaced");
 }
+
+/// The app on Linux takes the services of `torchsnap_platform::linux`, so a
+/// debug build finds the mascot set in its checkout.
+#[cfg(all(target_os = "linux", debug_assertions))]
+#[test]
+fn the_linux_build_takes_the_linux_platform_services() {
+    let (platform, _) = native::build(&PlatformSinks::discard());
+
+    assert!(
+        platform
+            .resources
+            .resolve(torchsnap_platform::ResourceName::Mascots)
+            .is_some()
+    );
+}
