@@ -246,18 +246,13 @@ release-build version:
     # Credentials
     # =====================================================
 
-    # The credential file is sourced in a subshell for each step that
-    # needs it, so the build and the test run never see the passwords or
-    # the key path. Names are reported, values never.
+    # `tools/with-release-env` gives the credentials to each step that
+    # needs them, so the build and the test run never see the passwords or
+    # the key path. Names are reported, values never. The tool runs a
+    # program, so the functions below are exported and a bash runs them.
     env_file="{{ RELEASE_ENV }}"
     [ -f "$env_file" ] || fail "$env_file not found (see README, 'Releasing')"
-    with_credentials() (
-        set -a
-        # shellcheck disable=SC1090
-        source "$env_file"
-        set +a
-        "$@"
-    )
+    with_credentials() { tools/with-release-env bash -c '"$@"' _ "$@"; }
     check_credentials() {
         local var
         for var in APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH TORCHSNAP_UPDATER_KEY_PATH; do
@@ -271,6 +266,8 @@ release-build version:
         [ -f "$APPLE_API_KEY_PATH" ] || fail "API key file $APPLE_API_KEY_PATH not found"
         [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
     }
+    export env_file
+    export -f fail check_credentials
     with_credentials check_credentials
 
     # =====================================================
@@ -394,6 +391,8 @@ release-build version:
     dmg="$dist/Torchsnap.dmg"
     tools/build-dmg --app "$app" --out "$dmg"
     sign_dmg() { codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"; }
+    export dmg
+    export -f sign_dmg
     with_credentials sign_dmg
     with_credentials tools/notarize "$dmg" --staple "$dmg"
     grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t open --context context:primary-signature "$dmg" 2>&1) \

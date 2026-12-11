@@ -302,7 +302,7 @@ does the same in its own steps.
 branch: it runs `bundle`, `sign-bundle`, `notarize-app`, `dmg`,
 `sign-dmg` and `notarize-dmg` in that order, with the credentials of the
 release file (`~/.config/torchsnap/release.env`, or
-`TORCHSNAP_RELEASE_ENV`) sourced only for the signing and notarizing
+`TORCHSNAP_RELEASE_ENV`) loaded only for the signing and notarizing
 steps. It stages nothing and publishes nothing; the DMG is
 `target/bundle/Torchsnap.dmg` and reports the version in
 `crates/torchsnap-app/Cargo.toml`.
@@ -403,9 +403,10 @@ carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0024).
   ```
 
   The password may also be named `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
-  the name of earlier `release.env` files. The recipes load the file
-  for the steps that need credentials only, and the key travels as a
-  path.
+  the name of earlier `release.env` files. `tools/with-release-env`
+  loads the file for the steps that need credentials only, and the key
+  travels as a path. A variable that is already set in the shell wins
+  over the file. Without a file, the signing recipes sign ad hoc.
 
 - The updater signing key at `TORCHSNAP_UPDATER_KEY_PATH` (ADR 0025).
   Its public key is `packaging/updater/pubkey.txt`, so installed apps

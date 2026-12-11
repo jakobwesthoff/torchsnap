@@ -283,6 +283,8 @@ class ReleaseCase(unittest.TestCase):
             write_executable(self.stubs / name, text)
         for name, text in TOOLS.items():
             write_executable(self.repo / "tools" / name, text)
+        # The real tool: it is what keeps the credentials out of the build.
+        write_executable(self.repo / "tools/with-release-env", (REPO / "tools/with-release-env").read_text())
         binary = self.scratch / "binary"
         write_executable(binary, APP_BINARY)
         self.binary = binary

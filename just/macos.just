@@ -198,18 +198,12 @@ signed-dmg:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    # The credential file is sourced in a subshell for the steps that
+    # `tools/with-release-env` gives the credentials to the steps that
     # sign or notarize, so the build never sees the passwords or the
     # updater key's path, as in `release-build`.
     env_file="{{ RELEASE_ENV }}"
     [ -f "$env_file" ] || { echo "$env_file not found (see README, 'Releasing')" >&2; exit 1; }
-    with_credentials() (
-        set -a
-        # shellcheck disable=SC1090
-        source "$env_file"
-        set +a
-        "$@"
-    )
+    with_credentials() { tools/with-release-env "$@"; }
 
     just bundle
     with_credentials just sign-bundle
