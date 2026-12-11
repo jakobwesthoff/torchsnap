@@ -16,15 +16,14 @@ The first Linux release registers no global shortcut in the app: the user define
 - The second start forwards its arguments through the single-instance socket as every start does. `route` in `crates/torchsnap-app/src/single_instance.rs` gets a fourth outcome next to toggle, `--show-launcher` and paths: `Shortcut { gadget, shortcut }`.
 - The app hands it to the gadget host, which takes the path of a key press: `dispatch_shortcut` with `ShortcutTarget::Gadget` in `crates/torchsnap-gadget-host/src/lib.rs` (`handle_shortcut_stamped` with the interaction stamp).
 - An unknown or inactive gadget or an unknown shortcut id writes one console line and does nothing else.
-- On Linux the gadget's settings page shows, in place of the recorder, the command to copy, worded like the launcher's shortcut explanation on the General page.
+- On Linux the gadget's settings page shows, in place of the recorder, the command to copy, worded like the launcher's shortcut explanation on the General page (`DESKTOP_SHORTCUT` in `crates/torchsnap-app/src/shared/shortcut_section.rs`). Today the page leaves `shortcut` items out while `Features::global_shortcut` is false (`without_shortcuts` in `crates/torchsnap-app/src/windows/settings/pages/gadget.rs`); this todo shows the command there instead.
 - When the GlobalShortcuts portal comes, it replaces these commands with shortcuts registered in the app.
 
 ## Decisions
 
-- 2026-12-10, Jakob: this scheme, built together with the Linux clipboard, since before that no gadget shortcut does anything on Linux. Until then the gadget recorders stay hidden on Linux ("Hide the settings rows of features a platform lacks").
+- 2026-12-10, Jakob: this scheme, built together with the Linux clipboard, since before that no gadget shortcut does anything on Linux. Until then the gadget recorders stay hidden on Linux.
 
 ## Relations
 
 - Depends on: [Watch Wayland clipboards natively in the clipboard gadget on Linux](01KPV8Y2MB5HT7SP63DGEY3NHG-watch-wayland-clipboards-natively-in-the-clipboard-gadget-on-linux.md)
-- Relates to: [Hide the settings rows of features a platform lacks](01M9GEQ5FB65QZJK92TQW67JE6-hide-the-settings-rows-of-features-a-platform-lacks.md), which hides the gadget recorders until this lands
 - Relates to: [Register the global shortcut on Wayland through the GlobalShortcuts portal](01KPV9HWX9RS2HRDBJCVH1YPWP-register-the-global-shortcut-on-wayland-through-the-globalshortcuts.md), which later replaces the commands

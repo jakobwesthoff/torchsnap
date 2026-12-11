@@ -4,7 +4,8 @@
 
 //! `WelcomeModel`: which page the welcome shows and the two answers of
 //! its third page, over core's `WelcomeState` and the platform's login item,
-//! which `LoginItemModel` keeps.
+//! which `LoginItemModel` keeps. A platform without a login item leaves
+//! only the update answer.
 //!
 //! Every page is prefilled, so going forward through all of them is a
 //! valid way through. The last page hands the update answer to the state,
@@ -55,13 +56,15 @@ impl Page {
 
 pub struct WelcomeModel {
     state: Arc<WelcomeState>,
-    login: Entity<LoginItemModel>,
+    /// `None` where the platform has no login item, which then is never
+    /// read: the read would fail and log an error.
+    login: Option<Entity<LoginItemModel>>,
     page: Page,
     automatic_checks: bool,
     /// Set when the shortcut page was entered to choose another shortcut,
     /// until the window has moved focus there.
     change_shortcut_requested: bool,
-    _login_changes: Subscription,
+    _login_changes: Option<Subscription>,
 }
 
 impl WelcomeModel {
@@ -69,12 +72,14 @@ impl WelcomeModel {
     /// gave before, if any; someone never asked starts with checks on.
     pub fn new(
         state: Arc<WelcomeState>,
-        login_item: Arc<dyn LoginItem>,
+        login_item: Option<Arc<dyn LoginItem>>,
         stored_checks: Option<bool>,
         cx: &mut Context<Self>,
     ) -> Self {
-        let login = cx.new(|cx| LoginItemModel::new(login_item, cx));
-        let login_changes = cx.observe(&login, |_, _, cx| cx.notify());
+        let login = login_item.map(|login_item| cx.new(|cx| LoginItemModel::new(login_item, cx)));
+        let login_changes = login
+            .as_ref()
+            .map(|login| cx.observe(login, |_, _, cx| cx.notify()));
         Self {
             state,
             login,
@@ -93,16 +98,22 @@ impl WelcomeModel {
         self.automatic_checks
     }
 
-    /// What the switch shows, `None` until the login item has answered.
+    /// Whether the platform has a login item, and the page its switch.
+    pub fn has_login_item(&self) -> bool {
+        self.login.is_some()
+    }
+
+    /// What the switch shows, `None` until the login item has answered
+    /// and where there is none.
     pub fn launch_at_login(&self, cx: &App) -> Option<bool> {
-        let login = self.login.read(cx);
+        let login = self.login.as_ref()?.read(cx);
         (!login.reading()).then(|| login.shown())
     }
 
     /// Why macOS refused the last change of launch at login, worded for
     /// the page.
     pub fn login_error(&self, cx: &App) -> Option<String> {
-        self.login.read(cx).failure_sentence()
+        self.login.as_ref()?.read(cx).failure_sentence()
     }
 
     pub fn forward(&mut self, cx: &mut Context<Self>) {
@@ -154,7 +165,9 @@ impl WelcomeModel {
     /// starts while another runs is refused, and a refusal of the system
     /// puts the switch back.
     pub fn set_launch_at_login(&mut self, enabled: bool, cx: &mut Context<Self>) {
-        self.login.update(cx, |login, cx| login.set(enabled, cx));
+        if let Some(login) = &self.login {
+            login.update(cx, |login, cx| login.set(enabled, cx));
+        }
     }
 }
 

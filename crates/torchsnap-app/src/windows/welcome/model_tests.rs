@@ -21,8 +21,9 @@ fn rig_on(platform: Fake, stored_checks: Option<bool>, cx: &mut TestAppContext) 
     cx.update(crate::test_support::app::on_test_executor);
     let state = Arc::<WelcomeState>::default();
     let (welcome_state, login_item) = (state.clone(), platform.platform().login_item);
-    let model = cx
-        .update(|cx| cx.new(|cx| WelcomeModel::new(welcome_state, login_item, stored_checks, cx)));
+    let model = cx.update(|cx| {
+        cx.new(|cx| WelcomeModel::new(welcome_state, Some(login_item), stored_checks, cx))
+    });
     cx.run_until_parked();
     Rig {
         model,
@@ -56,8 +57,32 @@ fn built_on_the_test_executor(
 ) -> Entity<WelcomeModel> {
     cx.update(|cx| {
         crate::test_support::app::on_test_executor(cx);
-        cx.new(|cx| WelcomeModel::new(state, login_item, None, cx))
+        cx.new(|cx| WelcomeModel::new(state, Some(login_item), None, cx))
     })
+}
+
+/// The read would fail on such a platform and log an error.
+#[gpui::test]
+fn without_a_login_item_nothing_is_read_or_changed(cx: &mut TestAppContext) {
+    cx.update(crate::test_support::app::on_test_executor);
+    let model = cx.update(|cx| cx.new(|cx| WelcomeModel::new(Arc::default(), None, None, cx)));
+    cx.run_until_parked();
+
+    model.update(cx, |model, cx| model.set_launch_at_login(true, cx));
+    cx.run_until_parked();
+
+    model.read_with(cx, |model, cx| {
+        assert!(!model.has_login_item());
+        assert_eq!(model.launch_at_login(cx), None);
+        assert_eq!(model.login_error(cx), None);
+    });
+}
+
+fn login_model(model: &WelcomeModel) -> &Entity<LoginItemModel> {
+    model
+        .login
+        .as_ref()
+        .expect("the model was built with a login item")
 }
 
 fn login(model: &Entity<WelcomeModel>, cx: &TestAppContext) -> Option<bool> {
@@ -97,7 +122,7 @@ async fn a_panicking_login_item_read_counts_as_off(cx: &mut TestAppContext) {
     });
     let model = cx.update(|cx| {
         crate::test_support::app::on_core(cx);
-        cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx))
+        cx.new(|cx| WelcomeModel::new(Arc::default(), Some(login_item), None, cx))
     });
 
     cx.run_until_parked();
@@ -114,7 +139,7 @@ async fn a_panicking_login_item_change_puts_the_switch_back(cx: &mut TestAppCont
     });
     let model = cx.update(|cx| {
         crate::test_support::app::on_core(cx);
-        cx.new(|cx| WelcomeModel::new(Arc::default(), login_item, None, cx))
+        cx.new(|cx| WelcomeModel::new(Arc::default(), Some(login_item), None, cx))
     });
     cx.run_until_parked();
     until(&model, |model, cx| model.launch_at_login(cx).is_some(), cx).await;
@@ -123,13 +148,13 @@ async fn a_panicking_login_item_change_puts_the_switch_back(cx: &mut TestAppCont
     cx.run_until_parked();
     until(
         &model,
-        |model, cx| model.login.read(cx).error().is_some(),
+        |model, cx| login_model(model).read(cx).error().is_some(),
         cx,
     )
     .await;
 
     assert_eq!(login(&model, cx), Some(false));
-    let error = model.read_with(cx, |model, cx| model.login.read(cx).error().cloned());
+    let error = model.read_with(cx, |model, cx| login_model(model).read(cx).error().cloned());
     assert_eq!(
         error.expect("the failure is kept").to_string(),
         "a background task failed"

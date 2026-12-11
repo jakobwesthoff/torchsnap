@@ -11,7 +11,7 @@ Two platform services are missing on Linux and are not on the must-have list of 
 ## Goal
 
 - `Clipboard::write_text` and `has_type` on X11 and Wayland. The clipboard gadget's watcher is a separate service, covered by the todo linked below.
-- `LoginItem` through an XDG autostart entry or the Background portal.
+- `LoginItem` through an XDG autostart entry or the Background portal. Then `Features::login_item` becomes true in Linux's `Platform`, which brings the Launch at login row back to the General page and the welcome; until then neither reads the login item.
 
 ## Open questions
 

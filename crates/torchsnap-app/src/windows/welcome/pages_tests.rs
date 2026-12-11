@@ -4,15 +4,38 @@
 
 use super::*;
 
+const ALL: Features = Features::ALL;
+
 #[test]
 fn each_forward_button_names_the_page_it_leads_to() {
-    assert_eq!(Page::Welcome.forward_label(), Some("Choose your shortcut"));
     assert_eq!(
-        Page::Shortcut.forward_label(),
+        Page::Welcome.forward_label(ALL),
+        Some("Choose your shortcut")
+    );
+    assert_eq!(
+        Page::Shortcut.forward_label(ALL),
         Some("Next: Startup and updates")
     );
-    assert_eq!(Page::Choices.forward_label(), Some("Next: Try it"));
-    assert_eq!(Page::Done.forward_label(), None);
+    assert_eq!(Page::Choices.forward_label(ALL), Some("Next: Try it"));
+    assert_eq!(Page::Done.forward_label(ALL), None);
+}
+
+/// The third page holds only the update switch then.
+#[test]
+fn without_a_login_item_the_third_page_is_named_updates() {
+    let features = Features {
+        login_item: false,
+        ..ALL
+    };
+    assert_eq!(
+        Page::Shortcut.forward_label(features),
+        Some("Next: Updates")
+    );
+    assert_eq!(Page::Choices.heading_for(true, features), "Updates");
+    assert_eq!(
+        announcement(Page::Choices, true, features),
+        "Page 3 of 4: Updates"
+    );
 }
 
 #[test]
@@ -23,28 +46,34 @@ fn the_way_back_to_the_shortcut_is_named() {
 #[test]
 fn a_page_is_announced_with_its_number_and_heading() {
     assert_eq!(
-        announcement(Page::Shortcut, true),
+        announcement(Page::Shortcut, true, ALL),
         "Page 2 of 4: Your shortcut"
     );
-    assert_eq!(announcement(Page::Done, true), "Page 4 of 4: You're set");
+    assert_eq!(
+        announcement(Page::Done, true, ALL),
+        "Page 4 of 4: You're set"
+    );
 }
 
 #[test]
 fn the_announcement_of_the_last_page_follows_its_heading() {
-    assert_eq!(announcement(Page::Done, false), "Page 4 of 4: Almost set");
+    assert_eq!(
+        announcement(Page::Done, false, ALL),
+        "Page 4 of 4: Almost set"
+    );
 }
 
 #[test]
 fn the_last_page_is_headed_almost_set_when_the_shortcut_failed() {
-    assert_eq!(Page::Done.heading_for(true), "You're set");
-    assert_eq!(Page::Done.heading_for(false), "Almost set");
+    assert_eq!(Page::Done.heading_for(true, ALL), "You're set");
+    assert_eq!(Page::Done.heading_for(false, ALL), "Almost set");
 }
 
 #[test]
 fn the_other_pages_keep_their_heading_whatever_the_shortcut_does() {
     for page in [Page::Welcome, Page::Shortcut, Page::Choices] {
-        assert_eq!(page.heading_for(false), page.heading(), "{page:?}");
-        assert_eq!(page.heading_for(true), page.heading(), "{page:?}");
+        assert_eq!(page.heading_for(false, ALL), page.heading(), "{page:?}");
+        assert_eq!(page.heading_for(true, ALL), page.heading(), "{page:?}");
     }
 }
 

@@ -60,7 +60,7 @@ impl WindowSpec for Welcome {
             "page": page.number(),
             "pages": super::model::Page::COUNT,
             "heading": self.heading_text(page, cx),
-            "forward_label": page.forward_label(),
+            "forward_label": page.forward_label(self.features),
             "can_go_back": page.previous().is_some(),
             "automatic_checks": model.automatic_checks(),
             "launch_at_login": model.launch_at_login(cx),

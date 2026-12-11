@@ -6,6 +6,11 @@
 //! login and automatic update checks, and end with the user pressing the
 //! shortcut.
 //!
+//! Where the app registers no global shortcut (`Features`), the shortcut
+//! page explains the desktop's shortcut in place of the recorder and the
+//! last page asks for that one. Without a login item the third page
+//! holds only the update switch.
+//!
 //! Every page is prefilled, so going forward through all of them is a
 //! valid way through. The forward button sits centred below the content
 //! and names the next page, a back arrow sits top left from the second
@@ -21,13 +26,13 @@ use torchsnap_ui_kit::tokens::Scale;
 use torchsnap_ui_kit::tokens::{Color, TextSize};
 
 use gpui::{
-    Animation, AnimationExt as _, App, AppContext as _, Context, ElementId, Entity, FocusHandle,
-    Focusable, FontWeight, InteractiveElement, IntoElement, ParentElement, Render, RenderImage,
-    Stateful, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, ElementId, Entity,
+    FocusHandle, Focusable, FontWeight, InteractiveElement, IntoElement, ParentElement, Render,
+    RenderImage, Stateful, Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
 };
 use torchsnap_base::settings::keys::UpdatesAutomaticChecks;
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
-use torchsnap_platform::MainThreadPlatform;
+use torchsnap_platform::{Features, MainThreadPlatform};
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::actions::{FocusCycling as _, focus_keys, keep_focus};
@@ -36,9 +41,9 @@ use torchsnap_ui::controls::{Button, ShortcutKeys};
 use torchsnap_ui::icon::Icon;
 use torchsnap_ui::key_table::KeyTable;
 use torchsnap_ui::keys::caps_of_accelerator;
-use torchsnap_ui::layout::SwitchRow;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::window_chrome::WindowChrome;
+use torchsnap_ui::layout::{SwitchRow, selectable};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::{self, Metrics, Theme};
 
@@ -48,7 +53,9 @@ use crate::app_state::{self, AppState};
 use crate::models::settings::SettingsModel;
 use crate::models::shortcuts::ShortcutsModel;
 use crate::shared::launcher_parts::mascot;
-use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec, problem_sentence};
+use crate::shared::shortcut_section::{
+    DESKTOP_SHORTCUT, ShortcutSection, ShortcutSpec, problem_sentence,
+};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shell::registry;
 use crate::shortcuts;
@@ -93,7 +100,10 @@ pub fn init(cx: &mut App) {
 pub struct Welcome {
     model: Entity<WelcomeModel>,
     settings: Entity<SettingsModel>,
-    shortcut: Entity<ShortcutSection>,
+    /// What the platform offers, which decides the pages' rows and words.
+    features: Features,
+    /// The recorder, `None` where the app registers no global shortcut.
+    shortcut: Option<Entity<ShortcutSection>>,
     shortcuts: Entity<ShortcutsModel>,
     focus: FocusHandle,
     /// The forward button, which holds focus so Return advances.
@@ -114,28 +124,33 @@ impl Welcome {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = app_state::models(cx).settings;
         let stored_checks = settings.read(cx).get::<UpdatesAutomaticChecks>();
-        let login_item = cx.global::<AppState>().platform.login_item.clone();
+        let platform = &cx.global::<AppState>().platform;
+        let features = platform.features;
+        let login_item = features.login_item.then(|| platform.login_item.clone());
         let state = crate::welcome::state(cx);
         let model = cx.new(|cx| WelcomeModel::new(state, login_item, stored_checks, cx));
 
-        let keys = MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
         let shortcuts_model = shortcuts::model(cx);
-        let shortcuts_port = shortcuts_model.read(cx).port();
-        let key_source = Rc::new(PlatformKeySource::new(
-            keys.key_capture,
-            keys.hotkeys,
-            shortcuts_port,
-        ));
-        let spec = ShortcutSpec {
-            id: "welcome-shortcut".into(),
-            label: "Global Shortcut".into(),
-            show_label: true,
-            settings_key: SHORTCUT_KEY.to_owned(),
-        };
-        let section = settings.clone();
-        let section_shortcuts = shortcuts_model.clone();
-        let shortcut = cx.new(|cx| {
-            ShortcutSection::new(spec, key_source, section, section_shortcuts, window, cx)
+        let shortcut = features.global_shortcut.then(|| {
+            let keys =
+                MainThreadPlatform::current().unwrap_or_else(MainThreadPlatform::unsupported);
+            let shortcuts_port = shortcuts_model.read(cx).port();
+            let key_source = Rc::new(PlatformKeySource::new(
+                keys.key_capture,
+                keys.hotkeys,
+                shortcuts_port,
+            ));
+            let spec = ShortcutSpec {
+                id: "welcome-shortcut".into(),
+                label: "Global Shortcut".into(),
+                show_label: true,
+                settings_key: SHORTCUT_KEY.to_owned(),
+            };
+            let section = settings.clone();
+            let section_shortcuts = shortcuts_model.clone();
+            cx.new(|cx| {
+                ShortcutSection::new(spec, key_source, section, section_shortcuts, window, cx)
+            })
         });
 
         // Without a focused element Tab and the keymap have no window to
@@ -160,7 +175,9 @@ impl Welcome {
                     let section = this.shortcut.clone();
                     let focused_change = choose_another
                         && page == Page::Shortcut
-                        && section.update(cx, |section, cx| section.focus_change(window, cx));
+                        && section.is_some_and(|section| {
+                            section.update(cx, |section, cx| section.focus_change(window, cx))
+                        });
                     if !focused_change {
                         this.focus_page_start(window, cx);
                     }
@@ -179,6 +196,7 @@ impl Welcome {
         Self {
             model,
             settings,
+            features,
             shortcut,
             shortcuts: shortcuts_model,
             focus,
@@ -203,7 +221,12 @@ impl Welcome {
 
     /// Why the launcher shortcut does not work, as the sentence the
     /// shortcut page shows for it. A missing shortcut counts as a problem.
+    /// The desktop's shortcut, where the app registers none, is out of the
+    /// app's sight and counts as working.
     fn launcher_problem(&self, cx: &App) -> Option<String> {
+        if !self.features.global_shortcut {
+            return None;
+        }
         match self.shortcuts.read(cx).problem(SHORTCUT_KEY) {
             Some(problem) => Some(problem_sentence(problem)),
             None if self.shortcut_caps(cx).is_empty() => {
@@ -217,7 +240,7 @@ impl Welcome {
     /// launcher shortcut does not work. The page, its announcement and the
     /// snapshot all take their heading from here.
     fn heading_text(&self, page: Page, cx: &App) -> &'static str {
-        page.heading_for(self.launcher_problem(cx).is_none())
+        page.heading_for(self.launcher_problem(cx).is_none(), self.features)
     }
 
     /// Moves focus to where a page starts: the forward button, so Return
@@ -226,7 +249,7 @@ impl Welcome {
     /// open the launcher and finish the welcome before the shortcut was
     /// tried.
     fn focus_page_start(&self, window: &mut Window, cx: &mut App) {
-        let handle = if self.shown_page.forward_label().is_some() {
+        let handle = if self.shown_page.forward_label(self.features).is_some() {
             &self.forward_focus
         } else {
             &self.heading_focus
@@ -277,7 +300,11 @@ impl Render for Welcome {
             .children((page != Page::Welcome).then(|| self.back_button()))
             .child(self.page_area(page, cx))
             .child(dots(page, cx))
-            .child(page_status(page, self.launcher_problem(cx).is_none()));
+            .child(page_status(
+                page,
+                self.launcher_problem(cx).is_none(),
+                self.features,
+            ));
 
         let root = theme::window_root(cx)
             .key_context(CONTEXT)
@@ -318,7 +345,7 @@ impl Welcome {
             Page::Choices => self.choices_page(cx).into_any_element(),
             Page::Done => self.done_page(cx).into_any_element(),
         };
-        let forward = page.forward_label().map(|label| {
+        let forward = page.forward_label(self.features).map(|label| {
             let model = self.model.clone();
             let focus = self.forward_focus.clone();
             div()
@@ -391,43 +418,54 @@ impl Welcome {
                 Page::Shortcut.heading(),
                 &torchsnap_ui::theme::metrics(cx),
             ))
-            .child(
-                prose(
-                    "shortcut-intro",
-                    pages::SHORTCUT_INTRO,
-                    TextSize::Base,
-                    Color::TextSecondary,
-                )
-                .mt(px(8.))
-                .mb(px(16.)),
-            )
-            .child(
+            .child(self.shortcut_intro())
+            .children(self.shortcut.clone().map(|section| {
                 div()
                     .debug_selector(|| "welcome-shortcut-section".into())
                     .w_full()
                     .text_left()
-                    .child(self.shortcut.clone()),
-            )
+                    .child(section)
+            }))
+    }
+
+    /// The text under the shortcut page's heading: how to use the
+    /// recorder below it, or without one how to set up the desktop's
+    /// shortcut.
+    fn shortcut_intro(&self) -> AnyElement {
+        let text = match self.shortcut {
+            Some(_) => pages::SHORTCUT_INTRO,
+            None => DESKTOP_SHORTCUT,
+        };
+        let intro = prose("shortcut-intro", text, TextSize::Base, Color::TextSecondary)
+            .mt(px(8.))
+            .mb(px(16.));
+        match self.shortcut {
+            Some(_) => intro.into_any_element(),
+            None => selectable("welcome-desktop-shortcut", intro).into_any_element(),
+        }
     }
 
     fn choices_page(&self, cx: &App) -> impl IntoElement {
         let model = self.model.read(cx);
         let (login, checks) = (model.launch_at_login(cx), model.automatic_checks());
         let login_error = model.login_error(cx);
+        let has_login_item = model.has_login_item();
         let login_model = self.model.clone();
         let checks_model = self.model.clone();
 
-        let login_row = SwitchRow::new(
-            "welcome-login-row",
-            "welcome-login-switch",
-            pages::LOGIN_LABEL,
-            login == Some(true),
-        )
-        .description(pages::LOGIN_DESCRIPTION)
-        .selector("welcome-login-switch")
-        .disabled(login.is_none())
-        .on_change(move |enabled, _, cx| {
-            login_model.update(cx, |model, cx| model.set_launch_at_login(enabled, cx));
+        let login_row = has_login_item.then(|| {
+            SwitchRow::new(
+                "welcome-login-row",
+                "welcome-login-switch",
+                pages::LOGIN_LABEL,
+                login == Some(true),
+            )
+            .description(pages::LOGIN_DESCRIPTION)
+            .selector("welcome-login-switch")
+            .disabled(login.is_none())
+            .on_change(move |enabled, _, cx| {
+                login_model.update(cx, |model, cx| model.set_launch_at_login(enabled, cx));
+            })
         });
         let checks_row = SwitchRow::new(
             "welcome-checks-row",
@@ -447,13 +485,13 @@ impl Welcome {
             .max_w(px(512.))
             .child(heading(
                 Page::Choices,
-                Page::Choices.heading(),
+                self.heading_text(Page::Choices, cx),
                 &torchsnap_ui::theme::metrics(cx),
             ))
             .child(
                 div().mt(px(16.)).w_full().text_left().child(
                     Section::new("welcome-choices")
-                        .child(login_row)
+                        .children(login_row)
                         .children(login_error.map(|error| login_error_row(error, cx)))
                         .child(checks_row),
                 ),
@@ -461,7 +499,11 @@ impl Welcome {
             .child(
                 prose(
                     "choices-note",
-                    pages::CHOICES_NOTE,
+                    if has_login_item {
+                        pages::CHOICES_NOTE
+                    } else {
+                        pages::CHOICES_NOTE_UPDATES_ONLY
+                    },
                     TextSize::Sm,
                     Color::TextMuted,
                 )
@@ -476,6 +518,7 @@ impl Welcome {
                 .flex_none()
         });
         let instruction = match self.launcher_problem(cx) {
+            None if !self.features.global_shortcut => desktop_instruction().into_any_element(),
             None => self.press_instruction(cx).into_any_element(),
             Some(problem) => self.shortcut_problem(problem, cx).into_any_element(),
         };
@@ -576,6 +619,21 @@ impl Welcome {
     }
 }
 
+/// The last page's instruction where the desktop's shortcut opens the
+/// launcher: the app knows neither its keys nor whether it works.
+fn desktop_instruction() -> impl IntoElement {
+    selectable(
+        "welcome-desktop-instruction",
+        prose(
+            "done-desktop-shortcut",
+            pages::DONE_DESKTOP_SHORTCUT,
+            TextSize::Base,
+            Color::TextSecondary,
+        )
+        .mt(Metrics::space(3.0)),
+    )
+}
+
 /// The page's heading. Only one page is in the tree at a time, so the
 /// page number alone keeps the id unique.
 fn heading(page: Page, text: &'static str, metrics: &Metrics) -> Stateful<gpui::Div> {
@@ -638,8 +696,12 @@ fn dots(page: Page, cx: &App) -> impl IntoElement {
 /// A node without size that says which page is showing. It is new with
 /// every page, so a reader announces it as a change. GPUI 0.3.0 has no
 /// live region, so `Role::Status` is the closest announcement.
-fn page_status(page: Page, shortcut_works: bool) -> impl IntoElement {
-    Accessible::labelled(Role::Status, pages::announcement(page, shortcut_works)).apply(
+fn page_status(page: Page, shortcut_works: bool, features: Features) -> impl IntoElement {
+    Accessible::labelled(
+        Role::Status,
+        pages::announcement(page, shortcut_works, features),
+    )
+    .apply(
         div()
             .id(ElementId::from(("welcome-page-status", page.number())))
             .size(px(0.))

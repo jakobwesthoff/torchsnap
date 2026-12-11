@@ -13,6 +13,7 @@ use std::sync::Arc;
 use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
 use serde_json::{Value, json};
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
+use torchsnap_platform::Features;
 use torchsnap_platform::fake::Fake;
 use torchsnap_ui::theme::{Metrics, Theme};
 use torchsnap_updates::welcome::{
@@ -48,8 +49,17 @@ fn app(
     problems: &[(&'static str, ShortcutProblem)],
     cx: &mut TestAppContext,
 ) -> Rig {
+    app_on(Fake::new(), stored, problems, cx)
+}
+
+/// [`app`] over `platform`, whose features a test may have changed.
+fn app_on(
+    platform: Fake,
+    stored: &[(&'static str, Value)],
+    problems: &[(&'static str, ShortcutProblem)],
+    cx: &mut TestAppContext,
+) -> Rig {
     LAUNCHER_SHOWN.set(0);
-    let platform = Fake::new();
     platform.main_thread().install();
     let settings = FakeSettings::new(stored.iter().cloned());
     let state = Arc::<WelcomeState>::default();
@@ -449,9 +459,18 @@ fn the_way_back_puts_focus_on_the_change_button_of_the_recorder(cx: &mut TestApp
     );
 }
 
+fn recorder(welcome: &Welcome) -> &Entity<ShortcutSection> {
+    welcome
+        .shortcut
+        .as_ref()
+        .expect("the fake platform registers global shortcuts")
+}
+
 fn recording(handle: WindowHandle<Welcome>, cx: &mut VisualTestContext) -> bool {
     handle
-        .read_with(cx, |welcome, cx| welcome.shortcut.read(cx).is_recording(cx))
+        .read_with(cx, |welcome, cx| {
+            recorder(welcome).read(cx).is_recording(cx)
+        })
         .expect("the window is open")
 }
 
@@ -467,9 +486,7 @@ fn the_way_back_leaves_focus_on_the_forward_button_when_the_recorder_is_disabled
     );
     handle
         .update(&mut visual, |welcome, _, cx| {
-            welcome
-                .shortcut
-                .update(cx, |section, cx| section.set_disabled(true, cx));
+            recorder(welcome).update(cx, |section, cx| section.set_disabled(true, cx));
         })
         .expect("the window is open");
 
@@ -541,6 +558,82 @@ fn there_is_no_how_it_works_page(cx: &mut TestAppContext) {
     }
     assert_eq!(page(handle, &mut cx), 1);
     assert_eq!(snapshot(handle, &mut cx)["pages"], 4);
+}
+
+// =========================================================
+// A platform without a global shortcut or a login item
+// =========================================================
+
+/// A fake platform with `features`.
+fn fake_with(features: Features) -> Fake {
+    let fake = Fake::new();
+    fake.state().features = features;
+    fake
+}
+
+#[gpui::test]
+fn without_a_global_shortcut_the_shortcut_page_explains_the_desktop_shortcut(
+    cx: &mut TestAppContext,
+) {
+    let features = Features {
+        global_shortcut: false,
+        ..Features::ALL
+    };
+    app_on(fake_with(features), &[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(2, handle, &mut cx);
+
+    assert!(exists(&mut cx, "welcome-desktop-shortcut"));
+    assert!(!exists(&mut cx, "welcome-shortcut-section"));
+}
+
+/// No shortcut is stored, which on a platform with global shortcuts
+/// heads the last page "Almost set".
+#[gpui::test]
+fn without_a_global_shortcut_the_last_page_asks_for_the_desktop_shortcut(cx: &mut TestAppContext) {
+    let features = Features {
+        global_shortcut: false,
+        ..Features::ALL
+    };
+    app_on(
+        fake_with(features),
+        &[],
+        &[(SHORTCUT_KEY, ShortcutProblem::Missing)],
+        cx,
+    );
+    let (handle, mut cx) = open(cx);
+    go_to(4, handle, &mut cx);
+
+    assert_eq!(snapshot(handle, &mut cx)["heading"], "You're set");
+    assert!(exists(&mut cx, "welcome-desktop-instruction"));
+    assert!(!exists(&mut cx, "welcome-keys"));
+    assert!(!exists(&mut cx, "welcome-done-problem"));
+    assert!(!exists(&mut cx, "welcome-go-back-to-shortcut"));
+}
+
+#[gpui::test]
+fn without_a_login_item_the_third_page_holds_only_updates(cx: &mut TestAppContext) {
+    let features = Features {
+        login_item: false,
+        ..Features::ALL
+    };
+    let rig = app_on(fake_with(features), &[], &[], cx);
+    let (handle, mut cx) = open(cx);
+    go_to(2, handle, &mut cx);
+    assert_eq!(snapshot(handle, &mut cx)["forward_label"], "Next: Updates");
+
+    go_to(3, handle, &mut cx);
+    assert_eq!(snapshot(handle, &mut cx)["heading"], "Updates");
+    assert!(!exists(&mut cx, "welcome-login-switch"));
+    assert!(exists(&mut cx, "welcome-checks-switch"));
+    assert!(
+        !rig.platform
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("LoginItem::")),
+        "{:?}",
+        rig.platform.calls()
+    );
 }
 
 // =========================================================
@@ -1117,7 +1210,7 @@ fn the_heading_element_carries_the_text_it_is_given() {
 
     let heading = heading(
         Page::Done,
-        Page::Done.heading_for(false),
+        Page::Done.heading_for(false, Features::ALL),
         &Metrics::standard(),
     );
     let mut node = Node::new(Role::Heading);

@@ -7,6 +7,8 @@
 
 use std::time::Duration;
 
+use torchsnap_platform::Features;
+
 use super::model::Page;
 
 impl Page {
@@ -20,20 +22,24 @@ impl Page {
         }
     }
 
-    /// The page's heading when the shortcut works (`shortcut_works`) and
-    /// when it does not. Only the last page tells the two apart.
-    pub fn heading_for(self, shortcut_works: bool) -> &'static str {
+    /// The page's heading on a platform with `features`, when the
+    /// shortcut works (`shortcut_works`) and when it does not. Only the
+    /// last page tells the two apart. Without a login item the third page
+    /// holds only the update switch.
+    pub fn heading_for(self, shortcut_works: bool, features: Features) -> &'static str {
         match self {
+            Self::Choices if !features.login_item => "Updates",
             Self::Done if !shortcut_works => "Almost set",
             other => other.heading(),
         }
     }
 
     /// The label of the forward button, which names the page it leads
-    /// to. The last page has none.
-    pub fn forward_label(self) -> Option<&'static str> {
+    /// to on a platform with `features`. The last page has none.
+    pub fn forward_label(self, features: Features) -> Option<&'static str> {
         match self {
             Self::Welcome => Some("Choose your shortcut"),
+            Self::Shortcut if !features.login_item => Some("Next: Updates"),
             Self::Shortcut => Some("Next: Startup and updates"),
             Self::Choices => Some("Next: Try it"),
             Self::Done => None,
@@ -58,9 +64,15 @@ pub const CHECKS_DESCRIPTION: &str = "Once a day, Torchsnap asks torchsnap.app f
     hand from the menu bar at any time.";
 
 pub const CHOICES_NOTE: &str = "Both can be changed later in Settings.";
+/// The note under the update switch alone, without a login item.
+pub const CHOICES_NOTE_UPDATES_ONLY: &str = "This can be changed later in Settings.";
 
 pub const DONE_BEFORE_KEYS: &str = "Press";
 pub const DONE_AFTER_KEYS: &str = "now to open the launcher.";
+/// The last page's instruction where the app registers no global shortcut
+/// and the desktop's shortcut opens the launcher.
+pub const DONE_DESKTOP_SHORTCUT: &str =
+    "Press the shortcut you set in your desktop to open the launcher.";
 pub const OPEN_LAUNCHER: &str = "Open the launcher";
 pub const GO_BACK_TO_SHORTCUT: &str = "Go back to choose another shortcut";
 
@@ -71,12 +83,12 @@ pub const PAGE_FADE_DURATION: Duration = Duration::from_millis(280);
 ///
 /// The window is not rebuilt between pages, so nothing else tells a
 /// reader that the content changed.
-pub fn announcement(page: Page, shortcut_works: bool) -> String {
+pub fn announcement(page: Page, shortcut_works: bool, features: Features) -> String {
     format!(
         "Page {} of {}: {}",
         page.number(),
         Page::COUNT,
-        page.heading_for(shortcut_works)
+        page.heading_for(shortcut_works, features)
     )
 }
 
