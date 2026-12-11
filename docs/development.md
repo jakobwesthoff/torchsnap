@@ -716,8 +716,9 @@ A new service is a trait plus three implementations, one file each:
   service would.
 - `fake/<service>.rs`, an implementation on the shared `Fake`.
 
-`linux/mod.rs` builds the Linux `Platform` from the services Linux has
-and takes the rest from `Platform::unsupported()`. A service whose code
+`linux::build` in `linux/mod.rs` builds the Linux `Platform` and
+`MainThreadPlatform` from the services Linux has and takes the rest from
+the unsupported ones (ADR 83). A service whose code
 is the same on both systems lives once at the crate root and gets what
 differs as a value: `resources.rs` is the `Resources` of both, and each
 system's `platform()` passes its `InstallLayout` (`Contents/MacOS` with
@@ -763,6 +764,69 @@ checks, Windows included, through `cfg(unix)` and
 `cfg(target_os = "linux")` gating and `Platform::unsupported()`, without
 code written ahead for Windows. Windows gets its own branch when it is
 supported (ADR 78).
+
+### Linux desktops
+
+Linux services differ between desktops, and the code that chooses
+between them is in one place (ADR 83). `LinuxSession`
+(`linux/session.rs`) holds what the desktop session offers the process,
+built once at start; the app fills `display` from GPUI's
+`compositor_name()`. `linux::build` is the only place that chooses a
+Linux implementation. Each implementation that depends on the session
+has `fn from_session(&LinuxSession) -> Option<Self>`, which returns
+`Some` when the session has what it needs.
+
+A Linux service meets a difference between desktops in one of three
+ways, named in the service's module doc:
+
+1. **Value.** Only data differs (a theme name, a path). `linux::build`
+   computes it once from the session and one implementation takes it.
+   Several sources are a list walked by `find_map`.
+2. **Split.** The behaviour differs. One implementation per mechanism,
+   each with `from_session`. `linux::build` takes the first that returns
+   `Some`, in a fixed order: the freedesktop or portal standard, then
+   desktop-specific ways, then the unsupported one.
+3. **Chain.** A fallback that is only known at call time. The method
+   tries its steps in order, each step its own function, at most two
+   steps in one method. A step runs only if the one before cannot have
+   had the effect.
+
+Never:
+
+- a branch on `XDG_CURRENT_DESKTOP` or a desktop name, except where a
+  specification defines its use, and in logs;
+- a read of the desktop session's environment outside
+  `linux/session.rs`;
+- a check of what the session offers outside a `from_session`;
+- a `Features` field set from the session;
+- a trait whose implementations copy a method that does not differ
+  between them.
+
+Looked at again before it lands: a chain that would get a third step or
+reach a second method; an implementation that would copy a sibling's
+method unchanged; a value that would need code instead of data. A commit
+that adds a desktop's way names which of the three it is.
+
+| Service | Way | Implementations |
+|---|---|---|
+| `OverlayWindow` | split | `DialogOverlay` (a display server), `Unsupported` |
+
+### The launcher window
+
+The launcher opens through `OverlayWindow`, which lives in the platform
+crate and knows nothing of GPUI. `creation()` says how the window opens
+(`OverlayCreation::Popup` or `Dialog`), and `place` answers with
+`Placed`: `Done` when the platform moved and sized the window itself,
+`ResizeTo` when the app must size it through GPUI.
+`crates/torchsnap-app/src/shell/overlay.rs` is the one translation of
+both into GPUI. `MacPanelOverlay` opens a pop-up and places it through
+AppKit. `DialogOverlay` opens a dialog without a parent, which Mutter
+centres, and leaves the size to the app; its work area is the window's
+display without GNOME's top bar. On Wayland GPUI learns the window's
+display only after the window is shown. Until then the fit takes the
+tallest display GPUI knows, and the registry places a dialog again when
+the work area of its display turns out lower
+(`refit_when_the_display_shrinks` in `shell/registry.rs`).
 
 ## Searchable lists
 

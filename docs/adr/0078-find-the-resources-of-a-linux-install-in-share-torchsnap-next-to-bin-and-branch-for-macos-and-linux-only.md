@@ -8,6 +8,8 @@ Accepted
 
 Amends [14. Embed the fonts and the Heroicons, resolve shipped files by name and let gadgets name icons the host resolves](0014-embed-the-fonts-and-the-heroicons-resolve-shipped-files-by-name-and-let-gadgets-name-icons-the-host-resolves.md)
 
+Amended by [83. Choose each Linux service's implementation from what the desktop session offers, once at start](0083-choose-each-linux-service-s-implementation-from-what-the-desktop-session-offers-once-at-start.md)
+
 Amended by [85. Ship a renamed bitmap emoji font as a resource file of the Linux install](0085-ship-a-renamed-bitmap-emoji-font-as-a-resource-file-of-the-linux-install.md)
 
 ## Context
