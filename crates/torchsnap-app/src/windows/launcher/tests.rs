@@ -3382,8 +3382,22 @@ fn a_toggle_right_after_a_focus_loss_keeps_the_launcher_hidden(cx: &mut TestAppC
 
     assert!(
         !cx.update(|cx| session::is_visible(cx)),
-        "the toggle that follows the focus loss shows the launcher again"
+        "the toggle that follows the focus loss keeps the launcher hidden"
     );
+}
+
+// Without a desktop shortcut that takes the focus, a toggle right after a
+// focus loss is a new request to show the launcher.
+#[cfg(not(target_os = "linux"))]
+#[gpui::test]
+fn a_toggle_right_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext) {
+    let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+    move_focus_away(cx);
+
+    cx.update(session::toggle);
+    cx.run_until_parked();
+
+    assert!(cx.update(|cx| session::is_visible(cx)));
 }
 
 #[cfg(target_os = "linux")]
