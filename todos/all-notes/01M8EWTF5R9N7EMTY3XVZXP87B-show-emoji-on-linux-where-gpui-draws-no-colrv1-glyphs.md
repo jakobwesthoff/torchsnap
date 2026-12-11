@@ -84,6 +84,17 @@ Read in the crate sources of the locked versions, not run on Linux:
 Suggested order: ship and register the CBDT font in the first release;
 the detection in step 2. Not decided yet.
 
+## Tried in the GNOME VM (2026-12-10)
+
+A debug build of the app in the Fedora 45 GNOME VM, the emoji placed in a string setting that the Settings page shows (the global shortcut and its error text):
+
+- System fonts only (Fedora's COLRv1 `Noto-COLRv1.ttf`): 😀 🎉 👍🏽 🇩🇪 draw nothing, with their advance width kept, so blank space and no tofu. ❤️ draws as the monochrome text heart, ★ as a text glyph.
+- The CBDT `NotoColorEmoji.ttf` in `~/.local/share/fonts` next to the system font: no change. Both faces are named "Noto Color Emoji", and the COLRv1 one wins (`fc-match` returns it too).
+- The CBDT font with the system COLRv1 file moved away: 😀 🎉 draw in colour, 👍🏽 as one thumb in the skin tone, 🇩🇪 as one flag. ❤️ stays the monochrome text heart, so the variation selector U+FE0F does not send it to the emoji font. ZWJ sequences were not tried.
+- At scale 2, 1.5 and 1.25 the colour emoji are sharp.
+
+So the shipped font must win over a system face of the same family name, which a font added next to the system fonts does not do by itself. Whether `TextSystem::add_fonts` behaves differently from the fontconfig case was not tried. Options: give the shipped font its own family name and name it in `font_fallbacks`, or leave a COLRv1-only face out of the fonts the text system loads.
+
 ## Relations
 
 - Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
