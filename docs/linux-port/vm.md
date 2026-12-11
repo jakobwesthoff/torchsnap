@@ -77,12 +77,15 @@ QEMU's VNC server listens on `127.0.0.1:5901` of "mother", with no
 password. It is reachable only through an SSH tunnel:
 
 ```
-ssh -N -L 5901:localhost:5901 mother
+ssh -N -L 5901:localhost:5901 mother.local
 ```
 
-Then in Finder choose Go, Connect to Server and enter
-`vnc://localhost:5901`, or open that address in any VNC viewer. The VNC
-view shares the keyboard and pointer with the agents' QMP input.
+Then connect TigerVNC Viewer (`brew install --cask tigervnc-viewer`) to
+`localhost:5901`. The Screen Sharing app of macOS asks for a password,
+which this server does not have, and fails to connect (tried
+2026-12-10). The tunnel prints `connect failed: Connection refused`
+while the VM is stopped. The VNC view shares the keyboard and pointer
+with the agents' QMP input.
 
 ## Use by agents
 
