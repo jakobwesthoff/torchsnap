@@ -86,3 +86,10 @@ fn the_other_variants_read_as_before() {
         "Tray::show must run on the main thread"
     );
 }
+
+/// A platform built on top of `unsupported()` keeps every feature off
+/// until it names the ones it implements.
+#[test]
+fn an_unsupported_platform_has_no_feature() {
+    assert_eq!(Platform::unsupported().features, Features::NONE);
+}

@@ -21,6 +21,10 @@ platform is built. A sink must be cheap and must not block.
 A failed call returns a `PlatformError` that names the trait method, such
 as `Opener::open_url`, so a log line says what failed.
 
+`Platform::features` says which features the platform has (the Dock, the
+login item, global shortcuts), so the UI leaves out a row for a feature
+that does not exist instead of showing the `Unsupported` error.
+
 ## Getting started
 
 1. Build the real services on macOS, or the ones Linux has with

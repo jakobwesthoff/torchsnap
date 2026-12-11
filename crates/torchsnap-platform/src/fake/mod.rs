@@ -32,8 +32,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::{
-    Alert, DiscoveredApp, HotKey, HotkeyBinding, InstanceRole, KeyCode, MainThreadPlatform,
-    Platform, PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
+    Alert, DiscoveredApp, Features, HotKey, HotkeyBinding, InstanceRole, KeyCode,
+    MainThreadPlatform, Platform, PlatformError, PlatformResult, Rect, Screen, SettingsPane,
+    TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -61,6 +62,9 @@ pub struct FakeState {
     pub calls: Vec<String>,
     /// Operations (`Trait::method`) that fail instead of succeeding.
     pub failing: BTreeSet<&'static str>,
+    /// What [`Fake::platform`] reports, copied when it is called, so a
+    /// test sets it first.
+    pub features: Features,
     pub screens: Vec<Screen>,
     pub cursor: (f64, f64),
     pub scale: f64,
@@ -125,13 +129,14 @@ pub struct FakeState {
 }
 
 impl Default for FakeState {
-    /// One 1440x900 screen with a menu bar, the cursor in its middle, a
-    /// Retina scale and a first instance.
+    /// Every feature, as macOS has, one 1440x900 screen with a menu bar,
+    /// the cursor in its middle, a Retina scale and a first instance.
     fn default() -> Self {
         let frame = Rect::new(0.0, 0.0, 1440.0, 900.0);
         Self {
             calls: Vec::new(),
             failing: BTreeSet::new(),
+            features: Features::ALL,
             screens: vec![Screen {
                 frame,
                 work_area: Rect::new(0.0, 0.0, 1440.0, 875.0),
@@ -191,6 +196,7 @@ impl Fake {
     /// The `Send + Sync` services, all backed by this fake.
     pub fn platform(&self) -> Platform {
         Platform {
+            features: self.state().features,
             opener: Arc::new(self.clone()),
             clipboard: Arc::new(self.clone()),
             login_item: Arc::new(self.clone()),

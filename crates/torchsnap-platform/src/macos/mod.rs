@@ -29,8 +29,8 @@ use std::sync::Arc;
 use objc2::MainThreadMarker;
 
 use crate::{
-    InstallLayout, MainThreadPlatform, Platform, PlatformError, PlatformResult, PlatformSinks,
-    ResourceLookup,
+    Features, InstallLayout, MainThreadPlatform, Platform, PlatformError, PlatformResult,
+    PlatformSinks, ResourceLookup,
 };
 
 /// Whether the calling thread is AppKit's main thread, the one a
@@ -44,6 +44,7 @@ pub(crate) fn is_main_thread() -> bool {
 pub fn platform(sinks: &PlatformSinks) -> Platform {
     let system = Arc::new(system::MacSystemInfo);
     Platform {
+        features: Features::ALL,
         opener: Arc::new(opener::MacOpener),
         clipboard: Arc::new(clipboard::MacClipboard),
         login_item: Arc::new(login_item::MacLoginItem::for_current_process()),

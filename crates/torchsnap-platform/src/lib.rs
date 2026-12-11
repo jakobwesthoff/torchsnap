@@ -18,6 +18,9 @@
 //!   the key event monitor). It is `!Send`; the app keeps it on the GPUI
 //!   foreground, which is the main thread.
 //!
+//! [`Features`] on [`Platform`] tells the UI which features exist, so it
+//! leaves out the rows of the others.
+//!
 //! Events that start in the OS (a hotkey press, a tray click, a second
 //! launch) leave through the sinks in [`PlatformSinks`], given once at
 //! construction. A sink must be cheap and must not block: the app's sinks
@@ -561,9 +564,40 @@ impl PlatformSinks {
     }
 }
 
+/// What this platform offers that the UI shows only where it exists. A
+/// service of a missing feature answers [`PlatformError::Unsupported`]
+/// when called; this tells the UI before that, so it leaves the row out
+/// instead of showing an error. A field exists only where a row or a
+/// start step reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Features {
+    /// A Dock icon the app can show or hide ("Show in Dock").
+    pub dock: bool,
+    /// Launch at login through [`LoginItem`].
+    pub login_item: bool,
+    /// Global shortcuts the app registers itself through [`Hotkeys`] and
+    /// records through [`KeyCapture`].
+    pub global_shortcut: bool,
+}
+
+impl Features {
+    pub const ALL: Self = Self {
+        dock: true,
+        login_item: true,
+        global_shortcut: true,
+    };
+
+    pub const NONE: Self = Self {
+        dock: false,
+        login_item: false,
+        global_shortcut: false,
+    };
+}
+
 /// The `Send + Sync` services.
 #[derive(Clone)]
 pub struct Platform {
+    pub features: Features,
     pub opener: Arc<dyn Opener>,
     pub clipboard: Arc<dyn Clipboard>,
     pub login_item: Arc<dyn LoginItem>,
@@ -590,10 +624,12 @@ pub struct MainThreadPlatform {
 }
 
 impl Platform {
-    /// Every service refuses with [`PlatformError::Unsupported`].
+    /// Every service refuses with [`PlatformError::Unsupported`], and no
+    /// feature exists.
     pub fn unsupported() -> Self {
         let unsupported = Arc::new(unsupported::Unsupported);
         Self {
+            features: Features::NONE,
             opener: unsupported.clone(),
             clipboard: unsupported.clone(),
             login_item: unsupported.clone(),
