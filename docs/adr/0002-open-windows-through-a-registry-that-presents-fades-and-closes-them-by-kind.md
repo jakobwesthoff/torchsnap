@@ -10,6 +10,8 @@ Amends [11. Size the launcher window to its card and place the card in the work 
 
 Amended by [75. Take GPUI from its crates.io releases and open windows on a later turn](0075-take-gpui-from-its-crates-io-releases-and-open-windows-on-a-later-turn.md)
 
+Amended by [81. Draw one title bar for the auxiliary windows](0081-draw-one-title-bar-for-the-auxiliary-windows.md)
+
 ## Context
 
 The tray, the app actions, the host services and the control channel

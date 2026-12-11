@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 Accepted
 
+Amended by [81. Draw one title bar for the auxiliary windows](0081-draw-one-title-bar-for-the-auxiliary-windows.md)
+
 ## Context
 
 GPUI hands an element to assistive technology only when it has an id and
