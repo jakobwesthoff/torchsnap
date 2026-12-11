@@ -219,7 +219,7 @@ headless GNOME session had no keyboard, pointer or Xwayland (see option 2).
 - `~/.cargo/registry/src/*/gpui_renderer_wgpu-0.3.0/src/wgpu_context.rs`,
   `wgpu_renderer.rs`; `gpui_platform_linux-0.3.0/src/linux/wayland.rs`;
   `wgpu-31.0.1/Cargo.toml`.
-- Repo todos: `todos/all-notes/01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-on-two-displays-and-in-alt-tab-on-gnome.md`,
+- Repo todos: `todos/all-notes/01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-in-alt-tab-on-gnome.md`,
   `todos/all-notes/01KPV9HWX9RS2HRDBJCVH1YPWP-register-the-global-shortcut-on-wayland-through-the-globalshortcuts.md`.
 - QEMU virtio-gpu docs: https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html
 - QMP reference: https://www.qemu.org/docs/master/interop/qemu-qmp-ref.html

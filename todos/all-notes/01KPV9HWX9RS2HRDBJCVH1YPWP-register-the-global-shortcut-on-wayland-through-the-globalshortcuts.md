@@ -196,4 +196,4 @@ After the first Linux release ships.
 
 ## Relations
 
-- Relates to: [Check the launcher on two displays and in Alt-Tab on GNOME](01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-on-two-displays-and-in-alt-tab-on-gnome.md), the shortcut path of the first Linux release
+- Relates to: [Check the launcher in Alt-Tab on GNOME](01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-in-alt-tab-on-gnome.md), the shortcut path of the first Linux release

@@ -35,4 +35,4 @@ After the first Linux test build, together with the KDE Plasma test.
 
 ## Relations
 
-- Depends on: [Check the launcher on two displays and in Alt-Tab on GNOME](01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-on-two-displays-and-in-alt-tab-on-gnome.md)
+- Depends on: [Check the launcher in Alt-Tab on GNOME](01KMH12N6QN7N3MTE2ABQP9ZQ9-check-the-launcher-in-alt-tab-on-gnome.md)
