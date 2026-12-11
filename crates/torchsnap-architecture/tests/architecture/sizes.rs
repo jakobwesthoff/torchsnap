@@ -335,9 +335,14 @@ const ALLOWED_SIZE_CONSTANTS: &[(&str, &str, &str)] = &[
         "a sidebar group title's height, which no control step states",
     ),
     (
-        "torchsnap-ui/src/layout/window_chrome.rs",
+        "torchsnap-ui/src/layout/window_chrome/mod.rs",
         "TITLE_HEIGHT",
-        "the title bar's height, which no control step states",
+        "the macOS title bar's height, measured from a real window, which no control step states",
+    ),
+    (
+        "torchsnap-ui/src/layout/window_chrome/mod.rs",
+        "CORNER_RADIUS",
+        "the corner radius of a macOS window, measured from a screenshot, which no step of the metrics states",
     ),
     (
         "torchsnap-app/src/adapters/discovery.rs",

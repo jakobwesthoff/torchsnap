@@ -5,7 +5,10 @@
 //! Stories of the layout components. The sample texts are demo content,
 //! not strings of the product.
 
-use gpui::{AnyElement, App, IntoElement, ParentElement, Styled, Window, div, px};
+use gpui::{
+    AnyElement, App, IntoElement, ParentElement, Styled, Tiling, Window, WindowButton,
+    WindowButtonLayout, WindowControls, div, px,
+};
 
 use super::{Story, sample_text};
 use torchsnap_ui::controls::switch::Switch;
@@ -16,7 +19,7 @@ use torchsnap_ui::layout::row::Row;
 use torchsnap_ui::layout::row_note::RowNote;
 use torchsnap_ui::layout::section::Section;
 use torchsnap_ui::layout::sidebar::{Sidebar, SidebarGroup, SidebarItem};
-use torchsnap_ui::layout::window_chrome::WindowChrome;
+use torchsnap_ui::layout::window_chrome::{Chrome, WindowChrome};
 use torchsnap_ui::prelude::*;
 use torchsnap_ui::theme::IconStep;
 
@@ -36,6 +39,25 @@ pub const STORIES: &[Story] = &[
     Story::new("Sidebar", "long names", sidebar_long_names).sized(240.0, 200.0),
     Story::new("Window chrome", "titled", window_chrome).sized(420.0, 200.0),
     Story::new("Window chrome", "untitled", window_chrome_untitled).sized(420.0, 200.0),
+    Story::new("Window chrome", "client titled", window_chrome_client).sized(420.0, 200.0),
+    Story::new(
+        "Window chrome",
+        "client buttons left",
+        window_chrome_client_left,
+    )
+    .sized(420.0, 200.0),
+    Story::new(
+        "Window chrome",
+        "client untitled",
+        window_chrome_client_untitled,
+    )
+    .sized(420.0, 200.0),
+    Story::new(
+        "Window chrome",
+        "client maximized",
+        window_chrome_client_maximized,
+    )
+    .sized(420.0, 200.0),
 ];
 
 fn banner_error(_: &mut Window, _: &mut App) -> AnyElement {
@@ -256,4 +278,81 @@ fn window_chrome_untitled(_: &mut Window, cx: &mut App) -> AnyElement {
         .h(px(168.))
         .child(WindowChrome::new().child(sample_text("Window content", cx).p(px(16.))))
         .into_any_element()
+}
+
+/// A frame the app draws, as on GNOME: untiled, with the desktop's
+/// buttons on the right unless `layout` puts them elsewhere.
+fn client(layout: WindowButtonLayout, tiling: Tiling, maximized: bool) -> Chrome {
+    Chrome::Client {
+        tiling,
+        layout,
+        controls: WindowControls::default(),
+        maximized,
+    }
+}
+
+const RIGHT: WindowButtonLayout = WindowButtonLayout {
+    left: [None; 3],
+    right: [
+        Some(WindowButton::Minimize),
+        Some(WindowButton::Maximize),
+        Some(WindowButton::Close),
+    ],
+};
+
+fn client_story(chrome: WindowChrome, cx: &App) -> AnyElement {
+    div()
+        .h(px(168.))
+        .child(
+            chrome
+                .on_close(|_, _| {})
+                .child(sample_text("Window content", cx).p(px(16.))),
+        )
+        .into_any_element()
+}
+
+fn window_chrome_client(_: &mut Window, cx: &mut App) -> AnyElement {
+    client_story(
+        WindowChrome::new()
+            .title("Torchsnap")
+            .chrome(client(RIGHT, Tiling::default(), false)),
+        cx,
+    )
+}
+
+/// GNOME's button layout `close,minimize:maximize`.
+fn window_chrome_client_left(_: &mut Window, cx: &mut App) -> AnyElement {
+    let split = WindowButtonLayout {
+        left: [
+            Some(WindowButton::Close),
+            Some(WindowButton::Minimize),
+            None,
+        ],
+        right: [Some(WindowButton::Maximize), None, None],
+    };
+    client_story(
+        WindowChrome::new()
+            .title("Torchsnap")
+            .chrome(client(split, Tiling::default(), false)),
+        cx,
+    )
+}
+
+/// The settings window's bar: no title, floating over the content.
+fn window_chrome_client_untitled(_: &mut Window, cx: &mut App) -> AnyElement {
+    client_story(
+        WindowChrome::new().chrome(client(RIGHT, Tiling::default(), false)),
+        cx,
+    )
+}
+
+/// A maximized window: tiled on every edge, so without margin, corners or
+/// shadow, and its maximize button restores it.
+fn window_chrome_client_maximized(_: &mut Window, cx: &mut App) -> AnyElement {
+    client_story(
+        WindowChrome::new()
+            .title("Torchsnap")
+            .chrome(client(RIGHT, Tiling::tiled(), true)),
+        cx,
+    )
 }
