@@ -15,7 +15,7 @@ import tempfile
 import tomllib
 import unittest
 
-from bundle_fixtures import MANIFEST, REQUIRED, manifest_entries
+from bundle_fixtures import MANIFEST, REQUIRED, manifest_entries, recipe_dependencies
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 TOOL = REPO / "tools/generate-licences"
@@ -46,19 +46,18 @@ class PackagingFilesTest(unittest.TestCase):
         self.assertIn(LICENCES_DESTINATION, REQUIRED.read_text().split())
 
     def test_both_bundle_recipes_generate_the_file_before_assembling(self):
-        for recipe in ("bundle:", "bundle-smoke:"):
-            body = MACOS_RECIPES[MACOS_RECIPES.index(recipe):]
-            self.assertLess(
-                body.index("just stage-rust-licences"), body.index("tools/bundle-app"), recipe
-            )
+        # Dependencies run before the recipe's own lines, which assemble.
+        for recipe in ("bundle", "bundle-smoke"):
+            self.assertIn("bundle-resources", recipe_dependencies(MACOS_RECIPES, recipe), recipe)
+        self.assertIn("stage-rust-licences", recipe_dependencies(BUNDLE_RECIPE, "bundle-resources"))
 
-    def test_the_generation_runs_after_the_builds_that_fetch_the_crates(self):
-        # The run is offline and reads licence texts from the cargo registry.
-        for recipe in ("bundle:", "bundle-smoke:"):
-            body = MACOS_RECIPES[MACOS_RECIPES.index(recipe):]
-            self.assertLess(
-                body.index("cargo build"), body.index("just stage-rust-licences"), recipe
-            )
+    def test_the_generation_fetches_the_crates_of_every_platform_first(self):
+        # The run is offline and reads licence texts from the cargo registry,
+        # and no build has filled it by then.
+        body = BUNDLE_RECIPE[BUNDLE_RECIPE.index("stage-rust-licences:"):].split("\n\n")[0]
+        self.assertLess(body.index("cargo fetch --locked\n"), body.index("tools/generate-licences"))
+        self.assertLess(body.index("cargo fetch --locked --manifest-path gadgets/Cargo.toml"),
+                        body.index("tools/generate-licences"))
 
     def test_the_stage_recipe_writes_where_the_manifest_reads(self):
         path = re.search(r'RUST_LICENCES := "([^"]+)"', BUNDLE_RECIPE).group(1)

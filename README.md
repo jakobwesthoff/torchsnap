@@ -64,9 +64,9 @@ Design rationale for individual subsystems lives in
    among them rustup, jq, git, ripgrep, shellcheck, cargo-about,
    bash 5 or newer (the `/bin/bash` of macOS is 3.2; `brew install
    bash` and put it before `/bin/bash` on `PATH`), Python 3.11 or
-   newer, Xcode with its Metal toolchain, wasm-tools,
-   ImageMagick, curl and uv, and lists how to install the missing
-   ones.
+   newer, wasm-tools, ImageMagick and curl, and on macOS Xcode with
+   its Metal toolchain and uv. It lists how to install the missing ones
+   and fails only for the required tools.
 2. Run `just install`. It generates the gitignored assets the build
    reads (the timezone data and the DuckDuckGo bang database, which it
    downloads), regenerates the tray icon in `assets/tray-icon/` when its
@@ -118,7 +118,7 @@ Common recipes (run `just --list` for the full set):
   unsigned; see [Signing macOS builds](#signing-macos-builds).
 - `just bundle-smoke` does the same with the debug binaries, into
   `target/bundle-smoke/`, and skips the path check. `just fullcycle`
-  ends with it.
+  ends with it. On Linux it only prints that there is no bundle yet.
 - `just build-gadget <name>` rebuilds a single gadget under
   `gadgets/<name>/` and repackages it as `<name>.torchsnap`.
 - `just test-gadget <name>` runs the tests of the gadget under

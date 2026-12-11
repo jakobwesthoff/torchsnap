@@ -215,11 +215,9 @@ audit:
 
 # The last step is `bundle-smoke` (`macos.just`): it assembles a debug
 # bundle and checks it, so a broken assembly shows on every push and not
-# at release time. Signing, notarization and the DMG stay out of it.
+# at release time. Signing, notarization and the DMG stay out of it. The
+# steps are dependencies, so they run in this order and a step that two
+# of them need runs once.
 
 # Run the full quality cycle: format check, lint, test, bundle smoke test
-fullcycle:
-    just fmt-check
-    just lint
-    just test
-    just bundle-smoke
+fullcycle: fmt-check lint test bundle-smoke

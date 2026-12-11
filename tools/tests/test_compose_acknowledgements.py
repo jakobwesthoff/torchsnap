@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import unittest
 
-from bundle_fixtures import MANIFEST, REQUIRED, manifest_entries
+from bundle_fixtures import MANIFEST, REQUIRED, manifest_entries, recipe_dependencies
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 TOOL = REPO / "tools/compose-acknowledgements"
@@ -40,16 +40,10 @@ class PackagingFilesTest(unittest.TestCase):
             self.assertIn(name, shipped)
 
     def test_both_bundle_recipes_compose_it_after_the_crate_licences(self):
-        for recipe in ("bundle:", "bundle-smoke:"):
-            body = MACOS_RECIPES[MACOS_RECIPES.index(recipe):]
-            self.assertLess(
-                body.index("just stage-rust-licences"),
-                body.index("just stage-acknowledgements"),
-                recipe,
-            )
-            self.assertLess(
-                body.index("just stage-acknowledgements"), body.index("tools/bundle-app"), recipe
-            )
+        for recipe in ("bundle", "bundle-smoke"):
+            self.assertIn("bundle-resources", recipe_dependencies(MACOS_RECIPES, recipe), recipe)
+        resources = recipe_dependencies(BUNDLE_RECIPE, "bundle-resources")
+        self.assertLess(resources.index("stage-rust-licences"), resources.index("stage-acknowledgements"))
 
     def test_the_stage_recipe_writes_where_the_manifest_reads(self):
         path = re.search(r'ACKNOWLEDGEMENTS := "([^"]+)"', BUNDLE_RECIPE).group(1)

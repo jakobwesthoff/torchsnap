@@ -644,7 +644,8 @@ no pack build there.
 ## Licences of the Rust crates
 
 `just bundle` and `just bundle-smoke` run `just stage-rust-licences`
-after their builds. It calls `tools/generate-licences`, which runs
+before their builds, as part of the resources they depend on. It fetches
+the crates of every platform first, since cargo-about runs offline, then calls `tools/generate-licences`, which runs
 cargo-about for the app crate and the `gadgets/` workspace and writes
 `target/licences/rust-crates.txt`, shipped as
 `licenses/Rust-crates.txt` (ADR 42). `just install` installs the pinned

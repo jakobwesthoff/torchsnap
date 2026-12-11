@@ -21,7 +21,7 @@ BUNDLE_OUT := "target/bundle"
 
 # Build the release binary and assemble Torchsnap.app (macOS)
 [macos]
-bundle:
+bundle: bundle-resources
     #!/usr/bin/env bash
     set -euo pipefail
 
@@ -55,14 +55,7 @@ bundle:
     # binary's directory.
     helpers=$(tools/list-helpers --cargo-args)
     read -ra helpers <<< "$helpers"
-    just stage-bundled-gadgets
-    just stage-mascot-pack
     CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap "${helpers[@]}"
-
-    # After the builds: the generation reads licence texts from the cargo
-    # registry only, which the builds have filled.
-    just stage-rust-licences
-    just stage-acknowledgements
 
     tools/bundle-app \
         --binary "$target_dir/release/torchsnap" \
@@ -84,7 +77,7 @@ bundle:
 
 # Assemble an unsigned debug bundle and check it (macOS)
 [macos]
-bundle-smoke:
+bundle-smoke: bundle-resources
     #!/usr/bin/env bash
     set -euo pipefail
 
@@ -97,14 +90,7 @@ bundle-smoke:
 
     helpers=$(tools/list-helpers --cargo-args)
     read -ra helpers <<< "$helpers"
-    just stage-bundled-gadgets
-    just stage-mascot-pack
     cargo build -p torchsnap-app --bin torchsnap "${helpers[@]}"
-
-    # After the builds: the generation reads licence texts from the cargo
-    # registry only, which the builds have filled.
-    just stage-rust-licences
-    just stage-acknowledgements
 
     tools/bundle-app \
         --binary target/debug/torchsnap \
