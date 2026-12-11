@@ -21,6 +21,16 @@ The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` an
 - The auxiliary windows (settings, console, welcome, update) use native title bars through `TitlebarOptions` (ADR 0002). Check on GNOME that the native bar looks right and that the welcome window, which cannot be closed before it finished, has no usable close button.
 - Step 2: GPUI has `WindowKind::LayerShell` under its `wayland` feature, for KDE Plasma and wlroots compositors. On X11 a PopUp is an override-redirect window, where focus and stacking differ again.
 
+## Focus on Wayland
+
+The launcher is shown in three ways on Linux: by the global shortcut, by a further start of the app (the single-instance forward) and by a custom keyboard shortcut that runs the executable. In each case the running instance must take the keyboard focus, which Mutter grants only with an `xdg_activation_v1` token from a recent user action. Read in the GPUI 0.3.0 source on 2026-12-10, not tried:
+
+- GPUI takes a token only from its own environment at start, for its first window (`take_startup_activation_token_from_environment` in `gpui_platform_linux-0.3.0/src/linux/wayland/client.rs`).
+- `Window::activate` asks for a fresh token of its own (`wayland/window.rs`, `fn activate`). Without a recent input in the app, its own comment says, KWin and Mutter only mark the window as demanding attention.
+- GPUI has no call that activates a window with a token from outside. A token forwarded by a second start, or handed over by the GlobalShortcuts portal's `Activated` signal (not checked), cannot reach the window without a change to GPUI.
+
+First test in the GNOME VM: does Mutter focus the launcher anyway when the window is mapped anew on `show`? If not, the options are an upstream change to GPUI that accepts a token for `activate`, or a patch carried on the dependency.
+
 ## Testing targets
 
 - GNOME on Wayland (the Fedora VM). First.

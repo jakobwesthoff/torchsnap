@@ -19,9 +19,13 @@ A second start on Linux hands its arguments and working directory to the running
 - An endpoint (a socket) in `$XDG_RUNTIME_DIR`, with a peer uid check like the macOS one (`check_peer`).
 - The control socket's Linux location is the same question, so the todo linked below decides both together.
 - Bringing the launcher in front is the work of the launcher todo. This todo ends where `windows::launcher::session::show` is called.
+- The macOS service (`crates/torchsnap-platform/src/macos/single_instance.rs`) is a plain Unix socket with one JSON line per launch. Only two parts are macOS-specific: the fallback directory comes from `confstr(_CS_DARWIN_USER_TEMP_DIR)`, and the peer check calls `getpeereid`. Move the socket code into a module both platforms share and keep only the location and the peer check per platform (on Linux `$XDG_RUNTIME_DIR/torchsnap/` and `SO_PEERCRED`; `sun_path` holds 108 bytes there).
+- Forward the activation token with the launch. GNOME starts the second process with `XDG_ACTIVATION_TOKEN` (X11: `DESKTOP_STARTUP_ID`), and only that token lets a window take the focus under Wayland. The second process exits right away, so `ForwardedLaunch` has to carry the token to the running instance. Whether the running instance can use it is the focus question of the launcher todo.
+- The same path can serve as the global shortcut on desktops without the GlobalShortcuts portal, or as its fallback: a custom keyboard shortcut of the desktop runs the executable, which forwards the launch, in place of the Tauri build's `socat` call to the control socket (Jakob, 2026-12-10). Whether that needs an option such as `--show` or a plain start is enough is open.
 
 ## Open questions
 
+- Whether the running instance can take the focus with a forwarded token (see the launcher todo, "Focus on Wayland"). Test it in the GNOME VM first.
 - Snap and Flatpak block the endpoint unless the manifest declares it (the file type todo for deb and rpm has the details). Not relevant for an AppImage or a tarball.
 
 ## Relations
