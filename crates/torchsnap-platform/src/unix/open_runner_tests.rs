@@ -75,6 +75,38 @@ impl Recorder {
 }
 
 #[test]
+fn a_command_gets_the_home_directory_as_its_working_directory() {
+    let command = in_home_directory(Command::new("true"), Some(Path::new("/home/ada")));
+
+    assert_eq!(command.get_current_dir(), Some(Path::new("/home/ada")));
+}
+
+#[test]
+fn a_command_keeps_its_working_directory_where_home_is_unknown() {
+    let command = in_home_directory(Command::new("true"), None);
+
+    assert_eq!(command.get_current_dir(), None);
+}
+
+#[test]
+fn a_program_of_the_walk_runs_in_the_home_directory() {
+    let Some(home) = std::env::home_dir() else {
+        return;
+    };
+    let dir = tempfile::tempdir().expect("a temporary directory is created");
+    let program = script(dir.path(), "where", "pwd -P > \"$0.cwd\"\n");
+
+    run(&program, &OpenLimit::default()).expect("the program succeeds");
+
+    let ran_in = std::fs::read_to_string(dir.path().join("where.cwd"))
+        .expect("the program recorded its directory");
+    assert_eq!(
+        Path::new(ran_in.trim()),
+        home.canonicalize().expect("home exists")
+    );
+}
+
+#[test]
 fn a_missing_program_is_reported_as_could_not_start() {
     let dir = tempfile::tempdir().expect("a temp dir");
     let error = run(&dir.path().join("open"), &OpenLimit::none()).expect_err("no such program");

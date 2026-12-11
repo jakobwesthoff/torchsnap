@@ -11,6 +11,11 @@
 //! network volume or a launch that hangs can hold it. A run with a limit
 //! looks at the program and at its limit every `POLL_INTERVAL`. What the
 //! program has already started goes on in any case.
+//!
+//! The program, and so the app or file viewer it starts, runs in the
+//! user's home directory. Torchsnap's own working directory is whatever
+//! its starter left it in, and a terminal opened from the launcher would
+//! otherwise start there.
 
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::Path;
@@ -55,7 +60,9 @@ pub(crate) fn run_until_one_succeeds(
     at_limit: AtLimit,
 ) -> anyhow::Result<()> {
     let mut failures = Vec::new();
+    let home = std::env::home_dir();
     for command in commands {
+        let command = in_home_directory(command, home.as_deref());
         let name = program_name(&command);
         match run_within(command, limit, at_limit)? {
             Ended::Succeeded => return Ok(()),
@@ -79,6 +86,15 @@ pub(crate) fn run_until_one_succeeds(
             anyhow::bail!("{}", each.join("; "))
         }
     }
+}
+
+/// `command` set to run in `home`. Without a home directory it keeps the
+/// working directory it has.
+fn in_home_directory(mut command: Command, home: Option<&Path>) -> Command {
+    if let Some(home) = home {
+        command.current_dir(home);
+    }
+    command
 }
 
 /// How a program that ran to its end ended.
