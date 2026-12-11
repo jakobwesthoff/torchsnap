@@ -5,7 +5,7 @@
 //! The hidden `--check-helpers` mode.
 //!
 //! `tools/verify-bundle --check-helpers` runs the app in this mode, for
-//! `just bundle`, `just bundle-smoke`, `just verify-signed`, the release
+//! `just bundle`, `just bundle-smoke`, the signing recipes, the release
 //! build and the update rehearsal. It starts the compile helper as a
 //! gadget's compile does and maps and runs what the helper compiled, in a
 //! temporary directory. A helper that is missing, does not start, was

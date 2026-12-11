@@ -72,19 +72,11 @@ test-unit crate *args:
     shift
     cargo test -p "$crate" --lib "$@"
 
-# Build once, then run the named tests `runs` times, e.g. `just test-repeat 10 torchsnap-base paths::tests::platform_resolves_known_variables`
-[positional-arguments]
-test-repeat runs target-or-crate +names:
-    tools/test-repeat "$@"
-
-# Check that the root workspace compiles, tests and examples included
-check-workspace:
-    cargo check --workspace --all-targets
-
 # Lint the root workspace (clippy in debug and release, the colour-literal scan, the test-support check, then rustdoc)
 lint-workspace: lint-workspace-clippy lint-workspace-release lint-workspace-colours lint-workspace-test-features lint-workspace-docs
 
 # Lint the root workspace with clippy, including test targets
+[private]
 lint-workspace-clippy:
     cargo clippy --workspace --all-targets -- -D warnings
 
@@ -98,6 +90,7 @@ lint-workspace-clippy:
 # changed file names `debug_assertions`, and run it once per round.
 
 # Lint the library and binary targets of the root workspace in the release profile
+[private]
 lint-workspace-release:
     cargo clippy --workspace --release -- -D warnings
 
@@ -110,6 +103,7 @@ lint-workspace-release:
 # nothing matches, which is the pass.
 
 # Fail on colour literals outside the theme of the GPUI crates
+[private]
 lint-workspace-colours:
     #!/usr/bin/env bash
     set -uo pipefail
@@ -142,6 +136,7 @@ lint-workspace-colours:
 # left out, since `--all-features` would turn on its own `test-support`.
 
 # Fail when a build without dev-dependencies enables a crate's test-support feature
+[private]
 lint-workspace-test-features:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -166,16 +161,9 @@ lint-workspace-test-features:
 # allow `rustdoc::private_intra_doc_links` in their manifests.
 
 # Build the root workspace's docs, private items included, with rustdoc warnings denied
+[private]
 lint-workspace-docs:
     RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
-
-# Format the root workspace (cargo fmt)
-fmt-workspace:
-    cargo fmt --all
-
-# Check the root workspace's formatting
-fmt-check-workspace:
-    cargo fmt --all --check
 
 # The screenshot tests of the stories and windows, light and dark, against
 # the tracked references (`tests/references/` of each crate), as nextest

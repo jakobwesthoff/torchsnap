@@ -1147,7 +1147,7 @@ stands next to the buttons, as in the screenshots, not in the middle.
 
 ## Test executables and kache
 
-`just test-target`, `just test-unit` and `just test-repeat` build only the
+`just test-target`, `just test-unit` and `tools/test-repeat` build only the
 test executable a run needs, and `just test-affected` runs only the
 crates a change reaches; the README's [Building and testing
 efficiently](../README.md#building-and-testing-efficiently) has the

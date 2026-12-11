@@ -234,7 +234,7 @@ Record decisions in `docs/adr/`:
   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in `release.env`);
   `release-build` sources the file in a subshell for the steps that need
   it and passes the key by path.
-- Everyday builds make no update archive. `just rehearse-update` tries
+- Everyday builds make no update archive. `tools/update-rehearsal` tries
   an update on this Mac with a throwaway key and a feed on 127.0.0.1; it
   needs a build with the `test-update-trust` feature, which no release
   recipe enables (ADR 0025). `TORCHSNAP_UPDATE_INTERVAL` (seconds)

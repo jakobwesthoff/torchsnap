@@ -21,6 +21,7 @@ REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 TOOL = REPO / "tools/generate-licences"
 ABOUT_TOML = REPO / "packaging/licences/about.toml"
 BUNDLE_RECIPE = (REPO / "just/bundle.just").read_text()
+MACOS_RECIPES = (REPO / "just/macos.just").read_text()
 PIN = REPO / "packaging/licences/cargo-about-version"
 LICENCES_SOURCE = "target/licences/rust-crates.txt"
 LICENCES_DESTINATION = "licenses/Rust-crates.txt"
@@ -46,7 +47,7 @@ class PackagingFilesTest(unittest.TestCase):
 
     def test_both_bundle_recipes_generate_the_file_before_assembling(self):
         for recipe in ("bundle:", "bundle-smoke:"):
-            body = BUNDLE_RECIPE[BUNDLE_RECIPE.index(recipe):]
+            body = MACOS_RECIPES[MACOS_RECIPES.index(recipe):]
             self.assertLess(
                 body.index("just stage-rust-licences"), body.index("tools/bundle-app"), recipe
             )
@@ -54,7 +55,7 @@ class PackagingFilesTest(unittest.TestCase):
     def test_the_generation_runs_after_the_builds_that_fetch_the_crates(self):
         # The run is offline and reads licence texts from the cargo registry.
         for recipe in ("bundle:", "bundle-smoke:"):
-            body = BUNDLE_RECIPE[BUNDLE_RECIPE.index(recipe):]
+            body = MACOS_RECIPES[MACOS_RECIPES.index(recipe):]
             self.assertLess(
                 body.index("cargo build"), body.index("just stage-rust-licences"), recipe
             )

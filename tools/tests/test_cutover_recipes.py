@@ -139,7 +139,7 @@ class GadgetBuildGateTest(unittest.TestCase):
     # the arguments cargo gets for it.
     RECIPES = {"test-workspace": ("tools/nextest run --workspace",
                                   "nextest run --workspace --no-fail-fast"),
-               "coverage-crates": ("cargo llvm-cov --workspace --no-report",
+               "coverage": ("cargo llvm-cov --workspace --no-report",
                                    "llvm-cov --workspace --no-report")}
 
     def dry_run(self, recipe):
@@ -194,7 +194,7 @@ class GadgetBuildGateTest(unittest.TestCase):
 
 class BundleSmokeTest(unittest.TestCase):
     def setUp(self):
-        self.body = recipe_body(text("just/bundle.just"), "bundle-smoke")
+        self.body = recipe_body(text("just/macos.just"), "bundle-smoke")
 
     def test_it_stages_the_gadgets_before_the_build(self):
         # The gadget archives are compiled into the resources the bundle

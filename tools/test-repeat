@@ -5,7 +5,6 @@
 
 #
 # Build one test executable, then run chosen tests of it several times.
-# `just test-repeat` calls it.
 #
 # Thread, timer and ordering tests need many runs to show a flaw. A
 # `cargo test` per run would check the build each time and link again

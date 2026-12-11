@@ -2,7 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for the bang data recipes of just/bangs.just. The recipes run in
+# Tests for the bang data recipes of just/assets.just. The recipes run in
 # a scratch directory against a local HTTP server, so no test needs the
 # network. The server answers with whatever the test sets.
 

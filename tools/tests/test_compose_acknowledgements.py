@@ -16,6 +16,7 @@ from bundle_fixtures import MANIFEST, REQUIRED, manifest_entries
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 TOOL = REPO / "tools/compose-acknowledgements"
 BUNDLE_RECIPE = (REPO / "just/bundle.just").read_text()
+MACOS_RECIPES = (REPO / "just/macos.just").read_text()
 SOURCE = "target/acknowledgements/ACKNOWLEDGEMENTS.txt"
 DESTINATION = "ACKNOWLEDGEMENTS.txt"
 
@@ -40,7 +41,7 @@ class PackagingFilesTest(unittest.TestCase):
 
     def test_both_bundle_recipes_compose_it_after_the_crate_licences(self):
         for recipe in ("bundle:", "bundle-smoke:"):
-            body = BUNDLE_RECIPE[BUNDLE_RECIPE.index(recipe):]
+            body = MACOS_RECIPES[MACOS_RECIPES.index(recipe):]
             self.assertLess(
                 body.index("just stage-rust-licences"),
                 body.index("just stage-acknowledgements"),

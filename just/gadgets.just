@@ -84,6 +84,7 @@ package-gadget name:
 # recompile the app for a gadget build that changed nothing (ADR 31).
 
 # Stage whitelisted gadgets into target/bundled-gadgets/ for the app bundle
+[private]
 stage-bundled-gadgets:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -191,6 +192,7 @@ fmt-wit:
     mv "$wit/torchsnap-gadget.wit.new" "$wit/torchsnap-gadget.wit"
 
 # Check WIT formatting without writing
+[private]
 fmt-check-wit:
     #!/usr/bin/env bash
     set -euo pipefail

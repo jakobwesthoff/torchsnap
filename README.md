@@ -171,14 +171,14 @@ edit. After a one-file change in `torchsnap-app`, that is 43 s and
 0.49 GB written to the disk; building only the executable of one
 integration test (`crash_hook`) is 2 s and 0.11 GB. Running all tests of
 both workspaces writes another 1.63 GB (temporary directories and
-SQLite files). Three recipes build only what a run needs, and a fourth
-runs only the crates a change reaches:
+SQLite files). Two recipes and one tool build only what a run needs, and a
+third recipe runs only the crates a change reaches:
 
 | You want | Run | It calls |
 |---|---|---|
 | One integration test file or directory of `crates/*/tests/` | `just test-target crash_hook` | `cargo test --workspace --test crash_hook` |
 | The unit tests of one crate | `just test-unit torchsnap-ui keys::` | `cargo test -p torchsnap-ui --lib keys::` |
-| The same tests many times, for ordering, thread and timer tests | `just test-repeat 10 torchsnap-base paths::tests::platform_recognizes_own_variables` | `tools/test-repeat` |
+| The same tests many times, for ordering, thread and timer tests | `tools/test-repeat 10 torchsnap-base paths::tests::platform_recognizes_own_variables` | `cargo test --no-run`, then the test executable once per run |
 | The tests of the crates a change reaches | `just test-affected torchsnap-ui` | `cargo nextest run --workspace -E 'rdeps(torchsnap-ui)'` |
 | Everything, as `just fullcycle` does | `just test` | `cargo nextest run --workspace`, `cargo test --workspace --doc` and the gadget and tool tests |
 
@@ -219,12 +219,12 @@ tests of one crate after touching its `lib.rs`, `just test-unit` and
 | `torchsnap-base` | 2 s, 0.01 GB | 106 s, 1.28 GB |
 | `torchsnap-ui` | 18 s, 0.12 GB | 50 s, 0.40 GB |
 
-`just test-repeat <runs> <crate-or-test> <test name>...` builds with
+`tools/test-repeat <runs> <crate-or-test> <test name>...` builds with
 cargo once, then starts the test executable `runs` times with
 `--exact` and the names, so each run executes only those tests. A
 crate name under `crates/` selects its unit tests, any other name an
 integration test. Name the tests in full, as `cargo test -- --list`
-prints them. The recipe prints each run as passed or failed with the
+prints them. The tool prints each run as passed or failed with the
 failing test names and exits 1 when a run failed. Repeating whole modules
 instead is costly: one ten-run loop over a module of 238 tests wrote
 2.76 GB. The executable starts in the package directory with
@@ -356,20 +356,20 @@ password) and `APPLE_TEAM_ID`.
 ### Checking a build
 
 ```sh
-just verify-signed --stapled
+tools/verify-bundle target/bundle/Torchsnap.app --signed --check-helpers --stapled
 codesign -dv --entitlements - target/bundle/Torchsnap.app
 syspolicy_check distribution target/bundle/Torchsnap.app
 ```
 
-`just verify-signed` runs `tools/verify-bundle --signed
---check-helpers`: the signature verifies deeply and strictly, the
-hardened runtime flag is set, and the two entitlements are present.
+`tools/verify-bundle --signed --check-helpers` checks that the
+signature verifies deeply and strictly, that the hardened runtime flag
+is set and that the two entitlements are present.
 Each helper executable in `Contents/MacOS` carries its own signature
 with the identifier `packaging/helpers.toml` gives it, the hardened
 runtime and no entitlements. The app then runs its hidden
 `--check-helpers` mode, which compiles a small component in the compile
 helper and runs the result. `--stapled` also validates the ticket.
-`just bundle-verify` checks an unsigned bundle.
+Without `--signed` it checks an unsigned bundle.
 
 A signed build shows `flags=0x10002(adhoc,runtime)` for ad-hoc or
 `flags=0x10000(runtime)` for Developer ID, plus the two entitlements.
@@ -537,7 +537,7 @@ macOS the update needs and downloads nothing.
 
 ### Trying an update on this Mac
 
-`just rehearse-update` runs a whole self-update on this Mac without a
+`tools/update-rehearsal` runs a whole self-update on this Mac without a
 password, without writing to `/Applications` and without touching the real
 profile. `tools/update-rehearsal` creates a scratch directory with:
 

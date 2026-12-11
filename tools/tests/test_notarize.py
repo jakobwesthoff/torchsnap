@@ -2,8 +2,8 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for tools/notarize and the recipes of just/sign.just and
-# just/dmg.just. A stub
+# Tests for tools/notarize and the signing and DMG recipes of
+# just/macos.just. A stub
 # `xcrun` first on PATH stands in for Apple: it records its arguments
 # and answers `notarytool submit` with the verdict the test asks for, so
 # the credential and status logic runs without the notary service.
@@ -222,12 +222,12 @@ class EntitlementsTest(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("just") and shutil.which("codesign"), "needs just and codesign")
 class SignRecipesTest(StubbedCase, fx.BundleCase):
-    """Run the recipes of just/sign.just on a bundle of a stub binary."""
+    """Run the signing recipes of just/macos.just on a bundle of a stub binary."""
 
     def setUp(self):
         fx.BundleCase.setUp(self)
         StubbedCase.setUp(self)
-        # `verify-signed` runs the app's `--check-helpers` mode, which a
+        # `verify_signed` runs the app's `--check-helpers` mode, which a
         # stub passes by exiting 0.
         self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=0))
 
@@ -237,23 +237,29 @@ class SignRecipesTest(StubbedCase, fx.BundleCase):
             cwd=REPO, capture_output=True, text=True, env=self.env(**env),
         )
 
-    def test_just_lists_the_three_recipes(self):
+    def verify_signed(self):
+        return subprocess.run(
+            [str(REPO / "tools/verify-bundle"), str(self.app), "--signed", "--check-helpers"],
+            cwd=REPO, capture_output=True, text=True,
+        )
+
+    def test_just_lists_the_two_recipes(self):
         summary = subprocess.run(
             ["just", "--summary"], cwd=REPO, capture_output=True, text=True, check=True
         ).stdout.split()
-        for recipe in ("sign-bundle", "notarize-app", "verify-signed"):
+        for recipe in ("sign-bundle", "notarize-app"):
             self.assertIn(recipe, summary)
 
     def test_an_ad_hoc_signature_passes_the_signed_verification(self):
         signed = self.just("sign-bundle")
         self.assertEqual(signed.returncode, 0, signed.stderr)
-        verified = self.just("verify-signed")
+        verified = self.verify_signed()
         self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
 
     def test_the_signed_verification_runs_the_helper_check(self):
         self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=1))
         self.just("sign-bundle")
-        verified = self.just("verify-signed")
+        verified = self.verify_signed()
         self.assertNotEqual(verified.returncode, 0)
         self.assertIn("--check-helpers mode exits 1", verified.stdout + verified.stderr)
 
@@ -270,8 +276,8 @@ class SignRecipesTest(StubbedCase, fx.BundleCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("just bundle", result.stderr)
 
-    def test_an_unsigned_bundle_fails_verify_signed(self):
-        self.assertNotEqual(self.just("verify-signed").returncode, 0)
+    def test_an_unsigned_bundle_fails_the_signed_verification(self):
+        self.assertNotEqual(self.verify_signed().returncode, 0)
 
     def test_notarize_app_skips_an_ad_hoc_bundle(self):
         self.just("sign-bundle")
@@ -309,7 +315,7 @@ exit 3
 
 @unittest.skipUnless(shutil.which("just") and shutil.which("codesign"), "needs just and codesign")
 class DmgRecipesTest(StubbedCase):
-    """Run the signing and notarizing recipes of just/dmg.just on a stand-in DMG."""
+    """Run the signing and notarizing recipes of just/macos.just on a stand-in DMG."""
 
     def setUp(self):
         StubbedCase.setUp(self)
