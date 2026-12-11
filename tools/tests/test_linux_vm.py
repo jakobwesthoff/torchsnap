@@ -115,28 +115,29 @@ class MessageCase(unittest.TestCase):
         )
 
     def test_pointer_position_is_scaled_to_the_tablet_range(self):
-        events = qmp.click_events(0, 0, "left", 1920, 1080)
-        self.assertEqual(events[0]["data"], {"axis": "x", "value": 0})
-        self.assertEqual(events[1]["data"], {"axis": "y", "value": 0})
-        events = qmp.click_events(1919, 1079, "left", 1920, 1080)
-        self.assertEqual(events[0]["data"]["value"], 32767)
-        self.assertEqual(events[1]["data"]["value"], 32767)
+        move = qmp.click_steps(0, 0, "left", 1920, 1080)[0]
+        self.assertEqual(move[0]["data"], {"axis": "x", "value": 0})
+        self.assertEqual(move[1]["data"], {"axis": "y", "value": 0})
+        move = qmp.click_steps(1919, 1079, "left", 1920, 1080)[0]
+        self.assertEqual(move[0]["data"]["value"], 32767)
+        self.assertEqual(move[1]["data"]["value"], 32767)
 
-    def test_click_moves_then_presses_then_releases(self):
-        events = qmp.click_events(960, 540, "right", 1920, 1080)
-        self.assertEqual([event["type"] for event in events], ["abs", "abs", "btn", "btn"])
-        self.assertEqual(events[2]["data"], {"down": True, "button": "right"})
-        self.assertEqual(events[3]["data"], {"down": False, "button": "right"})
+    def test_click_moves_then_presses_then_releases_in_separate_steps(self):
+        # GNOME takes a press and a release in one batch for no click.
+        move, press, release = qmp.click_steps(960, 540, "right", 1920, 1080)
+        self.assertEqual([event["type"] for event in move], ["abs", "abs"])
+        self.assertEqual(press, [{"type": "btn", "data": {"down": True, "button": "right"}}])
+        self.assertEqual(release, [{"type": "btn", "data": {"down": False, "button": "right"}}])
 
     def test_click_outside_the_screen_is_refused(self):
         with self.assertRaises(qmp.UsageError):
-            qmp.click_events(1920, 0, "left", 1920, 1080)
+            qmp.click_steps(1920, 0, "left", 1920, 1080)
         with self.assertRaises(qmp.UsageError):
-            qmp.click_events(-1, 0, "left", 1920, 1080)
+            qmp.click_steps(-1, 0, "left", 1920, 1080)
 
     def test_unknown_button_is_refused(self):
         with self.assertRaises(qmp.UsageError):
-            qmp.click_events(1, 1, "thumb", 1920, 1080)
+            qmp.click_steps(1, 1, "thumb", 1920, 1080)
 
     def test_png_size_reads_the_header(self):
         # Signature, then the IHDR chunk: length, type, width, height.

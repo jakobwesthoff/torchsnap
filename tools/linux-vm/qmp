@@ -41,6 +41,10 @@ TABLET_MAX = 0x7FFF
 # repeat and the compositor's input queue drop or reorder fast strokes.
 TYPE_DELAY_SECONDS = 0.02
 
+# Pause after each step of a click. 80 ms between move, press and release
+# gave a click in GNOME every time (tried 2026-12-11).
+CLICK_STEP_SECONDS = 0.08
+
 
 class UsageError(Exception):
     """The call names a key, button or position that does not exist."""
@@ -168,8 +172,10 @@ def png_size(data):
     return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
 
 
-def click_events(x, y, button, width, height):
-    """input-send-event events: move the tablet, press, release."""
+def click_steps(x, y, button, width, height):
+    """The input-send-event batches of a click: move the tablet, press,
+    release. Each goes out on its own, CLICK_STEP_SECONDS apart: GNOME
+    takes a press and a release in one batch for no click at all."""
     if button not in ("left", "middle", "right"):
         raise UsageError(f"unknown mouse button: {button!r}")
     if not (0 <= x < width and 0 <= y < height):
@@ -179,10 +185,12 @@ def click_events(x, y, button, width, height):
         return value * TABLET_MAX // (size - 1)
 
     return [
-        {"type": "abs", "data": {"axis": "x", "value": scale(x, width)}},
-        {"type": "abs", "data": {"axis": "y", "value": scale(y, height)}},
-        {"type": "btn", "data": {"down": True, "button": button}},
-        {"type": "btn", "data": {"down": False, "button": button}},
+        [
+            {"type": "abs", "data": {"axis": "x", "value": scale(x, width)}},
+            {"type": "abs", "data": {"axis": "y", "value": scale(y, height)}},
+        ],
+        [{"type": "btn", "data": {"down": True, "button": button}}],
+        [{"type": "btn", "data": {"down": False, "button": button}}],
     ]
 
 
@@ -270,9 +278,9 @@ def main(argv):
             client.execute(screendump_command(dump))
             with open(dump, "rb") as file:
                 width, height = png_size(file.read(24))
-            events = click_events(x, y, button, width, height)
-            client.execute({"execute": "input-send-event", "arguments": {"events": events[:2]}})
-            client.execute({"execute": "input-send-event", "arguments": {"events": events[2:]}})
+            for events in click_steps(x, y, button, width, height):
+                client.execute({"execute": "input-send-event", "arguments": {"events": events}})
+                time.sleep(CLICK_STEP_SECONDS)
     elif verb == "command" and len(args) == 1:
         with Client(path) as client:
             print(json.dumps(client.execute({"execute": args[0]})))
