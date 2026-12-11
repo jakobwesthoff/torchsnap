@@ -17,7 +17,6 @@ pub mod icons;
 pub mod key_capture;
 pub mod login_item;
 pub mod opener;
-pub mod resources;
 pub mod scripts;
 pub mod settings_discovery;
 pub mod single_instance;
@@ -31,7 +30,10 @@ use std::sync::Arc;
 use objc2::MainThreadMarker;
 
 use crate::unsupported::Unsupported;
-use crate::{MainThreadPlatform, Platform, PlatformError, PlatformResult, PlatformSinks};
+use crate::{
+    InstallLayout, MainThreadPlatform, Platform, PlatformError, PlatformResult, PlatformSinks,
+    ResourceLookup,
+};
 
 /// Whether the calling thread is AppKit's main thread, the one a
 /// `MainThreadMarker` proves. Calls that block on the system assert that
@@ -49,7 +51,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         clipboard: Arc::new(clipboard::MacClipboard),
         login_item: Arc::new(login_item::MacLoginItem::for_current_process()),
         appearance: Arc::new(appearance::MacAppearance::new()),
-        resources: Arc::new(resources::MacResources::new()),
+        resources: Arc::new(ResourceLookup::for_process(InstallLayout::APP_BUNDLE)),
         single_instance: attached_single_instance(sinks, &unsupported),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
         app_discovery: Arc::new(app_discovery::MacAppDiscovery),

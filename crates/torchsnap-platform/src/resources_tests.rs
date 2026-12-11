@@ -4,7 +4,6 @@
 
 use super::*;
 use std::fs;
-use std::path::Path;
 
 /// `<root>/Torchsnap.app/Contents/{MacOS/torchsnap,Resources/<names>}`.
 fn bundle(root: &Path, names: &[ResourceName]) -> PathBuf {
@@ -38,7 +37,7 @@ fn checkout(root: &Path, names: &[ResourceName]) -> PathBuf {
 fn the_bundle_of_the_running_binary_is_found() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let exe = bundle(tmp.path(), &[ResourceName::Mascots]);
-    let resources = MacResources::with_places(None, Some(exe), None);
+    let resources = ResourceLookup::with_places(InstallLayout::APP_BUNDLE, None, Some(exe), None);
     let dir = tmp.path().join("Torchsnap.app/Contents/Resources");
     assert_eq!(resources.resource_dir(), Some(dir.clone()));
     assert_eq!(
@@ -52,7 +51,7 @@ fn a_binary_outside_a_bundle_has_no_resource_dir() {
     let tmp = tempfile::tempdir().expect("tempdir");
     fs::create_dir_all(tmp.path().join("target/debug")).expect("create dir");
     let exe = tmp.path().join("target/debug/torchsnap");
-    let resources = MacResources::with_places(None, Some(exe), None);
+    let resources = ResourceLookup::with_places(InstallLayout::APP_BUNDLE, None, Some(exe), None);
     assert_eq!(resources.resource_dir(), None);
 }
 
@@ -63,7 +62,12 @@ fn the_override_wins_over_the_bundle_and_falls_through_for_missing_names() {
     let over = tmp.path().join("override");
     fs::create_dir_all(&over).expect("create override dir");
     fs::write(over.join("mascots.pack"), b"pack").expect("create override");
-    let resources = MacResources::with_places(Some(over.clone()), Some(exe), None);
+    let resources = ResourceLookup::with_places(
+        InstallLayout::APP_BUNDLE,
+        Some(over.clone()),
+        Some(exe),
+        None,
+    );
     assert_eq!(resources.resource_dir(), Some(over.clone()));
     assert_eq!(
         resources.resolve(ResourceName::Mascots),
@@ -77,7 +81,12 @@ fn the_override_wins_over_the_bundle_and_falls_through_for_missing_names() {
 fn a_missing_override_directory_is_ignored() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let exe = bundle(tmp.path(), &[]);
-    let resources = MacResources::with_places(Some(tmp.path().join("nowhere")), Some(exe), None);
+    let resources = ResourceLookup::with_places(
+        InstallLayout::APP_BUNDLE,
+        Some(tmp.path().join("nowhere")),
+        Some(exe),
+        None,
+    );
     assert_eq!(
         resources.resource_dir(),
         Some(tmp.path().join("Torchsnap.app/Contents/Resources"))
@@ -89,7 +98,8 @@ fn the_checkout_is_the_last_choice() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let exe = bundle(tmp.path(), &[ResourceName::Mascots]);
     let repo = checkout(tmp.path(), &[ResourceName::Mascots]);
-    let resources = MacResources::with_places(None, Some(exe), Some(repo));
+    let resources =
+        ResourceLookup::with_places(InstallLayout::APP_BUNDLE, None, Some(exe), Some(repo));
     assert_eq!(
         resources.resolve(ResourceName::Mascots),
         Some(
@@ -105,7 +115,12 @@ fn a_bundle_without_the_pack_falls_back_to_the_checkout_directory() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let exe = bundle(tmp.path(), &[]);
     let repo = checkout(tmp.path(), &[ResourceName::Mascots]);
-    let resources = MacResources::with_places(None, Some(exe), Some(repo.clone()));
+    let resources = ResourceLookup::with_places(
+        InstallLayout::APP_BUNDLE,
+        None,
+        Some(exe),
+        Some(repo.clone()),
+    );
     assert_eq!(
         resources.resolve(ResourceName::Mascots),
         Some(repo.join("assets/mascot"))
@@ -116,7 +131,7 @@ fn a_bundle_without_the_pack_falls_back_to_the_checkout_directory() {
 fn the_acknowledgements_file_is_found_in_the_bundle() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let exe = bundle(tmp.path(), &[ResourceName::Acknowledgements]);
-    let resources = MacResources::with_places(None, Some(exe), None);
+    let resources = ResourceLookup::with_places(InstallLayout::APP_BUNDLE, None, Some(exe), None);
     assert_eq!(
         resources.resolve(ResourceName::Acknowledgements),
         Some(
@@ -133,7 +148,12 @@ fn outside_a_bundle_the_acknowledgements_are_the_notices_of_the_checkout() {
     let repo = tmp.path().join("repo");
     fs::create_dir_all(&repo).expect("create repo");
     fs::write(repo.join("THIRD-PARTY-NOTICES"), b"notices").expect("create notices");
-    let resources = MacResources::with_places(None, Some(exe), Some(repo.clone()));
+    let resources = ResourceLookup::with_places(
+        InstallLayout::APP_BUNDLE,
+        None,
+        Some(exe),
+        Some(repo.clone()),
+    );
     assert_eq!(
         resources.resolve(ResourceName::Acknowledgements),
         Some(repo.join("THIRD-PARTY-NOTICES"))
@@ -145,7 +165,7 @@ fn without_a_checkout_nothing_outside_the_bundle_resolves() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let exe = bundle(tmp.path(), &[]);
     checkout(tmp.path(), &ResourceName::ALL);
-    let resources = MacResources::with_places(None, Some(exe), None);
+    let resources = ResourceLookup::with_places(InstallLayout::APP_BUNDLE, None, Some(exe), None);
     for name in ResourceName::ALL {
         assert_eq!(resources.resolve(name), None, "{name:?}");
     }

@@ -284,7 +284,7 @@ a scan for colour literals, then the test-support check, then
   or `#[cfg(not(debug_assertions))]` and the imports only one of them
   uses. Three places in the workspace have such code (2026-11-25:
   `torchsnap-gadget-services/src/gadget_source/discovery.rs`,
-  `torchsnap-platform/src/macos/resources.rs` and its tests). It also
+  `torchsnap-platform/src/resources.rs` and its tests). It also
   lints the libraries without the test features, which the first pass
   turns on. It checks the whole dependency graph in the release profile,
   the first time on a machine cold (153 s on that Linux machine). A gate

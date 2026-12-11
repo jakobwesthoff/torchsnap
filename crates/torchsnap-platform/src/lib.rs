@@ -33,6 +33,7 @@ mod hotkey_ledger;
 pub mod macos;
 pub mod mascot_store;
 mod resource_name;
+mod resources;
 #[cfg(all(unix, any(test, target_os = "macos")))]
 mod swap_probe;
 pub mod unsupported;
@@ -51,6 +52,7 @@ pub use raw_window_handle::RawWindowHandle;
 pub use geometry::{Rect, Screen, screen_at};
 pub use mascot_store::{MascotStore, MascotStoreError};
 pub use resource_name::{REQUIRED_RESOURCES, ResourceName};
+pub use resources::{InstallLayout, ResourceLookup};
 
 // =========================================================
 // Errors
@@ -206,8 +208,9 @@ pub trait SystemAppearance: Send + Sync {
 
 /// Files the app ships next to its binary.
 pub trait Resources: Send + Sync {
-    /// `Contents/Resources` of the bundle, or the directory
-    /// `TORCHSNAP_RESOURCE_DIR` names. `None` when neither exists.
+    /// The directory `TORCHSNAP_RESOURCE_DIR` names, or the resource
+    /// directory of the install the binary sits in (`Contents/Resources`
+    /// of the bundle on macOS). `None` when neither exists.
     fn resource_dir(&self) -> Option<PathBuf>;
 
     /// Where `name` lives: below [`Resources::resource_dir`], and in debug

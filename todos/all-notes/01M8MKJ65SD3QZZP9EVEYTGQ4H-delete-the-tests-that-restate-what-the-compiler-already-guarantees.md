@@ -24,7 +24,7 @@ Two small groups of tests cannot fail unless the language breaks. In the `caps` 
 - `each_case_of_the_host_error_arrives_as_its_own` in `assets_tests.rs`, `clipboard_tests.rs`, `filesystem_tests.rs`, `opener_tests.rs`, `path_resolver_tests.rs`, and `every_case_of_the_host_error_arrives_as_its_own_and_goes_back` in `command_tests.rs`, `http_tests.rs`, `sql_storage_tests.rs`, `website_metadata_tests.rs`. Each is 10 to 29 lines of pairs such as `(wit::HttpError::Timeout, HttpError::Timeout)`.
 - The macro (`wit_error.rs`, line 54) generates both `From` impls from one list: `wit_case!(... $wit $case ...) => Self::$case`. A case cannot map to another case, and a case missing on either side is a compile error in the exhaustive `match`. `wit_error_tests.rs` tests the macro itself on a sample enum, both directions.
 
-`crates/torchsnap-platform/src/macos/resources_tests.rs`, line 156: `#[cfg(not(debug_assertions))] #[test] fn a_release_build_has_no_checkout_place`. Tests build in the debug profile in every recipe, so this one is never compiled.
+`crates/torchsnap-platform/src/resources_tests.rs`: `#[cfg(not(debug_assertions))] #[test] fn a_release_build_has_no_checkout_place`. Tests build in the debug profile in every recipe, so this one is never compiled.
 
 ## Why it is worth less than it costs
 
