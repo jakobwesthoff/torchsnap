@@ -6,67 +6,39 @@ tags: [linux]
 ---
 # Make the launcher display work on Linux
 
-The GPUI app runs on macOS only. `crates/torchsnap-platform/src/unsupported/` answers every window call with `PlatformError::Unsupported`, so there is no Linux launcher yet. The launcher is a transparent, non-activating overlay on macOS (an `NSPanel` behind `NativeWindow` in `crates/torchsnap-platform/src/macos/window.rs`); on Linux the launcher asks GPUI for `WindowKind::PopUp`, `focus: false`, transparent (`crates/torchsnap-app/src/windows/launcher/window.rs`, around line 52), and `NativeWindow` has no Linux implementation (`screens()` is empty, `cursor()` is (0, 0)). The first target is GNOME on Wayland, tried in the Fedora VM of the plan.
+On GNOME on Wayland the launcher works since 2026-12-11 (ADR 83): it opens as a `WindowKind::Dialog` window without a parent (`DialogOverlay` in `crates/torchsnap-platform/src/linux/overlay.rs`), which Mutter centres and gives the focus, and it closes on focus loss. What remains is the user docs, two checks that the VM could not do, and the warnings the auxiliary windows log on Linux.
 
 ## Decisions
 
 - 2026-12-10, Jakob: Wayland first, X11 gets no work of its own in the first Linux release and is tested with XFCE in step 2.
 - 2026-12-10, Jakob: the first Linux release has no tray. Settings and Quit are launcher commands, and a further start of the app opens the launcher and brings it to the front.
-- 2026-12-10, Jakob: on GNOME the launcher is a plain transparent Wayland window (`xdg_toplevel`) without a title bar. It draws its card, rounded corners and shadow into the window itself, as on macOS; GNOME draws nothing for a window that decorates itself. It closes when it loses the focus and opens anew on every show, as it does today.
-- 2026-12-10, Jakob: the global shortcut in this release is a keyboard shortcut the user defines in the desktop, running `torchsnap`. A second start without arguments toggles the launcher ("Guard the single instance on Linux and forward the launch"). No in-app shortcut ("Register the global shortcut on Wayland through the GlobalShortcuts portal" is parked).
+- 2026-12-10, Jakob: the global shortcut in this release is a keyboard shortcut the user defines in the desktop, running `torchsnap`. A second start without arguments toggles the launcher. No in-app shortcut ("Register the global shortcut on Wayland through the GlobalShortcuts portal" is parked).
 - 2026-12-10, Jakob: accepted on GNOME and named in the user docs: GNOME chooses the position, so the placement of ADR 0011 (the card at a quarter of the work area, on the monitor under the cursor) does not hold there; the launcher shows in Alt-Tab while it is open; it probably does not cover a full-screen app. Jakob expects GNOME to centre it on the active monitor; the VM checks below confirm or refute it.
 - 2026-12-10, Jakob: layer-shell for KDE Plasma and the other compositors that offer it comes after the first Linux test build, in "Show the launcher through layer-shell where the compositor offers it", after an architecture discussion.
 
-## What GPUI 0.3.0 and GNOME offer
+## Checked in the GNOME VM
 
-Read in the GPUI 0.3.0 source on 2026-12-10 (`gpui-0.3.0` and `gpui_platform_linux-0.3.0` in the cargo registry), not built:
+GNOME Shell 51 on Fedora 45, one 1920x1080 display, 2026-12-11, with a debug build started as `docs/linux-port/vm.md` describes and the shortcut Super+Space running it:
 
-- `WindowKind::PopUp` is a plain `xdg_toplevel` on Wayland (`wayland/window.rs`: "All other WindowKinds result in a regular xdg surface"), and an override-redirect window with `_NET_WM_WINDOW_TYPE_NOTIFICATION` on X11 (`x11/window.rs`). Its doc comment "appears above all other windows" is not implemented on Wayland.
-- No option for always-on-top, skip-taskbar or sticky, on either backend; `xdg_toplevel` has no such request. A Wayland toplevel cannot place itself, and `display_id` selects an output only for a layer-shell surface (`wayland/client.rs`).
-- Mutter's `src/core/place.c` (read through a summary, not by line): dialogs and splash screens are centred; normal windows only with the gsetting `org.gnome.mutter center-new-windows`, otherwise first fit, then cascade. If the VM shows a poor position, `WindowKind::Dialog` without a parent is the cheap thing to try; whether GNOME centres it without a parent is untested.
+- The window is centred horizontally; the card's top lies at y 320 with a notice row and at y 340 without (scale 1). Card and shadow show on the transparent window, nothing around it.
+- Typed text lands in the search field, also when Text Editor had the focus before. Unlike the expectation in the decisions, the launcher also covers a full-screen Text Editor and takes the focus from it; after the launcher closes, the editor is still full screen and has the focus again.
+- Opening another window closes the launcher; the process keeps running. Closing Settings, the last window, keeps it running too.
+- The shortcut toggles the launcher. With no process running, the first press starts the app without a window and the second opens the launcher.
+- A click on the "Settings" row opens Settings; "Quit Torchsnap" ends the process.
+- At scale 2 and 1.5 the launcher is sharp and sized in logical pixels. GNOME's top bar is 32 logical pixels at scale 1, 1.5 and 2 (`TOP_BAR_HEIGHT`).
 
-## Proposal
+## What remains
 
-- Keep the window as it is, without the `NativeWindow` placement on Linux, and let it take the focus there. The app picks platform code in one place, `mod native` in `crates/torchsnap-app/src/platform.rs`, so a per-platform difference in the window options goes there or behind a platform trait, not into a `cfg` in the launcher.
-- Hide on focus loss through GPUI's `on_focus_lost` and `observe_window_activation` (`crates/torchsnap-app/src/windows/launcher/mod.rs`, around lines 496 and 579), untried on Linux.
-- `prepare_auxiliary` and `sync_close_button` (`crates/torchsnap-app/src/shell/present.rs` and `registry.rs`) log an unsupported warning from `MainThreadPlatform::unsupported()` on every call on Linux, for every auxiliary window; with the Linux window service they should go quiet there.
-
-## Focus on Wayland
-
-The launcher is shown in two ways on Linux in this release: by a further start of the app (the single-instance forward) and by the desktop's keyboard shortcut that runs the executable, which is the same path. In each case the running instance must take the keyboard focus, which Mutter grants only with an `xdg_activation_v1` token from a recent user action. Read in the GPUI 0.3.0 source on 2026-12-10, not tried:
-
-- GPUI takes a token only from its own environment at start, for its first window (`take_startup_activation_token_from_environment` in `gpui_platform_linux-0.3.0/src/linux/wayland/client.rs`).
-- `Window::activate` asks for a fresh token of its own (`wayland/window.rs`, `fn activate`). Without a recent input in the app, its own comment says, KWin and Mutter only mark the window as demanding attention.
-- GPUI has no call that activates a window with a token from outside. A token forwarded by a second start, or handed over by the GlobalShortcuts portal's `Activated` signal (an optional field there), cannot reach the window without a change to GPUI.
-
-Tried in the GNOME 50 VM on 2026-12-10 with the settings window (the launcher does not open on Linux yet), opened through the control socket and through a custom keyboard shortcut while Text Editor had the focus. Focus was judged by where typed letters landed:
-
-- A window mapped anew takes the keyboard focus without a token, from the socket and from the shortcut alike (7 of 7 runs, one earlier run kept the focus in the editor).
-- An existing window that the app raises gets neither raise nor focus, and GNOME shows no "ready" notification. GPUI's own token request in `activate` does nothing here.
-- The process a custom keyboard shortcut starts has no `XDG_ACTIVATION_TOKEN` and no `DESKTOP_STARTUP_ID` in its environment, so there is no token to forward.
-
-The launcher already closes its window on hide (`fade::close_faded` in `session.rs`, `hide_window`) and opens a new one on `show`, so it is the case that works. No GPUI change is needed for the launcher. Not tried: KDE, and the other windows when they are open behind another app (they stay behind; Settings from the launcher is the case to check).
-
-## Checks in the GNOME VM
-
-- Where GNOME places the launcher, with one monitor and with two (Jakob expects the centre of the active one).
-- The transparent window shows the card and its shadow, nothing around it.
-- Behaviour while a full-screen app has the focus.
-- The launcher closes when it loses the focus.
-- At scale 1, 2 and a fractional scale (plan decision on HiDPI).
-
-## Testing targets
-
-- GNOME on Wayland (the Fedora VM). First.
-- XFCE on X11. Step 2; there `PopUp` is an override-redirect window, where focus and stacking differ.
-- KDE Plasma on Wayland and labwc (Raspberry Pi OS default) with layer-shell: the layer-shell todo.
+- **User docs** (torchsnap-docs, branch `next`): the GNOME limits of the decisions above, and how to set up the shortcut in Settings > Keyboard > Custom Shortcuts with the command `torchsnap`. GNOME binds Super+Space to switching the input source by default, and a custom binding of it fails until that one is removed.
+- **Two displays.** The VM has one output (`virtio-vga` in `tools/linux-vm/vm`), so the refit was not tried: the first fit takes the tallest display, and the registry places the dialog again when the window's display has a lower work area (`refit_when_the_display_shrinks` in `crates/torchsnap-app/src/shell/registry.rs`, tested only through `refit_panel`). Also open: on which monitor Mutter centres the dialog.
+- **Alt-Tab.** Whether the dialog shows in Alt-Tab was not checked: `vm key alt+tab` releases the keys after the 100 ms QEMU holds them by default, before a screenshot can show the switcher.
+- **Warnings.** `AuxiliaryWindow` is the unsupported one on Linux, so each titled window logs "`AuxiliaryWindow::set_collection_behavior` is not supported" and the same for `set_close_enabled` (`prepare_auxiliary` and `set_close_enabled` in `crates/torchsnap-app/src/shell/present.rs`).
 
 ## Done when
 
-- On the Fedora GNOME VM the launcher opens with the focus where GNOME places it and closes when it loses the focus; the checks above are recorded here or in the docs.
-- The built-in commands "Quit Torchsnap" and "Settings" (`crates/torchsnap-builtin-gadgets/src/commands.rs`) work from the launcher.
-- The desktop's keyboard shortcut running `torchsnap` toggles the launcher (needs the single-instance todo).
-- The user docs name the GNOME limits above and how to set up the shortcut.
+- The user docs name the GNOME limits and how to set up the shortcut.
+- The launcher on two displays is checked and recorded here or in the docs.
+- The auxiliary windows open on Linux without a warning.
 
 ## Relations
 
