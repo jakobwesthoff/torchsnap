@@ -1,0 +1,470 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# The Linux test desktop: a KVM virtual machine per desktop, started with
+# plain QEMU. docs/linux-port/vm.md explains the setup and how to watch
+# the VM from a Mac.
+#
+# Everything lives in one directory, `$TORCHSNAP_VM_DIR` (default
+# /data/jakob/torchsnap-vms):
+#
+#   iso/             the installer ISO and its checksum file, downloaded once
+#   id_ed25519{,.pub} the key that logs in to the guests
+#   <desktop>/       disk.qcow2 (with the internal snapshot `clean`), vars.fd
+#   run/             pid file, QMP socket and the name of the running desktop
+#
+# Only one VM runs at a time. Its SSH port is forwarded to 127.0.0.1:2222
+# and its VNC display listens on 127.0.0.1:5901, both on this machine only.
+#
+# Build and view:  vm build gnome   then   vm start   then   vm status
+# Agents:          vm screenshot, key, type, click, ssh, copy-in
+# Between runs:    vm stop   and   vm reset   (back to the snapshot `clean`)
+#
+# Usage: see `usage` below, or run `tools/linux-vm/vm help`.
+
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+vm_dir=${TORCHSNAP_VM_DIR:-/data/jakob/torchsnap-vms}
+run_dir=$vm_dir/run
+qmp_socket=$run_dir/qmp.sock
+pid_file=$run_dir/qemu.pid
+
+ssh_port=${TORCHSNAP_VM_SSH_PORT:-2222}
+# VNC display N listens on port 5900+N.
+vnc_display=${TORCHSNAP_VM_VNC_DISPLAY:-1}
+guest_user=torchsnap
+memory=${TORCHSNAP_VM_MEMORY:-4G}
+cpus=${TORCHSNAP_VM_CPUS:-3}
+disk_size=${TORCHSNAP_VM_DISK_SIZE:-40G}
+
+# xres and yres of the virtual GPU become the guest's preferred mode, so
+# gdm and the session come up at this size (qmp scales clicks by it too).
+screen_width=1920
+screen_height=1080
+
+ovmf_code=/usr/share/edk2/ovmf/OVMF_CODE.fd
+ovmf_vars=/usr/share/edk2/ovmf/OVMF_VARS.fd
+
+# Desktops with a kickstart part in kickstart/desktop-<name>.ks. KDE Plasma
+# and XFCE are planned; each needs its own part and nothing else.
+implemented_desktops="gnome"
+planned_desktops="kde xfce"
+
+# =========================================================
+# Small helpers
+# =========================================================
+
+die() {
+    echo "vm: $*" >&2
+    exit 1
+}
+
+# A wrong call exits 2, a failing run 1, as the other tools do.
+usage_error() {
+    echo "vm: $*" >&2
+    usage >&2
+    exit 2
+}
+
+usage() {
+    cat <<'EOF'
+Usage:
+  vm build <desktop>            install the guest from the kickstart and take the snapshot `clean`
+  vm start [desktop]            boot the VM headless and wait for the desktop session
+  vm stop                       shut the guest down, or quit QEMU after 60 seconds
+  vm status                     is it running, and on which ports
+  vm reset [desktop]            stop, then return the disk to the snapshot `clean`
+  vm ssh [command...]           shell or command in the guest
+  vm screenshot <png>           save the screen as PNG
+  vm key <combo>                press keys together, for example ctrl+alt+t
+  vm type <text>                type US-layout text
+  vm click <x> <y> [button]     click at pixel x, y (left, middle or right)
+  vm copy-in <path> [dest]      copy a file or directory into the guest (default ~/)
+Desktops: gnome (kde and xfce are planned).
+EOF
+}
+
+# check_desktop NAME: refuses names that have no kickstart part. A planned
+# desktop gets its own message so a typo reads differently.
+check_desktop() {
+    local name=$1 known
+    for known in $implemented_desktops; do
+        [ "$name" = "$known" ] && return 0
+    done
+    for known in $planned_desktops; do
+        if [ "$name" = "$known" ]; then
+            echo "vm: desktop $name is not implemented yet" >&2
+            exit 2
+        fi
+    done
+    echo "vm: unknown desktop: $name (known: $implemented_desktops)" >&2
+    exit 2
+}
+
+desktop_dir() {
+    echo "$vm_dir/$1"
+}
+
+need_tools() {
+    local tool
+    for tool in "$@"; do
+        command -v "$tool" >/dev/null || die "$tool not found on this machine"
+    done
+}
+
+# New directories inherit the no-copy-on-write attribute of the parent,
+# which keeps qcow2 images from fragmenting on btrfs.
+ensure_dir() {
+    mkdir -p "$1"
+}
+
+is_running() {
+    [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null
+}
+
+qmp() {
+    python3 -I "$here/qmp" "$qmp_socket" "$@"
+}
+
+# guest_ssh_options PORT_FLAG: ssh names the port with -p, scp with -P.
+guest_ssh_options() {
+    printf '%s\n' \
+        -i "$vm_dir/id_ed25519" \
+        "$1" "$ssh_port" \
+        -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null \
+        -o LogLevel=ERROR \
+        -o IdentitiesOnly=yes \
+        -o ConnectTimeout=5
+}
+
+# The array is filled from a here-string rather than `mapfile`, which
+# keeps the script usable with the bash 3.2 of a Mac.
+guest_ssh() {
+    local options=()
+    local line
+    while IFS= read -r line; do options+=("$line"); done < <(guest_ssh_options -p)
+    # The command is meant to expand on this side; the guest shell gets it as given.
+    # shellcheck disable=SC2029
+    ssh "${options[@]}" "$guest_user@127.0.0.1" "$@"
+}
+
+# =========================================================
+# Installer ISO
+# =========================================================
+
+# The release of the host, so the guest runs the same Fedora.
+host_release() {
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    echo "$VERSION_ID"
+}
+
+# fetch_iso: leaves the netinstall ISO of the host's release in iso/ and
+# prints its path. The checksum file is signed by the release key, which
+# the fedora-gpg-keys package ships; the ISO is checked against the
+# checksum file. Both checks run on every build, the download only once.
+fetch_iso() {
+    local release base iso_dir checksum_file iso_name key gpg_home
+    release=$(host_release)
+    base="https://download.fedoraproject.org/pub/fedora/linux/releases/$release/Everything/x86_64/iso"
+    iso_dir=$vm_dir/iso
+    ensure_dir "$iso_dir"
+    checksum_file=$iso_dir/CHECKSUM-$release
+
+    curl -fsSL -o "$checksum_file" "$base/$(curl -fsSL "$base/" \
+        | grep -o 'Fedora-Everything-[0-9.-]*x86_64-CHECKSUM' | head -n 1)" \
+        || die "cannot download the checksum file from $base"
+
+    key=/usr/share/pki/rpm-gpg/RPM-GPG-KEY-$release-fedora
+    [ -f "$key" ] || die "release key $key missing (package fedora-gpg-keys)"
+    gpg_home=$(mktemp -d)
+    chmod 700 "$gpg_home"
+    gpg --homedir "$gpg_home" --batch --quiet --import "$key"
+    gpg --homedir "$gpg_home" --batch --quiet --verify "$checksum_file" \
+        || die "the signature of the checksum file does not verify"
+    rm -rf "$gpg_home"
+
+    iso_name=$(grep -o 'Fedora-Everything-netinst-x86_64-[0-9.-]*\.iso' "$checksum_file" | head -n 1)
+    [ -n "$iso_name" ] || die "no netinst ISO in $checksum_file"
+    if [ ! -f "$iso_dir/$iso_name" ]; then
+        echo "downloading $iso_name" >&2
+        curl -fsSL -C - -o "$iso_dir/$iso_name.part" "$base/$iso_name"
+        mv "$iso_dir/$iso_name.part" "$iso_dir/$iso_name"
+    fi
+    # --ignore-missing would pass silently when no line names the ISO, so
+    # the check runs on the one line that does.
+    (cd "$iso_dir" && grep -F "($iso_name)" "$checksum_file" | sha256sum --check --quiet -) \
+        || die "the ISO does not match its checksum"
+    echo "$iso_dir/$iso_name"
+}
+
+# =========================================================
+# Kickstart
+# =========================================================
+
+ensure_ssh_key() {
+    if [ ! -f "$vm_dir/id_ed25519" ]; then
+        ssh-keygen -q -t ed25519 -N '' -C torchsnap-vm -f "$vm_dir/id_ed25519"
+    fi
+}
+
+# render_kickstart DESKTOP OUT: the base part and the desktop part, joined,
+# with the release and the public key filled in.
+render_kickstart() {
+    local desktop=$1 out=$2 release pubkey
+    release=$(host_release)
+    pubkey=$(cat "$vm_dir/id_ed25519.pub")
+    cat "$here/kickstart/base.ks" "$here/kickstart/desktop-$desktop.ks" \
+        | sed -e "s|@RELEASE@|$release|g" -e "s|@SSH_PUBKEY@|$pubkey|g" >"$out"
+}
+
+# make_oemdrv KICKSTART IMG: Anaconda reads /ks.cfg from any disk labelled
+# OEMDRV, which saves editing the ISO's boot entry or serving the file.
+make_oemdrv() {
+    local kickstart=$1 image=$2
+    rm -f "$image"
+    truncate -s 16M "$image"
+    mkfs.vfat -n OEMDRV "$image" >/dev/null
+    mcopy -i "$image" "$kickstart" ::ks.cfg
+}
+
+# =========================================================
+# QEMU
+# =========================================================
+
+# qemu_common DISK VARS: the arguments both the installer run and the
+# normal run use. The tablet gives absolute pointer positions for `click`.
+# VNC and QMP are reachable on this machine only.
+qemu_common() {
+    local disk=$1 vars=$2
+    # QEMU option values are comma-separated lists inside one argument.
+    # shellcheck disable=SC2054
+    qemu_args=(
+        -name torchsnap-vm
+        -machine "q35,accel=kvm"
+        -cpu host
+        -smp "$cpus"
+        -m "$memory"
+        -drive "if=pflash,format=raw,readonly=on,file=$ovmf_code"
+        -drive "if=pflash,format=raw,file=$vars"
+        -drive "file=$disk,if=virtio,format=qcow2,cache=writeback,discard=unmap"
+        -device "virtio-vga,xres=$screen_width,yres=$screen_height"
+        -device qemu-xhci
+        -device usb-kbd
+        -device usb-tablet
+        -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:$ssh_port-:22"
+        -device virtio-net-pci,netdev=net0
+        -display none
+        -vnc "127.0.0.1:$vnc_display"
+        -qmp "unix:$qmp_socket,server=on,wait=off"
+    )
+}
+
+wait_for_ssh() {
+    local seconds=$1 waited=0
+    until guest_ssh true 2>/dev/null; do
+        [ "$waited" -lt "$seconds" ] || return 1
+        sleep 3
+        waited=$((waited + 3))
+    done
+}
+
+# wait_for_session SECONDS: gnome-shell of the test account is running,
+# which is when autologin has reached the desktop.
+wait_for_session() {
+    local seconds=$1 waited=0
+    until guest_ssh pgrep -u "$guest_user" -x gnome-shell >/dev/null 2>&1; do
+        [ "$waited" -lt "$seconds" ] || return 1
+        sleep 3
+        waited=$((waited + 3))
+    done
+}
+
+# choose_install_entry: the ISO's boot menu preselects "Test this media",
+# which checks the ISO for minutes first. Up and Return pick the entry
+# above it once the menu is on screen. The menu waits 60 seconds on its
+# own, so the keys have time to arrive.
+choose_install_entry() {
+    local waited=0
+    until [ -S "$qmp_socket" ]; do
+        [ "$waited" -lt 30 ] || return 0
+        sleep 1
+        waited=$((waited + 1))
+    done
+    sleep 15
+    qmp key up
+    qmp key ret
+}
+
+# =========================================================
+# Subcommands
+# =========================================================
+
+cmd_start() {
+    local desktop=${1:-gnome} dir
+    check_desktop "$desktop"
+    dir=$(desktop_dir "$desktop")
+    [ -f "$dir/disk.qcow2" ] || die "no image for $desktop; run: vm build $desktop"
+    is_running && die "a VM is already running (vm status)"
+    need_tools qemu-system-x86_64 ssh
+
+    ensure_dir "$run_dir"
+    rm -f "$qmp_socket"
+    qemu_common "$dir/disk.qcow2" "$dir/vars.fd"
+    qemu-system-x86_64 "${qemu_args[@]}" -daemonize -pidfile "$pid_file"
+    echo "$desktop" >"$run_dir/desktop"
+
+    wait_for_ssh 180 || die "the guest does not answer on SSH port $ssh_port"
+    wait_for_session 180 || die "autologin did not reach a GNOME session"
+    # GNOME Shell opens its overview on the first login. Escape closes it
+    # and does nothing when it is closed.
+    sleep 20
+    qmp key esc
+    sleep 2
+    echo "$desktop is up: ssh port $ssh_port, vnc port $((5900 + vnc_display))"
+}
+
+cmd_stop() {
+    is_running || { echo "not running"; return 0; }
+    local waited=0
+    # An ACPI power button press; the guest shuts down cleanly.
+    qmp command system_powerdown >/dev/null || true
+    while is_running; do
+        if [ "$waited" -ge 60 ]; then
+            echo "guest did not shut down; quitting QEMU" >&2
+            qmp command quit >/dev/null || true
+            sleep 2
+            break
+        fi
+        sleep 2
+        waited=$((waited + 2))
+    done
+    rm -f "$pid_file" "$qmp_socket"
+    echo "stopped"
+}
+
+cmd_status() {
+    if is_running; then
+        echo "running: $(cat "$run_dir/desktop" 2>/dev/null || echo '?'), ssh 127.0.0.1:$ssh_port, vnc 127.0.0.1:$((5900 + vnc_display))"
+    else
+        echo "stopped"
+    fi
+}
+
+cmd_reset() {
+    local desktop=${1:-gnome} dir
+    check_desktop "$desktop"
+    dir=$(desktop_dir "$desktop")
+    [ -f "$dir/disk.qcow2" ] || die "no image for $desktop"
+    # Quit rather than power down: the state is thrown away anyway.
+    if is_running; then
+        qmp command quit >/dev/null || true
+        sleep 2
+        rm -f "$pid_file" "$qmp_socket"
+    fi
+    qemu-img snapshot -a clean "$dir/disk.qcow2"
+    echo "$desktop is back at the snapshot clean"
+}
+
+cmd_ssh() {
+    is_running || die "the VM is not running (vm start)"
+    guest_ssh "$@"
+}
+
+cmd_copy_in() {
+    [ $# -ge 1 ] || usage_error "copy-in needs a path"
+    [ -e "$1" ] || die "$1 does not exist"
+    is_running || die "the VM is not running (vm start)"
+    local options=() line
+    while IFS= read -r line; do options+=("$line"); done < <(guest_ssh_options -P)
+    scp -r -q "${options[@]}" "$1" "$guest_user@127.0.0.1:${2:-}"
+}
+
+# cmd_build DESKTOP: install, boot once, snapshot. The install runs in the
+# foreground until the installer powers the VM off, which takes a while;
+# watch it on the VNC port or with `vm screenshot`.
+cmd_build() {
+    local desktop=$1 dir iso work
+    check_desktop "$desktop"
+    need_tools qemu-system-x86_64 qemu-img curl gpg mkfs.vfat mcopy ssh ssh-keygen sha256sum
+    is_running && die "a VM is running; stop it first"
+    dir=$(desktop_dir "$desktop")
+    [ ! -e "$dir/disk.qcow2" ] || die "$dir/disk.qcow2 exists; delete $dir to rebuild"
+
+    ensure_dir "$vm_dir"
+    ensure_dir "$run_dir"
+    ensure_dir "$dir"
+    ensure_ssh_key
+    iso=$(fetch_iso)
+
+    work=$dir/build
+    ensure_dir "$work"
+    render_kickstart "$desktop" "$work/ks.cfg"
+    make_oemdrv "$work/ks.cfg" "$work/oemdrv.img"
+    qemu-img create -q -f qcow2 "$dir/disk.qcow2" "$disk_size"
+    cp "$ovmf_vars" "$dir/vars.fd"
+
+    echo "installing $desktop (vnc port $((5900 + vnc_display)))" >&2
+    rm -f "$qmp_socket"
+    choose_install_entry &
+    qemu_common "$dir/disk.qcow2" "$dir/vars.fd"
+    qemu-system-x86_64 "${qemu_args[@]}" -no-reboot \
+        -drive "file=$iso,media=cdrom,readonly=on,if=none,id=installer" \
+        -device ide-cd,drive=installer,bootindex=1 \
+        -drive "file=$work/oemdrv.img,format=raw,if=virtio"
+
+    # The first boot of an installed system does one-time work (SELinux
+    # relabel, dconf and font caches). Doing it before the snapshot keeps
+    # it out of every later run.
+    echo "first boot" >&2
+    cmd_start "$desktop"
+    cmd_stop
+    qemu-img snapshot -c clean "$dir/disk.qcow2"
+    rm -rf "$work"
+    echo "$desktop built; snapshot clean taken"
+}
+
+# =========================================================
+# Dispatch
+# =========================================================
+
+[ $# -ge 1 ] || usage_error "a subcommand is required"
+subcommand=$1
+shift
+
+case "$subcommand" in
+    help | -h | --help) usage ;;
+    build)
+        [ $# -eq 1 ] || usage_error "build needs a desktop"
+        cmd_build "$1"
+        ;;
+    start) cmd_start "$@" ;;
+    stop) cmd_stop ;;
+    status) cmd_status ;;
+    reset) cmd_reset "$@" ;;
+    ssh) cmd_ssh "$@" ;;
+    copy-in) cmd_copy_in "$@" ;;
+    screenshot)
+        [ $# -eq 1 ] || usage_error "screenshot needs a file name"
+        qmp screenshot "$1"
+        ;;
+    key)
+        [ $# -eq 1 ] || usage_error "key needs a combo such as ctrl+alt+t"
+        qmp key "$1"
+        ;;
+    type)
+        [ $# -eq 1 ] || usage_error "type needs one text argument"
+        qmp type "$1"
+        ;;
+    click)
+        { [ $# -ge 2 ] && [ $# -le 3 ] && [[ $1 =~ ^[0-9]+$ ]] && [[ $2 =~ ^[0-9]+$ ]]; } \
+            || usage_error "click needs numeric x and y"
+        qmp click "$@"
+        ;;
+    *) usage_error "unknown subcommand: $subcommand" ;;
+esac

@@ -1,0 +1,276 @@
+#!/usr/bin/env -S python3 -I
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# =========================================================
+# qmp: drive a running test VM through QEMU's QMP socket
+#
+# `tools/linux-vm/vm` calls this for everything that talks to the guest
+# without the guest's help: screenshots, key presses, typed text and
+# mouse clicks. The guest sees a real keyboard and a real pointer (a USB
+# tablet), so a desktop handles the input like a user's.
+#
+# Text is typed with US-layout key codes; the guest keyboard layout is
+# `us` (kickstart/base.ks). The pointer is a tablet, which takes absolute
+# positions in 0..32767 per axis, so a click scales pixel coordinates by
+# the screen size the VM is started with (`SCREEN_WIDTH`, `SCREEN_HEIGHT`).
+#
+# Usage:
+#   tools/linux-vm/qmp <socket> screenshot <png>
+#   tools/linux-vm/qmp <socket> key <combo>        e.g. ctrl+alt+t
+#   tools/linux-vm/qmp <socket> type <text>
+#   tools/linux-vm/qmp <socket> click <x> <y> [left|middle|right]
+#   tools/linux-vm/qmp <socket> command <name>     e.g. system_powerdown
+# =========================================================
+
+import json
+import os
+import socket
+import string
+import sys
+import time
+
+SCREEN_WIDTH = 1920
+SCREEN_HEIGHT = 1080
+
+# The absolute axes of QEMU's input-send-event run from 0 to this value.
+TABLET_MAX = 0x7FFF
+
+# Pause between two typed characters. Without it the guest's keyboard
+# repeat and the compositor's input queue drop or reorder fast strokes.
+TYPE_DELAY_SECONDS = 0.02
+
+
+class UsageError(Exception):
+    """The call names a key, button or position that does not exist."""
+
+
+class QmpError(Exception):
+    """QEMU refused a command, or the socket is not there."""
+
+
+# =========================================================
+# Keys
+# =========================================================
+
+# What a user writes, mapped to QEMU's qcode names. Anything not listed
+# here must already be a qcode (see KEY_NAMES).
+KEY_ALIASES = {
+    "control": "ctrl",
+    "enter": "ret",
+    "return": "ret",
+    "escape": "esc",
+    "space": "spc",
+    "super": "meta_l",
+    "win": "meta_l",
+    "windows": "meta_l",
+    "cmd": "meta_l",
+    "page_up": "pgup",
+    "pageup": "pgup",
+    "page_down": "pgdn",
+    "pagedown": "pgdn",
+    "del": "delete",
+    "ins": "insert",
+}
+
+KEY_NAMES = (
+    set(string.ascii_lowercase)
+    | set(string.digits)
+    | {f"f{n}" for n in range(1, 13)}
+    | {
+        "ctrl", "ctrl_r", "alt", "alt_r", "shift", "shift_r", "meta_l", "meta_r",
+        "ret", "esc", "spc", "tab", "backspace", "delete", "insert",
+        "up", "down", "left", "right", "home", "end", "pgup", "pgdn",
+        "minus", "equal", "bracket_left", "bracket_right", "backslash",
+        "semicolon", "apostrophe", "grave_accent", "comma", "dot", "slash",
+        "menu", "print", "caps_lock",
+    }
+)  # fmt: skip
+
+
+def qcode(name):
+    """The qcode for a key name a user typed, or UsageError."""
+    lowered = name.strip().lower()
+    code = KEY_ALIASES.get(lowered, lowered)
+    if code not in KEY_NAMES:
+        raise UsageError(f"unknown key: {name!r}")
+    return code
+
+
+def key_object(code):
+    return {"type": "qcode", "data": code}
+
+
+def key_combo(combo):
+    """The keys of `ctrl+alt+t`, in the order written, held together."""
+    parts = combo.split("+")
+    if not combo or any(not part.strip() for part in parts):
+        raise UsageError(f"empty key in combo: {combo!r}")
+    return [key_object(qcode(part)) for part in parts]
+
+
+# Characters of a US keyboard that need no shift, and those that need it.
+PLAIN_PUNCTUATION = {
+    " ": "spc", "-": "minus", "=": "equal", "[": "bracket_left",
+    "]": "bracket_right", "\\": "backslash", ";": "semicolon",
+    "'": "apostrophe", "`": "grave_accent", ",": "comma", ".": "dot",
+    "/": "slash", "\n": "ret", "\t": "tab",
+}  # fmt: skip
+SHIFTED_PUNCTUATION = {
+    "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7",
+    "*": "8", "(": "9", ")": "0", "_": "minus", "+": "equal",
+    "{": "bracket_left", "}": "bracket_right", "|": "backslash",
+    ":": "semicolon", '"': "apostrophe", "~": "grave_accent", "<": "comma",
+    ">": "dot", "?": "slash",
+}  # fmt: skip
+
+
+def text_to_strokes(text):
+    """One stroke per character: the qcodes held down together."""
+    strokes = []
+    for char in text:
+        if char in string.ascii_lowercase or char in string.digits:
+            strokes.append([char])
+        elif char in string.ascii_uppercase:
+            strokes.append(["shift", char.lower()])
+        elif char in PLAIN_PUNCTUATION:
+            strokes.append([PLAIN_PUNCTUATION[char]])
+        elif char in SHIFTED_PUNCTUATION:
+            strokes.append(["shift", SHIFTED_PUNCTUATION[char]])
+        else:
+            raise UsageError(f"cannot type {char!r}: only US-layout ASCII is supported")
+    return strokes
+
+
+# =========================================================
+# QMP messages
+# =========================================================
+
+
+def send_key_command(codes):
+    return {"execute": "send-key", "arguments": {"keys": [key_object(c) for c in codes]}}
+
+
+def screendump_command(filename):
+    # QEMU writes the file itself, as the user it runs as, so the path
+    # has to be absolute and writable for that user. PNG needs QEMU 7.1.
+    return {"execute": "screendump", "arguments": {"filename": filename, "format": "png"}}
+
+
+def click_events(x, y, button, width, height):
+    """input-send-event events: move the tablet, press, release."""
+    if button not in ("left", "middle", "right"):
+        raise UsageError(f"unknown mouse button: {button!r}")
+    if not (0 <= x < width and 0 <= y < height):
+        raise UsageError(f"({x}, {y}) lies outside the {width}x{height} screen")
+
+    def scale(value, size):
+        return value * TABLET_MAX // (size - 1)
+
+    return [
+        {"type": "abs", "data": {"axis": "x", "value": scale(x, width)}},
+        {"type": "abs", "data": {"axis": "y", "value": scale(y, height)}},
+        {"type": "btn", "data": {"down": True, "button": button}},
+        {"type": "btn", "data": {"down": False, "button": button}},
+    ]
+
+
+# =========================================================
+# The socket
+# =========================================================
+
+
+class Client:
+    """A QMP session: connect, negotiate capabilities, run commands."""
+
+    def __init__(self, path):
+        self.path = path
+        self.sock = None
+        self.stream = None
+
+    def __enter__(self):
+        sock = socket.socket(socket.AF_UNIX)
+        try:
+            sock.connect(self.path)
+        except OSError as error:
+            sock.close()
+            raise QmpError(f"VM is not running (no QMP socket at {self.path}): {error}") from error
+        self.sock = sock
+        self.stream = sock.makefile("rw")
+        # The greeting comes first; commands are refused until the
+        # capabilities have been negotiated.
+        self.stream.readline()
+        self.execute({"execute": "qmp_capabilities"})
+        return self
+
+    def __exit__(self, *exc):
+        self.stream.close()
+        self.sock.close()
+
+    def execute(self, message):
+        self.stream.write(json.dumps(message) + "\n")
+        self.stream.flush()
+        # Events arrive between a command and its reply at any time.
+        while True:
+            line = self.stream.readline()
+            if not line:
+                raise QmpError("QMP socket closed before the reply")
+            reply = json.loads(line)
+            if "return" in reply:
+                return reply["return"]
+            if "error" in reply:
+                raise QmpError(reply["error"].get("desc", str(reply["error"])))
+
+
+# =========================================================
+# Command line
+# =========================================================
+
+
+def main(argv):
+    if len(argv) < 3:
+        raise UsageError("usage: qmp <socket> <screenshot|key|type|click|command> ...")
+    path, verb, args = argv[1], argv[2], argv[3:]
+
+    if verb == "screenshot" and len(args) == 1:
+        target = os.path.abspath(args[0])
+        message = screendump_command(target)
+        with Client(path) as client:
+            client.execute(message)
+    elif verb == "key" and len(args) == 1:
+        message = {"execute": "send-key", "arguments": {"keys": key_combo(args[0])}}
+        with Client(path) as client:
+            client.execute(message)
+    elif verb == "type" and len(args) == 1:
+        strokes = text_to_strokes(args[0])
+        with Client(path) as client:
+            for stroke in strokes:
+                client.execute(send_key_command(stroke))
+                time.sleep(TYPE_DELAY_SECONDS)
+    elif verb == "click" and len(args) in (2, 3):
+        try:
+            x, y = int(args[0]), int(args[1])
+        except ValueError as error:
+            raise UsageError("click needs integer pixel coordinates") from error
+        button = args[2] if len(args) == 3 else "left"
+        events = click_events(x, y, button, SCREEN_WIDTH, SCREEN_HEIGHT)
+        with Client(path) as client:
+            client.execute({"execute": "input-send-event", "arguments": {"events": events[:2]}})
+            client.execute({"execute": "input-send-event", "arguments": {"events": events[2:]}})
+    elif verb == "command" and len(args) == 1:
+        with Client(path) as client:
+            print(json.dumps(client.execute({"execute": args[0]})))
+    else:
+        raise UsageError(f"bad arguments for {verb!r}")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv)
+    except UsageError as error:
+        print(f"qmp: {error}", file=sys.stderr)
+        sys.exit(2)
+    except QmpError as error:
+        print(f"qmp: {error}", file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,252 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests for tools/linux-vm: the pure parts of the QMP client (key and text
+# translation, message building, the exchange with a fake QMP server over a
+# unix socket) and the argument checks of the `vm` entry script, which run
+# before anything touches QEMU or the VM directory.
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import tempfile
+import threading
+import unittest
+
+REPO = pathlib.Path(__file__).resolve().parent.parent.parent
+QMP = REPO / "tools/linux-vm/qmp"
+VM = REPO / "tools/linux-vm/vm"
+
+
+def load():
+    loader = importlib.machinery.SourceFileLoader("qmp", str(QMP))
+    spec = importlib.util.spec_from_loader("qmp", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+qmp = load()
+
+
+def qcodes(keys):
+    return [key["data"] for key in keys]
+
+
+class KeyComboCase(unittest.TestCase):
+    def test_single_key(self):
+        self.assertEqual(qcodes(qmp.key_combo("a")), ["a"])
+
+    def test_modifiers_come_first_in_the_order_given(self):
+        self.assertEqual(qcodes(qmp.key_combo("ctrl+alt+t")), ["ctrl", "alt", "t"])
+
+    def test_names_are_case_insensitive(self):
+        self.assertEqual(qcodes(qmp.key_combo("Ctrl+Return")), ["ctrl", "ret"])
+
+    def test_aliases_map_to_qemu_qcodes(self):
+        self.assertEqual(qcodes(qmp.key_combo("super+enter")), ["meta_l", "ret"])
+        self.assertEqual(qcodes(qmp.key_combo("escape")), ["esc"])
+        self.assertEqual(qcodes(qmp.key_combo("space")), ["spc"])
+
+    def test_every_key_is_a_qcode_object(self):
+        self.assertEqual(qmp.key_combo("f5"), [{"type": "qcode", "data": "f5"}])
+
+    def test_unknown_key_is_refused(self):
+        with self.assertRaises(qmp.UsageError):
+            qmp.key_combo("ctrl+bogus")
+
+    def test_empty_combo_is_refused(self):
+        with self.assertRaises(qmp.UsageError):
+            qmp.key_combo("")
+        with self.assertRaises(qmp.UsageError):
+            qmp.key_combo("ctrl+")
+
+
+class TypeTextCase(unittest.TestCase):
+    def test_lowercase_letter_is_one_key(self):
+        self.assertEqual(qmp.text_to_strokes("a"), [["a"]])
+
+    def test_uppercase_letter_holds_shift(self):
+        self.assertEqual(qmp.text_to_strokes("A"), [["shift", "a"]])
+
+    def test_digits_and_space(self):
+        self.assertEqual(qmp.text_to_strokes("1 "), [["1"], ["spc"]])
+
+    def test_shifted_punctuation(self):
+        self.assertEqual(qmp.text_to_strokes("!"), [["shift", "1"]])
+        self.assertEqual(qmp.text_to_strokes("_"), [["shift", "minus"]])
+        self.assertEqual(qmp.text_to_strokes(":"), [["shift", "semicolon"]])
+
+    def test_plain_punctuation(self):
+        self.assertEqual(qmp.text_to_strokes("/"), [["slash"]])
+        self.assertEqual(qmp.text_to_strokes("."), [["dot"]])
+
+    def test_newline_is_return_and_tab_is_tab(self):
+        self.assertEqual(qmp.text_to_strokes("\n\t"), [["ret"], ["tab"]])
+
+    def test_every_printable_ascii_character_has_a_stroke(self):
+        for code in range(0x20, 0x7F):
+            self.assertEqual(len(qmp.text_to_strokes(chr(code))), 1, chr(code))
+
+    def test_non_ascii_is_refused(self):
+        with self.assertRaises(qmp.UsageError):
+            qmp.text_to_strokes("ä")
+
+
+class MessageCase(unittest.TestCase):
+    def test_send_key_holds_all_keys_of_a_stroke(self):
+        message = qmp.send_key_command(["shift", "a"])
+        self.assertEqual(message["execute"], "send-key")
+        self.assertEqual(
+            message["arguments"]["keys"],
+            [{"type": "qcode", "data": "shift"}, {"type": "qcode", "data": "a"}],
+        )
+
+    def test_screendump_asks_for_png(self):
+        message = qmp.screendump_command("/tmp/x.png")
+        self.assertEqual(
+            message,
+            {"execute": "screendump", "arguments": {"filename": "/tmp/x.png", "format": "png"}},
+        )
+
+    def test_pointer_position_is_scaled_to_the_tablet_range(self):
+        events = qmp.click_events(0, 0, "left", 1920, 1080)
+        self.assertEqual(events[0]["data"], {"axis": "x", "value": 0})
+        self.assertEqual(events[1]["data"], {"axis": "y", "value": 0})
+        events = qmp.click_events(1919, 1079, "left", 1920, 1080)
+        self.assertEqual(events[0]["data"]["value"], 32767)
+        self.assertEqual(events[1]["data"]["value"], 32767)
+
+    def test_click_moves_then_presses_then_releases(self):
+        events = qmp.click_events(960, 540, "right", 1920, 1080)
+        self.assertEqual([event["type"] for event in events], ["abs", "abs", "btn", "btn"])
+        self.assertEqual(events[2]["data"], {"down": True, "button": "right"})
+        self.assertEqual(events[3]["data"], {"down": False, "button": "right"})
+
+    def test_click_outside_the_screen_is_refused(self):
+        with self.assertRaises(qmp.UsageError):
+            qmp.click_events(1920, 0, "left", 1920, 1080)
+        with self.assertRaises(qmp.UsageError):
+            qmp.click_events(-1, 0, "left", 1920, 1080)
+
+    def test_unknown_button_is_refused(self):
+        with self.assertRaises(qmp.UsageError):
+            qmp.click_events(1, 1, "thumb", 1920, 1080)
+
+
+class FakeQmpServer:
+    """Speaks the QMP handshake, then answers each command from `replies`."""
+
+    def __init__(self, path, replies):
+        self.received = []
+        self.replies = list(replies)
+        self.listener = socket.socket(socket.AF_UNIX)
+        self.listener.bind(path)
+        self.listener.listen(1)
+        self.thread = threading.Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        conn, _ = self.listener.accept()
+        with conn, conn.makefile("rw") as stream:
+            stream.write(json.dumps({"QMP": {"version": {}, "capabilities": []}}) + "\n")
+            stream.flush()
+            for line in stream:
+                message = json.loads(line)
+                self.received.append(message)
+                if message["execute"] == "qmp_capabilities":
+                    stream.write(json.dumps({"return": {}}) + "\n")
+                else:
+                    # An event in front of the reply, as QEMU sends them at any time.
+                    stream.write(json.dumps({"event": "RTC_CHANGE", "data": {}}) + "\n")
+                    stream.write(json.dumps(self.replies.pop(0)) + "\n")
+                stream.flush()
+        self.listener.close()
+
+
+class ClientCase(unittest.TestCase):
+    def setUp(self):
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.path = os.path.join(self._dir.name, "qmp.sock")
+
+    def test_commands_follow_the_capabilities_handshake(self):
+        server = FakeQmpServer(self.path, [{"return": {}}])
+        with qmp.Client(self.path) as client:
+            client.execute({"execute": "stop"})
+        server.thread.join(5)
+        self.assertEqual([m["execute"] for m in server.received], ["qmp_capabilities", "stop"])
+
+    def test_events_before_the_reply_are_skipped(self):
+        server = FakeQmpServer(self.path, [{"return": {"status": "running"}}])
+        with qmp.Client(self.path) as client:
+            result = client.execute({"execute": "query-status"})
+        server.thread.join(5)
+        self.assertEqual(result, {"status": "running"})
+
+    def test_error_reply_raises_with_the_description(self):
+        server = FakeQmpServer(
+            self.path, [{"error": {"class": "GenericError", "desc": "no such file"}}]
+        )
+        with qmp.Client(self.path) as client:
+            with self.assertRaisesRegex(qmp.QmpError, "no such file"):
+                client.execute({"execute": "screendump"})
+        server.thread.join(5)
+
+    def test_missing_socket_is_a_qmp_error(self):
+        with self.assertRaisesRegex(qmp.QmpError, "not running"):
+            qmp.Client(self.path).__enter__()
+
+
+class VmScriptCase(unittest.TestCase):
+    def run_vm(self, *args):
+        env = dict(os.environ, TORCHSNAP_VM_DIR="/nonexistent-vm-dir")
+        return subprocess.run(
+            [str(VM), *args], capture_output=True, text=True, env=env, check=False
+        )
+
+    def test_no_arguments_prints_usage_and_fails(self):
+        result = self.run_vm()
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Usage:", result.stderr)
+
+    def test_help_prints_usage_and_succeeds(self):
+        result = self.run_vm("help")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("build <desktop>", result.stdout)
+
+    def test_unknown_subcommand_fails(self):
+        result = self.run_vm("frobnicate")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("unknown subcommand", result.stderr)
+
+    def test_unknown_desktop_fails_before_touching_anything(self):
+        result = self.run_vm("build", "windowmaker")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("unknown desktop", result.stderr)
+
+    def test_desktop_without_a_step_yet_is_refused(self):
+        result = self.run_vm("build", "kde")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("not implemented", result.stderr)
+
+    def test_build_needs_a_desktop(self):
+        result = self.run_vm("build")
+        self.assertEqual(result.returncode, 2)
+
+    def test_screenshot_needs_a_file_name(self):
+        result = self.run_vm("screenshot")
+        self.assertEqual(result.returncode, 2)
+
+    def test_click_needs_numeric_coordinates(self):
+        result = self.run_vm("click", "left", "top")
+        self.assertEqual(result.returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
