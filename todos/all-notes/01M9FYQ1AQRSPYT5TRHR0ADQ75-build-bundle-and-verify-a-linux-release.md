@@ -7,7 +7,7 @@ tags: [linux]
 ---
 # Build, bundle and verify a Linux release
 
-macOS has a release path: `just bundle`, signing, notarization, the DMG, `release-build` and `release-publish`, all `[macos]` recipes (`just/bundle.just`, `just/release.just`), and a feed `release.json` with one platform, `darwin-aarch64` (`tools/release-feed`). Linux has none of it. This todo is the packaging of the first Linux release and the last piece of work of the plan. Found in the survey of 2026-12-10 (`docs/linux-port/release-gap.md`, section 3).
+macOS has a release path: `just bundle`, signing, notarization, the DMG, `release-build` and `release-publish`, all `[macos]` recipes (`just/macos.just`, `just/release.just`), and a feed `release.json` with one platform, `darwin-aarch64` (`tools/release-feed`). Linux has none of it. This todo is the packaging of the first Linux release and the last piece of work of the plan. Found in the survey of 2026-12-10 (`docs/linux-port/release-gap.md`, section 3).
 
 ## Decisions
 
@@ -31,16 +31,17 @@ A recipe that builds the release binary and assembles the Linux layout, from it 
 
 - The layout of ADR 78: the executable and the `torchsnap-helper-compile` helper in `bin/`, the resource directory `share/torchsnap/` with the names the files have in `Contents/Resources`. In it the same resource list as the macOS manifest without `.icns` and `Assets.car`; next to it a `.desktop` file, the icon from the icon todo, a MIME XML for the `.torchsnap` file type.
 - A Linux list of the required files, the counterpart of `packaging/macos/required-resources.txt`, for the Linux `verify-bundle`. `REQUIRED_RESOURCES` in `crates/torchsnap-platform/src/resource_name.rs` stays the list of the macOS bundle (decided 2026-12-10).
-- `tools/verify-bundle` and `tools/bundle-app` build Mach-O stubs in their tests, and `just fullcycle` ends in `just bundle-smoke`, which fails on Linux. They need Linux variants. The todo that reworks the just recipes touches the same files (linked below).
+- The recipes have their Linux seams: `just/linux.just` holds a `[linux] bundle-smoke` placeholder that `fullcycle` runs and that only prints a skip; the Linux bundle replaces its body. `bundle-resources` (`just/bundle.just`) stages the gadgets, the mascot pack and the licence texts for every platform; the Linux `bundle` is to depend on it as the macOS one does. The planned chain is `[linux] bundle`, `appimage` and `tarball` on `bundle`, and `update-archive` on `appimage`, with the same names as on macOS, since an unmarked recipe that depends on a `[macos]` one breaks the justfile on Linux.
+- `tools/verify-bundle` and `tools/bundle-app` build Mach-O stubs in their tests. They need Linux variants.
+- The build container is `packaging/linux/Containerfile` (Debian 12, glibc 2.36). The release binary and the compile helper built there unchanged on 2026-12-11: `torchsnap` links `libxkbcommon`, `libxkbcommon-x11`, `libxcb`, `libgcc_s`, `libm` and `libc` and needs at most `GLIBC_2.35`; Wayland, GPU and fontconfig libraries are not linked and are likely loaded at run time. Still to do in the container: the `--remap-path-prefix` flags of the macOS bundle and the `bundle-resources` steps.
 - A signed `linux-x86_64` entry in the feed written by `tools/release-feed`: the AppImage of the version and its minisign signature with the update key. macOS and Linux release in lockstep, every version for both. The client reads the entry and links to the version's release page (ADR 86); a feed without the entry is no update on Linux.
 - The licences: `THIRD-PARTY-NOTICES` and the Noto Color Emoji notice (OFL-1.1) travel with the package, and the Linux target must add no crate outside the accepted licences.
 - The glibc a release links against is set by the build machine.
 
 ## Open questions
 
-- Whether GPUI and the workspace build on Debian 12 with its development packages.
+- Whether the Debian 12 build runs on Fedora as the development build does, and which libraries it loads at run time.
 
 ## Relations
 
 - Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
-- Relates to: [Rebuild the just recipes as a few generic recipes that compose by dependencies](01M9076G6Z74M9XNGHZAR0T2T7-rebuild-the-just-recipes-as-a-few-generic-recipes-that-compose-by.md), both rework the recipes
