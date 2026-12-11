@@ -8,6 +8,8 @@ Accepted
 
 Amends [24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG](0024-assemble-sign-notarize-package-and-publish-releases-locally-as-one-apple-silicon-dmg.md)
 
+Amended by [86. Notify Linux users of updates with a link to the release page and check from the launcher](0086-notify-linux-users-of-updates-with-a-link-to-the-release-page-and-check-from-the-launcher.md)
+
 ## Context
 
 Torchsnap updates itself from a feed that torchsnap.app serves. The Tauri build
