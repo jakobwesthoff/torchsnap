@@ -65,7 +65,9 @@ asset-tray-icon:
     set -euo pipefail
     src="assets/snappy-tray-template-3-44px.png"
     tray="assets/tray-icon/tray-icon-template.png"
-    if [ -f "$tray" ] && [ "$tray" -nt "$src" ]; then
+    # A fresh clone gives both files the same mtime. That counts as up to
+    # date, so `just install` needs ImageMagick only after the source changed.
+    if [ -f "$tray" ] && ! [ "$src" -nt "$tray" ]; then
         echo "Tray icon: up to date."
         exit 0
     fi
