@@ -130,6 +130,21 @@ class MemsnapTreeScopeTest(MemsnapSampleTest):
         self.assertEqual(pids[0], [me, me + 1, me + 2])
         self.assertEqual(pids[-1], [me, me + 1])
 
+    def test_a_sample_lists_the_root_first_and_its_descendants_by_pid(self):
+        # The descendants of a long-running process can have lower pids
+        # than the root once pids wrap, and `ps` lists them in no
+        # useful order.
+        me = os.getpid()
+        table = (
+            f"{me} 1\n{me - 3} {me}\n{me - 1} {me - 3}\n{me - 2} {me}\n"
+            f"{me - 4} {me - 1}\n{me + 9} 1\n"
+        )
+        (self.dir / "ps").write_text(f"#!/bin/sh\ncat <<'EOF'\n{table}EOF\n")
+        result = self.sample("-S", "tree", "-d", "1", "-o", str(self.dir / "out.json"))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        pids = [p["pid"] for p in self.read_samples()[0]["processes"]]
+        self.assertEqual(pids, [me, me - 4, me - 3, me - 2, me - 1])
+
     def test_unknown_scope_is_rejected(self):
         result = self.sample("-S", "everything", "-d", "1", "-o", str(self.dir / "out.json"))
         self.assertNotEqual(result.returncode, 0)

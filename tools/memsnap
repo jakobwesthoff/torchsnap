@@ -77,11 +77,15 @@ resolve_pid() {
     fi
 }
 
-# Print the PID and all its descendants, one per line.
+# Print the PID and all its descendants, one per line: the PID first,
+# the descendants by ascending pid. awk walks an array in no defined
+# order, so without the sort the order of a sample's processes would
+# change from run to run.
 # A process started from a shell sits in the coalition of the
 # terminal app that owns the shell, so the process tree is the only
 # way to tell its own helpers from the terminal's other children.
 descendant_pids() {
+    echo "$1"
     ps -axo pid=,ppid= | awk -v root="$1" '
         { parent[$1] = $2 }
         END {
@@ -95,8 +99,8 @@ descendant_pids() {
                     }
                 }
             } while (grew)
-            for (p in member) print p
-        }'
+            for (p in member) if (p != root) print p
+        }' | sort -n
 }
 
 # Discover the measured processes for the given PID, per $SCOPE.
