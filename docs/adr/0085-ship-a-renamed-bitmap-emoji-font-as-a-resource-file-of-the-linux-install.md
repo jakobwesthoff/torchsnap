@@ -38,6 +38,8 @@ binary. It is the resource `ResourceName::EmojiFont`: the file
 `fonts/TorchsnapEmoji.ttf` in the resource directory of a Linux install
 (`share/torchsnap/`, ADR 78) and `assets/fonts/TorchsnapEmoji.ttf` in a
 checkout. The lookup of ADR 78 finds it like the mascots.
+This keeps the font, about 10 MB, out of the executable: it lies next
+to the mascots as one more file the install ships.
 
 **Loaded at start on Linux only.** `AppStart::platform` calls
 `load_emoji_font` on Linux, which registers the file with GPUI's text
@@ -49,7 +51,8 @@ names no fallback on macOS.
 **macOS.** The macOS bundle does not ship the font. It is not in
 `ResourceName::ALL`, the list of the names every install ships, which
 the macOS bundle check uses. The Linux package recipe has to copy the
-font, which does not exist yet (todo 01M9FYQ1AQRSPYT5TRHR0ADQ75).
+font, which does not exist yet (todo
+`01M9FYQ1AQRSPYT5TRHR0ADQ75-build-bundle-and-verify-a-linux-release.md`).
 
 **The screenshot harness.** On Linux the harness registers the font
 from the checkout (`assets/fonts/TorchsnapEmoji.ttf`) and panics when

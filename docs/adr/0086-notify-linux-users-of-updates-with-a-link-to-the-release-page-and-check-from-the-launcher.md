@@ -27,7 +27,8 @@ of an update after "Later".
 systems. The feed gets a signed `linux-x86_64` entry (the AppImage of
 the version and its minisign signature with the update key). Writing that
 entry belongs to the Linux release work (todo
-01M9FYQ1AQRSPYT5TRHR0ADQ75), not to the client.
+`01M9FYQ1AQRSPYT5TRHR0ADQ75-build-bundle-and-verify-a-linux-release.md`),
+not to the client.
 
 **`UpdateTarget`.** One value in `torchsnap-updates` says what the client
 differs in per system, built once by `UpdateTarget::current()`:
