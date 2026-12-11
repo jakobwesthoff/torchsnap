@@ -361,24 +361,14 @@ pub trait SystemInfo: Send + Sync {
 // Main-thread services
 // =========================================================
 
-/// AppKit calls on a window that GPUI has no API for. The window is named
-/// by its raw handle, so this crate needs no GPUI type.
-pub trait NativeWindow {
-    /// Makes a borderless pop-up: no shadow, stays on deactivation, no
-    /// traffic lights.
-    fn prepare_panel(&self, window: RawWindowHandle) -> PlatformResult<()>;
-    /// Moves and sizes the window in global coordinates (points, origin
-    /// bottom left of the primary screen).
-    fn set_frame(&self, window: RawWindowHandle, frame: Rect) -> PlatformResult<()>;
-    /// Orders the window front and makes it key without activating the
-    /// app, as the launcher needs.
-    fn show_without_activation(&self, window: RawWindowHandle) -> PlatformResult<()>;
-    /// Lets the window follow the user between Spaces and go full screen
-    /// with its own Space, as auxiliary windows do.
-    fn set_collection_behavior(&self, window: RawWindowHandle) -> PlatformResult<()>;
-    /// Enables or disables the title bar's close button, for a window
-    /// that is not allowed to close right now.
-    fn set_close_enabled(&self, window: RawWindowHandle, enabled: bool) -> PlatformResult<()>;
+/// The raw handle of `window`, which the window calls take. `None` for a
+/// window that has none.
+pub fn raw_handle_of(window: &dyn raw_window_handle::HasWindowHandle) -> Option<RawWindowHandle> {
+    window.window_handle().ok().map(|handle| handle.as_raw())
+}
+
+/// The displays and the pointer, in global coordinates.
+pub trait Screens {
     /// Every screen, the primary one first.
     fn screens(&self) -> Vec<Screen>;
     /// The mouse position in global coordinates.
@@ -389,6 +379,85 @@ pub trait NativeWindow {
         let (x, y) = self.cursor();
         screen_at(&self.screens(), x, y)
     }
+    /// The screen the mouse is on, or the primary one when the mouse is on
+    /// none. `None` without screens.
+    fn cursor_display_or_primary(&self) -> Option<Screen> {
+        self.cursor_display()
+            .or_else(|| self.screens().first().copied())
+    }
+    /// The primary screen's backing scale factor.
+    fn main_screen_scale(&self) -> f64;
+}
+
+/// How the launcher window must be opened. GPUI-free: the app translates
+/// it into window options.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OverlayCreation {
+    /// A pop-up that opens hidden and unfocused; the platform places and
+    /// shows it (macOS).
+    Popup,
+    /// A dialog the compositor places; it opens shown and focused (GNOME).
+    Dialog,
+}
+
+/// What became of a frame the overlay was given.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Placed {
+    /// The platform moved and sized the window.
+    Done,
+    /// The compositor places the window; the app sizes it through GPUI.
+    ResizeTo { width: f64, height: f64 },
+}
+
+/// The launcher window. Chosen once by the platform; the app calls it at
+/// fixed points of opening and showing the launcher. The window is named
+/// by its raw handle, so this crate needs no GPUI type.
+pub trait OverlayWindow {
+    /// How to open the window.
+    fn creation(&self) -> OverlayCreation;
+    /// The area the launcher places its card in. `display` is the bounds
+    /// of the display GPUI reports for the window, when it knows one.
+    fn work_area(&self, display: Option<Rect>) -> Option<Rect>;
+    /// Called before the first frame.
+    fn prepare(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// Puts the window at `frame`, or says that the app must size it.
+    fn place(&self, window: RawWindowHandle, frame: Rect) -> PlatformResult<Placed>;
+    /// Brings the placed window to the screen.
+    fn show(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// The raw handle of `window`, which the calls above take. `None` for
+    /// a window that has none. The recording fake gives every window a
+    /// handle, as GPUI's test windows have none.
+    fn handle_of(
+        &self,
+        window: &dyn raw_window_handle::HasWindowHandle,
+    ) -> Option<RawWindowHandle> {
+        raw_handle_of(window)
+    }
+}
+
+/// Calls on a titled auxiliary window (Settings, Welcome, the console)
+/// that GPUI has no API for. The window is named by its raw handle, so
+/// this crate needs no GPUI type.
+pub trait AuxiliaryWindow {
+    /// Lets the window follow the user between Spaces and go full screen
+    /// with its own Space, as auxiliary windows do.
+    fn set_collection_behavior(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// Enables or disables the title bar's close button, for a window
+    /// that is not allowed to close right now.
+    fn set_close_enabled(&self, window: RawWindowHandle, enabled: bool) -> PlatformResult<()>;
+    /// The raw handle of `window`, which the calls above take. `None` for
+    /// a window that has none. The recording fake gives every window a
+    /// handle, as GPUI's test windows have none.
+    fn handle_of(
+        &self,
+        window: &dyn raw_window_handle::HasWindowHandle,
+    ) -> Option<RawWindowHandle> {
+        raw_handle_of(window)
+    }
+}
+
+/// The app's active state and how it shows itself to the system.
+pub trait AppActivation {
     /// Gives up the app's active state, so keyboard input goes back to the
     /// app that was active before. A no-op where the platform needs none.
     fn deactivate_app(&self) {}
@@ -399,26 +468,10 @@ pub trait NativeWindow {
     /// Regular phase and goes back. A no-op where the platform has no such
     /// managers.
     fn set_regular_activation(&self, _regular: bool) {}
-    /// Shows the app again when it is hidden (Cmd+H, or another app's Hide
-    /// Others) without activating it. A window ordered front in a hidden
-    /// app stays invisible, so a pop-up that must show calls this first. A
-    /// no-op where the platform has no hidden apps.
-    fn unhide_app(&self) {}
     /// Whether the app is the active one, which owns the keyboard focus.
     /// `false` where the platform has no such state.
     fn app_is_active(&self) -> bool {
         false
-    }
-    /// The primary screen's backing scale factor.
-    fn main_screen_scale(&self) -> f64;
-    /// The AppKit handle of `window`, which the calls above take. `None`
-    /// for a window that has none. The recording fake gives every window a
-    /// handle, as GPUI's test windows have none.
-    fn handle_of(
-        &self,
-        window: &dyn raw_window_handle::HasWindowHandle,
-    ) -> Option<RawWindowHandle> {
-        window.window_handle().ok().map(|handle| handle.as_raw())
     }
 }
 
@@ -616,7 +669,10 @@ pub struct Platform {
 /// The services that live on the main thread.
 #[derive(Clone)]
 pub struct MainThreadPlatform {
-    pub window: Rc<dyn NativeWindow>,
+    pub screens: Rc<dyn Screens>,
+    pub overlay: Rc<dyn OverlayWindow>,
+    pub activation: Rc<dyn AppActivation>,
+    pub auxiliary_window: Rc<dyn AuxiliaryWindow>,
     pub hotkeys: Rc<dyn Hotkeys>,
     pub tray: Rc<dyn Tray>,
     pub key_capture: Rc<dyn KeyCapture>,
@@ -670,7 +726,10 @@ impl MainThreadPlatform {
     pub fn unsupported() -> Self {
         let unsupported = Rc::new(unsupported::Unsupported);
         Self {
-            window: unsupported.clone(),
+            screens: unsupported.clone(),
+            overlay: unsupported.clone(),
+            activation: unsupported.clone(),
+            auxiliary_window: unsupported.clone(),
             hotkeys: unsupported.clone(),
             tray: unsupported.clone(),
             key_capture: unsupported.clone(),

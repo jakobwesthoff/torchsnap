@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use gpui::{Action, App, Entity, Global, Menu, MenuItem, OsAction, SystemMenuType};
 use torchsnap_base::settings::keys::{DevConsoleEnabled, ShowInDock};
-use torchsnap_platform::{MainThreadPlatform, NativeWindow};
+use torchsnap_platform::{AppActivation, MainThreadPlatform};
 use torchsnap_ui::text::text_field;
 
 use crate::actions;
@@ -276,14 +276,18 @@ pub fn init(cx: &mut App) {
         log::error!("the Dock setting cannot be followed: no settings model");
         return;
     };
-    start(platform.window, settings, cx);
+    start(platform.activation, settings, cx);
 }
 
 /// With the switch off the policy is left alone at start: the app is
 /// Accessory already, and `platform::init`'s start-up phase has just made
 /// it Regular for a moment. An Accessory call here would cut that phase
 /// to zero, which window managers do not notice.
-pub(crate) fn start(window: Rc<dyn NativeWindow>, settings: Entity<SettingsModel>, cx: &mut App) {
+pub(crate) fn start(
+    activation: Rc<dyn AppActivation>,
+    settings: Entity<SettingsModel>,
+    cx: &mut App,
+) {
     let wanted = settings.read(cx).get::<ShowInDock>();
     cx.set_global(DockState {
         shown: wanted,
@@ -292,18 +296,18 @@ pub(crate) fn start(window: Rc<dyn NativeWindow>, settings: Entity<SettingsModel
         dock_menu: Vec::new(),
     });
     if wanted {
-        window.set_regular_activation(true);
+        activation.set_regular_activation(true);
     }
     sync_menus(&settings, cx);
     // A start that finds the app active (opened from Finder, say) needs the
     // same nudge as a switch turned on, to get its menu bar. A start that
     // finds it inactive must not take the focus.
-    if wanted && window.app_is_active() {
-        reactivate(&*window, cx);
+    if wanted && activation.app_is_active() {
+        reactivate(&*activation, cx);
     }
     cx.observe(&settings, {
         let settings = settings.clone();
-        move |_, cx| follow(&*window, &settings, cx)
+        move |_, cx| follow(&*activation, &settings, cx)
     })
     .detach();
     // The update model exists once the feature models started, which is
@@ -318,7 +322,7 @@ pub(crate) fn start(window: Rc<dyn NativeWindow>, settings: Entity<SettingsModel
 /// Brings the policy and the menus in line with the settings after any
 /// change of the settings model; a change of another key finds both as
 /// they were.
-fn follow(window: &dyn NativeWindow, settings: &Entity<SettingsModel>, cx: &mut App) {
+fn follow(activation: &dyn AppActivation, settings: &Entity<SettingsModel>, cx: &mut App) {
     let wanted = settings.read(cx).get::<ShowInDock>();
     if !cx.has_global::<DockState>() {
         return;
@@ -329,13 +333,13 @@ fn follow(window: &dyn NativeWindow, settings: &Entity<SettingsModel>, cx: &mut 
     let changed = cx.global::<DockState>().shown != wanted;
     if changed {
         cx.global_mut::<DockState>().shown = wanted;
-        window.set_regular_activation(wanted);
+        activation.set_regular_activation(wanted);
     }
     // The menu bar goes in between: the policy first, so there is a menu
     // bar to fill, and the activation last, so the system shows it.
     sync_menus(settings, cx);
     if changed && wanted && chosen {
-        reactivate(window, cx);
+        reactivate(activation, cx);
     }
 }
 
@@ -345,9 +349,9 @@ fn follow(window: &dyn NativeWindow, settings: &Entity<SettingsModel>, cx: &mut 
 /// its active state and takes it again one timer tick later, in another
 /// turn of the run loop. That the menu bar then appears is a manual check:
 /// the test platform has no system menu bar.
-fn reactivate(window: &dyn NativeWindow, cx: &mut App) {
-    if window.app_is_active() {
-        window.deactivate_app();
+fn reactivate(activation: &dyn AppActivation, cx: &mut App) {
+    if activation.app_is_active() {
+        activation.deactivate_app();
     }
     cx.spawn(async move |cx| {
         cx.background_executor().timer(REACTIVATE_DELAY).await;

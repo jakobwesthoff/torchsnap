@@ -12,7 +12,8 @@ The services come in two bundles, split by the thread they may run on.
 `LoginItem`, `SystemAppearance`, `Resources`, `SingleInstance`,
 `BundleInstaller`, `AppDiscovery`, `SettingsDiscovery`, `Icons`,
 `ApplicationLookup`, `Scripts` and `SystemInfo`. `MainThreadPlatform` holds the ones AppKit ties to the main
-thread: `NativeWindow`, `Hotkeys`, `Tray`, `KeyCapture` and `Alerts`.
+thread: `Screens`, `OverlayWindow` (the launcher window), `AppActivation`,
+`AuxiliaryWindow`, `Hotkeys`, `Tray`, `KeyCapture` and `Alerts`.
 
 Events that start in the OS (a hotkey press, a tray click, a second
 launch) leave through `PlatformSinks`, which is given once when the

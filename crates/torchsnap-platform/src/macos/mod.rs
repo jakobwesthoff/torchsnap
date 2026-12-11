@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported); the TODO next to it
 //! names the package that implements it.
 
+pub mod activation;
 pub mod alerts;
 pub mod app_discovery;
 pub mod appearance;
@@ -17,6 +18,8 @@ pub mod icons;
 pub mod key_capture;
 pub mod login_item;
 pub mod opener;
+pub mod overlay;
+pub mod screens;
 pub mod scripts;
 pub mod settings_discovery;
 pub mod system;
@@ -70,7 +73,10 @@ pub fn main_thread(sinks: &PlatformSinks) -> PlatformResult<MainThreadPlatform> 
         operation: "macos::main_thread",
     })?;
     Ok(MainThreadPlatform {
-        window: Rc::new(window::MacWindow::new(mtm)),
+        screens: Rc::new(screens::MacScreens::new(mtm)),
+        overlay: Rc::new(overlay::MacPanelOverlay::new(mtm)),
+        activation: Rc::new(activation::MacAppActivation::new(mtm)),
+        auxiliary_window: Rc::new(window::MacAuxiliaryWindow::new(mtm)),
         hotkeys: Rc::new(hotkeys::MacHotkeys::new(sinks.on_hotkey.clone())),
         tray: Rc::new(tray::MacTray::new(mtm, sinks.on_tray.clone())),
         key_capture: Rc::new(key_capture::MacKeyCapture::new(mtm)),

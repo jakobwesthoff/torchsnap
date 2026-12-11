@@ -18,6 +18,7 @@ mod icons;
 mod key_capture;
 mod login_item;
 mod opener;
+mod overlay;
 mod resources;
 mod scripts;
 mod settings_discovery;

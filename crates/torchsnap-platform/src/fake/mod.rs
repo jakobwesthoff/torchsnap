@@ -17,6 +17,7 @@ mod icons;
 mod key_capture;
 mod login_item;
 mod opener;
+mod overlay;
 mod resources;
 mod scripts;
 mod settings_discovery;
@@ -33,8 +34,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::{
     Alert, DiscoveredApp, Features, HotKey, HotkeyBinding, InstanceRole, KeyCode,
-    MainThreadPlatform, Platform, PlatformError, PlatformResult, Rect, Screen, SettingsPane,
-    TrayMenuItem,
+    MainThreadPlatform, OverlayCreation, Platform, PlatformError, PlatformResult, Rect, Screen,
+    SettingsPane, TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -68,8 +69,14 @@ pub struct FakeState {
     pub screens: Vec<Screen>,
     pub cursor: (f64, f64),
     pub scale: f64,
-    /// What `NativeWindow::app_is_active` answers.
+    /// What `AppActivation::app_is_active` answers.
     pub app_active: bool,
+    /// Which overlay the fake is: a `Popup` placed on the work area of the
+    /// cursor's screen, or a `Dialog` that the app sizes.
+    pub overlay_creation: OverlayCreation,
+    /// What a `Dialog` overlay answers as its work area instead of the
+    /// display it is given.
+    pub dialog_work_area: Option<Rect>,
     pub clipboard: Option<String>,
     pub login_enabled: bool,
     pub reduce_motion: bool,
@@ -146,6 +153,8 @@ impl Default for FakeState {
             cursor: (720.0, 450.0),
             scale: 2.0,
             app_active: false,
+            overlay_creation: OverlayCreation::Popup,
+            dialog_work_area: None,
             clipboard: None,
             login_enabled: false,
             reduce_motion: false,
@@ -216,7 +225,10 @@ impl Fake {
     /// The main-thread services, all backed by this fake.
     pub fn main_thread(&self) -> MainThreadPlatform {
         MainThreadPlatform {
-            window: Rc::new(self.clone()),
+            screens: Rc::new(self.clone()),
+            overlay: Rc::new(self.clone()),
+            activation: Rc::new(self.clone()),
+            auxiliary_window: Rc::new(self.clone()),
             hotkeys: Rc::new(self.clone()),
             tray: Rc::new(self.clone()),
             key_capture: Rc::new(self.clone()),

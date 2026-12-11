@@ -3,16 +3,75 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::RawWindowHandle;
+use crate::{RawWindowHandle, Screens as _};
 
 #[test]
 fn the_cursor_display_is_the_screen_under_the_cursor_and_none_off_every_screen() {
     let fake = Fake::new();
-    let window = fake.main_thread().window;
-    assert_eq!(window.cursor_display().map(|s| s.display_id), Some(1));
+    let screens = fake.main_thread().screens;
+    assert_eq!(screens.cursor_display().map(|s| s.display_id), Some(1));
 
     fake.state().cursor = (-10.0, -10.0);
-    assert_eq!(window.cursor_display(), None);
+    assert_eq!(screens.cursor_display(), None);
+}
+
+/// A 1512x982 laptop screen with a 33 pt menu bar, and an external
+/// 2560x1440 screen to its right whose bottom edges line up.
+fn two_screens() -> Fake {
+    let fake = Fake::new();
+    fake.state().screens = vec![
+        Screen {
+            frame: Rect::new(0.0, 0.0, 1512.0, 982.0),
+            work_area: Rect::new(0.0, 0.0, 1512.0, 949.0),
+            scale: 2.0,
+            display_id: 1,
+        },
+        Screen {
+            frame: Rect::new(1512.0, 0.0, 2560.0, 1440.0),
+            work_area: Rect::new(1512.0, 70.0, 2560.0, 1345.0),
+            scale: 1.0,
+            display_id: 2,
+        },
+    ];
+    fake
+}
+
+fn cursor_display_or_primary_with_cursor(cursor: (f64, f64)) -> Option<u32> {
+    let fake = two_screens();
+    fake.state().cursor = cursor;
+    fake.cursor_display_or_primary()
+        .map(|screen| screen.display_id)
+}
+
+#[test]
+fn the_screen_under_the_cursor_comes_first() {
+    assert_eq!(
+        cursor_display_or_primary_with_cursor((2000.0, 500.0)),
+        Some(2)
+    );
+    assert_eq!(
+        cursor_display_or_primary_with_cursor((100.0, 900.0)),
+        Some(1)
+    );
+}
+
+#[test]
+fn the_border_between_screens_belongs_to_the_right_one() {
+    assert_eq!(
+        cursor_display_or_primary_with_cursor((1512.0, 10.0)),
+        Some(2)
+    );
+}
+
+#[test]
+fn off_every_screen_the_primary_screen_takes_the_cursors_place() {
+    assert_eq!(
+        cursor_display_or_primary_with_cursor((-50.0, -50.0)),
+        Some(1)
+    );
+    let fake = Fake::new();
+    fake.state().screens.clear();
+    assert_eq!(fake.cursor_display_or_primary(), None);
 }
 
 /// A binding whose accelerator differs per letter, so a repeated
@@ -181,11 +240,20 @@ fn the_fake_hands_a_window_without_a_handle_a_stand_in_and_the_default_hands_it_
     let main_thread = fake.main_thread();
 
     assert!(matches!(
-        main_thread.window.handle_of(&WindowWithoutHandle),
+        main_thread.overlay.handle_of(&WindowWithoutHandle),
+        Some(RawWindowHandle::AppKit(_))
+    ));
+    assert!(matches!(
+        main_thread.auxiliary_window.handle_of(&WindowWithoutHandle),
         Some(RawWindowHandle::AppKit(_))
     ));
     assert!(
-        crate::NativeWindow::handle_of(&crate::unsupported::Unsupported, &WindowWithoutHandle)
+        crate::OverlayWindow::handle_of(&crate::unsupported::Unsupported, &WindowWithoutHandle)
+            .is_none(),
+        "a platform that does not override the method asks the window"
+    );
+    assert!(
+        crate::AuxiliaryWindow::handle_of(&crate::unsupported::Unsupported, &WindowWithoutHandle)
             .is_none(),
         "a platform that does not override the method asks the window"
     );
@@ -212,9 +280,17 @@ fn a_window_with_a_handle_keeps_it_on_the_fake_and_on_the_default() {
     let window = WindowWithHandle(handle);
 
     let fake = Fake::new();
-    assert_eq!(fake.main_thread().window.handle_of(&window), Some(handle));
+    assert_eq!(fake.main_thread().overlay.handle_of(&window), Some(handle));
     assert_eq!(
-        crate::NativeWindow::handle_of(&crate::unsupported::Unsupported, &window),
+        fake.main_thread().auxiliary_window.handle_of(&window),
+        Some(handle)
+    );
+    assert_eq!(
+        crate::OverlayWindow::handle_of(&crate::unsupported::Unsupported, &window),
+        Some(handle)
+    );
+    assert_eq!(
+        crate::AuxiliaryWindow::handle_of(&crate::unsupported::Unsupported, &window),
         Some(handle)
     );
 }

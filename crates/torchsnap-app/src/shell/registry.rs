@@ -20,10 +20,11 @@ use torchsnap_base::error::Chain;
 use torchsnap_control::host::{StatusReport, WindowInfo};
 use torchsnap_control::snapshot::LauncherSnapshot;
 
-use torchsnap_platform::{MainThreadPlatform, RawWindowHandle};
+use torchsnap_platform::{MainThreadPlatform, OverlayCreation, RawWindowHandle, Rect};
 use torchsnap_ui::theme;
 
 use super::fade;
+use super::overlay;
 use super::present;
 use super::spec::{FadeSpec, OpenRequest, Presentation, ShellError, WindowId, WindowSpec};
 
@@ -316,11 +317,23 @@ fn open_spec<W: WindowSpec>(request: OpenRequest, cx: &mut App) -> Result<(), Sh
 
     let platform = MainThreadPlatform::current();
     let mut options = W::options(&params, cx);
-    if W::PRESENTATION == Presentation::Activate {
-        let screen = platform
-            .as_ref()
-            .and_then(|platform| platform.window.cursor_display());
-        present::centre_on(&mut options, screen, cx);
+    match W::PRESENTATION {
+        Presentation::Activate => {
+            let screen = platform
+                .as_ref()
+                .and_then(|platform| platform.screens.cursor_display());
+            present::centre_on(&mut options, screen, cx);
+        }
+        // Without platform services the panel opens hidden, and the show
+        // closes it again, as it finds no overlay to place it.
+        Presentation::Panel => {
+            let creation = platform
+                .as_ref()
+                .map_or(OverlayCreation::Popup, |platform| {
+                    platform.overlay.creation()
+                });
+            options = overlay::window_options(options, &creation);
+        }
     }
     let build_platform = platform.clone();
     let creation = cx.open_window(options, move |window, cx| {
@@ -330,7 +343,7 @@ fn open_spec<W: WindowSpec>(request: OpenRequest, cx: &mut App) -> Result<(), Sh
         // A panel is prepared before its first frame, so it never
         // shows with a title bar.
         match W::PRESENTATION {
-            Presentation::Panel => present::prepare_panel(window, build_platform.as_ref()),
+            Presentation::Panel => present::prepare_overlay(window, build_platform.as_ref()),
             Presentation::Activate => present::prepare_auxiliary(window, build_platform.as_ref()),
         }
         // Before the first frame, so that frame is already transparent.
@@ -471,56 +484,37 @@ fn count_shown(id: WindowId, cx: &mut App) {
     *registry(cx).shown.entry(id).or_default() += 1;
 }
 
-/// Places the panel on the work area of the screen under the cursor and
-/// shows it without activating the app. A panel that has no frame is
-/// removed, since a hidden window the registry lists as open would make
-/// the next open a no-op.
+/// Places the panel on the work area the overlay gives and shows it as the
+/// overlay does. A panel that has no frame is removed, since a hidden
+/// window the registry lists as open would make the next open a no-op.
 ///
 /// AppKit runs GPUI's window callbacks from inside the placing and
 /// ordering front, and those callbacks need the `App` borrow, so the
-/// native calls run outside any update. They may close the window, and
+/// platform calls run outside any update. They may close the window, and
 /// a window that is no longer the open one is left to whoever replaced it.
 fn show_panel<W: WindowSpec>(
     handle: WindowHandle<W>,
     platform: Option<&MainThreadPlatform>,
     cx: &mut AsyncApp,
 ) -> Result<(), ShellError> {
-    let frame = cx.update(|cx| {
-        handle.update(cx, |view, _, _| {
-            platform
-                .and_then(present::panel_screen)
-                .and_then(|screen| view.place(screen.work_area))
-        })
-    });
-    let (Ok(Some(frame)), Some(platform)) = (frame, platform) else {
+    let Some(platform) = platform else {
         cx.update(|cx| force_close(W::ID, cx));
         return Err(ShellError::NotShown { window: W::ID });
     };
-    // The raw handle is taken afresh before each native call and used at
-    // once, as the callbacks the first call runs could close the window.
-    let raw_handle = |cx: &mut AsyncApp| -> Option<RawWindowHandle> {
-        handle
-            .update(cx, |_, window, cx| {
-                let current = is_open_window::<W>(handle, cx);
-                current.then(|| platform.window.handle_of(window)).flatten()
-            })
-            .ok()
-            .flatten()
-    };
-    let raw = raw_handle(cx).ok_or(ShellError::NotOpen(W::ID))?;
-    let mut shown = present::place_panel(platform, raw, frame);
-    if shown {
-        let raw = raw_handle(cx).ok_or(ShellError::NotOpen(W::ID))?;
-        shown = present::order_panel_front(platform, raw);
-    }
+    let work_area = place_panel(handle, platform, cx)?;
+    let raw = panel_handle(handle, platform, cx).ok_or(ShellError::NotOpen(W::ID))?;
+    let shown = present::call_native(platform, raw, |platform, raw| platform.overlay.show(raw));
     cx.update(|cx| {
         if !is_open_window::<W>(handle, cx) {
             return Err(ShellError::NotOpen(W::ID));
         }
         if !shown {
-            // The refusal is logged by the native call.
+            // The refusal is logged by the platform call.
             force_close(W::ID, cx);
             return Err(ShellError::NotShown { window: W::ID });
+        }
+        if platform.overlay.creation() == OverlayCreation::Dialog {
+            refit_when_the_display_shrinks(handle, platform.clone(), work_area, cx);
         }
         if let Some(duration) = fade::shown::<W>(handle, cx) {
             start_fading_in(W::ID, duration, cx);
@@ -529,6 +523,122 @@ fn show_panel<W: WindowSpec>(
         count_shown(W::ID, cx);
         Ok(())
     })
+}
+
+/// The raw handle of the panel while it is still the open window, taken
+/// afresh before each platform call and used at once, as the callbacks
+/// the call before could have closed the window.
+fn panel_handle<W: WindowSpec>(
+    handle: WindowHandle<W>,
+    platform: &MainThreadPlatform,
+    cx: &mut AsyncApp,
+) -> Option<RawWindowHandle> {
+    handle
+        .update(cx, |_, window, cx| {
+            let current = is_open_window::<W>(handle, cx);
+            current
+                .then(|| platform.overlay.handle_of(window))
+                .flatten()
+        })
+        .ok()
+        .flatten()
+}
+
+/// Asks the overlay for the work area of the window's display, lets the
+/// view pick its frame there and has the overlay place the window at it,
+/// applying in GPUI what the overlay leaves to the app. Returns the work
+/// area. Without a work area or a frame, or when the overlay refuses, the
+/// panel is closed.
+fn place_panel<W: WindowSpec>(
+    handle: WindowHandle<W>,
+    platform: &MainThreadPlatform,
+    cx: &mut AsyncApp,
+) -> Result<Rect, ShellError> {
+    let fitted = cx.update(|cx| {
+        handle.update(cx, |view, window, cx| {
+            let work_area = platform
+                .overlay
+                .work_area(overlay::display_bounds(window, cx))?;
+            Some((work_area, view.place(work_area)?))
+        })
+    });
+    let Ok(Some((work_area, frame))) = fitted else {
+        cx.update(|cx| force_close(W::ID, cx));
+        return Err(ShellError::NotShown { window: W::ID });
+    };
+    let raw = panel_handle(handle, platform, cx).ok_or(ShellError::NotOpen(W::ID))?;
+    let placed = match platform.overlay.place(raw, frame) {
+        Ok(placed) => placed,
+        Err(error) => {
+            log::warn!("{}", Chain(&error));
+            return cx.update(|cx| {
+                if !is_open_window::<W>(handle, cx) {
+                    return Err(ShellError::NotOpen(W::ID));
+                }
+                force_close(W::ID, cx);
+                Err(ShellError::NotShown { window: W::ID })
+            });
+        }
+    };
+    if handle
+        .update(cx, |_, window, _| overlay::apply(placed, window))
+        .is_err()
+    {
+        return Err(ShellError::NotOpen(W::ID));
+    }
+    Ok(work_area)
+}
+
+/// Places a dialog panel again when the display the window is on turns
+/// out to have a smaller work area than the one it was fitted to. The
+/// compositor places a dialog itself and names the window's display only
+/// after it has shown the window, so the first fit takes the tallest
+/// display GPUI knows; GPUI reports the real one through the window's
+/// display observers. A pop-up is placed by the app on the display it
+/// chose, so it needs no refit. A failed refit closes the panel, as a
+/// failed show does.
+fn refit_when_the_display_shrinks<W: WindowSpec>(
+    handle: WindowHandle<W>,
+    platform: MainThreadPlatform,
+    work_area: Rect,
+    cx: &mut App,
+) {
+    let mut fitted_height = work_area.height;
+    torchsnap_ui::released::ignore_released(handle.update(cx, |_, window, _| {
+        window
+            .observe_window_display(move |window, cx| {
+                let display = overlay::display_bounds(window, cx);
+                let Some(work_area) = platform.overlay.work_area(display) else {
+                    return;
+                };
+                if work_area.height >= fitted_height {
+                    return;
+                }
+                fitted_height = work_area.height;
+                let platform = platform.clone();
+                // The observer runs inside the window's update, and the
+                // placing must not.
+                cx.spawn(async move |cx| refit_panel(handle, &platform, cx))
+                    .detach();
+            })
+            .detach();
+    }));
+}
+
+/// Places the shown panel again on the work area of its display. A panel
+/// that is fading out or was replaced meanwhile is left alone: closing it
+/// on a failed refit would close the window that replaced it.
+fn refit_panel<W: WindowSpec>(
+    handle: WindowHandle<W>,
+    platform: &MainThreadPlatform,
+    cx: &mut AsyncApp,
+) {
+    if !cx.update(|cx| is_open_window(handle, cx)) {
+        return;
+    }
+    if let Err(error) = place_panel(handle, platform, cx) {
+        log::warn!("{}", Chain(&error));
+    }
 }
 
 /// Notes that the window `id` fades in for `duration` from now. A fade-in

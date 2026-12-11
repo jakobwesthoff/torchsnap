@@ -8,7 +8,7 @@
 //! The rule is the 0.16 launcher's (`src-tauri/src/monitor_placement.rs` at
 //! `7181e771`, ADR 0011):
 //! the window centred horizontally on the work area of the screen under
-//! the cursor (which `shell::present::panel_screen` picks), the card's top
+//! the cursor (which the macOS overlay's `work_area` picks), the card's top
 //! edge a quarter of the work area's height below the work area's top, but
 //! never above it. The card also stays [`BOTTOM_MARGIN`] clear of the work
 //! area's bottom: the list shows fewer rows and scrolls the rest.

@@ -8,7 +8,6 @@ use std::sync::Arc;
 use gpui::{AppContext as _, OwnedMenuItem, TestAppContext};
 use serde_json::json;
 use torchsnap_platform::fake::Fake;
-use torchsnap_platform::{PlatformResult, RawWindowHandle, Rect, Screen};
 use torchsnap_updates::state::{Available, Phase};
 
 use super::*;
@@ -21,8 +20,8 @@ use crate::test_support::settings::{FakeSettings, settings_model};
 use crate::test_support::surface::Recorder;
 use crate::test_support::update::FakeUpdate;
 
-const REGULAR: &str = "NativeWindow::set_regular_activation true";
-const ACCESSORY: &str = "NativeWindow::set_regular_activation false";
+const REGULAR: &str = "AppActivation::set_regular_activation true";
+const ACCESSORY: &str = "AppActivation::set_regular_activation false";
 
 /// The Dock menus the follower set, as the labels and action names the
 /// system would show.
@@ -35,12 +34,12 @@ fn started_recording(
     cx: &mut TestAppContext,
 ) -> (Fake, Entity<SettingsModel>, Recorder) {
     let fake = Fake::new();
-    let window = fake.main_thread().window;
+    let activation = fake.main_thread().activation;
     let stored = stored.to_vec();
     let (settings, recorder) = cx.update(|cx| {
         let recorder = Recorder::install(cx);
         let settings = settings_model(FakeSettings::new(stored), cx);
-        start(window, settings.clone(), cx);
+        start(activation, settings.clone(), cx);
         (settings, recorder)
     });
     (fake, settings, recorder)
@@ -128,38 +127,15 @@ fn dock_rows(items: &[MenuItem]) -> Vec<String> {
         .collect()
 }
 
-/// A window that logs the calls the app makes on it in the order they
-/// happen, next to the `dock.rs` events (`set_menus`, `activate`).
+/// An activation service that logs the calls the app makes on it in the
+/// order they happen, next to the `dock.rs` events (`set_menus`,
+/// `activate`).
 struct Ordered {
-    inner: Rc<dyn NativeWindow>,
+    inner: Rc<dyn AppActivation>,
     events: Rc<RefCell<Vec<String>>>,
 }
 
-impl NativeWindow for Ordered {
-    fn prepare_panel(&self, w: RawWindowHandle) -> PlatformResult<()> {
-        self.inner.prepare_panel(w)
-    }
-    fn set_frame(&self, w: RawWindowHandle, frame: Rect) -> PlatformResult<()> {
-        self.inner.set_frame(w, frame)
-    }
-    fn show_without_activation(&self, w: RawWindowHandle) -> PlatformResult<()> {
-        self.inner.show_without_activation(w)
-    }
-    fn set_collection_behavior(&self, w: RawWindowHandle) -> PlatformResult<()> {
-        self.inner.set_collection_behavior(w)
-    }
-    fn set_close_enabled(&self, w: RawWindowHandle, enabled: bool) -> PlatformResult<()> {
-        self.inner.set_close_enabled(w, enabled)
-    }
-    fn screens(&self) -> Vec<Screen> {
-        self.inner.screens()
-    }
-    fn cursor(&self) -> (f64, f64) {
-        self.inner.cursor()
-    }
-    fn main_screen_scale(&self) -> f64 {
-        self.inner.main_screen_scale()
-    }
+impl AppActivation for Ordered {
     fn deactivate_app(&self) {
         self.events.borrow_mut().push("deactivate".to_owned());
         self.inner.deactivate_app();
@@ -173,7 +149,7 @@ impl NativeWindow for Ordered {
     }
 }
 
-/// The follower started over an [`Ordered`] window, with the app active
+/// The follower started over an [`Ordered`] activation, with the app active
 /// or not. Returns the events as they will be logged.
 fn started_ordered(
     stored: &[(&'static str, serde_json::Value)],
@@ -183,8 +159,8 @@ fn started_ordered(
     let fake = Fake::new();
     fake.state().app_active = app_active;
     let events = Rc::new(RefCell::new(Vec::new()));
-    let window = Rc::new(Ordered {
-        inner: fake.main_thread().window,
+    let activation = Rc::new(Ordered {
+        inner: fake.main_thread().activation,
         events: events.clone(),
     });
     let stored = stored.to_vec();
@@ -192,7 +168,7 @@ fn started_ordered(
     let settings = cx.update(|cx| {
         Recorder::install_sharing(log, cx);
         let settings = settings_model(FakeSettings::new(stored), cx);
-        start(window, settings.clone(), cx);
+        start(activation, settings.clone(), cx);
         settings
     });
     (settings, events)

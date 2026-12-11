@@ -2617,7 +2617,7 @@ fn a_message_of_a_gadget_the_launcher_does_not_know_shows_under_its_id(cx: &mut 
 
 /// The launcher opened through the registry over the recording fake
 /// platform. The test platform has no key window of its own, so the
-/// launcher is made active as `show_without_activation` makes it.
+/// launcher is made active as the macOS overlay's `show` makes it.
 fn open_launcher(
     backend: Arc<TestBackend>,
     cx: &mut TestAppContext,
@@ -2656,24 +2656,9 @@ fn opening_the_launcher_never_activates_the_app(cx: &mut TestAppContext) {
     let (_, fake) = open_launcher(backend(Vec::new()), cx);
     assert_eq!(recorder.activations(), 0);
     let calls = fake.calls();
-    assert!(calls.contains(&"NativeWindow::prepare_panel".to_owned()));
-    assert!(calls.contains(&"NativeWindow::show_without_activation".to_owned()));
+    assert!(calls.contains(&"OverlayWindow::prepare".to_owned()));
+    assert!(calls.contains(&"OverlayWindow::show".to_owned()));
     assert!(!calls.iter().any(|call| call.contains("deactivate_app")));
-}
-
-#[gpui::test]
-fn the_launcher_unhides_the_app_right_before_it_is_ordered_front(cx: &mut TestAppContext) {
-    let (_, fake) = open_launcher(backend(Vec::new()), cx);
-    let calls = fake.calls();
-    let shown = calls
-        .iter()
-        .position(|call| call == "NativeWindow::show_without_activation")
-        .expect("the launcher is ordered front");
-    assert_eq!(
-        calls[shown - 1],
-        "NativeWindow::unhide_app",
-        "a hidden app would not show the panel: {calls:?}"
-    );
 }
 
 #[gpui::test]
@@ -3261,7 +3246,7 @@ fn windows_of_the_launcher(cx: &TestAppContext) -> usize {
 fn shown(fake: &torchsnap_platform::fake::Fake) -> usize {
     fake.calls()
         .iter()
-        .filter(|call| *call == "NativeWindow::show_without_activation")
+        .filter(|call| *call == "OverlayWindow::show")
         .count()
 }
 

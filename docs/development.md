@@ -700,8 +700,9 @@ Every operating system service is a trait in
 Sync` services (`Opener`, `Clipboard`, `LoginItem`, `SystemAppearance`,
 `Resources`, `SingleInstance`, `BundleInstaller`, `AppDiscovery`,
 `SettingsDiscovery`, `Icons`, `SystemInfo`). `MainThreadPlatform` holds
-the ones that must stay on the main thread (`NativeWindow`, `Hotkeys`,
-`Tray`, `KeyCapture`). `MainThreadPlatform::install` makes them the
+the ones that must stay on the main thread (`Screens`, `OverlayWindow`,
+`AppActivation`, `AuxiliaryWindow`, `Hotkeys`, `Tray`, `KeyCapture`,
+`Alerts`). `MainThreadPlatform::install` makes them the
 calling thread's, and `MainThreadPlatform::current` returns them. Events
 that start in the operating system (hotkey presses, tray events,
 forwarded launches) leave through `PlatformSinks`, which is given once at
@@ -836,9 +837,9 @@ reads a result the path already returns:
   installed. A test installs `test_support::app::on_test_executor` or
   `on_core`, or a `test_support::surface::Recorder` that counts
   activations and keeps the Dock menus that GPUI's test platform drops.
-- `NativeWindow::handle_of` gives the AppKit handle of a window. The fake
-  platform returns a stand-in for the windows of GPUI's test platform,
-  which have none.
+- `OverlayWindow::handle_of` and `AuxiliaryWindow::handle_of` give the
+  raw handle of a window. The fake platform returns a stand-in for the
+  windows of GPUI's test platform, which have none.
 - `LogFile::with_parts` takes a `Renamer` and a `CompressionWatcher`, so a
   test can fail a rename or hold the writer inside a compression. The
   static logger sets the `log` level only after `log::init` installed the

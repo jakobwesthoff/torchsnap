@@ -12,7 +12,7 @@ use std::time::Duration;
 use gpui::{App, Application, Global};
 use torchsnap_base::app_dirs::test_instance_from_env;
 use torchsnap_platform::{
-    MainThreadPlatform, NativeWindow, Platform, PlatformResult, PlatformSinks, SingleInstance,
+    AppActivation, MainThreadPlatform, Platform, PlatformResult, PlatformSinks, SingleInstance,
     SystemAppearance,
 };
 use torchsnap_ui::theme::Theme;
@@ -68,7 +68,7 @@ pub fn init(cx: &mut App) {
     if test_instance.unwrap_or(false) {
         isolate_from_the_desktop(&mut main_thread);
     }
-    announce_to_window_managers(main_thread.window.clone(), cx);
+    announce_to_window_managers(main_thread.activation.clone(), cx);
     main_thread.install();
     install_app_services(platform, handlers, cx);
 }
@@ -127,11 +127,11 @@ const REGULAR_DURATION: Duration = Duration::from_millis(100);
 /// Accessory. With "Show in Dock" on it stays Regular: the phase ends in
 /// the state `dock::shown` holds, which `dock::init` sets while the phase
 /// runs.
-fn announce_to_window_managers(window: Rc<dyn NativeWindow>, cx: &mut App) {
-    window.set_regular_activation(true);
+fn announce_to_window_managers(activation: Rc<dyn AppActivation>, cx: &mut App) {
+    activation.set_regular_activation(true);
     cx.spawn(async move |cx| {
         cx.background_executor().timer(REGULAR_DURATION).await;
-        cx.update(|cx| window.set_regular_activation(crate::dock::shown(cx)));
+        cx.update(|cx| activation.set_regular_activation(crate::dock::shown(cx)));
     })
     .detach();
 }

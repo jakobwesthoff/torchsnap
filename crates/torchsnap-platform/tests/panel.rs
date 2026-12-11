@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Every `MacWindow` method on real AppKit objects.
+//! Every method of the macOS window services (`MacPanelOverlay`,
+//! `MacAuxiliaryWindow`, `MacAppActivation`, `MacScreens`) on real AppKit
+//! objects.
 //!
 //! AppKit only lets the main thread create and touch windows, and the
 //! libtest harness runs every test on a worker thread. This file has its
@@ -45,8 +47,13 @@ mod checks {
     };
     use objc2_foundation::{NSDate, NSPoint, NSRect, NSRunLoop, NSSize};
     use raw_window_handle::{AppKitWindowHandle, RawWindowHandle, WebWindowHandle};
-    use torchsnap_platform::macos::window::MacWindow;
-    use torchsnap_platform::{NativeWindow, PlatformError, Rect};
+    use torchsnap_platform::macos::activation::MacAppActivation;
+    use torchsnap_platform::macos::overlay::MacPanelOverlay;
+    use torchsnap_platform::macos::screens::MacScreens;
+    use torchsnap_platform::macos::window::MacAuxiliaryWindow;
+    use torchsnap_platform::{
+        AppActivation, AuxiliaryWindow, OverlayWindow, Placed, PlatformError, Rect, Screens,
+    };
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -62,18 +69,18 @@ mod checks {
 
     pub const CHECKS: &[Check] = &[
         Check {
-            name: "prepare_panel_sets_shadow_animation_and_deactivation",
-            run: prepare_panel_sets_shadow_animation_and_deactivation,
+            name: "prepare_sets_shadow_animation_and_deactivation",
+            run: prepare_sets_shadow_animation_and_deactivation,
             manual: None,
         },
         Check {
-            name: "prepare_panel_hides_the_three_standard_buttons",
-            run: prepare_panel_hides_the_three_standard_buttons,
+            name: "prepare_hides_the_three_standard_buttons",
+            run: prepare_hides_the_three_standard_buttons,
             manual: None,
         },
         Check {
-            name: "prepare_panel_accepts_a_window_without_buttons",
-            run: prepare_panel_accepts_a_window_without_buttons,
+            name: "prepare_accepts_a_window_without_buttons",
+            run: prepare_accepts_a_window_without_buttons,
             manual: None,
         },
         Check {
@@ -82,8 +89,8 @@ mod checks {
             manual: None,
         },
         Check {
-            name: "set_frame_round_trips",
-            run: set_frame_round_trips,
+            name: "place_round_trips_the_frame",
+            run: place_round_trips_the_frame,
             manual: None,
         },
         Check {
@@ -132,18 +139,13 @@ mod checks {
             manual: None,
         },
         Check {
-            name: "unhide_app_leaves_a_visible_app_visible_and_inactive",
-            run: unhide_app_leaves_a_visible_app_visible_and_inactive,
-            manual: None,
-        },
-        Check {
             name: "app_is_active_reads_the_application",
             run: app_is_active_reads_the_application,
             manual: None,
         },
         Check {
-            name: "show_without_activation_orders_front_and_leaves_the_app_inactive",
-            run: show_without_activation_orders_front_and_leaves_the_app_inactive,
+            name: "show_orders_front_and_leaves_the_app_visible_and_inactive",
+            run: show_orders_front_and_leaves_the_app_visible_and_inactive,
             manual: Some("orders a window front on screen"),
         },
         Check {
@@ -227,15 +229,15 @@ mod checks {
     }
 
     // =========================================================
-    // prepare_panel
+    // prepare
     // =========================================================
 
-    fn prepare_panel_sets_shadow_animation_and_deactivation(mtm: MainThreadMarker) {
+    fn prepare_sets_shadow_animation_and_deactivation(mtm: MainThreadMarker) {
         // AppKit gives such a window its default open and close animation.
         let window = borderless_window(mtm);
         // A new borderless window has no shadow and does not hide on
         // deactivation by itself, so both are turned on first. Otherwise
-        // the assertions below would pass without `prepare_panel`.
+        // the assertions below would pass without `prepare`.
         window.setHasShadow(true);
         window.setHidesOnDeactivate(true);
         assert_ne!(
@@ -245,8 +247,8 @@ mod checks {
         );
         let handle = handle_of(&window);
 
-        MacWindow::new(mtm)
-            .prepare_panel(handle)
+        MacPanelOverlay::new(mtm)
+            .prepare(handle)
             .expect("a window with a view can be prepared");
 
         // The default animation fades the launcher out for about 170 ms
@@ -262,10 +264,10 @@ mod checks {
             !window.hidesOnDeactivate(),
             "the launcher closes itself when it loses focus"
         );
-        assert_offscreen(mtm, &window, "after prepare_panel");
+        assert_offscreen(mtm, &window, "after prepare");
     }
 
-    fn prepare_panel_hides_the_three_standard_buttons(mtm: MainThreadMarker) {
+    fn prepare_hides_the_three_standard_buttons(mtm: MainThreadMarker) {
         let window = titled_window(mtm);
         let handle = handle_of(&window);
         let buttons = [
@@ -280,18 +282,18 @@ mod checks {
             assert!(!hidden, "the {name} button starts visible");
         }
 
-        MacWindow::new(mtm)
-            .prepare_panel(handle)
+        MacPanelOverlay::new(mtm)
+            .prepare(handle)
             .expect("a window with a view can be prepared");
 
         for (name, which) in buttons {
             let (hidden, _) = button_state(&window, which);
-            assert!(hidden, "the {name} button is hidden by prepare_panel");
+            assert!(hidden, "the {name} button is hidden by prepare");
         }
-        assert_offscreen(mtm, &window, "after prepare_panel");
+        assert_offscreen(mtm, &window, "after prepare");
     }
 
-    fn prepare_panel_accepts_a_window_without_buttons(mtm: MainThreadMarker) {
+    fn prepare_accepts_a_window_without_buttons(mtm: MainThreadMarker) {
         let window = borderless_window(mtm);
         assert!(
             window
@@ -299,8 +301,8 @@ mod checks {
                 .is_none(),
             "a borderless window has no close button"
         );
-        MacWindow::new(mtm)
-            .prepare_panel(handle_of(&window))
+        MacPanelOverlay::new(mtm)
+            .prepare(handle_of(&window))
             .expect("a window without buttons can be prepared");
     }
 
@@ -320,7 +322,7 @@ mod checks {
             "a new borderless window cannot go full screen"
         );
 
-        MacWindow::new(mtm)
+        MacAuxiliaryWindow::new(mtm)
             .set_collection_behavior(handle_of(&window))
             .expect("a window with a view takes a collection behaviour");
 
@@ -337,12 +339,12 @@ mod checks {
     }
 
     // =========================================================
-    // set_frame
+    // place
     // =========================================================
 
-    fn set_frame_round_trips(mtm: MainThreadMarker) {
+    fn place_round_trips_the_frame(mtm: MainThreadMarker) {
         let window = borderless_window(mtm);
-        let platform = MacWindow::new(mtm);
+        let platform = MacPanelOverlay::new(mtm);
         // Distinct values for every component, so a swapped pair or a
         // flipped axis changes the result. The second frame lies left of
         // and below the primary screen's origin, where a secondary display
@@ -351,9 +353,10 @@ mod checks {
             Rect::new(120.0, 340.0, 410.0, 230.0),
             Rect::new(-1800.0, -250.0, 640.0, 360.0),
         ] {
-            platform
-                .set_frame(handle_of(&window), expected)
+            let placed = platform
+                .place(handle_of(&window), expected)
                 .expect("a window with a view takes a frame");
+            assert_eq!(placed, Placed::Done, "AppKit moves and sizes the window");
             let frame = window.frame();
             let actual = Rect::new(
                 frame.origin.x,
@@ -365,7 +368,7 @@ mod checks {
                 actual, expected,
                 "the frame is set in global coordinates, unchanged"
             );
-            assert_offscreen(mtm, &window, "after set_frame");
+            assert_offscreen(mtm, &window, "after place");
         }
     }
 
@@ -375,7 +378,7 @@ mod checks {
 
     fn set_close_enabled_toggles_only_the_close_button(mtm: MainThreadMarker) {
         let window = titled_window(mtm);
-        let platform = MacWindow::new(mtm);
+        let platform = MacAuxiliaryWindow::new(mtm);
         let handle = handle_of(&window);
         let all_enabled = |when: &str| {
             for which in [
@@ -420,7 +423,7 @@ mod checks {
                 .is_none(),
             "a borderless window has no close button"
         );
-        MacWindow::new(mtm)
+        MacAuxiliaryWindow::new(mtm)
             .set_close_enabled(handle_of(&window), false)
             .expect("a window without buttons accepts the call");
     }
@@ -450,7 +453,7 @@ mod checks {
             "the check needs a policy other than Accessory to start from"
         );
 
-        MacWindow::new(mtm).set_regular_activation(false);
+        MacAppActivation::new(mtm).set_regular_activation(false);
 
         let called = Instant::now();
         let mut after = app.activationPolicy();
@@ -472,7 +475,7 @@ mod checks {
         let start = app.activationPolicy();
         app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
 
-        MacWindow::new(mtm).set_regular_activation(true);
+        MacAppActivation::new(mtm).set_regular_activation(true);
 
         let after = app.activationPolicy();
         app.setActivationPolicy(start);
@@ -494,27 +497,24 @@ mod checks {
         handle: RawWindowHandle,
         cause: &str,
     ) {
-        let platform = MacWindow::new(mtm);
+        let overlay = MacPanelOverlay::new(mtm);
+        let auxiliary = MacAuxiliaryWindow::new(mtm);
         let results = [
+            ("OverlayWindow::prepare", overlay.prepare(handle)),
             (
-                "NativeWindow::prepare_panel",
-                platform.prepare_panel(handle),
+                "OverlayWindow::place",
+                overlay
+                    .place(handle, Rect::new(0.0, 0.0, 10.0, 10.0))
+                    .map(|_| ()),
+            ),
+            ("OverlayWindow::show", overlay.show(handle)),
+            (
+                "AuxiliaryWindow::set_collection_behavior",
+                auxiliary.set_collection_behavior(handle),
             ),
             (
-                "NativeWindow::set_frame",
-                platform.set_frame(handle, Rect::new(0.0, 0.0, 10.0, 10.0)),
-            ),
-            (
-                "NativeWindow::show_without_activation",
-                platform.show_without_activation(handle),
-            ),
-            (
-                "NativeWindow::set_collection_behavior",
-                platform.set_collection_behavior(handle),
-            ),
-            (
-                "NativeWindow::set_close_enabled",
-                platform.set_close_enabled(handle, false),
+                "AuxiliaryWindow::set_close_enabled",
+                auxiliary.set_close_enabled(handle, false),
             ),
         ];
         for (expected, result) in results {
@@ -559,7 +559,7 @@ mod checks {
     }
 
     fn screens_match_the_displays(mtm: MainThreadMarker) {
-        let reported = MacWindow::new(mtm).screens();
+        let reported = MacScreens::new(mtm).screens();
         let appkit = NSScreen::screens(mtm);
         if appkit.is_empty() {
             say!("    no display attached, nothing to compare");
@@ -617,16 +617,16 @@ mod checks {
 
     fn main_screen_scale_matches_the_main_screen(mtm: MainThreadMarker) {
         let expected = NSScreen::mainScreen(mtm).map_or(2.0, |screen| screen.backingScaleFactor());
-        assert_eq!(MacWindow::new(mtm).main_screen_scale(), expected);
+        assert_eq!(MacScreens::new(mtm).main_screen_scale(), expected);
     }
 
     fn cursor_lies_on_a_screen(mtm: MainThreadMarker) {
-        let screens = MacWindow::new(mtm).screens();
+        let screens = MacScreens::new(mtm).screens();
         if screens.is_empty() {
             say!("    no display attached, no cursor position to check");
             return;
         }
-        let (x, y) = MacWindow::new(mtm).cursor();
+        let (x, y) = MacScreens::new(mtm).cursor();
         let direct = NSEvent::mouseLocation();
         // The mouse may move between the two reads, so only the range is
         // compared.
@@ -646,7 +646,7 @@ mod checks {
     }
 
     // =========================================================
-    // deactivate_app, show_without_activation
+    // deactivate_app, show
     // =========================================================
 
     /// Only the call itself can be checked unattended: an inactive app has
@@ -658,29 +658,19 @@ mod checks {
             app.respondsToSelector(sel!(deactivate)),
             "this macOS has `deactivate`, so the version guard lets the call through"
         );
-        MacWindow::new(mtm).deactivate_app();
+        MacAppActivation::new(mtm).deactivate_app();
         assert!(!app.isActive(), "an inactive app stays inactive");
-    }
-
-    /// Only an app that is not hidden is checked: hiding it first is a
-    /// visible effect.
-    fn unhide_app_leaves_a_visible_app_visible_and_inactive(mtm: MainThreadMarker) {
-        let app = NSApplication::sharedApplication(mtm);
-        assert!(!app.isHidden(), "the test process starts visible");
-
-        MacWindow::new(mtm).unhide_app();
-
-        assert!(!app.isHidden(), "a visible app stays visible");
-        assert!(!app.isActive(), "unhiding does not activate the app");
     }
 
     fn app_is_active_reads_the_application(mtm: MainThreadMarker) {
         let app = NSApplication::sharedApplication(mtm);
-        assert_eq!(MacWindow::new(mtm).app_is_active(), app.isActive());
+        assert_eq!(MacAppActivation::new(mtm).app_is_active(), app.isActive());
     }
 
-    /// Puts a window on screen. Orders it out again on every path.
-    fn show_without_activation_orders_front_and_leaves_the_app_inactive(mtm: MainThreadMarker) {
+    /// Puts a window on screen. Orders it out again on every path. `show`
+    /// unhides the app first; only an app that is not hidden is checked,
+    /// since hiding it first is a visible effect.
+    fn show_orders_front_and_leaves_the_app_visible_and_inactive(mtm: MainThreadMarker) {
         struct OrderOut(Retained<NSWindow>);
         impl Drop for OrderOut {
             fn drop(&mut self) {
@@ -688,13 +678,16 @@ mod checks {
             }
         }
 
+        let app = NSApplication::sharedApplication(mtm);
+        assert!(!app.isHidden(), "the test process starts visible");
         let window = OrderOut(borderless_window(mtm));
-        MacWindow::new(mtm)
-            .show_without_activation(handle_of(&window.0))
+        MacPanelOverlay::new(mtm)
+            .show(handle_of(&window.0))
             .expect("a window with a view can be shown");
         assert!(window.0.isVisible(), "the window is ordered front");
+        assert!(!app.isHidden(), "a visible app stays visible");
         assert!(
-            !NSApplication::sharedApplication(mtm).isActive(),
+            !app.isActive(),
             "showing the window does not activate the app"
         );
     }

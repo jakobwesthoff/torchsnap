@@ -1044,7 +1044,7 @@ fn the_close_button_is_disabled_from_the_start(cx: &mut TestAppContext) {
         rig.platform
             .state()
             .calls
-            .contains(&"NativeWindow::set_close_enabled false".to_owned())
+            .contains(&"AuxiliaryWindow::set_close_enabled false".to_owned())
     );
 }
 

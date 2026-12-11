@@ -3,18 +3,20 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! How the registry brings a window to the screen: where it goes, which
-//! AppKit calls shape it, and whether the app activates.
+//! platform calls shape it, and whether the app activates.
 //!
 //! Auxiliary windows centre on the display under the cursor and activate
-//! the app. The launcher is a panel: it becomes key without activating
-//! the app, so the app the user came from stays active (ADR 0011).
+//! the app. The launcher is a panel: the platform's `OverlayWindow`
+//! decides how it opens and shows, and on macOS it becomes key without
+//! activating the app, so the app the user came from stays active
+//! (ADR 0011).
 
 use gpui::{
     App, Bounds, DisplayId, Pixels, Point, Size, Window, WindowBounds, WindowOptions, point, px,
 };
 use raw_window_handle::RawWindowHandle;
 use torchsnap_base::error::Chain;
-use torchsnap_platform::{MainThreadPlatform, Rect, Screen};
+use torchsnap_platform::{MainThreadPlatform, Screen};
 
 use super::surface::Surface;
 
@@ -63,22 +65,13 @@ pub fn centre_on(options: &mut WindowOptions, screen: Option<Screen>, cx: &App) 
     )));
 }
 
-/// The screen a panel goes to: the one under the cursor, or the primary
-/// one (AppKit lists it first) when the cursor is on none.
-pub fn panel_screen(platform: &MainThreadPlatform) -> Option<Screen> {
-    platform
-        .window
-        .cursor_display()
-        .or_else(|| platform.window.screens().first().copied())
-}
-
 // =========================================================
-// AppKit calls
+// Platform window calls
 // =========================================================
 
-/// Runs `call` with the window's handle, logging a refusal. Windows
-/// open without the call when no platform services are installed.
-fn native(
+/// Runs `call` with the auxiliary window's handle, logging a refusal.
+/// Windows open without the call when no platform services are installed.
+fn auxiliary(
     window: &Window,
     platform: Option<&MainThreadPlatform>,
     call: impl FnOnce(&MainThreadPlatform, RawWindowHandle) -> torchsnap_platform::PlatformResult<()>,
@@ -86,7 +79,7 @@ fn native(
     let Some(platform) = platform else {
         return false;
     };
-    let Some(handle) = platform.window.handle_of(window) else {
+    let Some(handle) = platform.auxiliary_window.handle_of(window) else {
         return false;
     };
     call_native(platform, handle, call)
@@ -111,41 +104,28 @@ pub fn call_native(
 /// A titled window follows the user between Spaces and may take its own
 /// Space in full screen.
 pub fn prepare_auxiliary(window: &Window, platform: Option<&MainThreadPlatform>) {
-    native(window, platform, |platform, handle| {
-        platform.window.set_collection_behavior(handle)
+    auxiliary(window, platform, |platform, handle| {
+        platform.auxiliary_window.set_collection_behavior(handle)
     });
 }
 
-/// Makes the window a borderless pop-up, before its first frame.
-pub fn prepare_panel(window: &Window, platform: Option<&MainThreadPlatform>) {
-    native(window, platform, |platform, handle| {
-        platform.window.prepare_panel(handle)
+/// Lets the overlay shape the launcher window before its first frame.
+pub fn prepare_overlay(window: &Window, platform: Option<&MainThreadPlatform>) {
+    let Some(platform) = platform else {
+        return;
+    };
+    let Some(handle) = platform.overlay.handle_of(window) else {
+        return;
+    };
+    call_native(platform, handle, |platform, handle| {
+        platform.overlay.prepare(handle)
     });
 }
 
 pub fn set_close_enabled(window: &Window, platform: Option<&MainThreadPlatform>, enabled: bool) {
-    native(window, platform, |platform, handle| {
-        platform.window.set_close_enabled(handle, enabled)
+    auxiliary(window, platform, |platform, handle| {
+        platform.auxiliary_window.set_close_enabled(handle, enabled)
     });
-}
-
-/// Puts a panel at `frame`. Returns whether AppKit accepted it.
-pub fn place_panel(platform: &MainThreadPlatform, handle: RawWindowHandle, frame: Rect) -> bool {
-    call_native(platform, handle, |platform, handle| {
-        platform.window.set_frame(handle, frame)
-    })
-}
-
-/// Orders a panel front as the key window without activating the app.
-/// Returns whether AppKit accepted it.
-///
-/// A hidden app (Cmd+H, or another app's Hide Others) shows none of its
-/// windows, so the app is unhidden first. That does not activate it.
-pub fn order_panel_front(platform: &MainThreadPlatform, handle: RawWindowHandle) -> bool {
-    platform.window.unhide_app();
-    call_native(platform, handle, |platform, handle| {
-        platform.window.show_without_activation(handle)
-    })
 }
 
 // =========================================================

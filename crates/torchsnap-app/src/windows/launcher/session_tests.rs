@@ -375,7 +375,7 @@ fn closing_the_window_without_the_fade_frees_the_image_and_remembers_the_charact
 fn a_panel_the_platform_refuses_to_show_frees_the_image(cx: &mut TestAppContext) {
     let fake = torchsnap_platform::fake::Fake::new();
     fake.main_thread().install();
-    fake.fail("NativeWindow::show_without_activation");
+    fake.fail("OverlayWindow::show");
     cx.update(|cx| {
         install_with_mascots(cx);
         show(cx);
@@ -602,7 +602,10 @@ fn the_scale_of_the_screen_the_launcher_opens_on_picks_the_file(cx: &mut TestApp
         let platform = MainThreadPlatform::current().expect("installed");
         install_with_mascots(cx);
         show(cx);
-        crate::shell::present::panel_screen(&platform).map_or(2.0, |screen| screen.scale)
+        platform
+            .screens
+            .cursor_display_or_primary()
+            .map_or(2.0, |screen| screen.scale)
     });
     cx.run_until_parked();
     assert_eq!(

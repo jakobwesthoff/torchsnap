@@ -5,11 +5,14 @@
 use std::cell::{Cell, RefCell};
 
 use gpui::{
-    Context, IntoElement, Render, Styled as _, TestAppContext, WindowOptions, div, px, size,
+    Context, IntoElement, Pixels, Render, Size, Styled as _, TestAppContext, WindowOptions, div,
+    px, size,
 };
 
 use torchsnap_platform::fake::Fake;
-use torchsnap_platform::{MainThreadPlatform, NativeWindow, RawWindowHandle, Rect, Screen};
+use torchsnap_platform::{
+    MainThreadPlatform, OverlayCreation, OverlayWindow, Placed, RawWindowHandle, Rect, Screen,
+};
 
 use super::*;
 use crate::shell::spec::Presentation;
@@ -227,7 +230,7 @@ fn close_faded(cx: &mut TestAppContext) {
 fn show_count(fake: &Fake) -> usize {
     fake.calls()
         .iter()
-        .filter(|call| *call == "NativeWindow::show_without_activation")
+        .filter(|call| *call == "OverlayWindow::show")
         .count()
 }
 
@@ -475,60 +478,40 @@ fn note_panel_window<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
     .detach();
 }
 
-/// A fake whose `set_frame` and `show_without_activation` first run
-/// `hook`, the way AppKit runs GPUI's callbacks synchronously from
-/// inside those calls.
+/// A fake whose `place` and `show` first run `hook`, the way AppKit runs
+/// GPUI's callbacks synchronously from inside those calls.
 struct Reentrant {
     fake: Fake,
     hook: Box<dyn Fn()>,
 }
 
-impl NativeWindow for Reentrant {
-    fn prepare_panel(&self, window: RawWindowHandle) -> torchsnap_platform::PlatformResult<()> {
-        self.fake.prepare_panel(window)
+impl OverlayWindow for Reentrant {
+    fn creation(&self) -> OverlayCreation {
+        OverlayWindow::creation(&self.fake)
     }
-    fn set_frame(
+    fn work_area(&self, display: Option<Rect>) -> Option<Rect> {
+        OverlayWindow::work_area(&self.fake, display)
+    }
+    fn prepare(&self, window: RawWindowHandle) -> torchsnap_platform::PlatformResult<()> {
+        OverlayWindow::prepare(&self.fake, window)
+    }
+    fn place(
         &self,
         window: RawWindowHandle,
         frame: Rect,
-    ) -> torchsnap_platform::PlatformResult<()> {
+    ) -> torchsnap_platform::PlatformResult<Placed> {
         (self.hook)();
-        self.fake.set_frame(window, frame)
+        OverlayWindow::place(&self.fake, window, frame)
     }
-    fn show_without_activation(
-        &self,
-        window: RawWindowHandle,
-    ) -> torchsnap_platform::PlatformResult<()> {
+    fn show(&self, window: RawWindowHandle) -> torchsnap_platform::PlatformResult<()> {
         (self.hook)();
-        self.fake.show_without_activation(window)
-    }
-    fn set_collection_behavior(
-        &self,
-        window: RawWindowHandle,
-    ) -> torchsnap_platform::PlatformResult<()> {
-        self.fake.set_collection_behavior(window)
-    }
-    fn set_close_enabled(
-        &self,
-        window: RawWindowHandle,
-        enabled: bool,
-    ) -> torchsnap_platform::PlatformResult<()> {
-        self.fake.set_close_enabled(window, enabled)
-    }
-    fn screens(&self) -> Vec<Screen> {
-        self.fake.screens()
-    }
-    fn cursor(&self) -> (f64, f64) {
-        self.fake.cursor()
-    }
-    fn main_screen_scale(&self) -> f64 {
-        self.fake.main_screen_scale()
+        OverlayWindow::show(&self.fake, window)
     }
     fn handle_of(
         &self,
         window: &dyn raw_window_handle::HasWindowHandle,
     ) -> Option<RawWindowHandle> {
-        self.fake.handle_of(window)
+        OverlayWindow::handle_of(&self.fake, window)
     }
 }
 
@@ -536,7 +519,7 @@ impl NativeWindow for Reentrant {
 fn reentrant_platform(hook: impl Fn() + 'static) -> Fake {
     let fake = Fake::new();
     MainThreadPlatform {
-        window: Rc::new(Reentrant {
+        overlay: Rc::new(Reentrant {
             fake: fake.clone(),
             hook: Box::new(hook),
         }),
@@ -579,7 +562,7 @@ fn the_native_show_runs_with_no_app_borrow(cx: &mut TestAppContext) {
     assert_eq!(
         *results.borrow(),
         [Ok(()), Ok(())],
-        "set_frame and show_without_activation each re-enter GPUI"
+        "place and show each re-enter GPUI"
     );
     assert_eq!(BOUNDS_RUNS.with(Cell::get), 2);
 }
@@ -630,10 +613,9 @@ fn a_panel_shows_and_counts_only_after_the_next_turn(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|cx| assert_eq!(created_count(WindowId::Launcher, cx), 1));
     let calls = fake.calls();
-    assert_eq!(calls.len(), 4, "{calls:?}");
-    assert!(calls[1].starts_with("NativeWindow::set_frame"), "{calls:?}");
-    assert_eq!(calls[2], "NativeWindow::unhide_app");
-    assert_eq!(calls[3], "NativeWindow::show_without_activation");
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert!(calls[1].starts_with("OverlayWindow::place"), "{calls:?}");
+    assert_eq!(calls[2], "OverlayWindow::show");
 }
 
 #[gpui::test]
@@ -700,7 +682,7 @@ fn a_refused_show_leaves_a_window_that_a_newer_show_wants(cx: &mut TestAppContex
             }
         }
     });
-    fake.fail("NativeWindow::show_without_activation");
+    fake.fail("OverlayWindow::show");
     cx.update(|cx| {
         torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
         register::<FadePanel>(cx);
@@ -767,8 +749,8 @@ fn an_auxiliary_window_gets_its_collection_behaviour_and_activates_the_app(
     assert_eq!(
         fake.calls(),
         [
-            "NativeWindow::set_collection_behavior",
-            "NativeWindow::set_close_enabled true"
+            "AuxiliaryWindow::set_collection_behavior",
+            "AuxiliaryWindow::set_close_enabled true"
         ]
     );
     assert_eq!(recorder.activations(), 1);
@@ -781,14 +763,10 @@ fn the_panel_is_prepared_placed_and_shown_without_activating_the_app(cx: &mut Te
     cx.update(register::<PanelProbe>);
     testing::open(OpenRequest::Launcher, cx).expect("opens");
     let calls = fake.calls();
-    assert_eq!(calls.len(), 4, "{calls:?}");
-    assert_eq!(calls[0], "NativeWindow::prepare_panel");
-    assert!(calls[1].starts_with("NativeWindow::set_frame"), "{calls:?}");
-    assert_eq!(
-        calls[2], "NativeWindow::unhide_app",
-        "a hidden app swallows a window that is ordered front"
-    );
-    assert_eq!(calls[3], "NativeWindow::show_without_activation");
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert_eq!(calls[0], "OverlayWindow::prepare");
+    assert!(calls[1].starts_with("OverlayWindow::place"), "{calls:?}");
+    assert_eq!(calls[2], "OverlayWindow::show");
     assert_eq!(recorder.activations(), 0, "a panel never activates");
 }
 
@@ -811,7 +789,7 @@ fn a_panel_goes_to_the_work_area_of_the_cursor_screen(cx: &mut TestAppContext) {
     let frame = fake
         .calls()
         .into_iter()
-        .find(|call| call.starts_with("NativeWindow::set_frame"))
+        .find(|call| call.starts_with("OverlayWindow::place"))
         .expect("the panel was placed");
     assert!(frame.contains("x: 1440.0, y: 70.0"), "{frame}");
 }
@@ -819,7 +797,7 @@ fn a_panel_goes_to_the_work_area_of_the_cursor_screen(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failed_show_removes_the_panel(cx: &mut TestAppContext) {
     let fake = fake_platform(cx);
-    fake.fail("NativeWindow::show_without_activation");
+    fake.fail("OverlayWindow::show");
     cx.update(|cx| {
         register::<PanelProbe>(cx);
         open(OpenRequest::Launcher, cx).expect("the open is scheduled");
@@ -867,13 +845,13 @@ fn a_window_whose_may_close_is_false_opens_with_a_disabled_close_button(cx: &mut
     testing::open(settings("general"), cx).expect("opens");
     assert!(
         fake.calls()
-            .contains(&"NativeWindow::set_close_enabled false".to_owned())
+            .contains(&"AuxiliaryWindow::set_close_enabled false".to_owned())
     );
     CLOSABLE.with(|closable| closable.set(true));
     cx.update(|cx| sync_close_button(WindowId::Settings, cx));
     assert_eq!(
         fake.calls().last().map(String::as_str),
-        Some("NativeWindow::set_close_enabled true")
+        Some("AuxiliaryWindow::set_close_enabled true")
     );
 }
 
@@ -1093,7 +1071,7 @@ fn creating_a_window_counts_and_reopening_it_does_not(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_panel_that_could_not_be_shown_is_not_counted(cx: &mut TestAppContext) {
     let fake = fake_platform(cx);
-    fake.fail("NativeWindow::show_without_activation");
+    fake.fail("OverlayWindow::show");
     cx.update(register::<PanelProbe>);
     testing::open(OpenRequest::Launcher, cx).expect("the open is scheduled");
     cx.update(|cx| {
@@ -1648,4 +1626,161 @@ fn a_window_whose_may_close_is_false_stays_open_on_the_systems_close(cx: &mut Te
     assert!(!system_close(cx));
     assert!(cx.update(|cx| is_open(WindowId::Settings, cx)));
     CLOSABLE.with(|closable| closable.set(true));
+}
+
+// =========================================================
+// The overlay's kinds: a pop-up the platform places, a dialog GPUI sizes
+// =========================================================
+
+/// A panel whose height is half the work area's, so a smaller work area
+/// gives a smaller window.
+struct FitProbe;
+
+impl Render for FitProbe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl WindowSpec for FitProbe {
+    const ID: WindowId = WindowId::Launcher;
+    const PRESENTATION: Presentation = Presentation::Panel;
+    type Params = ();
+
+    fn params(request: OpenRequest) -> Option<Self::Params> {
+        matches!(request, OpenRequest::Launcher).then_some(())
+    }
+
+    fn options(_: &Self::Params, _: &App) -> WindowOptions {
+        WindowOptions::default()
+    }
+
+    fn place(&mut self, work_area: Rect) -> Option<Rect> {
+        Some(Rect::new(
+            work_area.x,
+            work_area.y,
+            100.0,
+            work_area.height / 2.0,
+        ))
+    }
+
+    fn build(_: Self::Params, _: &mut Window, _: &mut Context<Self>) -> Self {
+        Self
+    }
+
+    fn reopen(&mut self, _: Self::Params, _: &mut Window, _: &mut Context<Self>) {}
+
+    fn snapshot(&self, _: &App) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+}
+
+fn dialog_platform(cx: &mut TestAppContext) -> Fake {
+    let fake = fake_platform(cx);
+    fake.state().overlay_creation = OverlayCreation::Dialog;
+    fake
+}
+
+/// The size of the open [`FitProbe`] window. GPUI's test window takes a
+/// resize into its bounds and leaves the viewport as it was.
+fn fit_probe_size(cx: &mut TestAppContext) -> Size<Pixels> {
+    cx.update(|cx| {
+        window_handle::<FitProbe>(cx)
+            .expect("the panel is open")
+            .update(cx, |_, window, _| window.bounds().size)
+            .expect("the window exists")
+    })
+}
+
+#[gpui::test]
+fn a_dialog_panel_is_sized_through_gpui_to_the_frame_on_its_display(cx: &mut TestAppContext) {
+    let fake = dialog_platform(cx);
+    cx.update(register::<FitProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
+
+    // GPUI's test display is 1920 by 1080, so the frame is half of 1080.
+    assert_eq!(fit_probe_size(cx), size(px(100.), px(540.)));
+    assert_eq!(
+        fake.calls(),
+        [
+            "OverlayWindow::prepare",
+            "OverlayWindow::place Rect { x: 0.0, y: 0.0, width: 100.0, height: 540.0 }",
+            "OverlayWindow::show",
+        ]
+    );
+}
+
+#[gpui::test]
+fn a_popup_panel_is_left_at_the_size_the_platform_set(cx: &mut TestAppContext) {
+    let fake = fake_platform(cx);
+    cx.update(register::<FitProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
+
+    // The fake's `place` stands in for AppKit's, which sizes the window
+    // itself; GPUI is not asked to. The fake's screen has a work area
+    // 875 high, so the frame is 100 by 437.5.
+    let placed = fake
+        .calls()
+        .into_iter()
+        .find(|call| call.starts_with("OverlayWindow::place"))
+        .expect("the panel was placed");
+    assert!(placed.contains("width: 100.0, height: 437.5"), "{placed}");
+    assert_ne!(fit_probe_size(cx), size(px(100.), px(437.5)));
+}
+
+#[gpui::test]
+fn a_refused_place_removes_the_panel(cx: &mut TestAppContext) {
+    let fake = fake_platform(cx);
+    fake.fail("OverlayWindow::place");
+    cx.update(register::<FitProbe>);
+    let outcome = Rc::new(RefCell::new(None));
+    cx.update(|cx| {
+        let outcome = outcome.clone();
+        open_then(
+            OpenRequest::Launcher,
+            move |result, _| {
+                *outcome.borrow_mut() = Some(matches!(result, Err(ShellError::NotShown { .. })));
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    assert_eq!(*outcome.borrow(), Some(true), "the show reports NotShown");
+    assert!(!cx.update(|cx| is_open(WindowId::Launcher, cx)));
+    assert_eq!(show_count(&fake), 0);
+}
+
+#[gpui::test]
+fn a_refit_on_a_smaller_display_shrinks_the_dialog(cx: &mut TestAppContext) {
+    let fake = dialog_platform(cx);
+    cx.update(register::<FitProbe>);
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
+    assert_eq!(fit_probe_size(cx), size(px(100.), px(540.)));
+
+    fake.state().dialog_work_area = Some(Rect::new(0.0, 0.0, 1280.0, 600.0));
+    let handle = cx.update(|cx| window_handle::<FitProbe>(cx)).expect("open");
+    let platform = fake.main_thread();
+    refit_panel(handle, &platform, &mut cx.to_async());
+    cx.run_until_parked();
+
+    assert_eq!(fit_probe_size(cx), size(px(100.), px(300.)));
+    assert!(cx.update(|cx| is_open(WindowId::Launcher, cx)));
+}
+
+#[gpui::test]
+fn a_refit_leaves_a_panel_that_is_no_longer_open_alone(cx: &mut TestAppContext) {
+    let fake = dialog_platform(cx);
+    cx.update(|cx| {
+        torchsnap_ui::theme::Theme::set_reduce_motion(false, cx);
+        register::<FitProbe>(cx);
+    });
+    testing::open(OpenRequest::Launcher, cx).expect("opens");
+    let handle = cx.update(|cx| window_handle::<FitProbe>(cx)).expect("open");
+    cx.update(|cx| force_close(WindowId::Launcher, cx));
+    let calls_before = fake.calls().len();
+
+    refit_panel(handle, &fake.main_thread(), &mut cx.to_async());
+
+    assert_eq!(fake.calls().len(), calls_before, "nothing was placed");
 }

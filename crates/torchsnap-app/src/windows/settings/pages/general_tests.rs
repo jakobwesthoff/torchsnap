@@ -390,7 +390,7 @@ fn the_pages_dock_switch_activates_the_app_when_it_turns_on(cx: &mut TestAppCont
     let settings = cx.update(|_, cx| rig.page.read(cx).services.settings.clone());
     let recorder = cx.update(|_, cx| {
         let recorder = crate::test_support::surface::Recorder::install(cx);
-        crate::dock::start(rig.fake.main_thread().window, settings, cx);
+        crate::dock::start(rig.fake.main_thread().activation, settings, cx);
         recorder
     });
     let before = recorder.activations();

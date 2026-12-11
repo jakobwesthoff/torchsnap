@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, Context, Window, WindowBackgroundAppearance, WindowBounds, WindowKind,
-    WindowOptions, point, px, size,
+    App, Bounds, Context, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, point,
+    px, size,
 };
 use torchsnap_platform::Rect;
 
@@ -45,16 +45,14 @@ impl WindowSpec for Launcher {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             // No titlebar: GPUI hides the title and makes the bar
-            // transparent; `prepare_panel` hides the buttons. The
-            // registry shows the window once it is placed.
+            // transparent; on macOS the overlay's `prepare` hides the
+            // buttons. The kind, focus and show come from the overlay
+            // (`shell::overlay::window_options`).
             titlebar: None,
-            kind: WindowKind::PopUp,
             window_background: WindowBackgroundAppearance::Transparent,
             is_movable: false,
             is_resizable: false,
             is_minimizable: false,
-            focus: false,
-            show: false,
             // The panel is key but not an active window of an active app,
             // and GPUI would draw such a window at about 30 frames per
             // second, too few for an 80 ms fade.

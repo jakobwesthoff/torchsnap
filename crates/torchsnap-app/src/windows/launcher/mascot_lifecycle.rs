@@ -61,7 +61,7 @@ const FALLBACK_SCALE: f64 = 2.0;
 /// cursor.
 pub fn launch_scale() -> f64 {
     MainThreadPlatform::current()
-        .and_then(|platform| crate::shell::present::panel_screen(&platform))
+        .and_then(|platform| platform.screens.cursor_display_or_primary())
         .map_or(FALLBACK_SCALE, |screen| screen.scale)
 }
 

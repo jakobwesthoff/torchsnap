@@ -82,8 +82,8 @@ fn binding() -> HotkeyBinding {
 #[gpui::test]
 fn the_app_is_regular_for_a_moment_and_then_accessory_again(cx: &mut TestAppContext) {
     let fake = Fake::new();
-    cx.update(|cx| announce_to_window_managers(fake.main_thread().window, cx));
-    assert_eq!(fake.calls(), ["NativeWindow::set_regular_activation true"]);
+    cx.update(|cx| announce_to_window_managers(fake.main_thread().activation, cx));
+    assert_eq!(fake.calls(), ["AppActivation::set_regular_activation true"]);
 
     cx.executor()
         .advance_clock(REGULAR_DURATION - Duration::from_millis(1));
@@ -93,8 +93,8 @@ fn the_app_is_regular_for_a_moment_and_then_accessory_again(cx: &mut TestAppCont
     assert_eq!(
         fake.calls(),
         [
-            "NativeWindow::set_regular_activation true",
-            "NativeWindow::set_regular_activation false"
+            "AppActivation::set_regular_activation true",
+            "AppActivation::set_regular_activation false"
         ]
     );
 }
@@ -107,8 +107,8 @@ fn the_startup_phase_ends_in_the_switch_on_when_the_dock_is_shown(cx: &mut TestA
             FakeSettings::new([("show_in_dock", serde_json::json!(true))]),
             cx,
         );
-        announce_to_window_managers(fake.main_thread().window, cx);
-        crate::dock::start(fake.main_thread().window, settings, cx);
+        announce_to_window_managers(fake.main_thread().activation, cx);
+        crate::dock::start(fake.main_thread().activation, settings, cx);
     });
 
     cx.executor().advance_clock(REGULAR_DURATION);
@@ -116,9 +116,9 @@ fn the_startup_phase_ends_in_the_switch_on_when_the_dock_is_shown(cx: &mut TestA
     assert_eq!(
         fake.calls(),
         [
-            "NativeWindow::set_regular_activation true",
-            "NativeWindow::set_regular_activation true",
-            "NativeWindow::set_regular_activation true"
+            "AppActivation::set_regular_activation true",
+            "AppActivation::set_regular_activation true",
+            "AppActivation::set_regular_activation true"
         ],
         "the announcement, the Dock setting and the end of the phase; never Accessory"
     );
@@ -129,8 +129,8 @@ fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(cx: &mut
     let fake = Fake::new();
     let settings = cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([]), cx);
-        announce_to_window_managers(fake.main_thread().window, cx);
-        crate::dock::start(fake.main_thread().window, settings.clone(), cx);
+        announce_to_window_managers(fake.main_thread().activation, cx);
+        crate::dock::start(fake.main_thread().activation, settings.clone(), cx);
         settings
     });
     cx.executor().advance_clock(REGULAR_DURATION / 2);
@@ -146,9 +146,9 @@ fn switching_the_dock_on_during_the_startup_phase_keeps_the_app_regular(cx: &mut
     assert_eq!(
         fake.calls(),
         [
-            "NativeWindow::set_regular_activation true",
-            "NativeWindow::set_regular_activation true",
-            "NativeWindow::set_regular_activation true"
+            "AppActivation::set_regular_activation true",
+            "AppActivation::set_regular_activation true",
+            "AppActivation::set_regular_activation true"
         ],
         "the announcement, the switch and the end of the phase; never Accessory"
     );
