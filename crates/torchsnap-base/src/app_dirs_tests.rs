@@ -29,11 +29,25 @@ fn a_profile_override_puts_every_app_directory_inside_the_profile() {
     assert_ne!(dirs.app_data_dir, dirs.app_cache_dir);
 }
 
+#[cfg(target_os = "macos")]
 #[test]
-fn the_log_directory_is_the_macos_one_without_an_override() {
+fn on_macos_the_log_directory_is_the_one_console_app_lists() {
     let dirs = AppDirs::resolve_in("app.torchsnap", None).expect("a test machine has a home");
 
     assert_eq!(dirs.log_dir, dirs.home_dir.join("Library/Logs/Torchsnap"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn on_linux_the_log_directory_is_below_the_xdg_state_directory() {
+    let dirs = AppDirs::resolve_in("app.torchsnap", None).expect("a test machine has a home");
+
+    assert_eq!(
+        dirs.log_dir,
+        dirs::state_dir()
+            .expect("Linux has a state directory")
+            .join("app.torchsnap")
+    );
 }
 
 #[test]

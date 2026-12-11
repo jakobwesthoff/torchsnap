@@ -423,8 +423,10 @@ off has no operation, and neither do its crash records.
 ## Log file
 
 A release build writes the records of the `log` crate, of every target,
-to `~/Library/Logs/Torchsnap/torchsnap.log`, whether the console is on or
-off. Gadget records are written as well, with the target `gadget:<id>`.
+to `torchsnap.log` in `AppDirs::log_dir`, whether the console is on or
+off. That directory is `~/Library/Logs/Torchsnap/` on macOS and
+`$XDG_STATE_HOME/app.torchsnap/` on Linux (`~/.local/state/app.torchsnap/`
+by default). Gadget records are written as well, with the target `gadget:<id>`.
 The level from which records are written is the setting `log_file.level`
 (Settings, Developer): `off`, `error`, `warn`, `info`, `debug` or `trace`,
 `warn` by default. `off` writes nothing and creates no file; a file that

@@ -6,10 +6,11 @@
 // Application directories
 //
 // The directories a host without Tauri's path resolver hands to
-// `HostServices`. They resolve exactly as Tauri's resolver does for
-// the same bundle identifier, so a build without Tauri finds the
-// profile of the Tauri build: `settings.json`, the databases and user
-// gadgets.
+// `HostServices`. On macOS the data and cache directories resolve as
+// Tauri's resolver does for the same bundle identifier, so a build
+// without Tauri finds the profile of the Tauri build: `settings.json`,
+// the databases and user gadgets. On Linux every directory is the XDG
+// one the `dirs` crate names.
 // =========================================================
 
 use std::ffi::OsStr;
@@ -35,8 +36,10 @@ pub struct AppDirs {
     pub app_data_dir: PathBuf,
     /// `<cache dir>/<identifier>`.
     pub app_cache_dir: PathBuf,
-    /// Where the log file lives: `~/Library/Logs/Torchsnap`, which
-    /// Console.app lists. Inside the profile for a throw-away profile.
+    /// Where the log file lives: `~/Library/Logs/Torchsnap` on macOS,
+    /// which Console.app lists, and `<state dir>/<identifier>` elsewhere
+    /// (`~/.local/state/app.torchsnap` by default on Linux). Inside the
+    /// profile for a throw-away profile.
     pub log_dir: PathBuf,
 }
 
@@ -76,8 +79,17 @@ impl AppDirs {
         }
         let cache_dir = dirs::cache_dir().context("resolve the cache directory")?;
         let data_dir = dirs::data_dir().context("resolve the data directory")?;
+        // `dirs` has no log directory. A system without a state directory
+        // (Windows) fails here; it is not a target of the app.
+        let log_dir = if cfg!(target_os = "macos") {
+            home_dir.join("Library/Logs/Torchsnap")
+        } else {
+            dirs::state_dir()
+                .context("resolve the state directory")?
+                .join(identifier)
+        };
         Ok(Self {
-            log_dir: home_dir.join("Library/Logs/Torchsnap"),
+            log_dir,
             home_dir,
             config_dir: dirs::config_dir().context("resolve the config directory")?,
             app_data_dir: data_dir.join(identifier),

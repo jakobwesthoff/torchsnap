@@ -2,7 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The log file of a packaged app: `~/Library/Logs/Torchsnap/torchsnap.log`.
+//! The log file of a packaged app: `torchsnap.log` in `AppDirs::log_dir`,
+//! `~/Library/Logs/Torchsnap/` on macOS and `~/.local/state/app.torchsnap/`
+//! by default on Linux.
 //!
 //! A packaged app has no stderr, and the console collects nothing while
 //! its setting is off, so without a file a failure in the field leaves no
