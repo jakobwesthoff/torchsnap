@@ -455,10 +455,11 @@ The steps run in this order; each one checks what the earlier ones left.
    SHA-256 and runs the ignored tests that verify and unpack it with the
    updater's own code. A failed download, a checksum mismatch or a
    failing test stops the release; a cached archive is not fetched
-   again. It then runs `just fullcycle`, builds the bundle, signs and
-   notarizes the app, builds, signs and notarizes the DMG, verifies them and the app
-   inside the update archive and inside the DMG (mounted read-only),
-   and stages in `target/release-dist/`:
+   again. It then runs `just fullcycle`, `just signed-dmg` (builds the
+   bundle, signs and notarizes the app, builds, signs and notarizes the
+   DMG) and `just update-archive`, which verify the app inside the update
+   archive and inside the DMG (mounted read-only), and stages in
+   `target/release-dist/`:
    `Torchsnap.dmg`, the update archive `Torchsnap.app.tar.gz` with its
    `.sig`, and `release.json`, the update feed written by
    `tools/release-feed` (ADR 0025). It needs network access to Apple's

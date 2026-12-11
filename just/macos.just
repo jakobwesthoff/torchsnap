@@ -197,11 +197,13 @@ signed-dmg: require-developer-id notarized-bundle dmg
 
     dmg="{{ BUNDLE_OUT }}/Torchsnap.dmg"
     identity=$(tools/with-release-env bash -c 'printf %s "${APPLE_SIGNING_IDENTITY:--}"')
+    version=$(cargo metadata --no-deps --format-version 1 \
+        | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
 
     # Gatekeeper ignores an ad-hoc signature on a disk image, so a DMG is
     # only worth signing with a Developer ID.
     codesign --force --timestamp --sign "$identity" "$dmg"
     codesign --verify --strict "$dmg"
     tools/with-release-env tools/notarize "$dmg" --staple "$dmg"
-    tools/check-notarized "$dmg"
+    tools/check-notarized "$dmg" --version "$version"
     echo "Signed and notarized: $dmg ($(shasum -a 256 "$dmg" | cut -d' ' -f1))"

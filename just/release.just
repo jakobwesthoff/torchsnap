@@ -37,11 +37,11 @@ RELEASE_REPO := "jakobwesthoff/torchsnap"
 WEBSITE_REPO := "jakobwesthoff/torchsnap-web"
 
 # Signing identity, notarization key and updater key live outside the
-# repository. The file sets APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER,
-# APPLE_API_KEY, APPLE_API_KEY_PATH, TORCHSNAP_UPDATER_KEY_PATH and the
-# updater key's password as TORCHSNAP_UPDATER_KEY_PASSWORD or, in older
-# files, TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
-RELEASE_ENV := env('TORCHSNAP_RELEASE_ENV', env('HOME', '') / ".config/torchsnap/release.env")
+# repository, in the file that `tools/with-release-env` reads. The file
+# sets APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER, APPLE_API_KEY,
+# APPLE_API_KEY_PATH, TORCHSNAP_UPDATER_KEY_PATH and the updater key's
+# password as TORCHSNAP_UPDATER_KEY_PASSWORD or, in older files,
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
 
 # Check that the app crate and its Cargo.lock entry carry the given release version
 release-check-version version:
@@ -196,22 +196,21 @@ update-archive: build-sign-update notarized-bundle
         || fail "the app in $archive rejects its own update archive"
     echo "update-archive: $archive"
 
-# Build, sign, notarize and stage the release (checks git, versions, CHANGELOG, live feed)
+# Everything about the release that can be checked before the build starts, so
+# a release that cannot succeed fails in seconds. The gadget API and the real
+# archive are the slow checks and come last.
+
+# Check the version, the git state, the CHANGELOG and the live feed of a release
 [macos]
-release-build version:
+[private]
+release-check version: && (release-check-version version) release-check-credentials release-check-gadget-api release-real-archive-tests
     #!/usr/bin/env bash
     set -euo pipefail
     version="{{ version }}"
-    dist="{{ RELEASE_DIST }}"
-    app="{{ BUNDLE_OUT }}/Torchsnap.app"
     fail() { echo "release-build: $*" >&2; exit 1; }
 
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
         || fail "'$version' is not a semver version such as 0.17.0 or 0.17.0-beta.1"
-
-    # =====================================================
-    # Git state
-    # =====================================================
 
     # The release must be built from a commit that is already public, so
     # anyone can check out exactly what was shipped.
@@ -225,11 +224,6 @@ release-build version:
         fail "tag v$version already exists"
     fi
 
-    # =====================================================
-    # Version carriers
-    # =====================================================
-
-    just release-check-version "$version"
 
     # The section date has to be today, so a section prepared for an
     # earlier attempt gets looked at again.
@@ -239,13 +233,47 @@ release-build version:
     grep -qF "[$version]: https://github.com/jakobwesthoff/torchsnap/releases/tag/v$version" CHANGELOG.md \
         || fail "CHANGELOG.md has no link definition for [$version]"
 
-    # =====================================================
-    # Gadget API
-    # =====================================================
+    # Installed apps only offer a version greater than their own. A build
+    # numbered below what the feed serves is never offered, and nothing
+    # else would say so.
+    semver_greater() {
+        python3 -I - "$1" "$2" <<'PY'
+    import sys
 
-    # The released copy of the gadget API (`gadgets/released-api/`) is
-    # refreshed in the release commit, so the copy a later release is
-    # checked against says what this one shipped.
+    def key(version):
+        core, _, pre = version.partition("-")
+        numbers = tuple(int(part) for part in core.split("."))
+        if not pre:
+            return (numbers, 1, ())
+        ids = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in pre.split("."))
+        return (numbers, 0, ids)
+
+    sys.exit(0 if key(sys.argv[1]) > key(sys.argv[2]) else 1)
+    PY
+    }
+    if [ "${TORCHSNAP_RELEASE_SKIP_FEED_CHECK:-}" = 1 ]; then
+        echo "release-build: skipped the live feed check (TORCHSNAP_RELEASE_SKIP_FEED_CHECK=1)"
+    else
+        feed=$(curl -fsS --max-time 20 "{{ RELEASE_FEED_URL }}") \
+            || fail "could not fetch {{ RELEASE_FEED_URL }}; set TORCHSNAP_RELEASE_SKIP_FEED_CHECK=1 to build without the check"
+        live_version=$(jq -er .version <<<"$feed") || fail "{{ RELEASE_FEED_URL }} has no version"
+        [[ "$live_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
+            || fail "the live feed version '$live_version' is not semver"
+        semver_greater "$version" "$live_version" \
+            || fail "$version is not greater than $live_version, the version the live feed serves"
+    fi
+
+# The released copy of the gadget API (`gadgets/released-api/`) is
+# refreshed in the release commit, so the copy a later release is
+# checked against says what this one shipped.
+
+# Check the live gadget API against the copy in the tree and against the copy of the last release
+[private]
+release-check-gadget-api:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail() { echo "release-build: $*" >&2; exit 1; }
+
     release_api=gadgets/released-api
     if [ ! -d "$release_api" ]; then
         echo "release-build: no gadgets/released-api in this tree, skipped its gadget API check"
@@ -282,176 +310,50 @@ release-build version:
         )
     fi
 
-    # =====================================================
-    # Live feed
-    # =====================================================
+# The names of the credentials are reported, never their values.
 
-    # Installed apps only offer a version greater than their own. A build
-    # numbered below what the feed serves is never offered, and nothing
-    # else would say so.
-    semver_greater() {
-        python3 -I - "$1" "$2" <<'PY'
-    import sys
+# Check that the release file or the environment holds every credential of a release
+[macos]
+[private]
+[script('tools/with-release-env', 'bash', '-euo', 'pipefail')]
+release-check-credentials:
+    fail() { echo "release-build: $*" >&2; exit 1; }
 
-    def key(version):
-        core, _, pre = version.partition("-")
-        numbers = tuple(int(part) for part in core.split("."))
-        if not pre:
-            return (numbers, 1, ())
-        ids = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in pre.split("."))
-        return (numbers, 0, ids)
+    for var in APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH TORCHSNAP_UPDATER_KEY_PATH; do
+        [ -n "${!var:-}" ] || fail "$var is set neither in the release file nor in the environment (see README, 'Releasing')"
+    done
+    [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
+        || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set"
+    [ "$APPLE_SIGNING_IDENTITY" != "-" ] || fail "a release needs a Developer ID, not ad-hoc signing"
+    grep -qF "\"$APPLE_SIGNING_IDENTITY\"" < <(security find-identity -v -p codesigning) \
+        || fail "signing identity '$APPLE_SIGNING_IDENTITY' is not in the keychain"
+    [ -f "$APPLE_API_KEY_PATH" ] || fail "API key file $APPLE_API_KEY_PATH not found"
+    [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
 
-    sys.exit(0 if key(sys.argv[1]) > key(sys.argv[2]) else 1)
-    PY
-    }
-    if [ "${TORCHSNAP_RELEASE_SKIP_FEED_CHECK:-}" = 1 ]; then
-        echo "release-build: skipped the live feed check (TORCHSNAP_RELEASE_SKIP_FEED_CHECK=1)"
-    else
-        feed=$(curl -fsS --max-time 20 "{{ RELEASE_FEED_URL }}") \
-            || fail "could not fetch {{ RELEASE_FEED_URL }}; set TORCHSNAP_RELEASE_SKIP_FEED_CHECK=1 to build without the check"
-        live_version=$(jq -er .version <<<"$feed") || fail "{{ RELEASE_FEED_URL }} has no version"
-        [[ "$live_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] \
-            || fail "the live feed version '$live_version' is not semver"
-        semver_greater "$version" "$live_version" \
-            || fail "$version is not greater than $live_version, the version the live feed serves"
-    fi
+# `release-check` runs first, then the dependencies build what a release
+# ships: the quality cycle, the update archive and the signed and notarized
+# DMG. What is left here is staging: the files and the feed.
 
-    # =====================================================
-    # Credentials
-    # =====================================================
-
-    # `tools/with-release-env` gives the credentials to each step that
-    # needs them, so the build and the test run never see the passwords or
-    # the key path. Names are reported, values never. The tool runs a
-    # program, so the functions below are exported and a bash runs them.
-    env_file="{{ RELEASE_ENV }}"
-    [ -f "$env_file" ] || fail "$env_file not found (see README, 'Releasing')"
-    with_credentials() { tools/with-release-env bash -c '"$@"' _ "$@"; }
-    check_credentials() {
-        local var
-        for var in APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH TORCHSNAP_UPDATER_KEY_PATH; do
-            [ -n "${!var:-}" ] || fail "$var is not set in $env_file"
-        done
-        [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
-            || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set in $env_file"
-        [ "$APPLE_SIGNING_IDENTITY" != "-" ] || fail "a release needs a Developer ID, not ad-hoc signing"
-        grep -qF "\"$APPLE_SIGNING_IDENTITY\"" < <(security find-identity -v -p codesigning) \
-            || fail "signing identity '$APPLE_SIGNING_IDENTITY' is not in the keychain"
-        [ -f "$APPLE_API_KEY_PATH" ] || fail "API key file $APPLE_API_KEY_PATH not found"
-        [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
-    }
-    export env_file
-    export -f fail check_credentials
-    with_credentials check_credentials
-
-    # =====================================================
-    # Real archive
-    # =====================================================
-
-    # The updater has to verify and unpack the archives of the releases
-    # users run today. A child `just` does not see this run's `--set`, so
-    # the pin goes along explicitly.
-    just --set REAL_ARCHIVE_URL "{{ REAL_ARCHIVE_URL }}" --set REAL_ARCHIVE_SHA256 "{{ REAL_ARCHIVE_SHA256 }}" \
-        release-real-archive-tests
-
-    # =====================================================
-    # Build
-    # =====================================================
-
-    just fullcycle
-
-    # `just bundle` builds the release binary and ends with
-    # `tools/verify-bundle --check-paths`, so a binary that carries the
-    # maintainer's paths or the test update key never gets this far.
-    # The signing recipes load the credentials themselves. `--no-deps`
-    # keeps them from building the bundle that `just bundle` made.
-    just bundle
-    just --no-deps signed-bundle
-    just --no-deps notarized-bundle
+# Build, sign, notarize and stage the release (checks git, versions, CHANGELOG, live feed)
+[macos]
+release-build version: (release-check version) fullcycle update-archive signed-dmg
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version="{{ version }}"
+    dist="{{ RELEASE_DIST }}"
+    fail() { echo "release-build: $*" >&2; exit 1; }
 
     # A generator or a build script could have rewritten a tracked file;
     # the shipped build would then not match the tagged commit.
     [ -z "$(git status --porcelain)" ] || fail "the build changed tracked files: $(git status --porcelain | head -5)"
 
-    check_notarized_app() {
-        local bundle="$1" label="$2" reported
-        grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t exec "$bundle" 2>&1) \
-            || fail "Gatekeeper does not accept $label as notarized"
-        xcrun stapler validate -q "$bundle" || fail "$label has no stapled ticket"
-        tools/verify-bundle "$bundle" --signed --stapled --check-helpers >/dev/null \
-            || fail "tools/verify-bundle rejects $label"
-        reported=$(plutil -extract CFBundleShortVersionString raw -o - "$bundle/Contents/Info.plist")
-        [ "$reported" = "$version" ] || fail "$label reports version $reported"
-    }
-    [ -d "$app" ] || fail "$app not found"
-    check_notarized_app "$app" "$app"
-
-    # =====================================================
-    # Update archive
-    # =====================================================
-
-    # The signing tool is built before the credentials are loaded for the
-    # archive. `--no-deps` keeps `update-archive` from building the bundle
-    # that `just bundle` made.
-    just build-sign-update
-    just --no-deps update-archive
     rm -rf "$dist"
     mkdir -p "$dist"
+    dmg="$dist/Torchsnap.dmg"
     archive="$dist/Torchsnap.app.tar.gz"
+    cp "{{ BUNDLE_OUT }}/Torchsnap.dmg" "$dmg"
     cp "{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz" "$archive"
     cp "{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz.sig" "$archive.sig"
-
-    # The mounted DMG of the steps below goes away on every exit. Each
-    # step in `cleanup` tolerates failure so that one stuck detach does
-    # not skip the rest.
-    mount_dir=""
-    mounted=""
-    detach_dmg() {
-        # A volume that was just read is often still busy for a moment.
-        for _ in 1 2 3 4 5; do
-            hdiutil detach "$mounted" >/dev/null && return 0
-            sleep 1
-        done
-        hdiutil detach -force "$mounted" >/dev/null
-    }
-    cleanup() {
-        if [ -n "$mounted" ]; then detach_dmg || true; fi
-        # `rmdir` never removes the contents of a volume that stayed mounted.
-        if [ -n "$mount_dir" ]; then rmdir "$mount_dir" 2>/dev/null || true; fi
-    }
-    trap cleanup EXIT
-
-    # =====================================================
-    # DMG
-    # =====================================================
-
-    dmg="$dist/Torchsnap.dmg"
-    tools/build-dmg --app "$app" --out "$dmg"
-    sign_dmg() { codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"; }
-    export dmg
-    export -f sign_dmg
-    with_credentials sign_dmg
-    with_credentials tools/notarize "$dmg" --staple "$dmg"
-    grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t open --context context:primary-signature "$dmg" 2>&1) \
-        || fail "Gatekeeper does not accept $dmg as notarized"
-    xcrun stapler validate -q "$dmg" || fail "$dmg has no stapled ticket"
-
-    # Users run the copy of the app inside the image, and dmgbuild put it
-    # there. The checks of the bundle above say nothing about that copy, so
-    # the finished image is mounted read-only and the copy gets the same
-    # checks. `mounted` is set before the attach so that an interrupt
-    # between the attach and the assignment still detaches.
-    mount_dir=$(mktemp -d "${TMPDIR:-/tmp}/torchsnap-dmg-mount.XXXXXX")
-    mounted="$mount_dir"
-    hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$dmg" >/dev/null \
-        || { mounted=""; fail "could not mount $dmg"; }
-    check_notarized_app "$mount_dir/Torchsnap.app" "the app in $dmg"
-    detach_dmg || fail "could not detach $dmg"
-    mounted=""
-
-    # =====================================================
-    # Feed
-    # =====================================================
 
     sha256=$(shasum -a 256 "$dmg" | cut -d' ' -f1)
     # `release-feed` also checks that the signature names this version
