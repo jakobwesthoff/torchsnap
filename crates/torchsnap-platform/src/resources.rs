@@ -46,15 +46,22 @@ impl InstallLayout {
         resource_dir: "Resources",
     };
 
-    /// The resource directory of the binary `exe` when it sits in the
-    /// layout's executable directory and the resource directory exists.
+    /// `<prefix>/bin/torchsnap` with `<prefix>/share/torchsnap`: the
+    /// AppImage, the tarball and distribution packages on Linux (ADR 78).
+    pub const UNIX_PREFIX: Self = Self {
+        exe_dir: "bin",
+        resource_dir: "share/torchsnap",
+    };
+
+    /// The resource directory the binary `exe` has in this layout, whether
+    /// it exists or not. `None` when `exe` does not sit in the layout's
+    /// executable directory, as a binary in a build directory does.
     fn resource_dir(self, exe: &Path) -> Option<PathBuf> {
         let exe_dir = exe.parent()?;
         if exe_dir.file_name()? != self.exe_dir {
             return None;
         }
-        let dir = exe_dir.parent()?.join(self.resource_dir);
-        dir.is_dir().then_some(dir)
+        Some(exe_dir.parent()?.join(self.resource_dir))
     }
 }
 
@@ -70,12 +77,19 @@ impl ResourceLookup {
     /// The places of this process: the environment, the running binary in
     /// `layout` and the debug checkout.
     pub fn for_process(layout: InstallLayout) -> Self {
-        Self::with_places(
+        let lookup = Self::with_places(
             layout,
             std::env::var_os(RESOURCE_DIR_ENV).map(PathBuf::from),
             std::env::current_exe().ok(),
             checkout_root(),
-        )
+        );
+        // A broken install starts without its bundled gadgets, mascots and
+        // acknowledgements and has no other place to take them from, so the
+        // log names the directory it lacks.
+        if let Some(dir) = lookup.missing_install_dir() {
+            log::warn!("the install has no resource directory at {}", dir.display());
+        }
+        lookup
     }
 
     /// Explicit places, for tests with a fake install.
@@ -93,14 +107,24 @@ impl ResourceLookup {
         }
     }
 
+    /// The resource directory of the install the binary sits in, when it
+    /// sits in one, whether the directory exists or not.
+    fn install_dir(&self) -> Option<PathBuf> {
+        self.layout.resource_dir(self.exe.as_deref()?)
+    }
+
+    /// The resource directory of a broken install: the binary sits in the
+    /// layout's executable directory, but the resource directory beside it
+    /// does not exist.
+    fn missing_install_dir(&self) -> Option<PathBuf> {
+        self.install_dir().filter(|dir| !dir.is_dir())
+    }
+
     /// The directories laid out like the resource directory, in order of
     /// preference.
     fn layout_dirs(&self) -> impl Iterator<Item = PathBuf> {
         let override_dir = self.override_dir.clone().filter(|dir| dir.is_dir());
-        let install_dir = self
-            .exe
-            .as_deref()
-            .and_then(|exe| self.layout.resource_dir(exe));
+        let install_dir = self.install_dir().filter(|dir| dir.is_dir());
         override_dir.into_iter().chain(install_dir)
     }
 }

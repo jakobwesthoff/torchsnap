@@ -29,6 +29,8 @@ pub mod fake;
 pub mod geometry;
 #[cfg(any(test, target_os = "macos"))]
 mod hotkey_ledger;
+#[cfg(target_os = "linux")]
+pub mod linux;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod mascot_store;
@@ -210,7 +212,8 @@ pub trait SystemAppearance: Send + Sync {
 pub trait Resources: Send + Sync {
     /// The directory `TORCHSNAP_RESOURCE_DIR` names, or the resource
     /// directory of the install the binary sits in (`Contents/Resources`
-    /// of the bundle on macOS). `None` when neither exists.
+    /// of the bundle on macOS, `share/torchsnap` next to `bin` on Linux).
+    /// `None` when neither exists.
     fn resource_dir(&self) -> Option<PathBuf>;
 
     /// Where `name` lives: below [`Resources::resource_dir`], and in debug

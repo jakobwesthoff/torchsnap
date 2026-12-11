@@ -5,7 +5,9 @@
 //! The names of the shipped files the app looks up at run time, with the
 //! place of each in the bundle and in the checkout.
 
-/// A file or directory below `Contents/Resources` that the app reads.
+/// A file or directory below the resource directory that the app reads:
+/// `Contents/Resources` on macOS, `share/torchsnap` on Linux, both with
+/// the same names (ADR 78).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceName {
     /// The mascot set: the pack `mascots.pack` in a bundle, the directory
@@ -22,8 +24,8 @@ pub enum ResourceName {
 impl ResourceName {
     pub const ALL: [ResourceName; 3] = [Self::Mascots, Self::Gadgets, Self::Acknowledgements];
 
-    /// The place below `Contents/Resources`, as `tools/bundle-app` copies it
-    /// (`packaging/macos/resources.manifest`).
+    /// The place below the resource directory, as `tools/bundle-app` copies
+    /// it into `Contents/Resources` (`packaging/macos/resources.manifest`).
     pub const fn bundle_path(self) -> &'static str {
         match self {
             Self::Mascots => "mascots.pack",

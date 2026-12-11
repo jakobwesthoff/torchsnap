@@ -23,7 +23,8 @@ as `Opener::open_url`, so a log line says what failed.
 
 ## Getting started
 
-1. Build the real services on macOS. The app does this in
+1. Build the real services on macOS, or the ones Linux has with
+   `torchsnap_platform::linux::platform(&sinks)`. The app does this in
    `crates/torchsnap-app/src/platform.rs`.
 
    ```rust
@@ -56,5 +57,8 @@ as `Opener::open_url`, so a log line says what failed.
 - `src/lib.rs`: every trait, `Platform`, `MainThreadPlatform` and the sinks.
 - `src/fake/mod.rs`: `Fake` and `FakeState`, which scripts what the fake answers.
 - `src/macos/`: the real implementations.
+- `src/linux/mod.rs`: the Linux `Platform`, which has `Resources` so far.
+- `src/resources.rs`: the `Resources` of macOS and Linux, with an
+  `InstallLayout` per system.
 - `docs/development.md`, "Platform services": the same steps for a new service.
 - ADR 0033: which crates this one may depend on (neither core nor GPUI).

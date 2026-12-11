@@ -39,8 +39,9 @@ impl Program {
     }
 
     /// The helper of kind `H` that ships with this binary: next to it, as
-    /// in `Contents/MacOS/` of the bundle and in `target/<profile>/` of a
-    /// build. `None` when it is not there.
+    /// in `Contents/MacOS/` of the bundle, in `bin/` of a Linux install
+    /// (ADR 78) and in `target/<profile>/` of a build. `None` when it is
+    /// not there.
     ///
     /// The path comes from `current_exe()` alone, never from `PATH` or an
     /// environment variable, so nothing outside the installation chooses

@@ -171,6 +171,63 @@ fn without_a_checkout_nothing_outside_the_bundle_resolves() {
     }
 }
 
+// =========================================================
+// An install prefix: `bin/` with `share/torchsnap/`
+// =========================================================
+
+/// Creates `relative` below `root` as an empty file, with its directories.
+fn touch(root: &Path, relative: &str) -> PathBuf {
+    let path = root.join(relative);
+    fs::create_dir_all(path.parent().expect("a file below the root")).expect("create dirs");
+    fs::write(&path, b"").expect("create the file");
+    path
+}
+
+#[test]
+fn an_install_prefix_has_its_resources_in_share_torchsnap_next_to_bin() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let exe = touch(tmp.path(), "usr/bin/torchsnap");
+    let pack = touch(tmp.path(), "usr/share/torchsnap/mascots.pack");
+    let resources = ResourceLookup::with_places(InstallLayout::UNIX_PREFIX, None, Some(exe), None);
+    assert_eq!(
+        resources.resource_dir(),
+        Some(tmp.path().join("usr/share/torchsnap"))
+    );
+    assert_eq!(resources.resolve(ResourceName::Mascots), Some(pack));
+}
+
+/// A build directory is no install, even with a `share/torchsnap` beside it.
+#[test]
+fn a_binary_outside_bin_has_no_resource_dir_in_an_install_prefix() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let exe = touch(tmp.path(), "target/debug/torchsnap");
+    fs::create_dir_all(tmp.path().join("target/share/torchsnap")).expect("create share");
+    let resources = ResourceLookup::with_places(InstallLayout::UNIX_PREFIX, None, Some(exe), None);
+    assert_eq!(resources.resource_dir(), None);
+    assert_eq!(resources.missing_install_dir(), None);
+}
+
+#[test]
+fn a_bin_without_share_torchsnap_is_a_broken_install() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let exe = touch(tmp.path(), "opt/torchsnap/bin/torchsnap");
+    let resources = ResourceLookup::with_places(InstallLayout::UNIX_PREFIX, None, Some(exe), None);
+    assert_eq!(resources.resource_dir(), None);
+    assert_eq!(
+        resources.missing_install_dir(),
+        Some(tmp.path().join("opt/torchsnap/share/torchsnap"))
+    );
+}
+
+#[test]
+fn a_complete_install_is_not_broken() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let exe = touch(tmp.path(), "usr/bin/torchsnap");
+    fs::create_dir_all(tmp.path().join("usr/share/torchsnap")).expect("create share");
+    let resources = ResourceLookup::with_places(InstallLayout::UNIX_PREFIX, None, Some(exe), None);
+    assert_eq!(resources.missing_install_dir(), None);
+}
+
 #[cfg(not(debug_assertions))]
 #[test]
 fn a_release_build_has_no_checkout_place() {

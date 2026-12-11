@@ -30,6 +30,15 @@ fn a_helper_next_to_the_app_in_the_bundle_is_found() {
 }
 
 #[test]
+fn a_helper_next_to_the_app_in_the_bin_directory_of_an_install_is_found() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let app = touch(root.path(), "usr/bin/torchsnap");
+    let helper = touch(root.path(), "usr/bin/torchsnap-helper-echo");
+
+    assert_eq!(locate(&app, HELPER), Some(helper));
+}
+
+#[test]
 fn a_helper_next_to_the_binary_in_a_build_is_found() {
     let root = tempfile::tempdir().expect("tempdir");
     let app = touch(root.path(), "target/debug/torchsnap");

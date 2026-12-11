@@ -10,6 +10,8 @@ Amended by [16. Give the gadget API its shape, schedule gadget work from the man
 
 Amended by [27. Deliver the mascot set from torchsnap-mascot, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0027-deliver-the-mascot-set-from-torchsnap-mascot-keep-it-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
 
+Amended by [78. Find the resources of a Linux install in share/torchsnap next to bin, and branch for macOS and Linux only](0078-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-and-branch-for-macos-and-linux-only.md)
+
 ## Context
 
 The GPUI build read its fonts and icons from `crates/torchsnap-ui/assets/`
