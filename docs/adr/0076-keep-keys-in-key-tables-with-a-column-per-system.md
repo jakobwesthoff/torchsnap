@@ -8,6 +8,8 @@ Accepted
 
 Amends [34. Bind every key from one table and draw shown keys from it](0034-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)
 
+Amended by [80. Bind the Linux keys and name keys in the labels of the system they are bound for](0080-bind-the-linux-keys-and-name-keys-in-the-labels-of-the-system-they-are-bound-for.md)
+
 ## Context
 
 Under ADR 34 every window module exported a `bindings()` function that
