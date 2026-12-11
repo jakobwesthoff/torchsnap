@@ -10,14 +10,16 @@
 # app owes to others without a folder to browse.
 #
 # The sources keep their wording; this tool adds a header and one titled
-# section per source. The output is written to a temporary file next to
-# its destination and renamed once every source was read, so a failed
-# run keeps the previous file.
+# section per source. The Noto Color Emoji licence is a section on every
+# platform, though only the Linux package ships that font, so the one
+# file reads the same everywhere. The output is written to a temporary
+# file next to its destination and renamed once every source was read, so
+# a failed run keeps the previous file.
 #
 # Usage:
 #   tools/compose-acknowledgements --out <file> [--notices <file>]
 #       [--inter <file>] [--geist-mono <file>] [--heroicons <file>]
-#       [--rust-crates <file>]
+#       [--noto-emoji <file>] [--rust-crates <file>]
 #
 
 import argparse
@@ -39,7 +41,8 @@ HEADER = (
     "  2. Inter typeface\n"
     "  3. Geist Mono typeface\n"
     "  4. Heroicons\n"
-    "  5. Rust crates\n"
+    "  5. Noto Color Emoji font\n"
+    "  6. Rust crates\n"
 )
 
 RULE = "=" * 72
@@ -63,14 +66,15 @@ def section(number, title, body):
     return f"\n{RULE}\n{number}. {title}\n{RULE}\n\n{body}"
 
 
-def compose(out, notices, inter, geist_mono, heroicons, rust_crates):
+def compose(out, notices, inter, geist_mono, heroicons, noto_emoji, rust_crates):
     text = (
         HEADER
         + section(1, "Third-party notices", read(notices))
         + section(2, "Inter typeface (SIL Open Font License 1.1)", read(inter))
         + section(3, "Geist Mono typeface (SIL Open Font License 1.1)", read(geist_mono))
         + section(4, "Heroicons (MIT License)", read(heroicons))
-        + section(5, "Rust crates", read(rust_crates))
+        + section(5, "Noto Color Emoji font (SIL Open Font License 1.1)", read(noto_emoji))
+        + section(6, "Rust crates", read(rust_crates))
     )
     out.parent.mkdir(parents=True, exist_ok=True)
     # The temporary file sits in the destination directory so the rename
@@ -106,6 +110,11 @@ def main():
         default=REPO / "crates/torchsnap-ui/assets/heroicons/LICENSE"
     )
     parser.add_argument(
+        "--noto-emoji",
+        type=pathlib.Path,
+        default=REPO / "assets/fonts/NotoColorEmoji-OFL.txt"
+    )
+    parser.add_argument(
         "--rust-crates",
         type=pathlib.Path,
         default=REPO / "target/licences/rust-crates.txt"
@@ -118,6 +127,7 @@ def main():
             args.inter,
             args.geist_mono,
             args.heroicons,
+            args.noto_emoji,
             args.rust_crates,
         )
     except ComposeError as error:

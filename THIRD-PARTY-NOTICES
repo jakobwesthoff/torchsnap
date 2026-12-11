@@ -66,6 +66,20 @@ assets/fonts/TorchsnapEmoji.ttf
   Licensed under the SIL Open Font License, Version 1.1
   (assets/fonts/NotoColorEmoji-OFL.txt).
 
+Torchsnap-x86_64.AppImage (the first bytes of the file)
+  The AppImage starts with the runtime of
+  https://github.com/AppImage/type2-runtime (release 20251108), a
+  separate program that mounts the rest of the file. Its source is at
+  that address.
+  Copyright (c) 2004-23 probonopd
+  Licensed under the MIT License
+  (https://github.com/AppImage/type2-runtime/blob/20251108/LICENSE).
+  The runtime contains statically linked code of musl libc, libfuse
+  (GNU LGPL 2.1, https://github.com/libfuse/libfuse/blob/master/LGPL2.txt),
+  squashfuse (https://github.com/vasi/squashfuse/blob/master/LICENSE),
+  libzstd (https://github.com/facebook/zstd/blob/dev/LICENSE) and zlib
+  (https://zlib.net/zlib_license.html).
+
 crates/torchsnap-ui/assets/heroicons/
   The icons are SVGs from Heroicons v2.2.0 (24 px outline set,
   https://github.com/tailwindlabs/heroicons), copied from the npm

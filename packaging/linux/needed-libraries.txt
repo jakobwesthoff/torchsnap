@@ -1,0 +1,12 @@
+# The shared libraries the executables of the Linux bundle may name as
+# NEEDED, besides the dynamic loader. `tools/verify-bundle --platform linux`
+# fails on any other: a new system library in the list of an install
+# page is a decision, not a side effect of a dependency. Libraries the
+# app loads with dlopen (Wayland, GPU drivers, fontconfig) are not
+# NEEDED and not listed.
+libc.so.6
+libgcc_s.so.1
+libm.so.6
+libxcb.so.1
+libxkbcommon-x11.so.0
+libxkbcommon.so.0

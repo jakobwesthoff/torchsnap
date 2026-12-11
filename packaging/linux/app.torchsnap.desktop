@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Torchsnap
+GenericName=Launcher
+Comment=Keyboard-driven launcher with sandboxed WebAssembly gadgets
+Exec=torchsnap %F
+Icon=app.torchsnap
+Terminal=false
+Categories=Utility;
+MimeType=application/vnd.torchsnap.gadget+zip;
+StartupWMClass=app.torchsnap
+StartupNotify=false

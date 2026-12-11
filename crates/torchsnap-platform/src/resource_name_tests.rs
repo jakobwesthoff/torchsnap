@@ -54,3 +54,59 @@ fn bundle_paths_equal_the_destinations_of_the_manifest() {
         );
     }
 }
+
+/// The lines of a packaging list or manifest without comments and blanks.
+fn packaging_lines(path: &str) -> Vec<String> {
+    std::fs::read_to_string(format!(
+        "{}/../../packaging/linux/{path}",
+        env!("CARGO_MANIFEST_DIR")
+    ))
+    .expect("the packaging file exists in the checkout")
+    .lines()
+    .map(str::trim)
+    .filter(|line| !line.is_empty() && !line.starts_with('#'))
+    .map(str::to_owned)
+    .collect()
+}
+
+/// The Linux bundle keeps the resource names below `share/torchsnap`
+/// (ADR 78), the emoji font included.
+fn linux_path(name: ResourceName) -> String {
+    format!("share/torchsnap/{}", name.bundle_path())
+}
+
+#[test]
+fn every_name_is_required_by_the_linux_bundle_check() {
+    let required = packaging_lines("required-files.txt");
+    for name in [ResourceName::EmojiFont]
+        .into_iter()
+        .chain(ResourceName::ALL)
+    {
+        let path = linux_path(name);
+        let covered = required.iter().any(|entry| {
+            entry.trim_end_matches('/') == path || entry.starts_with(&format!("{path}/"))
+        });
+        assert!(covered, "{name:?} is not in required-files.txt");
+    }
+}
+
+#[test]
+fn every_name_has_a_destination_in_the_linux_manifest() {
+    let destinations: Vec<String> = packaging_lines("resources.manifest")
+        .iter()
+        .filter_map(|line| line.split_whitespace().nth(1).map(str::to_owned))
+        .collect();
+    for name in [ResourceName::EmojiFont]
+        .into_iter()
+        .chain(ResourceName::ALL)
+    {
+        let path = linux_path(name);
+        let has_line = destinations.iter().any(|destination| {
+            *destination == path || destination.starts_with(&format!("{path}/"))
+        });
+        assert!(
+            has_line,
+            "{name:?} has no destination in the Linux resources.manifest"
+        );
+    }
+}

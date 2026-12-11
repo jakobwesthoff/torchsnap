@@ -62,6 +62,7 @@ class ComposeTest(unittest.TestCase):
             "inter": "inter licence text\n",
             "geist-mono": "geist mono licence text\n",
             "heroicons": "heroicons licence text\n",
+            "noto-emoji": "noto emoji licence text\n",
             "rust-crates": "Licences of the Rust crates in Torchsnap\n\ncrate texts\n",
         }
         for name, text in self.sources.items():
@@ -87,6 +88,7 @@ class ComposeTest(unittest.TestCase):
                 "inter licence text",
                 "geist mono licence text",
                 "heroicons licence text",
+                "noto emoji licence text",
                 "crate texts",
             )
         ]
@@ -101,6 +103,7 @@ class ComposeTest(unittest.TestCase):
             "Inter typeface",
             "Geist Mono typeface",
             "Heroicons",
+            "Noto Color Emoji font",
             "Rust crates",
         ):
             self.assertRegex(text, r"(?m)^\d\. " + title)
@@ -157,6 +160,7 @@ class ComposeTest(unittest.TestCase):
             "crates/torchsnap-ui/assets/fonts/LICENSE.txt",
             "crates/torchsnap-ui/assets/fonts/GeistMono-OFL.txt",
             "crates/torchsnap-ui/assets/heroicons/LICENSE",
+            "assets/fonts/NotoColorEmoji-OFL.txt",
         ):
             self.assertIn((REPO / path).read_text().strip(), text, path)
 

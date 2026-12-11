@@ -1,0 +1,18 @@
+# Paths below the prefix of the Linux bundle that the app or the desktop
+# asks for. tools/verify-bundle --platform linux checks that each exists.
+# Directories end with a slash and must hold at least one file. The
+# executables are checked through `packaging/helpers.toml`.
+share/torchsnap/gadgets/
+share/torchsnap/mascots.pack
+share/torchsnap/fonts/TorchsnapEmoji.ttf
+share/torchsnap/licenses/Inter-OFL.txt
+share/torchsnap/licenses/GeistMono-OFL.txt
+share/torchsnap/licenses/Heroicons-MIT.txt
+share/torchsnap/licenses/NotoColorEmoji-OFL.txt
+share/torchsnap/licenses/Rust-crates.txt
+share/torchsnap/THIRD-PARTY-NOTICES
+share/torchsnap/ACKNOWLEDGEMENTS.txt
+share/applications/app.torchsnap.desktop
+share/mime/packages/app.torchsnap.xml
+share/icons/hicolor/scalable/apps/app.torchsnap.svg
+share/icons/hicolor/256x256/apps/app.torchsnap.png
