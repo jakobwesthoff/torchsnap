@@ -28,6 +28,7 @@ A second start on Linux hands its arguments and working directory to the running
 - 2026-12-10, Jakob: a lock file held for the whole life of the process (`File::try_lock`) decides the primary on macOS and Linux alike, in place of the probe and the takeover.
 - 2026-12-10, Jakob: both sockets, the single-instance one and the control socket, and the lock live in the private short directory on every system: below `$XDG_RUNTIME_DIR` on Linux, the user temp dir on macOS, with today's fallback. The control socket leaves the data dir on macOS too.
 - 2026-12-10, Jakob: before implementing, he reviews an architecture overview: what goes away, where the code lives, the names, and how the peer check is split per platform.
+- 2026-12-10, Jakob, after the overview: the peer uid is a private `cfg` pair in the platform crate's shared Unix module, no trait of its own. Not the macOS user temp dir, which `dirhelper` cleans of files older than three days: macOS uses a private `run/` directory below the app data dir, Linux `$XDG_RUNTIME_DIR/app.torchsnap`. A second start without arguments does what the global shortcut does (toggle). The control crate keeps getting its path through `ControlHost` (ADR 0033). Open, asked in a follow-up: dropping the path-length fallback, and a `--show-launcher` flag for the app grid entry.
 
 ## Open questions
 
