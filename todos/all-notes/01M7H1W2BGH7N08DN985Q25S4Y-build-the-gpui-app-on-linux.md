@@ -39,6 +39,10 @@ The first Linux build of the tests (2026-11-25) switched these macOS-only parts 
 
 The Tauri-era testbed (`tools/linux-testbed/` and the docs and tests that go with it, never on main) stays attached to this todo as one diff of its 49 commits against main of 2026-10-24 (`linux-testbed-2026-10-24.patch`, 780 KB, apply with `git apply` on a checkout of `99edde34c`). The VM of the plan replaces it as the test desktop.
 
+## The app opens no window on Linux yet (2026-12-10)
+
+Seen in the GNOME test VM (`tools/linux-vm/`, branch `linux-vm`): the app starts, the control socket answers, `window.open settings` returns ok, but no window appears and the process maps no Wayland, X11 or Vulkan library. Cause, read in the crate sources: `gpui_platform` 0.3.0 depends on `gpui_platform_linux` with `default-features = false` and passes on only its own `wayland` and `x11` features. The workspace enables only `font-kit` on `gpui_platform` (`Cargo.toml`), so neither backend is compiled in and `current_platform` falls back to the headless platform. Fix: enable `wayland` and `x11` on `gpui_platform` for Linux, with the licence check of every crate they pull in. The launcher needs the Linux `NativeWindow` work of the launcher todo on top, since the unsupported platform's `prepare_panel` and `set_frame` refuse.
+
 ## Relations
 
 - Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
