@@ -10,6 +10,10 @@ tags: [linux, ux]
 
 Several labels the user sees name Finder, the macOS file manager. On Linux there is no Finder, so these labels would be wrong there. Jakob asked on 2026-12-08 (asqr round 235, while the docs of the App Launcher were corrected from "Reveal in file manager" to "Reveal in Finder") to decide whether Linux should read the same or each platform gets its own texts.
 
+## Decisions
+
+- 2026-12-10, Jakob: the first Linux release keeps the macOS wording (Dock, menu bar, Finder and the like). The platform texts come later, done properly, possibly together with localisation; how is to be discussed.
+
 ## Where Finder is named (2026-12-08)
 
 - `crates/torchsnap-app/src/shared/launcher_parts/slots.rs`, `action_label`: the default label of the `Reveal` action slot is "Reveal in Finder", for every gadget that uses the slot without a label of its own.
@@ -33,5 +37,4 @@ The other macOS-only texts (menu bar, Dock, the update window) are the todo "Sho
 
 ## Relations
 
-- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
 - Relates to: [Build the GPUI app on Linux](01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md)

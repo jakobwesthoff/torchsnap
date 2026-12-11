@@ -11,7 +11,7 @@ Torchsnap runs on macOS only. On Linux the app compiles and its tests pass (sinc
 
 ## Goal
 
-A beta tester on Fedora with GNOME on Wayland on x86_64 can install Torchsnap from an AppImage or a tarball, open the launcher with a global shortcut, search and start apps, open links and paths, reach Settings and Quit through launcher commands, see emoji, and be told about new versions.
+A beta tester on Fedora with GNOME on Wayland on x86_64 can install Torchsnap from an AppImage or a tarball, open the launcher with a global shortcut, search and start apps, open links and paths, reach Settings and Quit through launcher commands, see emoji, and be told about new versions. The windows work at scale 1, at scale 2 and at a fractional scale.
 
 ## Decisions
 
@@ -23,6 +23,8 @@ A beta tester on Fedora with GNOME on Wayland on x86_64 can install Torchsnap fr
 - 2026-12-10, Jakob: the first Linux release checks for updates and notifies with a download link. It installs nothing.
 - 2026-12-10, Jakob: x86_64 first.
 - 2026-12-10, Jakob: the Awake gadget is hidden on Linux in this release.
+- 2026-12-10, Jakob: this release keeps the macOS wording (Dock, menu bar, Finder). The todos "Decide how labels that name Finder read on Linux" and "Show the macOS-only wording per platform" are no longer part of it.
+- 2026-12-10, Jakob: HiDPI is part of the release: scale 2 and a fractional scale are tested in the VM.
 
 ## Steps
 
@@ -30,7 +32,7 @@ The order of work:
 
 1. The test VMs come first, so every later step can be tried on GNOME. The VM is built outside the todo list. Next to it, "Build the GPUI app on Linux" brings the development recipe and the build guide.
 2. The small foundations: "Write the log file below the XDG state directory on Linux", "Resolve the resource directory and the compile helper in a Linux install layout", "Guard the single instance on Linux and forward the launch" and "Decide the control socket's Linux location and the control API's authentication".
-3. The launcher window and the global shortcut: "Make the launcher display work on Linux" and "Register the global shortcut on Wayland through the GlobalShortcuts portal". The launcher todo also checks that the Settings and Quit commands, which exist already, work, and that a second start shows the launcher in front.
+3. The windows and keys: "Draw the window decorations on GNOME" and "Bind the Cmd shortcuts to Ctrl on Linux". Then the launcher window and the global shortcut: "Make the launcher display work on Linux" and "Register the global shortcut on Wayland through the GlobalShortcuts portal". The launcher todo also checks that the Settings and Quit commands, which exist already, work, and that a second start shows the launcher in front.
 4. App discovery and the opener: "Discover and launch apps and read their icons from .desktop files on Linux" and "Open links and paths and reveal them in the file manager on Linux".
-5. The rest of the must-have list: "Show emoji on Linux, where GPUI draws no COLRv1 glyphs", "Decide how labels that name Finder read on Linux" followed by "Show the macOS-only wording per platform", "Hide the Awake gadget on Linux", "Decide how command confinement works on Linux and Windows" and "Check for updates on Linux and notify with a download link".
+5. The rest of the must-have list: "Show emoji on Linux, where GPUI draws no COLRv1 glyphs", "Hide the Awake gadget on Linux", "Decide how command confinement works on Linux and Windows" and "Check for updates on Linux and notify with a download link".
 6. Packaging last: "Choose and package the Linux app icon" and "Build, bundle and verify a Linux release".

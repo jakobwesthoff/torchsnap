@@ -20,7 +20,7 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 8. Emoji: GPUI draws Fedora's COLRv1 emoji font as nothing. Todo 01M8EWTF5R9N7EMTY3XVZXP87B.
 9. Packaging: a build recipe, a Linux bundle layout, `.desktop` file, icon, a release recipe and the feed entry, as an AppImage and a tarball. Todos 01M9FYQ1AQRSPYT5TRHR0ADQ75 and 01M9FYQ25CPHQJ30KT0M8TGB9N (icon).
 10. Settings and Quit as launcher commands, since the first release has no tray. The commands "Quit Torchsnap" and "Settings" exist in `crates/torchsnap-builtin-gadgets/src/commands.rs` without a platform condition. What remains is to check that they work on Linux and that a second start shows the launcher in front (todos 01KMH12N6QN7N3MTE2ABQP9ZQ9 and 01M9FYQ0X8AW8P8DVCND87Z4WS).
-11. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todos 01M9ATM3C8290YX8X7CW79MY5F (Finder labels, decision) and 01M9FYQ1EZTJTRPB98AHVV9G8Z (the rest).
+11. Moved out of the first release by decision 11 in section 6. Text fixes for macOS-only wording: "menu bar", "Dock", "Finder", "macOS" in the update window. Todos 01M9ATM3C8290YX8X7CW79MY5F (Finder labels, decision) and 01M9FYQ1EZTJTRPB98AHVV9G8Z (the rest).
 12. Command capability on Linux: a macOS `PATH` is fixed in the code (`command.rs:1126`). Todo 01M5DN71VBN0H0AVSQT2GMDK49 (decision).
 13. Update check that only notifies with a download link. Todo 01M9FYQ215FQZ8YMJ0S95GERH8.
 14. Awake gadget hidden on Linux. Todo 01M9FYQ1KS4SPCB9MZJSMJVQ5A.
@@ -191,6 +191,9 @@ Made on 2026-12-10 (asqr 01M9FY0HXCJ45BKR145PRTPSE5, and in chat).
 8. Architecture: x86_64 first. Whether aarch64 follows is not decided.
 9. Release builds: Jakob would build Linux releases in CI, since no notarization is needed.
 10. Awake gadget: hidden on Linux in the first release. A backend (`systemd-inhibit` or the portal `Inhibit`) is its own todo, 01M9FYQ1RDCQDH2Q8JNNBHEEZ4.
+11. Wording: the first Linux release keeps the macOS wording (Dock, menu bar, Finder). Platform texts come later, possibly with localisation (todos 01M9ATM3C8290YX8X7CW79MY5F and 01M9FYQ1EZTJTRPB98AHVV9G8Z).
+12. HiDPI: scale 2 and a fractional scale are tested in the VM before the release.
+13. Licences: CC0-1.0 is accepted; `tiny-keccak` comes in through GPUI's X11 input-method crates.
 
 ## 7. Still open
 
