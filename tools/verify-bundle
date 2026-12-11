@@ -448,7 +448,10 @@ def check_stapled(app):
 UPDATE_TRUST_MARKER = "TORCHSNAP_UPDATE_PUBKEY"
 
 
-def check_paths(binary, home, checkout, allowlist):
+def check_paths(binary, home, checkout, allowlist, path_start=False):
+    """With `path_start`, a prefix only counts where a path begins: the
+    container checks against `/src` and `/root`, which also occur inside
+    other paths (`library/std/src/..`, `accessible/root`)."""
     if not binary.is_file():
         return
     name = binary.name
@@ -461,7 +464,8 @@ def check_paths(binary, home, checkout, allowlist):
     allowed = read_list(allowlist) if allowlist else []
     leaks = set()
     for prefix in {p.rstrip("/") for p in (home, checkout) if p}:
-        for match in re.finditer(re.escape(prefix) + r"[\w./@+~-]*", strings):
+        start = r"(?<![\w./-])" if path_start else ""
+        for match in re.finditer(start + re.escape(prefix) + r"[\w./@+~-]*", strings):
             text = match.group(0)
             if not any(text.startswith(a) for a in allowed):
                 leaks.add(text[:200])
@@ -583,7 +587,7 @@ def verify_linux(args):
         check_helpers_run(prefix / "bin" / EXECUTABLE)
     if args.check_paths:
         for name in [EXECUTABLE, *sorted(helpers)]:
-            check_paths(prefix / "bin" / name, args.home, args.checkout, args.allowlist)
+            check_paths(prefix / "bin" / name, args.home, args.checkout, args.allowlist, path_start=True)
     return report(prefix)
 
 

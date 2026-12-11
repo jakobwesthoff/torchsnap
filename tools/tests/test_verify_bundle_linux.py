@@ -177,6 +177,19 @@ class VerifyLinuxTest(fx.LinuxBundleCase):
         result = self.verify("--check-paths", "--checkout", "/work/checkout", "--home", "/nonexistent-home")
         self.assert_fails_naming(result, "/work/checkout/src/main.rs")
 
+    def test_a_checkout_prefix_inside_another_path_is_no_leak(self):
+        # In the container the checkout is /src, which every crate path
+        # below `library/std/src/` contains.
+        inside = compile_stub(
+            self.scratch, "inside",
+            'const char *path = "library/std/src/lib.rs accessible/root";\n'
+            'int main(void) { return path[0] == 0; }\n',
+        )
+        shutil.copyfile(inside, self.binary)
+        self.assemble_ok()
+        result = self.verify("--check-paths", "--checkout", "/src", "--home", "/root")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_clean_executables_pass_check_paths(self):
         self.assemble_ok()
         result = self.verify("--check-paths", "--checkout", "/work/checkout", "--home", "/nonexistent-home")
