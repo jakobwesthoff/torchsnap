@@ -121,23 +121,6 @@ stage-bundled-gadgets:
     done
     tools/stage-bundled-archives "$stage" "${archives[@]}"
 
-# Cargo resolves the workspace from the `gadgets/` directory and
-# `gadgets/.cargo/config.toml` supplies the wasm32-wasip2 target by
-# default, so no explicit `--target` flag is needed here.
-
-# Check every WASM gadget in the gadgets/ workspace (including gadget-sdk)
-check-gadgets:
-    cd gadgets && cargo check --workspace
-
-# The `name` argument matches the gadget's *directory* name (e.g.
-# `hello-world`), which differs from the crate name
-# (`hello-world-gadget`); `--manifest-path` takes a path, so we stay
-# directory-based for caller ergonomics.
-
-# Check that a single WASM gadget compiles
-check-gadget name:
-    cd gadgets && cargo check --manifest-path "{{ name }}/Cargo.toml"
-
 # Each fixture is a standalone wasm32-wasip2 crate under
 # `crates/torchsnap-gadget-runtime/tests/fixtures/`; this recipe compiles them and copies the
 # `.wasm` artifact to the gadget root directory (next to the fixture's

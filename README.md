@@ -123,8 +123,7 @@ Common recipes (run `just --list` for the full set):
   `gadgets/<name>/` and repackages it as `<name>.torchsnap`.
 - `just test-gadget <name>` runs the tests of the gadget under
   `gadgets/<name>/` on the host target.
-- `just check-gadgets` and `just check-wit` are fast workspace and WIT
-  validation.
+- `just check-wit` is a fast validation of the WIT definitions.
 - `just test-visual` runs only the screenshot tests against the tracked
   references. `just test`, so `just fullcycle`, runs them as well.
 - `just coverage` runs the root workspace tests with coverage and

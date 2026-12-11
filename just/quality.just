@@ -87,14 +87,11 @@ coverage-crates: build-gadgets stage-bundled-gadgets
     cargo llvm-cov report --html --output-dir target/coverage/crates
     cargo llvm-cov report --lcov --output-path target/coverage/crates/lcov.info
 
-# The root workspace's compile check is `lint-workspace-clippy` in `just
-# lint`: clippy compiles everything `cargo check` does, with the same
-# targets and features, and running both makes each rebuild the
-# workspace crates' metadata after the other. `check-workspace` stays as
-# a recipe of its own for a quick compile without lints.
-
-# Check compilation (WIT + WASM gadgets)
-check: check-wit check-gadgets
+# There is no recipe that only compiles: `lint-workspace-clippy` compiles
+# everything `cargo check` does, with the same targets and features, and
+# running both makes each rebuild the workspace crates' metadata after the
+# other. The WIT is parsed by the SDK and the runtime on every build, and
+# `build-gadgets` compiles every gadget for wasm in `test-workspace`.
 
 # The crates of the core family and `torchsnap-platform` have no UI toolkit and no
 # macOS-only code outside `cfg(target_os = "macos")`, so they must
@@ -229,10 +226,9 @@ audit-crates:
 # bundle and checks it, so a broken assembly shows on every push and not
 # at release time. Signing, notarization and the DMG stay out of it.
 
-# Run the full quality cycle: format check, lint, compile check, test, bundle smoke test
+# Run the full quality cycle: format check, lint, test, bundle smoke test
 fullcycle:
     just fmt-check
     just lint
-    just check
     just test
     just bundle-smoke

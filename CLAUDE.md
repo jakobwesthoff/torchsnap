@@ -28,7 +28,7 @@
 - Work test-first. For a bug, write a regression test that reproduces
   it, run it and see it fail, then fix the code until it passes.
 - Keep every quality gate green on `main`: `just fmt-check`,
-  `just lint`, `just check`, `just test`. Clippy runs with
+  `just lint`, `just test`. Clippy runs with
   `-D warnings`, so a clippy warning is a failure. Fix it rather than
   silencing it with `#[allow]`.
 - The crates of the root workspace keep their direction (ADR 0033):

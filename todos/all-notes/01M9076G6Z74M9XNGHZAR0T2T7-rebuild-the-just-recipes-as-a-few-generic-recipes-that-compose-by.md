@@ -25,5 +25,4 @@ To hand out a signed beta DMG, the lead proposed a `beta-dmg` recipe. Jakob's po
 
 ## Relations
 
-- Relates to: [Drop just check from fullcycle, since the builds and lints after it compile the same](01M8MKT87E0RFKFFPS0RYVWH2S-drop-just-check-from-fullcycle-since-the-builds-and-lints-after-it.md)
 - Relates to: [Replace the release-profile clippy pass with a pass that shares the debug build](01M8MK7G032REYY6MHD2GC2REH-replace-the-release-profile-clippy-pass-with-a-pass-that-shares-the.md)
