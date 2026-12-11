@@ -145,6 +145,7 @@ fn startup_processing_deletes_the_compiled_code_of_the_gadget() {
 
 /// A compile cache that cannot be removed keeps the marker, so the next
 /// start tries again, as it does for the gadget's home.
+#[cfg(unix)]
 #[test]
 fn startup_processing_keeps_the_marker_when_the_compiled_code_stays() {
     let (_root, paths) = temp_paths();
