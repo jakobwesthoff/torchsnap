@@ -18,9 +18,13 @@ fn session(display: DisplayServer) -> LinuxSession {
 }
 
 #[test]
-fn a_session_with_a_display_server_gets_the_dialog() {
+fn a_wayland_session_gets_the_dialog() {
     assert!(DialogOverlay::from_session(&session(DisplayServer::Wayland)).is_some());
-    assert!(DialogOverlay::from_session(&session(DisplayServer::X11)).is_some());
+}
+
+#[test]
+fn an_x11_session_gets_no_dialog_as_it_places_the_window_itself() {
+    assert!(DialogOverlay::from_session(&session(DisplayServer::X11)).is_none());
 }
 
 #[test]

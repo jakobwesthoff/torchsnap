@@ -8134,6 +8134,7 @@ dependencies = [
  "torchsnap-test-support",
  "tray-icon",
  "url",
+ "x11rb",
  "zip",
 ]
 

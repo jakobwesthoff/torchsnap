@@ -2,9 +2,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The launcher as a dialog without a parent, which the compositor places
-//! itself: GNOME's Mutter centres such a dialog on the monitor and gives
-//! a newly mapped window the keyboard focus (tried with one monitor). A
+//! The launcher as a dialog without a parent on Wayland, which the
+//! compositor places itself: GNOME's Mutter centres such a dialog on the
+//! monitor and gives a newly mapped window the keyboard focus (tried with
+//! one monitor). A
 //! Wayland window cannot place itself, and the core protocol tells it no
 //! work area, so the app only sizes the window, through GPUI.
 //!
@@ -23,13 +24,10 @@ const TOP_BAR_HEIGHT: f64 = 32.0;
 pub struct DialogOverlay;
 
 impl DialogOverlay {
-    /// A dialog for a session with a display server. The kind is tried on
-    /// GNOME on Wayland; on X11 it is untried.
+    /// A dialog for a Wayland session, tried on GNOME. An X11 session gets
+    /// [`super::x11_overlay::X11Overlay`], which places the window.
     pub fn from_session(session: &LinuxSession) -> Option<Self> {
-        match session.display {
-            DisplayServer::Wayland | DisplayServer::X11 => Some(Self),
-            DisplayServer::None => None,
-        }
+        (session.display == DisplayServer::Wayland).then_some(Self)
     }
 }
 

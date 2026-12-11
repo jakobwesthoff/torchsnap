@@ -55,6 +55,7 @@ freedesktop-icons = "0.4.0"
 futures-lite = "2"
 resvg = { version = "0.50", default-features = false }
 url = "2"
+x11rb = { version = "0.13", features = ["randr"] }
 
 [dev-dependencies]
 tempfile = "3"
