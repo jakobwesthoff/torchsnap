@@ -92,15 +92,15 @@ Verified present in the 0.3.2 bindings
 
 ## Architectural change: pull to push
 
-Two `AppDiscovery` traits are pull-based. The platform crate's
+Two app discovery traits are pull-based. The platform crate's
 (`crates/torchsnap-platform/src/lib.rs`) has `fn applications(&self) ->
 PlatformResult<Vec<DiscoveredApp>>`. Core's
-(`crates/torchsnap-builtin-gadgets/src/platform/app_discovery.rs`) has `fn
-discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError>` plus `fn
-icon(...) -> Result<Option<DynamicImage>, AppDiscoveryError>`, and the app
+`InstalledApps` (`crates/torchsnap-builtin-gadgets/src/platform/installed_apps.rs`) has `fn
+discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError>` plus `fn
+icon(...) -> Result<Option<SystemIcon>, InstalledAppsError>`, and the app
 adapter in `crates/torchsnap-app/src/adapters/discovery.rs` maps the first
 onto the second and draws icons through the platform's
-`Icons::file_icon_png`. A live query is push-based, so the platform API
+`Icons::file_icon`. A live query is push-based, so the platform API
 has to change shape rather than being worked around, and core's trait and
 the adapter follow.
 
@@ -194,7 +194,7 @@ New file replacing the mdfind backend in
 - If `startQuery` returns `false`, return an error from `start()` so the
   gadget can log it. Open question: fall back to a one-shot mdfind in that
   case?
-- Icons are unchanged: `Icons::file_icon_png`
+- Icons are unchanged: `Icons::file_icon`
   (`crates/torchsnap-platform/src/macos/icons.rs`) through the app adapter.
 - An empty snapshot is refused as today: since 0.16.0 `discover_from` in
   `crates/torchsnap-platform/src/macos/app_discovery.rs` returns an error
@@ -232,7 +232,7 @@ for tests should emit the list it was given and let a test push `Changed` events
 ### 5. Out of scope
 
 The settings-discovery path (`crates/torchsnap-builtin-gadgets/src/platform/settings_discovery.rs`
-and `crates/torchsnap-platform/src/macos/settings_discovery.rs`) is a separate trait and keeps its current
+and `crates/torchsnap-platform/src/macos/system_settings.rs`) is a separate trait and keeps its current
 mechanism.
 
 ## Test coverage (to be part of the implementation)
@@ -266,7 +266,7 @@ mechanism.
 - Rewrite the module header of `crates/torchsnap-platform/src/macos/app_discovery.rs`
   (it currently describes mdfind) and the trait docs in
   `crates/torchsnap-platform/src/lib.rs` and
-  `crates/torchsnap-builtin-gadgets/src/platform/app_discovery.rs` (they document the pull
+  `crates/torchsnap-builtin-gadgets/src/platform/installed_apps.rs` (they document the pull
   contract).
 - Update the app-launcher module header (`crates/torchsnap-builtin-gadgets/src/app_launcher.rs`,
   which currently documents the 5-minute refresh).

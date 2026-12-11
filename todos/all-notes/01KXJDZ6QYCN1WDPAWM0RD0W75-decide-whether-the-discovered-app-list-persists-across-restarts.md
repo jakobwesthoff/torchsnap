@@ -23,7 +23,7 @@ Spotlight discovery from scratch via
 `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`
 (`MacAppDiscovery`'s `AppDiscovery::applications` and `discover_from` in
 `crates/torchsnap-platform/src/macos/app_discovery.rs`, reaching core's
-`AppDiscovery::discover` through `crates/torchsnap-app/src/adapters/discovery.rs`).
+`InstalledApps::discover` through `crates/torchsnap-app/src/adapters/discovery.rs`).
 
 When torchsnap auto-starts right after login, Spotlight's Data-volume
 index may not be serving complete results yet. Observed on 2026-07-15

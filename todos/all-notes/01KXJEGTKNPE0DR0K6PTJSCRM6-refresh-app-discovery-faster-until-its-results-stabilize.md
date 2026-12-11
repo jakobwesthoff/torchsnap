@@ -26,7 +26,7 @@ updates without polling.
 macOS app discovery is a one-shot `mdfind` subprocess call
 (`MacAppDiscovery`'s `AppDiscovery::applications` in
 `crates/torchsnap-platform/src/macos/app_discovery.rs`, reaching the gadget
-as core's `AppDiscovery::discover` through
+as core's `InstalledApps::discover` through
 `crates/torchsnap-app/src/adapters/discovery.rs`; query
 `kMDItemContentType == 'com.apple.application-bundle'`, plus a
 `/Applications/`-path filter, an embedded-helper filter and `Info.plist`
