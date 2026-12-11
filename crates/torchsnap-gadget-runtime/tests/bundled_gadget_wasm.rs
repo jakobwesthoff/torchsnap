@@ -52,8 +52,8 @@ use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::manifest::Manifest;
 use torchsnap_gadget_runtime::runtime::WasmRuntime;
 use torchsnap_gadget_services::caps::{
-    CapRequest, ClipboardCap, CommandCap, FilesystemCap, HttpCap, OpenerCap, PathResolverCap,
-    ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
+    CapRequest, ClipboardCap, CommandCap, CommandProfile, FilesystemCap, HttpCap, OpenerCap,
+    PathResolverCap, ProvisionedCaps, SqlStorageCap, WebsiteMetadataCap,
 };
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
@@ -325,6 +325,7 @@ fn provision(
                         &[],
                         &paths,
                         &[torchsnap_base::app_dirs::OwnDir::Data(data.to_path_buf())],
+                        CommandProfile::macos(std::env::temp_dir()),
                     )
                     .expect("a cap without rules compiles"),
                 ));
@@ -1411,6 +1412,7 @@ end if";
                             &permissions,
                             &paths,
                             &[torchsnap_base::app_dirs::OwnDir::Data(data.to_path_buf())],
+                            CommandProfile::macos(std::env::temp_dir()),
                         )
                         .expect("the manifest's command rule compiles")
                         .with_search_path(programs.to_str().expect("a UTF-8 temporary path")),

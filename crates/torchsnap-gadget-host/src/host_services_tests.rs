@@ -133,6 +133,9 @@ impl Fixture {
                     .expect("metadata service"),
             ),
             migration_limit: super::MIGRATION_TIMEOUT,
+            command_profile: torchsnap_gadget_services::caps::CommandProfile::macos(
+                std::env::temp_dir(),
+            ),
         }
     }
 }

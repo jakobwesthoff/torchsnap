@@ -370,6 +370,9 @@ fn host_fixture() -> HostFixture {
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
         metadata_service: metadata,
         migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
+        command_profile: torchsnap_gadget_services::caps::CommandProfile::macos(
+            std::env::temp_dir(),
+        ),
     };
     let gadget = ProbeGadget::default();
     let (sink, notes) = (Arc::clone(&gadget.sink), Arc::clone(&gadget.notes));

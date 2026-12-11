@@ -833,6 +833,9 @@ fn launcher_over<G: Gadget + 'static>(
         icon_cache: Arc::new(IconCache::new(dir.path().join("icons"))),
         metadata_service: Arc::clone(&metadata),
         migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
+        command_profile: torchsnap_gadget_services::caps::CommandProfile::macos(
+            std::env::temp_dir(),
+        ),
     };
     let mut host = GadgetHost::new(Arc::clone(&store), frecency);
     host.register_with_caps::<G, _>(

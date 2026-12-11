@@ -100,6 +100,8 @@ pub struct ProvisioningContext {
     /// How long the migrations of one open of a gadget's database may run.
     /// The app passes [`MIGRATION_TIMEOUT`].
     pub migration_limit: std::time::Duration,
+    /// What running a gadget's program differs in per system.
+    pub command_profile: torchsnap_gadget_services::caps::CommandProfile,
 }
 
 impl Clone for ProvisioningContext {
@@ -111,6 +113,7 @@ impl Clone for ProvisioningContext {
             icon_cache: Arc::clone(&self.icon_cache),
             metadata_service: Arc::clone(&self.metadata_service),
             migration_limit: self.migration_limit,
+            command_profile: self.command_profile.clone(),
         }
     }
 }
@@ -1417,9 +1420,10 @@ impl GadgetHost {
                         .services
                         .own_dirs()
                         .context("resolve Torchsnap's own directories")?;
-                    let cmd_cap = CommandCap::new(permissions, paths, &own_dirs)
-                        .context("compile command rules")?
-                        .with_console(console.for_gadget(gadget_id.as_str()));
+                    let cmd_cap =
+                        CommandCap::new(permissions, paths, &own_dirs, ctx.command_profile.clone())
+                            .context("compile command rules")?
+                            .with_console(console.for_gadget(gadget_id.as_str()));
                     caps.command = Some(Arc::new(cmd_cap));
                 }
                 CapRequest::SqlStorage { config } => {

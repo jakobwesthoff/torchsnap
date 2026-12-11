@@ -21,6 +21,7 @@
 
 use std::path::PathBuf;
 
+use super::command_profile::CommandProfile;
 use crate::gadget_source::argv_matcher::{self, CompiledCommandRule};
 use crate::gadget_source::path_safety::{Containment, lies_within};
 use torchsnap_base::app_dirs::OwnDir;
@@ -245,11 +246,10 @@ pub struct CommandResult {
 pub struct CommandCap {
     rules: Vec<CompiledCommandRule>,
     writable: WritableAreas,
-    /// Where each spawn's private directories are created (see
-    /// [`SpawnDirs`]).
-    spawn_base: PathBuf,
-    /// The child's `PATH`, which a bare `binary` name is looked up on.
-    search_path: String,
+    /// The system's values: where each spawn's private directories are
+    /// created (see [`SpawnDirs`]), the child's `PATH` and the inherited
+    /// environment keys.
+    profile: CommandProfile,
     /// Where the capability's own records go. Off until
     /// [`CommandCap::with_console`] attaches the gadget's handle.
     console: Log,
@@ -299,17 +299,16 @@ impl CommandCap {
         rules_raw: &[CommandPermissionDef],
         resolver: &impl PathResolver,
         own_dirs: &[OwnDir],
+        profile: CommandProfile,
     ) -> anyhow::Result<Self> {
         let writable = WritableAreas::for_gadget(own_dirs, resolver);
         let mut load_notes = Vec::new();
         let rules = compile_checked_rules(rules_raw, resolver, &writable, &mut load_notes)?;
-        let spawn_base = default_spawn_base();
-        sweep_stale_spawn_dirs(&spawn_base, STALE_SPAWN_DIR_TTL);
+        sweep_stale_spawn_dirs(&profile.spawn_base, STALE_SPAWN_DIR_TTL);
         Ok(Self {
             rules,
             writable,
-            spawn_base,
-            search_path: COMMAND_PATH.to_owned(),
+            profile,
             console: Collector::new(false).log(),
             load_notes,
         })
@@ -340,19 +339,18 @@ impl CommandCap {
                 own: vec![OwnDir::Data(app_data_dir)],
                 package: None,
             },
-            spawn_base: default_spawn_base(),
-            search_path: COMMAND_PATH.to_owned(),
+            profile: CommandProfile::macos(std::env::temp_dir()),
             console: Collector::new(false).log(),
             load_notes: Vec::new(),
         }
     }
 
-    /// Create spawn directories below `base` instead of the host's
-    /// temp directory, so a test can see what a run leaves behind.
+    /// Create spawn directories below `base` instead of the profile's
+    /// spawn base, so a test can see what a run leaves behind.
     #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn with_spawn_base(mut self, base: PathBuf) -> Self {
-        self.spawn_base = base;
+        self.profile.spawn_base = base;
         self
     }
 
@@ -362,7 +360,7 @@ impl CommandCap {
     #[cfg(all(unix, any(test, feature = "test-support")))]
     #[must_use]
     pub fn with_search_path(mut self, search_path: &str) -> Self {
-        self.search_path = search_path.to_owned();
+        self.profile.search_path = search_path.to_owned();
         self
     }
 
@@ -409,7 +407,7 @@ impl CommandCap {
         // to is checked as well, and that file is the one that runs. A
         // program that does not resolve fails only when the call starts, as
         // a failed spawn, after every refusal below.
-        let program = resolve_program(binary, &self.search_path);
+        let program = resolve_program(binary, &self.profile.search_path);
         if let Ok(program) = &program
             && program
                 .file_name()
@@ -444,12 +442,12 @@ impl CommandCap {
             _ => None,
         };
 
-        let spawn_dirs = SpawnDirs::create(&self.spawn_base)
+        let spawn_dirs = SpawnDirs::create(&self.profile.spawn_base)
             .map_err(|e| {
                 CommandCapError::spawn_failed_by(
                     format!(
                         "create the spawn directory in \"{}\"",
-                        self.spawn_base.display()
+                        self.profile.spawn_base.display()
                     ),
                     e,
                 )
@@ -462,7 +460,7 @@ impl CommandCap {
 
         let env = build_command_env(
             std::env::vars_os(),
-            &self.search_path,
+            &self.profile,
             &spawn_dirs,
             &env_overrides,
         );
@@ -864,10 +862,6 @@ fn rule_cwd_denied(root: &std::path::Path, reason: &str) -> CommandCapError {
 
 const SPAWN_DIR_PREFIX: &str = "torchsnap-command-";
 
-fn default_spawn_base() -> PathBuf {
-    std::env::temp_dir()
-}
-
 /// Spawn directories older than this are left over from a host that
 /// exited without removing them; a call lasts at most a minute.
 const STALE_SPAWN_DIR_TTL: std::time::Duration = std::time::Duration::from_secs(60 * 60);
@@ -1124,14 +1118,6 @@ fn checked_path_value(
     Ok(canonical.into_os_string())
 }
 
-/// The child's `PATH`. macOS-specific: the system directories plus
-/// the Homebrew prefixes of Intel (`/usr/local/bin`) and Apple
-/// silicon (`/opt/homebrew/bin`) Macs, where the command-line tools
-/// gadgets run are usually installed. Other platforms need their own
-/// list (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
-const COMMAND_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin";
-
 /// The file a child started as `binary` runs, with every link resolved:
 /// `binary` itself when it names a path, otherwise the first executable
 /// file of that name in a directory of `search_path`, the order `execvp`
@@ -1180,24 +1166,12 @@ fn is_executable_file(path: &std::path::Path) -> bool {
     }
 }
 
-/// Whether the host's value of `key` passes to the child.
-/// `__CF_USER_TEXT_ENCODING` is macOS-specific: CoreFoundation reads
-/// the default text encoding from it. Other platforms need their own
-/// choice (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
-fn is_inherited_env_key(key: &std::ffi::OsStr) -> bool {
-    let Some(key) = key.to_str() else {
-        return false;
-    };
-    matches!(key, "LANG" | "LANGUAGE" | "TZ" | "__CF_USER_TEXT_ENCODING") || key.starts_with("LC_")
-}
-
-/// The child's environment: the inherited locale keys, `search_path`
-/// as `PATH`, the spawn's `HOME` and `TMPDIR`, then `overrides`, each
+/// The child's environment: the keys the profile inherits, its search
+/// path as `PATH`, the spawn's `HOME` and `TMPDIR`, then `overrides`, each
 /// replacing a key of the same name.
 fn build_command_env(
     inherited: impl IntoIterator<Item = (std::ffi::OsString, std::ffi::OsString)>,
-    search_path: &str,
+    profile: &CommandProfile,
     spawn_dirs: &SpawnDirs,
     overrides: &[(std::ffi::OsString, std::ffi::OsString)],
 ) -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -1205,9 +1179,9 @@ fn build_command_env(
 
     let mut env: Vec<(OsString, OsString)> = inherited
         .into_iter()
-        .filter(|(key, _)| is_inherited_env_key(key))
+        .filter(|(key, _)| profile.inherits(key))
         .collect();
-    env.push(("PATH".into(), search_path.into()));
+    env.push(("PATH".into(), profile.search_path.clone().into()));
     env.push(("HOME".into(), spawn_dirs.home().into()));
     env.push(("TMPDIR".into(), spawn_dirs.tmp().into()));
 

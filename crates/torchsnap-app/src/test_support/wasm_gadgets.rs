@@ -27,7 +27,7 @@ use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_runtime::bridge::WasmGadgetBridge;
 use torchsnap_gadget_runtime::runtime::{CachedComponent, WasmRuntime};
 use torchsnap_gadget_services::caps::{
-    CapRequest, CommandCap, FilesystemCap, HttpCap, ProvisionedCaps,
+    CapRequest, CommandCap, CommandProfile, FilesystemCap, HttpCap, ProvisionedCaps,
 };
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, GadgetSource, GadgetSourceKind,
@@ -331,6 +331,7 @@ fn replace_edges(
                     &[torchsnap_base::app_dirs::OwnDir::Data(
                         workspace.to_path_buf(),
                     )],
+                    CommandProfile::macos(std::env::temp_dir()),
                 )
                 .context("compile the command rules")?
                 .with_search_path(programs.to_str().context("a UTF-8 program folder")?),

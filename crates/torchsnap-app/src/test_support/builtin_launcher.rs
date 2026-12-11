@@ -218,6 +218,9 @@ impl BuiltinLauncher {
             icon_cache: Arc::clone(&icon_cache),
             metadata_service: Arc::clone(&metadata),
             migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
+            command_profile: torchsnap_gadget_services::caps::CommandProfile::macos(
+                std::env::temp_dir(),
+            ),
         };
         for (key, value) in settings {
             store.set(key, value);

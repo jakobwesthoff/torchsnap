@@ -21,6 +21,11 @@ impl RunForTests for CommandCap {
     }
 }
 
+/// The profile of macOS, whose values the tests were written against.
+fn macos_profile() -> CommandProfile {
+    CommandProfile::macos(std::env::temp_dir())
+}
+
 // ─── timeout / output clamp arithmetic ────────────────
 
 const NO_RULE_BOUNDS: argv_matcher::RuleBounds = argv_matcher::RuleBounds {
@@ -446,7 +451,8 @@ async fn a_symlink_to_an_opener_under_another_name_is_denied() {
         std::os::unix::fs::symlink(&target, &launcher).expect("link the opener");
         let binary = launcher.to_string_lossy().into_owned();
 
-        let result = cap_granting(root.path(), &binary, COMMAND_PATH).run(&binary, options(&[]));
+        let result = cap_granting(root.path(), &binary, &macos_profile().search_path)
+            .run(&binary, options(&[]));
 
         match result {
             Err(CommandCapError::Denied { message, .. }) => {
@@ -490,7 +496,7 @@ async fn a_symlink_to_a_program_that_is_no_opener_runs() {
     std::os::unix::fs::symlink(&target, &runner).expect("link the program");
     let binary = runner.to_string_lossy().into_owned();
 
-    cap_granting(root.path(), &binary, COMMAND_PATH)
+    cap_granting(root.path(), &binary, &macos_profile().search_path)
         .run(&binary, options(&[]))
         .expect("the program runs");
 
@@ -512,7 +518,7 @@ async fn a_link_changed_after_the_check_does_not_change_the_program_that_runs() 
     let link = root.path().join("launcher");
     std::os::unix::fs::symlink(&tool, &link).expect("link the tool");
     let binary = link.to_string_lossy().into_owned();
-    let cap = cap_granting(root.path(), &binary, COMMAND_PATH);
+    let cap = cap_granting(root.path(), &binary, &macos_profile().search_path);
 
     let (run, _kill) = cap
         .start(&binary, options(&[]))
@@ -841,7 +847,7 @@ fn credentials_are_not_inherited() {
     ]
     .map(|key| (key.into(), "secret".into()));
 
-    let env = build_command_env(inherited, COMMAND_PATH, &dirs, &[]);
+    let env = build_command_env(inherited, &macos_profile(), &dirs, &[]);
 
     let leaked: Vec<_> = env
         .iter()
@@ -864,7 +870,7 @@ fn locale_and_time_zone_are_inherited() {
     ]
     .map(|(key, value)| (key.into(), value.into()));
 
-    let env = build_command_env(inherited.clone(), COMMAND_PATH, &dirs, &[]);
+    let env = build_command_env(inherited.clone(), &macos_profile(), &dirs, &[]);
 
     for (key, value) in inherited {
         assert!(
@@ -881,7 +887,7 @@ fn a_key_that_is_not_utf8_is_not_inherited() {
     let dirs = SpawnDirs::create(&std::env::temp_dir()).expect("spawn dirs");
     let key = std::ffi::OsString::from_vec(b"LC_\xff".to_vec());
 
-    let env = build_command_env([(key.clone(), "x".into())], COMMAND_PATH, &dirs, &[]);
+    let env = build_command_env([(key.clone(), "x".into())], &macos_profile(), &dirs, &[]);
 
     assert!(!env.iter().any(|(name, _)| name == &key));
 }
@@ -896,14 +902,14 @@ fn host_path_home_and_tmpdir_are_replaced() {
     ]
     .map(|(key, value)| (key.into(), value.into()));
 
-    let env = build_command_env(inherited, COMMAND_PATH, &dirs, &[]);
+    let env = build_command_env(inherited, &macos_profile(), &dirs, &[]);
 
     let value = |key: &str| {
         env.iter()
             .find(|(name, _)| name == key)
             .map(|(_, value)| value.clone())
     };
-    assert_eq!(value("PATH"), Some(COMMAND_PATH.into()));
+    assert_eq!(value("PATH"), Some(macos_profile().search_path.into()));
     assert_eq!(value("HOME"), Some(dirs.home().as_os_str().to_owned()));
     assert_eq!(value("TMPDIR"), Some(dirs.tmp().as_os_str().to_owned()));
 }
@@ -915,7 +921,7 @@ fn overrides_replace_existing_env_vars() {
 
     let env = build_command_env(
         inherited,
-        COMMAND_PATH,
+        &macos_profile(),
         &dirs,
         &[("LANG".into(), "C".into())],
     );
@@ -949,7 +955,7 @@ fn env_cap(root: &std::path::Path, declaration: &str) -> CommandCap {
     .expect("test manifest parses");
     let rules = manifest.permissions.expect("permissions").command;
     let paths = gadget_paths(root, "env");
-    CommandCap::new(&rules, &paths, &own_dirs(root)).expect("rules compile")
+    CommandCap::new(&rules, &paths, &own_dirs(root), macos_profile()).expect("rules compile")
 }
 
 fn with_env(pairs: &[(&str, &str)]) -> CommandOptions {
@@ -1139,7 +1145,7 @@ fn cap_from_rule(
             "#
     ))?;
     let rules = manifest.permissions.expect("permissions").command;
-    CommandCap::new(&rules, paths, &own_dirs(root))
+    CommandCap::new(&rules, paths, &own_dirs(root), macos_profile())
 }
 
 /// Torchsnap's own directories below `root`, laid out as a profile
@@ -1708,7 +1714,7 @@ fn pwd_cap(root: &std::path::Path, rule_cwd: Option<&str>) -> CommandCap {
         max_stdin_bytes: None,
         env: Default::default(),
     };
-    CommandCap::new(&[rule], &paths, &own_dirs(root)).expect("rule compiles")
+    CommandCap::new(&[rule], &paths, &own_dirs(root), macos_profile()).expect("rule compiles")
 }
 
 fn with_cwd(cwd: &std::path::Path) -> CommandOptions {
@@ -1996,7 +2002,7 @@ fn awake_manifest_compiles_into_a_command_cap() {
     let root = tempfile::TempDir::new().expect("tempdir");
     let paths = gadget_paths(root.path(), "awake");
 
-    let cap = CommandCap::new(&rules, &paths, &own_dirs(root.path()))
+    let cap = CommandCap::new(&rules, &paths, &own_dirs(root.path()), macos_profile())
         .expect("awake's command rules compile");
 
     for script in [AWAKE_STATUS_SCRIPT, AWAKE_STOP_SCRIPT, AWAKE_START_SCRIPT] {
@@ -2036,7 +2042,8 @@ async fn osascript_runs_by_name_in_the_command_environment() {
         max_stdin_bytes: None,
         env: Default::default(),
     };
-    let cap = CommandCap::new(&[rule], &paths, &own_dirs(root.path())).expect("compile");
+    let cap =
+        CommandCap::new(&[rule], &paths, &own_dirs(root.path()), macos_profile()).expect("compile");
 
     let result = cap
         .run("osascript", options(&["-e", "return \"ok\""]))
@@ -2300,7 +2307,7 @@ fn raw_call(
 ) -> ChildCall {
     ChildCall {
         binary: binary.to_owned(),
-        program: resolve_program(binary, COMMAND_PATH),
+        program: resolve_program(binary, &macos_profile().search_path),
         args: args.iter().map(|arg| arg.to_string()).collect(),
         cwd: PathBuf::from("/"),
         env: vec![],

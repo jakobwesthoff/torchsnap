@@ -390,6 +390,9 @@ fn main() -> anyhow::Result<()> {
         )),
         metadata_service,
         migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
+        command_profile: torchsnap_gadget_services::caps::CommandProfile::macos(
+            std::env::temp_dir(),
+        ),
     };
     gadget_loader::register_builtin_gadgets(
         &mut host,
