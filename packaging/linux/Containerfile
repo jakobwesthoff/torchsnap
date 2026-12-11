@@ -3,43 +3,41 @@
 # The binary links against the glibc of the machine that builds it, so
 # the release is built on the oldest distribution it should run on:
 # Debian 12 has glibc 2.36, and every newer distribution runs what it
-# builds. The image holds the toolchain and the system development
-# packages only. The checkout, the cargo registry and the cargo target
-# directory are mounted at run time, so the image carries no host path
-# and a rebuild of the image does not discard compiled crates.
+# builds. The image holds the toolchain, the system development packages
+# and the packaging tools only. The checkout, the cargo registry and the
+# cargo target directory are mounted at run time, so the image carries no
+# host path and a rebuild of the image does not discard compiled crates.
 #
 # Plain Containerfile syntax, no BuildKit or podman-only features: it
 # builds with `podman build` and with `docker build`.
 #
-# Build the image:
+# `tools/linux-container` builds this image, passes the build arguments
+# that are pinned elsewhere in the repository (RUST_VERSION from
+# rust-toolchain.toml, CARGO_ABOUT_VERSION from
+# packaging/licences/cargo-about-version) and runs `just` in it:
 #
-#   podman build -t torchsnap-linux-build -f packaging/linux/Containerfile packaging/linux
-#
-# Build the release binary and the compile helper (the cargo call of
-# `just bundle`, minus the macOS-only parts). The checkout is mounted
-# read-only, so the target directory and the registry are volumes:
-#
-#   podman run --rm \
-#       -v "$PWD":/src:ro \
-#       -v torchsnap-cargo-registry:/usr/local/cargo/registry \
-#       -v torchsnap-cargo-target:/target \
-#       -e CARGO_TARGET_DIR=/target \
-#       torchsnap-linux-build \
-#       bash -c 'cargo build --release --locked -p torchsnap-app --bin torchsnap \
-#                $(tools/list-helpers --cargo-args)'
-#
-# Add `:Z` to the checkout mount on a host with SELinux (Fedora).
+#   just linux-container bundle
 #
 # The base is pinned by tag, not by digest. A tag moves with Debian's
 # point releases, which only bring security fixes inside the same glibc,
 # and a digest would need a manual bump for each of them.
 FROM docker.io/library/debian:12
 
-# Must equal `channel` in rust-toolchain.toml. rustup would fetch the
-# toolchain named there on the first cargo call anyway, so a stale value
-# only costs a download at build time.
-ARG RUST_VERSION=1.100.0
+# The two arguments without a default come from `tools/linux-container`,
+# which reads the pins the macOS release uses as well, so the toolchain
+# and the licence tool cannot differ between the platforms.
+ARG RUST_VERSION
+ARG CARGO_ABOUT_VERSION
 ARG JUST_VERSION=1.59.0
+
+# appimagetool assembles the AppImage; the runtime is the program every
+# AppImage starts with (type2-runtime, MIT, statically linking libfuse3).
+# Both are downloaded by release tag and checked against the SHA-256 of
+# the file, so a replaced release asset fails the image build.
+ARG APPIMAGETOOL_VERSION=1.9.1
+ARG APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+ARG TYPE2_RUNTIME_VERSION=20251108
+ARG TYPE2_RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 ENV DEBIAN_FRONTEND=noninteractive \
     RUSTUP_HOME=/usr/local/rustup \
@@ -47,7 +45,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/usr/local/cargo/bin:$PATH
 
 # build-essential, pkg-config and curl are the base of any Rust build.
-# git and python3 are what the repository's tools/ scripts call.
+# git and python3 are what the repository's tools/ scripts call, and the
+# bundle recipes also call jq. file and desktop-file-utils
+# (desktop-file-validate, which appimagetool runs) serve the packaging.
 # libxcb, libxkbcommon(-x11), libwayland and libfontconfig are the
 # headers GPUI's x11, wayland and font-kit features link against.
 RUN apt-get update \
@@ -55,7 +55,10 @@ RUN apt-get update \
         build-essential \
         ca-certificates \
         curl \
+        desktop-file-utils \
+        file \
         git \
+        jq \
         pkg-config \
         python3 \
         libfontconfig-dev \
@@ -71,6 +74,22 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
         | sh -s -- -y --profile minimal --default-toolchain "${RUST_VERSION}" \
             --target wasm32-wasip2 \
     && cargo install --locked just --version "${JUST_VERSION}" \
+    && cargo install --locked cargo-about --features cli --version "${CARGO_ABOUT_VERSION}" \
     && rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
+
+# The appimagetool download is an AppImage itself, and the container has
+# no FUSE, so it is unpacked once and run from the unpacked tree.
+RUN curl -fsSL -o /tmp/appimagetool \
+        "https://github.com/AppImage/appimagetool/releases/download/${APPIMAGETOOL_VERSION}/appimagetool-x86_64.AppImage" \
+    && echo "${APPIMAGETOOL_SHA256}  /tmp/appimagetool" | sha256sum -c - \
+    && chmod +x /tmp/appimagetool \
+    && (cd /opt && /tmp/appimagetool --appimage-extract >/dev/null \
+        && mv squashfs-root appimagetool) \
+    && ln -s /opt/appimagetool/AppRun /usr/local/bin/appimagetool \
+    && rm /tmp/appimagetool
+
+RUN curl -fsSL -o /usr/local/share/type2-runtime-x86_64 \
+        "https://github.com/AppImage/type2-runtime/releases/download/${TYPE2_RUNTIME_VERSION}/runtime-x86_64" \
+    && echo "${TYPE2_RUNTIME_SHA256}  /usr/local/share/type2-runtime-x86_64" | sha256sum -c -
 
 WORKDIR /src

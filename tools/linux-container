@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Run `just` recipes in the Linux build container.
+#
+# The image (`packaging/linux/Containerfile`) is built first on every
+# call. The layers are cached, so an unchanged image costs a second,
+# and a changed pin or Containerfile never meets a stale image. The
+# checkout is mounted read-write at /src because the recipes write their
+# staging files below `target/`. The cargo registry, the cargo git
+# checkouts and the release build's target directory are named volumes,
+# so compiled crates survive between runs and stay out of the checkout.
+#
+# `podman` is used when installed, else `docker`; `TORCHSNAP_CONTAINER`
+# names another engine. The image is `linux/amd64` on every host: the
+# release is x86_64, and an Apple Silicon Mac runs it emulated.
+#
+# Usage:
+#   tools/linux-container [--mount host:container[:ro]]... [--env NAME=VALUE]...
+#       <recipe> [argument...]
+#
+
+import argparse
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tomllib
+
+REPO = pathlib.Path(__file__).resolve().parent.parent
+IMAGE = "torchsnap-linux-build"
+PLATFORM = "linux/amd64"
+TARGET_DIRECTORY = "/target"
+
+
+class ContainerError(Exception):
+    pass
+
+
+def engine():
+    named = os.environ.get("TORCHSNAP_CONTAINER")
+    if named:
+        return named
+    for candidate in ("podman", "docker"):
+        if shutil.which(candidate):
+            return candidate
+    raise ContainerError("neither podman nor docker is installed; set TORCHSNAP_CONTAINER")
+
+
+def build_arguments():
+    """The pins shared with the macOS release, passed into the image."""
+    with open(REPO / "rust-toolchain.toml", "rb") as handle:
+        rust = tomllib.load(handle)["toolchain"]["channel"]
+    about = (REPO / "packaging/licences/cargo-about-version").read_text().strip()
+    return {"RUST_VERSION": rust, "CARGO_ABOUT_VERSION": about}
+
+
+def build_command(engine_name):
+    command = [engine_name, "build", "--platform", PLATFORM, "--tag", IMAGE]
+    for name, value in build_arguments().items():
+        command += ["--build-arg", f"{name}={value}"]
+    return command + ["--file", "packaging/linux/Containerfile", "packaging/linux"]
+
+
+def run_command(engine_name, mounts, environment, recipe):
+    # SELinux hosts (Fedora) deny the container access to the checkout
+    # unless the label is switched off for it.
+    command = [engine_name, "run", "--rm", "--platform", PLATFORM, "--security-opt", "label=disable"]
+    command += ["--volume", f"{REPO}:/src"]
+    command += ["--volume", "torchsnap-cargo-registry:/usr/local/cargo/registry"]
+    command += ["--volume", "torchsnap-cargo-git:/usr/local/cargo/git"]
+    command += ["--volume", f"torchsnap-cargo-target:{TARGET_DIRECTORY}"]
+    command += ["--env", f"TORCHSNAP_RELEASE_TARGET_DIR={TARGET_DIRECTORY}"]
+    for mount in mounts:
+        command += ["--volume", mount]
+    for assignment in environment:
+        command += ["--env", assignment]
+    return command + [IMAGE, "just", *recipe]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mount", action="append", default=[], metavar="HOST:CONTAINER[:ro]")
+    parser.add_argument("--env", action="append", default=[], metavar="NAME=VALUE")
+    parser.add_argument("recipe", nargs="+")
+    args = parser.parse_args()
+    try:
+        name = engine()
+        subprocess.run(build_command(name), cwd=REPO, check=True)
+        run = run_command(name, args.mount, args.env, args.recipe)
+        return subprocess.run(run, cwd=REPO).returncode
+    except ContainerError as error:
+        print(f"linux-container: {error}", file=sys.stderr)
+        return 1
+    except subprocess.CalledProcessError as error:
+        print(f"linux-container: `{error.cmd[1]}` of the image failed", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

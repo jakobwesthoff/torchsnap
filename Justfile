@@ -17,6 +17,7 @@ import 'just/workspace.just'
 import 'just/bundle.just'
 import 'just/macos.just'
 import 'just/linux.just'
+import 'just/linux-container.just'
 
 # Show available recipes
 default:
