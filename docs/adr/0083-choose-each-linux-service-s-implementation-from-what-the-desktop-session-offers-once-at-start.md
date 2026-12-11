@@ -8,6 +8,8 @@ Accepted
 
 Amends [78. Find the resources of a Linux install in share/torchsnap next to bin, and branch for macOS and Linux only](0078-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-and-branch-for-macos-and-linux-only.md)
 
+Amended by [88. Place the launcher on X11 itself and draw no window manager frame around it on Linux](0088-place-the-launcher-on-x11-itself-and-draw-no-window-manager-frame-around-it-on-linux.md)
+
 ## Context
 
 Under ADR 78, `linux/mod.rs` builds the Linux `Platform` from the

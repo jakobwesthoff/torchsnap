@@ -15,6 +15,7 @@ On GNOME on Wayland the launcher works since 2026-12-11 (ADR 83): it opens as a 
 - 2026-12-10, Jakob: the global shortcut in this release is a keyboard shortcut the user defines in the desktop, running `torchsnap`. A second start without arguments toggles the launcher. No in-app shortcut ("Register the global shortcut on Wayland through the GlobalShortcuts portal" is parked).
 - 2026-12-10, Jakob: accepted on GNOME and named in the user docs: GNOME chooses the position, so the placement of ADR 0011 (the card at a quarter of the work area, on the monitor under the cursor) does not hold there; the launcher shows in Alt-Tab while it is open; it probably does not cover a full-screen app. Jakob expects GNOME to centre it on the active monitor; the VM checks below confirm or refute it.
 - 2026-12-10, Jakob: layer-shell for KDE Plasma and the other compositors that offer it comes after the first Linux test build, in "Show the launcher through layer-shell where the compositor offers it", after an architecture discussion.
+- 2026-12-11, Jakob: place the launcher on X11 and give it client decorations on Linux (ADR 0088). This replaces "X11 gets no work of its own" above: on X11 the app moves the window to the frame of ADR 0011, and no window manager draws a frame around the launcher.
 
 ## Checked in the GNOME VM
 

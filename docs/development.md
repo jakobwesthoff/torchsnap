@@ -810,7 +810,7 @@ that adds a desktop's way names which of the three it is.
 
 | Service | Way | Implementations |
 |---|---|---|
-| `OverlayWindow` | split | `DialogOverlay` (a display server), `Unsupported` |
+| `OverlayWindow` | split | `X11Overlay` (X11), `DialogOverlay` (Wayland), `Unsupported` |
 
 ### The launcher window
 
@@ -821,10 +821,12 @@ crate and knows nothing of GPUI. `creation()` says how the window opens
 `ResizeTo` when the app must size it through GPUI.
 `crates/torchsnap-app/src/shell/overlay.rs` is the one translation of
 both into GPUI. `MacPanelOverlay` opens a pop-up and places it through
-AppKit. `DialogOverlay` opens a dialog without a parent, which Mutter
-centres, and leaves the size to the app; its work area is the window's
-display without GNOME's top bar. On Wayland GPUI learns the window's
-display only after the window is shown. Until then the fit takes the
+AppKit. `DialogOverlay` (Wayland) opens a dialog without a parent, which
+Mutter centres, and leaves the size to the app; its work area is the
+window's display without GNOME's top bar. `X11Overlay` opens the same
+kind of dialog and moves it to the frame with x11rb (ADR 88); its work
+area is the monitor under the pointer cut by `_NET_WORKAREA`. On Wayland
+GPUI learns the window's display only after the window is shown. Until then the fit takes the
 tallest display GPUI knows, and the registry places a dialog again when
 the work area of its display turns out lower
 (`refit_when_the_display_shrinks` in `shell/registry.rs`).
