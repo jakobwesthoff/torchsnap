@@ -85,8 +85,9 @@ fn auxiliary(
     call_native(platform, handle, call)
 }
 
-/// [`native`] for a caller that already holds the handle, such as one
-/// that runs the call outside the update the handle came from.
+/// Runs `call` with a handle the caller already holds, logging a refusal,
+/// for a caller that runs the call outside the update the handle came
+/// from. Returns whether the platform accepted it.
 pub fn call_native(
     platform: &MainThreadPlatform,
     handle: RawWindowHandle,
