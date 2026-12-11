@@ -40,15 +40,36 @@
 # `TORCHSNAP_UPDATE_PUBKEY`, which only a build with core's
 # `test-update-trust` feature has (ADR 0025).
 #
+# With `--platform linux` it checks the install prefix that
+# `tools/bundle-app --platform linux` assembles, `torchsnap/`:
+# - `bin/` holds the executable and the helpers and nothing else, each an
+#   x86-64 ELF file whose NEEDED libraries are all in
+#   `packaging/linux/needed-libraries.txt` (besides the dynamic loader).
+#   With `--check-glibc` none needs a glibc symbol newer than
+#   `packaging/linux/max-glibc`: only a build in the container of
+#   `packaging/linux/Containerfile` can pass that.
+# - Every path of `packaging/linux/required-files.txt` exists, the
+#   gadget archives and the mascot pack are as on macOS.
+# - The desktop file passes `desktop-file-validate` and names the app id,
+#   the icon, the executable and the gadget MIME type, and the files they
+#   point to are in the prefix.
+# - `--check-helpers` and `--check-paths` as on macOS.
+#
 # Usage:
 #   tools/verify-bundle <path/to/Torchsnap.app> [--signed] [--stapled]
 #       [--check-helpers]
 #       [--check-paths [--home DIR] [--checkout DIR] [--allowlist FILE]]
 #       [--min-macos FILE] [--required-resources FILE]
 #       [--required-gadget-assets FILE] [--helpers FILE]
+#   tools/verify-bundle --platform linux <path/to/torchsnap>
+#       [--check-glibc] [--check-helpers] [--check-paths [--home DIR]
+#       [--checkout DIR] [--allowlist FILE]] [--needed-libraries FILE]
+#       [--max-glibc FILE] [--required-resources FILE]
+#       [--required-gadget-assets FILE] [--helpers FILE]
 #
 
 import argparse
+import configparser
 import os
 import pathlib
 import plistlib
@@ -60,6 +81,7 @@ import zipfile
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 PACKAGING = REPO / "packaging/macos"
+LINUX_PACKAGING = REPO / "packaging/linux"
 EXECUTABLE = "torchsnap"
 ENTITLEMENTS = (
     "com.apple.security.cs.disable-library-validation",
@@ -213,8 +235,7 @@ def check_binary(binary, file_version, min_macos_file):
 # Resources and stray files
 # =========================================================
 
-def check_resources(app, required_file):
-    resources = app / "Contents/Resources"
+def check_resources(resources, required_file):
     for entry in read_list(required_file):
         path = resources / entry
         if entry.endswith("/"):
@@ -261,11 +282,11 @@ def asset_problem(entry, data):
     return None
 
 
-def check_gadget_assets(app, required_file):
+def check_gadget_assets(resources, required_file):
     """`package-gadget` packs a gadget directory with a blacklist, so an
     archive built without a gitignored data file still passes the build
     and ships without it."""
-    gadgets = app / "Contents/Resources/gadgets"
+    gadgets = resources / "gadgets"
     for archive_name, entry in read_pairs(required_file):
         label = f"{archive_name} holds {entry}"
         try:
@@ -290,11 +311,11 @@ PACK_DATA_FILES = ("mascots.json", "mascot-groups.json", "timezone-coordinates.j
 PACK_IMAGE_SIZES = (96, 192, 384)
 
 
-def check_mascot_pack(app):
+def check_mascot_pack(resources):
     """The pack is read by name and through a memory map, so it must hold
     stored entries and exactly the files `mascots.json` lists: a missing
     image shows no mascot, a stale one is shipped weight."""
-    pack = app / "Contents/Resources/mascots.pack"
+    pack = resources / "mascots.pack"
     if not pack.is_file():
         return  # The required-resources check reports it.
     try:
@@ -401,8 +422,7 @@ def check_signed_helpers(app, helpers):
 # Running the helpers
 # =========================================================
 
-def check_helpers_run(app):
-    binary = app / "Contents/MacOS" / EXECUTABLE
+def check_helpers_run(binary):
     if not binary.is_file():
         return
     result = run(binary, "--check-helpers")
@@ -452,8 +472,132 @@ def check_paths(binary, home, checkout, allowlist):
     )
 
 
+# =========================================================
+# Linux prefix
+# =========================================================
+
+# The loader is named NEEDED by every executable and is not a library
+# the install page could list.
+DYNAMIC_LOADER = "ld-linux-x86-64.so.2"
+
+
+def read_elf(binary):
+    """The (machine, NEEDED libraries, glibc versions) of an ELF file."""
+    header = run("readelf", "-h", binary).stdout
+    machine = re.search(r"Machine:\s+(.+)", header)
+    needed = re.findall(r"\(NEEDED\)\s+Shared library: \[([^\]]+)\]", run("readelf", "-d", binary).stdout)
+    symbols = run("readelf", "--dyn-syms", "--wide", binary).stdout
+    versions = {tuple(map(int, v.split("."))) for v in re.findall(r"@GLIBC_(\d+(?:\.\d+)+)", symbols)}
+    return (machine.group(1).strip() if machine else None), needed, versions
+
+
+def check_linux_binary(binary, allowed_libraries, max_glibc):
+    name = binary.name
+    if not check(binary.is_file(), f"{binary} exists", f"{binary} is missing (bin/{name})"):
+        return
+    machine, needed, versions = read_elf(binary)
+    check(
+        machine == "Advanced Micro Devices X86-64",
+        f"{name} is x86-64",
+        f"{name}: machine is {machine!r}, expected x86-64 (or readelf cannot read the file)",
+    )
+    unlisted = sorted(set(needed) - set(allowed_libraries) - {DYNAMIC_LOADER})
+    check(
+        not unlisted,
+        f"{name} needs only the listed libraries",
+        f"{name} needs libraries that needed-libraries.txt does not list: {unlisted}",
+    )
+    if max_glibc is not None:
+        newest = max(versions, default=())
+        check(
+            newest <= max_glibc,
+            f"{name} needs glibc {'.'.join(map(str, newest)) or 'none'} at most",
+            f"{name} needs glibc {'.'.join(map(str, newest))}, newer than {'.'.join(map(str, max_glibc))}: "
+            "build in the container",
+        )
+
+
+def check_linux_executables(prefix, helpers, allowed_libraries, max_glibc):
+    bin_dir = prefix / "bin"
+    expected = {EXECUTABLE, *helpers}
+    present = {path.name for path in bin_dir.iterdir()} if bin_dir.is_dir() else set()
+    check(
+        not present - expected,
+        "nothing but the executables in bin",
+        f"unexpected files in bin: {sorted(present - expected)}",
+    )
+    for name in sorted(expected):
+        check_linux_binary(bin_dir / name, allowed_libraries, max_glibc)
+
+
+def check_desktop_file(prefix):
+    path = prefix / "share/applications/app.torchsnap.desktop"
+    if not path.is_file():
+        return  # The required-files check reports it.
+    validation = run("desktop-file-validate", path)
+    check(
+        validation.returncode == 0,
+        "desktop-file-validate accepts the desktop file",
+        "desktop-file-validate (package desktop-file-utils) rejects the desktop file: "
+        + (validation.stdout + validation.stderr).strip(),
+    )
+    parser = configparser.RawConfigParser()
+    parser.optionxform = str
+    parser.read(path)
+    entry = parser["Desktop Entry"] if parser.has_section("Desktop Entry") else {}
+    expected = {
+        "Exec": "torchsnap %F",
+        "Icon": "app.torchsnap",
+        "StartupWMClass": "app.torchsnap",
+        "StartupNotify": "false",
+        "MimeType": "application/vnd.torchsnap.gadget+zip;",
+    }
+    for key, value in expected.items():
+        check(entry.get(key) == value, f"desktop file {key} = {value}", f"desktop file {key}: {entry.get(key)!r} (expected {value!r})")
+    mime = prefix / "share/mime/packages/app.torchsnap.xml"
+    check(
+        mime.is_file() and "application/vnd.torchsnap.gadget+zip" in mime.read_text(),
+        "the MIME file defines the gadget type",
+        "share/mime/packages/app.torchsnap.xml does not define application/vnd.torchsnap.gadget+zip",
+    )
+
+
+def verify_linux(args):
+    prefix = pathlib.Path(args.app)
+    if not (prefix / "bin").is_dir():
+        print(f"no bin directory at {prefix}", file=sys.stderr)
+        return 1
+    helpers = read_helpers(args.helpers)
+    allowed_libraries = read_list(args.needed_libraries or LINUX_PACKAGING / "needed-libraries.txt")
+    max_glibc = None
+    if args.check_glibc:
+        max_glibc = tuple(map(int, (args.max_glibc or LINUX_PACKAGING / "max-glibc").read_text().strip().split(".")))
+
+    check_linux_executables(prefix, helpers, allowed_libraries, max_glibc)
+    check_resources(prefix, args.required_resources or LINUX_PACKAGING / "required-files.txt")
+    gadget_assets = args.required_gadget_assets or PACKAGING / "required-gadget-assets.txt"
+    check_gadget_assets(prefix / "share/torchsnap", gadget_assets)
+    check_mascot_pack(prefix / "share/torchsnap")
+    check_desktop_file(prefix)
+    if args.check_helpers:
+        check_helpers_run(prefix / "bin" / EXECUTABLE)
+    if args.check_paths:
+        for name in [EXECUTABLE, *sorted(helpers)]:
+            check_paths(prefix / "bin" / name, args.home, args.checkout, args.allowlist)
+    return report(prefix)
+
+
+def report(bundle):
+    if failures:
+        print(f"{len(failures)} check(s) failed for {bundle}", file=sys.stderr)
+        return 1
+    print(f"{bundle} is assembled as decided")
+    return 0
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Verify an assembled Torchsnap.app")
+    parser = argparse.ArgumentParser(description="Verify an assembled Torchsnap.app or Linux prefix")
+    parser.add_argument("--platform", choices=("macos", "linux"), default="macos")
     parser.add_argument("app")
     parser.add_argument("--signed", action="store_true")
     parser.add_argument("--stapled", action="store_true")
@@ -463,10 +607,15 @@ def main():
     parser.add_argument("--checkout", default=str(REPO))
     parser.add_argument("--allowlist", default=str(PACKAGING / "path-allowlist.txt"))
     parser.add_argument("--min-macos", default=str(PACKAGING / "min-macos"))
-    parser.add_argument("--required-resources", default=str(PACKAGING / "required-resources.txt"))
-    parser.add_argument("--required-gadget-assets", default=str(PACKAGING / "required-gadget-assets.txt"))
+    parser.add_argument("--required-resources", type=pathlib.Path)
+    parser.add_argument("--required-gadget-assets", type=pathlib.Path)
     parser.add_argument("--helpers", default=str(REPO / "packaging/helpers.toml"))
+    parser.add_argument("--check-glibc", action="store_true")
+    parser.add_argument("--needed-libraries", type=pathlib.Path)
+    parser.add_argument("--max-glibc", type=pathlib.Path)
     args = parser.parse_args()
+    if args.platform == "linux":
+        return verify_linux(args)
 
     app = pathlib.Path(args.app)
     plist_path = app / "Contents/Info.plist"
@@ -478,9 +627,10 @@ def main():
 
     check_plist(plist)
     check_executables(app, helpers, plist, args.min_macos)
-    check_resources(app, args.required_resources)
-    check_gadget_assets(app, args.required_gadget_assets)
-    check_mascot_pack(app)
+    resources = app / "Contents/Resources"
+    check_resources(resources, args.required_resources or PACKAGING / "required-resources.txt")
+    check_gadget_assets(resources, args.required_gadget_assets or PACKAGING / "required-gadget-assets.txt")
+    check_mascot_pack(resources)
     check_no_apple_double(app)
     if args.signed:
         check_signed(app)
@@ -488,16 +638,12 @@ def main():
     if args.stapled:
         check_stapled(app)
     if args.check_helpers:
-        check_helpers_run(app)
+        check_helpers_run(app / "Contents/MacOS" / EXECUTABLE)
     if args.check_paths:
         for name in [EXECUTABLE, *sorted(helpers)]:
             check_paths(app / "Contents/MacOS" / name, args.home, args.checkout, args.allowlist)
 
-    if failures:
-        print(f"{len(failures)} check(s) failed for {app}", file=sys.stderr)
-        return 1
-    print(f"{app} is assembled as decided")
-    return 0
+    return report(app)
 
 
 if __name__ == "__main__":

@@ -93,12 +93,13 @@ def write_gadget_archive(path, entries=None):
             archive.writestr(name, data)
 
 
-def populate_source_tree(root, skip=(), manifest=MANIFEST, required_file=REQUIRED):
+def populate_source_tree(root, skip=(), manifest=MANIFEST, required_file=REQUIRED, real=()):
     """Create a file for every source of `manifest` below `root`.
 
     A source without a file suffix is a directory with one file in it,
     a glob gets one match. Sources named in `skip` are left out, to
-    test the failure for a missing one.
+    test the failure for a missing one. Sources below a prefix of `real`
+    are copied from the checkout: the verifier reads their content.
     """
     required = [
         l.strip()
@@ -110,6 +111,10 @@ def populate_source_tree(root, skip=(), manifest=MANIFEST, required_file=REQUIRE
             continue
         if source == MASCOT_PACK_SOURCE:
             write_mascot_pack(root / source)
+            continue
+        if source.startswith(tuple(real)):
+            (root / source).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / source, root / source)
             continue
         if (REPO / source).is_dir():
             # A tracked directory, such as the icon theme tree, is copied
@@ -223,7 +228,10 @@ class LinuxBundleCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.scratch, ignore_errors=True)
         self.sources = self.scratch / "sources"
         self.sources.mkdir()
-        populate_source_tree(self.sources, manifest=LINUX_MANIFEST, required_file=LINUX_REQUIRED)
+        populate_source_tree(
+            self.sources, manifest=LINUX_MANIFEST, required_file=LINUX_REQUIRED,
+            real=("packaging/linux/app.",),
+        )
         self.out = self.scratch / "out"
         self.prefix = self.out / "torchsnap"
         self.build = self.scratch / "build"
