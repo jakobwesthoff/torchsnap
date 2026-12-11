@@ -10,7 +10,7 @@ neither GPUI nor a crate of the core family.
 The services come in two bundles, split by the thread they may run on.
 `Platform` holds the `Send + Sync` services: `Opener`, `Clipboard`,
 `LoginItem`, `SystemAppearance`, `Resources`, `SingleInstance`,
-`BundleInstaller`, `AppDiscovery`, `SettingsDiscovery`, `Icons`,
+`BundleInstaller`, `AppDiscovery`, `AppLauncher`, `SystemSettings`, `Icons`,
 `ApplicationLookup`, `Scripts` and `SystemInfo`. `MainThreadPlatform` holds the ones AppKit ties to the main
 thread: `Screens`, `OverlayWindow` (the launcher window), `AppActivation`,
 `AuxiliaryWindow`, `Hotkeys`, `Tray`, `KeyCapture` and `Alerts`.

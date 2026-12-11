@@ -10,10 +10,9 @@
 // via the platform's `SettingsDiscovery` implementation.
 //
 // Icons are rendered via `SettingsDiscovery::icon` and cached
-// on disk as WebP. Opening a pane asks `SettingsDiscovery::pane_url`
-// for the pane's URL and hands that to the opener capability. Discovery
-// behavior is encapsulated in the discovery trait so this gadget
-// stays fully platform-agnostic.
+// on disk as WebP. Opening a pane goes through
+// `SettingsDiscovery::open`. Discovery behavior is encapsulated in
+// the discovery trait so this gadget stays fully platform-agnostic.
 //
 // No background refresh is needed — the set of settings panes
 // only changes on OS updates. The settings page has a "Rescan now"
@@ -27,7 +26,6 @@ use std::collections::HashSet;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
 use torchsnap_ui_kit::Icon;
 
-use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 use anyhow::Context;
@@ -53,6 +51,9 @@ static ID: LazyLock<GadgetId> = LazyLock::new(|| {
 
 const RESCAN_ACTION: &str = "rescan";
 
+/// Words every pane is found by, besides its own keywords.
+const FIXED_KEYWORDS: &[&str] = &["settings", "preferences", "system"];
+
 pub struct SystemPreferencesGadget {
     caps: Arc<ProvisionedCaps>,
     cache: Arc<RwLock<Vec<SettingsPane>>>,
@@ -65,16 +66,7 @@ pub struct SystemPreferencesGadget {
 
 impl SystemPreferencesGadget {
     pub fn cap_requests() -> Vec<CapRequest> {
-        vec![
-            CapRequest::IconCache,
-            CapRequest::Opener {
-                permissions: OpenerPermissionsDef {
-                    schemes: vec!["*".into()],
-                    open_path: false,
-                    reveal_path: false,
-                },
-            },
-        ]
+        vec![CapRequest::IconCache]
     }
 
     pub fn new(caps: Arc<ProvisionedCaps>, discovery: impl SettingsDiscovery + 'static) -> Self {
@@ -210,7 +202,7 @@ pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::Gadge
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
         id: "system-preferences",
         label: "System Settings",
-        description: "Search and open macOS System Settings panes",
+        description: "Search and open the system's settings pages",
         icon: "heroicons:cog-8-tooth",
     }
 }
@@ -273,14 +265,19 @@ impl Search for SystemPreferencesGadget {
             .map(|pane| CatalogEntry {
                 id: ItemId::new(pane.id.clone()),
                 title: pane.name.clone(),
-                subtitle: Some("System Settings".into()),
+                subtitle: Some("Settings".into()),
                 icon: Some(
                     pane.icon_path
                         .as_ref()
                         .map(|p| Icon::AssetIcon(p.clone()))
                         .unwrap_or_else(|| Icon::HeroIcon("cog-6-tooth".into())),
                 ),
-                keywords: vec!["settings".into(), "preferences".into(), "system".into()],
+                keywords: pane
+                    .keywords
+                    .iter()
+                    .cloned()
+                    .chain(FIXED_KEYWORDS.iter().map(|keyword| (*keyword).to_owned()))
+                    .collect(),
                 actions: pane_actions(&pane.id),
             })
             .collect()
@@ -288,13 +285,8 @@ impl Search for SystemPreferencesGadget {
 
     fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
         let Command::OpenPane(pane_id) = command;
-        let url = self
-            .discovery
-            .pane_url(&pane_id)
-            .context("resolve the settings pane")?;
-        self.caps
-            .opener()
-            .open_url(&url, &OpenLimit::within(OPEN_TIMEOUT))
+        self.discovery
+            .open(&pane_id, &OpenLimit::within(OPEN_TIMEOUT))
             .context("open settings pane")?;
         Ok(NativeOutcome::dismiss())
     }

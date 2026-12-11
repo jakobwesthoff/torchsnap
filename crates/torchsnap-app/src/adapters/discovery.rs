@@ -19,7 +19,7 @@ use torchsnap_builtin_gadgets::platform::settings_discovery::{
     self as core_panes, SettingsDiscoveryError,
 };
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
-use torchsnap_platform::{AppDiscovery, AppLauncher, IconImage, Icons, SettingsDiscovery};
+use torchsnap_platform::{AppDiscovery, AppLauncher, IconImage, Icons, SystemSettings};
 
 use super::host_services::platform_limit;
 
@@ -105,23 +105,15 @@ impl core_apps::InstalledApps for PlatformApps {
     }
 }
 
-/// The panes of System Settings, for core's system settings gadget.
+/// The panes of the system settings, for core's system settings gadget.
 pub struct PlatformPanes {
-    panes: Arc<dyn SettingsDiscovery>,
+    panes: Arc<dyn SystemSettings>,
     icons: Arc<dyn Icons>,
-    /// The URL of each pane the last successful `discover` found, by
-    /// id. The gadget opens only panes it listed, so a pane is always
-    /// discovered before it is opened.
-    urls: Mutex<HashMap<String, String>>,
 }
 
 impl PlatformPanes {
-    pub fn new(panes: Arc<dyn SettingsDiscovery>, icons: Arc<dyn Icons>) -> Self {
-        Self {
-            panes,
-            icons,
-            urls: Mutex::new(HashMap::new()),
-        }
+    pub fn new(panes: Arc<dyn SystemSettings>, icons: Arc<dyn Icons>) -> Self {
+        Self { panes, icons }
     }
 }
 
@@ -131,16 +123,13 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
             .panes
             .panes()
             .map_err(|error| SettingsDiscoveryError::Scan(error.into()))?;
-        *self.urls.lock().expect("pane URL map not poisoned") = panes
-            .iter()
-            .map(|pane| (pane.id.clone(), pane.url.clone()))
-            .collect();
         Ok(panes
             .into_iter()
             .map(|pane| core_panes::SettingsPane {
                 id: pane.id,
                 name: pane.name,
-                icon_source: pane.bundle,
+                keywords: pane.keywords,
+                icon_source: pane.icon_source,
                 icon_path: None,
             })
             .collect())
@@ -156,17 +145,10 @@ impl core_panes::SettingsDiscovery for PlatformPanes {
         self.icons.icon_theme()
     }
 
-    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
-        self.urls
-            .lock()
-            .expect("pane URL map not poisoned")
-            .get(pane_id)
-            .cloned()
-            .ok_or_else(|| {
-                SettingsDiscoveryError::PaneUrl(
-                    format!("no settings pane `{pane_id}` was discovered").into(),
-                )
-            })
+    fn open(&self, pane_id: &str, limit: &HostOpenLimit) -> Result<(), SettingsDiscoveryError> {
+        self.panes
+            .open(pane_id, &platform_limit(limit))
+            .map_err(|error| SettingsDiscoveryError::Open(error.into()))
     }
 }
 

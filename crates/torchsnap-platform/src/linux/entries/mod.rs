@@ -3,8 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The `.desktop` files of the session's applications folders, read once
-//! per scan. Apps (`apps`) and settings panes are two filters over the
-//! same entries.
+//! per scan. Apps (`apps`) and settings panes (`panes`) are two filters
+//! over the same entries.
 //!
 //! A scan reads every file of every folder. In the GNOME test VM that is
 //! 111 files and 1.2 MB, read in 181 ms cold and 8 ms warm, so the scan
@@ -12,6 +12,7 @@
 
 pub(crate) mod apps;
 pub(crate) mod keywords;
+pub(crate) mod panes;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

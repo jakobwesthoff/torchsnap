@@ -125,8 +125,8 @@ impl SettingsDiscovery for NoDesktop {
         Ok(None)
     }
 
-    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
-        Err(SettingsDiscoveryError::PaneUrl(
+    fn open(&self, pane_id: &str, _limit: &OpenLimit) -> Result<(), SettingsDiscoveryError> {
+        Err(SettingsDiscoveryError::Open(
             format!("no settings pane `{pane_id}` without a desktop").into(),
         ))
     }

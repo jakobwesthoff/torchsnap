@@ -82,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an earlier version left in
   `~/Library/Application Support/app.torchsnap/gadget-home/<gadget>/` are
   no longer used, and you can delete them.
+- The System Settings gadget is described in Settings as "Search and
+  open the system's settings pages", and its results show "Settings"
+  under the pane's name, where they showed "System Settings".
 
 ## [0.18.0-beta.1] - 2026-12-10
 

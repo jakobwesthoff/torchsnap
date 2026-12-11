@@ -11,12 +11,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
-use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
-use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
-use torchsnap_gadget_services::host_api::host::HostError;
-
-use torchsnap_gadget_services::caps::OpenerCap;
 use torchsnap_gadget_services::host_api::commands::types::Action;
+use torchsnap_gadget_services::host_api::gadget_contract::SettingsActionReply;
 
 #[test]
 fn pane_opens_on_enter() {
@@ -31,15 +27,27 @@ fn pane_opens_on_enter() {
     assert_eq!(actions.iter().count(), 1);
 }
 
-/// Discovery stand-in: every pane opens as `fake:<id>` unless it
-/// is told to fail.
+/// Discovery stand-in that lists `panes` and records each open, or
+/// refuses every open when `opens` is false.
 struct FakeDiscovery {
     opens: bool,
+    panes: Vec<SettingsPane>,
+    opened: Arc<Mutex<Vec<(String, OpenLimit)>>>,
+}
+
+impl FakeDiscovery {
+    fn opening(opens: bool) -> Self {
+        Self {
+            opens,
+            panes: Vec::new(),
+            opened: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
 }
 
 impl SettingsDiscovery for FakeDiscovery {
     fn discover(&self) -> Result<Vec<SettingsPane>, SettingsDiscoveryError> {
-        Ok(Vec::new())
+        Ok(self.panes.clone())
     }
 
     fn icon(
@@ -49,106 +57,68 @@ impl SettingsDiscovery for FakeDiscovery {
         Ok(None)
     }
 
-    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
-        if self.opens {
-            Ok(format!("fake:{pane_id}"))
-        } else {
-            Err(SettingsDiscoveryError::PaneUrl(
+    fn open(&self, pane_id: &str, limit: &OpenLimit) -> Result<(), SettingsDiscoveryError> {
+        if !self.opens {
+            return Err(SettingsDiscoveryError::Open(
                 format!("cannot open {pane_id}").into(),
-            ))
+            ));
         }
+        self.opened
+            .lock()
+            .expect("recorder not poisoned")
+            .push((pane_id.to_owned(), limit.clone()));
+        Ok(())
     }
 }
 
-/// A gadget whose opener records the URLs it is asked to open.
-fn gadget_with(discovery: FakeDiscovery) -> (SystemPreferencesGadget, Arc<Mutex<Vec<String>>>) {
-    let opened = Arc::new(Mutex::new(Vec::new()));
-    let recorder = Arc::clone(&opened);
-    let opener = OpenerCap::from_closures(
-        OpenerPermissionsDef {
-            schemes: vec!["*".into()],
-            open_path: false,
-            reveal_path: false,
-        },
-        Box::new(
-            move |url: &str, _: &torchsnap_gadget_services::host_api::host::OpenLimit| {
-                recorder
-                    .lock()
-                    .expect("recorder not poisoned")
-                    .push(url.to_string());
-                Ok(())
-            },
-        ),
-        Box::new(|_, _| Err(HostError::OpenPath("open_path unused".into()))),
-        Box::new(|_, _| Err(HostError::RevealPath("reveal_path unused".into()))),
-    );
+/// A gadget with only the capabilities it asks for.
+fn gadget_with(discovery: FakeDiscovery) -> SystemPreferencesGadget {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
     let caps = ProvisionedCaps {
-        opener: Some(Arc::new(opener)),
+        opener: None,
         http: None,
         filesystem: None,
         command: None,
         clipboard: None,
         sql_storage: None,
         website_metadata: None,
-        icon_cache: None,
+        icon_cache: Some(Arc::new(IconCache::new(dir.keep()))),
         settings: None,
         frecency: None,
         path_resolver: None,
     };
-    (
-        SystemPreferencesGadget::new(Arc::new(caps), discovery),
-        opened,
-    )
+    SystemPreferencesGadget::new(Arc::new(caps), discovery)
 }
 
 #[test]
-fn executing_opens_the_url_the_platform_names() {
-    let (gadget, opened) = gadget_with(FakeDiscovery { opens: true });
+fn the_gadget_asks_for_the_icon_cache_only() {
+    assert!(matches!(
+        SystemPreferencesGadget::cap_requests().as_slice(),
+        [CapRequest::IconCache]
+    ));
+}
+
+#[test]
+fn executing_asks_the_platform_to_open_the_pane() {
+    let discovery = FakeDiscovery::opening(true);
+    let opened = Arc::clone(&discovery.opened);
+    let gadget = gadget_with(discovery);
 
     let outcome = gadget
         .execute(Command::OpenPane("network".into()))
         .expect("the pane opens");
 
     assert_eq!(outcome, NativeOutcome::dismiss());
-    assert_eq!(
-        *opened.lock().expect("recorder not poisoned"),
-        ["fake:network"]
-    );
+    let opened = opened.lock().expect("recorder not poisoned");
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].0, "network");
 }
 
 #[test]
 fn a_pane_waits_for_the_system_at_most_open_wait() {
-    let limits = Arc::new(Mutex::new(Vec::new()));
-    let keep = Arc::clone(&limits);
-    let opener = OpenerCap::from_closures(
-        OpenerPermissionsDef {
-            schemes: vec!["*".into()],
-            open_path: false,
-            reveal_path: false,
-        },
-        Box::new(move |_: &str, limit: &OpenLimit| {
-            keep.lock()
-                .expect("the limits are not poisoned")
-                .push(limit.clone());
-            Ok(())
-        }),
-        Box::new(|_, _| Err(HostError::OpenPath("open_path unused".into()))),
-        Box::new(|_, _| Err(HostError::RevealPath("reveal_path unused".into()))),
-    );
-    let caps = ProvisionedCaps {
-        opener: Some(Arc::new(opener)),
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    };
-    let gadget = SystemPreferencesGadget::new(Arc::new(caps), FakeDiscovery { opens: true });
+    let discovery = FakeDiscovery::opening(true);
+    let opened = Arc::clone(&discovery.opened);
+    let gadget = gadget_with(discovery);
 
     let before = Instant::now();
     gadget
@@ -156,10 +126,11 @@ fn a_pane_waits_for_the_system_at_most_open_wait() {
         .expect("the pane opens");
     let after = Instant::now();
 
-    let limits = limits.lock().expect("the limits are not poisoned");
-    assert_eq!(limits.len(), 1, "one open reached the opener");
-    assert!(limits[0].cancel.is_none(), "nothing cancels the open");
-    let deadline = limits[0].deadline.expect("the open has a deadline");
+    let opened = opened.lock().expect("recorder not poisoned");
+    assert_eq!(opened.len(), 1, "one open reached the platform");
+    let limit = &opened[0].1;
+    assert!(limit.cancel.is_none(), "nothing cancels the open");
+    let deadline = limit.deadline.expect("the open has a deadline");
     assert!(
         before + OPEN_TIMEOUT <= deadline && deadline <= after + OPEN_TIMEOUT,
         "the deadline is OPEN_TIMEOUT after the call"
@@ -167,52 +138,37 @@ fn a_pane_waits_for_the_system_at_most_open_wait() {
 }
 
 #[test]
-fn a_pane_the_platform_cannot_open_fails_without_opening_anything() {
-    let (gadget, opened) = gadget_with(FakeDiscovery { opens: false });
+fn a_refused_open_names_the_step_and_shows_what_the_platform_reported() {
+    let gadget = gadget_with(FakeDiscovery::opening(false));
 
     let error = gadget
         .execute(Command::OpenPane("network".into()))
         .expect_err("the platform refuses the pane");
 
-    assert!(format!("{error:#}").contains("cannot open network"));
-    assert!(opened.lock().expect("recorder not poisoned").is_empty());
+    assert_eq!(
+        format!("{error:#}"),
+        "open settings pane: open a settings pane: cannot open network"
+    );
 }
 
 #[test]
-fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
-    let opener = OpenerCap::from_closures(
-        OpenerPermissionsDef {
-            schemes: vec!["*".into()],
-            open_path: false,
-            reveal_path: false,
-        },
-        Box::new(|_, _| Err(HostError::OpenUrl("no handler".into()))),
-        Box::new(|_, _| Ok(())),
-        Box::new(|_, _| Ok(())),
-    );
-    let caps = ProvisionedCaps {
-        opener: Some(Arc::new(opener)),
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    };
-    let gadget = SystemPreferencesGadget::new(Arc::new(caps), FakeDiscovery { opens: true });
+fn an_entry_is_found_by_its_panes_keywords_and_the_fixed_ones() {
+    let mut displays = pane("Displays");
+    displays.keywords = vec!["Bildschirm".to_owned(), "Monitor".to_owned()];
+    let gadget = gadget_with(FakeDiscovery {
+        panes: vec![displays],
+        ..FakeDiscovery::opening(true)
+    });
+    gadget.enable().expect("enable succeeds");
 
-    let error = gadget
-        .execute(Command::OpenPane("network".into()))
-        .expect_err("the opener refuses");
+    let entries = gadget.entries();
 
+    assert_eq!(entries.len(), 1);
     assert_eq!(
-        format!("{error:#}"),
-        "open settings pane: backend failure: no handler"
+        entries[0].keywords,
+        ["Bildschirm", "Monitor", "settings", "preferences", "system"]
     );
+    assert_eq!(entries[0].subtitle.as_deref(), Some("Settings"));
 }
 
 // =========================================================
@@ -309,8 +265,8 @@ impl SettingsDiscovery for ScriptedPanes {
         )))
     }
 
-    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
-        Ok(format!("fake:{pane_id}"))
+    fn open(&self, _pane_id: &str, _limit: &OpenLimit) -> Result<(), SettingsDiscoveryError> {
+        Ok(())
     }
 }
 
@@ -318,6 +274,7 @@ fn pane(name: &str) -> SettingsPane {
     SettingsPane {
         id: format!("com.apple.{name}-Settings.extension"),
         name: name.to_owned(),
+        keywords: Vec::new(),
         icon_source: PathBuf::from(format!("/System/{name}.appex")),
         icon_path: None,
     }
@@ -574,8 +531,8 @@ impl SettingsDiscovery for PanicsOnce {
         Ok(None)
     }
 
-    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
-        Ok(format!("fake:{pane_id}"))
+    fn open(&self, _pane_id: &str, _limit: &OpenLimit) -> Result<(), SettingsDiscoveryError> {
+        Ok(())
     }
 }
 
@@ -635,8 +592,8 @@ impl SettingsDiscovery for TemplatePanes {
         Some("Adwaita".to_owned())
     }
 
-    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError> {
-        Ok(format!("fake:{pane_id}"))
+    fn open(&self, _pane_id: &str, _limit: &OpenLimit) -> Result<(), SettingsDiscoveryError> {
+        Ok(())
     }
 }
 

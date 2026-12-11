@@ -18,8 +18,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use torchsnap_platform::{
-    ApplicationLookup, DiscoveredApp, IconImage, Icons, PlatformResult, SettingsDiscovery,
-    SettingsPane,
+    ApplicationLookup, DiscoveredApp, IconImage, Icons, OpenLimit, PlatformError, PlatformResult,
+    SettingsPane, SystemSettings,
 };
 
 /// An app the picture lists, as the user's Applications folder would show
@@ -66,7 +66,7 @@ pub(super) struct SystemSource {
     /// Where the apps that gadgets name by their bundle identifier are, such
     /// as the Amphetamine that Awake draws the icon of.
     pub applications: Arc<dyn ApplicationLookup>,
-    pub panes: Arc<dyn SettingsDiscovery>,
+    pub panes: Arc<dyn SystemSettings>,
     pub installed: fn(&Path) -> bool,
 }
 
@@ -75,12 +75,12 @@ pub(super) struct SystemSource {
 pub(super) fn system() -> Result<SystemSource, String> {
     use torchsnap_platform::macos::application_lookup::MacApplicationLookup;
     use torchsnap_platform::macos::icons::MacIcons;
-    use torchsnap_platform::macos::settings_discovery::MacSettingsDiscovery;
     use torchsnap_platform::macos::system::MacSystemInfo;
+    use torchsnap_platform::macos::system_settings::MacSystemSettings;
     Ok(SystemSource {
         icons: Arc::new(MacIcons),
         applications: Arc::new(MacApplicationLookup),
-        panes: Arc::new(MacSettingsDiscovery::new(Arc::new(MacSystemInfo))),
+        panes: Arc::new(MacSystemSettings::new(Arc::new(MacSystemInfo))),
         installed: Path::exists,
     })
 }
@@ -104,8 +104,8 @@ impl SystemSource {
             .map(|pane| SettingsPane {
                 id: pane.id.to_owned(),
                 name: pane.name.to_owned(),
-                url: format!("x-apple.systempreferences:{}", pane.id),
-                bundle: PathBuf::from(format!("/stand-in/{}.appex", pane.id)),
+                keywords: Vec::new(),
+                icon_source: PathBuf::from(format!("/stand-in/{}.appex", pane.id)),
             })
             .collect();
         Self {
@@ -163,8 +163,8 @@ impl SystemSource {
                 panes.push(SettingsPane {
                     id: found.id.clone(),
                     name: wanted.name.to_owned(),
-                    url: found.url.clone(),
-                    bundle: found.bundle.clone(),
+                    keywords: found.keywords.clone(),
+                    icon_source: found.icon_source.clone(),
                 });
             }
         }
@@ -193,9 +193,17 @@ impl ApplicationLookup for NoApplications {
 /// Panes that are listed as they are.
 struct KnownPanes(Vec<SettingsPane>);
 
-impl SettingsDiscovery for KnownPanes {
+impl SystemSettings for KnownPanes {
     fn panes(&self) -> PlatformResult<Vec<SettingsPane>> {
         Ok(self.0.clone())
+    }
+
+    /// The gallery only lists panes; a scene that opens one is a mistake.
+    fn open(&self, pane_id: &str, _limit: &OpenLimit) -> PlatformResult<()> {
+        Err(PlatformError::failed(
+            "SystemSettings::open",
+            format!("the gallery opens no pane, asked for {pane_id}"),
+        ))
     }
 }
 

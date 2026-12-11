@@ -33,7 +33,11 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
     };
     let entries = entries::DesktopEntries::from_session(session);
     let platform = Platform {
-        app_discovery: Arc::new(entries::apps::DesktopApps::new(entries)),
+        app_discovery: Arc::new(entries::apps::DesktopApps::new(entries.clone())),
+        system_settings: Arc::new(entries::panes::DesktopPanes::new(
+            entries,
+            app_launcher.clone(),
+        )),
         app_launcher,
         icons: Arc::new(icons::XdgIcons::new(icon_theme::spawn(session))),
         opener: Arc::new(opener::XdgOpener::from_session(session)),

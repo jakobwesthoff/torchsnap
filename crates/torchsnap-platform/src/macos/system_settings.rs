@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use anyhow::Context as _;
 
-use crate::{PlatformError, PlatformResult, SettingsDiscovery, SettingsPane, SystemInfo};
+use super::opener::{open_commands, run_open};
+use crate::{OpenLimit, PlatformError, PlatformResult, SettingsPane, SystemInfo, SystemSettings};
 
 /// Directory where macOS installs Settings extension bundles.
 const EXTENSIONS_DIR: &str = "/System/Library/ExtensionKit/Extensions";
@@ -27,12 +28,12 @@ const FALLBACK_LANGUAGE: &str = "en";
 
 /// Lists the panes found in ExtensionKit's extensions directory. The
 /// system's locale picks the language of the names.
-pub struct MacSettingsDiscovery {
+pub struct MacSystemSettings {
     system: Arc<dyn SystemInfo>,
     extensions_dir: PathBuf,
 }
 
-impl MacSettingsDiscovery {
+impl MacSystemSettings {
     pub fn new(system: Arc<dyn SystemInfo>) -> Self {
         Self::with_extensions_dir(system, PathBuf::from(EXTENSIONS_DIR))
     }
@@ -47,14 +48,30 @@ impl MacSettingsDiscovery {
     }
 }
 
-impl SettingsDiscovery for MacSettingsDiscovery {
+impl SystemSettings for MacSystemSettings {
     fn panes(&self) -> PlatformResult<Vec<SettingsPane>> {
         self.scan()
-            .map_err(|source| PlatformError::failed("SettingsDiscovery::panes", source))
+            .map_err(|source| PlatformError::failed("SystemSettings::panes", source))
+    }
+
+    /// Opens the pane's URL through open(1). Every listed pane allows
+    /// the URL scheme, and System Settings itself answers an id it does
+    /// not know.
+    fn open(&self, pane_id: &str, limit: &OpenLimit) -> PlatformResult<()> {
+        run_open(
+            "SystemSettings::open",
+            open_commands(pane_url(pane_id)),
+            limit,
+        )
     }
 }
 
-impl MacSettingsDiscovery {
+/// The URL that shows the pane `pane_id`.
+fn pane_url(pane_id: &str) -> String {
+    format!("x-apple.systempreferences:{pane_id}")
+}
+
+impl MacSystemSettings {
     fn scan(&self) -> anyhow::Result<Vec<SettingsPane>> {
         let entries = fs::read_dir(&self.extensions_dir).with_context(|| {
             format!(
@@ -123,10 +140,10 @@ fn try_discover_pane(appex: &Path, language: &str) -> anyhow::Result<Option<Sett
         .ok_or_else(|| anyhow::anyhow!("missing CFBundleIdentifier"))?;
 
     Ok(Some(SettingsPane {
-        url: format!("x-apple.systempreferences:{id}"),
         name: display_name(appex, &info, language),
         id,
-        bundle: appex.to_owned(),
+        keywords: Vec::new(),
+        icon_source: appex.to_owned(),
     }))
 }
 
@@ -185,5 +202,5 @@ fn loctable_name(loctable_path: &Path, language: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "settings_discovery_tests.rs"]
+#[path = "system_settings_tests.rs"]
 mod tests;

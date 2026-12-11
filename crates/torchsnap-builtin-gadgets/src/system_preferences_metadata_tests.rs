@@ -12,7 +12,7 @@ fn strings_are_the_ones_settings_lists() {
         GadgetMetadata {
             id: "system-preferences",
             label: "System Settings",
-            description: "Search and open macOS System Settings panes",
+            description: "Search and open the system's settings pages",
             icon: "heroicons:cog-8-tooth",
         }
     );

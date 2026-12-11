@@ -699,11 +699,12 @@ Every operating system service is a trait in
 `crates/torchsnap-platform/src/lib.rs`. `Platform` holds the `Send +
 Sync` services (`Opener`, `Clipboard`, `LoginItem`, `SystemAppearance`,
 `Resources`, `SingleInstance`, `BundleInstaller`, `AppDiscovery`,
-`SettingsDiscovery`, `Icons`, `SystemInfo`). `MainThreadPlatform` holds
-the ones that must stay on the main thread (`Screens`, `OverlayWindow`,
-`AppActivation`, `AuxiliaryWindow`, `Hotkeys`, `Tray`, `KeyCapture`,
-`Alerts`). `MainThreadPlatform::install` makes them the
-calling thread's, and `MainThreadPlatform::current` returns them. Events
+`AppLauncher`, `SystemSettings`, `Icons`, `SystemInfo`).
+`MainThreadPlatform` holds the ones that must stay on the main thread
+(`Screens`, `OverlayWindow`, `AppActivation`, `AuxiliaryWindow`,
+`Hotkeys`, `Tray`, `KeyCapture`, `Alerts`). `MainThreadPlatform::install`
+makes them the calling thread's, and `MainThreadPlatform::current`
+returns them. Events
 that start in the operating system (hotkey presses, tray events,
 forwarded launches) leave through `PlatformSinks`, which is given once at
 construction.

@@ -22,9 +22,9 @@ mod opener;
 mod overlay;
 mod resources;
 mod scripts;
-mod settings_discovery;
 mod single_instance;
 mod system;
+mod system_settings;
 mod tray;
 mod window;
 

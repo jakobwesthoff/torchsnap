@@ -313,7 +313,7 @@ pub fn start(
         Arc::clone(&platform.icons),
     );
     let settings_discovery = PlatformPanes::new(
-        Arc::clone(&platform.settings_discovery),
+        Arc::clone(&platform.system_settings),
         Arc::clone(&platform.icons),
     );
     let clipboard_marks = PasteboardMarks::new(Arc::clone(&platform.clipboard));

@@ -2,10 +2,14 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use crate::AppDiscovery;
+use std::sync::Arc;
+
+use crate::fake::Fake;
+use crate::{AppDiscovery, OpenLimit, SystemSettings};
 
 use super::apps::DesktopApps;
 use super::fixture::{Folders, app, as_lines, is_below};
+use super::panes::DesktopPanes;
 
 /// The IDs of what a scan of `entries` finds, sorted.
 fn scanned_ids(entries: &super::DesktopEntries) -> Vec<String> {
@@ -287,4 +291,123 @@ fn a_keyword_equal_to_the_shown_name_or_empty_is_left_out() {
         "Keywords=;Terminal;shell;",
     ];
     assert_eq!(keywords_of(&lines, &[]), ["shell"]);
+}
+
+// =========================================================
+// Settings panes
+// =========================================================
+
+/// The lines of a GNOME settings pane named `name`, as GNOME ships them:
+/// hidden from menus and only for GNOME sessions.
+fn pane(name: &str) -> Vec<String> {
+    vec![
+        "Type=Application".to_owned(),
+        format!("Name={name}"),
+        "Exec=gnome-control-center display".to_owned(),
+        "NoDisplay=true".to_owned(),
+        "OnlyShowIn=GNOME;".to_owned(),
+        "Categories=GTK;GNOME;Settings;X-GNOME-Settings-Panel;HardwareSettings;".to_owned(),
+    ]
+}
+
+fn panes_of(folders: &Folders, desktops: &[&str], languages: &[&str], fake: &Fake) -> DesktopPanes {
+    DesktopPanes::new(
+        folders.entries(&["system"], desktops, languages),
+        Arc::new(fake.clone()),
+    )
+}
+
+#[test]
+fn a_settings_pane_is_listed_although_menus_do_not_show_it() {
+    let folders = Folders::new();
+    let mut display = pane("Displays");
+    display.push("Name[de]=Bildschirme".to_owned());
+    display.push("Keywords=Monitor;Resolution;".to_owned());
+    display.push("Keywords[de]=Bildschirm;Auflösung;".to_owned());
+    let path = folders.write("system", "gnome-display-panel.desktop", &as_lines(&display));
+    folders.write("system", "files.desktop", &as_lines(&app("Files")));
+
+    let panes = panes_of(&folders, &["GNOME"], &["de_DE"], &Fake::new())
+        .panes()
+        .expect("listed");
+
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].id, "gnome-display-panel.desktop");
+    assert_eq!(panes[0].name, "Bildschirme");
+    assert_eq!(
+        panes[0].keywords,
+        [
+            "Displays",
+            "Bildschirm",
+            "Auflösung",
+            "Monitor",
+            "Resolution"
+        ]
+    );
+    assert_eq!(
+        panes[0]
+            .icon_source
+            .canonicalize()
+            .expect("the file exists"),
+        path.canonicalize().expect("the file exists")
+    );
+}
+
+#[test]
+fn a_gnome_pane_is_no_pane_of_another_desktops_session() {
+    let folders = Folders::new();
+    folders.write(
+        "system",
+        "gnome-display-panel.desktop",
+        &as_lines(&pane("Displays")),
+    );
+
+    let panes = panes_of(&folders, &["XFCE"], &[], &Fake::new())
+        .panes()
+        .expect("an empty list is no error");
+
+    assert!(panes.is_empty(), "{panes:?}");
+}
+
+#[test]
+fn a_listed_pane_opens_by_launching_its_file() {
+    let folders = Folders::new();
+    folders.write(
+        "system",
+        "gnome-display-panel.desktop",
+        &as_lines(&pane("Displays")),
+    );
+    let fake = Fake::new();
+    let panes = panes_of(&folders, &["GNOME"], &[], &fake);
+    let listed = panes.panes().expect("listed");
+
+    panes
+        .open("gnome-display-panel.desktop", &OpenLimit::none())
+        .expect("launched");
+
+    assert_eq!(
+        fake.calls(),
+        [format!(
+            "AppLauncher::launch {}",
+            listed[0].icon_source.display()
+        )]
+    );
+}
+
+#[test]
+fn a_pane_the_last_listing_did_not_have_does_not_open() {
+    let folders = Folders::new();
+    let fake = Fake::new();
+    let panes = panes_of(&folders, &["GNOME"], &[], &fake);
+    panes.panes().expect("an empty list");
+
+    let error = panes
+        .open("gnome-display-panel.desktop", &OpenLimit::none())
+        .expect_err("not listed");
+
+    assert_eq!(
+        error.into_cause().to_string(),
+        "no settings pane `gnome-display-panel.desktop` was listed"
+    );
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
 }

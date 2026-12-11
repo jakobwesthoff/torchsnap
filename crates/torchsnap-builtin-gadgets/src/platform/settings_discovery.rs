@@ -8,28 +8,29 @@
 // Platform-abstracted trait for discovering system settings
 // panes. The embedding application implements it; the GPUI app
 // does so over the platform crate (ExtensionKit `.appex` bundles
-// on macOS).
+// on macOS, the settings panels' `.desktop` files on Linux).
 //
-// Besides listing panes, an implementation says how to open one
-// (`pane_url`) and renders its icon from the file every pane
-// names as its `icon_source`.
+// Besides listing panes, an implementation opens one (`open`) and
+// renders its icon from the file every pane names as its
+// `icon_source`.
 // =========================================================
 
 use std::path::{Path, PathBuf};
 
 use torchsnap_base::error::Cause;
+use torchsnap_gadget_services::host_api::host::OpenLimit;
 
 use super::icon::SystemIcon;
 
-/// Why a settings pane scan, an icon or a pane URL failed.
+/// Why a settings pane scan, an icon or an open failed.
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsDiscoveryError {
     #[error("list the settings panes")]
     Scan(#[source] Cause),
     #[error("draw a settings pane icon")]
     Icon(#[source] Cause),
-    #[error("look up the URL of a settings pane")]
-    PaneUrl(#[source] Cause),
+    #[error("open a settings pane")]
+    Open(#[source] Cause),
 }
 
 /// A single discovered system settings pane.
@@ -37,19 +38,24 @@ pub enum SettingsDiscoveryError {
 pub struct SettingsPane {
     /// Platform-specific identifier used to open this pane.
     /// macOS: `CFBundleIdentifier` (e.g., `"com.apple.Network-Settings.extension"`).
-    /// Windows: `ms-settings:` URI. Linux: `.desktop` file path.
+    /// Linux: the desktop file ID (e.g., `"gnome-display-panel.desktop"`).
     pub id: String,
 
     /// User-facing display name, localized to the system language.
     pub name: String,
 
+    /// Further texts a search finds the pane by, besides its name, such
+    /// as its English name in a German session.
+    pub keywords: Vec<String>,
+
     /// The file the pane's icon is drawn from (the `.appex` bundle on
-    /// macOS). The gadget hands it back to `SettingsDiscovery::icon`.
+    /// macOS, the `.desktop` file on Linux). The gadget hands it back to
+    /// `SettingsDiscovery::icon`.
     pub icon_source: PathBuf,
 
-    /// Absolute filesystem path to the cached icon file. Populated
-    /// by `IconCache::ensure_icon()` during gadget setup; `None`
-    /// until then or if icon extraction failed.
+    /// The `AssetIcon` text of the pane's icon: the cached icon file, or
+    /// a template icon's URL. Populated during gadget setup; `None` until
+    /// then or if icon extraction failed.
     pub icon_path: Option<String>,
 }
 
@@ -78,10 +84,8 @@ pub trait SettingsDiscovery: Send + Sync {
         None
     }
 
-    /// The URL that opens the pane with this id (`SettingsPane::id`),
-    /// for example `x-apple.systempreferences:<id>`. The gadget hands
-    /// it to its opener capability, which owns the permission checks.
-    ///
-    /// Fails where the platform cannot open settings panes yet.
-    fn pane_url(&self, pane_id: &str) -> Result<String, SettingsDiscoveryError>;
+    /// Shows the pane with this id (`SettingsPane::id`) in the system
+    /// settings. Returns once the system took it on, or fails at
+    /// `limit`. Fails where the platform cannot open settings panes.
+    fn open(&self, pane_id: &str, limit: &OpenLimit) -> Result<(), SettingsDiscoveryError>;
 }

@@ -64,10 +64,10 @@ fn write_loctable(appex: &Path, entries: &[(&str, &str)]) {
     .expect("temporary directory is writable");
 }
 
-fn discovery(dir: &Path, locale: Option<&str>) -> MacSettingsDiscovery {
+fn discovery(dir: &Path, locale: Option<&str>) -> MacSystemSettings {
     let fake = Fake::new();
     fake.state().locale = locale.map(str::to_owned);
-    MacSettingsDiscovery::with_extensions_dir(Arc::new(fake), dir.to_owned())
+    MacSystemSettings::with_extensions_dir(Arc::new(fake), dir.to_owned())
 }
 
 fn sorted_names(panes: &[SettingsPane]) -> Vec<&str> {
@@ -81,7 +81,7 @@ fn sorted_names(panes: &[SettingsPane]) -> Vec<&str> {
 // =========================================================
 
 #[test]
-fn a_pane_carries_its_id_url_name_and_bundle() {
+fn a_pane_carries_its_id_name_and_bundle() {
     let root = tempfile::tempdir().expect("temporary directory can be created");
     let mut info = pane_info(WIFI_ID, true);
     info.insert("CFBundleDisplayName".into(), "Wi-Fi".into());
@@ -96,8 +96,8 @@ fn a_pane_carries_its_id_url_name_and_bundle() {
         [SettingsPane {
             id: WIFI_ID.to_owned(),
             name: "Wi-Fi".to_owned(),
-            url: format!("x-apple.systempreferences:{WIFI_ID}"),
-            bundle: appex,
+            keywords: Vec::new(),
+            icon_source: appex,
         }]
     );
 }
@@ -344,14 +344,21 @@ fn a_missing_or_empty_locale_is_english() {
 fn the_live_system_lists_openable_panes() {
     let system = Arc::new(crate::macos::system::MacSystemInfo);
 
-    let panes = MacSettingsDiscovery::new(system)
+    let panes = MacSystemSettings::new(system)
         .panes()
         .expect("macOS has an ExtensionKit directory");
 
     assert!(!panes.is_empty(), "no panes found");
     for pane in &panes {
-        assert_eq!(pane.url, format!("x-apple.systempreferences:{}", pane.id));
         assert!(!pane.name.is_empty(), "{}", pane.id);
-        assert!(pane.bundle.exists(), "{}", pane.bundle.display());
+        assert!(pane.icon_source.exists(), "{}", pane.icon_source.display());
     }
+}
+
+#[test]
+fn a_pane_opens_at_its_system_preferences_url() {
+    assert_eq!(
+        pane_url(WIFI_ID),
+        format!("x-apple.systempreferences:{WIFI_ID}")
+    );
 }

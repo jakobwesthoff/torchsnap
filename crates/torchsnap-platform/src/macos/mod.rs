@@ -22,8 +22,8 @@ pub mod opener;
 pub mod overlay;
 pub mod screens;
 pub mod scripts;
-pub mod settings_discovery;
 pub mod system;
+pub mod system_settings;
 pub mod tray;
 pub mod window;
 
@@ -58,9 +58,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
         app_discovery: Arc::new(app_discovery::MacAppDiscovery),
         app_launcher: Arc::new(launch::MacLaunch),
-        settings_discovery: Arc::new(settings_discovery::MacSettingsDiscovery::new(
-            system.clone(),
-        )),
+        system_settings: Arc::new(system_settings::MacSystemSettings::new(system.clone())),
         icons: Arc::new(icons::MacIcons),
         applications: Arc::new(application_lookup::MacApplicationLookup),
         scripts: Arc::new(scripts::MacScripts),

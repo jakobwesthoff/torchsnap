@@ -100,15 +100,14 @@ impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery 
         Ok(None)
     }
 
-    fn pane_url(
+    fn open(
         &self,
         pane_id: &str,
-    ) -> Result<
-        String,
-        torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError,
-    > {
+        _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
+    ) -> Result<(), torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError>
+    {
         Err(
-            torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError::PaneUrl(
+            torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError::Open(
                 format!("no pane {pane_id}").into(),
             ),
         )

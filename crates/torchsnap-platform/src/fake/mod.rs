@@ -21,9 +21,9 @@ mod opener;
 mod overlay;
 mod resources;
 mod scripts;
-mod settings_discovery;
 mod single_instance;
 mod system;
+mod system_settings;
 mod tray;
 mod window;
 
@@ -218,7 +218,7 @@ impl Fake {
             bundle: Arc::new(self.clone()),
             app_discovery: Arc::new(self.clone()),
             app_launcher: Arc::new(self.clone()),
-            settings_discovery: Arc::new(self.clone()),
+            system_settings: Arc::new(self.clone()),
             icons: Arc::new(self.clone()),
             applications: Arc::new(self.clone()),
             scripts: Arc::new(self.clone()),

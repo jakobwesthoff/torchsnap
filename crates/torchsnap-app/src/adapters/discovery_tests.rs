@@ -44,8 +44,8 @@ fn wifi() -> SettingsPane {
     SettingsPane {
         id: "com.apple.wifi-settings-extension".to_owned(),
         name: "Wi-Fi".to_owned(),
-        url: "x-apple.systempreferences:com.apple.wifi-settings-extension".to_owned(),
-        bundle: PathBuf::from("/System/Library/ExtensionKit/Extensions/Wi-Fi.appex"),
+        keywords: vec!["WLAN".to_owned()],
+        icon_source: PathBuf::from("/System/Library/ExtensionKit/Extensions/Wi-Fi.appex"),
     }
 }
 
@@ -60,7 +60,7 @@ fn apps_of(fake: &Fake) -> PlatformApps {
 
 fn panes_of(fake: &Fake) -> PlatformPanes {
     let platform = fake.platform();
-    PlatformPanes::new(platform.settings_discovery, platform.icons)
+    PlatformPanes::new(platform.system_settings, platform.icons)
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn an_icon_that_cannot_be_drawn_is_an_error() {
 }
 
 #[test]
-fn a_pane_carries_its_bundle_as_the_icon_source() {
+fn a_pane_carries_its_keywords_and_icon_source() {
     let fake = Fake::new();
     fake.state().settings_panes = vec![wifi()];
 
@@ -217,6 +217,7 @@ fn a_pane_carries_its_bundle_as_the_icon_source() {
     assert_eq!(panes.len(), 1);
     assert_eq!(panes[0].id, "com.apple.wifi-settings-extension");
     assert_eq!(panes[0].name, "Wi-Fi");
+    assert_eq!(panes[0].keywords, ["WLAN"]);
     assert_eq!(
         panes[0].icon_source,
         PathBuf::from("/System/Library/ExtensionKit/Extensions/Wi-Fi.appex")
@@ -228,7 +229,7 @@ fn a_pane_carries_its_bundle_as_the_icon_source() {
 fn a_pane_icon_is_drawn_from_its_bundle() {
     let fake = Fake::new();
     fake.state().settings_panes = vec![wifi()];
-    fake.state().file_icons.insert(wifi().bundle, png(2));
+    fake.state().file_icons.insert(wifi().icon_source, png(2));
     let panes = panes_of(&fake);
     let pane = panes.discover().expect("listed").remove(0);
 
@@ -243,46 +244,47 @@ fn a_pane_icon_is_drawn_from_its_bundle() {
 }
 
 #[test]
-fn a_discovered_pane_opens_through_its_url() {
-    let fake = Fake::new();
-    fake.state().settings_panes = vec![wifi()];
-    let panes = panes_of(&fake);
-    panes.discover().expect("listed");
-
-    assert_eq!(
-        panes
-            .pane_url("com.apple.wifi-settings-extension")
-            .expect("a known pane"),
-        "x-apple.systempreferences:com.apple.wifi-settings-extension"
-    );
-}
-
-#[test]
-fn a_pane_that_was_not_discovered_has_no_url() {
+fn a_pane_opens_through_the_platforms_system_settings() {
     let fake = Fake::new();
     let panes = panes_of(&fake);
-    panes.discover().expect("listed");
 
-    let error = panes
-        .pane_url("com.apple.unknown")
-        .expect_err("nothing was discovered");
+    panes
+        .open(
+            "com.apple.wifi-settings-extension",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect("opened");
 
     assert!(
-        matches!(error, SettingsDiscoveryError::PaneUrl(_)),
-        "{error}"
+        fake.calls()
+            .contains(&"SystemSettings::open com.apple.wifi-settings-extension".to_owned()),
+        "{:?}",
+        fake.calls()
     );
-    assert!(Chain(&error).to_string().contains("com.apple.unknown"));
 }
 
 #[test]
-fn a_failed_pane_listing_is_an_error_and_keeps_the_known_urls() {
+fn a_failed_open_is_an_open_error_with_the_platforms_cause() {
     let fake = Fake::new();
-    fake.state().settings_panes = vec![wifi()];
-    let panes = panes_of(&fake);
-    panes.discover().expect("listed");
-    fake.fail("SettingsDiscovery::panes");
+    fake.fail("SystemSettings::open");
 
-    let error = panes
+    let error = panes_of(&fake)
+        .open(
+            "com.apple.wifi-settings-extension",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect_err("the platform fails");
+
+    assert!(matches!(error, SettingsDiscoveryError::Open(_)), "{error}");
+    assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
+}
+
+#[test]
+fn a_failed_pane_listing_is_an_error() {
+    let fake = Fake::new();
+    fake.fail("SystemSettings::panes");
+
+    let error = panes_of(&fake)
         .discover()
         .err()
         .expect("the failure reaches the gadget");
@@ -290,10 +292,9 @@ fn a_failed_pane_listing_is_an_error_and_keeps_the_known_urls() {
     assert!(matches!(error, SettingsDiscoveryError::Scan(_)), "{error}");
     assert_eq!(
         Chain(&error).to_string(),
-        "list the settings panes: SettingsDiscovery::panes failed: set to fail by the test"
+        "list the settings panes: SystemSettings::panes failed: set to fail by the test"
     );
     assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
-    assert!(panes.pane_url("com.apple.wifi-settings-extension").is_ok());
 }
 
 #[test]

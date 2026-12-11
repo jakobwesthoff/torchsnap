@@ -349,19 +349,29 @@ pub trait AppLauncher: Send + Sync {
 /// A pane of the system settings app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsPane {
-    /// The pane's own identifier, the `CFBundleIdentifier` of its
-    /// extension on macOS.
+    /// The pane's own identifier. macOS: the `CFBundleIdentifier` of its
+    /// extension. Linux: the desktop file ID, such as
+    /// `gnome-display-panel.desktop`.
     pub id: String,
     /// The display name in the user's language.
     pub name: String,
-    /// What `Opener::open_url` opens to show the pane.
-    pub url: String,
-    /// The bundle the pane's icon is drawn from, which `Icons` renders.
-    pub bundle: PathBuf,
+    /// As [`DiscoveredApp::keywords`].
+    pub keywords: Vec<String>,
+    /// The file [`Icons::file_icon`] draws the pane's icon from: the
+    /// `.appex` bundle on macOS, the `.desktop` file on Linux.
+    pub icon_source: PathBuf,
 }
 
-pub trait SettingsDiscovery: Send + Sync {
+/// The panes of the system settings app.
+pub trait SystemSettings: Send + Sync {
     fn panes(&self) -> PlatformResult<Vec<SettingsPane>>;
+
+    /// Shows the pane `pane_id` in the system settings. Returns once the
+    /// system took it on, or fails at `limit`. macOS opens
+    /// `x-apple.systempreferences:<id>`; Linux starts the pane's
+    /// `.desktop` file through [`AppLauncher`], and an id its last
+    /// `panes()` did not list fails.
+    fn open(&self, pane_id: &str, limit: &OpenLimit) -> PlatformResult<()>;
 }
 
 /// An icon as [`Icons`] hands it out.
@@ -700,7 +710,7 @@ pub struct Platform {
     pub bundle: Arc<dyn BundleInstaller>,
     pub app_discovery: Arc<dyn AppDiscovery>,
     pub app_launcher: Arc<dyn AppLauncher>,
-    pub settings_discovery: Arc<dyn SettingsDiscovery>,
+    pub system_settings: Arc<dyn SystemSettings>,
     pub icons: Arc<dyn Icons>,
     pub applications: Arc<dyn ApplicationLookup>,
     pub scripts: Arc<dyn Scripts>,
@@ -736,7 +746,7 @@ impl Platform {
             bundle: unsupported.clone(),
             app_discovery: unsupported.clone(),
             app_launcher: unsupported.clone(),
-            settings_discovery: unsupported.clone(),
+            system_settings: unsupported.clone(),
             icons: unsupported.clone(),
             applications: unsupported.clone(),
             scripts: unsupported.clone(),

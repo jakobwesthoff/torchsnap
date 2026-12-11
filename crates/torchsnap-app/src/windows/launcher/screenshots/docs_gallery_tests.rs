@@ -238,7 +238,7 @@ fn the_rows_backend_routes_every_query_to_the_plain_launcher() {
 use super::system_fixture::{
     FixtureApp, FixturePane, IconLog, LoggedIcons, SystemFixture, SystemSource,
 };
-use torchsnap_platform::{Icons, PlatformError, SettingsDiscovery, SettingsPane};
+use torchsnap_platform::{Icons, OpenLimit, PlatformError, SettingsPane, SystemSettings};
 
 static ONE_APP_ONE_PANE: SystemFixture = SystemFixture {
     apps: &[FixtureApp {
@@ -261,8 +261,8 @@ fn source_installing(installed: fn(&std::path::Path) -> bool) -> SystemSource {
             id: "com.apple.Sound-Settings.extension".into(),
             // The language of the Mac that renders the picture.
             name: "Ton".into(),
-            url: "x-apple.systempreferences:com.apple.Sound-Settings.extension".into(),
-            bundle: "/System/Library/ExtensionKit/Extensions/Sound.appex".into(),
+            keywords: Vec::new(),
+            icon_source: "/System/Library/ExtensionKit/Extensions/Sound.appex".into(),
         }])),
         ..standing_in
     }
@@ -270,9 +270,13 @@ fn source_installing(installed: fn(&std::path::Path) -> bool) -> SystemSource {
 
 struct SystemPanes(Vec<SettingsPane>);
 
-impl SettingsDiscovery for SystemPanes {
+impl SystemSettings for SystemPanes {
     fn panes(&self) -> torchsnap_platform::PlatformResult<Vec<SettingsPane>> {
         Ok(self.0.clone())
+    }
+
+    fn open(&self, _pane_id: &str, _limit: &OpenLimit) -> torchsnap_platform::PlatformResult<()> {
+        Ok(())
     }
 }
 
@@ -304,7 +308,7 @@ fn an_app_that_is_not_installed_fails_the_scene_naming_it() {
 }
 
 #[test]
-fn a_pane_keeps_the_scenes_name_and_takes_the_systems_bundle() {
+fn a_pane_keeps_the_scenes_name_and_takes_the_systems_icon_source() {
     let source = source_installing(|_| true);
 
     let (_, panes) = source.resolve(&ONE_APP_ONE_PANE).expect("the pane exists");
@@ -314,7 +318,7 @@ fn a_pane_keeps_the_scenes_name_and_takes_the_systems_bundle() {
     };
     assert_eq!(pane.name, "Sound", "the system's language must not show");
     assert_eq!(
-        pane.bundle,
+        pane.icon_source,
         std::path::Path::new("/System/Library/ExtensionKit/Extensions/Sound.appex")
     );
 }
@@ -352,9 +356,17 @@ fn a_fixture_without_panes_asks_the_system_for_none() {
         panes: &[],
     };
     struct Refusing;
-    impl SettingsDiscovery for Refusing {
+    impl SystemSettings for Refusing {
         fn panes(&self) -> torchsnap_platform::PlatformResult<Vec<SettingsPane>> {
-            Err(PlatformError::failed("SettingsDiscovery::panes", "asked"))
+            Err(PlatformError::failed("SystemSettings::panes", "asked"))
+        }
+
+        fn open(
+            &self,
+            _pane_id: &str,
+            _limit: &OpenLimit,
+        ) -> torchsnap_platform::PlatformResult<()> {
+            Err(PlatformError::failed("SystemSettings::open", "asked"))
         }
     }
     let source = SystemSource {
@@ -475,7 +487,7 @@ fn the_system_settings_scene_finds_the_sound_pane() {
         panic!("one pane matches \"sound\": {found:?}");
     };
     assert_eq!(pane.title, "Sound");
-    assert_eq!(pane.subtitle.as_deref(), Some("System Settings"));
+    assert_eq!(pane.subtitle.as_deref(), Some("Settings"));
     assert!(matches!(pane.icon, Some(Icon::AssetIcon(_))), "{pane:?}");
 }
 
@@ -1176,7 +1188,7 @@ fn the_bangs_picture_opens_crates_io_above_the_settings_panes_of_the_earlier_pic
         Some("https://crates.io/search?q=pantine")
     );
     for pane in &found[1..] {
-        assert_eq!(pane.subtitle.as_deref(), Some("System Settings"));
+        assert_eq!(pane.subtitle.as_deref(), Some("Settings"));
     }
 }
 
