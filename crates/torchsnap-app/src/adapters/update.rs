@@ -22,6 +22,7 @@ use torchsnap_updates::engine::{FeedBackend, SetupError};
 use torchsnap_updates::state::{
     InstallOutcome, Phase, Trigger, UpdateConfig, UpdateEvent, UpdateMachine,
 };
+use torchsnap_updates::target::UpdateTarget;
 
 use super::bundle_swap::PlatformBundleSwap;
 use crate::bridge::pump::{self, Broadcast};
@@ -79,15 +80,21 @@ pub fn feed_backend(platform: &Platform) -> Result<Arc<dyn UpdateBackend>, Setup
 pub fn check_context(platform: &Platform) -> CheckContext {
     let installed = Version::parse(env!("CARGO_PKG_VERSION"))
         .expect("Cargo only builds packages with a semver version");
-    // A Mac whose version cannot be read must not be told that no
-    // release fits it, so it counts as newer than any `min_macos`.
-    let os_version = platform.system.os_version().unwrap_or_else(|error| {
-        log::warn!(
-            "the macOS version is unknown, updates are not held back: {}",
-            Chain(&error)
-        );
-        (u32::MAX, 0, 0)
-    });
+    // The macOS version only matters to the feed's `min_macos`, which the
+    // feed ignores for any other system. There it is not read, so no check
+    // logs a warning about it.
+    let os_version = match UpdateTarget::current() {
+        UpdateTarget::Mac { .. } => platform.system.os_version().unwrap_or_else(|error| {
+            // A Mac whose version cannot be read must not be told that no
+            // release fits it, so it counts as newer than any `min_macos`.
+            log::warn!(
+                "the macOS version is unknown, updates are not held back: {}",
+                Chain(&error)
+            );
+            (u32::MAX, 0, 0)
+        }),
+        UpdateTarget::Linux { .. } => (0, 0, 0),
+    };
     CheckContext {
         installed,
         os_version,

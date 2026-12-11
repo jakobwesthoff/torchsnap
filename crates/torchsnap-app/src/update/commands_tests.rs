@@ -87,6 +87,14 @@ fn every_phase_has_a_state_and_its_fields() {
             }),
         ),
         (
+            available(Some(LocationProblem::NoInstaller)),
+            json!({
+                "state": "available", "installed": "0.16.0", "version": "0.17.0",
+                "pending_gadget_changes": 2, "can_install": false,
+                "location_problem": "no_installer",
+            }),
+        ),
+        (
             Phase::Unsupported {
                 version: "0.17.0".into(),
                 needs_macos: "14.0".into(),

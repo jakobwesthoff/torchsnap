@@ -109,6 +109,15 @@ fn the_not_in_bundle_text_sends_the_user_to_the_download() {
 }
 
 #[test]
+fn the_no_installer_text_sends_the_user_to_the_release_page() {
+    assert_eq!(
+        LocationProblem::NoInstaller.message(),
+        "The Linux version of Torchsnap can't update itself yet. Download the new version \
+         from its release page and install it the way you installed this one."
+    );
+}
+
+#[test]
 fn an_app_on_a_writable_external_volume_is_fine() {
     let bundle = Path::new("/Volumes/SSD/Applications/Torchsnap.app");
     assert_eq!(

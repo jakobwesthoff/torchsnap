@@ -13,7 +13,8 @@
 //! - The static form lists `platforms.<key>.{url,signature}`; without
 //!   `platforms`, the dynamic form's top-level `url` and `signature`
 //!   serve every platform.
-//! - Keys are tried as `darwin-<arch>-app`, then `darwin-<arch>`.
+//! - Keys are tried as `darwin-<arch>-app`, then `darwin-<arch>` on a Mac
+//!   and as `linux-<arch>` on Linux (see [`UpdateTarget`]).
 //! - Only a newer release needs an entry for this platform.
 //!
 //! `min_macos` is Torchsnap's own field (ADR 0025): a newer release that
@@ -26,6 +27,7 @@ use semver::Version;
 use serde::Deserialize;
 use url::Url;
 
+use super::target::UpdateTarget;
 use torchsnap_base::error::Cause;
 
 /// A macOS version as (major, minor, patch).
@@ -216,39 +218,44 @@ pub fn parse_macos_version(text: &str) -> Result<MacosVersion, FeedError> {
 }
 
 impl Feed {
-    /// What this feed means for a Mac running `os_version` with
-    /// `installed`, on CPU architecture `arch` (`aarch64`, `x86_64`).
+    /// What this feed means for the system `target` names, running
+    /// `os_version` (read on a Mac only) with `installed`.
+    ///
+    /// On Linux the feed's `min_macos` does not apply, and a feed without
+    /// a `linux-<arch>` entry means no Linux release exists yet, so a
+    /// macOS-only release is no update there rather than an error.
     pub fn decide(
         &self,
         installed: &Version,
         os_version: MacosVersion,
-        arch: &str,
+        target: UpdateTarget,
     ) -> Result<Decision<'_>, FeedError> {
         if self.version <= *installed {
             return Ok(Decision::UpToDate);
         }
-        if let Some(needs) = self.min_macos
+        if let UpdateTarget::Mac { .. } = target
+            && let Some(needs) = self.min_macos
             && needs > os_version
         {
             return Ok(Decision::Unsupported { needs });
         }
-        self.target(arch).map(Decision::Available)
+        let keys = target.feed_keys();
+        match (self.entry(&keys), target) {
+            (Some(entry), _) => Ok(Decision::Available(entry)),
+            (None, UpdateTarget::Linux { .. }) => Ok(Decision::UpToDate),
+            (None, UpdateTarget::Mac { .. }) => Err(FeedError::new(format!(
+                "the feed has no entry for {}",
+                keys.join(" or ")
+            ))),
+        }
     }
 
-    fn target(&self, arch: &str) -> Result<&Target, FeedError> {
+    /// The first of `keys` the feed has an entry for. A dynamic feed has
+    /// one entry for every key.
+    fn entry(&self, keys: &[String]) -> Option<&Target> {
         match &self.targets {
-            Targets::Dynamic(target) => Ok(target),
-            Targets::Static(platforms) => {
-                let keys = [format!("darwin-{arch}-app"), format!("darwin-{arch}")];
-                keys.iter()
-                    .find_map(|key| platforms.get(key))
-                    .ok_or_else(|| {
-                        FeedError::new(format!(
-                            "the feed has no entry for {} or {}",
-                            keys[0], keys[1]
-                        ))
-                    })
-            }
+            Targets::Dynamic(target) => Some(target),
+            Targets::Static(platforms) => keys.iter().find_map(|key| platforms.get(key)),
         }
     }
 }

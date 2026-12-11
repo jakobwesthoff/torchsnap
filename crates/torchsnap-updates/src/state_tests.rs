@@ -13,6 +13,8 @@ use super::super::{failure_detail, failure_sentence};
 use super::*;
 use torchsnap_base::settings::store::{Durability, FileSettingsStore};
 
+const DOWNLOAD_URL: &str = "https://example.invalid/Torchsnap.dmg";
+
 fn available(version: &str, location_problem: Option<LocationProblem>) -> Phase {
     Phase::Available(Available {
         installed: "0.11.1".into(),
@@ -56,6 +58,7 @@ fn offer(version: &str, feed: Value, location_problem: Option<LocationProblem>) 
         None,
         feed,
         location_problem,
+        DOWNLOAD_URL.into(),
         Arc::new(()),
     )
 }

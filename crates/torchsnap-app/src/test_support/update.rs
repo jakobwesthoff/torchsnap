@@ -117,6 +117,7 @@ pub fn offer(version: &str) -> Offer {
         None,
         serde_json::Value::Null,
         None,
+        "https://example.invalid/Torchsnap.dmg".to_string(),
         Arc::new(()),
     )
 }

@@ -23,6 +23,8 @@ use torchsnap_base::error::{Chain, find_source};
 const ARCHIVE_URL: &str =
     "https://github.com/jakobwesthoff/torchsnap/releases/download/v0.17.0/Torchsnap.app.tar.gz";
 const MACOS: (u32, u32, u32) = (15, 0, 0);
+const MAC_AARCH64: UpdateTarget = UpdateTarget::Mac { arch: "aarch64" };
+const LINUX_X86_64: UpdateTarget = UpdateTarget::Linux { arch: "x86_64" };
 
 // =========================================================
 // Fakes
@@ -260,6 +262,18 @@ impl Harness {
     }
 
     fn with_swap_and_policy(swap: FakeSwap, signature_policy: SignaturePolicy) -> Self {
+        Self::build(swap, signature_policy, MAC_AARCH64)
+    }
+
+    fn for_target(target: UpdateTarget) -> Self {
+        Self::build(
+            FakeSwap::at("/Applications/Torchsnap.app"),
+            SignaturePolicy::MatchRunningApp,
+            target,
+        )
+    }
+
+    fn build(swap: FakeSwap, signature_policy: SignaturePolicy, target: UpdateTarget) -> Self {
         let key = TestKey::generate();
         let network = Arc::new(FakeNetwork::default());
         let swap = Arc::new(swap);
@@ -270,7 +284,7 @@ impl Harness {
                 allow_local_http: false,
                 signature_policy,
             },
-            "aarch64",
+            target,
             network.clone(),
             swap.clone(),
         );
@@ -872,6 +886,56 @@ fn check_names_a_copy_outside_a_bundle() {
     );
 }
 
+#[test]
+fn check_keeps_the_disk_image_link_on_a_mac() {
+    let harness = Harness::new();
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    assert_eq!(
+        harness.offer().download_url,
+        "https://github.com/jakobwesthoff/torchsnap/releases/latest/download/Torchsnap.dmg"
+    );
+}
+
+fn serve_linux_release(harness: &Harness, version: &str) {
+    harness.serve_feed(serde_json::json!({
+        "version": version,
+        "platforms": {
+            "linux-x86_64": { "url": ARCHIVE_URL, "signature": "unused" },
+        },
+    }));
+}
+
+#[test]
+fn check_on_linux_offers_the_release_page_and_no_install() {
+    let harness = Harness::for_target(LINUX_X86_64);
+    serve_linux_release(&harness, "0.17.0");
+    let offer = harness.offer();
+    assert_eq!(offer.location_problem, Some(LocationProblem::NoInstaller));
+    assert_eq!(
+        offer.download_url,
+        "https://github.com/jakobwesthoff/torchsnap/releases/tag/v0.17.0"
+    );
+}
+
+#[test]
+fn check_on_linux_does_not_ask_the_swap() {
+    let mut swap = FakeSwap::at("/unused");
+    swap.bundle = Err(PathBuf::from("/usr/bin/torchsnap"));
+    let harness = Harness::build(swap, SignaturePolicy::MatchRunningApp, LINUX_X86_64);
+    serve_linux_release(&harness, "0.17.0");
+    assert_eq!(
+        harness.offer().location_problem,
+        Some(LocationProblem::NoInstaller)
+    );
+}
+
+#[test]
+fn check_on_linux_without_a_linux_entry_is_up_to_date() {
+    let harness = Harness::for_target(LINUX_X86_64);
+    harness.serve_release("0.17.0", bundle_archive("0.17.0"), "0.17.0");
+    assert!(matches!(harness.check(), Ok(CheckOutcome::UpToDate)));
+}
+
 // =========================================================
 // Install
 // =========================================================
@@ -1185,6 +1249,7 @@ fn install_refuses_an_offer_from_another_backend() {
         None,
         serde_json::Value::Null,
         None,
+        String::new(),
         Arc::new(()),
     );
     let (result, _) = harness.install(&foreign);
@@ -1340,6 +1405,7 @@ fn an_offer_of_another_backend_is_a_staging_failure() {
         None,
         serde_json::Value::Null,
         None,
+        String::new(),
         Arc::new(()),
     );
     let (result, _) = harness.install(&foreign);

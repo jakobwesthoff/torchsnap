@@ -6,6 +6,8 @@ use super::*;
 use crate::testkit::REAL_FEED_0_16_0;
 
 const MACOS_15: MacosVersion = (15, 0, 0);
+const MAC_AARCH64: UpdateTarget = UpdateTarget::Mac { arch: "aarch64" };
+const LINUX_X86_64: UpdateTarget = UpdateTarget::Linux { arch: "x86_64" };
 
 fn feed(json: serde_json::Value) -> Result<Feed, FeedError> {
     parse(json.to_string().as_bytes())
@@ -42,7 +44,7 @@ fn parses_the_real_0_16_0_feed() {
     assert_eq!(feed.pub_date.as_deref(), Some("2026-11-06T13:59:33Z"));
     assert_eq!(feed.min_macos, None);
     assert!(feed.notes.is_some());
-    let Decision::Available(target) = feed.decide(&v("0.15.0"), MACOS_15, "aarch64").unwrap()
+    let Decision::Available(target) = feed.decide(&v("0.15.0"), MACOS_15, MAC_AARCH64).unwrap()
     else {
         panic!("0.16.0 is an update for 0.15.0");
     };
@@ -138,11 +140,11 @@ fn macos_versions_compare_by_number_not_by_text() {
     json["min_macos"] = "11.10".into();
     let feed = feed(json).unwrap();
     assert_eq!(
-        feed.decide(&v("0.16.0"), (11, 9, 0), "aarch64").unwrap(),
+        feed.decide(&v("0.16.0"), (11, 9, 0), MAC_AARCH64).unwrap(),
         Decision::Unsupported { needs: (11, 10, 0) }
     );
     assert!(matches!(
-        feed.decide(&v("0.16.0"), (11, 10, 0), "aarch64"),
+        feed.decide(&v("0.16.0"), (11, 10, 0), MAC_AARCH64),
         Ok(Decision::Available(_))
     ));
     assert_eq!(
@@ -188,7 +190,7 @@ fn unparsable_min_macos_is_a_feed_error() {
 fn absent_min_macos_is_no_constraint() {
     let feed = feed(static_feed("0.17.0", &["darwin-aarch64"])).unwrap();
     assert!(matches!(
-        feed.decide(&v("0.16.0"), (11, 0, 0), "aarch64"),
+        feed.decide(&v("0.16.0"), (11, 0, 0), MAC_AARCH64),
         Ok(Decision::Available(_))
     ));
 }
@@ -199,15 +201,15 @@ fn newer_release_above_the_running_macos_is_unsupported() {
     json["min_macos"] = "15.1".into();
     let feed = feed(json).unwrap();
     assert_eq!(
-        feed.decide(&v("0.16.0"), (15, 0, 9), "aarch64").unwrap(),
+        feed.decide(&v("0.16.0"), (15, 0, 9), MAC_AARCH64).unwrap(),
         Decision::Unsupported { needs: (15, 1, 0) }
     );
     assert!(matches!(
-        feed.decide(&v("0.16.0"), (15, 1, 0), "aarch64"),
+        feed.decide(&v("0.16.0"), (15, 1, 0), MAC_AARCH64),
         Ok(Decision::Available(_))
     ));
     assert!(matches!(
-        feed.decide(&v("0.16.0"), (26, 0, 0), "aarch64"),
+        feed.decide(&v("0.16.0"), (26, 0, 0), MAC_AARCH64),
         Ok(Decision::Available(_))
     ));
 }
@@ -218,7 +220,7 @@ fn a_release_that_is_not_newer_stays_up_to_date_whatever_its_min_macos() {
     json["min_macos"] = "99".into();
     let feed = feed(json).unwrap();
     assert_eq!(
-        feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+        feed.decide(&v("0.17.0"), MACOS_15, MAC_AARCH64).unwrap(),
         Decision::UpToDate
     );
 }
@@ -231,15 +233,15 @@ fn a_release_that_is_not_newer_stays_up_to_date_whatever_its_min_macos() {
 fn newer_older_and_equal_versions() {
     let feed = feed(static_feed("0.17.0", &["darwin-aarch64"])).unwrap();
     assert!(matches!(
-        feed.decide(&v("0.16.0"), MACOS_15, "aarch64"),
+        feed.decide(&v("0.16.0"), MACOS_15, MAC_AARCH64),
         Ok(Decision::Available(_))
     ));
     assert_eq!(
-        feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+        feed.decide(&v("0.17.0"), MACOS_15, MAC_AARCH64).unwrap(),
         Decision::UpToDate
     );
     assert_eq!(
-        feed.decide(&v("0.18.0"), MACOS_15, "aarch64").unwrap(),
+        feed.decide(&v("0.18.0"), MACOS_15, MAC_AARCH64).unwrap(),
         Decision::UpToDate
     );
 }
@@ -248,7 +250,7 @@ fn newer_older_and_equal_versions() {
 fn a_pre_release_sorts_below_its_release() {
     let feed = feed(static_feed("0.17.0-rc.1", &["darwin-aarch64"])).unwrap();
     assert_eq!(
-        feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+        feed.decide(&v("0.17.0"), MACOS_15, MAC_AARCH64).unwrap(),
         Decision::UpToDate
     );
 }
@@ -257,7 +259,7 @@ fn a_pre_release_sorts_below_its_release() {
 fn an_installed_pre_release_is_offered_its_stable_release() {
     let feed = feed(static_feed("0.17.0", &["darwin-aarch64"])).unwrap();
     assert!(matches!(
-        feed.decide(&v("0.17.0-beta.5"), MACOS_15, "aarch64"),
+        feed.decide(&v("0.17.0-beta.5"), MACOS_15, MAC_AARCH64),
         Ok(Decision::Available(_))
     ));
 }
@@ -266,7 +268,7 @@ fn an_installed_pre_release_is_offered_its_stable_release() {
 fn an_installed_pre_release_is_not_offered_an_older_pre_release() {
     let feed = feed(static_feed("0.17.0-beta.4", &["darwin-aarch64"])).unwrap();
     assert_eq!(
-        feed.decide(&v("0.17.0-beta.5"), MACOS_15, "aarch64")
+        feed.decide(&v("0.17.0-beta.5"), MACOS_15, MAC_AARCH64)
             .unwrap(),
         Decision::UpToDate
     );
@@ -276,7 +278,7 @@ fn an_installed_pre_release_is_not_offered_an_older_pre_release() {
 fn an_installed_pre_release_is_up_to_date_against_the_same_pre_release() {
     let feed = feed(static_feed("0.17.0-beta.5", &["darwin-aarch64"])).unwrap();
     assert_eq!(
-        feed.decide(&v("0.17.0-beta.5"), MACOS_15, "aarch64")
+        feed.decide(&v("0.17.0-beta.5"), MACOS_15, MAC_AARCH64)
             .unwrap(),
         Decision::UpToDate
     );
@@ -289,7 +291,7 @@ fn prefers_the_installer_specific_platform_key() {
         &["darwin-aarch64", "darwin-aarch64-app"],
     ))
     .unwrap();
-    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), MACOS_15, "aarch64") else {
+    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), MACOS_15, MAC_AARCH64) else {
         panic!("an update");
     };
     assert_eq!(target.signature, "sig-darwin-aarch64-app");
@@ -298,7 +300,7 @@ fn prefers_the_installer_specific_platform_key() {
 #[test]
 fn falls_back_to_the_plain_platform_key() {
     let feed = feed(static_feed("0.17.0", &["darwin-aarch64", "darwin-x86_64"])).unwrap();
-    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), MACOS_15, "aarch64") else {
+    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), MACOS_15, MAC_AARCH64) else {
         panic!("an update");
     };
     assert_eq!(target.signature, "sig-darwin-aarch64");
@@ -307,7 +309,9 @@ fn falls_back_to_the_plain_platform_key() {
 #[test]
 fn a_newer_release_without_this_platform_is_an_error() {
     let feed = feed(static_feed("0.17.0", &["darwin-x86_64"])).unwrap();
-    let error = feed.decide(&v("0.16.0"), MACOS_15, "aarch64").unwrap_err();
+    let error = feed
+        .decide(&v("0.16.0"), MACOS_15, MAC_AARCH64)
+        .unwrap_err();
     assert!(error.to_string().contains("darwin-aarch64-app"), "{error}");
     assert!(error.to_string().contains("darwin-aarch64"), "{error}");
 }
@@ -316,7 +320,7 @@ fn a_newer_release_without_this_platform_is_an_error() {
 fn a_release_that_is_not_newer_needs_no_platform_entry() {
     let feed = feed(static_feed("0.17.0", &[])).unwrap();
     assert_eq!(
-        feed.decide(&v("0.17.0"), MACOS_15, "aarch64").unwrap(),
+        feed.decide(&v("0.17.0"), MACOS_15, MAC_AARCH64).unwrap(),
         Decision::UpToDate
     );
 }
@@ -329,8 +333,73 @@ fn dynamic_form_serves_every_platform() {
         "signature": "sig-dynamic",
     }))
     .unwrap();
-    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), MACOS_15, "aarch64") else {
+    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), MACOS_15, MAC_AARCH64) else {
         panic!("an update");
     };
     assert_eq!(target.signature, "sig-dynamic");
+}
+
+// =========================================================
+// Linux
+// =========================================================
+
+#[test]
+fn linux_reads_its_own_key() {
+    let feed = feed(static_feed("0.17.0", &["darwin-aarch64", "linux-x86_64"])).unwrap();
+    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), (0, 0, 0), LINUX_X86_64) else {
+        panic!("an update");
+    };
+    assert_eq!(target.signature, "sig-linux-x86_64");
+}
+
+#[test]
+fn linux_without_its_key_in_a_static_feed_is_up_to_date() {
+    let feed = feed(static_feed("0.17.0", &["darwin-aarch64"])).unwrap();
+    assert_eq!(
+        feed.decide(&v("0.16.0"), (0, 0, 0), LINUX_X86_64).unwrap(),
+        Decision::UpToDate
+    );
+}
+
+#[test]
+fn linux_does_not_take_the_key_of_another_architecture() {
+    let feed = feed(static_feed("0.17.0", &["linux-aarch64"])).unwrap();
+    assert_eq!(
+        feed.decide(&v("0.16.0"), (0, 0, 0), LINUX_X86_64).unwrap(),
+        Decision::UpToDate
+    );
+}
+
+#[test]
+fn a_dynamic_feed_serves_linux() {
+    let feed = feed(serde_json::json!({
+        "version": "0.17.0",
+        "url": "https://example.org/Torchsnap.AppImage",
+        "signature": "sig-dynamic",
+    }))
+    .unwrap();
+    let Ok(Decision::Available(target)) = feed.decide(&v("0.16.0"), (0, 0, 0), LINUX_X86_64) else {
+        panic!("an update");
+    };
+    assert_eq!(target.signature, "sig-dynamic");
+}
+
+#[test]
+fn linux_ignores_min_macos() {
+    let mut json = static_feed("0.17.0", &["linux-x86_64"]);
+    json["min_macos"] = "99.0".into();
+    let feed = feed(json).unwrap();
+    assert!(matches!(
+        feed.decide(&v("0.16.0"), (0, 0, 0), LINUX_X86_64),
+        Ok(Decision::Available(_))
+    ));
+}
+
+#[test]
+fn linux_that_is_up_to_date_needs_no_entry() {
+    let feed = feed(static_feed("0.16.0", &[])).unwrap();
+    assert_eq!(
+        feed.decide(&v("0.16.0"), (0, 0, 0), LINUX_X86_64).unwrap(),
+        Decision::UpToDate
+    );
 }

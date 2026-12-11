@@ -11,6 +11,7 @@ fn offer_with_token(token: Arc<dyn Any + Send + Sync>) -> Offer {
         None,
         serde_json::Value::Null,
         None,
+        String::new(),
         token,
     )
 }

@@ -46,6 +46,8 @@ pub enum LocationProblem {
     NotWritable,
     /// The app's volume cannot exchange two paths in one step.
     NoAtomicSwap,
+    /// The client installs nothing on this system.
+    NoInstaller,
 }
 
 impl LocationProblem {
@@ -76,6 +78,10 @@ impl LocationProblem {
             Self::NoAtomicSwap => {
                 "Torchsnap cannot update itself on this volume, which cannot replace an app in \
                  one step. Download the new version instead."
+            }
+            Self::NoInstaller => {
+                "The Linux version of Torchsnap can't update itself yet. Download the new \
+                 version from its release page and install it the way you installed this one."
             }
         }
     }

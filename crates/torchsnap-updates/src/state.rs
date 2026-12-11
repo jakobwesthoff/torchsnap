@@ -77,10 +77,6 @@ pub const LAST_CHECK_KEY: &str = "updates.last_check";
 /// Version the user chose "Skip This Version" for.
 pub const SKIPPED_VERSION_KEY: &str = "updates.skipped_version";
 
-/// Where the update window sends users whose copy cannot update itself.
-pub const DOWNLOAD_URL: &str =
-    "https://github.com/jakobwesthoff/torchsnap/releases/latest/download/Torchsnap.dmg";
-
 /// Text of the tray item while no update waits.
 pub const TRAY_CHECK_TEXT: &str = "Check for Updates...";
 
@@ -484,7 +480,7 @@ fn available_from_offer(
         ),
         pending_gadget_changes,
         location_problem: offer.location_problem,
-        download_url: DOWNLOAD_URL.to_string(),
+        download_url: offer.download_url.clone(),
     }
 }
 

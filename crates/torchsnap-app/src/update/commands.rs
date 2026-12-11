@@ -108,6 +108,7 @@ fn location_problem_name(problem: LocationProblem) -> &'static str {
         LocationProblem::Translocated => "translocated",
         LocationProblem::NotWritable => "not_writable",
         LocationProblem::NoAtomicSwap => "no_atomic_swap",
+        LocationProblem::NoInstaller => "no_installer",
     }
 }
 

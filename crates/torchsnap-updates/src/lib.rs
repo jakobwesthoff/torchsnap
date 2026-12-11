@@ -15,6 +15,7 @@
 //!   [`backend::BundleSwap`], which the app implements over the platform
 //!   crate.
 //! - [`location`]: which install locations can replace themselves.
+//! - [`target`]: what the client differs in per system.
 //! - [`state`], [`schedule`], [`release_notes`], [`marker`]: the update
 //!   state machine, the check schedule, the release notes the window shows
 //!   and the "show launcher after update" marker.
@@ -30,6 +31,7 @@ pub mod marker;
 pub mod release_notes;
 pub mod schedule;
 pub mod state;
+pub mod target;
 #[cfg(test)]
 mod testkit;
 pub mod verify;

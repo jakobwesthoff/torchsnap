@@ -93,6 +93,8 @@ pub struct Offer {
     /// Set when the running copy cannot replace itself where it is. The
     /// window then offers the download instead of the install.
     pub location_problem: Option<LocationProblem>,
+    /// Where the window's "Download" goes.
+    pub download_url: String,
     token: Arc<dyn Any + Send + Sync>,
 }
 
@@ -103,6 +105,7 @@ impl Offer {
         pub_date: Option<String>,
         feed: serde_json::Value,
         location_problem: Option<LocationProblem>,
+        download_url: String,
         token: Arc<dyn Any + Send + Sync>,
     ) -> Self {
         Self {
@@ -111,6 +114,7 @@ impl Offer {
             pub_date,
             feed,
             location_problem,
+            download_url,
             token,
         }
     }
@@ -129,6 +133,7 @@ impl fmt::Debug for Offer {
             .field("notes", &self.notes)
             .field("pub_date", &self.pub_date)
             .field("location_problem", &self.location_problem)
+            .field("download_url", &self.download_url)
             .finish_non_exhaustive()
     }
 }

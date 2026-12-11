@@ -36,6 +36,7 @@ use super::download::{DownloadError, Downloader, HttpDownloader, url_allowed};
 use super::extract::{self, ExtractError};
 use super::feed::{self, Decision, Target};
 use super::location::{self, LocationProblem};
+use super::target::UpdateTarget;
 use super::verify;
 
 /// The release key's public half, as base64 of the minisign public key
@@ -104,9 +105,9 @@ pub struct FeedBackend {
     public_key: String,
     allow_local_http: bool,
     signature_policy: SignaturePolicy,
-    /// `std::env::consts::ARCH` in production; the feed's platform keys
-    /// are `darwin-<arch>`.
-    arch: &'static str,
+    /// The system the backend serves: which feed keys it reads and whether
+    /// it installs.
+    target: UpdateTarget,
     downloader: Arc<dyn Downloader>,
     swap: Arc<dyn BundleSwap>,
     /// Whether the volume of a bundle is a disk image, by bundle path. The
@@ -187,7 +188,7 @@ impl FeedBackend {
         Ok(Self::from_parts(
             feed_url,
             trust,
-            std::env::consts::ARCH,
+            UpdateTarget::current(),
             downloader,
             swap,
         ))
@@ -196,7 +197,7 @@ impl FeedBackend {
     fn from_parts(
         feed_url: Url,
         trust: Trust,
-        arch: &'static str,
+        target: UpdateTarget,
         downloader: Arc<dyn Downloader>,
         swap: Arc<dyn BundleSwap>,
     ) -> Self {
@@ -205,7 +206,7 @@ impl FeedBackend {
             public_key: trust.public_key,
             allow_local_http: trust.allow_local_http,
             signature_policy: trust.signature_policy,
-            arch,
+            target,
             downloader,
             swap,
             disk_images: Mutex::new(HashMap::new()),
@@ -316,7 +317,7 @@ impl UpdateBackend for FeedBackend {
 
         let feed = feed::parse(&response.body).map_err(CheckError::invalid_feed)?;
         let target = match feed
-            .decide(&context.installed, context.os_version, self.arch)
+            .decide(&context.installed, context.os_version, self.target)
             .map_err(CheckError::invalid_feed)?
         {
             Decision::UpToDate => return Ok(CheckOutcome::UpToDate),
@@ -334,13 +335,20 @@ impl UpdateBackend for FeedBackend {
             )));
         }
 
-        let location_problem = self.location_problem(&update_thread(&feed.version));
+        // A client that installs nothing has no bundle to ask about.
+        let location_problem = if self.target.installs() {
+            self.location_problem(&update_thread(&feed.version))
+        } else {
+            Some(LocationProblem::NoInstaller)
+        };
+        let download_url = self.target.download_url(&feed.version);
         Ok(CheckOutcome::Available(Offer::new(
             feed.version,
             feed.notes,
             feed.pub_date,
             feed.raw,
             location_problem,
+            download_url,
             Arc::new(FeedToken { target }),
         )))
     }
