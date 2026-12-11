@@ -25,8 +25,15 @@ RUST_LICENCES := "target/licences/rust-crates.txt"
 install-cargo-about:
     cargo install --locked cargo-about --features cli --version "$(tr -d '[:space:]' < packaging/licences/cargo-about-version)"
 
+# cargo-about reads the metadata of every crate in the lock file, those
+# of other platforms too, before it filters by target. A build fetches
+# only its own platform's crates, so the fetch comes first; it is a
+# no-op once the cargo registry holds them.
+
 # Collect the licence texts of the shipped Rust crates; fails on a licence outside the allow-list
 stage-rust-licences:
+    cargo fetch --locked
+    cargo fetch --locked --manifest-path gadgets/Cargo.toml
     tools/generate-licences --out "{{ RUST_LICENCES }}"
 
 # The notices and licence texts of the bundle as one file, shipped as

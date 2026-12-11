@@ -18,7 +18,8 @@
 # is written to a temporary file next to its destination and renamed
 # only after both runs succeeded, so a failed run keeps the previous
 # file. The runs are offline: licence texts come from the crates already
-# in the cargo registry, which `cargo build` has fetched.
+# in the cargo registry, which `just stage-rust-licences` fetches first
+# for every platform, since cargo-about reads them all.
 #
 # Usage:
 #   tools/generate-licences --out <file> [--config <about.toml>]
