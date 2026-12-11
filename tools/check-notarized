@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#
+# Check that an app bundle or a disk image is notarized, the way a user
+# who downloaded it meets it.
+#
+# For an app: Gatekeeper accepts it as notarized, the ticket is stapled,
+# `tools/verify-bundle --signed --stapled --check-helpers` passes and, with
+# `--version`, `Info.plist` reports that version. For a disk image:
+# Gatekeeper accepts the image and its ticket is stapled. The image is
+# then mounted read-only and the app inside gets the checks of an app,
+# since users run that copy and the checks of the bundle it was built from
+# say nothing about it.
+#
+# Usage:
+#   tools/check-notarized <Torchsnap.app|Torchsnap.dmg> [--version <version>]
+#
+
+set -euo pipefail
+
+fail() {
+    echo "check-notarized: $*" >&2
+    exit 1
+}
+
+target=""
+version=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --version)
+            [ $# -ge 2 ] || fail "--version needs a version"
+            version="$2"
+            shift 2
+            ;;
+        -*) fail "unknown option $1" ;;
+        *)
+            [ -z "$target" ] || fail "only one app or disk image can be checked"
+            target="$1"
+            shift
+            ;;
+    esac
+done
+[ -n "$target" ] || fail "usage: tools/check-notarized <Torchsnap.app|Torchsnap.dmg> [--version <version>]"
+
+tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+check_app() {
+    local bundle="$1" label="$2" reported
+    grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t exec "$bundle" 2>&1) \
+        || fail "Gatekeeper does not accept $label as notarized"
+    xcrun stapler validate -q "$bundle" || fail "$label has no stapled ticket"
+    "$tools/verify-bundle" "$bundle" --signed --stapled --check-helpers >/dev/null \
+        || fail "tools/verify-bundle rejects $label"
+    if [ -n "$version" ]; then
+        reported=$(plutil -extract CFBundleShortVersionString raw -o - "$bundle/Contents/Info.plist")
+        [ "$reported" = "$version" ] || fail "$label reports version $reported"
+    fi
+}
+
+# The mounted volume is detached on every exit. Each step of `cleanup`
+# tolerates failure, so one stuck detach does not skip the rest.
+mount_dir=""
+mounted=""
+detach_dmg() {
+    # A volume that was just read is often still busy for a moment.
+    for _ in 1 2 3 4 5; do
+        hdiutil detach "$mounted" >/dev/null && return 0
+        sleep 1
+    done
+    hdiutil detach -force "$mounted" >/dev/null
+}
+cleanup() {
+    if [ -n "$mounted" ]; then detach_dmg || true; fi
+    # `rmdir` never removes the contents of a volume that stayed mounted.
+    if [ -n "$mount_dir" ]; then rmdir "$mount_dir" 2>/dev/null || true; fi
+}
+trap cleanup EXIT
+
+case "$target" in
+    *.app)
+        [ -d "$target" ] || fail "$target not found"
+        check_app "$target" "$target"
+        ;;
+    *.dmg)
+        [ -f "$target" ] || fail "$target not found"
+        grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t open --context context:primary-signature "$target" 2>&1) \
+            || fail "Gatekeeper does not accept $target as notarized"
+        xcrun stapler validate -q "$target" || fail "$target has no stapled ticket"
+
+        # `mounted` is set before the attach so that an interrupt between
+        # the attach and the assignment still detaches.
+        mount_dir=$(mktemp -d "${TMPDIR:-/tmp}/torchsnap-dmg-mount.XXXXXX")
+        mounted="$mount_dir"
+        hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$target" >/dev/null \
+            || { mounted=""; fail "could not mount $target"; }
+        check_app "$mount_dir/Torchsnap.app" "the app in $target"
+        detach_dmg || fail "could not detach $target"
+        mounted=""
+        ;;
+    *) fail "$target is neither an app (.app) nor a disk image (.dmg)" ;;
+esac

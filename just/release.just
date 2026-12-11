@@ -289,9 +289,11 @@ release-build version:
     # `just bundle` builds the release binary and ends with
     # `tools/verify-bundle --check-paths`, so a binary that carries the
     # maintainer's paths or the test update key never gets this far.
+    # The signing recipes load the credentials themselves. `--no-deps`
+    # keeps them from building the bundle that `just bundle` made.
     just bundle
-    with_credentials just sign-bundle
-    with_credentials just notarize-app
+    just --no-deps signed-bundle
+    just --no-deps notarized-bundle
 
     # A generator or a build script could have rewritten a tracked file;
     # the shipped build would then not match the tagged commit.

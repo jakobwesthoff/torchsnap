@@ -2,8 +2,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-# Tests for tools/notarize and the signing and DMG recipes of
-# just/macos.just. A stub
+# Tests for tools/notarize and the signing recipes of just/macos.just. A stub
 # `xcrun` first on PATH stands in for Apple: it records its arguments
 # and answers `notarytool submit` with the verdict the test asks for, so
 # the credential and status logic runs without the notary service.
@@ -12,6 +11,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -66,6 +66,8 @@ class StubbedCase(unittest.TestCase):
         env["PATH"] = f"{self.stubs}:{env['PATH']}"
         env["STUB_LOG"] = str(self.log)
         env["STUB_STATUS"] = status
+        # A release file of the machine must not reach these tests.
+        env["TORCHSNAP_RELEASE_ENV"] = str(self.scratch / "no-release.env")
         env.update(extra)
         return env
 
@@ -227,153 +229,105 @@ class SignRecipesTest(StubbedCase, fx.BundleCase):
     def setUp(self):
         fx.BundleCase.setUp(self)
         StubbedCase.setUp(self)
-        # `verify_signed` runs the app's `--check-helpers` mode, which a
+        # `signed-bundle` ends in the app's `--check-helpers` mode, which a
         # stub passes by exiting 0.
         self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=0))
 
     def just(self, recipe, *args, **env):
+        # `--no-deps` keeps the recipe from building the real bundle.
         return subprocess.run(
-            ["just", "--set", "BUNDLE_OUT", str(self.out), recipe, *args],
+            ["just", "--no-deps", "--set", "BUNDLE_OUT", str(self.out), recipe, *args],
             cwd=REPO, capture_output=True, text=True, env=self.env(**env),
-        )
-
-    def verify_signed(self):
-        return subprocess.run(
-            [str(REPO / "tools/verify-bundle"), str(self.app), "--signed", "--check-helpers"],
-            cwd=REPO, capture_output=True, text=True,
         )
 
     def test_just_lists_the_two_recipes(self):
         summary = subprocess.run(
             ["just", "--summary"], cwd=REPO, capture_output=True, text=True, check=True
         ).stdout.split()
-        for recipe in ("sign-bundle", "notarize-app"):
+        for recipe in ("signed-bundle", "notarized-bundle"):
             self.assertIn(recipe, summary)
 
     def test_an_ad_hoc_signature_passes_the_signed_verification(self):
-        signed = self.just("sign-bundle")
+        signed = self.just("signed-bundle")
         self.assertEqual(signed.returncode, 0, signed.stderr)
-        verified = self.verify_signed()
-        self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
 
     def test_the_signed_verification_runs_the_helper_check(self):
         self.assemble_ok(binary=fx.compile_stub(self.scratch, exit_code=1))
-        self.just("sign-bundle")
-        verified = self.verify_signed()
-        self.assertNotEqual(verified.returncode, 0)
-        self.assertIn("--check-helpers mode exits 1", verified.stdout + verified.stderr)
+        signed = self.just("signed-bundle")
+        self.assertNotEqual(signed.returncode, 0)
+        self.assertIn("--check-helpers mode exits 1", signed.stdout + signed.stderr)
 
     def test_signing_carries_the_hardened_runtime_flag(self):
-        self.just("sign-bundle")
+        self.just("signed-bundle")
         details = subprocess.run(
             ["codesign", "-d", "--verbose=2", str(self.app)], capture_output=True, text=True
         ).stderr
         self.assertIn("runtime", details)
 
-    def test_signing_a_missing_bundle_fails_with_a_hint(self):
-        shutil.rmtree(self.out)
-        result = self.just("sign-bundle")
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("just bundle", result.stderr)
-
-    def test_an_unsigned_bundle_fails_the_signed_verification(self):
-        self.assertNotEqual(self.verify_signed().returncode, 0)
-
-    def test_notarize_app_skips_an_ad_hoc_bundle(self):
-        self.just("sign-bundle")
-        result = self.just("notarize-app", **API_KEY)
+    def test_notarized_bundle_skips_an_ad_hoc_bundle(self):
+        self.just("signed-bundle")
+        result = self.just("notarized-bundle", **API_KEY)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ad-hoc", result.stdout)
         self.assertEqual(self.calls(), [])
 
-    def test_notarize_app_submits_a_zip_and_staples_the_app(self):
-        result = self.just("notarize-app", **DEVELOPER_ID, **API_KEY)
+    def test_notarized_bundle_submits_a_zip_and_staples_the_app(self):
+        result = self.just("notarized-bundle", **DEVELOPER_ID, **API_KEY)
         self.assertEqual(result.returncode, 0, result.stderr)
         submit, staple = self.calls()
         self.assertRegex(submit, r"^notarytool submit \S+/Torchsnap\.zip ")
         self.assertEqual(staple, f"stapler staple {self.app}")
 
-    def test_notarize_app_fails_on_a_rejection(self):
-        result = self.just("notarize-app", status="Invalid", **DEVELOPER_ID, **API_KEY)
+    def test_notarized_bundle_takes_the_notary_key_from_the_release_file(self):
+        release_file = self.scratch / "release.env"
+        release_file.write_text(
+            "".join(f'{name}="{value}"\n' for name, value in {**DEVELOPER_ID, **API_KEY}.items())
+        )
+        result = self.just("notarized-bundle", TORCHSNAP_RELEASE_ENV=str(release_file))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--key-id KEYID", self.calls()[0])
+
+    def test_notarized_bundle_fails_on_a_rejection(self):
+        result = self.just("notarized-bundle", status="Invalid", **DEVELOPER_ID, **API_KEY)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any("stapler" in c for c in self.calls()))
 
 
-# A stub `spctl` answers like Gatekeeper does for a notarized disk image
-# when STUB_SPCTL is `accept`, and like it does for any other file
-# otherwise.
-STUB_SPCTL = """#!/usr/bin/env bash
-if [ "${STUB_SPCTL:-}" = accept ]; then
-    echo "${@: -1}: accepted" >&2
-    echo "source=Notarized Developer ID" >&2
-    exit 0
-fi
-echo "${@: -1}: rejected" >&2
-exit 3
-"""
+@unittest.skipUnless(shutil.which("just") and sys.platform == "darwin", "needs just on macOS")
+class DeveloperIdTest(StubbedCase):
+    """`signed-dmg` fails before its build starts when no Developer ID is set.
 
+    The recipe that does the signing and notarizing of the image is tested
+    with the release recipes (`test_release_recipe.py`), which have the
+    stand-ins for the tools it calls.
+    """
 
-@unittest.skipUnless(shutil.which("just") and shutil.which("codesign"), "needs just and codesign")
-class DmgRecipesTest(StubbedCase):
-    """Run the signing and notarizing recipes of just/macos.just on a stand-in DMG."""
-
-    def setUp(self):
-        StubbedCase.setUp(self)
-        spctl = self.stubs / "spctl"
-        spctl.write_text(STUB_SPCTL)
-        spctl.chmod(0o755)
-        # The recipes only hand the file to codesign and the notary
-        # service, which the refusals and the stubs never open.
-        self.dmg = self.scratch / "Torchsnap.dmg"
-        self.dmg.write_bytes(b"stand-in disk image")
-
-    def just(self, recipe, *args, **env):
+    def just(self, recipe, **env):
         return subprocess.run(
-            ["just", recipe, *args],
-            cwd=REPO, capture_output=True, text=True, env=self.env(**env),
+            ["just", recipe], cwd=REPO, capture_output=True, text=True, env=self.env(**env),
         )
 
     def test_just_lists_the_dmg_recipes(self):
         summary = subprocess.run(
             ["just", "--summary"], cwd=REPO, capture_output=True, text=True, check=True
         ).stdout.split()
-        for recipe in ("dmg", "sign-dmg", "notarize-dmg", "signed-dmg"):
+        for recipe in ("dmg", "signed-dmg"):
             self.assertIn(recipe, summary)
 
-    def test_sign_dmg_refuses_an_ad_hoc_identity(self):
-        result = self.just("sign-dmg", str(self.dmg))
+    def test_an_ad_hoc_identity_is_refused(self):
+        result = self.just("require-developer-id")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("needs a Developer ID", result.stderr)
 
-    def test_sign_dmg_of_a_missing_image_fails_with_a_hint(self):
-        result = self.just("sign-dmg", str(self.scratch / "missing.dmg"), **DEVELOPER_ID)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("just dmg", result.stderr)
-
-    def test_notarize_dmg_of_a_missing_image_fails_with_a_hint(self):
-        result = self.just("notarize-dmg", str(self.scratch / "missing.dmg"), **DEVELOPER_ID, **API_KEY)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("just dmg", result.stderr)
-        self.assertEqual(self.calls(), [])
-
-    def test_notarize_dmg_submits_the_image_and_staples_it(self):
-        result = self.just("notarize-dmg", str(self.dmg), STUB_SPCTL="accept", **DEVELOPER_ID, **API_KEY)
+    def test_an_identity_of_the_environment_is_accepted(self):
+        result = self.just("require-developer-id", **DEVELOPER_ID)
         self.assertEqual(result.returncode, 0, result.stderr)
-        submit, staple, validate = self.calls()
-        self.assertTrue(submit.startswith(f"notarytool submit {self.dmg} "), submit)
-        self.assertEqual(staple, f"stapler staple {self.dmg}")
-        self.assertEqual(validate, f"stapler validate -q {self.dmg}")
 
-    def test_notarize_dmg_fails_when_gatekeeper_rejects_the_image(self):
-        result = self.just("notarize-dmg", str(self.dmg), **DEVELOPER_ID, **API_KEY)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Gatekeeper does not accept", result.stderr)
-
-    def test_signed_dmg_stops_before_building_without_the_credential_file(self):
-        missing = self.scratch / "release.env"
-        result = self.just("signed-dmg", TORCHSNAP_RELEASE_ENV=str(missing))
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(f"{missing} not found", result.stderr)
+    def test_an_identity_of_the_release_file_is_accepted(self):
+        release_file = self.scratch / "release.env"
+        release_file.write_text('APPLE_SIGNING_IDENTITY="Developer ID Application: Example (TEAM123456)"\n')
+        result = self.just("require-developer-id", TORCHSNAP_RELEASE_ENV=str(release_file))
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

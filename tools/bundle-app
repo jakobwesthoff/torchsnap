@@ -7,7 +7,7 @@
 # Assemble Torchsnap.app from a built binary: the executable, the
 # helper executables of `packaging/helpers.toml`, the rendered
 # Info.plist and the resources named in
-# `packaging/macos/resources.manifest`. No signing; `just sign-bundle`
+# `packaging/macos/resources.manifest`. No signing; `just signed-bundle`
 # does that to the result.
 #
 # The helpers are taken from the directory of the binary, where the one

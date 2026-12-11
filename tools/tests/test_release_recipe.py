@@ -5,7 +5,7 @@
 # Tests for the release recipes of just/release.just. The recipes run
 # for real, with `just`, in a scratch git repository: its Justfile imports
 # a copy of release.just and stubs the recipes the release calls
-# (`fullcycle`, `bundle`, `sign-bundle`, `notarize-app`), the tools of
+# (`fullcycle`, `bundle`, `signed-bundle`, `notarized-bundle`), the tools of
 # `tools/` and the commands that need Apple, the network or GitHub
 # (`codesign`, `spctl`, `xcrun`, `security`, `cargo`, `curl`, `gh`,
 # `hdiutil`, which "mounts" a copy of the bundle). The
@@ -81,13 +81,13 @@ bundle:
     if [ -n "${STUB_APPLEDOUBLE:-}" ]; then echo apple > "$app/Contents/MacOS/._stray"; fi
     if [ -n "${STUB_DIRTY:-}" ]; then echo changed >> CHANGELOG.md; fi
 
-sign-bundle:
+signed-bundle:
     #!/usr/bin/env bash
-    echo "sign-bundle identity=${APPLE_SIGNING_IDENTITY:-unset} api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+    tools/with-release-env bash -c 'echo "signed-bundle identity=${APPLE_SIGNING_IDENTITY:-unset} api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"'
 
-notarize-app:
+notarized-bundle:
     #!/usr/bin/env bash
-    echo "notarize-app api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"
+    tools/with-release-env bash -c 'echo "notarized-bundle api_key=${APPLE_API_KEY:-unset}" >> "$STUB_LOG"'
     [ -z "${STUB_NOTARIZE_APP_FAIL:-}" ]
 """
 
@@ -459,7 +459,7 @@ class BuildHappyPathTest(ReleaseCase):
     def test_the_steps_run_in_the_documented_order(self):
         self.build()
         order = [
-            "cargo-api-check", "fullcycle", "bundle", "sign-bundle", "notarize-app", "cargo-run",
+            "cargo-api-check", "fullcycle", "bundle", "signed-bundle", "notarized-bundle", "cargo-run",
             "verify-update", "build-dmg", "codesign", "notarize ",
             "xcrun stapler validate -q target/release-dist/Torchsnap.dmg",
             "hdiutil attach", "hdiutil detach", "release-feed",
@@ -746,10 +746,10 @@ class BuildCredentialsTest(ReleaseCase):
 
     def test_signing_and_notarizing_run_with_credentials(self):
         self.build()
-        [sign] = self.calls_starting("sign-bundle")
+        [sign] = self.calls_starting("signed-bundle")
         self.assertIn(f"identity={IDENTITY}", sign)
         self.assertIn("api_key=KEYID", sign)
-        self.assertIn("api_key=KEYID", self.calls_starting("notarize-app")[0])
+        self.assertIn("api_key=KEYID", self.calls_starting("notarized-bundle")[0])
         self.assertIn("api_key=KEYID", self.calls_starting("notarize ")[0])
 
     def test_the_update_signer_gets_the_key_by_path_and_the_password_by_environment(self):

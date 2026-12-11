@@ -182,11 +182,11 @@ Record decisions in `docs/adr/`:
 
 - `just bundle` builds the release binary and assembles
   `target/bundle/Torchsnap.app`. The bundle is unsigned until
-  `just sign-bundle` runs, so lldb can attach to it (ADR 0024).
-- `just sign-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`,
+  `just signed-bundle` runs, so lldb can attach to it (ADR 0024).
+- `just signed-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`,
   ad-hoc), the hardened runtime and the entitlements in
-  `packaging/macos/Entitlements.plist` (ADR 0017). `just notarize-app`
-  and the DMG notarization of `release-build` go through
+  `packaging/macos/Entitlements.plist` (ADR 0017). `just notarized-bundle`
+  and the DMG notarization of `just signed-dmg` go through
   `tools/notarize`; it submits nothing for an ad-hoc identity or
   without credentials (ADR 0024). Variables and checks: README,
   "Signing macOS builds".

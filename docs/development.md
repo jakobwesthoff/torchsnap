@@ -551,7 +551,7 @@ then exits with 0, or with 1 and the reason. `tools/verify-bundle
 2. Add its row to `packaging/helpers.toml`: `name`, `package`
    (`torchsnap-helper-<name>`) and the code signing `identifier`.
    `tools/list-helpers` checks the row, and the recipes, `tools/bundle-app`,
-   `just sign-bundle`, `tools/verify-bundle` and the update rehearsal read
+   `just signed-bundle`, `tools/verify-bundle` and the update rehearsal read
    the table. `tools/tests/test_list_helpers.py` fails for a helper crate
    with a `main.rs` that the table does not list.
 3. Add the crate to the architecture rules (`CORE_FAMILY_LAYERS` in

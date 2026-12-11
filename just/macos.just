@@ -99,20 +99,29 @@ bundle-smoke: bundle-resources
     tools/verify-bundle target/bundle-smoke/Torchsnap.app --check-helpers
 
 # Signing and notarization of the Torchsnap.app that `just bundle` makes
-# (ADR 0024). Without these recipes the bundle stays unsigned, which
-# keeps lldb able to attach (ADR 0024). `APPLE_SIGNING_IDENTITY` defaults
-# to `-`, an ad-hoc signature that Gatekeeper does not trust and Apple
-# does not notarize. Credentials and their variables: `tools/notarize`.
+# (ADR 0024). Each step is a recipe that depends on the one before it, so
+# `just notarized-bundle` builds, signs and notarizes. The bundle stays
+# unsigned when none of them runs, which keeps lldb able to attach (ADR
+# 0024). `APPLE_SIGNING_IDENTITY` defaults to `-`, an ad-hoc signature
+# that Gatekeeper does not trust and Apple does not notarize.
+# Credentials and their variables: `tools/notarize`.
+#
+# The release file reaches only the commands that need it, through
+# `tools/with-release-env`: the signing identity, which is no secret, and
+# the notary service's key for `tools/notarize`. Nothing the recipes
+# build or run besides that sees a password.
+#
+# `just --set BUNDLE_OUT <dir>` points the recipes at another bundle, and
+# `--no-deps` keeps them from building it.
 
-# Sign Torchsnap.app with the hardened runtime and the entitlements of ADR 0017 (macOS)
+# Sign Torchsnap.app with the hardened runtime and the entitlements of ADR 0017, then verify it (macOS)
 [macos]
-sign-bundle:
+signed-bundle: bundle
     #!/usr/bin/env bash
     set -euo pipefail
 
     app="{{ BUNDLE_OUT }}/Torchsnap.app"
-    [ -d "$app" ] || { echo "no bundle at $app, run \`just bundle\` first" >&2; exit 1; }
-    identity="${APPLE_SIGNING_IDENTITY:--}"
+    identity=$(tools/with-release-env bash -c 'printf %s "${APPLE_SIGNING_IDENTITY:--}"')
 
     # An ad-hoc signature has no certificate to timestamp with.
     timestamp=()
@@ -138,77 +147,61 @@ sign-bundle:
         "${timestamp[@]+"${timestamp[@]}"}" \
         --sign "$identity" "$app"
     codesign --verify --deep --strict "$app"
+    tools/verify-bundle "$app" --signed --check-helpers
 
 # Notarize Torchsnap.app and staple the ticket; skipped for ad-hoc or credential-less runs (macOS)
 [macos]
-notarize-app:
+notarized-bundle: signed-bundle
     #!/usr/bin/env bash
     set -euo pipefail
 
     app="{{ BUNDLE_OUT }}/Torchsnap.app"
-    [ -d "$app" ] || { echo "no bundle at $app, run \`just bundle\` first" >&2; exit 1; }
 
     # The notary service takes a zip, a zip cannot carry the ticket, so
     # the ticket is stapled to the app itself.
     zip="$(mktemp -d)/Torchsnap.zip"
     trap 'rm -rf "$(dirname "$zip")"' EXIT
     ditto -c -k --keepParent "$app" "$zip"
-    tools/notarize "$zip" --staple "$app"
+    tools/with-release-env tools/notarize "$zip" --staple "$app"
 
-# The styled DMG of an app bundle (ADR 0024). The layout is in
+# The styled DMG of the bundle (ADR 0024). The layout is in
 # `packaging/macos/dmg-settings.py`; `tools/build-dmg` runs dmgbuild
-# through uv. `dmg` only builds the image; `sign-dmg` and `notarize-dmg`
-# sign it and get it notarized, and `signed-dmg` runs the whole chain
-# from the bundle to a DMG that Gatekeeper opens without a warning.
+# through uv. It copies whatever state the bundle is in, so `signed-dmg`
+# builds it after `notarized-bundle`.
 
-# Build the styled DMG of the unsigned bundle (`just bundle` makes it) (macOS)
+# Build the styled DMG of the bundle, signed and notarized if a recipe before it did that (macOS)
 [macos]
-dmg app="target/bundle/Torchsnap.app" out="target/bundle/Torchsnap.dmg":
-    tools/build-dmg --app "{{app}}" --out "{{out}}"
+dmg: bundle
+    tools/build-dmg --app "{{ BUNDLE_OUT }}/Torchsnap.app" --out "{{ BUNDLE_OUT }}/Torchsnap.dmg"
 
-# Sign a DMG with the Developer ID in APPLE_SIGNING_IDENTITY (macOS)
+# `signed-dmg` is the one recipe that always needs a Developer ID. This
+# check comes first among its dependencies, so a missing credential file
+# or an ad-hoc identity fails before the release build starts.
 [macos]
-sign-dmg dmg="target/bundle/Torchsnap.dmg":
+[private]
+require-developer-id:
     #!/usr/bin/env bash
     set -euo pipefail
 
-    [ -f "{{dmg}}" ] || { echo "no DMG at {{dmg}}, run \`just dmg\` first" >&2; exit 1; }
+    identity=$(tools/with-release-env bash -c 'printf %s "${APPLE_SIGNING_IDENTITY:--}"')
+    if [ "$identity" = "-" ]; then
+        echo "signed-dmg needs a Developer ID in APPLE_SIGNING_IDENTITY or in the release file, see README, 'Releasing'" >&2
+        exit 1
+    fi
+
+# Sign the DMG with the Developer ID and notarize it; the bundle in it is signed and notarized too (macOS)
+[macos]
+signed-dmg: require-developer-id notarized-bundle dmg
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    dmg="{{ BUNDLE_OUT }}/Torchsnap.dmg"
+    identity=$(tools/with-release-env bash -c 'printf %s "${APPLE_SIGNING_IDENTITY:--}"')
+
     # Gatekeeper ignores an ad-hoc signature on a disk image, so a DMG is
     # only worth signing with a Developer ID.
-    identity="${APPLE_SIGNING_IDENTITY:--}"
-    [ "$identity" != "-" ] || { echo "sign-dmg needs a Developer ID in APPLE_SIGNING_IDENTITY" >&2; exit 1; }
-    codesign --force --timestamp --sign "$identity" "{{dmg}}"
-    codesign --verify --strict "{{dmg}}"
-
-# Notarize a signed DMG, staple its ticket and check that Gatekeeper accepts it (macOS)
-[macos]
-notarize-dmg dmg="target/bundle/Torchsnap.dmg":
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    [ -f "{{dmg}}" ] || { echo "no DMG at {{dmg}}, run \`just dmg\` first" >&2; exit 1; }
-    tools/notarize "{{dmg}}" --staple "{{dmg}}"
-    grep -q 'source=Notarized Developer ID' < <(spctl -a -vv -t open --context context:primary-signature "{{dmg}}" 2>&1) \
-        || { echo "Gatekeeper does not accept {{dmg}} as notarized" >&2; exit 1; }
-    xcrun stapler validate -q "{{dmg}}" || { echo "{{dmg}} has no stapled ticket" >&2; exit 1; }
-
-# Build, sign and notarize the bundle and its DMG from the working tree, with the credentials of release.env (macOS)
-[macos]
-signed-dmg:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    # `tools/with-release-env` gives the credentials to the steps that
-    # sign or notarize, so the build never sees the passwords or the
-    # updater key's path, as in `release-build`.
-    env_file="{{ RELEASE_ENV }}"
-    [ -f "$env_file" ] || { echo "$env_file not found (see README, 'Releasing')" >&2; exit 1; }
-    with_credentials() { tools/with-release-env "$@"; }
-
-    just bundle
-    with_credentials just sign-bundle
-    with_credentials just notarize-app
-    just dmg
-    with_credentials just sign-dmg
-    with_credentials just notarize-dmg
-    echo "Signed and notarized: {{ BUNDLE_OUT }}/Torchsnap.dmg ($(shasum -a 256 "{{ BUNDLE_OUT }}/Torchsnap.dmg" | cut -d' ' -f1))"
+    codesign --force --timestamp --sign "$identity" "$dmg"
+    codesign --verify --strict "$dmg"
+    tools/with-release-env tools/notarize "$dmg" --staple "$dmg"
+    tools/check-notarized "$dmg"
+    echo "Signed and notarized: $dmg ($(shasum -a 256 "$dmg" | cut -d' ' -f1))"

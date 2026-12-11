@@ -284,28 +284,31 @@ copy signed with `get-task-allow`; [Profiling with
 Instruments](docs/development.md#profiling-with-instruments) has the
 commands.
 
-`just sign-bundle` signs the bundle with the hardened runtime and the
-entitlements in `packaging/macos/Entitlements.plist`, which gadget code
-needs to run under the hardened runtime (ADR 0017). It signs with
-`APPLE_SIGNING_IDENTITY`, or ad-hoc (`-`) when that is not set.
-`just notarize-app` then notarizes the app and staples the ticket.
+The signing recipes build on each other, so each one builds and does
+what the ones before it do. `just signed-bundle` builds the bundle and
+signs it with the hardened runtime and the entitlements in
+`packaging/macos/Entitlements.plist`, which gadget code needs to run
+under the hardened runtime (ADR 0017). It signs with
+`APPLE_SIGNING_IDENTITY`, or ad-hoc (`-`) when that is not set, and
+checks the result with `tools/verify-bundle --signed --check-helpers`.
+`just notarized-bundle` then notarizes the app and staples the ticket.
 `just dmg` builds the styled DMG from the bundle with `tools/build-dmg`.
 The tool runs dmgbuild through uv, with the versions pinned in the
 script, and neither signs nor notarizes. The window layout is
 `packaging/macos/dmg-settings.py` and the background picture is
-`assets/dmg-background/dmg-background.tiff`. `just sign-dmg` signs a
-DMG with the Developer ID, and `just notarize-dmg` notarizes it, staples
-the ticket and checks that Gatekeeper accepts it. `just release-build`
-does the same in its own steps.
+`assets/dmg-background/dmg-background.tiff`.
 
 `just signed-dmg` builds a DMG to hand out from the working tree, on any
-branch: it runs `bundle`, `sign-bundle`, `notarize-app`, `dmg`,
-`sign-dmg` and `notarize-dmg` in that order, with the credentials of the
-release file (`~/.config/torchsnap/release.env`, or
-`TORCHSNAP_RELEASE_ENV`) loaded only for the signing and notarizing
-steps. It stages nothing and publishes nothing; the DMG is
-`target/bundle/Torchsnap.dmg` and reports the version in
-`crates/torchsnap-app/Cargo.toml`.
+branch: it builds the bundle, signs and notarizes it, builds the DMG
+from it, signs and notarizes the DMG and checks with
+`tools/check-notarized` that Gatekeeper accepts the DMG and the app in
+it. It needs a Developer ID and fails before the build starts without
+one. The credentials come from the release file
+(`~/.config/torchsnap/release.env`, or `TORCHSNAP_RELEASE_ENV`) and are
+loaded only for the signing and notarizing steps. It stages nothing and
+publishes nothing; the DMG is `target/bundle/Torchsnap.dmg` and reports
+the version in `crates/torchsnap-app/Cargo.toml`. `just release-build`
+makes its DMG the same way.
 
 Sign anything meant for other people. An unsigned bundle fails
 `syspolicy_check distribution` with the fatal error "Code has no
@@ -315,8 +318,7 @@ reports a downloaded copy as damaged.
 ### Ad-hoc signing
 
 ```sh
-just bundle
-just sign-bundle
+just signed-bundle
 ```
 
 No Apple account is involved. Users who download the DMG in a browser
@@ -328,8 +330,8 @@ for an administrator password.
 
 Notarization needs a paid Apple Developer account and a
 "Developer ID Application" certificate. With the variables below set,
-`just sign-bundle` signs with the Developer ID instead of ad-hoc, and
-`just notarize-app` and `tools/notarize` submit to Apple's notary
+`just signed-bundle` signs with the Developer ID instead of ad-hoc, and
+`just notarized-bundle` and `tools/notarize` submit to Apple's notary
 service and staple the ticket. Without credentials, or with an ad-hoc
 identity, they skip the submission and say so. `just release-build`
 runs all of this (see [Releasing](#releasing)).
