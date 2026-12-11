@@ -6,7 +6,7 @@ tags: [linux]
 ---
 # Make the launcher display work on Linux
 
-On GNOME on Wayland the launcher works since 2026-12-11 (ADR 83): it opens as a `WindowKind::Dialog` window without a parent (`DialogOverlay` in `crates/torchsnap-platform/src/linux/overlay.rs`), which Mutter centres and gives the focus, and it closes on focus loss. What remains is the user docs, two checks that the VM could not do, and the warnings the auxiliary windows log on Linux.
+On GNOME on Wayland the launcher works since 2026-12-11 (ADR 83): it opens as a `WindowKind::Dialog` window without a parent (`DialogOverlay` in `crates/torchsnap-platform/src/linux/overlay.rs`), which Mutter centres and gives the focus, and it closes on focus loss. What remains is the user docs and two checks that the VM could not do.
 
 ## Decisions
 
@@ -32,13 +32,11 @@ GNOME Shell 51 on Fedora 45, one 1920x1080 display, 2026-12-11, with a debug bui
 - **User docs** (torchsnap-docs, branch `next`): the GNOME limits of the decisions above, and how to set up the shortcut in Settings > Keyboard > Custom Shortcuts with the command `torchsnap`. GNOME binds Super+Space to switching the input source by default, and a custom binding of it fails until that one is removed.
 - **Two displays.** The VM has one output (`virtio-vga` in `tools/linux-vm/vm`), so the refit was not tried: the first fit takes the tallest display, and the registry places the dialog again when the window's display has a lower work area (`refit_when_the_display_shrinks` in `crates/torchsnap-app/src/shell/registry.rs`, tested only through `refit_panel`). Also open: on which monitor Mutter centres the dialog.
 - **Alt-Tab.** Whether the dialog shows in Alt-Tab was not checked: `vm key alt+tab` releases the keys after the 100 ms QEMU holds them by default, before a screenshot can show the switcher.
-- **Warnings.** `AuxiliaryWindow` is the unsupported one on Linux, so each titled window logs "`AuxiliaryWindow::set_collection_behavior` is not supported" and the same for `set_close_enabled` (`prepare_auxiliary` and `set_close_enabled` in `crates/torchsnap-app/src/shell/present.rs`).
 
 ## Done when
 
 - The user docs name the GNOME limits and how to set up the shortcut.
 - The launcher on two displays is checked and recorded here or in the docs.
-- The auxiliary windows open on Linux without a warning.
 
 ## Relations
 
