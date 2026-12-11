@@ -65,6 +65,12 @@ torchsnap-ui = { path = "../torchsnap-ui" }
 torchsnap-updates = { path = "../torchsnap-updates" }
 torchsnap-ui-kit = { version = "0.15.0", path = "../../gadgets/ui-kit" }
 
+# `gpui_platform` forwards `wayland` and `x11` to `gpui_platform_linux`,
+# which builds no windowing backend without them: `current_platform`
+# then returns the headless platform and the app opens no window.
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { workspace = true, features = ["wayland", "x11"] }
+
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
