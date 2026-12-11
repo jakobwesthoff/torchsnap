@@ -334,7 +334,7 @@ A replace that raises a limit does not name the old value.
 - The per-call directories, the fixed `PATH` and the inherited
   `__CF_USER_TEXT_ENCODING` are chosen for macOS; other platforms have
   their own open decision in todo
-  `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`.
+  `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`.
 
 - Homebrew tools work from both Homebrew prefixes without absolute
   paths in the manifest, so one manifest covers Intel and Apple silicon

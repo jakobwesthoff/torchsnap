@@ -1,11 +1,12 @@
 ---
-title: "Install updates in place on Linux and Windows"
+title: "Install updates in place on Linux"
 kind: feature
 component: platform
 horizon: someday
 origin: implementation
+tags: [linux]
 ---
-# Install updates in place on Linux and Windows
+# Install updates in place on Linux
 
 Torchsnap updates itself on macOS through an own client of the feed at
 `https://torchsnap.app/updates/latest.json` (ADR 0025; the feed and its
@@ -13,9 +14,10 @@ format are those of ADR 0025). The feed carries one platform entry,
 `darwin-aarch64`, and the engine is macOS only: it tries darwin keys in
 `crates/torchsnap-updates/src/feed.rs`, and `crates/torchsnap-platform/src/unsupported/bundle.rs`
 refuses the install. This todo holds what was found about installing updates
-on Linux and Windows while building the macOS updater. The first Linux
-release only checks and notifies with a download link (the todo "Check for
-updates on Linux and notify with a download link").
+on Linux while building the macOS updater. The first Linux release only checks
+and notifies with a download link (the todo "Check for updates on Linux and
+notify with a download link"). The Windows half moved to its own todo on
+2026-12-11.
 
 ## Decisions
 
@@ -24,7 +26,7 @@ updates on Linux and notify with a download link").
 
 ## Revisit when
 
-The first Linux release is out, or a Windows release is prepared.
+The first Linux release is out.
 
 ## Linux
 
@@ -36,12 +38,6 @@ The first Linux release is out, or a Windows release is prepared.
   notifies and links to the download page for those formats.
 - The welcome window's update question would then read "tell me about
   new versions" for the package formats.
-
-## Windows
-
-- The own client needs a Windows `BundleInstaller` and a package format
-  first. MSI and NSIS installers offer install modes (`passive`, `basicUi`,
-  `quiet`) that a Windows installer would have to choose from.
 
 ## What the macOS updater already has
 

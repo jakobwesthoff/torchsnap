@@ -195,7 +195,7 @@ pub enum Containment {
 /// On a case-sensitive file system this can only report `Inside` for a
 /// path that is not, which errs toward denying. Other platforms need
 /// their own choice (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 pub fn lies_within(candidate: &Path, area: &Path) -> Containment {
     let (candidate, area) = match (
         resolve_for_comparison(candidate),

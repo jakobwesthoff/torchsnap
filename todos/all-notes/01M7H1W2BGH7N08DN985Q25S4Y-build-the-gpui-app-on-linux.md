@@ -34,7 +34,7 @@ The first Linux build of the tests (2026-11-25) switched these macOS-only parts 
 ## Open questions
 
 - Two clipboard storage tests in `crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`, `opening_the_state_survives_a_sweep_that_fails` and `a_file_that_cannot_be_deleted_does_not_keep_its_entry`, failed in the Linux arm64 build container of the Tauri-era testbed. They make a shard directory 0o555 and expect a failed delete, but the container ran as root, which can delete there (hypothesis, not checked). Check whether they pass as an unprivileged user and as root on the VM, and if not, make the failure permission-independent or skip them as root with a message.
-- Whether CI's `portable` job grows to `torchsnap-ui` and `torchsnap-app` once the build guide lists the system packages (the todo "Extend CI with full app builds on Linux and Windows and release builds on tag push" holds the job's state).
+- Whether CI's `portable` job grows to `torchsnap-ui` and `torchsnap-app` once the build guide lists the system packages (the todo "Extend CI with full app builds on Linux and release builds on tag push" holds the job's state).
 
 The Tauri-era testbed (`tools/linux-testbed/` and the docs and tests that go with it, never on main) stays attached to this todo as one diff of its 49 commits against main of 2026-10-24 (`linux-testbed-2026-10-24.patch`, 780 KB, apply with `git apply` on a checkout of `99edde34c`). The VM of the plan replaces it as the test desktop.
 

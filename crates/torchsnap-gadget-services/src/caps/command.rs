@@ -540,7 +540,7 @@ impl PreparedRun {
 /// the log file with the gadgets' records. Where these directories lie
 /// is the platform's choice in `AppDirs`. How confinement works beyond
 /// them on other platforms is open (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 #[derive(Debug, Clone)]
 struct WritableAreas {
     own: Vec<OwnDir>,
@@ -859,7 +859,7 @@ fn rule_cwd_denied(root: &std::path::Path, reason: &str) -> CommandCapError {
 // it is the shared `/tmp`. The 0700 mode and the chmod-then-remove
 // cleanup rely on Unix permissions. Other platforms need their
 // own choice (todo
-// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 // =========================================================
 
 const SPAWN_DIR_PREFIX: &str = "torchsnap-command-";
@@ -1129,7 +1129,7 @@ fn checked_path_value(
 /// silicon (`/opt/homebrew/bin`) Macs, where the command-line tools
 /// gadgets run are usually installed. Other platforms need their own
 /// list (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 const COMMAND_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin";
 
 /// The file a child started as `binary` runs, with every link resolved:
@@ -1184,7 +1184,7 @@ fn is_executable_file(path: &std::path::Path) -> bool {
 /// `__CF_USER_TEXT_ENCODING` is macOS-specific: CoreFoundation reads
 /// the default text encoding from it. Other platforms need their own
 /// choice (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 fn is_inherited_env_key(key: &std::ffi::OsStr) -> bool {
     let Some(key) = key.to_str() else {
         return false;

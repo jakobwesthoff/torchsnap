@@ -117,7 +117,7 @@ impl CommandPermissionDef {
         // the working directory, which the guest may choose, so it could
         // pick which program runs. macOS-specific: only `/` starts an
         // absolute path; other platforms need their own rule (todo
-        // `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+        // `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
         let is_bare_name =
             !self.binary.contains(['/', '\\']) && self.binary != "." && self.binary != "..";
         if !(self.binary.starts_with('/') || is_bare_name) {
@@ -376,7 +376,7 @@ fn validate_argv_location(
 ///
 /// macOS-specific: only `/`-anchored paths with `/` separators are
 /// accepted. Other platforms need their own choice (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 fn validate_rule_root(
     root: &str,
     rule_index: usize,
@@ -691,7 +691,7 @@ const REJECTED_ENV_KEYS: &[&str] = &[
 /// Key prefixes a rule can never declare, compared case-insensitively.
 /// `DYLD_` is the macOS dynamic loader and `LD_` its Linux twin; other
 /// platforms need their own entries (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 /// `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>` set git configuration
 /// such as `core.pager`, and `npm_config_*` sets npm's.
 const REJECTED_ENV_KEY_PREFIXES: &[&str] = &[
@@ -806,7 +806,7 @@ fn validate_fixed_env_value(
 /// macOS-specific: splitting at `:` fits Unix path lists but would cut
 /// a Windows drive letter off its path. Other platforms need their own
 /// separators (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`).
+/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
 pub fn path_tokens(value: &str) -> Vec<&str> {
     if let Some((scheme, rest)) = value.split_once("://")
         && !scheme.is_empty()

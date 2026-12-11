@@ -71,7 +71,7 @@ Decided by Jakob on 2026-12-10.
 - On Linux, `settings.json` lies outside the app data directory that the
   command capability keeps a gadget's rules out of. How command
   confinement works on Linux is open in todo
-  `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux-and-windows.md`.
+  `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`.
 - On a system without a state directory (Windows), `AppDirs::resolve`
   fails. Windows is not a target.
 - Tools and tests that seed a profile write `settings.json` to

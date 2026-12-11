@@ -22,4 +22,4 @@ On Linux x86_64 the app reads the feed entry for Linux, tells the user that a ne
 
 - Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
 - Relates to: [Build, bundle and verify a Linux release](01M9FYQ1AQRSPYT5TRHR0ADQ75-build-bundle-and-verify-a-linux-release.md), the feed entry
-- Relates to: [Install updates in place on Linux and Windows](01KMH1AH0J1C2CX7PA39RMP7K0-install-updates-in-place-on-linux-and-windows.md), the install half, which stays open
+- Relates to: [Install updates in place on Linux](01KMH1AH0J1C2CX7PA39RMP7K0-install-updates-in-place-on-linux.md), the install half, which stays open
