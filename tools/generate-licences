@@ -24,6 +24,7 @@
 # Usage:
 #   tools/generate-licences --out <file> [--config <about.toml>]
 #       [--app-manifest <Cargo.toml>] [--gadgets-manifest <Cargo.toml>]
+#       [--app-target <triple>]
 #
 
 import argparse
@@ -37,13 +38,25 @@ import tempfile
 REPO = pathlib.Path(__file__).resolve().parent.parent
 LICENCES = REPO / "packaging/licences"
 
-# The native target of the shipped app and the target of the gadgets.
-APP_TARGET = "aarch64-apple-darwin"
+# The gadgets are WASM components on every platform.
 GADGET_TARGET = "wasm32-wasip2"
 
 
 class GenerateError(Exception):
     pass
+
+
+def host_triple():
+    """The target the app is built for: the one of the machine that bundles it.
+
+    The licences differ per platform because the crates behind
+    `cfg(target_os)` do, so the app part must follow the bundle's target.
+    """
+    report = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True)
+    for line in report.stdout.splitlines():
+        if line.startswith("host: "):
+            return line.removeprefix("host: ")
+    raise GenerateError("`rustc -vV` names no host triple")
 
 
 def pinned_version():
@@ -80,11 +93,11 @@ def run_about(manifest, target, config, workspace, out):
         raise GenerateError(f"cargo about failed for {manifest}:\n{result.stderr}")
 
 
-def generate(out, config, app_manifest, gadgets_manifest):
+def generate(out, config, app_manifest, gadgets_manifest, app_target):
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="licences-") as scratch:
         scratch = pathlib.Path(scratch)
-        run_about(app_manifest, APP_TARGET, config, False, scratch / "app.txt")
+        run_about(app_manifest, app_target, config, False, scratch / "app.txt")
         run_about(gadgets_manifest, GADGET_TARGET, config, True, scratch / "gadgets.txt")
         text = (
             "Licences of the Rust crates in Torchsnap\n\n"
@@ -112,10 +125,19 @@ def main():
     parser.add_argument(
         "--gadgets-manifest", type=pathlib.Path, default=REPO / "gadgets/Cargo.toml"
     )
+    parser.add_argument(
+        "--app-target", help="target triple of the app part (default: the host's)"
+    )
     args = parser.parse_args()
     try:
         check_cargo_about()
-        generate(args.out, args.config, args.app_manifest, args.gadgets_manifest)
+        generate(
+            args.out,
+            args.config,
+            args.app_manifest,
+            args.gadgets_manifest,
+            args.app_target or host_triple(),
+        )
     except GenerateError as error:
         print(f"generate-licences: {error}", file=sys.stderr)
         return 1

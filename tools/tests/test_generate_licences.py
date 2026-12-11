@@ -7,12 +7,14 @@
 # fixture crates without dependencies, so they need no network; they
 # skip when the pinned cargo-about is not installed.
 
+import importlib.machinery
 import pathlib
 import re
 import shutil
 import subprocess
 import tempfile
 import tomllib
+import types
 import unittest
 
 from bundle_fixtures import MANIFEST, REQUIRED, manifest_entries, recipe_dependencies
@@ -194,6 +196,18 @@ class GenerateTest(unittest.TestCase):
             self.assertIsNotNone(listed.search(app), name + " in the app part")
 
 class ToolArgumentsTest(unittest.TestCase):
+    def test_the_app_target_defaults_to_the_host_triple(self):
+        loader = importlib.machinery.SourceFileLoader("generate_licences", str(TOOL))
+        module = types.ModuleType(loader.name)
+        module.__file__ = str(TOOL)
+        loader.exec_module(module)
+        report = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True)
+        self.assertIn("host: " + module.host_triple() + "\n", report.stdout)
+
+    def test_the_app_target_can_be_chosen(self):
+        result = subprocess.run([str(TOOL), "--help"], capture_output=True, text=True)
+        self.assertIn("--app-target", result.stdout)
+
     def test_a_missing_cargo_about_is_reported_with_the_install_command(self):
         result = subprocess.run(
             [str(TOOL), "--out", "/dev/null"],
