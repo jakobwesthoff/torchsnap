@@ -7,8 +7,8 @@ use super::*;
 #[test]
 fn the_crash_file_is_crash_log_in_the_directory() {
     assert_eq!(
-        crash_file(Path::new("/data/app.torchsnap")),
-        Path::new("/data/app.torchsnap/crash.log")
+        crash_file(Path::new("/home/ada/.local/state/app.torchsnap")),
+        Path::new("/home/ada/.local/state/app.torchsnap/crash.log")
     );
 }
 

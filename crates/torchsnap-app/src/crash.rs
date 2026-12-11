@@ -4,8 +4,8 @@
 
 //! The panic hook and `crash.log`.
 //!
-//! A panic that ends the process writes `<app data dir>/crash.log`, one
-//! report for the last crash. It is a plain text file that a person can
+//! A panic that ends the process writes `<log dir>/crash.log`, next to the
+//! log file, one report for the last crash. It is a plain text file that a person can
 //! attach to a bug report. The console shows a note about it the next
 //! time it opens (LG1 design 8.5, owned by the console package), and only
 //! while the console setting is on: the file itself is written regardless,
@@ -319,12 +319,12 @@ fn install_with(dir: PathBuf, stack_text: fn(&Stack) -> String) {
     }));
 }
 
-/// [`install`] for the app's own data directory. Without a resolvable
-/// home directory there is nowhere to write, which is logged and leaves
-/// the default panic behaviour.
-pub fn install_in_app_data(identifier: &str) {
+/// [`install`] for the app's log directory, where the console looks for
+/// the report. Without a resolvable home directory there is nowhere to
+/// write, which is logged and leaves the default panic behaviour.
+pub fn install_in_log_dir(identifier: &str) {
     match torchsnap_base::app_dirs::AppDirs::resolve(identifier) {
-        Ok(dirs) => install(dirs.app_data_dir),
+        Ok(dirs) => install(dirs.log_dir),
         Err(error) => log::warn!("crash.log cannot be written: {error:#}"),
     }
 }

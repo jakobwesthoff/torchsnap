@@ -9,7 +9,7 @@ tags: [gpui-rewrite, logging, ux]
 
 Found in the beta-gaps audit of 2026-12-02 (item 6, crash and bug-report path for testers). A tester who hits a problem today has no defined way to tell us. The facts, read in the code:
 
-- The panic hook (`crates/torchsnap-app/src/crash.rs`) writes `crash.log` into the app data directory, one report for the last crash.
+- The panic hook (`crates/torchsnap-app/src/crash.rs`) writes `crash.log` into the log directory (`~/Library/Logs/Torchsnap/` on macOS, next to the log file), one report for the last crash. Versions up to 0.18.0-beta.1 wrote it into the app data directory.
 - A note about `crash.log` shows only in the developer console, and only while the console setting is on.
 - Nothing prompts the user and nothing uploads a report.
 - A hard abort (for example an abort inside wasmtime) never reaches the panic hook, so no `crash.log` exists for it. Only the log file helps then.

@@ -204,11 +204,12 @@ pub(crate) fn recovered_settings(cx: &App) -> Option<PathBuf> {
         .map(|recovery| recovery.0.clone())
 }
 
-/// The data directory and the settings store of the open store step,
-/// for the console step that runs before core starts.
+/// The log directory, which holds `crash.log` and `crash.seen`, and the
+/// settings store of the open store step, for the console step that runs
+/// before core starts.
 pub(super) fn opened_parts(cx: &App) -> Option<(PathBuf, Arc<dyn SettingsStore>)> {
     let (dirs, store) = cx.try_global::<OpenedStore>()?.0.as_ref()?.as_ref().ok()?;
-    Some((dirs.app_data_dir.clone(), Arc::clone(store)))
+    Some((dirs.log_dir.clone(), Arc::clone(store)))
 }
 
 /// The data directory and the settings store `start` took, for the steps
@@ -294,6 +295,7 @@ pub fn start(
         settings: Arc::clone(&settings),
     });
     let app_cache_dir = dirs.app_cache_dir.clone();
+    let log_dir = dirs.log_dir.clone();
     // The directories gadget provisioning resolves command rules against,
     // so a review refuses the rules loading would refuse.
     let platform_paths = Arc::new(PlatformPaths {
@@ -420,7 +422,7 @@ pub fn start(
     });
     let console: Arc<dyn ConsolePort> = match cx.try_global::<ConsoleHandle>() {
         Some(handle) => handle.0.clone(),
-        None => Arc::new(CoreConsole::new(collector, app_data_dir.clone())),
+        None => Arc::new(CoreConsole::new(collector, log_dir)),
     };
     let launcher: Arc<dyn LauncherPort> = Arc::new(CoreLauncher::new(
         Arc::clone(&host),

@@ -762,7 +762,8 @@ fn mirror_into(logger: &'static Logger, collector: &torchsnap_base::console::Col
 }
 
 /// [`attach_file`] for the app's log directory, in release builds only:
-/// debug builds log to stderr and keep the user's Logs folder clean.
+/// debug builds log to stderr and write no log file there. The panic hook
+/// writes `crash.log` into the same directory in every build.
 pub fn attach_file_in_app_logs(identifier: &str) {
     if cfg!(debug_assertions) {
         return;

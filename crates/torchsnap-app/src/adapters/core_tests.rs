@@ -231,6 +231,21 @@ fn the_open_store_step_hands_the_moved_file_on(cx: &mut gpui::TestAppContext) {
     });
 }
 
+/// The panic hook writes `crash.log` into the log directory, so the
+/// console reads it, and writes `crash.seen`, there.
+#[gpui::test]
+fn the_console_step_gets_the_log_directory_for_the_crash_report(cx: &mut gpui::TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dirs = dirs_in(&dir);
+    let (store, _) = open_store_in(&dirs, false).expect("opens");
+
+    cx.update(|cx| {
+        cx.set_global(OpenedStore(Some(Ok((dirs.clone(), store)))));
+        let (crash_dir, _) = opened_parts(cx).expect("the store opened");
+        assert_eq!(crash_dir, dirs.log_dir);
+    });
+}
+
 #[test]
 fn a_broken_settings_file_stops_the_start() {
     let dir = tempfile::tempdir().expect("tempdir");

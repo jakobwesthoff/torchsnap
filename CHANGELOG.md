@@ -26,7 +26,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Running the `torchsnap` binary again while Torchsnap runs toggles the
   launcher as the global shortcut does, where it used to only show it. A
   first start without arguments still shows nothing.
-
 - The control socket moved to
   `~/Library/Application Support/app.torchsnap/run/control.sock`, next to
   the socket that hands a second start to the running Torchsnap. A test
@@ -37,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A second start no longer replaces a running Torchsnap that does not
   answer within five seconds. It says on stderr that it cannot reach the
   running one and exits, so two instances never share a profile.
+- A crash writes `crash.log` into `~/Library/Logs/Torchsnap/`, next to
+  the log file. A `crash.log` and a `crash.seen` that an earlier version
+  left in `~/Library/Application Support/app.torchsnap/` are no longer
+  read, and you can delete them.
 
 ## [0.18.0-beta.1] - 2026-12-10
 

@@ -478,9 +478,12 @@ stderr.
 
 ## Crash log
 
-A panic that ends the process writes `crash.log` in the app data directory,
-`~/Library/Application Support/app.torchsnap/crash.log` (below the profile
-directory as `data/app.torchsnap/crash.log` under `TORCHSNAP_PROFILE_DIR`).
+A panic that ends the process writes `crash.log` in the log directory, next
+to the log file: `~/Library/Logs/Torchsnap/crash.log` on macOS,
+`~/.local/state/app.torchsnap/crash.log` by default on Linux, and
+`logs/crash.log` below the profile directory under `TORCHSNAP_PROFILE_DIR`.
+Its marker `crash.seen` lies beside it. Debug builds write it too, though
+they write no log file.
 The file is written whether the console is on or off, and only the last
 crash is kept. A panic that the code recovers from is no crash: it writes
 no `crash.log` and leaves an error record instead (see below). The file

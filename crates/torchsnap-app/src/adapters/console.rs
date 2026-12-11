@@ -31,7 +31,7 @@ const SEEN_FILE: &str = "crash.seen";
 #[derive(Clone)]
 pub struct CoreConsole {
     collector: Collector,
-    /// The app data directory with `crash.log` and `crash.seen`.
+    /// The log directory with `crash.log` and `crash.seen`.
     dir: PathBuf,
 }
 
