@@ -275,7 +275,7 @@ only a disk-cached compiled artifact, not a live store.
    gadget's WASM bytes via the `GadgetSource`, and creates a
    `CachedComponent` that compiles the bytes, serializes the compiled
    artifact to disk at
-   `<app_data_dir>/gadget-home/<gadget-id>/compile-cache/<blake3>.<engine_hash>.cwasm`,
+   `<app_cache_dir>/compile-cache/<gadget-id>/<blake3>.<engine_hash>.cwasm`,
    then drops the heap allocation and re-loads via `deserialize_file`
    (mmap-backed). Broken components fail fast at startup rather than
    on first enable.
@@ -493,8 +493,8 @@ a bounded buffer for the developer console and takes nothing while the
 setting `dev_console.enabled` is off, which is the default. A release
 build also writes records from the level of the setting `log_file.level`
 (`warn` by default), with their fields,
-durations and stacks, to `~/Library/Logs/Torchsnap/torchsnap.log`, and a panic that ends the process
-writes `crash.log` to the app data directory. [`docs/api/logging-system.md`](../api/logging-system.md)
+durations and stacks, to `torchsnap.log` in the log directory (`~/Library/Logs/Torchsnap/` on macOS), and a panic that ends the process
+writes `crash.log` to the same directory. [`docs/api/logging-system.md`](../api/logging-system.md)
 has the record model, the host events, the limits and the file formats.
 
 ## SDK ergonomics

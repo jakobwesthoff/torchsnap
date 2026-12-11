@@ -70,6 +70,19 @@ fn without_an_override_the_directories_are_the_platforms() {
 }
 
 #[test]
+fn a_gadget_keeps_its_compiled_code_in_the_app_cache_directory() {
+    let app_cache_dir = Path::new("/home/ada/.cache/app.torchsnap");
+
+    assert_eq!(
+        compile_cache_dir(
+            app_cache_dir,
+            &torchsnap_gadget_manifest::test_support::gid("calculator")
+        ),
+        Path::new("/home/ada/.cache/app.torchsnap/compile-cache/calculator")
+    );
+}
+
+#[test]
 fn an_empty_profile_override_is_refused() {
     let error = AppDirs::resolve_in("app.torchsnap", Some(Path::new("")))
         .expect_err("an empty path would put the profile in the working directory");

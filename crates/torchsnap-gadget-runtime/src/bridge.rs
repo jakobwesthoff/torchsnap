@@ -846,8 +846,7 @@ impl WasmGadgetBridge {
     /// here. The `CachedComponent` compiles (or deserializes
     /// from the `compile_cache` directory) on first `acquire()`, which is
     /// triggered by `ensure_instance()` during `enable()`. The app passes
-    /// [`compile_cache_dir`](super::runtime::compile_cache_dir) of the
-    /// gadget's home.
+    /// the gadget's [`torchsnap_base::app_dirs::compile_cache_dir`].
     pub fn new(
         manifest: Manifest,
         runtime: Arc<WasmRuntime>,

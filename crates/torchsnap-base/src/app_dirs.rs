@@ -17,6 +17,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, bail};
+use torchsnap_gadget_manifest::GadgetId;
 
 /// Names a throw-away profile directory. With it set, every directory
 /// the app writes to lies inside it, the single-instance and control
@@ -133,6 +134,13 @@ impl OwnDir {
             Self::Data(path) | Self::Cache(path) | Self::Logs(path) => path,
         }
     }
+}
+
+/// Where the compiled files of `gadget_id` live:
+/// `<app cache dir>/compile-cache/<id>`. They are rebuilt from the
+/// gadget's WASM when missing, so they belong in the cache directory.
+pub fn compile_cache_dir(app_cache_dir: &Path, gadget_id: &GadgetId) -> PathBuf {
+    app_cache_dir.join("compile-cache").join(gadget_id.as_str())
 }
 
 /// [`test_instance`] for the process's own environment.

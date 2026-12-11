@@ -77,7 +77,7 @@ mod session_request_tests;
 #[cfg(test)]
 mod stdout_tests;
 
-pub use cached_component::{CachedComponent, compile_cache_dir};
+pub use cached_component::CachedComponent;
 pub use compiler::{Compiler, check_compiler};
 pub use engine::WasmRuntime;
 pub use host::fs::FileReaderEntry;

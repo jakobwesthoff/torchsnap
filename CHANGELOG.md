@@ -40,6 +40,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the log file. A `crash.log` and a `crash.seen` that an earlier version
   left in `~/Library/Application Support/app.torchsnap/` are no longer
   read, and you can delete them.
+- The compiled code of gadgets lives in
+  `~/Library/Caches/app.torchsnap/compile-cache/`, so after the update
+  Torchsnap compiles each gadget once more. The `compile-cache` folders
+  an earlier version left in
+  `~/Library/Application Support/app.torchsnap/gadget-home/<gadget>/` are
+  no longer used, and you can delete them.
 
 ## [0.18.0-beta.1] - 2026-12-10
 

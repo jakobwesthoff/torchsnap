@@ -40,12 +40,6 @@ use torchsnap_base::console::{Level, Log, Operation};
 use torchsnap_gadget_services::gadget_source::source::GadgetSource;
 use torchsnap_gadget_services::host_api::gadget_contract::GadgetMessage;
 
-/// Where the compiled files of a gadget live: `compile-cache` in the
-/// gadget's home.
-pub fn compile_cache_dir(gadget_home: &Path) -> PathBuf {
-    gadget_home.join("compile-cache")
-}
-
 /// Disk-backed compiled component with lazy acquire/release.
 ///
 /// Owned by `WasmGadgetBridge`, one per gadget. Construction
@@ -72,7 +66,8 @@ impl CachedComponent {
     ///
     /// The directory holds the compiled file of one WASM content: every
     /// acquire removes the other `.cwasm` files in it (see
-    /// `prune_stale_entries`). The app uses [`compile_cache_dir`].
+    /// `prune_stale_entries`). The app uses
+    /// [`torchsnap_base::app_dirs::compile_cache_dir`].
     pub fn new(
         runtime: Arc<WasmRuntime>,
         log: Log,

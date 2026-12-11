@@ -145,8 +145,9 @@ pub trait HostServices: Send + Sync + 'static {
     fn home_dir(&self) -> Result<PathBuf, HostError>;
     fn config_dir(&self) -> Result<PathBuf, HostError>;
     fn data_dir(&self) -> Result<PathBuf, HostError>;
-    /// Where the app keeps its own data (`settings.json`, databases,
-    /// user gadgets, the control socket).
+    /// Where the app keeps its own data (databases, user gadgets, the
+    /// control socket). `settings.json` lies in `<config_dir>/<identifier>`,
+    /// which on macOS is this same directory.
     fn app_data_dir(&self) -> Result<PathBuf, HostError>;
     fn app_cache_dir(&self) -> Result<PathBuf, HostError>;
     /// The directories of Torchsnap's own files, which a gadget's command

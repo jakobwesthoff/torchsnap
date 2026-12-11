@@ -769,17 +769,7 @@ fn instantiate_after_release_reacquires() {
     instance.enable().expect("guest enable");
 }
 
-// ---- Where the cache lives, and its temporary files -------
-
-#[test]
-fn the_app_keeps_the_cache_of_a_gadget_in_its_home() {
-    let home = std::path::Path::new("/data/gadget-home/calculator");
-
-    assert_eq!(
-        compile_cache_dir(home),
-        std::path::Path::new("/data/gadget-home/calculator/compile-cache")
-    );
-}
+// ---- The cache's temporary files -------
 
 /// What a cache directory of `source` holds after an acquire, sorted.
 fn names_in(dir: &std::path::Path) -> Vec<String> {

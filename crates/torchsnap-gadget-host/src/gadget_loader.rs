@@ -505,9 +505,12 @@ fn load_single_wasm_gadget(
     let runtime = Arc::clone(&ctx.runtime);
     let console = ctx.console.clone();
     let app_data_dir = ctx.app_data_dir;
-    let compile_cache = torchsnap_gadget_runtime::runtime::compile_cache_dir(
-        &app_data_dir.join("gadget-home").join(gadget_id.as_str()),
-    );
+    let app_cache_dir = ctx
+        .prov_ctx
+        .services
+        .app_cache_dir()
+        .context("resolve the app cache directory")?;
+    let compile_cache = torchsnap_base::app_dirs::compile_cache_dir(&app_cache_dir, &gadget_id);
 
     let prefix_context = prefix_context_for(ctx, source_kind, &gadget_id);
 

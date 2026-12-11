@@ -637,10 +637,11 @@ fn the_loader_compiles_with_the_compiler_it_is_given() {
     assert!(failure.ends_with("please reinstall."), "{failure}");
 }
 
-/// The loader hands the bridge the compile cache in the gadget's home, so
-/// the compiled file of an enabled gadget lands where the app keeps it.
+/// The loader hands the bridge the gadget's compile cache in the app
+/// cache directory, so the compiled file of an enabled gadget lands where
+/// the app keeps it and the gadget's home holds no regenerable files.
 #[test]
-fn an_enabled_gadget_keeps_its_compiled_file_in_the_compile_cache_of_its_home() {
+fn an_enabled_gadget_keeps_its_compiled_file_in_the_app_cache_directory() {
     let mut fixture = fixture();
     install_minimal(fixture.dir.path(), "minimal-gadget");
     load_wasm_gadgets(
@@ -663,10 +664,14 @@ fn an_enabled_gadget_keeps_its_compiled_file_in_the_compile_cache_of_its_home() 
         .retry_enable(&gid("minimal-gadget"))
         .expect("the switch is on");
 
-    let cache = fixture
-        .dir
-        .path()
-        .join("gadget-home/minimal-gadget/compile-cache");
+    let cache = torchsnap_base::app_dirs::compile_cache_dir(
+        &fixture
+            .context
+            .services
+            .app_cache_dir()
+            .expect("the test host has a cache directory"),
+        &gid("minimal-gadget"),
+    );
     let compiled: Vec<_> = std::fs::read_dir(&cache)
         .unwrap_or_else(|error| panic!("{}: {error}", cache.display()))
         .map(|entry| entry.expect("entry").file_name())
@@ -675,6 +680,13 @@ fn an_enabled_gadget_keeps_its_compiled_file_in_the_compile_cache_of_its_home() 
     assert!(
         compiled[0].to_string_lossy().ends_with(".cwasm"),
         "{compiled:?}"
+    );
+    assert!(
+        !fixture
+            .dir
+            .path()
+            .join("gadget-home/minimal-gadget/compile-cache")
+            .exists()
     );
 }
 
