@@ -12,6 +12,8 @@ Amends [19. Bound a gadget by its component imports and manifest permissions, gu
 
 Amended by [16. Give the gadget API its shape, schedule gadget work from the manifest and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-schedule-gadget-work-from-the-manifest-and-name-the-manifest-ids-and-permissions.md)
 
+Amended by [82. Keep command rules out of all of Torchsnap's own directories](0082-keep-command-rules-out-of-all-of-torchsnap-s-own-directories.md)
+
 ## Context
 
 A meaningful class of gadgets wraps a command line program: git, a package
