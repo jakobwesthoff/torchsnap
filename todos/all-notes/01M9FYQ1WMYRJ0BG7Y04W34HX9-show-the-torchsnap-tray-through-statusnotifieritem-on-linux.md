@@ -7,7 +7,7 @@ origin: discussion
 ---
 # Show the Torchsnap tray through StatusNotifierItem on Linux
 
-The `Tray` service answers `PlatformError::Unsupported` on Linux. The macOS implementation uses `tray-icon` and `muda` (`crates/torchsnap-platform/src/macos/tray.rs`), which sit in the macOS-only dependency table of `crates/torchsnap-platform/Cargo.toml` and need GTK on Linux. Decided 2026-12-10, Jakob: the first Linux release has no tray, and the StatusNotifierItem tray is step 2 of the port. Settings and Quit are launcher commands until then.
+`LinuxTray` (`crates/torchsnap-platform/src/linux/tray.rs`, `afd26c9c9`) accepts every call and shows nothing. The macOS implementation uses `tray-icon` and `muda` (`crates/torchsnap-platform/src/macos/tray.rs`), which sit in the macOS-only dependency table of `crates/torchsnap-platform/Cargo.toml` and need GTK on Linux. Decided 2026-12-10, Jakob: the first Linux release has no tray, and the StatusNotifierItem tray is step 2 of the port. Settings and Quit are launcher commands until then.
 
 ## Goal
 
