@@ -58,12 +58,31 @@ in `/usr/local/share/torchsnap-test-fonts/`
 - Check first how Zed itself shows emoji on Fedora, which may show a fix
   upstream already.
 
-## Open questions
+## Findings on Jakob's questions (2026-12-10)
 
-Open for discussion, not answered here (2026-12-10, Jakob's questions):
+Read in the crate sources of the locked versions, not run on Linux:
 
-- Can the missing COLRv1 drawing be fixed without patching GPUI?
-- Can Torchsnap use an installed emoji font that GPUI can render, detect it, and fall back to the shipped font only when there is none?
+- No fix without patching GPUI. GPUI 0.3.0 rasterises emoji with swash
+  0.2.10 (`gpui_renderer_wgpu-0.3.0/src/cosmic_text_system.rs`, about
+  line 536), and swash reads only the version 0 base-glyph and layer
+  records of `COLR` (`swash-0.2.10/src/scale/color.rs`, `layers`), plus
+  CBDT and sbix bitmaps. GPUI's hooks (`TextSystem::add_fonts`,
+  `TextStyle.font_fallbacks`, `CosmicTextSystem::new_without_system_fonts`)
+  only add or choose fonts. Upstream: zed-industries/zed#42255 ("COLRv1
+  color emoji fonts don't render properly", open, moved out of the zed
+  repository on 2026-12-09) and PR #66365 (open), which carries a COLRv1
+  painter of about 1,100 lines built on skrifa.
+- An installed font can be used first. At start, scan the system fonts
+  that cover U+1F600 (GPUI's text system already scans them with fontdb)
+  and accept one that has a `CBDT` or `sbix` table, or a `COLR` table
+  with version 0 base-glyph records (`ttf-parser` is in `Cargo.lock`).
+  Register the shipped CBDT font only when none passes, so two faces
+  named "Noto Color Emoji" never compete in cosmic-text's fallback by
+  family name. Estimated 60 to 80 lines with tests. The shipped font
+  stays in the package either way, since Fedora ships COLRv1 only.
+
+Suggested order: ship and register the CBDT font in the first release;
+the detection in step 2. Not decided yet.
 
 ## Relations
 
