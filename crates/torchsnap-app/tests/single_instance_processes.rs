@@ -5,13 +5,14 @@
 //! Two real processes on a temporary profile: the second start forwards
 //! its arguments and exits 0, a start without paths makes the first show
 //! the launcher, and a start with an archive puts a request into the
-//! first one's install queue.
+//! first one's install queue. A start whose profile leaves no usable run
+//! directory exits 1 and says why.
 //!
 //! The processes are this test binary run again with `TORCHSNAP_SI_ROLE`
 //! set, which selects a helper test below. Without the variable the
 //! helpers return at once, so a plain `cargo test` runs only the driver.
 
-#![cfg(target_os = "macos")]
+#![cfg(unix)]
 // This file's job is to start processes and read their stdout, and its
 // helper processes have no GPUI, logger or timer to use instead.
 #![expect(
@@ -32,7 +33,8 @@ use torchsnap_app::install::attach_intake_to;
 use torchsnap_app::ports::install::InstallPort;
 use torchsnap_app::single_instance::{self, LaunchAction};
 use torchsnap_install::RegisteredGadgets;
-use torchsnap_platform::PlatformSinks;
+use torchsnap_platform::ForwardedLaunch;
+use torchsnap_platform::unix::single_instance::process_instance;
 
 const ROLE: &str = "TORCHSNAP_SI_ROLE";
 const ARGS: &str = "TORCHSNAP_SI_ARGS";
@@ -46,15 +48,10 @@ fn helper_primary() {
         return;
     }
     assert_eq!(single_instance::guard(), None, "the first start is primary");
-    let sinks = PlatformSinks {
-        on_launch: Arc::new(|launch| match single_instance::route(&launch) {
-            LaunchAction::ShowLauncher => println!("action: show-launcher"),
-            LaunchAction::Open(paths) => println!("action: open {paths:?}"),
-        }),
-        ..PlatformSinks::discard()
-    };
-    // Building the platform attaches the sink to the guard's instance.
-    let _platform = torchsnap_platform::macos::platform(&sinks);
+    attach(|launch| match single_instance::route(&launch) {
+        LaunchAction::ShowLauncher => println!("action: show-launcher"),
+        LaunchAction::Open(paths) => println!("action: open {paths:?}"),
+    });
     println!("ready");
     std::thread::sleep(Duration::from_secs(20));
 }
@@ -85,15 +82,11 @@ fn helper_queue_primary() {
         Vec::new(),
         PathBuf::from("/"),
     );
-    let sinks = PlatformSinks {
-        on_launch: Arc::new(|launch| {
-            if let LaunchAction::Open(paths) = single_instance::route(&launch) {
-                open_intake::intake().push(paths);
-            }
-        }),
-        ..PlatformSinks::discard()
-    };
-    let _platform = torchsnap_platform::macos::platform(&sinks);
+    attach(|launch| {
+        if let LaunchAction::Open(paths) = single_instance::route(&launch) {
+            open_intake::intake().push(paths);
+        }
+    });
     println!("ready");
     let deadline = Instant::now() + Duration::from_secs(20);
     let mut printed = 0;
@@ -119,11 +112,28 @@ fn helper_secondary() {
         .split_whitespace()
         .map(str::to_owned)
         .collect();
-    let service = torchsnap_platform::unix::single_instance::process_instance()
-        .expect("the endpoint resolves");
+    let service = process_instance().expect("the endpoint resolves");
     let cwd = std::env::current_dir().expect("the helper has a directory");
     let code = single_instance::guard_with(&*service, args, cwd);
     std::process::exit(code.expect("the second start is secondary"));
+}
+
+/// The helper that plays any start of the app: runs the real guard and
+/// exits with its code, 0 when it would go on as the primary.
+#[test]
+fn helper_guard() {
+    if std::env::var(ROLE).as_deref() != Ok("guard") {
+        return;
+    }
+    std::process::exit(single_instance::guard().unwrap_or(0));
+}
+
+/// Hands the guard's instance the sink the app's platform bundle would,
+/// which also delivers what arrived before.
+fn attach(sink: impl Fn(ForwardedLaunch) + Send + Sync + 'static) {
+    process_instance()
+        .expect("the guard resolved the endpoint")
+        .attach(Arc::new(sink));
 }
 
 fn helper(role: &str, profile: &std::path::Path, args: &str) -> Command {
@@ -214,6 +224,27 @@ fn a_second_start_with_an_archive_puts_a_request_into_the_first_ones_queue() {
 
     primary.kill().expect("the primary ends");
     primary.wait().expect("the primary is reaped");
+}
+
+#[test]
+fn a_start_with_a_relative_profile_exits_one_and_says_why() {
+    let start = helper("guard", std::path::Path::new("relative/profile"), "")
+        .output()
+        .expect("the start runs");
+    assert_eq!(start.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&start.stderr);
+    assert!(stderr.contains("must be an absolute path"), "{stderr}");
+}
+
+#[test]
+fn a_start_whose_socket_path_is_too_long_exits_one_and_says_why() {
+    let profile = Profile::new();
+    let deep = profile.0.join("p".repeat(100));
+    let start = helper("guard", &deep, "").output().expect("the start runs");
+    assert_eq!(start.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&start.stderr);
+    assert!(stderr.contains("bytes a socket address holds"), "{stderr}");
+    assert!(!deep.exists(), "a refused start creates nothing");
 }
 
 /// A profile directory for this test, with the run directory the

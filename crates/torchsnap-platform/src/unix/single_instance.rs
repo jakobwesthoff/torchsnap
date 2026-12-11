@@ -374,10 +374,6 @@ pub fn control_socket() -> PlatformResult<PathBuf> {
 /// The process's single-instance service with `sinks.on_launch` attached,
 /// which also delivers the launches the guard buffered before this point.
 /// Without a run directory the service refuses its calls.
-#[cfg_attr(
-    not(target_os = "macos"),
-    expect(dead_code, reason = "only macOS builds a platform bundle so far")
-)]
 pub(crate) fn attached(sinks: &PlatformSinks) -> Arc<dyn SingleInstance> {
     match process_instance() {
         Ok(instance) => {

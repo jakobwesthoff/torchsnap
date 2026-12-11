@@ -23,12 +23,17 @@ The socket lies in Torchsnap's run directory, next to the socket of the
 single instance guard:
 
 - macOS: `~/Library/Application Support/app.torchsnap/run/control.sock`.
+- Linux: `$XDG_RUNTIME_DIR/app.torchsnap/control.sock`, usually
+  `/run/user/<uid>/app.torchsnap/control.sock`. Without
+  `XDG_RUNTIME_DIR` it is
+  `~/.local/share/app.torchsnap/run/control.sock`.
 - Under a test profile: `<profile>/run/control.sock` (see "Test
   instances").
 
-A socket path holds at most 103 bytes on macOS. When a path in the run
-directory is longer, for example for a user name of more than 36 bytes,
-Torchsnap does not start and says so on stderr.
+A socket path holds at most 103 bytes on macOS and 107 bytes on Linux.
+When a path in the run directory is longer, for example on macOS for a
+user name of more than 36 bytes, Torchsnap does not start and says so on
+stderr.
 
 The socket file has mode `0600`, read and write for your user only, from
 the moment it appears at this path, whatever the umask. The server
@@ -586,7 +591,7 @@ profile, so it never touches the profile of the person running the test:
 
 | Variable | Effect |
 |----------|--------|
-| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint lie in `run/` below it. Two profiles never share an endpoint, so their instances run side by side. A socket path is limited to 103 bytes on macOS, so the profile path must leave room for `/run/instance.sock` |
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`data/app.torchsnap`, `cache/app.torchsnap`, `config`). The control socket and the single-instance endpoint lie in `run/` below it. Two profiles never share an endpoint, so their instances run side by side. A socket path is limited to 103 bytes on macOS and 107 bytes on Linux, so the profile path must leave room for `/run/instance.sock` |
 | `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
 
 Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is

@@ -720,7 +720,11 @@ and takes the rest from `Platform::unsupported()`. A service whose code
 is the same on both systems lives once at the crate root and gets what
 differs as a value: `resources.rs` is the `Resources` of both, and each
 system's `platform()` passes its `InstallLayout` (`Contents/MacOS` with
-`Contents/Resources`, `bin/` with `share/torchsnap/`, ADR 78).
+`Contents/Resources`, `bin/` with `share/torchsnap/`, ADR 78). A shared
+implementation that needs Unix calls lives in `unix/<service>.rs`,
+compiled on both: the single instance guard, whose only per-system code
+is how it reads the user id of a connecting process (`getpeereid` on
+macOS, `SO_PEERCRED` on Linux).
 
 Tests build a `Fake`, take `platform()` or `main_thread()` from it and
 hand those to the code under test. `Fake::state()` scripts what the

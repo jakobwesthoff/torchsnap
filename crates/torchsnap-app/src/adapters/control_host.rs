@@ -97,28 +97,6 @@ fn follow_setting(
 }
 
 // =========================================================
-// Where the socket lives
-// =========================================================
-
-/// The control socket of the profile whose app data directory is
-/// `data_dir`. It lies in the run directory of the single-instance
-/// endpoint, which the guard created at the start. When the platform
-/// names none, the error is logged and the socket lies in `data_dir`.
-pub fn socket_location(data_dir: &Path) -> PathBuf {
-    #[cfg(target_os = "macos")]
-    {
-        torchsnap_platform::unix::single_instance::control_socket().unwrap_or_else(|error| {
-            log::error!("control: {}", Chain(&error));
-            data_dir.join("control.sock")
-        })
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        data_dir.join("control.sock")
-    }
-}
-
-// =========================================================
 // The host
 // =========================================================
 

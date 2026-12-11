@@ -11,9 +11,10 @@ use std::sync::Arc;
 use crate::{InstallLayout, Platform, PlatformSinks, ResourceLookup};
 
 /// The `Send + Sync` services of Linux.
-pub fn platform(_sinks: &PlatformSinks) -> Platform {
+pub fn platform(sinks: &PlatformSinks) -> Platform {
     Platform {
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::UNIX_PREFIX)),
+        single_instance: crate::unix::single_instance::attached(sinks),
         ..Platform::unsupported()
     }
 }

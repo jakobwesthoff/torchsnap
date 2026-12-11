@@ -400,7 +400,7 @@ pub fn start(
     spawn_settings_dispatch(&settings, Arc::clone(&notifier), Arc::clone(&host));
     let control_host = GpuiControl::new(
         main_thread,
-        control_host::socket_location(&app_data_dir),
+        crate::platform::control_socket(),
         app_data_dir.clone(),
         crate::tray::tray_id(cx),
         control_host::commands(cx),

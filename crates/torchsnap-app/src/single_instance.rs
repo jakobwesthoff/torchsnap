@@ -109,9 +109,8 @@ fn guard_reporting(
 }
 
 /// The guard for this process, over the real endpoint.
-#[cfg(target_os = "macos")]
 pub fn guard() -> Option<i32> {
-    let service = match torchsnap_platform::unix::single_instance::process_instance() {
+    let service = match crate::platform::single_instance() {
         Ok(service) => service,
         Err(error) => {
             report(&format!(
@@ -123,12 +122,6 @@ pub fn guard() -> Option<i32> {
     };
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     guard_with(&*service, std::env::args().skip(1).collect(), cwd)
-}
-
-// TODO: a Linux guard over a platform implementation of the same trait.
-#[cfg(not(target_os = "macos"))]
-pub fn guard() -> Option<i32> {
-    None
 }
 
 #[cfg(test)]

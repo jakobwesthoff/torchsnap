@@ -4,6 +4,7 @@
 
 //! Builds the platform services with the app's sinks.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +12,8 @@ use std::time::Duration;
 use gpui::{App, Application, Global};
 use torchsnap_base::app_dirs::test_instance_from_env;
 use torchsnap_platform::{
-    MainThreadPlatform, NativeWindow, Platform, PlatformSinks, SystemAppearance,
+    MainThreadPlatform, NativeWindow, Platform, PlatformResult, PlatformSinks, SingleInstance,
+    SystemAppearance,
 };
 use torchsnap_ui::theme::Theme;
 
@@ -134,6 +136,23 @@ pub fn start_accessory(application: Application) -> Application {
 }
 
 // =========================================================
+// Single instance
+// =========================================================
+
+/// The single-instance service of this process, for the guard, which runs
+/// before the application and the sinks exist. `init` later attaches the
+/// sinks to the same service.
+pub fn single_instance() -> PlatformResult<Arc<dyn SingleInstance>> {
+    native::single_instance()
+}
+
+/// The control socket of this process, in the run directory of its
+/// single-instance endpoint.
+pub fn control_socket() -> PathBuf {
+    native::control_socket()
+}
+
+// =========================================================
 // Composition
 // =========================================================
 
@@ -142,12 +161,26 @@ pub fn start_accessory(application: Application) -> Application {
 /// macOS and Linux: it is not built for other systems (ADR 78).
 #[cfg(target_os = "macos")]
 mod native {
+    use std::path::PathBuf;
     use std::sync::Arc;
 
     use gpui::{Application, WindowingRequest};
     use torchsnap_base::error::Chain;
     use torchsnap_platform::macos::appearance::MacAppearance;
-    use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
+    use torchsnap_platform::unix::single_instance;
+    use torchsnap_platform::{
+        MainThreadPlatform, Platform, PlatformResult, PlatformSinks, SingleInstance,
+        SystemAppearance,
+    };
+
+    pub(super) fn single_instance() -> PlatformResult<Arc<dyn SingleInstance>> {
+        Ok(single_instance::process_instance()?)
+    }
+
+    pub(super) fn control_socket() -> PathBuf {
+        single_instance::control_socket()
+            .expect("the guard ended the process when it found no run directory")
+    }
 
     pub(super) fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
         let platform = torchsnap_platform::macos::platform(sinks);
@@ -172,10 +205,24 @@ mod native {
 
 #[cfg(target_os = "linux")]
 mod native {
+    use std::path::PathBuf;
     use std::sync::Arc;
 
     use gpui::Application;
-    use torchsnap_platform::{MainThreadPlatform, Platform, PlatformSinks, SystemAppearance};
+    use torchsnap_platform::unix::single_instance;
+    use torchsnap_platform::{
+        MainThreadPlatform, Platform, PlatformResult, PlatformSinks, SingleInstance,
+        SystemAppearance,
+    };
+
+    pub(super) fn single_instance() -> PlatformResult<Arc<dyn SingleInstance>> {
+        Ok(single_instance::process_instance()?)
+    }
+
+    pub(super) fn control_socket() -> PathBuf {
+        single_instance::control_socket()
+            .expect("the guard ended the process when it found no run directory")
+    }
 
     pub(super) fn build(sinks: &PlatformSinks) -> (Platform, MainThreadPlatform) {
         (
