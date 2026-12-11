@@ -86,6 +86,35 @@ impl AppDirs {
             data_dir,
         })
     }
+
+    /// The directories that hold Torchsnap's own files: the app data
+    /// directory (`settings.json`, the databases, every gadget's data and
+    /// the installed packages), the cache directory and the log
+    /// directory. `config_dir` and `data_dir` are not among them: they
+    /// are the system's roots that every app shares.
+    pub fn own_dirs(&self) -> Vec<OwnDir> {
+        vec![
+            OwnDir::Data(self.app_data_dir.clone()),
+            OwnDir::Cache(self.app_cache_dir.clone()),
+            OwnDir::Logs(self.log_dir.clone()),
+        ]
+    }
+}
+
+/// One directory of Torchsnap's own files, named by what it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnDir {
+    Data(PathBuf),
+    Cache(PathBuf),
+    Logs(PathBuf),
+}
+
+impl OwnDir {
+    pub fn path(&self) -> &Path {
+        match self {
+            Self::Data(path) | Self::Cache(path) | Self::Logs(path) => path,
+        }
+    }
 }
 
 /// [`test_instance`] for the process's own environment.

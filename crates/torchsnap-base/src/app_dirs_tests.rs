@@ -94,6 +94,52 @@ fn the_app_directories_sit_under_the_identifier() {
     );
 }
 
+#[test]
+fn the_own_dirs_are_the_app_data_cache_and_log_directories() {
+    let dirs = AppDirs::resolve_in("app.torchsnap", Some(Path::new("/tmp/ts-profile")))
+        .expect("a test machine has a home");
+
+    assert_eq!(
+        dirs.own_dirs(),
+        vec![
+            OwnDir::Data(dirs.app_data_dir.clone()),
+            OwnDir::Cache(dirs.app_cache_dir.clone()),
+            OwnDir::Logs(dirs.log_dir.clone()),
+        ]
+    );
+}
+
+#[test]
+fn the_shared_system_roots_are_not_own_dirs() {
+    let dirs = AppDirs::resolve("app.torchsnap").expect("a test machine has a home");
+
+    let own: Vec<PathBuf> = dirs
+        .own_dirs()
+        .iter()
+        .map(|dir| dir.path().to_path_buf())
+        .collect();
+    for shared in [&dirs.home_dir, &dirs.config_dir, &dirs.data_dir] {
+        assert!(
+            !own.contains(shared),
+            "{} is shared with other apps",
+            shared.display()
+        );
+    }
+}
+
+#[test]
+fn an_own_dir_hands_out_its_path_whatever_it_holds() {
+    let path = Path::new("/tmp/own");
+
+    for dir in [
+        OwnDir::Data(path.into()),
+        OwnDir::Cache(path.into()),
+        OwnDir::Logs(path.into()),
+    ] {
+        assert_eq!(dir.path(), path);
+    }
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn on_macos_the_data_dir_is_application_support() {
