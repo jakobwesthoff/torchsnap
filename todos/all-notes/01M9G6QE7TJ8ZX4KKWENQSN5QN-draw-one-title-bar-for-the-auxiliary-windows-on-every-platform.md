@@ -2,7 +2,6 @@
 title: "Draw one title bar for the auxiliary windows on every platform"
 kind: feature
 component: ui
-status: needs-discussion
 origin: implementation
 tags: [linux, ux]
 ---
@@ -34,10 +33,7 @@ GPUI 0.3.0 asks for server-side decorations when the compositor offers `xdg-deco
 - 2026-12-10, Jakob: the Settings page keeps the same top strip free as the sidebar, so a drawn button on either side never sits over content; check that the macOS references do not change.
 - 2026-12-10, Jakob, after a mockup of six variants: the buttons have no background at rest and a grey icon (neutral step 11). On hover they take the accent's step 4 behind an icon in its step 11, the same tone as the sidebar's selection, in light and dark. Neither GNOME's filled grey circles nor traffic lights on Linux.
 - The registry registers `on_window_should_close` with `may_close`; today nothing does, so on Wayland Alt+F4 or the window menu would close an unfinished Welcome.
-
-## Open questions
-
-- Whether the launcher, which has no title bar on any platform, needs anything on GNOME.
+- 2026-12-10, Jakob: the launcher needs nothing from this todo. It has no title bar, draws its card, corners and shadow into its transparent window, and GNOME draws nothing for a window that decorates itself ("Make the launcher display work on Linux").
 
 ## Relations
 

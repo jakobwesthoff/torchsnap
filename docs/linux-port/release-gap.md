@@ -10,8 +10,8 @@ Where the app stands: it compiles and its tests pass on Linux, but on Linux the 
 
 ### Must have for a first Linux release (GNOME Wayland)
 
-1. Linux window layer: show the launcher on the active monitor, take focus, hide on focus loss (`NativeWindow`, unsupported). Todo 01KMH12N6QN7N3MTE2ABQP9ZQ9.
-2. Global shortcut through the GlobalShortcuts portal (`Hotkeys`, unsupported). Todo 01KPV9HWX9RS2HRDBJCVH1YPWP.
+1. Linux window layer: show the launcher where GNOME places it, take focus, close on focus loss (`NativeWindow`, unsupported). Todo 01KMH12N6QN7N3MTE2ABQP9ZQ9.
+2. Global shortcut: a keyboard shortcut the user defines in the desktop runs the executable, and a second start toggles the launcher (item 6). The GlobalShortcuts portal (`Hotkeys`, unsupported) comes after the first release. Todo 01KPV9HWX9RS2HRDBJCVH1YPWP.
 3. App discovery from `.desktop` files, with icons from the icon theme (`AppDiscovery`, `Icons`, unsupported). Todo 01M9FYQ0EXW9MYZS43HJ7AEZ96.
 4. Opener: open URL, open path, reveal in file manager (`Opener`, unsupported). Todo 01M9FYQ0KJZYX70PBRC9BZ4BFT.
 5. Resources: the bundle layout lookup (`Resources` returns `None` on Linux), without which bundled gadgets, mascots and licence files are not found. Todo 01M9FYQ0RGBQKZJ9083THNWC3Q.

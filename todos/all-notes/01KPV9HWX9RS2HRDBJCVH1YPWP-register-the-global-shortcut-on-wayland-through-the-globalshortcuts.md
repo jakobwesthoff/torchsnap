@@ -3,14 +3,19 @@ title: "Register the global shortcut on Wayland through the GlobalShortcuts port
 kind: feature
 component: platform
 impact: high
+horizon: someday
 ---
 
 # Register the global shortcut on Wayland through the GlobalShortcuts portal
 
-On a Wayland session (Fedora 43 with GNOME 46+ by default; re-verify the version claim before building) the in-app
+On a Wayland session the in-app
 global shortcut never fires from normal focus. The fix is to register the
 shortcut through the XDG `GlobalShortcuts` portal on Wayland, and keep the
 X11 path for pure X11 sessions.
+
+GNOME implements the portal from GNOME 48
+(<https://release.gnome.org/48/developers/>); the first Plasma version
+with it is not checked.
 
 ## Problem
 
@@ -26,12 +31,10 @@ Verified upstream: `~/.cargo/registry/src/index.crates.io-*/global-hotkey-0.8.0/
 routes Linux to `x11/mod.rs` (x11rb `grab_key`). No Wayland or portal
 backend exists.
 
-The workaround of the Tauri build was a GNOME custom keybinding that invokes
-the control socket over `socat`. Its recipe lived in the Fedora howto, which is
-deleted, and `docs/control-api.md` documents the socket only with its macOS
-path. Whether the GPUI app's control socket works the same way on Linux is not
-checked. Where the socket lives on Linux is open in the todo "Decide the
-control socket's Linux location and the control API's authentication".
+Until this lands, the global shortcut is a keyboard shortcut the user
+defines in the desktop that runs the executable; a second start toggles
+the launcher ("Guard the single instance on Linux and forward the
+launch"). Gadget shortcuts do nothing on Linux until then.
 
 ## Decision
 
@@ -85,7 +88,18 @@ Runtime detection: `std::env::var("WAYLAND_DISPLAY").is_ok()`.
 
 ## Decisions
 
-- 2026-12-10, Jakob: Wayland first. X11 sessions keep the `global-hotkey` path, which is tried with XFCE in step 2. The portal path is the one the first Linux release ships.
+- 2026-12-10, Jakob: Wayland first. X11 sessions keep the `global-hotkey` path, tried with XFCE.
+- 2026-12-10, Jakob: not part of the first Linux release. That release uses the desktop's keyboard shortcut running the executable, and its settings explain the setup in place of the recorder ("Hide the settings rows of features a platform lacks").
+
+## App identity
+
+The portal identifies an app by its sandbox. An app without one calls
+`org.freedesktop.host.portal.Registry.Register(app_id, options)` once,
+before any other portal call, and the app id must match the basename of
+an installed `.desktop` file
+(<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html>).
+So the shortcut needs the packaged `.desktop` file. How GNOME's and KDE's
+portal backends behave without the registration is not checked.
 
 ## Settings UI impact
 
@@ -130,8 +144,7 @@ portal exposes no `org.freedesktop.portal.GlobalShortcuts` interface
 (`busctl --user introspect org.freedesktop.portal.Desktop
 /org/freedesktop/portal/desktop`, 2026-10-23). The portal path does not
 cover labwc. There the shortcut has to come from a `<keybind>` in
-`~/.config/labwc/rc.xml` that calls the control socket, like the
-documented GNOME workaround. Not checked: other wlroots compositors
+`~/.config/labwc/rc.xml` that runs the executable, as on GNOME in the first Linux release. Not checked: other wlroots compositors
 with a portal backend of their own.
 
 ## UX notes worth internalising before coding
@@ -155,8 +168,7 @@ with a portal backend of their own.
 - Replacing `global-hotkey`. Keep it for Windows, macOS and X11-session Linux.
 - Supporting compositors without a `GlobalShortcuts` portal backend, such
   as labwc and other compositors on `xdg-desktop-portal-wlr`. They fall
-  through to the X11 path and live with a keybinding that calls the control
-  socket, once that works on Linux.
+  through to the X11 path and live with a keybinding that runs the executable.
 
 ## Pointers
 
@@ -165,10 +177,13 @@ with a portal backend of their own.
   Linux implementation.
 - `crates/torchsnap-gadget-host/src/lib.rs`, `register_all_shortcuts`: shortcut
   registration fan-out.
-- `docs/control-api.md`: the socket used by the workaround.
 - ashpd docs: <https://docs.rs/ashpd/0.13.10/ashpd/desktop/global_shortcuts/>
 - Portal spec: <https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.GlobalShortcuts.html>
 
+## Revisit when
+
+After the first Linux release ships.
+
 ## Relations
 
-- Part of: [Ship a first Linux release](01M9FYKC9TSP8QMV13R1WWRHME-ship-a-first-linux-release.md)
+- Relates to: [Make the launcher display work on Linux](01KMH12N6QN7N3MTE2ABQP9ZQ9-make-the-launcher-display-work-on-linux.md), the shortcut path of the first Linux release
