@@ -20,6 +20,7 @@ use torchsnap_platform::{MainThreadPlatform, NativeWindow};
 use torchsnap_ui::text::text_field;
 
 use crate::actions;
+use crate::app_state::AppState;
 use crate::models::settings::SettingsModel;
 use crate::shell::present;
 use crate::shell::surface::Surface;
@@ -258,8 +259,15 @@ pub fn choose_show_in_dock(settings: &Entity<SettingsModel>, on: bool, cx: &mut 
 }
 
 /// Applies the setting and follows it. Without the models or the
-/// main-thread platform the app stays Accessory.
+/// main-thread platform the app stays Accessory. A platform without a
+/// Dock has nothing to follow, and the app shows no menu bar there.
 pub fn init(cx: &mut App) {
+    let lacks_dock = cx
+        .try_global::<AppState>()
+        .is_some_and(|state| !state.platform.features.dock);
+    if lacks_dock {
+        return;
+    }
     let Some(platform) = MainThreadPlatform::current() else {
         log::error!("the Dock setting cannot be followed: no main-thread platform");
         return;

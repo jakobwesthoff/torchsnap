@@ -401,15 +401,15 @@ fn switching_back_and_forth_follows_every_change(cx: &mut TestAppContext) {
     assert_eq!(fake.calls(), [REGULAR, ACCESSORY, REGULAR]);
 }
 
-#[gpui::test]
-fn init_follows_the_settings_model_of_the_app_state(cx: &mut TestAppContext) {
-    let fake = Fake::new();
+/// Runs `init` over an app state on `fake`'s services whose settings
+/// ask for the Dock.
+fn init_with_the_dock_switched_on(fake: &Fake, cx: &mut TestAppContext) {
     fake.main_thread().install();
     cx.update(|cx| {
         let settings = settings_model(FakeSettings::new([("show_in_dock", json!(true))]), cx);
         let gadgets = gadgets_model(FakeGadgets::new(Vec::new()), settings.clone(), cx);
         let launcher_session = cx.new(|_| LauncherSession::default());
-        let mut state = AppState::new(torchsnap_platform::Platform::unsupported());
+        let mut state = AppState::new(fake.platform());
         state.models = Some(Models {
             settings,
             gadgets,
@@ -418,8 +418,23 @@ fn init_follows_the_settings_model_of_the_app_state(cx: &mut TestAppContext) {
         cx.set_global(state);
         init(cx);
     });
+}
+
+#[gpui::test]
+fn init_follows_the_settings_model_of_the_app_state(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    init_with_the_dock_switched_on(&fake, cx);
     assert_eq!(fake.calls(), [REGULAR]);
     assert!(cx.update(|cx| shown(cx)));
+}
+
+#[gpui::test]
+fn init_leaves_a_platform_without_a_dock_alone(cx: &mut TestAppContext) {
+    let fake = Fake::new();
+    fake.state().features.dock = false;
+    init_with_the_dock_switched_on(&fake, cx);
+    assert!(fake.calls().is_empty(), "{:?}", fake.calls());
+    assert!(!cx.update(|cx| shown(cx)));
 }
 
 #[gpui::test]
