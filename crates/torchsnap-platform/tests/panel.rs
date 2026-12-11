@@ -139,6 +139,11 @@ mod checks {
             manual: None,
         },
         Check {
+            name: "show_unhides_a_visible_app_without_activating_it",
+            run: show_unhides_a_visible_app_without_activating_it,
+            manual: None,
+        },
+        Check {
             name: "app_is_active_reads_the_application",
             run: app_is_active_reads_the_application,
             manual: None,
@@ -660,6 +665,20 @@ mod checks {
         );
         MacAppActivation::new(mtm).deactivate_app();
         assert!(!app.isActive(), "an inactive app stays inactive");
+    }
+
+    /// `show` unhides the app before it looks at the handle, so a refused
+    /// handle runs the unhiding without ordering a window in. Only an app
+    /// that is not hidden is checked: hiding it first is a visible effect.
+    fn show_unhides_a_visible_app_without_activating_it(mtm: MainThreadMarker) {
+        let app = NSApplication::sharedApplication(mtm);
+        assert!(!app.isHidden(), "the test process starts visible");
+
+        let refused = MacPanelOverlay::new(mtm).show(RawWindowHandle::Web(WebWindowHandle::new(1)));
+
+        assert!(refused.is_err(), "a web handle is not an AppKit window");
+        assert!(!app.isHidden(), "a visible app stays visible");
+        assert!(!app.isActive(), "unhiding does not activate the app");
     }
 
     fn app_is_active_reads_the_application(mtm: MainThreadMarker) {
