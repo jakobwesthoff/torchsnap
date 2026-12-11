@@ -68,3 +68,21 @@ fn a_headless_session_keeps_the_unsupported_overlay() {
         None
     );
 }
+
+#[test]
+fn a_session_without_gio_launches_no_app() {
+    let (platform, _) = super::build(&LinuxSession::default(), &PlatformSinks::discard());
+
+    let error = platform
+        .app_launcher
+        .launch(
+            std::path::Path::new("/usr/share/applications/org.gnome.Calculator.desktop"),
+            &crate::OpenLimit::none(),
+        )
+        .expect_err("no launcher");
+
+    assert!(
+        matches!(error, crate::PlatformError::Unsupported { .. }),
+        "{error}"
+    );
+}

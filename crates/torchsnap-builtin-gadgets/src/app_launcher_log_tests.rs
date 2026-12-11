@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::platform::app_discovery::AppDiscoveryError;
+use crate::platform::installed_apps::InstalledAppsError;
 use std::path::PathBuf;
 use std::thread::ThreadId;
 
@@ -23,8 +23,8 @@ fn records_of(thread: ThreadId) -> Vec<(log::Level, String)> {
 
 struct FixedDiscovery(Vec<&'static str>);
 
-impl AppDiscovery for FixedDiscovery {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+impl InstalledApps for FixedDiscovery {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
         Ok(self
             .0
             .iter()
@@ -33,6 +33,7 @@ impl AppDiscovery for FixedDiscovery {
                 name: name.to_string(),
                 path: PathBuf::from(format!("/Applications/{name}.app")),
                 bundle_id: None,
+                keywords: Vec::new(),
                 icon_path: None,
             })
             .collect())
@@ -41,42 +42,54 @@ impl AppDiscovery for FixedDiscovery {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
+    }
+
+    fn launch(&self, _app_id: &str, _limit: &OpenLimit) -> Result<(), InstalledAppsError> {
+        Ok(())
     }
 }
 
 struct Failing;
 
-impl AppDiscovery for Failing {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
-        Err(AppDiscoveryError::Scan("mdfind timed out".into()))
+impl InstalledApps for Failing {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
+        Err(InstalledAppsError::Scan("mdfind timed out".into()))
     }
 
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
+    }
+
+    fn launch(&self, _app_id: &str, _limit: &OpenLimit) -> Result<(), InstalledAppsError> {
+        Ok(())
     }
 }
 
 struct PanickingWith(&'static str);
 
-impl AppDiscovery for PanickingWith {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+impl InstalledApps for PanickingWith {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
         panic!("{}", self.0);
     }
 
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
+    }
+
+    fn launch(&self, _app_id: &str, _limit: &OpenLimit) -> Result<(), InstalledAppsError> {
+        Ok(())
     }
 }
 
-fn gadget(discovery: impl AppDiscovery + 'static) -> (tempfile::TempDir, AppLauncherGadget) {
+fn gadget(discovery: impl InstalledApps + 'static) -> (tempfile::TempDir, AppLauncherGadget) {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let caps = Arc::new(ProvisionedCaps {
         opener: None,

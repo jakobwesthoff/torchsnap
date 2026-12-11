@@ -16,6 +16,7 @@ pub mod clipboard;
 pub mod hotkeys;
 pub mod icons;
 pub mod key_capture;
+pub mod launch;
 pub mod login_item;
 pub mod opener;
 pub mod overlay;
@@ -56,6 +57,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         single_instance: crate::unix::single_instance::attached(sinks),
         bundle: Arc::new(bundle::MacBundleInstaller::new()),
         app_discovery: Arc::new(app_discovery::MacAppDiscovery),
+        app_launcher: Arc::new(launch::MacLaunch),
         settings_discovery: Arc::new(settings_discovery::MacSettingsDiscovery::new(
             system.clone(),
         )),

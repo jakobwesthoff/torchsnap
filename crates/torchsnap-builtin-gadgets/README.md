@@ -16,8 +16,8 @@ Five gadgets, one module each:
   another platform the gadget has no commands. A command that drives another
   application runs its AppleScript through a `ScriptRunner`.
 - `app_launcher`: the installed applications as searchable entries. It
-  discovers them at start through `AppDiscovery`, keeps them in memory and
-  refreshes them in the background every 5 minutes. A search within 30 seconds
+  discovers and launches them through `InstalledApps`, keeps them in memory
+  and refreshes them in the background every 5 minutes. A search within 30 seconds
   of a failed refresh starts no new one.
 - `system_preferences`: the panes of the system settings app as entries, from
   `SettingsDiscovery`.
@@ -26,7 +26,7 @@ Five gadgets, one module each:
   and pastes the history. `ClipboardPlatform` tells the watcher which
   content to skip.
 
-`platform` holds the traits these gadgets take: `AppDiscovery`,
+`platform` holds the traits these gadgets take: `InstalledApps`,
 `SettingsDiscovery`, `ClipboardPlatform` and `ScriptRunner`. The embedding
 application implements them over the operating system and hands them to
 `register_builtin_gadgets` of `torchsnap-gadget-host`. This crate links no

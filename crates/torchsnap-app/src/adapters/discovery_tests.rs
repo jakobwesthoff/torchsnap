@@ -6,7 +6,7 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use torchsnap_base::error::{Chain, find_source};
-use torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery as CoreAppDiscovery;
+use torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps as CoreInstalledApps;
 use torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
 use torchsnap_platform::fake::Fake;
 use torchsnap_platform::{DiscoveredApp, IconImage, PlatformError, SettingsPane};
@@ -51,7 +51,11 @@ fn wifi() -> SettingsPane {
 
 fn apps_of(fake: &Fake) -> PlatformApps {
     let platform = fake.platform();
-    PlatformApps::new(platform.app_discovery, platform.icons)
+    PlatformApps::new(
+        platform.app_discovery,
+        platform.app_launcher,
+        platform.icons,
+    )
 }
 
 fn panes_of(fake: &Fake) -> PlatformPanes {
@@ -100,7 +104,7 @@ fn a_failed_app_listing_is_an_error() {
         .err()
         .expect("the failure reaches the gadget");
 
-    assert!(matches!(error, AppDiscoveryError::Scan(_)), "{error}");
+    assert!(matches!(error, InstalledAppsError::Scan(_)), "{error}");
     assert_eq!(
         Chain(&error).to_string(),
         "list the installed applications: AppDiscovery::applications failed: set to fail by the test"
@@ -191,7 +195,7 @@ fn an_icon_that_cannot_be_drawn_is_an_error() {
 
     let error = apps.icon(&app).expect_err("no icon was set");
 
-    assert!(matches!(error, AppDiscoveryError::Icon(_)), "{error}");
+    assert!(matches!(error, InstalledAppsError::Icon(_)), "{error}");
     assert!(
         Chain(&error)
             .to_string()
@@ -290,4 +294,81 @@ fn a_failed_pane_listing_is_an_error_and_keeps_the_known_urls() {
     );
     assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
     assert!(panes.pane_url("com.apple.wifi-settings-extension").is_ok());
+}
+
+#[test]
+fn an_app_launches_by_its_id_at_the_path_the_discovery_found() {
+    let fake = Fake::new();
+    fake.state().apps = vec![DiscoveredApp {
+        id: "org.gnome.Calculator.desktop".to_owned(),
+        name: "Calculator".to_owned(),
+        path: PathBuf::from("/usr/share/applications/org.gnome.Calculator.desktop"),
+        bundle_id: None,
+        keywords: vec!["Taschenrechner".to_owned()],
+    }];
+    let apps = apps_of(&fake);
+    let listed = apps.discover().expect("listed");
+    assert_eq!(listed[0].keywords, ["Taschenrechner"]);
+
+    apps.launch(
+        "org.gnome.Calculator.desktop",
+        &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+    )
+    .expect("launched");
+
+    assert!(
+        fake.calls().contains(
+            &"AppLauncher::launch /usr/share/applications/org.gnome.Calculator.desktop".to_owned()
+        ),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+#[test]
+fn an_app_the_last_discovery_did_not_list_does_not_launch() {
+    let fake = Fake::new();
+    fake.state().apps = vec![safari()];
+    let apps = apps_of(&fake);
+    apps.discover().expect("listed");
+
+    let error = apps
+        .launch(
+            "/Applications/Gone.app",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect_err("not discovered");
+
+    assert!(matches!(error, InstalledAppsError::Launch(_)), "{error}");
+    assert_eq!(
+        Chain(&error).to_string(),
+        "launch an application: no app `/Applications/Gone.app` was discovered"
+    );
+    assert!(
+        !fake
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("AppLauncher::launch")),
+        "{:?}",
+        fake.calls()
+    );
+}
+
+#[test]
+fn a_failed_launch_is_a_launch_error_with_the_platforms_cause() {
+    let fake = Fake::new();
+    fake.state().apps = vec![safari()];
+    fake.fail("AppLauncher::launch");
+    let apps = apps_of(&fake);
+    apps.discover().expect("listed");
+
+    let error = apps
+        .launch(
+            "/Applications/Safari.app",
+            &torchsnap_gadget_services::host_api::host::OpenLimit::none(),
+        )
+        .expect_err("the platform fails");
+
+    assert!(matches!(error, InstalledAppsError::Launch(_)), "{error}");
+    assert!(find_source::<PlatformError>(&error).is_some(), "{error}");
 }

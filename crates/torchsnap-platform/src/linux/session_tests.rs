@@ -16,7 +16,10 @@ fn session_of(variables: &[(&str, OsString)]) -> LinuxSession {
         .iter()
         .map(|(name, value)| ((*name).to_owned(), value.clone()))
         .collect();
-    LinuxSession::from_variables(DisplayServer::Wayland, |name| variables.get(name).cloned())
+    let names: Vec<OsString> = variables.keys().map(OsString::from).collect();
+    LinuxSession::from_variables(DisplayServer::Wayland, &names, |name| {
+        variables.get(name).cloned()
+    })
 }
 
 /// Writes an empty file at `path` with `mode`, making its folders.
@@ -246,4 +249,18 @@ fn the_language_list_comes_before_the_locale_and_lc_all_before_lang() {
 fn the_c_locale_names_no_language() {
     let session = session_of(&[("LANG", "C.UTF-8".into())]);
     assert!(session.languages.is_empty());
+}
+
+#[test]
+fn the_own_variables_are_those_that_start_with_torchsnap() {
+    let session = session_of(&[
+        ("TORCHSNAP_PROFILE_DIR", "/tmp/profile".into()),
+        ("TORCHSNAP_TEST_INSTANCE", "1".into()),
+        ("TORCHSNAPSHOT", "no".into()),
+        ("HOME", "/home/jakob".into()),
+    ]);
+
+    let mut own = session.own_variables;
+    own.sort();
+    assert_eq!(own, ["TORCHSNAP_PROFILE_DIR", "TORCHSNAP_TEST_INSTANCE"]);
 }

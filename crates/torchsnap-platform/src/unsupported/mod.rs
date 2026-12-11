@@ -9,6 +9,7 @@
 
 mod alerts;
 mod app_discovery;
+mod app_launcher;
 mod appearance;
 mod application_lookup;
 mod bundle;

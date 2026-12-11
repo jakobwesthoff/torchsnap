@@ -42,10 +42,10 @@ use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
-use torchsnap_builtin_gadgets::platform::app_discovery::{
-    AppDiscovery, AppDiscoveryError, DiscoveredApp,
-};
 use torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform;
+use torchsnap_builtin_gadgets::platform::installed_apps::{
+    DiscoveredApp, InstalledApps, InstalledAppsError,
+};
 use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
 use torchsnap_builtin_gadgets::platform::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
@@ -70,17 +70,25 @@ use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService
 /// The discoveries of a process without a desktop: they find nothing.
 struct NoDesktop;
 
-impl AppDiscovery for NoDesktop {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+impl InstalledApps for NoDesktop {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
         Ok(Vec::new())
     }
 
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>, AppDiscoveryError>
+    ) -> Result<Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>, InstalledAppsError>
     {
         Ok(None)
+    }
+
+    fn launch(
+        &self,
+        _app_id: &str,
+        _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
+    ) -> Result<(), InstalledAppsError> {
+        Ok(())
     }
 }
 

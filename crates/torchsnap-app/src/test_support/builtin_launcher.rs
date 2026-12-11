@@ -181,6 +181,7 @@ impl BuiltinLauncher {
         let (events, _received) = tokio::sync::broadcast::channel(8);
         let app_discovery = PlatformApps::new(
             Arc::clone(&platform.app_discovery),
+            Arc::clone(&platform.app_launcher),
             Arc::clone(&platform.icons),
         );
         let settings_discovery = PlatformPanes::new(

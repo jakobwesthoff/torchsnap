@@ -8,6 +8,7 @@
 
 mod alerts;
 mod app_discovery;
+mod app_launcher;
 mod appearance;
 mod application_lookup;
 mod bundle;
@@ -216,6 +217,7 @@ impl Fake {
             single_instance: Arc::new(self.clone()),
             bundle: Arc::new(self.clone()),
             app_discovery: Arc::new(self.clone()),
+            app_launcher: Arc::new(self.clone()),
             settings_discovery: Arc::new(self.clone()),
             icons: Arc::new(self.clone()),
             applications: Arc::new(self.clone()),

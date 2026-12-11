@@ -150,7 +150,7 @@ fn refusal(error: PlatformError) -> SharedError {
 
 /// Core's open limit in the platform's terms: the same deadline and the
 /// same cancel flag.
-fn platform_limit(limit: &HostOpenLimit) -> OpenLimit {
+pub(super) fn platform_limit(limit: &HostOpenLimit) -> OpenLimit {
     OpenLimit {
         deadline: limit.deadline,
         cancel: limit.cancel.clone(),

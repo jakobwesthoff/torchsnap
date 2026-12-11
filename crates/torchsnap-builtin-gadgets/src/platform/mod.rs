@@ -14,8 +14,8 @@
 // icon.
 // =========================================================
 
-pub mod app_discovery;
 pub mod clipboard;
 pub mod icon;
+pub mod installed_apps;
 pub mod scripts;
 pub mod settings_discovery;

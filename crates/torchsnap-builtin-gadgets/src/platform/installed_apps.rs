@@ -3,45 +3,50 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Application Discovery
+// Installed Applications
 //
 // Platform-abstracted trait for discovering installed
-// applications and extracting their icons.
+// applications, drawing their icons and launching them.
 //
 // The embedding application implements it; the GPUI app does so
-// over the platform crate (Spotlight, `Info.plist` and
-// NSWorkspace icons on macOS), so the app launcher gadget itself
+// over the platform crate (Spotlight, `Info.plist`, NSWorkspace
+// icons and open(1) on macOS; `.desktop` files, the icon theme
+// and `gio launch` on Linux), so the app launcher gadget itself
 // stays fully platform-agnostic.
 // =========================================================
 
 use std::path::PathBuf;
 
 use torchsnap_base::error::Cause;
+use torchsnap_gadget_services::host_api::host::OpenLimit;
 
 use super::icon::SystemIcon;
 
-/// Why an application scan or an icon failed.
+/// Why an application scan, an icon or a launch failed.
 #[derive(Debug, thiserror::Error)]
-pub enum AppDiscoveryError {
+pub enum InstalledAppsError {
     #[error("list the installed applications")]
     Scan(#[source] Cause),
     #[error("draw an application icon")]
     Icon(#[source] Cause),
+    #[error("launch an application")]
+    Launch(#[source] Cause),
 }
 
 /// A single discovered application on the system.
 #[derive(Clone)]
 pub struct DiscoveredApp {
-    /// Unique identifier for this application. On macOS this is the
-    /// absolute path to the `.app` bundle; other platforms use their
-    /// own natural key (e.g., `.desktop` file path on Linux).
+    /// Unique identifier for this application, which `launch` takes.
+    /// On macOS this is the absolute path to the `.app` bundle; on
+    /// Linux the desktop file ID, such as `org.gnome.Nautilus.desktop`.
     pub id: String,
 
     /// User-facing display name (e.g., "Safari", "Visual Studio Code").
     pub name: String,
 
-    /// Filesystem path to the application. Used as subtitle in the
-    /// result list and for launching/revealing.
+    /// Filesystem path to the application: the bundle on macOS, the
+    /// `.desktop` file on Linux. Used as subtitle in the result list and
+    /// for revealing.
     pub path: PathBuf,
 
     /// Platform-specific application identifier (e.g., macOS
@@ -50,8 +55,12 @@ pub struct DiscoveredApp {
     /// bundle identifiers.
     pub bundle_id: Option<String>,
 
-    /// Absolute filesystem path to the cached icon file. Populated
-    /// by `IconCache::ensure_icon()` during gadget setup; `None`
+    /// Further texts a search finds the app by, besides its name, such
+    /// as its English name in a German session.
+    pub keywords: Vec<String>,
+
+    /// The `AssetIcon` text of the app's icon: the cached icon file, or
+    /// a template icon's URL. Populated during gadget setup; `None`
     /// until then or if icon extraction failed.
     pub icon_path: Option<String>,
 }
@@ -62,7 +71,7 @@ pub struct DiscoveredApp {
 /// Implementations must be `Send + Sync` because discovery and
 /// icon extraction run on background threads during gadget setup
 /// and cache refresh.
-pub trait AppDiscovery: Send + Sync {
+pub trait InstalledApps: Send + Sync {
     /// Scan the system for installed applications a user can launch.
     ///
     /// Apps without a Dock icon, such as menu-bar apps and background
@@ -80,11 +89,16 @@ pub trait AppDiscovery: Send + Sync {
     /// `Err`. An implementation whose backend can answer with nothing
     /// when it fails, such as Spotlight on macOS, returns `Err` for a
     /// list without any app.
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError>;
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError>;
 
     /// The icon of an application. Returns `Ok(None)` if the platform
     /// has no icons, or `Err` on failure.
-    fn icon(&self, app: &DiscoveredApp) -> Result<Option<SystemIcon>, AppDiscoveryError>;
+    fn icon(&self, app: &DiscoveredApp) -> Result<Option<SystemIcon>, InstalledAppsError>;
+
+    /// Starts the application `app_id` from the last `discover`. Returns
+    /// once the system took it on, or fails at `limit`. An id the last
+    /// discovery did not list fails.
+    fn launch(&self, app_id: &str, limit: &OpenLimit) -> Result<(), InstalledAppsError>;
 
     /// The icon theme `icon` draws from now, if icons have one. The
     /// gadget keys its cached icons by it, so a theme change draws them

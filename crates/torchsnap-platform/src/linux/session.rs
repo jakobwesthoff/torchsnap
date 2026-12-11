@@ -40,6 +40,11 @@ pub struct LinuxSession {
     /// without encoding such as `de_DE` or `sr@latin`. A `.desktop` file
     /// is shown in the first of them it has a translation for.
     pub languages: Vec<String>,
+    /// The names of this process's environment variables that start with
+    /// `TORCHSNAP_`, such as `TORCHSNAP_PROFILE_DIR`. They configure this
+    /// Torchsnap only: an app it starts, Torchsnap itself among them,
+    /// gets the environment without them.
+    pub own_variables: Vec<OsString>,
 }
 
 /// The display server a process draws its windows on.
@@ -56,12 +61,18 @@ impl LinuxSession {
     /// The session of this process. `display` is GPUI's own choice, so the
     /// session never repeats GPUI's rule for picking a display server.
     pub fn from_environment(display: DisplayServer) -> Self {
-        Self::from_variables(display, |name| std::env::var_os(name))
+        let names: Vec<OsString> = std::env::vars_os().map(|(name, _)| name).collect();
+        Self::from_variables(display, &names, |name| std::env::var_os(name))
     }
 
-    /// The session `variable` describes, which answers an environment
-    /// variable's value by its name. Tests hand in a made-up environment.
-    fn from_variables(display: DisplayServer, variable: impl Fn(&str) -> Option<OsString>) -> Self {
+    /// The session of an environment that holds the variables `names`,
+    /// whose values `variable` answers by name. Tests hand in a made-up
+    /// environment.
+    fn from_variables(
+        display: DisplayServer,
+        names: &[OsString],
+        variable: impl Fn(&str) -> Option<OsString>,
+    ) -> Self {
         let program_folders: Vec<PathBuf> =
             std::env::split_paths(&variable("PATH").unwrap_or_default()).collect();
         let runtime_dir = variable("XDG_RUNTIME_DIR").map(PathBuf::from);
@@ -88,6 +99,11 @@ impl LinuxSession {
             ),
             application_folders: application_folders(&variable),
             languages: languages(&variable),
+            own_variables: names
+                .iter()
+                .filter(|name| name.as_encoded_bytes().starts_with(b"TORCHSNAP_"))
+                .cloned()
+                .collect(),
             program_folders,
         }
     }

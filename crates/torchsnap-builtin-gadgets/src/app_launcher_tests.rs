@@ -3,17 +3,17 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::platform::app_discovery::AppDiscoveryError;
+use crate::platform::installed_apps::InstalledAppsError;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_services::caps::OpenerCap;
 use torchsnap_gadget_services::host_api::commands::types::Action;
-use torchsnap_gadget_services::host_api::host::HostError;
+use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
 
 #[test]
 fn app_opens_on_enter_and_reveals_on_cmd_enter() {
@@ -38,7 +38,7 @@ fn app_opens_on_enter_and_reveals_on_cmd_enter() {
 // =========================================================
 // Refresh scheduling
 //
-// The gadget runs against a scripted `AppDiscovery` and a real
+// The gadget runs against a scripted `InstalledApps` and a real
 // `IconCache` on a temporary directory. Tests that need the
 // refresh thread's end call `maybe_trigger_background_refresh`
 // and join the handle it returns, so nothing waits on a timer.
@@ -49,12 +49,15 @@ fn app_opens_on_enter_and_reveals_on_cmd_enter() {
 /// test and does not hang the suite.
 const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// The target and limit of every launch or reveal a test double saw.
+type Opens = Arc<Mutex<Vec<(String, OpenLimit)>>>;
+
 /// Answers `discover` from a script, one entry per call. Once
 /// the script is empty every call fails, so a refresh the test
 /// did not expect shows up in the call count and not as a panic
 /// in the refresh thread.
 struct ScriptedDiscovery {
-    script: Mutex<VecDeque<Result<Vec<DiscoveredApp>, AppDiscoveryError>>>,
+    script: Mutex<VecDeque<Result<Vec<DiscoveredApp>, InstalledAppsError>>>,
     calls: Arc<AtomicUsize>,
     /// The calls inside `discover` right now, and the most there ever
     /// were at once.
@@ -62,10 +65,16 @@ struct ScriptedDiscovery {
     most_at_once: Arc<AtomicUsize>,
     started: Option<Mutex<Sender<()>>>,
     release: Option<Mutex<Receiver<()>>>,
+    /// The id and limit of every launch.
+    launches: Opens,
+    /// Every launch fails as the platform would for an id it lacks.
+    launch_fails: bool,
 }
 
 impl ScriptedDiscovery {
-    fn new(script: Vec<Result<Vec<DiscoveredApp>, AppDiscoveryError>>) -> (Self, Arc<AtomicUsize>) {
+    fn new(
+        script: Vec<Result<Vec<DiscoveredApp>, InstalledAppsError>>,
+    ) -> (Self, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
         let discovery = Self {
             script: Mutex::new(script.into()),
@@ -74,8 +83,15 @@ impl ScriptedDiscovery {
             most_at_once: Arc::new(AtomicUsize::new(0)),
             started: None,
             release: None,
+            launches: Arc::new(Mutex::new(Vec::new())),
+            launch_fails: false,
         };
         (discovery, calls)
+    }
+
+    /// The id and limit of every launch, as the discovery sees them.
+    fn launches(&self) -> Opens {
+        Arc::clone(&self.launches)
     }
 
     /// The most calls that were inside `discover` at the same time.
@@ -98,8 +114,8 @@ impl ScriptedDiscovery {
     }
 }
 
-impl AppDiscovery for ScriptedDiscovery {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+impl InstalledApps for ScriptedDiscovery {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let now_in_flight = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_at_once.fetch_max(now_in_flight, Ordering::SeqCst);
@@ -121,16 +137,29 @@ impl AppDiscovery for ScriptedDiscovery {
             .lock()
             .expect("script lock")
             .pop_front()
-            .unwrap_or_else(|| Err(AppDiscoveryError::Scan("script exhausted".into())))
+            .unwrap_or_else(|| Err(InstalledAppsError::Scan("script exhausted".into())))
     }
 
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
         Ok(Some(crate::platform::icon::SystemIcon::Picture(
             image::DynamicImage::new_rgba8(16, 16),
         )))
+    }
+
+    fn launch(&self, app_id: &str, limit: &OpenLimit) -> Result<(), InstalledAppsError> {
+        self.launches
+            .lock()
+            .expect("launch lock")
+            .push((app_id.to_owned(), limit.clone()));
+        if self.launch_fails {
+            return Err(InstalledAppsError::Launch(
+                format!("no app {app_id} was discovered").into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -140,12 +169,13 @@ fn app(name: &str) -> DiscoveredApp {
         name: name.to_string(),
         path: PathBuf::from(format!("/Applications/{name}.app")),
         bundle_id: Some(format!("test.{name}")),
+        keywords: Vec::new(),
         icon_path: None,
     }
 }
 
-fn failure() -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
-    Err(AppDiscoveryError::Scan("discovery failed".into()))
+fn failure() -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
+    Err(InstalledAppsError::Scan("discovery failed".into()))
 }
 
 fn caps_with_icons_in(icon_dir: &Path) -> Arc<ProvisionedCaps> {
@@ -168,17 +198,28 @@ fn gadget_with(icon_dir: &Path, discovery: ScriptedDiscovery) -> AppLauncherGadg
     AppLauncherGadget::new(caps_with_icons_in(icon_dir), discovery)
 }
 
-#[test]
-fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
+/// Caps with an icon cache in `icon_dir` and an opener whose reveals
+/// answer with `reveal`. The opener keeps the path and limit of each.
+fn caps_revealing(
+    icon_dir: &Path,
+    reveal: fn() -> Result<(), HostError>,
+) -> (Arc<ProvisionedCaps>, Opens) {
+    let reveals = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&reveals);
     let opener = OpenerCap::from_closures(
         OpenerPermissionsDef {
             schemes: vec![],
-            open_path: true,
+            open_path: false,
             reveal_path: true,
         },
         Box::new(|_, _| Ok(())),
-        Box::new(|_, _| Err(HostError::OpenPath("no such bundle".into()))),
-        Box::new(|_, _| Err(HostError::RevealPath("no such bundle".into()))),
+        Box::new(|_, _| Ok(())),
+        Box::new(move |path: &str, limit: &OpenLimit| {
+            kept.lock()
+                .expect("the reveals are not poisoned")
+                .push((path.to_owned(), limit.clone()));
+            reveal()
+        }),
     );
     let caps = Arc::new(ProvisionedCaps {
         opener: Some(Arc::new(opener)),
@@ -188,85 +229,19 @@ fn a_refused_open_names_the_step_and_shows_what_the_host_reported() {
         clipboard: None,
         sql_storage: None,
         website_metadata: None,
-        icon_cache: None,
+        icon_cache: Some(Arc::new(IconCache::new(icon_dir.to_path_buf()))),
         settings: None,
         frecency: None,
         path_resolver: None,
     });
-    let (discovery, _calls) = ScriptedDiscovery::new(vec![]);
-    let gadget = AppLauncherGadget::new(caps, discovery);
-
-    let open = gadget
-        .execute(Command::Open("/Applications/Gone.app".into()))
-        .expect_err("the opener refuses");
-    let reveal = gadget
-        .execute(Command::Reveal("/Applications/Gone.app".into()))
-        .expect_err("the opener refuses");
-
-    assert_eq!(
-        format!("{open:#}"),
-        "open application: backend failure: no such bundle"
-    );
-    assert_eq!(
-        format!("{reveal:#}"),
-        "reveal application in file manager: backend failure: no such bundle"
-    );
+    (caps, reveals)
 }
 
-/// A gadget whose opener keeps the limit of every open and reveal and
-/// answers `Ok`.
-fn gadget_keeping_limits() -> (AppLauncherGadget, Arc<Mutex<Vec<OpenLimit>>>) {
-    let limits = Arc::new(Mutex::new(Vec::new()));
-    let keep = |limits: &Arc<Mutex<Vec<OpenLimit>>>| -> Box<_> {
-        let limits = Arc::clone(limits);
-        Box::new(move |_: &str, limit: &OpenLimit| {
-            limits
-                .lock()
-                .expect("the limits are not poisoned")
-                .push(limit.clone());
-            Ok(())
-        })
-    };
-    let opener = OpenerCap::from_closures(
-        OpenerPermissionsDef {
-            schemes: vec![],
-            open_path: true,
-            reveal_path: true,
-        },
-        keep(&limits),
-        keep(&limits),
-        keep(&limits),
-    );
-    let caps = Arc::new(ProvisionedCaps {
-        opener: Some(Arc::new(opener)),
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    });
-    let (discovery, _calls) = ScriptedDiscovery::new(vec![]);
-    (AppLauncherGadget::new(caps, discovery), limits)
-}
-
-/// Runs `command` and checks that its open waits for the system at
-/// most `OPEN_TIMEOUT` from the call.
-fn assert_waits_at_most_open_wait(command: Command) {
-    let (gadget, limits) = gadget_keeping_limits();
-
-    let before = Instant::now();
-    gadget.execute(command).expect("the opener answers");
-    let after = Instant::now();
-
-    let limits = limits.lock().expect("the limits are not poisoned");
-    assert_eq!(limits.len(), 1, "one open reached the opener");
-    assert!(limits[0].cancel.is_none(), "nothing cancels the open");
-    let deadline = limits[0].deadline.expect("the open has a deadline");
+/// Checks that `limit`, set between `before` and `after`, waits for the
+/// system at most `OPEN_TIMEOUT` from the call and cannot be cancelled.
+fn assert_open_wait(limit: &OpenLimit, before: Instant, after: Instant) {
+    assert!(limit.cancel.is_none(), "nothing cancels the open");
+    let deadline = limit.deadline.expect("the open has a deadline");
     assert!(
         before + OPEN_TIMEOUT <= deadline && deadline <= after + OPEN_TIMEOUT,
         "the deadline is OPEN_TIMEOUT after the call"
@@ -274,66 +249,131 @@ fn assert_waits_at_most_open_wait(command: Command) {
 }
 
 #[test]
-fn an_app_to_open_waits_for_the_system_at_most_open_wait() {
-    assert_waits_at_most_open_wait(Command::Open("/Applications/Safari.app".into()));
-}
-
-#[test]
-fn an_app_to_reveal_waits_for_the_system_at_most_open_wait() {
-    assert_waits_at_most_open_wait(Command::Reveal("/Applications/Safari.app".into()));
-}
-
-#[test]
-fn a_relative_id_is_refused_before_the_opener_runs() {
-    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let backend = |calls: &Arc<std::sync::atomic::AtomicUsize>| -> Box<_> {
-        let calls = Arc::clone(calls);
-        Box::new(
-            move |_: &str, _: &torchsnap_gadget_services::host_api::host::OpenLimit| {
-                calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                Ok(())
-            },
-        )
-    };
-    let opener = OpenerCap::from_closures(
-        OpenerPermissionsDef {
-            schemes: vec![],
-            open_path: true,
-            reveal_path: true,
-        },
-        backend(&calls),
-        backend(&calls),
-        backend(&calls),
-    );
-    let caps = Arc::new(ProvisionedCaps {
-        opener: Some(Arc::new(opener)),
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: None,
-    });
+fn an_app_opens_by_its_id_through_the_discovery_within_the_open_wait() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
     let (discovery, _calls) = ScriptedDiscovery::new(vec![]);
-    let gadget = AppLauncherGadget::new(caps, discovery);
+    let launches = discovery.launches();
+    let gadget = gadget_with(dir.path(), discovery);
+
+    let before = Instant::now();
+    gadget
+        .execute(Command::Open("org.gnome.Calculator.desktop".into()))
+        .expect("the discovery launches it");
+    let after = Instant::now();
+
+    let launches = launches.lock().expect("launch lock");
+    assert_eq!(launches.len(), 1);
+    assert_eq!(launches[0].0, "org.gnome.Calculator.desktop");
+    assert_open_wait(&launches[0].1, before, after);
+}
+
+#[test]
+fn a_refused_launch_names_the_step_and_shows_why() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (mut discovery, _calls) = ScriptedDiscovery::new(vec![]);
+    discovery.launch_fails = true;
+    let gadget = gadget_with(dir.path(), discovery);
 
     let open = gadget
-        .execute(Command::Open("Gone.app".into()))
-        .expect_err("relative");
-    let reveal = gadget
-        .execute(Command::Reveal("Gone.app".into()))
-        .expect_err("relative");
+        .execute(Command::Open("/Applications/Gone.app".into()))
+        .expect_err("the discovery refuses");
 
-    assert_eq!(format!("{open:#}"), "open application: relative path");
+    assert_eq!(
+        format!("{open:#}"),
+        "open application: launch an application: no app /Applications/Gone.app was discovered"
+    );
+}
+
+#[test]
+fn an_app_is_revealed_at_its_path_within_the_open_wait() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let mut calculator = app("Calculator");
+    calculator.id = "org.gnome.Calculator.desktop".to_owned();
+    calculator.path = PathBuf::from("/usr/share/applications/org.gnome.Calculator.desktop");
+    let (discovery, _calls) = ScriptedDiscovery::new(vec![Ok(vec![calculator])]);
+    let (caps, reveals) = caps_revealing(dir.path(), || Ok(()));
+    let gadget = AppLauncherGadget::new(caps, discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    let before = Instant::now();
+    gadget
+        .execute(Command::Reveal("org.gnome.Calculator.desktop".into()))
+        .expect("the opener reveals it");
+    let after = Instant::now();
+
+    let reveals = reveals.lock().expect("the reveals are not poisoned");
+    assert_eq!(reveals.len(), 1);
+    assert_eq!(
+        reveals[0].0,
+        "/usr/share/applications/org.gnome.Calculator.desktop"
+    );
+    assert_open_wait(&reveals[0].1, before, after);
+}
+
+#[test]
+fn a_refused_reveal_names_the_step_and_shows_what_the_host_reported() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _calls) = ScriptedDiscovery::new(vec![Ok(vec![app("Gone")])]);
+    let (caps, _reveals) = caps_revealing(dir.path(), || {
+        Err(HostError::RevealPath("no such bundle".into()))
+    });
+    let gadget = AppLauncherGadget::new(caps, discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    let reveal = gadget
+        .execute(Command::Reveal("/Applications/Gone.app".into()))
+        .expect_err("the opener refuses");
+
     assert_eq!(
         format!("{reveal:#}"),
-        "reveal application in file manager: relative path"
+        "reveal application in file manager: backend failure: no such bundle"
     );
-    assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn an_app_the_last_discovery_did_not_list_is_not_revealed() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _calls) = ScriptedDiscovery::new(vec![Ok(vec![app("Safari")])]);
+    let (caps, reveals) = caps_revealing(dir.path(), || Ok(()));
+    let gadget = AppLauncherGadget::new(caps, discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    let reveal = gadget
+        .execute(Command::Reveal("/Applications/Gone.app".into()))
+        .expect_err("not listed");
+
+    assert_eq!(
+        format!("{reveal:#}"),
+        "reveal application in file manager: the app /Applications/Gone.app is not listed"
+    );
+    assert!(reveals.lock().expect("not poisoned").is_empty());
+}
+
+#[test]
+fn an_apps_keywords_reach_its_entry() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let mut files = app("Dateien");
+    files.keywords = vec!["Files".to_owned(), "folder".to_owned()];
+    let (discovery, _calls) = ScriptedDiscovery::new(vec![Ok(vec![files])]);
+    let gadget = gadget_with(dir.path(), discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    let entries = gadget.entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].keywords, ["Files", "folder"]);
+}
+
+#[test]
+fn the_gadget_asks_the_opener_for_reveals_only() {
+    let opener = AppLauncherGadget::cap_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            CapRequest::Opener { permissions } => Some(permissions),
+            _ => None,
+        })
+        .expect("the gadget asks for the opener");
+    assert!(!opener.open_path);
+    assert!(opener.reveal_path);
 }
 
 /// The ids of the cached apps, read without triggering a refresh.
@@ -528,16 +568,20 @@ fn a_search_during_a_running_refresh_spawns_nothing() {
 /// A discovery that panics, as a bug in a platform backend would.
 struct PanickingDiscovery;
 
-impl AppDiscovery for PanickingDiscovery {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+impl InstalledApps for PanickingDiscovery {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
         panic!("discovery panics on purpose");
     }
 
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
+    }
+
+    fn launch(&self, _app_id: &str, _limit: &OpenLimit) -> Result<(), InstalledAppsError> {
+        Ok(())
     }
 }
 
@@ -1099,20 +1143,24 @@ struct ThemedIcons {
     theme: Option<String>,
 }
 
-impl AppDiscovery for ThemedIcons {
-    fn discover(&self) -> Result<Vec<DiscoveredApp>, AppDiscoveryError> {
+impl InstalledApps for ThemedIcons {
+    fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError> {
         Ok(Vec::new())
     }
 
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, AppDiscoveryError> {
+    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
         Ok(Some(self.icon.clone()))
     }
 
     fn icon_theme(&self) -> Option<String> {
         self.theme.clone()
+    }
+
+    fn launch(&self, _app_id: &str, _limit: &OpenLimit) -> Result<(), InstalledAppsError> {
+        Ok(())
     }
 }
 

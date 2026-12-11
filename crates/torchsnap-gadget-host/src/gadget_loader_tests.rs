@@ -26,24 +26,32 @@ const MINIMAL_FIXTURE: &str = concat!(
 /// Registration needs discoveries; these tests never search.
 struct NoApps;
 
-impl torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery for NoApps {
+impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps for NoApps {
     fn discover(
         &self,
     ) -> Result<
-        Vec<torchsnap_builtin_gadgets::platform::app_discovery::DiscoveredApp>,
-        torchsnap_builtin_gadgets::platform::app_discovery::AppDiscoveryError,
+        Vec<torchsnap_builtin_gadgets::platform::installed_apps::DiscoveredApp>,
+        torchsnap_builtin_gadgets::platform::installed_apps::InstalledAppsError,
     > {
         Ok(Vec::new())
     }
 
     fn icon(
         &self,
-        _app: &torchsnap_builtin_gadgets::platform::app_discovery::DiscoveredApp,
+        _app: &torchsnap_builtin_gadgets::platform::installed_apps::DiscoveredApp,
     ) -> Result<
         Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>,
-        torchsnap_builtin_gadgets::platform::app_discovery::AppDiscoveryError,
+        torchsnap_builtin_gadgets::platform::installed_apps::InstalledAppsError,
     > {
         Ok(None)
+    }
+
+    fn launch(
+        &self,
+        _app_id: &str,
+        _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
+    ) -> Result<(), torchsnap_builtin_gadgets::platform::installed_apps::InstalledAppsError> {
+        Ok(())
     }
 }
 

@@ -7,7 +7,7 @@
 //
 // Catalog gadget that exposes installed applications as
 // searchable entries. Applications are discovered at startup
-// via the platform's `AppDiscovery` implementation and cached
+// via the platform's `InstalledApps` implementation and cached
 // in memory. A background refresh runs every 5 minutes to
 // pick up newly installed or removed applications without
 // blocking the search path. A refresh that fails keeps the cached
@@ -17,13 +17,14 @@
 // settings page's "Rescan now" runs a discovery at once, whatever the
 // interval and the back-off say. One discovery runs at a time.
 //
-// Icons are extracted via `AppDiscovery::icon` and
+// Icons are extracted via `InstalledApps::icon` and
 // cached on disk as WebP. The `IconCache` handles mtime-based
 // invalidation and orphan cleanup.
 //
 // Actions:
-//   - Open (primary): launch the application
-//   - Reveal (secondary): show in file manager
+//   - Open (primary): launch the application through
+//     `InstalledApps::launch`
+//   - Reveal (secondary): show its path in the file manager
 // =========================================================
 
 use std::collections::HashSet;
@@ -36,8 +37,8 @@ use torchsnap_ui_kit::Icon;
 
 use anyhow::Context;
 
-use crate::platform::app_discovery::{AppDiscovery, DiscoveredApp};
 use crate::platform::icon::{entry_icon, icon_key};
+use crate::platform::installed_apps::{DiscoveredApp, InstalledApps};
 use torchsnap_base::time::now_unix_seconds;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};
@@ -71,7 +72,7 @@ pub struct AppLauncherGadget {
     last_refresh_unix_seconds: Arc<AtomicI64>,
     retry_not_before_unix_seconds: Arc<AtomicI64>,
     discovering: Arc<DiscoveryGate>,
-    discovery: Arc<dyn AppDiscovery>,
+    discovery: Arc<dyn InstalledApps>,
 }
 
 impl AppLauncherGadget {
@@ -81,14 +82,14 @@ impl AppLauncherGadget {
             CapRequest::Opener {
                 permissions: OpenerPermissionsDef {
                     schemes: vec!["*".into()],
-                    open_path: true,
+                    open_path: false,
                     reveal_path: true,
                 },
             },
         ]
     }
 
-    pub fn new(caps: Arc<ProvisionedCaps>, discovery: impl AppDiscovery + 'static) -> Self {
+    pub fn new(caps: Arc<ProvisionedCaps>, discovery: impl InstalledApps + 'static) -> Self {
         Self {
             caps,
             cache: Arc::new(RwLock::new(Vec::new())),
@@ -203,7 +204,7 @@ impl AppLauncherGadget {
 /// the time of the success. A failure keeps the cached list rather than
 /// clearing it. Returns how many applications the discovery found.
 fn replace_apps(
-    discovery: &dyn AppDiscovery,
+    discovery: &dyn InstalledApps,
     icon_cache: &IconCache,
     cache: &RwLock<Vec<DiscoveredApp>>,
     last_refresh_unix_seconds: &AtomicI64,
@@ -258,7 +259,10 @@ fn settings_page() -> SettingsPage {
 /// and duration. `kind` names the scan in the records ("initial",
 /// "background" or "rescan"). A failure is logged by the caller, which
 /// decides how to treat it.
-fn discover_logged(discovery: &dyn AppDiscovery, kind: &str) -> anyhow::Result<Vec<DiscoveredApp>> {
+fn discover_logged(
+    discovery: &dyn InstalledApps,
+    kind: &str,
+) -> anyhow::Result<Vec<DiscoveredApp>> {
     log::info!("{kind} app discovery started");
     let started = Instant::now();
     let apps = discovery
@@ -370,7 +374,7 @@ fn refresh_is_due(
 /// for orphan cleanup.
 fn extract_icons(
     icon_cache: &IconCache,
-    discovery: &dyn AppDiscovery,
+    discovery: &dyn InstalledApps,
     apps: &mut [DiscoveredApp],
 ) -> HashSet<StorageKey> {
     let mut valid_keys = HashSet::with_capacity(apps.len());
@@ -484,8 +488,8 @@ impl Gadget for AppLauncherGadget {
     }
 }
 
-/// What an app entry's actions do. Both carry the app's id, the
-/// path the opener works on (on macOS the `.app` bundle).
+/// What an app entry's actions do. Both carry the app's id
+/// (`DiscoveredApp::id`).
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Command {
     Open(String),
@@ -497,6 +501,26 @@ fn app_actions(id: &str) -> EntryActions<Command> {
     EntryActions::new()
         .primary("Open", Command::Open(id.to_string()))
         .secondary("Reveal in Finder", Command::Reveal(id.to_string()))
+}
+
+impl AppLauncherGadget {
+    /// Shows the path of the cached app `id` in the file manager. On
+    /// Linux the id is no path, so only an app of the last discovery can
+    /// be revealed.
+    fn reveal(&self, id: &str) -> anyhow::Result<()> {
+        let path = self
+            .cache
+            .read()
+            .expect("app cache not poisoned")
+            .iter()
+            .find(|app| app.id == id)
+            .map(|app| app.path.to_string_lossy().into_owned())
+            .with_context(|| format!("the app {id} is not listed"))?;
+        self.caps
+            .opener()
+            .reveal_path(&path, &OpenLimit::within(OPEN_TIMEOUT))?;
+        Ok(())
+    }
 }
 
 impl Search for AppLauncherGadget {
@@ -519,24 +543,21 @@ impl Search for AppLauncherGadget {
                         .map(|p| Icon::AssetIcon(p.clone()))
                         .unwrap_or_else(|| Icon::HeroIcon("rocket-launch".into())),
                 ),
-                keywords: vec![],
+                keywords: app.keywords.clone(),
                 actions: app_actions(&app.id),
             })
             .collect()
     }
 
     fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
-        let opener = self.caps.opener();
-
         match command {
             Command::Open(id) => {
-                opener
-                    .open_path(&id, &OpenLimit::within(OPEN_TIMEOUT))
+                self.discovery
+                    .launch(&id, &OpenLimit::within(OPEN_TIMEOUT))
                     .context("open application")?;
             }
             Command::Reveal(id) => {
-                opener
-                    .reveal_path(&id, &OpenLimit::within(OPEN_TIMEOUT))
+                self.reveal(&id)
                     .context("reveal application in file manager")?;
             }
         }

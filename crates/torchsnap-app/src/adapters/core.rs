@@ -309,6 +309,7 @@ pub fn start(
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let app_discovery = PlatformApps::new(
         Arc::clone(&platform.app_discovery),
+        Arc::clone(&platform.app_launcher),
         Arc::clone(&platform.icons),
     );
     let settings_discovery = PlatformPanes::new(

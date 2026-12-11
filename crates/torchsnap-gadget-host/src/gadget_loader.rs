@@ -31,7 +31,7 @@ const CLIPBOARD_PLATFORMS: [GadgetPlatform; 1] = [GadgetPlatform::Macos];
 pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
     prov_ctx: &crate::ProvisioningContext,
-    app_discovery: impl torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery + 'static,
+    app_discovery: impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps + 'static,
     settings_discovery: impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery
     + 'static,
     clipboard: impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform + 'static,
@@ -54,7 +54,7 @@ fn register_builtin_gadgets_on(
     host: &mut crate::GadgetHost,
     system: Option<GadgetPlatform>,
     prov_ctx: &crate::ProvisioningContext,
-    app_discovery: impl torchsnap_builtin_gadgets::platform::app_discovery::AppDiscovery + 'static,
+    app_discovery: impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps + 'static,
     settings_discovery: impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery
     + 'static,
     clipboard: impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform + 'static,

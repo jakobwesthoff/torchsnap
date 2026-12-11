@@ -336,6 +336,16 @@ pub trait AppDiscovery: Send + Sync {
     fn applications(&self) -> PlatformResult<Vec<DiscoveredApp>>;
 }
 
+/// Starts applications the way the desktop does. Launching is not
+/// [`Opener::open_path`]: on Linux, opening a `.desktop` file shows it in
+/// the text editor.
+pub trait AppLauncher: Send + Sync {
+    /// Starts the application at `app`, the [`DiscoveredApp::path`]: a
+    /// bundle on macOS, a `.desktop` file on Linux. Returns once the system
+    /// took it on, or fails at `limit`.
+    fn launch(&self, app: &Path, limit: &OpenLimit) -> PlatformResult<()>;
+}
+
 /// A pane of the system settings app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsPane {
@@ -689,6 +699,7 @@ pub struct Platform {
     pub single_instance: Arc<dyn SingleInstance>,
     pub bundle: Arc<dyn BundleInstaller>,
     pub app_discovery: Arc<dyn AppDiscovery>,
+    pub app_launcher: Arc<dyn AppLauncher>,
     pub settings_discovery: Arc<dyn SettingsDiscovery>,
     pub icons: Arc<dyn Icons>,
     pub applications: Arc<dyn ApplicationLookup>,
@@ -724,6 +735,7 @@ impl Platform {
             single_instance: unsupported.clone(),
             bundle: unsupported.clone(),
             app_discovery: unsupported.clone(),
+            app_launcher: unsupported.clone(),
             settings_discovery: unsupported.clone(),
             icons: unsupported.clone(),
             applications: unsupported.clone(),

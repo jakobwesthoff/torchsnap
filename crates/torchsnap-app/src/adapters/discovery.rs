@@ -8,17 +8,20 @@
 //! find; the platform crate does the finding and draws the icons.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use image::DynamicImage;
-use torchsnap_builtin_gadgets::platform::app_discovery::{self as core_apps, AppDiscoveryError};
 use torchsnap_builtin_gadgets::platform::icon::SystemIcon;
+use torchsnap_builtin_gadgets::platform::installed_apps::{self as core_apps, InstalledAppsError};
 use torchsnap_builtin_gadgets::platform::settings_discovery::{
     self as core_panes, SettingsDiscoveryError,
 };
-use torchsnap_platform::{AppDiscovery, IconImage, Icons, SettingsDiscovery};
+use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
+use torchsnap_platform::{AppDiscovery, AppLauncher, IconImage, Icons, SettingsDiscovery};
+
+use super::host_services::platform_limit;
 
 /// The side in pixels icons are drawn at: the size core's icon cache
 /// stores them at (`TARGET_SIZE` in `icons/icon_processing.rs`).
@@ -27,21 +30,39 @@ const ICON_SIZE: u32 = 256;
 /// The installed applications, for core's app launcher gadget.
 pub struct PlatformApps {
     apps: Arc<dyn AppDiscovery>,
+    launcher: Arc<dyn AppLauncher>,
     icons: Arc<dyn Icons>,
+    /// The path of each app the last successful `discover` found, by id.
+    /// The gadget launches only apps it listed, so an app is always
+    /// discovered before it is launched.
+    paths: Mutex<HashMap<String, PathBuf>>,
 }
 
 impl PlatformApps {
-    pub fn new(apps: Arc<dyn AppDiscovery>, icons: Arc<dyn Icons>) -> Self {
-        Self { apps, icons }
+    pub fn new(
+        apps: Arc<dyn AppDiscovery>,
+        launcher: Arc<dyn AppLauncher>,
+        icons: Arc<dyn Icons>,
+    ) -> Self {
+        Self {
+            apps,
+            launcher,
+            icons,
+            paths: Mutex::new(HashMap::new()),
+        }
     }
 }
 
-impl core_apps::AppDiscovery for PlatformApps {
-    fn discover(&self) -> Result<Vec<core_apps::DiscoveredApp>, AppDiscoveryError> {
+impl core_apps::InstalledApps for PlatformApps {
+    fn discover(&self) -> Result<Vec<core_apps::DiscoveredApp>, InstalledAppsError> {
         let apps = self
             .apps
             .applications()
-            .map_err(|error| AppDiscoveryError::Scan(error.into()))?;
+            .map_err(|error| InstalledAppsError::Scan(error.into()))?;
+        *self.paths.lock().expect("app path map not poisoned") = apps
+            .iter()
+            .map(|app| (app.id.clone(), app.path.clone()))
+            .collect();
         Ok(apps
             .into_iter()
             .map(|app| core_apps::DiscoveredApp {
@@ -49,18 +70,34 @@ impl core_apps::AppDiscovery for PlatformApps {
                 name: app.name,
                 path: app.path,
                 bundle_id: app.bundle_id,
+                keywords: app.keywords,
                 icon_path: None,
             })
             .collect())
     }
 
+    fn launch(&self, app_id: &str, limit: &HostOpenLimit) -> Result<(), InstalledAppsError> {
+        let path = self
+            .paths
+            .lock()
+            .expect("app path map not poisoned")
+            .get(app_id)
+            .cloned()
+            .ok_or_else(|| {
+                InstalledAppsError::Launch(format!("no app `{app_id}` was discovered").into())
+            })?;
+        self.launcher
+            .launch(&path, &platform_limit(limit))
+            .map_err(|error| InstalledAppsError::Launch(error.into()))
+    }
+
     fn icon(
         &self,
         app: &core_apps::DiscoveredApp,
-    ) -> Result<Option<SystemIcon>, AppDiscoveryError> {
+    ) -> Result<Option<SystemIcon>, InstalledAppsError> {
         system_icon(self.icons.as_ref(), &app.path)
             .map(Some)
-            .map_err(|error| AppDiscoveryError::Icon(error.into()))
+            .map_err(|error| InstalledAppsError::Icon(error.into()))
     }
 
     fn icon_theme(&self) -> Option<String> {
