@@ -1,0 +1,117 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+
+use super::{DisplayServer, LinuxSession};
+
+/// A made-up environment of `variables`.
+fn session_of(variables: &[(&str, OsString)]) -> LinuxSession {
+    let variables: HashMap<String, OsString> = variables
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), value.clone()))
+        .collect();
+    LinuxSession::from_variables(DisplayServer::Wayland, |name| variables.get(name).cloned())
+}
+
+/// Writes an empty file at `path` with `mode`, making its folders.
+fn write_file(path: &Path, mode: u32) {
+    fs::create_dir_all(path.parent().expect("a file path has a parent")).expect("create folders");
+    fs::write(path, "").expect("write the file");
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).expect("set the mode");
+}
+
+/// A folder with an executable `gio` and `systemd-run`, and a runtime
+/// folder in which the user's service manager listens.
+struct Fixture {
+    _root: tempfile::TempDir,
+    bin: PathBuf,
+    runtime: PathBuf,
+}
+
+fn fixture() -> Fixture {
+    let root = tempfile::tempdir().expect("create a temp dir");
+    let bin = root.path().join("bin");
+    write_file(&bin.join("gio"), 0o755);
+    write_file(&bin.join("systemd-run"), 0o755);
+    let runtime = root.path().join("run");
+    write_file(&runtime.join("systemd/private"), 0o600);
+    Fixture {
+        _root: root,
+        bin,
+        runtime,
+    }
+}
+
+#[test]
+fn the_desktops_are_the_current_desktop_list_in_its_order() {
+    let session = session_of(&[("XDG_CURRENT_DESKTOP", "ubuntu:GNOME".into())]);
+    assert_eq!(session.desktops, ["ubuntu", "GNOME"]);
+}
+
+#[test]
+fn a_session_without_a_current_desktop_names_none() {
+    assert!(session_of(&[]).desktops.is_empty());
+    let empty = session_of(&[("XDG_CURRENT_DESKTOP", "".into())]);
+    assert!(empty.desktops.is_empty());
+}
+
+#[test]
+fn the_programs_are_found_on_the_search_path() {
+    let fixture = fixture();
+    let session = session_of(&[
+        ("PATH", fixture.bin.clone().into()),
+        ("XDG_RUNTIME_DIR", fixture.runtime.clone().into()),
+    ]);
+    assert_eq!(session.gio, Some(fixture.bin.join("gio")));
+    assert_eq!(session.systemd_run, Some(fixture.bin.join("systemd-run")));
+}
+
+#[test]
+fn the_first_folder_of_the_search_path_that_has_a_program_wins() {
+    let fixture = fixture();
+    let empty = fixture.bin.with_file_name("empty");
+    fs::create_dir_all(&empty).expect("create a folder");
+    let later = fixture.bin.with_file_name("later");
+    write_file(&later.join("gio"), 0o755);
+    let search_path =
+        std::env::join_paths([&empty, &fixture.bin, &later]).expect("join the folders");
+    let session = session_of(&[("PATH", search_path)]);
+    assert_eq!(session.gio, Some(fixture.bin.join("gio")));
+}
+
+#[test]
+fn a_file_that_is_not_executable_is_no_program() {
+    let fixture = fixture();
+    fs::set_permissions(fixture.bin.join("gio"), fs::Permissions::from_mode(0o644))
+        .expect("set the mode");
+    let session = session_of(&[("PATH", fixture.bin.clone().into())]);
+    assert_eq!(session.gio, None);
+}
+
+#[test]
+fn systemd_run_needs_the_running_user_manager() {
+    let fixture = fixture();
+    let without_runtime = session_of(&[("PATH", fixture.bin.clone().into())]);
+    assert_eq!(without_runtime.systemd_run, None);
+
+    fs::remove_file(fixture.runtime.join("systemd/private")).expect("remove the socket file");
+    let stopped_manager = session_of(&[
+        ("PATH", fixture.bin.clone().into()),
+        ("XDG_RUNTIME_DIR", fixture.runtime.clone().into()),
+    ]);
+    assert_eq!(stopped_manager.systemd_run, None);
+}
+
+#[test]
+fn without_a_search_path_no_program_is_found() {
+    let fixture = fixture();
+    let session = session_of(&[("XDG_RUNTIME_DIR", fixture.runtime.clone().into())]);
+    assert_eq!(session.gio, None);
+    assert_eq!(session.systemd_run, None);
+}
