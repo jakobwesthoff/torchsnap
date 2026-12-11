@@ -122,6 +122,80 @@ release-real-archive-tests:
     fi
     echo "release-real-archive-tests: the real 0.16.0 archive verifies and unpacks"
 
+# The signing tool is compiled before the credentials come into reach of
+# any process, so `update-archive` signs with a binary that is already
+# there.
+
+# Compile the tool that signs the update archive
+[private]
+build-sign-update:
+    cargo build --release --quiet -p torchsnap-sign-update
+
+# Installed apps replace themselves with the app inside this archive, so
+# the copy that comes out of it gets the checks of the bundle. The
+# updater key signs the archive, and the app inside verifies it with the
+# production key compiled into it, as an installed app does with the
+# download.
+
+# Pack the notarized bundle as the update archive and sign it with the updater key (macOS)
+[macos]
+update-archive: build-sign-update notarized-bundle
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fail() { echo "update-archive: $*" >&2; exit 1; }
+
+    app="{{ BUNDLE_OUT }}/Torchsnap.app"
+    archive="{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz"
+    version=$(cargo metadata --no-deps --format-version 1 \
+        | jq -r '.packages[] | select(.name == "torchsnap-app") | .version')
+    [ -n "$version" ] || fail "no torchsnap-app version in cargo metadata"
+
+    rm -f "$archive" "$archive.sig"
+
+    # `COPYFILE_DISABLE` and `--no-xattrs` keep AppleDouble entries out of
+    # the archive. They would sit inside the sealed bundle once unpacked.
+    COPYFILE_DISABLE=1 tar --no-xattrs -czf "$archive" -C "$(dirname "$app")" Torchsnap.app
+
+    # The variables expand in the child, which has the credentials.
+    # shellcheck disable=SC2016
+    tools/with-release-env bash -c 'exec cargo run --release --quiet -p torchsnap-sign-update -- \
+        --key-file "$TORCHSNAP_UPDATER_KEY_PATH" --version "$1" --file "$2" \
+        --pubkey-file packaging/updater/pubkey.txt' _ "$version" "$archive"
+    [ -f "$archive.sig" ] || fail "$archive.sig not found"
+
+    # `tar -t` merges AppleDouble entries into the entry they belong to
+    # and hides them, so the archive is read entry by entry instead.
+    entries=$(python3 -I - "$archive" <<'PY'
+    import sys
+    import tarfile
+
+    with tarfile.open(sys.argv[1]) as archive:
+        for member in archive:
+            print(f"{member.mode & 0o777:03o} {member.name}")
+    PY
+    )
+    [ "$(head -1 <<<"$entries")" = "755 Torchsnap.app" ] \
+        || fail "the first entry of $archive is not the directory Torchsnap.app with mode 0755"
+    [ -z "$(cut -d' ' -f2- <<<"$entries" | grep -vE '^Torchsnap\.app(/|$)' || true)" ] \
+        || fail "$archive has entries outside Torchsnap.app"
+    [ -z "$(grep -E ' (.*/)?\._' <<<"$entries" || true)" ] \
+        || fail "$archive holds AppleDouble (._) entries"
+
+    unpacked=$(mktemp -d)
+    trap 'rm -rf "$unpacked"' EXIT
+    tar -xzf "$archive" -C "$unpacked"
+
+    # An app with a ticket is one Gatekeeper has to accept in its copy as
+    # well. Without one, the notarization was skipped, as for an ad-hoc
+    # bundle.
+    if xcrun stapler validate -q "$app" 2>/dev/null; then
+        tools/check-notarized "$unpacked/Torchsnap.app" --version "$version"
+    fi
+
+    "$unpacked/Torchsnap.app/Contents/MacOS/torchsnap" --verify-update "$archive" "$archive.sig" "$version" \
+        || fail "the app in $archive rejects its own update archive"
+    echo "update-archive: $archive"
+
 # Build, sign, notarize and stage the release (checks git, versions, CHANGELOG, live feed)
 [macos]
 release-build version:
@@ -316,49 +390,20 @@ release-build version:
     # Update archive
     # =====================================================
 
+    # The signing tool is built before the credentials are loaded for the
+    # archive. `--no-deps` keeps `update-archive` from building the bundle
+    # that `just bundle` made.
+    just build-sign-update
+    just --no-deps update-archive
     rm -rf "$dist"
     mkdir -p "$dist"
     archive="$dist/Torchsnap.app.tar.gz"
+    cp "{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz" "$archive"
+    cp "{{ BUNDLE_OUT }}/Torchsnap.app.tar.gz.sig" "$archive.sig"
 
-    # `COPYFILE_DISABLE` and `--no-xattrs` keep AppleDouble entries out of
-    # the archive. They would sit inside the sealed bundle once unpacked.
-    COPYFILE_DISABLE=1 tar --no-xattrs -czf "$archive" -C "$(dirname "$app")" Torchsnap.app
-
-    # The updater verifies the archive's signature, so the signing tool
-    # is compiled before the credentials come into reach of any process.
-    cargo build --release --quiet -p torchsnap-sign-update
-    # The variables expand in the child, which has the credentials.
-    # shellcheck disable=SC2016
-    with_credentials bash -c 'exec cargo run --release --quiet -p torchsnap-sign-update -- \
-        --key-file "$TORCHSNAP_UPDATER_KEY_PATH" --version "$1" --file "$2" \
-        --pubkey-file packaging/updater/pubkey.txt' _ "$version" "$archive"
-    [ -f "$archive.sig" ] || fail "$archive.sig not found"
-
-    # Installed apps replace themselves with the app inside the archive,
-    # so that copy has to pass the same checks as the bundle.
-    # `tar -t` merges AppleDouble entries into the entry they belong to
-    # and hides them, so the archive is read entry by entry instead.
-    archive_entries() {
-        python3 -I - "$1" <<'PY'
-    import sys
-    import tarfile
-
-    with tarfile.open(sys.argv[1]) as archive:
-        for member in archive:
-            print(f"{member.mode & 0o777:03o} {member.name}")
-    PY
-    }
-    entries=$(archive_entries "$archive")
-    [ "$(head -1 <<<"$entries")" = "755 Torchsnap.app" ] \
-        || fail "the first entry of $archive is not the directory Torchsnap.app with mode 0755"
-    [ -z "$(cut -d' ' -f2- <<<"$entries" | grep -vE '^Torchsnap\.app(/|$)' || true)" ] \
-        || fail "$archive has entries outside Torchsnap.app"
-    [ -z "$(grep -E ' (.*/)?\._' <<<"$entries" || true)" ] \
-        || fail "$archive holds AppleDouble (._) entries"
-    # The temporary directories and the mounted DMG of the steps below go
-    # away on every exit. Each step in `cleanup` tolerates failure so that
-    # one stuck detach does not skip the rest.
-    unpacked=""
+    # The mounted DMG of the steps below goes away on every exit. Each
+    # step in `cleanup` tolerates failure so that one stuck detach does
+    # not skip the rest.
     mount_dir=""
     mounted=""
     detach_dmg() {
@@ -373,18 +418,8 @@ release-build version:
         if [ -n "$mounted" ]; then detach_dmg || true; fi
         # `rmdir` never removes the contents of a volume that stayed mounted.
         if [ -n "$mount_dir" ]; then rmdir "$mount_dir" 2>/dev/null || true; fi
-        if [ -n "$unpacked" ]; then rm -rf "$unpacked"; fi
     }
     trap cleanup EXIT
-    unpacked=$(mktemp -d)
-    tar -xzf "$archive" -C "$unpacked"
-    check_notarized_app "$unpacked/Torchsnap.app" "the app in $archive"
-
-    # The binary of the archive verifies the archive with the production
-    # key compiled into it. That is what an installed app does with the
-    # download, so a release that passes here is one the new client takes.
-    "$unpacked/Torchsnap.app/Contents/MacOS/torchsnap" --verify-update "$archive" "$archive.sig" "$version" \
-        || fail "the app in $archive rejects its own update archive"
 
     # =====================================================
     # DMG

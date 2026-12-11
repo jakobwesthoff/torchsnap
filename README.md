@@ -508,13 +508,14 @@ If the build must change, fix it on `main` and run `release-build` again.
 
 ### The update archive and the feed
 
-`release-build` packs the notarized app into `Torchsnap.app.tar.gz` and
-signs the archive with the repository's own tool:
+`just update-archive`, which `release-build` runs, packs the notarized
+app into `target/bundle/Torchsnap.app.tar.gz` and signs the archive with
+the repository's own tool:
 
 ```sh
 cargo run --release -p torchsnap-sign-update -- \
   --key-file "$TORCHSNAP_UPDATER_KEY_PATH" --version <version> \
-  --file target/release-dist/Torchsnap.app.tar.gz \
+  --file target/bundle/Torchsnap.app.tar.gz \
   --pubkey-file packaging/updater/pubkey.txt
 ```
 
@@ -524,7 +525,7 @@ reads the key's password from `TORCHSNAP_UPDATER_KEY_PASSWORD`, else from
 it writes the file it checks its own output against the public key and
 the version. It also takes the key file the Tauri signer wrote.
 
-Then `release-build` unpacks the archive and runs the app inside it with
+Then `update-archive` unpacks the archive and runs the app inside it with
 the hidden `--verify-update <archive> <signature file> <version>`
 argument. That run happens before any other start step and opens no
 window. It applies the check an installed app applies to a download: the

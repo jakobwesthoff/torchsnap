@@ -283,8 +283,10 @@ class ReleaseCase(unittest.TestCase):
             write_executable(self.stubs / name, text)
         for name, text in TOOLS.items():
             write_executable(self.repo / "tools" / name, text)
-        # The real tool: it is what keeps the credentials out of the build.
-        write_executable(self.repo / "tools/with-release-env", (REPO / "tools/with-release-env").read_text())
+        # The real tools: `with-release-env` keeps the credentials out of the
+        # build, and `check-notarized` runs the checks of a notarized app.
+        for name in ("with-release-env", "check-notarized"):
+            write_executable(self.repo / "tools" / name, (REPO / "tools" / name).read_text())
         binary = self.scratch / "binary"
         write_executable(binary, APP_BINARY)
         self.binary = binary
@@ -470,7 +472,7 @@ class BuildHappyPathTest(ReleaseCase):
     def test_the_update_archive_is_checked_by_the_binary_it_contains(self):
         self.build()
         [call] = self.calls_starting("verify-update")
-        archive = "target/release-dist/Torchsnap.app.tar.gz"
+        archive = "target/bundle/Torchsnap.app.tar.gz"
         self.assertEqual(call, f"verify-update --verify-update {archive} {archive}.sig {VERSION}")
 
     def test_the_archive_has_one_top_level_directory(self):
@@ -542,6 +544,33 @@ class BuildHappyPathTest(ReleaseCase):
         self.commit_and_push()
         result = self.build("0.17.0-beta.1", STUB_APP_VERSION="0.17.0-beta.1", STUB_BUNDLE_VERSION="0.17.0-beta.1")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
+class UpdateArchiveTest(ReleaseCase):
+    """`update-archive` on its own, with its dependencies."""
+
+    def make_archive(self, **env):
+        self.assertEqual(self.run_plain("bundle", **env).returncode, 0)
+        return self.run_plain("update-archive", **env)
+
+    def test_the_archive_and_its_signature_are_left_in_the_bundle_directory(self):
+        result = self.make_archive()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("Torchsnap.app.tar.gz", "Torchsnap.app.tar.gz.sig"):
+            self.assertTrue((self.repo / "target/bundle" / name).is_file(), name)
+        self.assertFalse(self.dist.exists(), "only release-build stages a release")
+
+    def test_the_signer_is_built_before_the_notarization_and_the_credentials(self):
+        self.make_archive()
+        build = self.index_of("cargo build --release --quiet -p torchsnap-sign-update")
+        self.assertLess(build, self.index_of("notarized-bundle"))
+        self.assertLess(build, self.index_of("cargo run"))
+
+    def test_a_failing_notarization_stops_before_the_archive(self):
+        result = self.make_archive(STUB_NOTARIZE_APP_FAIL="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls_starting("cargo run"), [])
 
 
 @unittest.skipUnless(sys.platform == "darwin", MACOS_ONLY)
