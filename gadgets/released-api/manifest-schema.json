@@ -28,7 +28,8 @@
         "version": { "type": "string", "required": true },
         "wasm": { "type": "string", "required": true },
         "icon": { "type": "string", "required": true },
-        "api": { "type": "string", "required": true }
+        "api": { "type": "string", "required": true },
+        "platforms": { "type": "array of string", "required": false }
       }
     },
     "settings": {
@@ -224,6 +225,7 @@
     }
   },
   "values": {
+    "gadget.platforms": ["macos", "linux"],
     "settings-items.action.style": ["normal", "destructive"]
   }
 }

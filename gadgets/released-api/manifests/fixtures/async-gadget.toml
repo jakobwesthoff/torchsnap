@@ -5,7 +5,7 @@ description = "Test-only fixture whose actions start requests from tasks"
 version = "0.0.0"
 wasm = "async_gadget.wasm"
 icon = "heroicons:clock"
-api = "0.15"
+api = "0.16"
 
 [permissions]
 website-metadata = true
