@@ -420,19 +420,29 @@ impl CommandCap {
             )));
         }
 
-        for value in argv_matcher::path_under_arguments(rule, &options.args) {
-            // The message names the argument by its position: its value is
-            // what the gadget chose, and the message reaches the log file.
-            let position = options
-                .args
-                .iter()
-                .position(|argument| argument == value)
-                .map_or(0, |index| index + 1);
+        // The program receives each `path-under` argument as its canonical
+        // path, so it reads the path that was checked and a link such as
+        // `/proc/self/cwd` cannot point somewhere else in the child. The
+        // message names an argument by its position: its value is what the
+        // gadget chose, and the message reaches the log file.
+        let mut args = options.args;
+        for (index, root) in argv_matcher::path_under_arguments(rule, &args) {
+            let position = index + 1;
+            let canonical = crate::gadget_source::path_safety::canonical_under_root(
+                std::path::Path::new(&args[index]),
+                root,
+            )
+            .ok()
+            .and_then(|path| path.into_os_string().into_string().ok())
+            .ok_or_else(|| {
+                CommandCapError::denied(format!("argument {position} cannot be resolved to a path"))
+            })?;
             self.writable
-                .deny_touching(std::path::Path::new(value), Scope::Argument)
+                .deny_touching(std::path::Path::new(&canonical), Scope::Argument)
                 .map_err(|reason| {
                     CommandCapError::denied(format!("argument {position} {reason}"))
                 })?;
+            args[index] = canonical;
         }
         check_stdin(options.stdin.as_deref(), &rule.bounds)?;
         let env_overrides = check_env_overrides(rule, &options.env, &self.writable)?;
@@ -469,7 +479,7 @@ impl CommandCap {
             call: ChildCall {
                 binary: binary.to_owned(),
                 program,
-                args: options.args,
+                args,
                 cwd,
                 env,
                 stdin: options.stdin,
@@ -536,9 +546,7 @@ impl PreparedRun {
 /// `gadgets/` and the host's stores, which keep values gadgets set. The
 /// cache directory holds the icons gadgets hand over, the log directory
 /// the log file with the gadgets' records. Where these directories lie
-/// is the platform's choice in `AppDirs`. How confinement works beyond
-/// them on other platforms is open (todo
-/// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
+/// is the platform's choice in `AppDirs`.
 #[derive(Debug, Clone)]
 struct WritableAreas {
     own: Vec<OwnDir>,
@@ -852,12 +860,10 @@ fn rule_cwd_denied(root: &std::path::Path, reason: &str) -> CommandCapError {
 // in its `cwd/`, so no file the gadget planted earlier can act as
 // its configuration. The tree is removed when the run ends.
 //
-// macOS-specific: the tree lives in `std::env::temp_dir()`, which
-// is the per-user `$TMPDIR` below `/var/folders/` there; on Linux
-// it is the shared `/tmp`. The 0700 mode and the chmod-then-remove
-// cleanup rely on Unix permissions. Other platforms need their
-// own choice (todo
-// `01M5DN71VBN0H0AVSQT2GMDK49-decide-how-command-confinement-works-on-linux.md`).
+// The tree lives in the profile's spawn base: the per-user `$TMPDIR`
+// below `/var/folders/` on macOS, the run directory of the app on
+// Linux. Both are directories no other user can write. The 0700 mode
+// and the chmod-then-remove cleanup rely on Unix permissions.
 // =========================================================
 
 const SPAWN_DIR_PREFIX: &str = "torchsnap-command-";
@@ -1029,8 +1035,9 @@ fn make_tree_removable(root: &std::path::Path) {
 // =========================================================
 // Environment
 //
-// The child inherits nothing but locale and time zone settings. Its
-// `PATH` is fixed, so a bare `binary` name and the program's own
+// The child inherits only the keys of the profile: locale and time
+// zone settings, and on Linux the variables of the desktop session.
+// Its `PATH` is fixed, so a bare `binary` name and the program's own
 // subprocess lookups resolve the same way on every machine, and its
 // `HOME` and `TMPDIR` are the spawn's own empty directories, so
 // programs that find configuration through them see none of the

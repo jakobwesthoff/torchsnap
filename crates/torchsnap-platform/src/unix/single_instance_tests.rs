@@ -593,3 +593,10 @@ fn garbage_on_the_socket_does_not_stop_the_primary() {
 
     assert_eq!(next(&received), launch(&["still-works"]));
 }
+
+#[test]
+fn an_instance_names_the_run_directory_it_was_made_for() {
+    let dir = tempfile::tempdir().expect("temp dir");
+
+    assert_eq!(instance(dir.path()).run_dir(), dir.path());
+}

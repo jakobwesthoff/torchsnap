@@ -304,6 +304,7 @@ pub fn start(
         xdg_data: dirs.data_dir.clone(),
     });
     let own_dirs = dirs.own_dirs();
+    let command_profile = crate::platform::command_profile(&dirs.home_dir);
     let bundle = Arc::clone(&platform.bundle);
     let resource_dir = gadget_resource_dir(platform.resources.as_ref());
     let app_discovery = PlatformApps::new(
@@ -374,9 +375,7 @@ pub fn start(
         icon_cache: Arc::clone(&icon_cache),
         metadata_service: Arc::clone(&metadata_service),
         migration_limit: torchsnap_gadget_host::MIGRATION_TIMEOUT,
-        command_profile: torchsnap_gadget_services::caps::CommandProfile::macos(
-            std::env::temp_dir(),
-        ),
+        command_profile,
     };
     gadget_loader::register_builtin_gadgets(
         &mut host,

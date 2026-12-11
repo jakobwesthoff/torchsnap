@@ -371,6 +371,11 @@ pub fn control_socket() -> PlatformResult<PathBuf> {
     Ok(process_instance()?.control_socket())
 }
 
+/// The run directory of this process, which the guard has created.
+pub fn process_run_directory() -> PlatformResult<PathBuf> {
+    Ok(process_instance()?.run_dir().to_owned())
+}
+
 /// The process's single-instance service with `sinks.on_launch` attached,
 /// which also delivers the launches the guard buffered before this point.
 /// Without a run directory the service refuses its calls.
@@ -400,6 +405,12 @@ impl UnixSingleInstance {
             lock: Mutex::new(None),
             owner: own_uid(),
         }
+    }
+
+    /// The run directory that holds the endpoint, the lock file and the
+    /// control socket.
+    pub fn run_dir(&self) -> &Path {
+        &self.run_dir
     }
 
     /// The control socket that belongs to this endpoint.

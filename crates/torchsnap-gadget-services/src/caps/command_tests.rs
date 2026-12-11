@@ -880,6 +880,47 @@ fn locale_and_time_zone_are_inherited() {
     }
 }
 
+#[test]
+fn the_linux_profile_passes_the_session_to_the_child_and_the_macos_profile_does_not() {
+    let dirs = SpawnDirs::create(&std::env::temp_dir()).expect("spawn dirs");
+    let session = [
+        ("DISPLAY", ":0"),
+        ("WAYLAND_DISPLAY", "wayland-0"),
+        ("XAUTHORITY", "/run/user/1000/.Xauthority"),
+        ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus"),
+        ("XDG_RUNTIME_DIR", "/run/user/1000"),
+    ]
+    .map(|(key, value)| {
+        (
+            std::ffi::OsString::from(key),
+            std::ffi::OsString::from(value),
+        )
+    });
+    let linux = CommandProfile::linux(std::env::temp_dir(), std::path::Path::new("/home/ada"));
+
+    let on_linux = build_command_env(session.clone(), &linux, &dirs, &[]);
+    let on_macos = build_command_env(session.clone(), &macos_profile(), &dirs, &[]);
+
+    for entry in &session {
+        assert!(
+            on_linux.contains(entry),
+            "{:?} did not reach Linux",
+            entry.0
+        );
+        assert!(!on_macos.contains(entry), "{:?} reached macOS", entry.0);
+    }
+}
+
+#[test]
+fn the_linux_child_gets_the_linux_search_path() {
+    let dirs = SpawnDirs::create(&std::env::temp_dir()).expect("spawn dirs");
+    let linux = CommandProfile::linux(std::env::temp_dir(), std::path::Path::new("/home/ada"));
+
+    let env = build_command_env([], &linux, &dirs, &[]);
+
+    assert!(env.contains(&("PATH".into(), linux.search_path.clone().into())));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_key_that_is_not_utf8_is_not_inherited() {
@@ -1086,6 +1127,60 @@ async fn path_under_env_value_reaches_the_child_canonical() {
         env.lines()
             .any(|line| line == format!("GIT_DIR={}", canonical.display())),
         "{env}"
+    );
+}
+
+/// A cap over `/bin/echo` whose rule takes any number of `path-under`
+/// arguments below `${home}/projects`, for a gadget laid out below `root`.
+#[cfg(unix)]
+fn echo_path_cap(root: &std::path::Path) -> CommandCap {
+    let manifest = torchsnap_gadget_manifest::Manifest::parse(
+        r#"
+            [gadget]
+            id = "echo"
+            name = "Echo"
+            description = "Test"
+            version = "0.1.0"
+            wasm = "echo.wasm"
+            icon = "heroicons:beaker"
+            api = "0.16"
+            [[permissions.command]]
+            binary = "/bin/echo"
+            argv = [{ kind = "rest", constraint = { kind = "path-under", root = "${home}/projects" } }]
+            "#,
+    )
+    .expect("test manifest parses");
+    let rules = manifest.permissions.expect("permissions").command;
+    CommandCap::new(
+        &rules,
+        &gadget_paths(root, "echo"),
+        &own_dirs(root),
+        macos_profile(),
+    )
+    .expect("rules compile")
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_path_under_argument_reaches_the_child_as_its_canonical_path() {
+    let root = tempfile::TempDir::new().expect("tempdir");
+    let repo = projects(root.path()).join("repo");
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::os::unix::fs::symlink(&repo, projects(root.path()).join("alias")).expect("link");
+    let cap = echo_path_cap(root.path());
+    let alias = projects(root.path()).join("alias");
+
+    let result = cap
+        .run(
+            "/bin/echo",
+            options(&[&alias.to_string_lossy(), &repo.to_string_lossy()]),
+        )
+        .expect("echo runs");
+
+    let canonical = repo.canonicalize().expect("canonical repo");
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout),
+        format!("{0} {0}\n", canonical.display())
     );
 }
 

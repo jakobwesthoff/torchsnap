@@ -290,26 +290,31 @@ pub fn matches<'r>(
     Err(MatchError::NoMatchingRule(binary.to_string()))
 }
 
-/// The arguments of `argv` that `rule`'s `path-under` positions
-/// accepted, for the checks the caller makes beyond the root. `rule`
-/// must be the rule [`matches()`] returned for `argv`.
-pub fn path_under_arguments<'a>(rule: &CompiledCommandRule, argv: &'a [String]) -> Vec<&'a str> {
+/// The positions in `argv` that `rule`'s `path-under` constraints
+/// accepted, each with the root of its constraint, for the checks the
+/// caller makes beyond the root. `rule` must be the rule [`matches()`]
+/// returned for `argv`.
+pub fn path_under_arguments<'a>(
+    rule: &'a CompiledCommandRule,
+    argv: &[String],
+) -> Vec<(usize, &'a Path)> {
     let rest = match rule.argv.last() {
         Some(CompiledArgvConstraint::Rest(inner)) => Some(inner.as_ref()),
         _ => None,
     };
     let prefix_len = rule.argv.len() - usize::from(rest.is_some());
-    argv.iter()
-        .enumerate()
-        .filter(|(index, _)| {
-            let constraint = if *index < prefix_len {
-                Some(&rule.argv[*index])
+    (0..argv.len())
+        .filter_map(|index| {
+            let constraint = if index < prefix_len {
+                Some(&rule.argv[index])
             } else {
                 rest
             };
-            matches!(constraint, Some(CompiledArgvConstraint::PathUnder(_)))
+            match constraint {
+                Some(CompiledArgvConstraint::PathUnder(root)) => Some((index, root.as_path())),
+                _ => None,
+            }
         })
-        .map(|(_, arg)| arg.as_str())
         .collect()
 }
 

@@ -4,13 +4,14 @@
 
 //! Builds the platform services with the app's sinks.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{App, Application, Global};
 use torchsnap_base::app_dirs::test_instance_from_env;
+use torchsnap_gadget_services::caps::CommandProfile;
 use torchsnap_platform::{
     AppActivation, MainThreadPlatform, Platform, PlatformResult, PlatformSinks, SingleInstance,
     SystemAppearance,
@@ -179,6 +180,12 @@ pub fn control_socket() -> PathBuf {
     native::control_socket()
 }
 
+/// What running a gadget's program differs in on this system. `home` is
+/// the user's home folder.
+pub fn command_profile(home: &Path) -> CommandProfile {
+    native::command_profile(home)
+}
+
 // =========================================================
 // Composition
 // =========================================================
@@ -188,11 +195,12 @@ pub fn control_socket() -> PathBuf {
 /// macOS and Linux: it is not built for other systems (ADR 78).
 #[cfg(target_os = "macos")]
 mod native {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
     use gpui::{App, Application, WindowingRequest};
     use torchsnap_base::error::Chain;
+    use torchsnap_gadget_services::caps::CommandProfile;
     use torchsnap_platform::macos::appearance::MacAppearance;
     use torchsnap_platform::unix::single_instance;
     use torchsnap_platform::{
@@ -207,6 +215,10 @@ mod native {
     pub(super) fn control_socket() -> PathBuf {
         single_instance::control_socket()
             .expect("the guard ended the process when it found no run directory")
+    }
+
+    pub(super) fn command_profile(_home: &Path) -> CommandProfile {
+        CommandProfile::macos(std::env::temp_dir())
     }
 
     pub(super) fn build(sinks: &PlatformSinks, _cx: &App) -> (Platform, MainThreadPlatform) {
@@ -232,10 +244,11 @@ mod native {
 
 #[cfg(target_os = "linux")]
 mod native {
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::Arc;
 
     use gpui::{App, Application};
+    use torchsnap_gadget_services::caps::CommandProfile;
     use torchsnap_platform::linux::{DisplayServer, LinuxSession};
     use torchsnap_platform::unix::single_instance;
     use torchsnap_platform::{
@@ -250,6 +263,12 @@ mod native {
     pub(super) fn control_socket() -> PathBuf {
         single_instance::control_socket()
             .expect("the guard ended the process when it found no run directory")
+    }
+
+    pub(super) fn command_profile(home: &Path) -> CommandProfile {
+        let run_dir = single_instance::process_run_directory()
+            .expect("the guard ended the process when it found no run directory");
+        CommandProfile::linux(run_dir, home)
     }
 
     pub(super) fn build(sinks: &PlatformSinks, cx: &App) -> (Platform, MainThreadPlatform) {

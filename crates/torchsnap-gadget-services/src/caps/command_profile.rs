@@ -11,7 +11,7 @@
 // profile on any machine.
 // =========================================================
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The system-specific values of running a gadget's program.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,6 +45,46 @@ impl CommandProfile {
             search_path: Self::MACOS_SEARCH_PATH.to_owned(),
             spawn_base: temp_dir,
             inherited_keys: Self::MACOS_INHERITED_KEYS,
+        }
+    }
+
+    /// The system folders, the folders of Snap and Flatpak and the prefix of
+    /// Linuxbrew.
+    const LINUX_SYSTEM_SEARCH_PATH: &'static str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/flatpak/exports/bin:/home/linuxbrew/.linuxbrew/bin";
+
+    /// Folders below the home folder, last on the path.
+    const LINUX_HOME_SEARCH_DIRECTORIES: [&'static str; 2] =
+        [".local/bin", ".local/share/flatpak/exports/bin"];
+
+    /// The session keys let `notify-send`, `gdbus` and `wl-copy` reach the
+    /// user's desktop.
+    const LINUX_INHERITED_KEYS: &'static [&'static str] = &[
+        "LANG",
+        "LANGUAGE",
+        "TZ",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_RUNTIME_DIR",
+    ];
+
+    /// The profile of Linux. `run_dir` is the run directory of the app,
+    /// private to the user (ADR 79), so no other user can write an
+    /// ancestor of a spawn directory. `home` is the user's home folder,
+    /// which the user-owned folders of the search path lie below.
+    pub fn linux(run_dir: PathBuf, home: &Path) -> Self {
+        let home_directories = Self::LINUX_HOME_SEARCH_DIRECTORIES
+            .iter()
+            .map(|directory| home.join(directory).to_string_lossy().into_owned());
+        let search_path = std::iter::once(Self::LINUX_SYSTEM_SEARCH_PATH.to_owned())
+            .chain(home_directories)
+            .collect::<Vec<_>>()
+            .join(":");
+        Self {
+            search_path,
+            spawn_base: run_dir,
+            inherited_keys: Self::LINUX_INHERITED_KEYS,
         }
     }
 
