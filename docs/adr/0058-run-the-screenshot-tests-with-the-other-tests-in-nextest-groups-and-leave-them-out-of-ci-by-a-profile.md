@@ -8,6 +8,8 @@ Accepted
 
 Amends [51. Run the workspace tests under cargo-nextest and keep the workspace without a workspace-hack crate](0051-run-the-workspace-tests-under-cargo-nextest-and-keep-the-workspace-without-a-workspace-hack-crate.md)
 
+Amended by [85. Ship a renamed bitmap emoji font as a resource file of the Linux install](0085-ship-a-renamed-bitmap-emoji-font-as-a-resource-file-of-the-linux-install.md)
+
 ## Context
 
 The screenshot tests of `torchsnap-ui` and `torchsnap-app` sat behind a `visual-tests` cargo feature of each crate. The feature turned on nothing the tests did not already have. It kept the tests out of `just fullcycle`, and a full check built the test executable of both crates a second time and ran `check` and `clippy` a third time with the feature. On 2026-11-29 a theme change altered 19 window references and no gate noticed.
