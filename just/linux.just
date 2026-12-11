@@ -12,8 +12,11 @@
 # download. The Linux release is built in the container of
 # `packaging/linux/Containerfile` (`just linux-container bundle`): the
 # glibc of the machine that links the binary decides which systems run
-# it, and `--check-glibc` fails a build on a newer one. The container
-# sets `TORCHSNAP_RELEASE_TARGET_DIR` to a volume.
+# it. The image sets `TORCHSNAP_CHECK_GLIBC=1`, and with it the checks
+# below add `--check-glibc`, which fails a build that needs a newer glibc
+# than `packaging/linux/max-glibc`. Without it, on the user's own system,
+# `bundle` and `tarball` build natively and run for that system. The
+# container also sets `TORCHSNAP_RELEASE_TARGET_DIR` to a volume.
 
 # Build the release binary and assemble the install prefix (Linux)
 [linux]
@@ -36,8 +39,10 @@ bundle: bundle-resources
     CARGO_TARGET_DIR="$target_dir" cargo build --release -p torchsnap-app --bin torchsnap "${helpers[@]}"
 
     tools/bundle-app --platform linux --binary "$target_dir/release/torchsnap" --out "{{ BUNDLE_OUT }}"
+    glibc=()
+    [ "${TORCHSNAP_CHECK_GLIBC:-}" = 1 ] && glibc=(--check-glibc)
     tools/verify-bundle --platform linux "{{ BUNDLE_OUT }}/torchsnap" \
-        --check-glibc --check-helpers --check-paths
+        "${glibc[@]}" --check-helpers --check-paths
 
 # What `just fullcycle` ends with. It assembles a prefix from the debug
 # binary and runs `tools/verify-bundle --platform linux` without
@@ -95,7 +100,9 @@ tarball: bundle
     # What a user unpacks has to pass the checks of the bundle.
     mkdir "$scratch/unpacked"
     tar -xzf "$archive" -C "$scratch/unpacked"
-    tools/verify-bundle --platform linux "$scratch/unpacked/$directory" --check-glibc
+    glibc=()
+    [ "${TORCHSNAP_CHECK_GLIBC:-}" = 1 ] && glibc=(--check-glibc)
+    tools/verify-bundle --platform linux "$scratch/unpacked/$directory" "${glibc[@]}"
     echo "tarball: $archive"
 
 # The AppImage is a squashfs of the bundle behind the runtime of the
@@ -134,7 +141,9 @@ appimage: bundle
     mkdir "$scratch/unpacked"
     absolute="$PWD/$appimage"
     (cd "$scratch/unpacked" && "$absolute" --appimage-extract >/dev/null)
-    tools/verify-bundle --platform linux "$scratch/unpacked/squashfs-root/usr" --check-glibc --check-helpers
+    glibc=()
+    [ "${TORCHSNAP_CHECK_GLIBC:-}" = 1 ] && glibc=(--check-glibc)
+    tools/verify-bundle --platform linux "$scratch/unpacked/squashfs-root/usr" "${glibc[@]}" --check-helpers
 
     echo "appimage: $appimage"
 

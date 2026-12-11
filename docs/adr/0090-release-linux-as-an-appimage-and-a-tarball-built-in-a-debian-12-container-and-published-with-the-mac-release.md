@@ -35,7 +35,8 @@ remap flags of the macOS bundle, assembles the prefix
 `packaging/linux/resources.manifest`) and checks it with
 `tools/verify-bundle --platform linux`. The check covers the ELF
 files, the libraries they name (`packaging/linux/needed-libraries.txt`),
-the newest glibc symbol they need (`packaging/linux/max-glibc`, 2.35),
+the newest glibc symbol they need (`packaging/linux/max-glibc`, 2.35, only
+when `TORCHSNAP_CHECK_GLIBC=1`, which the container image sets),
 the required files, the gadget archives, the mascot pack, the desktop
 file and the paths of the build machine. No system library is bundled.
 `just bundle-smoke` runs the same assembly and check on the debug binary,
@@ -87,7 +88,8 @@ Emoji licence is a section of `ACKNOWLEDGEMENTS.txt` on every platform.
 - A start of the AppImage mounts its file system each time. In the GNOME
   test VM the time from the shortcut to the visible launcher had a median
   of about 195 ms with the AppImage and 93 ms with the tarball install.
-- A build outside the container passes only where the glibc is not newer
-  than 2.35, and `release-build-linux` always builds in the container.
+- `just bundle` and `just tarball` build natively on any Linux system and
+  do not check the glibc outside the container. `just appimage` runs in the
+  container. `release-build-linux` always builds in the container.
 - The Mac release build runs a container build first when no staged Linux
   files fit.

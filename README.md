@@ -118,11 +118,14 @@ Common recipes (run `just --list` for the full set):
   unsigned; see [Signing macOS builds](#signing-macos-builds). On Linux
   it assembles the install prefix `target/bundle/torchsnap/` (ADR 0078)
   and checks it with `tools/verify-bundle --platform linux
-  --check-glibc --check-helpers --check-paths`. The glibc check fails
-  for a binary built on a system newer than Debian 12, so the Linux
+  --check-helpers --check-paths`. `just tarball` packs the prefix, and
+  both build natively on your own system for your own use. The Linux
   release is built in the container, `just linux-container bundle`
-  (podman or Docker; `packaging/linux/Containerfile`). `just tarball` and
-  `just appimage` pack the prefix on Linux. The recipes need
+  (podman or Docker; `packaging/linux/Containerfile`), where the image
+  sets `TORCHSNAP_CHECK_GLIBC=1` and the checks fail for a binary that
+  needs a glibc newer than 2.35 (Debian 12 is the oldest system it is
+  meant to run on). `just appimage` needs appimagetool and the AppImage
+  runtime and runs in the container. The recipes need
   `cargo-about` (`just install-cargo-about`), `readelf` and
   `desktop-file-validate`; `just doctor` checks for them.
 - `just bundle-smoke` does the same with the debug binaries, into

@@ -64,6 +64,15 @@ class BundleRecipeTest(unittest.TestCase):
         self.assertIn("--check-glibc", check)
         self.assertIn("--check-paths", check)
 
+    def test_the_glibc_check_runs_only_where_the_variable_of_the_container_is_set(self):
+        for recipe in ("bundle", "tarball", "appimage"):
+            with self.subTest(recipe=recipe):
+                body = "\n".join(recipe_body(LINUX, recipe))
+                self.assertIn('[ "${TORCHSNAP_CHECK_GLIBC:-}" = 1 ] && glibc=(--check-glibc)', body)
+                self.assertNotRegex(body, r"verify-bundle[^\n]*--check-glibc")
+        containerfile = (REPO / "packaging/linux/Containerfile").read_text()
+        self.assertIn("TORCHSNAP_CHECK_GLIBC=1", containerfile)
+
     def test_the_linux_smoke_bundle_leaves_out_what_a_debug_build_cannot_pass(self):
         check = "\n".join(recipe_body(LINUX, "bundle-smoke"))
         self.assertNotIn("--check-glibc", check)
