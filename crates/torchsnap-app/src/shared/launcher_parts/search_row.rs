@@ -9,7 +9,7 @@ use gpui::{Div, IntoElement, Stateful, div, prelude::*};
 
 use torchsnap_ui::a11y::{Accessible, Role};
 use torchsnap_ui::controls::ShortcutKeys;
-use torchsnap_ui::keys::Combo;
+use torchsnap_ui::keys::{Combo, PhysicalKey};
 use torchsnap_ui::layout::SearchRow;
 
 /// Half the Escape hint's width (about 15.2) plus the row's right padding.
@@ -36,7 +36,9 @@ pub fn search_row(
     does: &str,
 ) -> SearchRow {
     SearchRow::new(input)
-        .trailing(escape_hint(does).child(ShortcutKeys::new(Combo::key("Escape").caps())))
+        .trailing(
+            escape_hint(does).child(ShortcutKeys::new(Combo::key(PhysicalKey::Escape).caps())),
+        )
         .trailing_margin_right(hint_margin(anchor_from_right))
 }
 

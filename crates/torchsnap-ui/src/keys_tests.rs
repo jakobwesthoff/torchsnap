@@ -16,6 +16,11 @@ const CMD_SHIFT: Modifiers = Modifiers {
     ..Modifiers::NONE
 };
 
+/// The key a test names by its accelerator name.
+fn key(name: &str) -> PhysicalKey {
+    PhysicalKey::from_name(name).unwrap_or_else(|| panic!("{name} names a key"))
+}
+
 /// The names the platform's key capture produces (`KeyCapture::key_name`).
 pub(crate) const KEY_NAMES: &[&str] = &[
     "A",
@@ -58,6 +63,135 @@ pub(crate) const KEY_NAMES: &[&str] = &[
     "Numpad9",
 ];
 
+// ----- keys and their names -----
+
+/// Every key, so a test can walk all of them. The match makes a new
+/// variant a compile error here until it is added to the list.
+fn every_key() -> Vec<PhysicalKey> {
+    let listed = |key: PhysicalKey| match key {
+        PhysicalKey::Letter(_)
+        | PhysicalKey::Digit(_)
+        | PhysicalKey::Function(_)
+        | PhysicalKey::NumpadDigit(_)
+        | PhysicalKey::NumpadDecimal
+        | PhysicalKey::NumpadMultiply
+        | PhysicalKey::NumpadAdd
+        | PhysicalKey::NumpadSubtract
+        | PhysicalKey::NumpadDivide
+        | PhysicalKey::NumpadEnter
+        | PhysicalKey::NumpadEqual
+        | PhysicalKey::NumLock
+        | PhysicalKey::Space
+        | PhysicalKey::Enter
+        | PhysicalKey::Tab
+        | PhysicalKey::Backspace
+        | PhysicalKey::Delete
+        | PhysicalKey::Escape
+        | PhysicalKey::Insert
+        | PhysicalKey::Home
+        | PhysicalKey::End
+        | PhysicalKey::PageUp
+        | PhysicalKey::PageDown
+        | PhysicalKey::ArrowUp
+        | PhysicalKey::ArrowDown
+        | PhysicalKey::ArrowLeft
+        | PhysicalKey::ArrowRight
+        | PhysicalKey::Backquote
+        | PhysicalKey::Minus
+        | PhysicalKey::Equal
+        | PhysicalKey::BracketLeft
+        | PhysicalKey::BracketRight
+        | PhysicalKey::Backslash
+        | PhysicalKey::Semicolon
+        | PhysicalKey::Quote
+        | PhysicalKey::Comma
+        | PhysicalKey::Period
+        | PhysicalKey::Slash => key,
+    };
+    let numbered = ('A'..='Z')
+        .map(PhysicalKey::Letter)
+        .chain((0..=9).map(PhysicalKey::Digit))
+        .chain((1..=24).map(PhysicalKey::Function))
+        .chain((0..=9).map(PhysicalKey::NumpadDigit));
+    numbered.chain(NAMED_KEYS).map(listed).collect()
+}
+
+#[test]
+fn every_key_round_trips_through_its_name() {
+    let keys = every_key();
+    assert_eq!(keys.len(), 26 + 10 + 24 + 10 + NAMED_KEYS.len());
+    for key in keys {
+        assert_eq!(
+            PhysicalKey::from_name(key.name()),
+            Some(key),
+            "{}",
+            key.name()
+        );
+        assert_eq!(key.to_string(), key.name());
+    }
+}
+
+#[test]
+fn every_captured_name_reads_as_a_key_that_writes_it_back() {
+    for name in KEY_NAMES {
+        assert_eq!(key(name).name(), *name);
+    }
+}
+
+#[test]
+fn a_name_outside_the_vocabulary_is_no_key() {
+    for name in [
+        "", "a", "k", "F0", "F25", "F01", "FA", "Fn", "Numpad10", "KeyA", "Digit1", "AA", "escape",
+    ] {
+        assert_eq!(PhysicalKey::from_name(name), None, "{name}");
+    }
+}
+
+/// The accelerator settings files hold for a combination: the modifier
+/// tokens in the order Control, Alt, Shift, Super, then the key's name,
+/// joined by `+`.
+fn accelerator_from_names(modifiers: Modifiers, name: &str) -> String {
+    let held = [
+        (modifiers.control, "Control"),
+        (modifiers.alt, "Alt"),
+        (modifiers.shift, "Shift"),
+        (modifiers.command, "Super"),
+    ];
+    let mut parts: Vec<&str> = held
+        .into_iter()
+        .filter_map(|(held, token)| held.then_some(token))
+        .collect();
+    parts.push(name);
+    parts.join("+")
+}
+
+#[test]
+fn a_combination_is_stored_as_the_accelerator_settings_hold() {
+    let every = Modifiers {
+        control: true,
+        alt: true,
+        shift: true,
+        command: true,
+    };
+    for name in KEY_NAMES {
+        let sets = [
+            Modifiers::NONE,
+            Modifiers::CONTROL,
+            Modifiers::ALT,
+            Modifiers::SHIFT,
+            Modifiers::COMMAND,
+            CMD_SHIFT,
+            every,
+        ];
+        for modifiers in sets {
+            assert_eq!(
+                Combo::new(modifiers, key(name)).accelerator(),
+                accelerator_from_names(modifiers, name)
+            );
+        }
+    }
+}
+
 // ----- the accelerator string -----
 
 #[test]
@@ -74,16 +208,16 @@ fn accelerators_keep_the_order_control_alt_shift_super_key() {
         ..Modifiers::NONE
     };
     let cases = [
-        (Combo::new(control_alt, "Space"), "Control+Alt+Space"),
-        (Combo::new(CMD_SHIFT, "V"), "Shift+Super+V"),
-        (Combo::new(Modifiers::COMMAND, "5"), "Super+5"),
-        (Combo::key("F5"), "F5"),
-        (Combo::new(Modifiers::ALT, "ArrowUp"), "Alt+ArrowUp"),
+        (Combo::new(control_alt, key("Space")), "Control+Alt+Space"),
+        (Combo::new(CMD_SHIFT, key("V")), "Shift+Super+V"),
+        (Combo::new(Modifiers::COMMAND, key("5")), "Super+5"),
+        (Combo::key(key("F5")), "F5"),
+        (Combo::new(Modifiers::ALT, key("ArrowUp")), "Alt+ArrowUp"),
         (
-            Combo::new(all, "Backquote"),
+            Combo::new(all, key("Backquote")),
             "Control+Alt+Shift+Super+Backquote",
         ),
-        (Combo::new(Modifiers::SHIFT, "F12"), "Shift+F12"),
+        (Combo::new(Modifiers::SHIFT, key("F12")), "Shift+F12"),
     ];
     for (combo, expected) in cases {
         assert_eq!(combo.accelerator(), expected);
@@ -108,7 +242,7 @@ fn every_captured_key_name_round_trips_through_hotkey_from_str() {
         command: true,
     };
     for name in KEY_NAMES {
-        let accelerator = Combo::new(modifiers, *name).accelerator();
+        let accelerator = Combo::new(modifiers, key(name)).accelerator();
         let hotkey = HotKey::from_str(&accelerator)
             .unwrap_or_else(|error| panic!("{accelerator} does not parse: {error}"));
         assert_eq!(hotkey.key, parse_code(name), "{accelerator}");
@@ -132,7 +266,7 @@ fn each_modifier_round_trips_alone() {
         (Modifiers::COMMAND, HotKeyModifiers::SUPER),
     ];
     for (modifiers, expected) in cases {
-        let hotkey = HotKey::from_str(&Combo::new(modifiers, "K").accelerator())
+        let hotkey = HotKey::from_str(&Combo::new(modifiers, key("K")).accelerator())
             .expect("a modifier and a letter parse");
         assert_eq!(hotkey.mods, expected);
     }
@@ -154,29 +288,35 @@ fn ctrl_alt_or_cmd_with_a_key_is_complete() {
         CMD_SHIFT,
         control_alt,
     ] {
-        assert!(Combo::new(modifiers, "K").is_complete(), "{modifiers:?}");
+        assert!(
+            Combo::new(modifiers, key("K")).is_complete(),
+            "{modifiers:?}"
+        );
     }
 }
 
 #[test]
 fn function_keys_are_complete_alone() {
-    for key in ["F1", "F5", "F12", "F24"] {
-        assert!(Combo::key(key).is_complete(), "{key}");
+    for name in ["F1", "F5", "F12", "F24"] {
+        assert!(Combo::key(key(name)).is_complete(), "{name}");
     }
 }
 
 #[test]
 fn shift_alone_or_nothing_is_not_enough() {
-    assert!(!Combo::new(Modifiers::SHIFT, "A").is_complete());
-    assert!(!Combo::key("A").is_complete());
-    assert!(!Combo::key("Space").is_complete());
-    assert!(!Combo::new(Modifiers::SHIFT, "Enter").is_complete());
+    assert!(!Combo::new(Modifiers::SHIFT, key("A")).is_complete());
+    assert!(!Combo::key(key("A")).is_complete());
+    assert!(!Combo::key(key("Space")).is_complete());
+    assert!(!Combo::new(Modifiers::SHIFT, key("Enter")).is_complete());
 }
 
 #[test]
 fn only_f1_to_f24_are_function_keys() {
-    for key in ["F0", "F25", "F", "F01", "FA", "Fn", "Home"] {
-        assert!(!is_function_key(key), "{key}");
+    for name in ["F1", "F24"] {
+        assert!(key(name).is_function(), "{name}");
+    }
+    for name in ["Home", "A", "1", "Numpad1"] {
+        assert!(!key(name).is_function(), "{name}");
     }
 }
 
@@ -189,22 +329,31 @@ fn a_combo_shows_modifier_glyphs_then_the_key() {
         alt: true,
         ..Modifiers::NONE
     };
-    assert_eq!(Combo::new(CMD_SHIFT, "V").caps(), ["⇧", "⌘", "V"]);
-    assert_eq!(Combo::new(control_alt, "Space").caps(), ["⌃", "⌥", "Space"]);
-    assert_eq!(Combo::key("F5").caps(), ["F5"]);
-    assert_eq!(Combo::new(Modifiers::COMMAND, "ArrowUp").caps(), ["⌘", "↑"]);
-    assert_eq!(Combo::new(Modifiers::COMMAND, "Enter").caps(), ["⌘", "↵"]);
+    assert_eq!(Combo::new(CMD_SHIFT, key("V")).caps(), ["⇧", "⌘", "V"]);
     assert_eq!(
-        Combo::new(Modifiers::COMMAND, "Backspace").caps(),
+        Combo::new(control_alt, key("Space")).caps(),
+        ["⌃", "⌥", "Space"]
+    );
+    assert_eq!(Combo::key(key("F5")).caps(), ["F5"]);
+    assert_eq!(
+        Combo::new(Modifiers::COMMAND, key("ArrowUp")).caps(),
+        ["⌘", "↑"]
+    );
+    assert_eq!(
+        Combo::new(Modifiers::COMMAND, key("Enter")).caps(),
+        ["⌘", "↵"]
+    );
+    assert_eq!(
+        Combo::new(Modifiers::COMMAND, key("Backspace")).caps(),
         ["⌘", "⌫"]
     );
 }
 
 #[test]
 fn the_page_keys_read_as_pgup_and_pgdn() {
-    assert_eq!(Combo::key("PageUp").caps(), ["PgUp"]);
+    assert_eq!(Combo::key(key("PageUp")).caps(), ["PgUp"]);
     assert_eq!(
-        Combo::new(Modifiers::COMMAND, "PageDown").caps(),
+        Combo::new(Modifiers::COMMAND, key("PageDown")).caps(),
         ["⌘", "PgDn"]
     );
     assert_eq!(caps_of_accelerator("PageDown"), ["PgDn"]);
@@ -226,9 +375,12 @@ fn a_punctuation_key_is_shown_as_its_character() {
         ("Backslash", "\\"),
     ];
     for (name, cap) in cases {
-        assert_eq!(key_cap(name), cap, "{name}");
+        assert_eq!(key_cap(key(name)), cap, "{name}");
     }
-    assert_eq!(Combo::new(Modifiers::COMMAND, "Comma").caps(), ["⌘", ","]);
+    assert_eq!(
+        Combo::new(Modifiers::COMMAND, key("Comma")).caps(),
+        ["⌘", ","]
+    );
 }
 
 #[test]
@@ -252,6 +404,12 @@ fn other_modifier_spellings_in_a_stored_accelerator_resolve_like_the_parser() {
     assert_eq!(caps_of_accelerator("CmdOrCtrl+Shift+V"), ["⇧", "⌘", "V"]);
     assert_eq!(caps_of_accelerator("ctrl+option+k"), ["⌃", "⌥", "K"]);
     assert_eq!(caps_of_accelerator("Command+Escape"), ["⌘", "Esc"]);
+}
+
+#[test]
+fn a_hand_edited_token_no_key_is_named_by_shows_as_written() {
+    assert_eq!(caps_of_accelerator("Super+MediaPlay"), ["⌘", "MediaPlay"]);
+    assert_eq!(caps_of_accelerator("Alt+escape"), ["⌥", "escape"]);
 }
 
 // ----- spoken -----
@@ -283,7 +441,7 @@ fn the_short_names_and_punctuation_are_said_in_full() {
 
 #[test]
 fn a_combo_is_spoken_modifiers_in_menu_order_then_the_key() {
-    let spoken = |modifiers, key| Combo::new(modifiers, key).spoken();
+    let spoken = |modifiers, name| Combo::new(modifiers, key(name)).spoken();
     assert_eq!(spoken(Modifiers::NONE, "Enter"), "Return");
     assert_eq!(spoken(Modifiers::COMMAND, "Enter"), "Command Return");
     assert_eq!(spoken(CMD_SHIFT, "R"), "Shift Command R");
@@ -298,7 +456,7 @@ fn a_combo_is_spoken_modifiers_in_menu_order_then_the_key() {
 
 #[test]
 fn keystrokes_name_modifiers_in_gpui_order() {
-    let keystroke = |modifiers, key| Combo::new(modifiers, key).keystroke();
+    let keystroke = |modifiers, name| Combo::new(modifiers, key(name)).keystroke();
     assert_eq!(
         keystroke(Modifiers::NONE, "Enter").as_deref(),
         Some("enter")
@@ -323,7 +481,7 @@ fn keystrokes_name_modifiers_in_gpui_order() {
 #[test]
 fn every_captured_key_has_a_cap_a_spoken_name_and_a_keystroke_gpui_parses() {
     for name in KEY_NAMES {
-        let combo = Combo::new(Modifiers::COMMAND, *name);
+        let combo = Combo::new(Modifiers::COMMAND, key(name));
         assert!(!combo.caps().is_empty(), "{name}");
         assert!(!combo.spoken().is_empty(), "{name}");
         match combo.keystroke() {
@@ -333,7 +491,7 @@ fn every_captured_key_has_a_cap_a_spoken_name_and_a_keystroke_gpui_parses() {
                 assert!(parsed.modifiers.platform, "{keystroke}");
                 assert_eq!(
                     Some(parsed.key),
-                    gpui_key(name),
+                    key(name).gpui_name(),
                     "{keystroke} keeps the key apart from its modifiers"
                 );
             }
@@ -357,7 +515,7 @@ fn the_host_os_is_the_one_gpui_reports(cx: &mut TestAppContext) {
 fn a_runtime_binding_holds_the_keystroke_of_its_combo(cx: &mut TestAppContext) {
     cx.update(|cx| {
         for name in KEY_NAMES {
-            let Some(keystroke) = Combo::new(CMD_SHIFT, *name).keystroke() else {
+            let Some(keystroke) = Combo::new(CMD_SHIFT, key(name)).keystroke() else {
                 continue;
             };
             let binding = runtime_binding(&keystroke, gpui::NoAction, None, cx);
@@ -395,7 +553,7 @@ fn a_runtime_binding_carries_its_context(cx: &mut TestAppContext) {
 #[test]
 fn a_keystroke_unparsed_for_the_host_parses_back_to_itself() {
     for name in KEY_NAMES {
-        let Some(keystroke) = Combo::new(CMD_SHIFT, *name).keystroke() else {
+        let Some(keystroke) = Combo::new(CMD_SHIFT, key(name)).keystroke() else {
             continue;
         };
         let parsed = gpui::Keystroke::parse_with_os(&keystroke, host_os()).expect("parses");

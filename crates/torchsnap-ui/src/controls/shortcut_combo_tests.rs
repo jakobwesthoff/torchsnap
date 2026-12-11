@@ -14,17 +14,18 @@ const CMD_SHIFT: Modifiers = Modifiers {
     ..NONE
 };
 
-fn combo(modifiers: Modifiers, key: &str) -> Combo {
-    Combo {
-        modifiers,
-        key: key.to_owned(),
-    }
+fn key(name: &str) -> PhysicalKey {
+    PhysicalKey::from_name(name).unwrap_or_else(|| panic!("{name} names a key"))
 }
 
-fn key_down(modifiers: Modifiers, key: &str) -> Input {
+fn combo(modifiers: Modifiers, name: &str) -> Combo {
+    Combo::new(modifiers, key(name))
+}
+
+fn key_down(modifiers: Modifiers, name: &str) -> Input {
     Input::KeyDown {
         modifiers,
-        key: Some(key.to_owned()),
+        key: Some(key(name)),
     }
 }
 

@@ -1728,7 +1728,7 @@ fn confirmation_footer() -> FooterState {
     FooterState {
         primary: None,
         hints: vec![slots::Hint {
-            combo: torchsnap_ui::keys::Combo::key("Escape"),
+            combo: torchsnap_ui::keys::Combo::key(torchsnap_ui::keys::PhysicalKey::Escape),
             also: None,
             label: escape::hint(escape::EscapeOutcome::CloseOverlay).to_owned(),
             action: Some(HintAction::new(actions::Cancel)),

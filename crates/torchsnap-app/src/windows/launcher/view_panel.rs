@@ -15,6 +15,7 @@ use gpui::{
 };
 use torchsnap_ui::controls::progress_bar::ProgressBar;
 use torchsnap_ui::flex::v_flex;
+use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey};
 use torchsnap_ui::layout::{Card, HintAction};
 use torchsnap_ui::primitive::{ModalArea, Picture, TreeElement, TreeOwner};
 use torchsnap_ui::scroll::ScrollbarVisibility;
@@ -276,20 +277,16 @@ impl Launcher {
             });
         }
         if open.detail_overflows() {
-            let ctrl = torchsnap_ui::keys::Modifiers {
-                control: true,
-                ..Default::default()
-            };
             state.hints.push(slots::Hint {
-                combo: torchsnap_ui::keys::Combo::new(ctrl, "D"),
-                also: Some(torchsnap_ui::keys::Combo::new(ctrl, "U")),
+                combo: Combo::new(Modifiers::CONTROL, PhysicalKey::Letter('D')),
+                also: Some(Combo::new(Modifiers::CONTROL, PhysicalKey::Letter('U'))),
                 label: "Scroll".to_owned(),
                 action: Some(HintAction::new(ScrollDetail(true))),
             });
         }
         // Escape's hint says what the key does in this view.
         state.hints.push(slots::Hint {
-            combo: torchsnap_ui::keys::Combo::key("Escape"),
+            combo: Combo::key(PhysicalKey::Escape),
             also: None,
             label: self.escape_hint(in_content, window, cx),
             action: Some(HintAction::new(Cancel)),

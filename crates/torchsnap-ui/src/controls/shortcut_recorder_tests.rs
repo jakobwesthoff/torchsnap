@@ -12,7 +12,7 @@ use crate::test_support::sample_recorder_text as sample_text;
 
 #[derive(Default)]
 struct FakeKeys {
-    name: Cell<Option<&'static str>>,
+    key: Cell<Option<PhysicalKey>>,
     calls: RefCell<Vec<&'static str>>,
 }
 
@@ -20,8 +20,8 @@ impl KeySource for FakeKeys {
     fn physical_code(&self) -> Option<u16> {
         None
     }
-    fn physical_name(&self) -> Option<&'static str> {
-        self.name.get()
+    fn physical_key(&self) -> Option<PhysicalKey> {
+        self.key.get()
     }
     fn pause_hotkeys(&self) {
         self.calls.borrow_mut().push("pause");
@@ -78,7 +78,8 @@ fn harness_with<'a>(
 }
 
 fn key_down(cx: &mut VisualTestContext, harness: &Harness, name: &'static str, stroke: &str) {
-    harness.keys.name.set(Some(name));
+    let key = PhysicalKey::from_name(name).unwrap_or_else(|| panic!("{name} names a key"));
+    harness.keys.key.set(Some(key));
     cx.simulate_event(KeyDownEvent {
         keystroke: crate::keys::parse_keystroke(stroke).expect("a valid keystroke"),
         is_held: false,
@@ -448,7 +449,7 @@ fn a_key_without_a_name_is_rejected(cx: &mut TestAppContext) {
     let (harness, cx) = harness(cx, "Control+Space");
     start(cx, &harness);
     cx.simulate_modifiers_change(gpui::Modifiers::command());
-    harness.keys.name.set(None);
+    harness.keys.key.set(None);
     cx.simulate_event(KeyDownEvent {
         keystroke: Keystroke::parse("cmd-§").expect("valid"),
         is_held: false,

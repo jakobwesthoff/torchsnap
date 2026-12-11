@@ -8,7 +8,7 @@
 //! `7181e771` (macOS glyphs only).
 
 use crate::ports::launcher::Action;
-use torchsnap_ui::keys::{Combo, Modifiers};
+use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey};
 use torchsnap_ui::layout::HintAction;
 use torchsnap_ui_kit::Slot;
 
@@ -37,12 +37,12 @@ pub fn slot_key(slot: Slot) -> Combo {
         ..Modifiers::NONE
     };
     let (modifiers, key) = match slot {
-        Slot::Primary => (Modifiers::NONE, "Enter"),
-        Slot::Secondary => (Modifiers::COMMAND, "Enter"),
-        Slot::Copy => (Modifiers::COMMAND, "C"),
-        Slot::Reveal => (command_shift, "R"),
-        Slot::Delete => (Modifiers::COMMAND, "Backspace"),
-        Slot::OpenSettings => (Modifiers::COMMAND, "Comma"),
+        Slot::Primary => (Modifiers::NONE, PhysicalKey::Enter),
+        Slot::Secondary => (Modifiers::COMMAND, PhysicalKey::Enter),
+        Slot::Copy => (Modifiers::COMMAND, PhysicalKey::Letter('C')),
+        Slot::Reveal => (command_shift, PhysicalKey::Letter('R')),
+        Slot::Delete => (Modifiers::COMMAND, PhysicalKey::Backspace),
+        Slot::OpenSettings => (Modifiers::COMMAND, PhysicalKey::Comma),
     };
     Combo::new(modifiers, key)
 }

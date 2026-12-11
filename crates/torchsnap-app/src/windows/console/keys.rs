@@ -9,7 +9,7 @@
 use gpui::{App, KeyBinding, OperatingSystem};
 use torchsnap_base::console::Record;
 use torchsnap_ui::actions::focus_keys;
-use torchsnap_ui::keys::{Combo, Modifiers, runtime_binding};
+use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey, runtime_binding};
 
 use super::{
     CONTEXT, Clear, ClearNarrowing, CopyRecord, FilterByOperation, FilterBySource, FilterByThread,
@@ -109,14 +109,14 @@ impl Command {
     }
 }
 
-fn plain(key: &'static str, command: Command) -> ConsoleKey {
+fn plain(key: PhysicalKey, command: Command) -> ConsoleKey {
     ConsoleKey {
         combo: Combo::key(key),
         command,
     }
 }
 
-fn with_command(key: &'static str, command: Command) -> ConsoleKey {
+fn with_command(key: PhysicalKey, command: Command) -> ConsoleKey {
     ConsoleKey {
         combo: Combo::new(Modifiers::COMMAND, key),
         command,
@@ -130,70 +130,70 @@ pub fn table() -> Vec<KeyGroup> {
             label: "Select",
             needs: Needs::Nothing,
             keys: vec![
-                plain("ArrowUp", Command::SelectPrevious),
-                plain("ArrowDown", Command::SelectNext),
+                plain(PhysicalKey::ArrowUp, Command::SelectPrevious),
+                plain(PhysicalKey::ArrowDown, Command::SelectNext),
             ],
         },
         KeyGroup {
             label: "Page",
             needs: Needs::Nothing,
             keys: vec![
-                plain("PageUp", Command::SelectPagePrevious),
-                plain("PageDown", Command::SelectPageNext),
+                plain(PhysicalKey::PageUp, Command::SelectPagePrevious),
+                plain(PhysicalKey::PageDown, Command::SelectPageNext),
             ],
         },
         KeyGroup {
             label: "First or last",
             needs: Needs::Nothing,
             keys: vec![
-                plain("Home", Command::SelectFirst),
-                plain("End", Command::SelectLast),
+                plain(PhysicalKey::Home, Command::SelectFirst),
+                plain(PhysicalKey::End, Command::SelectLast),
             ],
         },
         KeyGroup {
             label: "Only this source",
             needs: Needs::Record,
-            keys: vec![plain("S", Command::FilterBySource)],
+            keys: vec![plain(PhysicalKey::Letter('S'), Command::FilterBySource)],
         },
         KeyGroup {
             label: "Only this operation",
             needs: Needs::Operation,
-            keys: vec![plain("O", Command::FilterByOperation)],
+            keys: vec![plain(PhysicalKey::Letter('O'), Command::FilterByOperation)],
         },
         KeyGroup {
             label: "Only this thread",
             needs: Needs::Thread,
-            keys: vec![plain("T", Command::FilterByThread)],
+            keys: vec![plain(PhysicalKey::Letter('T'), Command::FilterByThread)],
         },
         KeyGroup {
             label: "Show all",
             needs: Needs::Narrowed,
-            keys: vec![plain("Escape", Command::ClearNarrowing)],
+            keys: vec![plain(PhysicalKey::Escape, Command::ClearNarrowing)],
         },
         KeyGroup {
             label: "Details",
             needs: Needs::Details,
-            keys: vec![plain("Enter", Command::ToggleDetails)],
+            keys: vec![plain(PhysicalKey::Enter, Command::ToggleDetails)],
         },
         KeyGroup {
             label: "Copy",
             needs: Needs::Record,
-            keys: vec![plain("C", Command::CopyRecord)],
+            keys: vec![plain(PhysicalKey::Letter('C'), Command::CopyRecord)],
         },
         KeyGroup {
             label: "Fit column",
             needs: Needs::Nothing,
-            keys: vec![plain("W", Command::FitSourceColumn)],
+            keys: vec![plain(PhysicalKey::Letter('W'), Command::FitSourceColumn)],
         },
         KeyGroup {
             label: "Clear",
             needs: Needs::Nothing,
-            keys: vec![with_command("K", Command::Clear)],
+            keys: vec![with_command(PhysicalKey::Letter('K'), Command::Clear)],
         },
         KeyGroup {
             label: "Filter",
             needs: Needs::Nothing,
-            keys: vec![with_command("F", Command::FocusFilter)],
+            keys: vec![with_command(PhysicalKey::Letter('F'), Command::FocusFilter)],
         },
     ]
 }

@@ -13,6 +13,7 @@ use gpui::{
 use serde_json::json;
 
 use torchsnap_ui::a11y::Role;
+use torchsnap_ui::keys::PhysicalKey;
 
 use super::*;
 use crate::test_support::settings::{FakeSettings, settings_model};
@@ -22,7 +23,7 @@ const KEY: &str = "shortcut.open-clipboard";
 
 #[derive(Default)]
 struct FakeKeys {
-    name: Cell<Option<&'static str>>,
+    key: Cell<Option<PhysicalKey>>,
     calls: RefCell<Vec<&'static str>>,
 }
 
@@ -30,8 +31,8 @@ impl KeySource for FakeKeys {
     fn physical_code(&self) -> Option<u16> {
         None
     }
-    fn physical_name(&self) -> Option<&'static str> {
-        self.name.get()
+    fn physical_key(&self) -> Option<PhysicalKey> {
+        self.key.get()
     }
     fn pause_hotkeys(&self) {
         self.calls.borrow_mut().push("pause");
@@ -139,7 +140,7 @@ impl Rig {
         });
         cx.run_until_parked();
         cx.simulate_modifiers_change(Modifiers::command_shift());
-        self.keys.name.set(Some("K"));
+        self.keys.key.set(Some(PhysicalKey::Letter('K')));
         cx.simulate_event(KeyDownEvent {
             keystroke: Keystroke::parse("cmd-shift-k").expect("valid"),
             is_held: false,

@@ -11,7 +11,7 @@
 //! Shift+letter is how capitals are typed. The stored string is what
 //! `global_hotkey::hotkey::HotKey::from_str` parses.
 
-use crate::keys::{Combo, Modifiers, caps};
+use crate::keys::{Combo, Modifiers, PhysicalKey, caps};
 
 /// Which line the recorder shows below itself. The wording belongs to the
 /// owner of the widget (see `RecorderText`).
@@ -33,7 +33,7 @@ pub enum State {
     /// recording ends.
     Recording {
         held: Modifiers,
-        key: Option<String>,
+        key: Option<PhysicalKey>,
         rejected: bool,
     },
 }
@@ -48,7 +48,7 @@ pub enum Input {
     /// shortcut can use.
     KeyDown {
         modifiers: Modifiers,
-        key: Option<String>,
+        key: Option<PhysicalKey>,
     },
     KeyUp,
     /// Escape or the cancel button.
@@ -115,9 +115,8 @@ impl Recorder {
         }
     }
 
-    fn key_down(&mut self, modifiers: Modifiers, key: Option<String>) -> Effect {
+    fn key_down(&mut self, modifiers: Modifiers, key: Option<PhysicalKey>) -> Effect {
         let complete = key
-            .clone()
             .map(|key| Combo { modifiers, key })
             .filter(Combo::is_complete);
         if let Some(combo) = complete {
@@ -141,7 +140,7 @@ impl Recorder {
     pub fn preview_caps(&self) -> Vec<String> {
         match &self.state {
             State::Idle => Vec::new(),
-            State::Recording { held, key, .. } => caps(*held, key.as_deref()),
+            State::Recording { held, key, .. } => caps(*held, *key),
         }
     }
 

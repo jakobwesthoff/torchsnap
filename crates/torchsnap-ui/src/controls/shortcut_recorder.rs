@@ -10,7 +10,7 @@
 //! - `App::intercept_keystrokes` stops the app's key bindings from firing
 //!   on the keys being recorded. It sees key-downs and standalone modifier
 //!   releases only.
-//! - [`KeySource::physical_name`] names the physical key, which a
+//! - [`KeySource::physical_key`] tells the physical key, which a
 //!   `Keystroke` cannot (it carries the layout's character). It is read
 //!   inside the interceptor, the one place the platform still holds the
 //!   key event.
@@ -37,10 +37,9 @@ pub trait KeySource {
     /// The virtual key code of the key event being dispatched. Read inside
     /// the key callback only.
     fn physical_code(&self) -> Option<u16>;
-    /// The accelerator name of that key (`A` for the A key, `Space`), which
-    /// follows the physical key on every keyboard layout. `None` for
-    /// modifiers and for keys no global shortcut can use.
-    fn physical_name(&self) -> Option<&'static str>;
+    /// That key, which follows the physical key on every keyboard layout.
+    /// `None` for modifiers and for keys no global shortcut can use.
+    fn physical_key(&self) -> Option<PhysicalKey>;
     /// Starts a recording: the current shortcuts stop firing, so a
     /// combination that is registered reaches the recorder.
     fn pause_hotkeys(&self);
@@ -69,7 +68,7 @@ use crate::a11y::{Accessible, Role};
 use crate::a11y_text;
 use crate::assets::HeroIconAssets;
 use crate::icon::Icon;
-use crate::keys::{Modifiers, caps_of_accelerator, spoken_combo};
+use crate::keys::{Modifiers, PhysicalKey, caps_of_accelerator, spoken_combo};
 use crate::theme::{self, IconStep};
 use crate::traits::{Disableable, Sizable};
 
@@ -351,10 +350,10 @@ impl ShortcutRecorder {
             self.feed(Input::Cancel, cx);
             return true;
         }
-        // The keystroke carries the layout's character, so the name of the
-        // physical key comes from the platform, read while the event is
-        // being dispatched.
-        let key = self.key_source.physical_name().map(str::to_owned);
+        // The keystroke carries the layout's character, so the physical key
+        // comes from the platform, read while the event is being
+        // dispatched.
+        let key = self.key_source.physical_key();
         let effect = self.feed(
             Input::KeyDown {
                 modifiers: modifiers(keystroke.modifiers),

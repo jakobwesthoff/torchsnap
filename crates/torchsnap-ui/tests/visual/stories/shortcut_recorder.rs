@@ -14,7 +14,7 @@ use gpui::{AnyElement, App, Context, IntoElement, Window};
 use super::Story;
 use torchsnap_ui::controls::shortcut_combo::Input;
 use torchsnap_ui::controls::shortcut_recorder::{KeySource, ShortcutRecorder};
-use torchsnap_ui::keys::Modifiers;
+use torchsnap_ui::keys::{Modifiers, PhysicalKey};
 use torchsnap_ui::test_support::sample_recorder_text;
 
 const GROUP: &str = "ShortcutRecorder";
@@ -34,7 +34,7 @@ impl KeySource for NoKeys {
     fn physical_code(&self) -> Option<u16> {
         None
     }
-    fn physical_name(&self) -> Option<&'static str> {
+    fn physical_key(&self) -> Option<PhysicalKey> {
         None
     }
     fn pause_hotkeys(&self) {}
@@ -100,7 +100,7 @@ fn recording_rejected(window: &mut Window, cx: &mut App) -> AnyElement {
             Input::Start,
             Input::KeyDown {
                 modifiers: Modifiers::default(),
-                key: Some("A".to_owned()),
+                key: Some(PhysicalKey::Letter('A')),
             },
         ])
     })

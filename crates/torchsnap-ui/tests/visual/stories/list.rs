@@ -10,7 +10,7 @@ use gpui::{AnyElement, App, IntoElement, ParentElement, Window, div};
 
 use super::Story;
 use torchsnap_ui::controls::ShortcutKeys;
-use torchsnap_ui::keys::{Combo, Modifiers};
+use torchsnap_ui::keys::{Combo, Modifiers, PhysicalKey};
 use torchsnap_ui::layout::{HintBar, HintItem, SearchRow};
 
 pub const STORIES: &[Story] = &[
@@ -27,15 +27,15 @@ fn search_row(_: &mut Window, _: &mut App) -> AnyElement {
         .into_any_element()
 }
 
-fn hint(modifiers: Modifiers, key: &str, label: &'static str) -> HintItem {
+fn hint(modifiers: Modifiers, key: PhysicalKey, label: &'static str) -> HintItem {
     HintItem::new(Combo::new(modifiers, key), label)
 }
 
 fn hint_bar_short(_: &mut Window, _: &mut App) -> AnyElement {
     HintBar::new(
         "story-hint-bar-short",
-        Some(hint(Modifiers::NONE, "Enter", "Open")),
-        vec![hint(Modifiers::COMMAND, "C", "Copy")],
+        Some(hint(Modifiers::NONE, PhysicalKey::Enter, "Open")),
+        vec![hint(Modifiers::COMMAND, PhysicalKey::Letter('C'), "Copy")],
     )
     .into_any_element()
 }
@@ -43,11 +43,15 @@ fn hint_bar_short(_: &mut Window, _: &mut App) -> AnyElement {
 fn hint_bar_more(_: &mut Window, _: &mut App) -> AnyElement {
     HintBar::new(
         "story-hint-bar-more",
-        Some(hint(Modifiers::NONE, "Enter", "Open Safari")),
+        Some(hint(Modifiers::NONE, PhysicalKey::Enter, "Open Safari")),
         vec![
-            hint(Modifiers::COMMAND, "C", "Copy"),
-            hint(Modifiers::COMMAND, "R", "Reveal in Finder"),
-            hint(Modifiers::COMMAND, "Comma", "Open settings"),
+            hint(Modifiers::COMMAND, PhysicalKey::Letter('C'), "Copy"),
+            hint(
+                Modifiers::COMMAND,
+                PhysicalKey::Letter('R'),
+                "Reveal in Finder",
+            ),
+            hint(Modifiers::COMMAND, PhysicalKey::Comma, "Open settings"),
         ],
     )
     .into_any_element()

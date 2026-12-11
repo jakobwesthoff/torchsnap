@@ -10,6 +10,7 @@ use torchsnap_platform::Features;
 use torchsnap_platform::fake::Fake;
 
 use torchsnap_ui::a11y::Role;
+use torchsnap_ui::keys::PhysicalKey;
 
 use super::*;
 use crate::models::settings::QUIET_PERIOD;
@@ -26,7 +27,7 @@ impl KeySource for NoKeys {
     fn physical_code(&self) -> Option<u16> {
         None
     }
-    fn physical_name(&self) -> Option<&'static str> {
+    fn physical_key(&self) -> Option<PhysicalKey> {
         None
     }
     fn pause_hotkeys(&self) {}

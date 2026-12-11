@@ -10,6 +10,7 @@ use torchsnap_base::error::Chain;
 
 use torchsnap_platform::{Hotkeys, KeyCapture};
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
+use torchsnap_ui::keys::PhysicalKey;
 
 use crate::ports::shortcuts::ShortcutsPort;
 
@@ -43,9 +44,11 @@ impl KeySource for PlatformKeySource {
         self.capture.current_key().map(|key| key.0)
     }
 
-    fn physical_name(&self) -> Option<&'static str> {
+    /// The platform names the key in the accelerator vocabulary; a name
+    /// no [`PhysicalKey`] stands for is a key no global shortcut can use.
+    fn physical_key(&self) -> Option<PhysicalKey> {
         let key = self.capture.current_key()?;
-        self.capture.key_name(key)
+        self.capture.key_name(key).and_then(PhysicalKey::from_name)
     }
 
     /// A failure is logged and the recording goes on: the recorder still

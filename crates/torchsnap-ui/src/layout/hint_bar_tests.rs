@@ -11,7 +11,7 @@ use gpui::{
 };
 
 use super::*;
-use crate::keys::Modifiers;
+use crate::keys::{Modifiers, PhysicalKey};
 use crate::test_support::{laid_out_height, probe};
 
 /// An action that carries which hint ran it.
@@ -22,6 +22,7 @@ struct Pick(usize);
 actions!(hint_bar_tests, [Other]);
 
 fn item(modifiers: Modifiers, key: &str, label: &str) -> HintItem {
+    let key = PhysicalKey::from_name(key).unwrap_or_else(|| panic!("{key} names a key"));
     HintItem::new(Combo::new(modifiers, key), label.to_owned())
 }
 
@@ -185,7 +186,7 @@ fn two_bars_name_their_hints_by_their_own_ids(cx: &mut TestAppContext) {
 // =========================================================
 
 fn two_keys() -> HintItem {
-    open().also(Combo::new(Modifiers::NONE, "Escape"))
+    open().also(Combo::new(Modifiers::NONE, PhysicalKey::Escape))
 }
 
 #[test]

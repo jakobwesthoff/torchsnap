@@ -31,18 +31,18 @@ fn nothing_is_read_before_a_recording_starts() {
     fake.state().captured_key = Some(KeyCode(0x31));
     let source = source(&fake);
     assert_eq!(source.physical_code(), None);
-    assert_eq!(source.physical_name(), None);
+    assert_eq!(source.physical_key(), None);
 }
 
 #[test]
-fn a_recording_reads_the_code_and_the_accelerator_name() {
+fn a_recording_reads_the_code_and_the_key_the_platform_names() {
     let fake = Fake::new();
     let source = source(&fake);
     source.pause_hotkeys();
     fake.state().captured_key = Some(KeyCode(0x31));
     fake.state().key_names.insert(KeyCode(0x31), "Space");
     assert_eq!(source.physical_code(), Some(0x31));
-    assert_eq!(source.physical_name(), Some("Space"));
+    assert_eq!(source.physical_key(), Some(PhysicalKey::Space));
 }
 
 #[test]
@@ -52,7 +52,18 @@ fn a_modifier_has_a_code_but_no_name() {
     source.pause_hotkeys();
     fake.state().captured_key = Some(KeyCode(0x38));
     assert_eq!(source.physical_code(), Some(0x38));
-    assert_eq!(source.physical_name(), None);
+    assert_eq!(source.physical_key(), None);
+}
+
+#[test]
+fn a_name_no_physical_key_stands_for_is_no_key() {
+    let fake = Fake::new();
+    let source = source(&fake);
+    source.pause_hotkeys();
+    fake.state().captured_key = Some(KeyCode(0x90));
+    fake.state().key_names.insert(KeyCode(0x90), "MediaPlay");
+    assert_eq!(source.physical_code(), Some(0x90));
+    assert_eq!(source.physical_key(), None);
 }
 
 #[test]
