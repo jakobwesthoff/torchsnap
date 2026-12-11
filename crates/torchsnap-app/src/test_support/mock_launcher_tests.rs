@@ -115,7 +115,6 @@ fn a_failed_action_keeps_the_platform_error_as_its_cause() {
 }
 
 /// Asks the real macOS workspace for the icon of a system app.
-// TODO: a Linux twin against the icon theme, see 01M7H1W2BGH7N08DN985Q25S4Y-build-the-gpui-app-on-linux.md.
 #[cfg(target_os = "macos")]
 #[test]
 fn app_icons_come_from_the_workspace() {
@@ -124,6 +123,41 @@ fn app_icons_come_from_the_workspace() {
     let backend = MockLauncher::new(platform);
     let icon = Icon::AssetIcon("/System/Applications/Calculator.app".into());
     let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
+    assert_eq!(bytes.format, IconFormat::Png);
+    assert!(crate::shared::launcher_parts::icons::decode_icon(&bytes, 72).is_some());
+}
+
+/// Asks the real Linux platform for the icon a `.desktop` file names, an
+/// SVG it draws as PNG. The file and the SVG lie in a temp folder, as the
+/// apps and the icon theme of the machine that runs the test vary.
+#[cfg(target_os = "linux")]
+#[test]
+fn app_icons_come_from_the_desktop_file() {
+    let folder = tempfile::tempdir().expect("a temp folder");
+    let svg = folder.path().join("calculator.svg");
+    std::fs::write(
+        &svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#3584e4"/></svg>"##,
+    )
+    .expect("write the icon");
+    let desktop_file = folder.path().join("org.gnome.Calculator.desktop");
+    std::fs::write(
+        &desktop_file,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Calculator\nExec=true\nIcon={}\n",
+            svg.display()
+        ),
+    )
+    .expect("write the desktop file");
+    let (platform, _) = torchsnap_platform::linux::build(
+        &torchsnap_platform::linux::LinuxSession::default(),
+        &torchsnap_platform::PlatformSinks::discard(),
+    );
+    let backend = MockLauncher::new(platform);
+
+    let icon = Icon::AssetIcon(desktop_file.display().to_string());
+    let bytes = backend.icon_bytes(&icon).expect("Calculator has an icon");
+
     assert_eq!(bytes.format, IconFormat::Png);
     assert!(crate::shared::launcher_parts::icons::decode_icon(&bytes, 72).is_some());
 }

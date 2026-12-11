@@ -450,7 +450,12 @@ impl LauncherPort for MockLauncher {
             return None;
         };
         let path = std::path::Path::new(path);
-        if path.extension().is_some_and(|ext| ext == "app") {
+        // An app is its bundle on macOS and its `.desktop` file on Linux;
+        // the platform draws the icon either names.
+        if path
+            .extension()
+            .is_some_and(|ext| ext == "app" || ext == "desktop")
+        {
             // 72x72 pixels: a 36 pt row icon at 2x.
             let torchsnap_platform::IconImage::Png(bytes) =
                 self.platform.icons.file_icon(path, 72).ok()?
