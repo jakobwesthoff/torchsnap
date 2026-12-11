@@ -20,7 +20,7 @@ The launcher's window options set no `window_decorations`. GPUI then requests se
 
 **X11 gets its own overlay.** `X11Overlay` (`linux/x11_overlay.rs`) is chosen for a session whose display server is X11. `DialogOverlay` is chosen for Wayland only and is unchanged. Both open the window as `OverlayCreation::Dialog`.
 
-**The frame is the one of ADR 11.** The app computes it as before, centred horizontally on the work area with the card a quarter of the work area's height below its top, and calls `place`. `X11Overlay::place` moves the window to the frame's origin with `ConfigureWindow` on its own x11rb connection, using the window id of the raw handle, and returns `Placed::ResizeTo` so GPUI sizes the window.
+**The frame is the one of ADR 11.** The app computes it as before, centred horizontally on the work area with the card a quarter of the work area's height below its top, and calls `place`. `X11Overlay::place` moves the window to the frame's origin with `ConfigureWindow` on its own x11rb connection, using the window id of the raw handle, and returns `Placed::ResizeTo` so GPUI sizes the window. It returns only once the window's top left corner is at the target on the screen, or after 100 ms, and only then does GPUI resize the window.
 
 **The work area.** `X11Overlay::work_area` is the monitor under the pointer (RandR monitors, primary first when the pointer is on none), cut to the `_NET_WORKAREA` rectangle of the current desktop where the two overlap. Without that property, or when it does not overlap the monitor, it is the whole monitor.
 
@@ -30,5 +30,6 @@ The launcher's window options set no `window_decorations`. GPUI then requests se
 
 ## Consequences
 
-- GPUI falls back to server-side decorations on X11 when no compositor is present (`request_decorations` in `gpui_platform_linux`), so on X11 without a compositor the launcher keeps its frame.
+- Without a compositor the launcher has no title bar and no border either: `_MOTIF_WM_HINTS` is `0x2, 0, 0, 0, 0` and `_NET_FRAME_EXTENTS` is 0, 0, 0, 0, as with a compositor. It is placed like the one with a compositor. Its transparent area is opaque black, although the window has a 32-bit visual.
+- On XFCE without a compositor, a launcher whose move `place` did not wait for stayed at the position GPUI created it at (2, 27) in 5 of 8 runs. With the wait it was centred in 8 of 8 runs.
 - Tried in the VMs on 2026-12-11: on XFCE (X11, compositor on) the launcher is centred horizontally with the card at 290 px, which is 27 px for the panel plus a quarter of the 1053 px work area, with no title bar and `_MOTIF_WM_HINTS` set to no decorations. On KDE (Wayland) it has no title bar and KWin keeps the position. On GNOME (Wayland) it is centred without a frame, as before. In XFCE and KDE the launcher has a taskbar entry. Several monitors and a scale other than 1 on X11 were not tried.

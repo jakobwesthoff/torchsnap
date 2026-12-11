@@ -17,6 +17,7 @@
 //! macOS: [`to_overlay_coordinates`] and [`window_origin`] convert.
 
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use raw_window_handle::RawWindowHandle as RawHandle;
 use x11rb::connection::Connection as _;
@@ -79,7 +80,10 @@ impl OverlayWindow for X11Overlay {
     }
 
     /// Moves the window to the frame's top left corner and leaves the size
-    /// to the app.
+    /// to the app. Returns once the window manager has applied the move,
+    /// since the app resizes the window right after. In the test VM,
+    /// returning at once left the window at its old position in about
+    /// half of the runs on xfwm4 without a compositor.
     fn place(&self, window: RawWindowHandle, frame: Rect) -> PlatformResult<Placed> {
         let RawHandle::Xcb(handle) = window else {
             return Err(PlatformError::failed(
@@ -88,7 +92,7 @@ impl OverlayWindow for X11Overlay {
             ));
         };
         let (x, y) = window_origin(frame, self.scale.get());
-        let (connection, _) = x11rb::connect(None)
+        let (connection, screen_index) = x11rb::connect(None)
             .map_err(|error| PlatformError::failed("OverlayWindow::place", error))?;
         connection
             .configure_window(
@@ -99,6 +103,13 @@ impl OverlayWindow for X11Overlay {
         connection
             .flush()
             .map_err(|error| PlatformError::failed("OverlayWindow::place", error))?;
+        wait_until_at(
+            &connection,
+            connection.setup().roots[screen_index].root,
+            handle.window.get(),
+            (x, y),
+        )
+        .map_err(|error| PlatformError::failed("OverlayWindow::place", error))?;
         Ok(Placed::ResizeTo {
             width: frame.width,
             height: frame.height,
@@ -108,6 +119,32 @@ impl OverlayWindow for X11Overlay {
     /// GPUI opened the window shown and focused.
     fn show(&self, _window: RawWindowHandle) -> PlatformResult<()> {
         Ok(())
+    }
+}
+
+/// How long [`wait_until_at`] waits for the window manager. A window
+/// manager that clamps the position never reaches it, so the wait ends.
+const MOVE_TIMEOUT: Duration = Duration::from_millis(100);
+
+/// Waits until the window's top left corner is at `origin` on the screen,
+/// or until [`MOVE_TIMEOUT`] passed. The wait asks the server in a loop
+/// without sleeping, as `place` runs on the main thread.
+fn wait_until_at(
+    connection: &RustConnection,
+    root: xproto::Window,
+    window: xproto::Window,
+    origin: (i32, i32),
+) -> Result<(), x11rb::errors::ReplyError> {
+    let deadline = Instant::now() + MOVE_TIMEOUT;
+    loop {
+        let corner = connection
+            .translate_coordinates(window, root, 0, 0)?
+            .reply()?;
+        if (i32::from(corner.dst_x), i32::from(corner.dst_y)) == origin
+            || Instant::now() >= deadline
+        {
+            return Ok(());
+        }
     }
 }
 
