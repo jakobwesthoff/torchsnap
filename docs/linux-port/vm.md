@@ -1,0 +1,153 @@
+# Linux test VM
+
+A KVM virtual machine with a full Fedora desktop, installed by a
+kickstart file, driven by plain QEMU. It answers one question: does
+Torchsnap render and behave correctly in a real Linux desktop session. It
+says nothing about speed, since the guest renders with software Vulkan
+(lavapipe). The choice of a VM over containers is in
+`desktop-environment.md`.
+
+Only GNOME on Wayland is implemented. KDE Plasma and XFCE come as
+further images: `vm build kde` needs a `kickstart/desktop-kde.ks` and an
+entry in `implemented_desktops` in `tools/linux-vm/vm`, nothing else.
+
+## Files
+
+| Path | Role |
+|---|---|
+| `tools/linux-vm/vm` | Entry script (bash) |
+| `tools/linux-vm/qmp` | QMP client for screenshots, keys, text and clicks (Python, run with `python3 -I`) |
+| `tools/linux-vm/kickstart/base.ks` | Kickstart part shared by all desktops: disk, account, SSH, no updates |
+| `tools/linux-vm/kickstart/desktop-gnome.ks` | Kickstart part for GNOME: packages, gdm autologin, dconf defaults |
+| `tools/tests/test_linux_vm.py` | Tests of the QMP message building and the argument checks |
+
+Everything the VM creates lives in `/data/jakob/torchsnap-vms` (override
+with `TORCHSNAP_VM_DIR`): `iso/`, the SSH key `id_ed25519`, `run/` for the
+pid file and QMP socket, and one directory per desktop with `disk.qcow2`
+and `vars.fd` (UEFI variables).
+
+## Host packages
+
+`qemu-system-x86-core` and `qemu-img` (already there),
+`qemu-device-display-virtio-vga` and its dependency
+`qemu-device-display-virtio-gpu`. VNC is part of the core package. UEFI
+firmware comes from `edk2-ovmf`, which was already installed. The
+script also uses `gpg`, `curl`, `mkfs.vfat` and `mcopy` (dosfstools,
+mtools), all present.
+
+## Build
+
+```
+tools/linux-vm/vm build gnome
+```
+
+The command
+
+1. downloads the Fedora netinstall ISO of the host's release (read from
+   `/etc/os-release`) into `iso/`, once. It verifies the signature of the
+   checksum file against the Fedora release key from `fedora-gpg-keys`
+   and the ISO against the checksum.
+2. renders `base.ks` plus `desktop-gnome.ks` with the release and a
+   fresh SSH public key, and puts the result on a small disk labelled
+   `OEMDRV`, which Anaconda reads without a boot parameter.
+3. runs the installer headless in QEMU. The packages come from the
+   Fedora mirrors, about 2 GiB. The run takes 10 to 20 minutes.
+4. boots the new system once, waits for the autologin session, shuts it
+   down and takes the internal snapshot `clean`.
+
+To rebuild, delete `/data/jakob/torchsnap-vms/gnome` and run the build
+again. The ISO stays.
+
+## Start, stop, reset
+
+```
+tools/linux-vm/vm start        # boots and waits for the GNOME session
+tools/linux-vm/vm status
+tools/linux-vm/vm stop         # clean shutdown
+tools/linux-vm/vm reset        # stops, then returns the disk to the snapshot `clean`
+```
+
+One VM runs at a time. The guest has 4 GiB RAM, 3 vCPUs and a 40 GiB
+sparse disk (`TORCHSNAP_VM_MEMORY`, `TORCHSNAP_VM_CPUS`,
+`TORCHSNAP_VM_DISK_SIZE` change them for the next start or build).
+
+## Watch from the Mac
+
+QEMU's VNC server listens on `127.0.0.1:5901` of "mother", with no
+password. It is reachable only through an SSH tunnel:
+
+```
+ssh -N -L 5901:localhost:5901 mother
+```
+
+Then in Finder choose Go, Connect to Server and enter
+`vnc://localhost:5901`, or open that address in any VNC viewer. The VNC
+view shares the keyboard and pointer with the agents' QMP input.
+
+## Use by agents
+
+```
+vm screenshot /abs/path/shot.png   # PNG straight from QEMU
+vm key ctrl+alt+t                  # keys held together: ctrl, alt, shift, super, f1..f12, ...
+vm type 'hello world'              # US-layout ASCII
+vm click 960 540 [left|middle|right]
+vm ssh [command...]                # account torchsnap, key login, passwordless sudo
+vm copy-in <path> [dest]           # scp -r into the guest, default the home directory
+```
+
+Input goes through QMP as a real keyboard and a USB tablet, so the
+desktop sees what it would see from hardware, including the path a global
+shortcut takes. The screen is 1920x1080. Clicks take pixel coordinates.
+The guest takes no input from QMP while it is not running; the commands
+then fail with "VM is not running". SSH listens on `127.0.0.1:2222` of the
+host.
+
+## The guest session
+
+- Autologin of `torchsnap` into GNOME on Wayland through gdm.
+- No screen lock, no idle blanking, no suspend, no initial-setup wizard,
+  no welcome tour, no update checks or notifications.
+- US keyboard layout, time zone Europe/Berlin, hostname `torchsnap-vm`.
+- The login keyring is empty and locked, since autologin does not type a
+  password.
+- GNOME opens its overview on the first login. `vm start` presses Escape
+  20 seconds after the shell is up and waits 2 seconds for the animation.
+
+## Disk and RAM
+
+Measured on 2026-12-10 with the GNOME image: the disk image is 11 GiB
+on the host after the install (7.2 GiB used inside the guest of 37 GiB),
+the ISO 1.2 GiB. A running guest has 4 GiB assigned; QEMU's resident
+size reached 4.0 GiB with the desktop up and the guest itself used
+1.7 GiB plus cache. A stopped VM costs only disk. The first start of the
+built image reaches the desktop in 20 to 40 seconds.
+
+## Running Torchsnap in the guest
+
+Build on the host, copy the binary and start it inside the session:
+
+```
+vm copy-in target/debug/torchsnap ts/
+vm ssh 'cd ~/ts && XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 \
+  DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+  TORCHSNAP_PROFILE_DIR=$HOME/ts/profile setsid nohup ./torchsnap >log 2>&1 &'
+```
+
+The control socket is off by default. Set `control_channel.enabled` to
+`true` in `~/ts/profile/data/app.torchsnap/settings.json` (the app writes
+the file at its first start) and restart. The socket is then
+`~/ts/profile/data/app.torchsnap/control.sock`; see `docs/control-api.md`.
+The guest has `python3` but not `socat`.
+
+## Removal
+
+```
+tools/linux-vm/vm stop
+rm -rf /data/jakob/torchsnap-vms
+sudo dnf remove qemu-device-display-virtio-vga qemu-device-display-virtio-gpu
+sudo dnf remove qemu-system-x86-core qemu-img
+sudo dnf autoremove    # read the list first
+```
+
+The directory holds the images, the ISO and the key; nothing else on the
+host is touched.
