@@ -16,10 +16,7 @@ The icon is confirmed, and the Linux layout carries it in the form a `.desktop` 
 ## Decisions
 
 - 2026-12-11, Jakob (asqr 01M9JFY9G8): the Linux icon is the app icon `aurora-rise` (ADR 29, `assets/app-icon/aurora-rise/aurora-rise.svg`, a full-bleed square) with rounded corners, generated from that SVG by a tool and shipped as SVG plus PNG sizes. `snappy-emblem-flat.svg` is not the icon.
-
-## Open questions
-
-- Which PNG sizes the AppImage and the desktop file need, and the corner radius.
+- 2026-12-11, Jakob (asqr 01M9JRG190): a Python tool renders the icon with `rsvg-convert` (librsvg, a development tool only) and its outputs are tracked, as for the macOS icon. The motif is inset to 896 of 1024 with a corner radius of about 20 % of its edge; PNG sizes 16, 24, 32, 48, 64, 128, 256 and 512 plus the SVG.
 
 ## Relations
 
