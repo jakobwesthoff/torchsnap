@@ -243,16 +243,12 @@ class VmScriptCase(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("unknown desktop", result.stderr)
 
-    def test_desktop_without_a_step_yet_is_refused(self):
-        result = self.run_vm("build", "kde")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("not implemented", result.stderr)
-
-    def test_xfce_is_a_known_desktop(self):
-        result = self.run_vm("start", "xfce")
-        self.assertNotIn("not implemented", result.stderr)
-        self.assertNotIn("unknown desktop", result.stderr)
-        self.assertIn("no image for xfce", result.stderr)
+    def test_every_desktop_with_a_kickstart_part_is_known(self):
+        for desktop in ("gnome", "xfce", "kde"):
+            with self.subTest(desktop=desktop):
+                result = self.run_vm("start", desktop)
+                self.assertNotIn("unknown desktop", result.stderr)
+                self.assertIn(f"no image for {desktop}", result.stderr)
 
     def test_build_needs_a_desktop(self):
         result = self.run_vm("build")

@@ -49,10 +49,9 @@ screen_height=1080
 ovmf_code=/usr/share/edk2/ovmf/OVMF_CODE.fd
 ovmf_vars=/usr/share/edk2/ovmf/OVMF_VARS.fd
 
-# Desktops with a kickstart part in kickstart/desktop-<name>.ks. KDE Plasma
-# is planned; it needs its own part and an entry in session_process.
-implemented_desktops="gnome xfce"
-planned_desktops="kde"
+# Desktops with a kickstart part in kickstart/desktop-<name>.ks. A new one
+# needs its part and an entry in session_process.
+implemented_desktops="gnome xfce kde"
 
 # =========================================================
 # Small helpers
@@ -84,22 +83,15 @@ Usage:
   vm type <text>                type US-layout text
   vm click <x> <y> [button]     click at pixel x, y (left, middle or right)
   vm copy-in <path> [dest]      copy a file or directory into the guest (default ~/)
-Desktops: gnome, xfce (kde is planned).
+Desktops: gnome, xfce, kde.
 EOF
 }
 
-# check_desktop NAME: refuses names that have no kickstart part. A planned
-# desktop gets its own message so a typo reads differently.
+# check_desktop NAME: refuses names that have no kickstart part.
 check_desktop() {
     local name=$1 known
     for known in $implemented_desktops; do
         [ "$name" = "$known" ] && return 0
-    done
-    for known in $planned_desktops; do
-        if [ "$name" = "$known" ]; then
-            echo "vm: desktop $name is not implemented yet" >&2
-            exit 2
-        fi
     done
     echo "vm: unknown desktop: $name (known: $implemented_desktops)" >&2
     exit 2
@@ -280,6 +272,7 @@ session_process() {
     case $1 in
         gnome) echo gnome-shell ;;
         xfce) echo xfce4-session ;;
+        kde) echo plasmashell ;;
     esac
 }
 

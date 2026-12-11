@@ -7,11 +7,12 @@ says nothing about speed, since the guest renders with software Vulkan
 (lavapipe). The choice of a VM over containers is in
 `desktop-environment.md`.
 
-GNOME on Wayland (`gnome`) and XFCE on X11 (`xfce`, lightdm autologin)
-are implemented. KDE Plasma comes as a further image: `vm build kde`
-needs a `kickstart/desktop-kde.ks`, an entry in `implemented_desktops`
-and one in `session_process` in `tools/linux-vm/vm`. Fedora 45 has no
-GNOME X11 session (its repositories lack `gnome-session-xsession`).
+GNOME on Wayland (`gnome`), XFCE on X11 (`xfce`, lightdm autologin) and
+KDE Plasma on Wayland (`kde`, sddm autologin) are implemented. A further
+desktop needs a `kickstart/desktop-<name>.ks`, an entry in
+`implemented_desktops` and one in `session_process` in
+`tools/linux-vm/vm`. Fedora 45 has no GNOME X11 session (its repositories
+lack `gnome-session-xsession`).
 
 ## Files
 
@@ -22,6 +23,7 @@ GNOME X11 session (its repositories lack `gnome-session-xsession`).
 | `tools/linux-vm/kickstart/base.ks` | Kickstart part shared by all desktops: disk, account, SSH, no updates |
 | `tools/linux-vm/kickstart/desktop-gnome.ks` | Kickstart part for GNOME: packages, gdm autologin, dconf defaults |
 | `tools/linux-vm/kickstart/desktop-xfce.ks` | Kickstart part for XFCE: packages, lightdm autologin, power defaults |
+| `tools/linux-vm/kickstart/desktop-kde.ks` | Kickstart part for KDE Plasma: packages, sddm autologin, lock and power defaults |
 | `tools/tests/test_linux_vm.py` | Tests of the QMP message building and the argument checks |
 
 Everything the VM creates lives in `/data/jakob/torchsnap-vms` (override
