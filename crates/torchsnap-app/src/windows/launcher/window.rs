@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use gpui::{
-    App, Bounds, Context, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions, point,
-    px, size,
+    App, Bounds, Context, Window, WindowBackgroundAppearance, WindowBounds, WindowDecorations,
+    WindowOptions, point, px, size,
 };
 use torchsnap_platform::Rect;
 
@@ -50,6 +50,10 @@ impl WindowSpec for Launcher {
             // (`shell::overlay::window_options`).
             titlebar: None,
             window_background: WindowBackgroundAppearance::Transparent,
+            // Without this GPUI asks the window manager for server-side
+            // decorations, and xfwm4 and KWin draw a title bar and border
+            // around the launcher. macOS has no such frame to ask for.
+            window_decorations: cfg!(target_os = "linux").then_some(WindowDecorations::Client),
             is_movable: false,
             is_resizable: false,
             is_minimizable: false,

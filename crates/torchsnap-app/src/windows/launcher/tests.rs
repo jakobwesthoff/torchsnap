@@ -3748,3 +3748,18 @@ fn a_one_row_card_shows_the_list_whole_inside_the_window(cx: &mut TestAppContext
         );
     }
 }
+
+/// GPUI asks the window manager for a title bar and border unless the
+/// window says it draws its own frame, and the launcher draws none.
+#[gpui::test]
+fn the_launcher_asks_no_window_manager_for_a_frame_on_linux(cx: &mut TestAppContext) {
+    let options = cx.update(|cx| <Launcher as crate::shell::spec::WindowSpec>::options(&(), cx));
+    let wants_client_frame = matches!(
+        options.window_decorations,
+        Some(gpui::WindowDecorations::Client)
+    );
+    assert_eq!(wants_client_frame, cfg!(target_os = "linux"));
+    if cfg!(target_os = "macos") {
+        assert!(options.window_decorations.is_none());
+    }
+}
