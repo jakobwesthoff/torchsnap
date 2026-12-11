@@ -29,8 +29,8 @@
 //! over a COLRv1 "Noto Color Emoji" the system has, which GPUI draws as
 //! blanks. It is not embedded: the file `assets/fonts/TorchsnapEmoji.ttf`
 //! ships in the resource directory of a Linux install
-//! (`ResourceName::EmojiFont`) and [`load_emoji_font`] registers it at
-//! start. Made with fontTools 4.69.1:
+//! (`ResourceName::EmojiFont`) and `load_emoji_font` (Linux only)
+//! registers it at start. Made with fontTools 4.69.1:
 //!
 //! ```text
 //! font = TTFont("NotoColorEmoji.ttf")
