@@ -5,14 +5,9 @@
 // =========================================================
 // Installed Applications
 //
-// Platform-abstracted trait for discovering installed
-// applications, drawing their icons and launching them.
-//
-// The embedding application implements it; the GPUI app does so
-// over the platform crate (Spotlight, `Info.plist`, NSWorkspace
-// icons and open(1) on macOS; `.desktop` files, the icon theme
-// and `gio launch` on Linux), so the app launcher gadget itself
-// stays fully platform-agnostic.
+// Discovering the installed applications, drawing their icons and
+// launching them. The embedding application implements it over the
+// platform crate, which holds how each system does it.
 // =========================================================
 
 use std::path::PathBuf;
@@ -74,21 +69,15 @@ pub struct DiscoveredApp {
 pub trait InstalledApps: Send + Sync {
     /// Scan the system for installed applications a user can launch.
     ///
-    /// Apps without a Dock icon, such as menu-bar apps and background
-    /// apps, are included, since users start them from the launcher on
-    /// purpose.
-    ///
-    /// Implementations leave out bundles embedded in another
-    /// application as its parts, such as login items or helper
-    /// processes. An application shipped inside another one for users
-    /// to open, which macOS keeps in a folder named `Applications`
-    /// within it, is included.
+    /// An app the user starts on purpose is included even when it shows
+    /// no window of its own, such as a menu-bar app. A part of another
+    /// application that the user does not start, such as a login item
+    /// or a helper process, is left out.
     ///
     /// The caller replaces its app list and deletes the icons of apps
     /// no longer listed when this returns `Ok`, and keeps both on
     /// `Err`. An implementation whose backend can answer with nothing
-    /// when it fails, such as Spotlight on macOS, returns `Err` for a
-    /// list without any app.
+    /// when it fails returns `Err` for a list without any app.
     fn discover(&self) -> Result<Vec<DiscoveredApp>, InstalledAppsError>;
 
     /// The icon of an application. Returns `Ok(None)` if the platform
