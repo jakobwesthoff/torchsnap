@@ -40,7 +40,7 @@ use super::wasm_gadgets::{self, WasmGadget};
 use crate::adapters::discovery::{PlatformApps, PlatformPanes};
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launcher::CoreLauncher;
-use crate::adapters::system::{PasteboardMarks, PlatformAppLookup, PlatformSystemActions};
+use crate::adapters::system::{PlatformAppLookup, PlatformClipboardOrigin, PlatformSystemActions};
 use crate::bridge::main_thread::{MainThread, Recorder};
 
 /// How long [`BuiltinLauncher::wait_until_view_opens`] waits.
@@ -188,7 +188,7 @@ impl BuiltinLauncher {
             Arc::clone(&platform.system_settings),
             Arc::clone(&platform.icons),
         );
-        let clipboard = PasteboardMarks::new(Arc::clone(&platform.clipboard));
+        let clipboard = PlatformClipboardOrigin::new(Arc::clone(&platform.clipboard_origin));
         let system_actions = Arc::new(PlatformSystemActions::new(&platform));
         let app_lookup = Arc::new(PlatformAppLookup::new(
             Arc::clone(&platform.applications),

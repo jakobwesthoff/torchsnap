@@ -12,10 +12,4 @@ impl Clipboard for Unsupported {
             operation: "Clipboard::write_text",
         })
     }
-
-    fn has_type(&self, _type_name: &str) -> PlatformResult<bool> {
-        Err(PlatformError::Unsupported {
-            operation: "Clipboard::has_type",
-        })
-    }
 }

@@ -53,7 +53,7 @@ operating system framework itself.
 
    ```rust
    gadget_loader::register_builtin_gadgets(
-       &mut host, &context, app_discovery, settings_discovery, clipboard_marks, system_actions,
+       &mut host, &context, app_discovery, settings_discovery, clipboard_origin, system_actions,
    );
    ```
 

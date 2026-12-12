@@ -46,7 +46,7 @@ use super::install::CoreInstall;
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
-use super::system::{PasteboardMarks, PlatformAppLookup, PlatformSystemActions};
+use super::system::{PlatformAppLookup, PlatformClipboardOrigin, PlatformSystemActions};
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
@@ -316,7 +316,7 @@ pub fn start(
         Arc::clone(&platform.system_settings),
         Arc::clone(&platform.icons),
     );
-    let clipboard_marks = PasteboardMarks::new(Arc::clone(&platform.clipboard));
+    let clipboard_origin = PlatformClipboardOrigin::new(Arc::clone(&platform.clipboard_origin));
     let system_actions: Arc<dyn SystemActions> = Arc::new(PlatformSystemActions::new(&platform));
     let app_lookup = Arc::new(PlatformAppLookup::new(
         Arc::clone(&platform.applications),
@@ -382,7 +382,7 @@ pub fn start(
         &context,
         app_discovery,
         settings_discovery,
-        clipboard_marks,
+        clipboard_origin,
         system_actions,
     );
     let source_registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();

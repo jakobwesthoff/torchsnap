@@ -18,49 +18,44 @@ fn png(side: u32) -> Vec<u8> {
     bytes.into_inner()
 }
 
-// ---- pasteboard marks ------------------------------------------
+// ---- clipboard origin ------------------------------------------
 
 #[test]
-fn the_concealed_type_marks_the_content_as_sensitive() {
+fn concealed_content_is_sensitive() {
     let fake = Fake::new();
-    let marks = PasteboardMarks::new(fake.platform().clipboard);
-    assert!(!marks.is_sensitive());
+    let origin = PlatformClipboardOrigin::new(fake.platform().clipboard_origin);
+    assert!(!origin.is_sensitive());
 
-    fake.state()
-        .clipboard_types
-        .insert("org.nspasteboard.ConcealedType".to_owned());
+    fake.state().clipboard_origin.concealed = true;
 
-    assert!(marks.is_sensitive());
-    assert!(!marks.is_self_written());
+    assert!(origin.is_sensitive());
+    assert!(!origin.is_self_written());
 }
 
 #[test]
-fn the_self_write_type_marks_the_content_as_written_by_torchsnap() {
+fn torchsnaps_own_write_is_self_written_and_names_the_platforms_type() {
     let fake = Fake::new();
-    let marks = PasteboardMarks::new(fake.platform().clipboard);
-    fake.state()
-        .clipboard_types
-        .insert("app.torchsnap.clipboard-self-write".to_owned());
+    let origin = PlatformClipboardOrigin::new(fake.platform().clipboard_origin);
+    fake.state().clipboard_origin.own_write = true;
 
-    assert!(marks.is_self_written());
-    assert!(!marks.is_sensitive());
+    assert!(origin.is_self_written());
+    assert!(!origin.is_sensitive());
     assert_eq!(
-        marks.ownership_marker_type(),
-        Some("app.torchsnap.clipboard-self-write")
+        origin.ownership_marker_type(),
+        Some(torchsnap_platform::fake::FAKE_OWN_WRITE_TYPE)
     );
 }
 
 #[test]
-fn a_pasteboard_that_cannot_answer_counts_as_unmarked() {
+fn a_clipboard_that_cannot_answer_counts_as_unmarked() {
     let fake = Fake::new();
-    fake.state()
-        .clipboard_types
-        .insert("org.nspasteboard.ConcealedType".to_owned());
-    fake.fail("Clipboard::has_type");
-    let marks = PasteboardMarks::new(fake.platform().clipboard);
+    fake.state().clipboard_origin.concealed = true;
+    fake.state().clipboard_origin.own_write = true;
+    fake.fail("ClipboardOrigin::current");
+    let origin = PlatformClipboardOrigin::new(fake.platform().clipboard_origin);
 
-    assert!(!marks.is_sensitive());
-    assert!(!marks.is_self_written());
+    assert!(!origin.is_sensitive());
+    assert!(!origin.is_self_written());
 }
 
 // ---- application lookup ----------------------------------------

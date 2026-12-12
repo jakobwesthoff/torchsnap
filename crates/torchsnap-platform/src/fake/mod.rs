@@ -13,6 +13,7 @@ mod appearance;
 mod application_lookup;
 mod bundle;
 mod clipboard;
+mod clipboard_origin;
 mod dark_mode;
 mod disc_drive;
 mod hotkeys;
@@ -31,6 +32,8 @@ mod tray;
 mod user_session;
 mod window;
 
+pub use clipboard_origin::FAKE_OWN_WRITE_TYPE;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
 use std::path::PathBuf;
@@ -38,9 +41,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::{
-    Alert, DiscoveredApp, Features, HotKey, HotkeyBinding, IconImage, InstanceRole, KeyCode,
-    MainThreadPlatform, OverlayCreation, Platform, PlatformError, PlatformResult, Rect, Screen,
-    SettingsPane, TrayMenuItem,
+    Alert, ContentOrigin, DiscoveredApp, Features, HotKey, HotkeyBinding, IconImage, InstanceRole,
+    KeyCode, MainThreadPlatform, OverlayCreation, Platform, PlatformError, PlatformResult, Rect,
+    Screen, SettingsPane, TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -115,8 +118,8 @@ pub struct FakeState {
     pub icon_theme: Option<String>,
     /// The path of each application by its bundle identifier.
     pub applications: HashMap<String, PathBuf>,
-    /// The pasteboard types `Clipboard::has_type` finds.
-    pub clipboard_types: BTreeSet<String>,
+    /// What `ClipboardOrigin::current` answers.
+    pub clipboard_origin: ContentOrigin,
     pub locale: Option<String>,
     pub os_version: (u32, u32, u32),
     /// The bindings `Hotkeys::replace` accepted last.
@@ -180,7 +183,7 @@ impl Default for FakeState {
             file_icons: HashMap::new(),
             icon_theme: None,
             applications: HashMap::new(),
-            clipboard_types: BTreeSet::new(),
+            clipboard_origin: ContentOrigin::default(),
             locale: Some("en-US".to_owned()),
             os_version: (15, 0, 0),
             hotkeys: Vec::new(),
@@ -216,6 +219,7 @@ impl Fake {
             features: self.state().features,
             opener: Arc::new(self.clone()),
             clipboard: Arc::new(self.clone()),
+            clipboard_origin: Arc::new(self.clone()),
             login_item: Arc::new(self.clone()),
             appearance: Arc::new(self.clone()),
             resources: Arc::new(self.clone()),

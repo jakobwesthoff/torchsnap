@@ -2,55 +2,24 @@
 title: "Show the source app icon for clipboard entries"
 kind: feature
 component: gadgets
-horizon: someday
+status: needs-discussion
 ---
 # Show the source app icon for clipboard entries
 
-The clipboard history list shows an icon per entry, but for the initial
-implementation it reflects the content type (text, image, file and so on)
-instead of the app the content came from. Showing the source app's icon
-needs platform-specific code outside `clipboard-rs`, which is why it is
-deferred.
+The clipboard history list shows an icon per entry that reflects the content type (text, image, file and so on), not the app the content came from. Jakob asked on 2026-12-12 to record and use the source app.
 
-## Why deferred
+## What the platform gives
 
-Reliable source app identification on macOS requires platform-specific
-code outside `clipboard-rs`:
+`ClipboardOrigin::current()` of `torchsnap-platform` answers `ContentOrigin::source_app`: on macOS the bundle identifier the writing app put into the nspasteboard.org type `org.nspasteboard.source` (`crates/torchsnap-platform/src/macos/clipboard_origin.rs`). That is an opt-in convention and most apps do not set it.
 
-- `org.nspasteboard.source` is an opt-in convention. Most apps do not
-  set it. `clipboard-rs` can read it via `get_buffer()` when present,
-  but it is unreliable.
-- The reliable approach is capturing `NSWorkspace.frontmostApplication`
-  at clipboard-change time, then resolving the bundle ID to an app
-  icon. This is racy (the frontmost app may not be the one that wrote
-  the clipboard) and entirely macOS-specific.
-- Needs a platform abstraction trait (similar to `AppDiscovery`) since
-  source app identification works differently on each OS.
+## Open questions
 
-## Future implementation
+- Whether the frontmost app at the time of the change is a fallback (`NSWorkspace.frontmostApplication` on macOS). It is racy, as the frontmost app may not be the one that wrote the clipboard, and it needs a platform method of its own.
+- Whether the search finds entries by their source app, and whether the view shows its name as well as its icon.
 
-- On clipboard change, capture the frontmost app's bundle ID via
-  `NSWorkspace.shared.frontmostApplication.bundleIdentifier`, through a
-  new method on the `ClipboardPlatform` trait
-  (`crates/torchsnap-builtin-gadgets/src/platform/clipboard.rs`), which the watcher
-  (`WatcherHandler` in `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`) already calls for
-  the self-written and sensitive checks.
-- Store the bundle ID with the entry in the clipboard's `SqlStorage`
-  database (a migration after `MIGRATION_001` in `schema.rs`).
-- Show it with the `Icon::AppIcon(bundle_id)` variant of the ui kit
-  (`gadgets/ui-kit/src/icon.rs`, ADR 0014), which the host resolves to
-  the app's icon through the icon cache; no path resolution or icon
-  extraction of its own is needed. The row's icon is chosen in
-  `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` (`format_icon`).
-- Fall back to the content-type icon when no bundle ID was captured.
+## Implementation outline
 
-## Current state
-
-The history list shows a heroicon per content type (text, image, files,
-rich text, URL), chosen by `format_icon` in
-`crates/torchsnap-builtin-gadgets/src/clipboard/view.rs`. This todo
-extends that choice. Checked against the code on 2026-12-05.
-
-## Revisit when
-
-No trigger known; reconsider at the next sweep.
+- The gadget's port `ClipboardOrigin` (`crates/torchsnap-builtin-gadgets/src/ports/clipboard.rs`) passes the source app on; the watcher (`WatcherHandler` in `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`) reads it with the self-written and sensitive checks it makes already.
+- Store the bundle identifier with the entry in the clipboard's `SqlStorage` database (a migration after `MIGRATION_001` in `schema.rs`).
+- Show it with the `Icon::AppIcon(bundle_id)` variant of the ui kit (`gadgets/ui-kit/src/icon.rs`, ADR 0014), which the host resolves to the app's icon through the icon cache. The row's icon is chosen in `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` (`format_icon`).
+- Fall back to the content-type icon when no source app is known.

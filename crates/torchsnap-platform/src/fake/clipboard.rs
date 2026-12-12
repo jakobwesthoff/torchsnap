@@ -12,9 +12,4 @@ impl Clipboard for Fake {
         self.state().clipboard = Some(text.to_owned());
         Ok(())
     }
-
-    fn has_type(&self, type_name: &str) -> PlatformResult<bool> {
-        self.record("Clipboard::has_type", type_name)?;
-        Ok(self.state().clipboard_types.contains(type_name))
-    }
 }

@@ -13,55 +13,47 @@ use std::path::Path;
 use std::sync::Arc;
 
 use image::DynamicImage;
-use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin;
+use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin as GadgetClipboardOrigin;
 use torchsnap_builtin_gadgets::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_gadget_services::images::icons::AppLookup;
 use torchsnap_platform::{
-    ApplicationLookup, Clipboard, DarkMode, DiscDrive, Features, Icons, Platform, ScreenSaver,
-    Trash, UserSession,
+    ApplicationLookup, ClipboardOrigin, ContentOrigin, DarkMode, DiscDrive, Features, Icons,
+    Platform, ScreenSaver, Trash, UserSession,
 };
 
 use super::discovery::file_icon;
 
-/// The pasteboard type that password managers and other apps set on
-/// sensitive content, which the clipboard gadget must not record.
-const CONCEALED_TYPE: &str = "org.nspasteboard.ConcealedType";
-
-/// The pasteboard type Torchsnap's own paste-back adds to what it writes,
-/// so the watcher recognizes the change as its own.
-const SELF_WRITE_TYPE: &str = "app.torchsnap.clipboard-self-write";
-
-/// The pasteboard introspection of the clipboard gadget.
-pub struct PasteboardMarks {
-    clipboard: Arc<dyn Clipboard>,
+/// The clipboard origin of the clipboard gadget.
+pub struct PlatformClipboardOrigin {
+    origin: Arc<dyn ClipboardOrigin>,
 }
 
-impl PasteboardMarks {
-    pub fn new(clipboard: Arc<dyn Clipboard>) -> Self {
-        Self { clipboard }
+impl PlatformClipboardOrigin {
+    pub fn new(origin: Arc<dyn ClipboardOrigin>) -> Self {
+        Self { origin }
     }
 
-    /// Whether the pasteboard offers `type_name`. A pasteboard that cannot
-    /// say counts as not offering it, so the watcher records the change.
-    fn offers(&self, type_name: &str) -> bool {
-        self.clipboard.has_type(type_name).unwrap_or_else(|error| {
-            log::debug!("cannot read the pasteboard types: {error}");
-            false
+    /// The marks of the content now on the clipboard. A clipboard that
+    /// cannot say counts as unmarked, so the watcher records the change.
+    fn current(&self) -> ContentOrigin {
+        self.origin.current().unwrap_or_else(|error| {
+            log::debug!("cannot read the clipboard's marks: {error}");
+            ContentOrigin::default()
         })
     }
 }
 
-impl ClipboardOrigin for PasteboardMarks {
+impl GadgetClipboardOrigin for PlatformClipboardOrigin {
     fn is_sensitive(&self) -> bool {
-        self.offers(CONCEALED_TYPE)
+        self.current().concealed
     }
 
     fn is_self_written(&self) -> bool {
-        self.offers(SELF_WRITE_TYPE)
+        self.current().own_write
     }
 
     fn ownership_marker_type(&self) -> Option<&str> {
-        Some(SELF_WRITE_TYPE)
+        self.origin.own_write_type()
     }
 }
 

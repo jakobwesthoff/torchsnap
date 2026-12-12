@@ -165,14 +165,39 @@ pub trait Opener: Send + Sync {
     fn reveal_path(&self, path: &Path, limit: &OpenLimit) -> PlatformResult<()>;
 }
 
-/// The general pasteboard: writing text, and asking which types it holds.
+/// The system clipboard, for writing text.
 pub trait Clipboard: Send + Sync {
     fn write_text(&self, text: &str) -> PlatformResult<()>;
+}
 
-    /// Whether the general pasteboard currently offers `type_name`. Apps
-    /// mark what they write with their own types, such as the concealed
-    /// type of a password manager, and this is how the host reads a mark.
-    fn has_type(&self, type_name: &str) -> PlatformResult<bool>;
+/// What the system says about the content now on the clipboard, beside the
+/// content itself. Apps mark what they write; a mark the system has no way
+/// to express reads as `false` or `None`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContentOrigin {
+    /// Torchsnap wrote it, with [`ClipboardOrigin::own_write_type`].
+    pub own_write: bool,
+    /// The writing app marked it as secret, as a password manager does.
+    pub concealed: bool,
+    /// The writing app marked it as short-lived, not meant for a history.
+    pub transient: bool,
+    /// The writing app made it up itself, without the user copying it.
+    pub auto_generated: bool,
+    /// The app that wrote it, where that app names itself: its bundle
+    /// identifier on macOS.
+    pub source_app: Option<String>,
+}
+
+/// Where the content on the clipboard comes from. The clipboard history
+/// asks on every change, from its watcher thread.
+pub trait ClipboardOrigin: Send + Sync {
+    /// The marks of the content now on the clipboard.
+    fn current(&self) -> PlatformResult<ContentOrigin>;
+
+    /// The data type Torchsnap writes, without data, along with the content
+    /// it pastes, so [`ContentOrigin::own_write`] recognises its own write.
+    /// `None` where the clipboard has no such type.
+    fn own_write_type(&self) -> Option<&'static str>;
 }
 
 /// Where an installed application lives.
@@ -765,6 +790,7 @@ pub struct Platform {
     pub features: Features,
     pub opener: Arc<dyn Opener>,
     pub clipboard: Arc<dyn Clipboard>,
+    pub clipboard_origin: Arc<dyn ClipboardOrigin>,
     pub login_item: Arc<dyn LoginItem>,
     pub appearance: Arc<dyn SystemAppearance>,
     pub resources: Arc<dyn Resources>,
@@ -805,6 +831,7 @@ impl Platform {
             features: Features::NONE,
             opener: unsupported.clone(),
             clipboard: unsupported.clone(),
+            clipboard_origin: unsupported.clone(),
             login_item: unsupported.clone(),
             appearance: unsupported.clone(),
             resources: unsupported.clone(),
