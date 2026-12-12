@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::platform::installed_apps::InstalledAppsError;
+use crate::ports::installed_apps::InstalledAppsError;
 use std::path::PathBuf;
 use std::thread::ThreadId;
 
@@ -42,7 +42,7 @@ impl InstalledApps for FixedDiscovery {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
     }
 
@@ -61,7 +61,7 @@ impl InstalledApps for Failing {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
     }
 
@@ -80,7 +80,7 @@ impl InstalledApps for PanickingWith {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
     }
 

@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
 
-use crate::platform::scripts::ScriptRunner;
+use crate::ports::scripts::ScriptRunner;
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, EntryActions, NativeOutcome,
 };

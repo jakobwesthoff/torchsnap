@@ -167,7 +167,7 @@ workspace fails the test.
 
 Platform services reach core through traits. `torchsnap-platform` stays
 free of the crates of the family. The traits that gadgets and the icon
-cache need from the system (`ClipboardPlatform`, `ScriptRunner`,
+cache need from the system (`ClipboardOrigin`, `ScriptRunner`,
 `AppDiscovery`, `SettingsDiscovery`, `AppLookup`) are defined next to
 their users, and `torchsnap-app` implements them over the services of
 `torchsnap-platform` (`ApplicationLookup`, `Scripts`, `Clipboard`,

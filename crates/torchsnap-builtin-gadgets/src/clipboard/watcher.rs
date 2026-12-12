@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use anyhow::{Context as _, Result};
 use clipboard_rs::{ClipboardContext, ClipboardHandler};
 
-use crate::platform::clipboard::ClipboardPlatform;
+use crate::ports::clipboard::ClipboardOrigin;
 use torchsnap_gadget_services::host_api::views::ViewHost;
 
 use super::WatcherLifecycle;
@@ -34,7 +34,7 @@ use super::view::{HistoryMsg, HistoryView};
 /// sensitive), extracts all formats via `formats::extract_all_formats`,
 /// stores the entry, and tells the open histories.
 pub struct WatcherHandler {
-    pub platform: Arc<dyn ClipboardPlatform>,
+    pub platform: Arc<dyn ClipboardOrigin>,
     pub state: Arc<SharedState>,
     pub views: Arc<ViewHost<HistoryView>>,
     pub shutdown: Arc<Mutex<WatcherLifecycle>>,

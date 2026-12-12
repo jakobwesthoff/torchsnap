@@ -42,12 +42,12 @@ use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
-use torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform;
-use torchsnap_builtin_gadgets::platform::installed_apps::{
+use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin;
+use torchsnap_builtin_gadgets::ports::installed_apps::{
     DiscoveredApp, InstalledApps, InstalledAppsError,
 };
-use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
-use torchsnap_builtin_gadgets::platform::settings_discovery::{
+use torchsnap_builtin_gadgets::ports::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::ports::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
 };
 use torchsnap_control as control;
@@ -78,7 +78,7 @@ impl InstalledApps for NoDesktop {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>, InstalledAppsError>
+    ) -> Result<Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>, InstalledAppsError>
     {
         Ok(None)
     }
@@ -92,7 +92,7 @@ impl InstalledApps for NoDesktop {
     }
 }
 
-impl ClipboardPlatform for NoDesktop {
+impl ClipboardOrigin for NoDesktop {
     fn is_sensitive(&self) -> bool {
         false
     }
@@ -120,7 +120,7 @@ impl SettingsDiscovery for NoDesktop {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>, SettingsDiscoveryError>
+    ) -> Result<Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>, SettingsDiscoveryError>
     {
         Ok(None)
     }

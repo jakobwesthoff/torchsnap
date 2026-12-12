@@ -30,8 +30,8 @@ use torchsnap_gadget_manifest::{GadgetId, ItemId};
 
 use anyhow::Context;
 
-use crate::platform::icon::{entry_icon, icon_key};
-use crate::platform::settings_discovery::{SettingsDiscovery, SettingsPane};
+use crate::ports::icon::{entry_icon, icon_key};
+use crate::ports::settings_discovery::{SettingsDiscovery, SettingsPane};
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, EntryActions, NativeOutcome,

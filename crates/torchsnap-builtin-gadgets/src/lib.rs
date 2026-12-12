@@ -13,7 +13,7 @@
 pub mod app_launcher;
 pub mod clipboard;
 pub mod commands;
-pub mod platform;
+pub mod ports;
 pub mod system_commands;
 pub mod system_preferences;
 #[cfg(test)]

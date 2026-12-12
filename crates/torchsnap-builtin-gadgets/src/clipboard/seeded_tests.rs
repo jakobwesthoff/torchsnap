@@ -11,7 +11,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::Gadget as _;
 
 struct QuietClipboard;
 
-impl ClipboardPlatform for QuietClipboard {
+impl ClipboardOrigin for QuietClipboard {
     fn is_sensitive(&self) -> bool {
         false
     }

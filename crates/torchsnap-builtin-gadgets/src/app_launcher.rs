@@ -37,8 +37,8 @@ use torchsnap_ui_kit::Icon;
 
 use anyhow::Context;
 
-use crate::platform::icon::{entry_icon, icon_key};
-use crate::platform::installed_apps::{DiscoveredApp, InstalledApps};
+use crate::ports::icon::{entry_icon, icon_key};
+use crate::ports::installed_apps::{DiscoveredApp, InstalledApps};
 use torchsnap_base::time::now_unix_seconds;
 use torchsnap_gadget_manifest::permissions::OpenerPermissionsDef;
 use torchsnap_gadget_manifest::{GadgetId, ItemId};

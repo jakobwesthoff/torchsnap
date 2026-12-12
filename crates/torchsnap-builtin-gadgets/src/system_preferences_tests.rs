@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::platform::settings_discovery::SettingsDiscoveryError;
+use crate::ports::settings_discovery::SettingsDiscoveryError;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -53,7 +53,7 @@ impl SettingsDiscovery for FakeDiscovery {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, SettingsDiscoveryError> {
         Ok(None)
     }
 
@@ -259,8 +259,8 @@ impl SettingsDiscovery for ScriptedPanes {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
-        Ok(Some(crate::platform::icon::SystemIcon::Picture(
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, SettingsDiscoveryError> {
+        Ok(Some(crate::ports::icon::SystemIcon::Picture(
             image::DynamicImage::new_rgba8(16, 16),
         )))
     }
@@ -527,7 +527,7 @@ impl SettingsDiscovery for PanicsOnce {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, SettingsDiscoveryError> {
         Ok(None)
     }
 
@@ -582,8 +582,8 @@ impl SettingsDiscovery for TemplatePanes {
     fn icon(
         &self,
         _source: &std::path::Path,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, SettingsDiscoveryError> {
-        Ok(Some(crate::platform::icon::SystemIcon::TemplateIcon(
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, SettingsDiscoveryError> {
+        Ok(Some(crate::ports::icon::SystemIcon::TemplateIcon(
             self.svg.clone(),
         )))
     }
@@ -612,9 +612,6 @@ fn a_pane_with_a_template_icon_shows_its_svg() {
     );
     assert_eq!(
         keys,
-        HashSet::from([crate::platform::icon::icon_key(
-            &panes[0].id,
-            Some("Adwaita")
-        )])
+        HashSet::from([crate::ports::icon::icon_key(&panes[0].id, Some("Adwaita"))])
     );
 }

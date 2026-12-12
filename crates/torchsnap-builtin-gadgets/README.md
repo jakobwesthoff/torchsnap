@@ -23,18 +23,18 @@ Five gadgets, one module each:
   `SettingsDiscovery`.
 - `clipboard`: a clipboard manager. A watcher thread records every clipboard
   change in all of its formats into SQL and file storage, and a view browses
-  and pastes the history. `ClipboardPlatform` tells the watcher which
+  and pastes the history. `ClipboardOrigin` tells the watcher which
   content to skip.
 
-`platform` holds the traits these gadgets take: `InstalledApps`,
-`SettingsDiscovery`, `ClipboardPlatform` and `ScriptRunner`. The embedding
+`ports` holds the traits these gadgets take: `InstalledApps`,
+`SettingsDiscovery`, `ClipboardOrigin` and `ScriptRunner`. The embedding
 application implements them over the operating system and hands them to
 `register_builtin_gadgets` of `torchsnap-gadget-host`. This crate links no
 operating system framework itself.
 
 ## Getting started
 
-1. Implement the platform traits in the embedding application. The app does it
+1. Implement the ports in the embedding application. The app does it
    over `torchsnap-platform` in `adapters/system.rs`.
 
    ```rust

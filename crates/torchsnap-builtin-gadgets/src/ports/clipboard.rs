@@ -3,24 +3,22 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 // =========================================================
-// Clipboard Platform Trait
+// Clipboard Origin Port
 //
-// Platform-specific clipboard introspection for the clipboard
-// manager gadget. The main concern is distinguishing "our own"
-// writes from user-originated changes, and respecting macOS
-// sensitive content markers (e.g., password managers that set
-// `org.nspasteboard.ConcealedType`).
+// Where the content on the clipboard comes from, as the clipboard
+// manager gadget needs to know it: from Torchsnap's own paste-back,
+// from an app that marked it as sensitive (a password manager), or
+// from the user.
 //
 // The watcher thread calls these on every clipboard change to
 // decide whether to record the entry.
 // =========================================================
 
-/// Platform-specific clipboard introspection.
+/// Where the content on the clipboard comes from.
 ///
-/// Implementations access the system pasteboard directly (e.g.,
-/// `NSPasteboard` on macOS) to check metadata that clipboard-rs
-/// does not expose through its cross-platform API.
-pub trait ClipboardPlatform: Send + Sync {
+/// Implementations read the marks apps put next to the content, which
+/// clipboard-rs does not expose through its cross-platform API.
+pub trait ClipboardOrigin: Send + Sync {
     /// Whether the current clipboard contents are marked as
     /// sensitive (e.g., a password manager's concealed field).
     /// The watcher should skip recording sensitive entries.

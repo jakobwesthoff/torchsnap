@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::Context;
 use image::DynamicImage;
-use torchsnap_builtin_gadgets::platform::icon::SystemIcon;
-use torchsnap_builtin_gadgets::platform::installed_apps::{self as core_apps, InstalledAppsError};
-use torchsnap_builtin_gadgets::platform::settings_discovery::{
+use torchsnap_builtin_gadgets::ports::icon::SystemIcon;
+use torchsnap_builtin_gadgets::ports::installed_apps::{self as core_apps, InstalledAppsError};
+use torchsnap_builtin_gadgets::ports::settings_discovery::{
     self as core_panes, SettingsDiscoveryError,
 };
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;

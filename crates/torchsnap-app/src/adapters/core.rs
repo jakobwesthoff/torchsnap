@@ -55,7 +55,7 @@ use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::ports::scripts::ScriptRunner;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";

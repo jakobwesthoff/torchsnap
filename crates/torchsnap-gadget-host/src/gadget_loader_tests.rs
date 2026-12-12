@@ -26,22 +26,22 @@ const MINIMAL_FIXTURE: &str = concat!(
 /// Registration needs discoveries; these tests never search.
 struct NoApps;
 
-impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps for NoApps {
+impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps for NoApps {
     fn discover(
         &self,
     ) -> Result<
-        Vec<torchsnap_builtin_gadgets::platform::installed_apps::DiscoveredApp>,
-        torchsnap_builtin_gadgets::platform::installed_apps::InstalledAppsError,
+        Vec<torchsnap_builtin_gadgets::ports::installed_apps::DiscoveredApp>,
+        torchsnap_builtin_gadgets::ports::installed_apps::InstalledAppsError,
     > {
         Ok(Vec::new())
     }
 
     fn icon(
         &self,
-        _app: &torchsnap_builtin_gadgets::platform::installed_apps::DiscoveredApp,
+        _app: &torchsnap_builtin_gadgets::ports::installed_apps::DiscoveredApp,
     ) -> Result<
-        Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>,
-        torchsnap_builtin_gadgets::platform::installed_apps::InstalledAppsError,
+        Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>,
+        torchsnap_builtin_gadgets::ports::installed_apps::InstalledAppsError,
     > {
         Ok(None)
     }
@@ -50,7 +50,7 @@ impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps for NoAp
         &self,
         _app_id: &str,
         _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
-    ) -> Result<(), torchsnap_builtin_gadgets::platform::installed_apps::InstalledAppsError> {
+    ) -> Result<(), torchsnap_builtin_gadgets::ports::installed_apps::InstalledAppsError> {
         Ok(())
     }
 }
@@ -58,7 +58,7 @@ impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps for NoAp
 /// Registration needs a clipboard platform and a script runner too.
 struct NoSystem;
 
-impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform for NoSystem {
+impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin for NoSystem {
     fn is_sensitive(&self) -> bool {
         false
     }
@@ -72,7 +72,7 @@ impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform for NoSys
     }
 }
 
-impl torchsnap_builtin_gadgets::platform::scripts::ScriptRunner for NoSystem {
+impl torchsnap_builtin_gadgets::ports::scripts::ScriptRunner for NoSystem {
     fn run_script(&self, script: &str) -> anyhow::Result<()> {
         anyhow::bail!("no script expected, got {script}")
     }
@@ -80,12 +80,12 @@ impl torchsnap_builtin_gadgets::platform::scripts::ScriptRunner for NoSystem {
 
 struct NoPanes;
 
-impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery for NoPanes {
+impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery for NoPanes {
     fn discover(
         &self,
     ) -> Result<
-        Vec<torchsnap_builtin_gadgets::platform::settings_discovery::SettingsPane>,
-        torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError,
+        Vec<torchsnap_builtin_gadgets::ports::settings_discovery::SettingsPane>,
+        torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError,
     > {
         Ok(Vec::new())
     }
@@ -94,8 +94,8 @@ impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery 
         &self,
         _source: &Path,
     ) -> Result<
-        Option<torchsnap_builtin_gadgets::platform::icon::SystemIcon>,
-        torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError,
+        Option<torchsnap_builtin_gadgets::ports::icon::SystemIcon>,
+        torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError,
     > {
         Ok(None)
     }
@@ -104,10 +104,10 @@ impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery 
         &self,
         pane_id: &str,
         _limit: &torchsnap_gadget_services::host_api::host::OpenLimit,
-    ) -> Result<(), torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError>
+    ) -> Result<(), torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError>
     {
         Err(
-            torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscoveryError::Open(
+            torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscoveryError::Open(
                 format!("no pane {pane_id}").into(),
             ),
         )

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 use torchsnap_ui_kit::Icon;
 
-use crate::platform::scripts::ScriptRunner;
+use crate::ports::scripts::ScriptRunner;
 
 // =========================================================
 // Toggle Dark / Light Mode

@@ -32,7 +32,7 @@ use torchsnap_gadget_ui::ui::{self, Fact, FactValue, primitives};
 use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
 use torchsnap_ui_kit::{Action, Actions, Icon};
 
-use crate::platform::clipboard::ClipboardPlatform;
+use crate::ports::clipboard::ClipboardOrigin;
 use torchsnap_gadget_services::host_api::views::ViewHost;
 
 use super::formats::captured_to_clipboard_contents;
@@ -159,7 +159,7 @@ pub struct ClipboardViews {
     state: StateCell,
     bring_to_front: Arc<AtomicBool>,
     /// Gives a paste the marker that keeps the watcher from recording it.
-    platform: Arc<dyn ClipboardPlatform>,
+    platform: Arc<dyn ClipboardOrigin>,
     write: Writer,
     previews: Previews,
     book: Arc<PreviewBook>,
@@ -172,7 +172,7 @@ impl ClipboardViews {
     pub(super) fn host(
         state: StateCell,
         bring_to_front: Arc<AtomicBool>,
-        platform: Arc<dyn ClipboardPlatform>,
+        platform: Arc<dyn ClipboardOrigin>,
         write: Writer,
         previews: Previews,
         book: Arc<PreviewBook>,

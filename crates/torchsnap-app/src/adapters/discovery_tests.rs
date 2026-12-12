@@ -6,8 +6,8 @@ use std::io::Cursor;
 use std::path::PathBuf;
 
 use torchsnap_base::error::{Chain, find_source};
-use torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps as CoreInstalledApps;
-use torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
+use torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps as CoreInstalledApps;
+use torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery as CoreSettingsDiscovery;
 use torchsnap_platform::fake::Fake;
 use torchsnap_platform::{DiscoveredApp, IconImage, PlatformError, SettingsPane};
 

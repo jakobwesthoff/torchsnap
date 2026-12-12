@@ -13,7 +13,7 @@ use torchsnap_storage::{FileStorage, SqlStorage};
 
 struct QuietClipboard;
 
-impl ClipboardPlatform for QuietClipboard {
+impl ClipboardOrigin for QuietClipboard {
     fn is_sensitive(&self) -> bool {
         false
     }

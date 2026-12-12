@@ -19,7 +19,7 @@ use torchsnap_storage::SqlValue;
 
 use super::formats::CapturedFormat;
 use super::storage::SharedState;
-use super::{ClipboardGadget, ClipboardPlatform, ProvisionedCaps};
+use super::{ClipboardGadget, ClipboardOrigin, ProvisionedCaps};
 
 /// One entry of a seeded history.
 pub struct SeededEntry {
@@ -39,7 +39,7 @@ impl ClipboardGadget {
     /// watches no system clipboard and runs no retention cleanup.
     pub fn seeded(
         caps: Arc<ProvisionedCaps>,
-        platform: impl ClipboardPlatform + 'static,
+        platform: impl ClipboardOrigin + 'static,
         entries: Vec<SeededEntry>,
     ) -> Self {
         Self {

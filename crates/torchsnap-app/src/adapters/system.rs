@@ -5,7 +5,7 @@
 //! The platform's answers to the questions core asks of the system, other
 //! than the discoveries: what the pasteboard says about its content, where
 //! an application lives and what its icon looks like, and running a script.
-//! Core defines the traits (`ClipboardPlatform`, `AppLookup`,
+//! Core defines the traits (`ClipboardOrigin`, `AppLookup`,
 //! `ScriptRunner`) and this module implements them over the services of
 //! `torchsnap-platform`.
 
@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use image::DynamicImage;
-use torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform;
-use torchsnap_builtin_gadgets::platform::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin;
+use torchsnap_builtin_gadgets::ports::scripts::ScriptRunner;
 use torchsnap_gadget_services::images::icons::AppLookup;
 use torchsnap_platform::{ApplicationLookup, Clipboard, Icons, Scripts};
 
@@ -49,7 +49,7 @@ impl PasteboardMarks {
     }
 }
 
-impl ClipboardPlatform for PasteboardMarks {
+impl ClipboardOrigin for PasteboardMarks {
     fn is_sensitive(&self) -> bool {
         self.offers(CONCEALED_TYPE)
     }

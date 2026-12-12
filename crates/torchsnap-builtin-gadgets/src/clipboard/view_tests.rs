@@ -31,7 +31,7 @@ const ONE: SessionId = SessionId(1);
 /// A platform that marks what it writes, as the macOS one does.
 struct MarkingClipboard;
 
-impl ClipboardPlatform for MarkingClipboard {
+impl ClipboardOrigin for MarkingClipboard {
     fn is_sensitive(&self) -> bool {
         false
     }
@@ -47,7 +47,7 @@ impl ClipboardPlatform for MarkingClipboard {
 
 struct QuietClipboard;
 
-impl ClipboardPlatform for QuietClipboard {
+impl ClipboardOrigin for QuietClipboard {
     fn is_sensitive(&self) -> bool {
         false
     }
@@ -94,7 +94,7 @@ fn rig_with(decode: Decode, deadline: Deadline) -> Rig {
     rig_on(decode, deadline, Arc::new(QuietClipboard))
 }
 
-fn rig_on(decode: Decode, deadline: Deadline, platform: Arc<dyn ClipboardPlatform>) -> Rig {
+fn rig_on(decode: Decode, deadline: Deadline, platform: Arc<dyn ClipboardOrigin>) -> Rig {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = Arc::new(SharedState::open(dir.path()).expect("a fresh temp dir holds a database"));
     let cell: StateCell = Arc::new(std::sync::Mutex::new(Some(Arc::clone(&state))));

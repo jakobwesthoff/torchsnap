@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::platform::installed_apps::InstalledAppsError;
+use crate::ports::installed_apps::InstalledAppsError;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -143,8 +143,8 @@ impl InstalledApps for ScriptedDiscovery {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
-        Ok(Some(crate::platform::icon::SystemIcon::Picture(
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, InstalledAppsError> {
+        Ok(Some(crate::ports::icon::SystemIcon::Picture(
             image::DynamicImage::new_rgba8(16, 16),
         )))
     }
@@ -576,7 +576,7 @@ impl InstalledApps for PanickingDiscovery {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, InstalledAppsError> {
         Ok(None)
     }
 
@@ -1139,7 +1139,7 @@ fn a_panicking_rescan_releases_the_refresh_flag() {
 
 /// Every app's icon is `icon`, drawn from `theme`.
 struct ThemedIcons {
-    icon: crate::platform::icon::SystemIcon,
+    icon: crate::ports::icon::SystemIcon,
     theme: Option<String>,
 }
 
@@ -1151,7 +1151,7 @@ impl InstalledApps for ThemedIcons {
     fn icon(
         &self,
         _app: &DiscoveredApp,
-    ) -> Result<Option<crate::platform::icon::SystemIcon>, InstalledAppsError> {
+    ) -> Result<Option<crate::ports::icon::SystemIcon>, InstalledAppsError> {
         Ok(Some(self.icon.clone()))
     }
 
@@ -1170,7 +1170,7 @@ fn an_app_with_a_template_icon_shows_its_svg_and_caches_nothing() {
     let cache = IconCache::new(dir.path().to_path_buf());
     let svg = PathBuf::from("/usr/share/icons/Adwaita/symbolic/apps/terminal-symbolic.svg");
     let discovery = ThemedIcons {
-        icon: crate::platform::icon::SystemIcon::TemplateIcon(svg.clone()),
+        icon: crate::ports::icon::SystemIcon::TemplateIcon(svg.clone()),
         theme: Some("Adwaita".to_owned()),
     };
     let mut apps = [app("Terminal")];
@@ -1189,7 +1189,7 @@ fn another_icon_theme_draws_the_icons_again_under_other_keys() {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let cache = IconCache::new(dir.path().to_path_buf());
     let in_theme = |theme: &str| ThemedIcons {
-        icon: crate::platform::icon::SystemIcon::Picture(image::DynamicImage::new_rgba8(16, 16)),
+        icon: crate::ports::icon::SystemIcon::Picture(image::DynamicImage::new_rgba8(16, 16)),
         theme: Some(theme.to_owned()),
     };
 

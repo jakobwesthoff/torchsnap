@@ -56,7 +56,7 @@ use clipboard_rs::{ClipboardContext, ClipboardWatcher, ClipboardWatcherContext, 
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_ui::View;
 
-use crate::platform::clipboard::ClipboardPlatform;
+use crate::ports::clipboard::ClipboardOrigin;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
 use torchsnap_gadget_services::host_api::commands::types::{
@@ -107,7 +107,7 @@ pub(super) struct WatcherLifecycle {
 
 pub struct ClipboardGadget {
     caps: Arc<ProvisionedCaps>,
-    platform: Arc<dyn ClipboardPlatform>,
+    platform: Arc<dyn ClipboardOrigin>,
 
     /// Shared state (DB + file storage). Initialized in `enable()`,
     /// cleared in `disable()`. The history view reads the same cell.
@@ -171,7 +171,7 @@ impl ClipboardGadget {
         vec![CapRequest::Settings, CapRequest::PathResolver]
     }
 
-    pub fn new(caps: Arc<ProvisionedCaps>, platform: impl ClipboardPlatform + 'static) -> Self {
+    pub fn new(caps: Arc<ProvisionedCaps>, platform: impl ClipboardOrigin + 'static) -> Self {
         Self::with_writer(caps, Arc::new(platform), view::system_writer())
     }
 
@@ -179,7 +179,7 @@ impl ClipboardGadget {
     /// system clipboard.
     fn with_writer(
         caps: Arc<ProvisionedCaps>,
-        platform: Arc<dyn ClipboardPlatform>,
+        platform: Arc<dyn ClipboardOrigin>,
         write: view::Writer,
     ) -> Self {
         let state: StateCell = Arc::default();
@@ -241,7 +241,7 @@ fn retention_days_from(days: u64) -> u32 {
 /// `enable()` without borrowing issues.
 fn start_watcher(
     access: ClipboardAccess,
-    platform: &Arc<dyn ClipboardPlatform>,
+    platform: &Arc<dyn ClipboardOrigin>,
     state: &Arc<SharedState>,
     views: &Arc<ViewHost<HistoryView>>,
     lifecycle: &Arc<Mutex<WatcherLifecycle>>,

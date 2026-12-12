@@ -18,7 +18,7 @@ use std::sync::Arc;
 use anyhow::Context;
 
 use super::SystemCommand;
-use crate::platform::scripts::ScriptRunner;
+use crate::ports::scripts::ScriptRunner;
 
 /// Run a system tool to completion and fail on a non-zero exit, with the
 /// tool's stderr in the error, so `execute` does not dismiss the

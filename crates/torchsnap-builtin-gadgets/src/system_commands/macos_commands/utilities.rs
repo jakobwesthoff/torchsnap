@@ -15,7 +15,7 @@ use crate::system_commands::{RunCommand, SystemCommand, run_on_enter};
 use std::sync::Arc;
 use torchsnap_gadget_services::host_api::commands::types::{CatalogEntry, NativeOutcome};
 
-use crate::platform::scripts::ScriptRunner;
+use crate::ports::scripts::ScriptRunner;
 
 use super::run_tool;
 

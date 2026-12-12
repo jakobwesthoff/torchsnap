@@ -31,11 +31,11 @@ const CLIPBOARD_PLATFORMS: [GadgetPlatform; 1] = [GadgetPlatform::Macos];
 pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
     prov_ctx: &crate::ProvisioningContext,
-    app_discovery: impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps + 'static,
-    settings_discovery: impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery
+    app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
+    settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
     + 'static,
-    clipboard: impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform + 'static,
-    scripts: std::sync::Arc<dyn torchsnap_builtin_gadgets::platform::scripts::ScriptRunner>,
+    clipboard: impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin + 'static,
+    scripts: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::scripts::ScriptRunner>,
 ) {
     register_builtin_gadgets_on(
         host,
@@ -54,11 +54,11 @@ fn register_builtin_gadgets_on(
     host: &mut crate::GadgetHost,
     system: Option<GadgetPlatform>,
     prov_ctx: &crate::ProvisioningContext,
-    app_discovery: impl torchsnap_builtin_gadgets::platform::installed_apps::InstalledApps + 'static,
-    settings_discovery: impl torchsnap_builtin_gadgets::platform::settings_discovery::SettingsDiscovery
+    app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
+    settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
     + 'static,
-    clipboard: impl torchsnap_builtin_gadgets::platform::clipboard::ClipboardPlatform + 'static,
-    scripts: std::sync::Arc<dyn torchsnap_builtin_gadgets::platform::scripts::ScriptRunner>,
+    clipboard: impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin + 'static,
+    scripts: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::scripts::ScriptRunner>,
 ) {
     // The name Settings lists, where the gadget has one.
     let mut outcomes = Vec::new();
