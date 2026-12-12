@@ -14,6 +14,8 @@ mod appearance;
 mod application_lookup;
 mod bundle;
 mod clipboard;
+mod dark_mode;
+mod disc_drive;
 mod hotkeys;
 mod icons;
 mod key_capture;
@@ -21,11 +23,14 @@ mod login_item;
 mod opener;
 mod overlay;
 mod resources;
+mod screen_saver;
 mod scripts;
 mod single_instance;
 mod system;
 mod system_settings;
+mod trash;
 mod tray;
+mod user_session;
 mod window;
 
 /// Stands in for every service on a platform without an implementation.

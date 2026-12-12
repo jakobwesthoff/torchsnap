@@ -13,6 +13,8 @@ mod appearance;
 mod application_lookup;
 mod bundle;
 mod clipboard;
+mod dark_mode;
+mod disc_drive;
 mod hotkeys;
 mod icons;
 mod key_capture;
@@ -20,11 +22,14 @@ mod login_item;
 mod opener;
 mod overlay;
 mod resources;
+mod screen_saver;
 mod scripts;
 mod single_instance;
 mod system;
 mod system_settings;
+mod trash;
 mod tray;
+mod user_session;
 mod window;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -80,6 +85,9 @@ pub struct FakeState {
     pub dialog_work_area: Option<Rect>,
     pub clipboard: Option<String>,
     pub login_enabled: bool,
+    /// What `DarkMode::is_enabled` answers; `DarkMode::set_enabled`
+    /// changes it.
+    pub dark_mode: bool,
     pub reduce_motion: bool,
     /// Called by `Fake::set_reduce_motion`.
     pub reduce_motion_watcher: Option<ReduceMotionWatcher>,
@@ -159,6 +167,7 @@ impl Default for FakeState {
             dialog_work_area: None,
             clipboard: None,
             login_enabled: false,
+            dark_mode: false,
             reduce_motion: false,
             reduce_motion_watcher: None,
             resource_dir: None,
@@ -223,6 +232,11 @@ impl Fake {
             applications: Arc::new(self.clone()),
             scripts: Arc::new(self.clone()),
             system: Arc::new(self.clone()),
+            session: Arc::new(self.clone()),
+            dark_mode: Arc::new(self.clone()),
+            trash: Arc::new(self.clone()),
+            screen_saver: Arc::new(self.clone()),
+            disc_drive: Arc::new(self.clone()),
         }
     }
 

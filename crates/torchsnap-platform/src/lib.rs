@@ -407,6 +407,56 @@ pub trait SystemInfo: Send + Sync {
     fn os_version(&self) -> PlatformResult<(u32, u32, u32)>;
 }
 
+/// The user's session on this computer. Each call returns once the system
+/// took the request on and blocks until then, so callers run it off the
+/// main thread. [`Features::user_session`] says whether it exists.
+pub trait UserSession: Send + Sync {
+    fn lock_screen(&self) -> PlatformResult<()>;
+    fn sleep(&self) -> PlatformResult<()>;
+    fn restart(&self) -> PlatformResult<()>;
+    fn shut_down(&self) -> PlatformResult<()>;
+    fn log_out(&self) -> PlatformResult<()>;
+}
+
+/// The system-wide dark mode that apps follow. Torchsnap's own windows
+/// read their appearance from GPUI, per window; this service changes the
+/// setting. Each call blocks, so callers run it off the main thread.
+/// [`Features::dark_mode`] says whether it exists.
+pub trait DarkMode: Send + Sync {
+    fn is_enabled(&self) -> PlatformResult<bool>;
+    fn set_enabled(&self, enabled: bool) -> PlatformResult<()>;
+
+    /// Switches to the other appearance by reading the setting and writing
+    /// its opposite. A system that switches in one step overrides it.
+    fn toggle(&self) -> PlatformResult<()> {
+        let enabled = self.is_enabled()?;
+        self.set_enabled(!enabled)
+    }
+}
+
+/// The trash of the user's files. [`Features::trash`] says whether it
+/// exists.
+pub trait Trash: Send + Sync {
+    /// Deletes every item in the trash for good. Blocks until the system
+    /// took the request on.
+    fn empty(&self) -> PlatformResult<()>;
+}
+
+/// The screen saver. [`Features::screen_saver`] says whether it exists.
+pub trait ScreenSaver: Send + Sync {
+    /// Starts the screen saver now. Blocks until the system took the
+    /// request on.
+    fn start(&self) -> PlatformResult<()>;
+}
+
+/// The optical disc drive. [`Features::disc_drive`] says whether the
+/// system can drive one, not whether a drive or a disc is there.
+pub trait DiscDrive: Send + Sync {
+    /// Ejects the disc. Blocks until the drive answered; fails when there
+    /// is no drive or no disc.
+    fn eject(&self) -> PlatformResult<()>;
+}
+
 // =========================================================
 // Main-thread services
 // =========================================================
@@ -681,6 +731,16 @@ pub struct Features {
     /// Global shortcuts the app registers itself through [`Hotkeys`] and
     /// records through [`KeyCapture`].
     pub global_shortcut: bool,
+    /// Lock, sleep, restart, shut down and log out through [`UserSession`].
+    pub user_session: bool,
+    /// Switching the system's dark mode through [`DarkMode`].
+    pub dark_mode: bool,
+    /// Emptying the trash through [`Trash`].
+    pub trash: bool,
+    /// Starting the screen saver through [`ScreenSaver`].
+    pub screen_saver: bool,
+    /// Ejecting a disc through [`DiscDrive`].
+    pub disc_drive: bool,
 }
 
 impl Features {
@@ -688,12 +748,22 @@ impl Features {
         dock: true,
         login_item: true,
         global_shortcut: true,
+        user_session: true,
+        dark_mode: true,
+        trash: true,
+        screen_saver: true,
+        disc_drive: true,
     };
 
     pub const NONE: Self = Self {
         dock: false,
         login_item: false,
         global_shortcut: false,
+        user_session: false,
+        dark_mode: false,
+        trash: false,
+        screen_saver: false,
+        disc_drive: false,
     };
 }
 
@@ -715,6 +785,11 @@ pub struct Platform {
     pub applications: Arc<dyn ApplicationLookup>,
     pub scripts: Arc<dyn Scripts>,
     pub system: Arc<dyn SystemInfo>,
+    pub session: Arc<dyn UserSession>,
+    pub dark_mode: Arc<dyn DarkMode>,
+    pub trash: Arc<dyn Trash>,
+    pub screen_saver: Arc<dyn ScreenSaver>,
+    pub disc_drive: Arc<dyn DiscDrive>,
 }
 
 /// The services that live on the main thread.
@@ -750,7 +825,12 @@ impl Platform {
             icons: unsupported.clone(),
             applications: unsupported.clone(),
             scripts: unsupported.clone(),
-            system: unsupported,
+            system: unsupported.clone(),
+            session: unsupported.clone(),
+            dark_mode: unsupported.clone(),
+            trash: unsupported.clone(),
+            screen_saver: unsupported.clone(),
+            disc_drive: unsupported,
         }
     }
 }

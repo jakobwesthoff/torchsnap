@@ -93,3 +93,40 @@ fn the_other_variants_read_as_before() {
 fn an_unsupported_platform_has_no_feature() {
     assert_eq!(Platform::unsupported().features, Features::NONE);
 }
+
+#[test]
+fn toggling_dark_mode_writes_the_opposite_of_what_it_reads() {
+    let fake = fake::Fake::new();
+    let dark_mode = fake.platform().dark_mode;
+
+    dark_mode.toggle().expect("the fake switches");
+    assert!(fake.state().dark_mode);
+    dark_mode.toggle().expect("the fake switches back");
+
+    assert!(!fake.state().dark_mode);
+    assert_eq!(
+        fake.calls(),
+        [
+            "DarkMode::is_enabled",
+            "DarkMode::set_enabled true",
+            "DarkMode::is_enabled",
+            "DarkMode::set_enabled false",
+        ]
+    );
+}
+
+#[test]
+fn toggling_dark_mode_writes_nothing_when_the_setting_cannot_be_read() {
+    let fake = fake::Fake::new();
+    fake.fail("DarkMode::is_enabled");
+
+    let error = fake
+        .platform()
+        .dark_mode
+        .toggle()
+        .expect_err("the read fails");
+
+    assert_eq!(error.to_string(), "DarkMode::is_enabled failed");
+    assert_eq!(fake.calls(), ["DarkMode::is_enabled"]);
+    assert!(!fake.state().dark_mode);
+}

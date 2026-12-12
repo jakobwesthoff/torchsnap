@@ -13,6 +13,8 @@ pub mod appearance;
 pub mod application_lookup;
 pub mod bundle;
 pub mod clipboard;
+pub mod dark_mode;
+pub mod disc_drive;
 pub mod hotkeys;
 pub mod icons;
 pub mod key_capture;
@@ -20,11 +22,14 @@ pub mod launch;
 pub mod login_item;
 pub mod opener;
 pub mod overlay;
+pub mod screen_saver;
 pub mod screens;
 pub mod scripts;
 pub mod system;
 pub mod system_settings;
+pub mod trash;
 pub mod tray;
+pub mod user_session;
 pub mod window;
 
 use std::rc::Rc;
@@ -63,6 +68,11 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         applications: Arc::new(application_lookup::MacApplicationLookup),
         scripts: Arc::new(scripts::MacScripts),
         system,
+        session: Arc::new(user_session::MacUserSession),
+        dark_mode: Arc::new(dark_mode::MacDarkMode),
+        trash: Arc::new(trash::MacTrash),
+        screen_saver: Arc::new(screen_saver::MacScreenSaver),
+        disc_drive: Arc::new(disc_drive::MacDiscDrive),
     }
 }
 

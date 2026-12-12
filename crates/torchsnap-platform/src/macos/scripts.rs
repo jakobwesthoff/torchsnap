@@ -8,6 +8,17 @@ use std::process::Command;
 
 use crate::{PlatformError, PlatformResult, Scripts};
 
+/// The program that runs AppleScript. The absolute path keeps a `PATH` of
+/// the user's shell from choosing which `osascript` runs.
+const OSASCRIPT: &str = "/usr/bin/osascript";
+
+/// `osascript -e <script>`, for [`crate::unix::system_tool::run`].
+pub(crate) fn apple_script(script: &str) -> Command {
+    let mut command = Command::new(OSASCRIPT);
+    command.arg("-e").arg(script);
+    command
+}
+
 pub struct MacScripts;
 
 impl Scripts for MacScripts {
