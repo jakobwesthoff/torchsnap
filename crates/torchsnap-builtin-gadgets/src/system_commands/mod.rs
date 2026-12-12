@@ -5,11 +5,10 @@
 // =========================================================
 // System Commands Gadget
 //
-// Provides platform-specific system commands (lock screen,
-// sleep, restart, shutdown, appearance toggle, etc.) as
-// launcher entries. Each command is a self-contained unit
-// implementing the `SystemCommand` trait, assembled by a
-// platform-specific factory function.
+// Lists the actions of the system (lock screen, sleep, restart,
+// shut down, dark mode and the others) as launcher entries. The
+// `SystemActions` port says which ones this system has and runs
+// them; the gadget gives each its entry.
 // =========================================================
 
 /// The name no WASM gadget may take: the host's own system commands.
@@ -20,45 +19,13 @@ use std::sync::{Arc, LazyLock};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
+use torchsnap_ui_kit::{Icon, Slot};
 
-use crate::ports::scripts::ScriptRunner;
+use crate::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, EntryActions, NativeOutcome,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
-
-// =========================================================
-// SystemCommand Trait
-//
-// Each system command declares its own identity, availability,
-// catalog entry (title, icon, keywords), and execution logic.
-// The gadget simply collects and delegates to these.
-// =========================================================
-
-pub(crate) trait SystemCommand: Send + Sync {
-    /// Unique identifier within the gadget (e.g., "sleep", "lock-screen").
-    fn id(&self) -> &str;
-
-    /// Whether this command should appear in the launcher right now.
-    /// Called on every search keystroke — implementations should be
-    /// cheap (no I/O, or cached I/O).
-    fn is_available(&self) -> bool;
-
-    /// The catalog entry for this command (title, subtitle, icon,
-    /// keywords, and actions built with [`run_on_enter`]).
-    fn entry(&self) -> CatalogEntry<RunCommand>;
-
-    /// Execute the command and return the post-action (dismiss, keep open, etc.).
-    fn execute(&self) -> anyhow::Result<NativeOutcome>;
-}
-
-// =========================================================
-// Platform-Specific Command Factories
-//
-// On macOS, the `macos_commands` module provides the full
-// set of system commands. On other platforms, the factory
-// returns an empty list — no commands, no entries.
-// =========================================================
 
 /// The id of the gadget, built once from a literal that follows the id rule.
 static ID: LazyLock<GadgetId> =
@@ -69,15 +36,149 @@ pub fn gadget_id() -> &'static GadgetId {
     &ID
 }
 
-#[cfg(target_os = "macos")]
-mod macos_commands;
+// =========================================================
+// The Entries
+//
+// Each action's id is the id of its launcher entry and of its
+// `RunCommand`, and the launcher's history counts uses by it, so an
+// id never changes.
+// =========================================================
 
-#[cfg(target_os = "macos")]
-use macos_commands::system_commands;
+fn command_id(action: SystemAction) -> &'static str {
+    match action {
+        SystemAction::LockScreen => "lock-screen",
+        SystemAction::Sleep => "sleep",
+        SystemAction::Restart => "restart",
+        SystemAction::ShutDown => "shutdown",
+        SystemAction::LogOut => "log-out",
+        SystemAction::ToggleDarkMode => "toggle-appearance",
+        SystemAction::EmptyTrash => "empty-trash",
+        SystemAction::StartScreenSaver => "start-screen-saver",
+        SystemAction::EjectDisc => "eject-disc",
+    }
+}
 
-#[cfg(not(target_os = "macos"))]
-fn system_commands(_scripts: Arc<dyn ScriptRunner>) -> Vec<Box<dyn SystemCommand>> {
-    vec![]
+/// The texts of an entry: title, subtitle, Hero icon, keywords and the
+/// label of the Enter action.
+struct EntryText {
+    title: &'static str,
+    subtitle: &'static str,
+    icon: &'static str,
+    keywords: &'static [&'static str],
+    label: &'static str,
+}
+
+// TODO: The subtitles name "this Mac". Word them for every system with
+// the first Linux system action (todo
+// `01M5Q6BWVG919KRWNQXR2T033N-add-system-commands-on-linux.md`).
+fn entry_text(action: SystemAction) -> EntryText {
+    match action {
+        SystemAction::LockScreen => EntryText {
+            title: "Lock Screen",
+            subtitle: "Lock this Mac",
+            icon: "lock-closed",
+            keywords: &["lock", "screen", "security"],
+            label: "Lock",
+        },
+        SystemAction::Sleep => EntryText {
+            title: "Sleep",
+            subtitle: "Put this Mac to sleep",
+            icon: "moon",
+            keywords: &["sleep", "suspend"],
+            label: "Sleep",
+        },
+        SystemAction::Restart => EntryText {
+            title: "Restart",
+            subtitle: "Restart this Mac",
+            icon: "arrow-path",
+            keywords: &["restart", "reboot"],
+            label: "Restart",
+        },
+        SystemAction::ShutDown => EntryText {
+            title: "Shut Down",
+            subtitle: "Shut down this Mac",
+            icon: "power",
+            keywords: &["shutdown", "power off", "turn off"],
+            label: "Shut Down",
+        },
+        SystemAction::LogOut => EntryText {
+            title: "Log Out",
+            subtitle: "Log out of this user account",
+            icon: "arrow-right-on-rectangle",
+            keywords: &["log out", "logout", "sign out"],
+            label: "Log Out",
+        },
+        SystemAction::ToggleDarkMode => EntryText {
+            title: "Toggle Dark / Light Mode",
+            subtitle: "Switch system appearance between dark and light",
+            icon: "moon",
+            keywords: &[
+                "dark mode",
+                "dark",
+                "light mode",
+                "light",
+                "bright",
+                "night",
+                "appearance",
+            ],
+            label: "Toggle",
+        },
+        SystemAction::EmptyTrash => EntryText {
+            title: "Empty Trash",
+            subtitle: "Permanently delete all items in the Trash",
+            icon: "trash",
+            keywords: &["trash", "empty", "bin", "delete"],
+            label: "Empty",
+        },
+        SystemAction::StartScreenSaver => EntryText {
+            title: "Start Screen Saver",
+            subtitle: "Activate the screen saver",
+            icon: "tv",
+            keywords: &["screensaver", "screen saver"],
+            label: "Start",
+        },
+        SystemAction::EjectDisc => EntryText {
+            title: "Eject Disc",
+            subtitle: "Eject the optical disc",
+            icon: "arrow-up-on-square",
+            keywords: &["eject", "disc", "disk", "optical"],
+            label: "Eject",
+        },
+    }
+}
+
+/// Restart, Shut Down, Log Out and Empty Trash cannot be taken back, so
+/// the launcher asks first when the user turned that on.
+fn is_destructive(action: SystemAction) -> bool {
+    matches!(
+        action,
+        SystemAction::Restart
+            | SystemAction::ShutDown
+            | SystemAction::LogOut
+            | SystemAction::EmptyTrash
+    )
+}
+
+fn entry(action: SystemAction) -> CatalogEntry<RunCommand> {
+    let id = command_id(action);
+    let text = entry_text(action);
+    let actions = run_on_enter(id, text.label);
+    CatalogEntry {
+        id: id.into(),
+        title: text.title.into(),
+        subtitle: Some(text.subtitle.into()),
+        icon: Some(Icon::HeroIcon(text.icon.into())),
+        keywords: text
+            .keywords
+            .iter()
+            .map(|&keyword| keyword.into())
+            .collect(),
+        actions: if is_destructive(action) {
+            actions.destructive(Slot::Primary)
+        } else {
+            actions
+        },
+    }
 }
 
 // =========================================================
@@ -87,7 +188,9 @@ fn system_commands(_scripts: Arc<dyn ScriptRunner>) -> Vec<Box<dyn SystemCommand
 pub struct SystemCommandsGadget {
     #[allow(dead_code)]
     caps: Arc<ProvisionedCaps>,
-    commands: Vec<Box<dyn SystemCommand>>,
+    actions: Arc<dyn SystemActions>,
+    /// What `actions` had when the gadget was built, in list order.
+    available: Vec<SystemAction>,
 }
 
 impl SystemCommandsGadget {
@@ -95,10 +198,12 @@ impl SystemCommandsGadget {
         vec![]
     }
 
-    pub fn new(caps: Arc<ProvisionedCaps>, scripts: Arc<dyn ScriptRunner>) -> Self {
+    pub fn new(caps: Arc<ProvisionedCaps>, actions: Arc<dyn SystemActions>) -> Self {
+        let available = actions.available();
         Self {
             caps,
-            commands: system_commands(scripts),
+            actions,
+            available,
         }
     }
 }
@@ -108,22 +213,6 @@ impl SystemCommandsGadget {
 pub struct RunCommand(pub String);
 
 /// The actions of a system command entry: Enter runs it.
-//
-// TODO: REMOVE the `expect` below as soon as Linux has system
-// commands (todo `01M5Q6BWVG919KRWNQXR2T033N-add-system-commands-on-linux.md`).
-// The non-macOS `system_commands()` returns no commands yet, so this
-// shared helper has no caller there and the Linux build reports it as
-// dead code. It is an `expect`, not an `allow`: the first Linux
-// command that calls it turns the expectation into an
-// "unfulfilled lint expectation" error, so it cannot outlive the gap.
-// Test builds call it from the unit tests, hence `not(test)`.
-#[cfg_attr(
-    not(any(target_os = "macos", test)),
-    expect(
-        dead_code,
-        reason = "no system commands on this platform yet; see the TODO above"
-    )
-)]
 pub(crate) fn run_on_enter(id: &str, label: &str) -> EntryActions<RunCommand> {
     EntryActions::new().primary(label, RunCommand(id.to_string()))
 }
@@ -144,21 +233,19 @@ impl Search for SystemCommandsGadget {
     type Command = RunCommand;
 
     fn entries(&self) -> Vec<CatalogEntry<RunCommand>> {
-        self.commands
-            .iter()
-            .filter(|cmd| cmd.is_available())
-            .map(|cmd| cmd.entry())
-            .collect()
+        self.available.iter().copied().map(entry).collect()
     }
 
     fn execute(&self, RunCommand(id): RunCommand) -> anyhow::Result<NativeOutcome> {
-        let cmd = self
-            .commands
+        let action = self
+            .available
             .iter()
-            .find(|cmd| cmd.id() == id)
+            .copied()
+            .find(|&action| command_id(action) == id)
             .ok_or_else(|| anyhow::anyhow!("unknown system command: {id}"))?;
 
-        cmd.execute()
+        self.actions.run(action)?;
+        Ok(NativeOutcome::dismiss())
     }
 }
 

@@ -46,10 +46,10 @@ use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin;
 use torchsnap_builtin_gadgets::ports::installed_apps::{
     DiscoveredApp, InstalledApps, InstalledAppsError,
 };
-use torchsnap_builtin_gadgets::ports::scripts::ScriptRunner;
 use torchsnap_builtin_gadgets::ports::settings_discovery::{
     SettingsDiscovery, SettingsDiscoveryError, SettingsPane,
 };
+use torchsnap_builtin_gadgets::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_control as control;
 use torchsnap_control::handler::ControlError;
 use torchsnap_control::host::{BuildInfo, ControlHost, HostInfo, StatusReport, WindowInfo};
@@ -106,9 +106,13 @@ impl ClipboardOrigin for NoDesktop {
     }
 }
 
-impl ScriptRunner for NoDesktop {
-    fn run_script(&self, _script: &str) -> anyhow::Result<()> {
-        anyhow::bail!("a process without a desktop runs no scripts")
+impl SystemActions for NoDesktop {
+    fn available(&self) -> Vec<SystemAction> {
+        Vec::new()
+    }
+
+    fn run(&self, action: SystemAction) -> anyhow::Result<()> {
+        anyhow::bail!("a process without a desktop has no system action {action:?}")
     }
 }
 

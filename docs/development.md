@@ -731,14 +731,16 @@ is how it reads the user id of a connecting process (`getpeereid` on
 macOS, `SO_PEERCRED` on Linux).
 
 `Platform::features` (`Features`) says which features the platform has:
-the Dock, the login item and global shortcuts the app registers itself.
-The UI builds a row or runs a start step for a feature only where it
-exists, so a missing one never shows as an `Unsupported` error. macOS has
+the Dock, the login item, global shortcuts the app registers itself, and
+the system actions of the system commands gadget (the session, dark
+mode, the trash, the screen saver and the disc drive). The UI builds a
+row, runs a start step or lists a launcher entry for a feature only where
+it exists, so a missing one never shows as an `Unsupported` error. macOS has
 `Features::ALL`, `Platform::unsupported()` has `Features::NONE`, and a
 platform that builds on `unsupported()` names the features it
 implements. The fake has every feature until a test changes
-`FakeState::features`. A field is added only when a row or a start step
-reads it.
+`FakeState::features`. A field is added only when a row, a start step
+or a launcher entry reads it.
 
 Tests build a `Fake`, take `platform()` or `main_thread()` from it and
 hand those to the code under test. `Fake::state()` scripts what the

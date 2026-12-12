@@ -35,7 +35,9 @@ pub fn register_builtin_gadgets(
     settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
     + 'static,
     clipboard: impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin + 'static,
-    scripts: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::scripts::ScriptRunner>,
+    system_actions: std::sync::Arc<
+        dyn torchsnap_builtin_gadgets::ports::system_actions::SystemActions,
+    >,
 ) {
     register_builtin_gadgets_on(
         host,
@@ -44,7 +46,7 @@ pub fn register_builtin_gadgets(
         app_discovery,
         settings_discovery,
         clipboard,
-        scripts,
+        system_actions,
     );
 }
 
@@ -58,7 +60,9 @@ fn register_builtin_gadgets_on(
     settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
     + 'static,
     clipboard: impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin + 'static,
-    scripts: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::scripts::ScriptRunner>,
+    system_actions: std::sync::Arc<
+        dyn torchsnap_builtin_gadgets::ports::system_actions::SystemActions,
+    >,
 ) {
     // The name Settings lists, where the gadget has one.
     let mut outcomes = Vec::new();
@@ -84,7 +88,8 @@ fn register_builtin_gadgets_on(
             None,
             |caps| {
                 Ok(torchsnap_builtin_gadgets::system_commands::SystemCommandsGadget::new(
-                    caps, scripts,
+                    caps,
+                    system_actions,
                 ))
             },
             torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,

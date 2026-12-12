@@ -72,9 +72,16 @@ impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin for NoSystem {
     }
 }
 
-impl torchsnap_builtin_gadgets::ports::scripts::ScriptRunner for NoSystem {
-    fn run_script(&self, script: &str) -> anyhow::Result<()> {
-        anyhow::bail!("no script expected, got {script}")
+impl torchsnap_builtin_gadgets::ports::system_actions::SystemActions for NoSystem {
+    fn available(&self) -> Vec<torchsnap_builtin_gadgets::ports::system_actions::SystemAction> {
+        Vec::new()
+    }
+
+    fn run(
+        &self,
+        action: torchsnap_builtin_gadgets::ports::system_actions::SystemAction,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("no system action expected, got {action:?}")
     }
 }
 

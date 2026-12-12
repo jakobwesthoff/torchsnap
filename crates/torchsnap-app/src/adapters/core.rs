@@ -46,7 +46,7 @@ use super::install::CoreInstall;
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
-use super::system::{PasteboardMarks, PlatformAppLookup, PlatformScripts};
+use super::system::{PasteboardMarks, PlatformAppLookup, PlatformSystemActions};
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
@@ -55,7 +55,7 @@ use crate::ports::install::InstallPort;
 use crate::ports::launcher::LauncherPort;
 use crate::ports::settings::SettingsPort;
 use crate::ports::shortcuts::ShortcutsPort;
-use torchsnap_builtin_gadgets::ports::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::ports::system_actions::SystemActions;
 
 /// The bundle identifier whose directories the Tauri build uses.
 pub(crate) const APP_IDENTIFIER: &str = "app.torchsnap";
@@ -317,8 +317,7 @@ pub fn start(
         Arc::clone(&platform.icons),
     );
     let clipboard_marks = PasteboardMarks::new(Arc::clone(&platform.clipboard));
-    let scripts: Arc<dyn ScriptRunner> =
-        Arc::new(PlatformScripts::new(Arc::clone(&platform.scripts)));
+    let system_actions: Arc<dyn SystemActions> = Arc::new(PlatformSystemActions::new(&platform));
     let app_lookup = Arc::new(PlatformAppLookup::new(
         Arc::clone(&platform.applications),
         Arc::clone(&platform.icons),
@@ -384,7 +383,7 @@ pub fn start(
         app_discovery,
         settings_discovery,
         clipboard_marks,
-        scripts,
+        system_actions,
     );
     let source_registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();
     if let Err(error) = gadget_loader::load_wasm_gadgets(

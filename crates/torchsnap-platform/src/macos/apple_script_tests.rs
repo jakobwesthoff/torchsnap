@@ -3,11 +3,12 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
+use crate::error_summary::chain;
+use crate::unix::system_tool::run;
 
 #[test]
 fn a_script_answers_with_its_trimmed_output() {
-    let answer = MacScripts
-        .run_apple_script(r#"return "torchsnap""#)
+    let answer = run("test", apple_script(r#"return "torchsnap""#))
         .expect("osascript runs a plain expression");
 
     assert_eq!(answer, "torchsnap");
@@ -15,12 +16,10 @@ fn a_script_answers_with_its_trimmed_output() {
 
 #[test]
 fn a_script_that_fails_names_what_osascript_said() {
-    let error = MacScripts
-        .run_apple_script("this is not AppleScript (")
+    let error = run("test", apple_script("this is not AppleScript ("))
         .expect_err("osascript refuses the script");
 
-    assert!(
-        error.to_string().contains("Scripts::run_apple_script"),
-        "{error}"
-    );
+    let text = chain(&error);
+    assert!(text.contains("test failed"), "{text}");
+    assert!(text.contains("/usr/bin/osascript failed"), "{text}");
 }

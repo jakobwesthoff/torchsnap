@@ -159,33 +159,132 @@ fn the_real_finder_icon_is_at_least_as_large_as_the_icon_cache_stores() {
     assert_eq!((stored.width(), stored.height()), (256, 256));
 }
 
-// ---- script runner ---------------------------------------------
+// ---- system actions --------------------------------------------
 
-#[test]
-fn a_script_goes_to_the_platform() {
-    let fake = Fake::new();
-    fake.state()
-        .script_outputs
-        .insert("return 1".to_owned(), "1".to_owned());
-    let scripts = PlatformScripts::new(fake.platform().scripts);
+const EVERY_ACTION: [SystemAction; 9] = [
+    SystemAction::LockScreen,
+    SystemAction::Sleep,
+    SystemAction::Restart,
+    SystemAction::ShutDown,
+    SystemAction::LogOut,
+    SystemAction::ToggleDarkMode,
+    SystemAction::EmptyTrash,
+    SystemAction::StartScreenSaver,
+    SystemAction::EjectDisc,
+];
 
-    scripts
-        .run_script("return 1")
-        .expect("the platform runs it");
-
-    assert_eq!(fake.calls(), ["Scripts::run_apple_script return 1"]);
+fn actions_on(fake: &Fake, features: Features) -> PlatformSystemActions {
+    fake.state().features = features;
+    PlatformSystemActions::new(&fake.platform())
 }
 
 #[test]
-fn a_failing_script_fails_with_the_platforms_words() {
-    let fake = Fake::new();
-    let scripts = PlatformScripts::new(fake.platform().scripts);
+fn every_feature_offers_every_action_session_first() {
+    let actions = actions_on(&Fake::new(), Features::ALL);
 
-    let error = scripts
-        .run_script("return 2")
-        .expect_err("no output is set");
+    assert_eq!(actions.available(), EVERY_ACTION);
+}
+
+#[test]
+fn a_platform_without_the_features_offers_no_action() {
+    let actions = actions_on(&Fake::new(), Features::NONE);
+
+    assert!(actions.available().is_empty());
+}
+
+#[test]
+fn each_feature_offers_only_its_own_actions() {
+    let fake = Fake::new();
+    let cases = [
+        (
+            Features {
+                user_session: true,
+                ..Features::NONE
+            },
+            vec![
+                SystemAction::LockScreen,
+                SystemAction::Sleep,
+                SystemAction::Restart,
+                SystemAction::ShutDown,
+                SystemAction::LogOut,
+            ],
+        ),
+        (
+            Features {
+                dark_mode: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::ToggleDarkMode],
+        ),
+        (
+            Features {
+                trash: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::EmptyTrash],
+        ),
+        (
+            Features {
+                screen_saver: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::StartScreenSaver],
+        ),
+        (
+            Features {
+                disc_drive: true,
+                ..Features::NONE
+            },
+            vec![SystemAction::EjectDisc],
+        ),
+    ];
+
+    for (features, expected) in cases {
+        assert_eq!(
+            actions_on(&fake, features).available(),
+            expected,
+            "{features:?}"
+        );
+    }
+}
+
+#[test]
+fn each_action_reaches_its_platform_service() {
+    let fake = Fake::new();
+    let actions = actions_on(&fake, Features::ALL);
+
+    for action in EVERY_ACTION {
+        actions.run(action).expect("the fake takes every request");
+    }
+
+    assert_eq!(
+        fake.calls(),
+        [
+            "UserSession::lock_screen",
+            "UserSession::sleep",
+            "UserSession::restart",
+            "UserSession::shut_down",
+            "UserSession::log_out",
+            "DarkMode::is_enabled",
+            "DarkMode::set_enabled true",
+            "Trash::empty",
+            "ScreenSaver::start",
+            "DiscDrive::eject",
+        ]
+    );
+}
+
+#[test]
+fn a_refused_action_fails_with_the_platforms_words() {
+    let fake = Fake::new();
+    fake.fail("Trash::empty");
+    let actions = actions_on(&fake, Features::ALL);
+
+    let error = actions
+        .run(SystemAction::EmptyTrash)
+        .expect_err("the fake refuses");
 
     let text = format!("{error:#}");
-    assert!(text.contains("run the script"), "{text}");
-    assert!(text.contains("no output set for the script"), "{text}");
+    assert!(text.contains("Trash::empty failed"), "{text}");
+    assert!(text.contains("set to fail by the test"), "{text}");
 }

@@ -23,7 +23,6 @@ mod opener;
 mod overlay;
 mod resources;
 mod screen_saver;
-mod scripts;
 mod single_instance;
 mod system;
 mod system_settings;
@@ -116,8 +115,6 @@ pub struct FakeState {
     pub icon_theme: Option<String>,
     /// The path of each application by its bundle identifier.
     pub applications: HashMap<String, PathBuf>,
-    /// What each AppleScript answers with, by its text.
-    pub script_outputs: HashMap<String, String>,
     /// The pasteboard types `Clipboard::has_type` finds.
     pub clipboard_types: BTreeSet<String>,
     pub locale: Option<String>,
@@ -183,7 +180,6 @@ impl Default for FakeState {
             file_icons: HashMap::new(),
             icon_theme: None,
             applications: HashMap::new(),
-            script_outputs: HashMap::new(),
             clipboard_types: BTreeSet::new(),
             locale: Some("en-US".to_owned()),
             os_version: (15, 0, 0),
@@ -230,7 +226,6 @@ impl Fake {
             system_settings: Arc::new(self.clone()),
             icons: Arc::new(self.clone()),
             applications: Arc::new(self.clone()),
-            scripts: Arc::new(self.clone()),
             system: Arc::new(self.clone()),
             session: Arc::new(self.clone()),
             dark_mode: Arc::new(self.clone()),

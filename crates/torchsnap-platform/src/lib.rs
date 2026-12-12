@@ -183,14 +183,6 @@ pub trait ApplicationLookup: Send + Sync {
     fn path_for_bundle_identifier(&self, identifier: &str) -> PlatformResult<Option<PathBuf>>;
 }
 
-/// Scripts that drive other applications.
-pub trait Scripts: Send + Sync {
-    /// Runs an AppleScript expression and returns its trimmed output.
-    /// Blocks until the script ends, so a caller runs it off the main
-    /// thread.
-    fn run_apple_script(&self, script: &str) -> PlatformResult<String>;
-}
-
 /// Launch at login, compatible with the LaunchAgent the Tauri build's
 /// autostart plugin wrote (`~/Library/LaunchAgents/Torchsnap.plist`).
 pub trait LoginItem: Send + Sync {
@@ -720,8 +712,8 @@ impl PlatformSinks {
 /// What this platform offers that the UI shows only where it exists. A
 /// service of a missing feature answers [`PlatformError::Unsupported`]
 /// when called; this tells the UI before that, so it leaves the row out
-/// instead of showing an error. A field exists only where a row or a
-/// start step reads it.
+/// instead of showing an error. A field exists only where a row, a start
+/// step or a launcher entry reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Features {
     /// A Dock icon the app can show or hide ("Show in Dock").
@@ -783,7 +775,6 @@ pub struct Platform {
     pub system_settings: Arc<dyn SystemSettings>,
     pub icons: Arc<dyn Icons>,
     pub applications: Arc<dyn ApplicationLookup>,
-    pub scripts: Arc<dyn Scripts>,
     pub system: Arc<dyn SystemInfo>,
     pub session: Arc<dyn UserSession>,
     pub dark_mode: Arc<dyn DarkMode>,
@@ -824,7 +815,6 @@ impl Platform {
             system_settings: unsupported.clone(),
             icons: unsupported.clone(),
             applications: unsupported.clone(),
-            scripts: unsupported.clone(),
             system: unsupported.clone(),
             session: unsupported.clone(),
             dark_mode: unsupported.clone(),

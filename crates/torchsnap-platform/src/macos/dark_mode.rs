@@ -7,7 +7,7 @@
 
 use std::process::Command;
 
-use super::scripts::apple_script;
+use super::apple_script::apple_script;
 use crate::unix::system_tool::run;
 use crate::{DarkMode, PlatformError, PlatformResult};
 

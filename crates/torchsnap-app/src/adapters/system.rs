@@ -4,20 +4,22 @@
 
 //! The platform's answers to the questions core asks of the system, other
 //! than the discoveries: what the pasteboard says about its content, where
-//! an application lives and what its icon looks like, and running a script.
-//! Core defines the traits (`ClipboardOrigin`, `AppLookup`,
-//! `ScriptRunner`) and this module implements them over the services of
-//! `torchsnap-platform`.
+//! an application lives and what its icon looks like, and which system
+//! actions exist and running them. Core defines the traits
+//! (`ClipboardOrigin`, `AppLookup`, `SystemActions`) and this module
+//! implements them over the services of `torchsnap-platform`.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::Context;
 use image::DynamicImage;
 use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin;
-use torchsnap_builtin_gadgets::ports::scripts::ScriptRunner;
+use torchsnap_builtin_gadgets::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_gadget_services::images::icons::AppLookup;
-use torchsnap_platform::{ApplicationLookup, Clipboard, Icons, Scripts};
+use torchsnap_platform::{
+    ApplicationLookup, Clipboard, DarkMode, DiscDrive, Features, Icons, Platform, ScreenSaver,
+    Trash, UserSession,
+};
 
 use super::discovery::file_icon;
 
@@ -95,24 +97,70 @@ impl AppLookup for PlatformAppLookup {
     }
 }
 
-/// The script runner of the system commands.
-pub struct PlatformScripts {
-    scripts: Arc<dyn Scripts>,
+/// The system actions of the system commands gadget: the actions of each
+/// service whose feature this platform has.
+pub struct PlatformSystemActions {
+    features: Features,
+    session: Arc<dyn UserSession>,
+    dark_mode: Arc<dyn DarkMode>,
+    trash: Arc<dyn Trash>,
+    screen_saver: Arc<dyn ScreenSaver>,
+    disc_drive: Arc<dyn DiscDrive>,
 }
 
-impl PlatformScripts {
-    pub fn new(scripts: Arc<dyn Scripts>) -> Self {
-        Self { scripts }
+impl PlatformSystemActions {
+    pub fn new(platform: &Platform) -> Self {
+        Self {
+            features: platform.features,
+            session: Arc::clone(&platform.session),
+            dark_mode: Arc::clone(&platform.dark_mode),
+            trash: Arc::clone(&platform.trash),
+            screen_saver: Arc::clone(&platform.screen_saver),
+            disc_drive: Arc::clone(&platform.disc_drive),
+        }
     }
 }
 
-impl ScriptRunner for PlatformScripts {
-    fn run_script(&self, script: &str) -> anyhow::Result<()> {
-        self.scripts
-            .run_apple_script(script)
-            .map(|_output| ())
-            .map_err(anyhow::Error::new)
-            .context("run the script")
+impl SystemActions for PlatformSystemActions {
+    fn available(&self) -> Vec<SystemAction> {
+        let features = self.features;
+        let mut actions = Vec::new();
+        if features.user_session {
+            actions.extend([
+                SystemAction::LockScreen,
+                SystemAction::Sleep,
+                SystemAction::Restart,
+                SystemAction::ShutDown,
+                SystemAction::LogOut,
+            ]);
+        }
+        let others = [
+            (features.dark_mode, SystemAction::ToggleDarkMode),
+            (features.trash, SystemAction::EmptyTrash),
+            (features.screen_saver, SystemAction::StartScreenSaver),
+            (features.disc_drive, SystemAction::EjectDisc),
+        ];
+        actions.extend(
+            others
+                .into_iter()
+                .filter_map(|(exists, action)| exists.then_some(action)),
+        );
+        actions
+    }
+
+    fn run(&self, action: SystemAction) -> anyhow::Result<()> {
+        let result = match action {
+            SystemAction::LockScreen => self.session.lock_screen(),
+            SystemAction::Sleep => self.session.sleep(),
+            SystemAction::Restart => self.session.restart(),
+            SystemAction::ShutDown => self.session.shut_down(),
+            SystemAction::LogOut => self.session.log_out(),
+            SystemAction::ToggleDarkMode => self.dark_mode.toggle(),
+            SystemAction::EmptyTrash => self.trash.empty(),
+            SystemAction::StartScreenSaver => self.screen_saver.start(),
+            SystemAction::EjectDisc => self.disc_drive.eject(),
+        };
+        result.map_err(anyhow::Error::new)
     }
 }
 

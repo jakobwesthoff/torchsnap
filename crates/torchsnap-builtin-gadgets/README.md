@@ -12,9 +12,8 @@ Five gadgets, one module each:
 - `commands`: the always-available commands Quit, Settings and Developer
   Tools.
 - `system_commands`: lock screen, sleep, restart, shutdown, log out, the
-  appearance toggle, empty trash, the screen saver and eject disc on macOS. On
-  another platform the gadget has no commands. A command that drives another
-  application runs its AppleScript through a `ScriptRunner`.
+  appearance toggle, empty trash, the screen saver and eject disc, as far as
+  `SystemActions` has them on this system, which it also runs them through.
 - `app_launcher`: the installed applications as searchable entries. It
   discovers and launches them through `InstalledApps`, keeps them in memory
   and refreshes them in the background every 5 minutes. A search within 30 seconds
@@ -27,7 +26,7 @@ Five gadgets, one module each:
   content to skip.
 
 `ports` holds the traits these gadgets take: `InstalledApps`,
-`SettingsDiscovery`, `ClipboardOrigin` and `ScriptRunner`. The embedding
+`SettingsDiscovery`, `ClipboardOrigin` and `SystemActions`. The embedding
 application implements them over the operating system and hands them to
 `register_builtin_gadgets` of `torchsnap-gadget-host`. This crate links no
 operating system framework itself.
@@ -38,8 +37,12 @@ operating system framework itself.
    over `torchsnap-platform` in `adapters/system.rs`.
 
    ```rust
-   impl ScriptRunner for PlatformScripts {
-       fn run_script(&self, script: &str) -> anyhow::Result<()> {
+   impl SystemActions for PlatformSystemActions {
+       fn available(&self) -> Vec<SystemAction> {
+           // ...
+       }
+
+       fn run(&self, action: SystemAction) -> anyhow::Result<()> {
            // ...
        }
    }
@@ -50,7 +53,7 @@ operating system framework itself.
 
    ```rust
    gadget_loader::register_builtin_gadgets(
-       &mut host, &context, app_discovery, settings_discovery, clipboard_marks, scripts,
+       &mut host, &context, app_discovery, settings_discovery, clipboard_marks, system_actions,
    );
    ```
 

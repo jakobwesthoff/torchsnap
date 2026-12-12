@@ -24,7 +24,6 @@ mod opener;
 mod overlay;
 mod resources;
 mod screen_saver;
-mod scripts;
 mod single_instance;
 mod system;
 mod system_settings;
