@@ -37,6 +37,16 @@ pub struct X11Overlay {
     scale: Cell<f64>,
 }
 
+/// How long after a focus loss hid the launcher a toggle still counts as the
+/// key press of the desktop shortcut. On XFCE the shortcut's key press takes
+/// the focus from the open launcher before the toggle arrives: 7 to 52 ms,
+/// median 30 ms, over 20 presses in the test VM (2026-12-12); 300 ms leaves
+/// room for slower machines. Its cost: the shortcut pressed within it after
+/// the user clicked elsewhere leaves the launcher hidden. Other X11 desktops
+/// are untested. On GNOME and KDE Plasma on Wayland the shortcut took no
+/// focus, so [`super::overlay::DialogOverlay`] has no grace.
+const FOCUS_LOSS_TOGGLE_GRACE: Duration = Duration::from_millis(300);
+
 /// What [`read_screen_geometry`] reads from the X server, in device pixels
 /// with y growing downwards.
 struct ScreenGeometry {
@@ -119,6 +129,10 @@ impl OverlayWindow for X11Overlay {
     /// GPUI opened the window shown and focused.
     fn show(&self, _window: RawWindowHandle) -> PlatformResult<()> {
         Ok(())
+    }
+
+    fn focus_loss_toggle_grace(&self) -> Duration {
+        FOCUS_LOSS_TOGGLE_GRACE
     }
 }
 

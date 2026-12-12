@@ -3365,12 +3365,15 @@ fn move_focus_away(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-// The global shortcut of an X11 desktop takes the focus from the launcher
-// before the app is asked to toggle it.
-#[cfg(target_os = "linux")]
+/// The grace a desktop whose shortcut takes the focus gives the toggle.
+const SHORTCUT_GRACE: std::time::Duration = std::time::Duration::from_millis(750);
+
+// A desktop shortcut that takes the focus from the launcher before the app
+// is asked to toggle it.
 #[gpui::test]
 fn a_toggle_right_after_a_focus_loss_keeps_the_launcher_hidden(cx: &mut TestAppContext) {
-    let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+    let (_, fake) = open_launcher(backend(Vec::new()), cx);
+    fake.state().focus_loss_toggle_grace = SHORTCUT_GRACE;
     move_focus_away(cx);
     assert!(
         !cx.update(|cx| session::is_visible(cx)),
@@ -3386,11 +3389,10 @@ fn a_toggle_right_after_a_focus_loss_keeps_the_launcher_hidden(cx: &mut TestAppC
     );
 }
 
-// Without a desktop shortcut that takes the focus, a toggle right after a
-// focus loss is a new request to show the launcher.
-#[cfg(not(target_os = "linux"))]
+// Without a grace, as where a shortcut takes no focus, a toggle right after
+// a focus loss is a new request to show the launcher.
 #[gpui::test]
-fn a_toggle_right_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext) {
+fn a_toggle_right_after_a_focus_loss_without_a_grace_shows_the_launcher(cx: &mut TestAppContext) {
     let (_, _fake) = open_launcher(backend(Vec::new()), cx);
     move_focus_away(cx);
 
@@ -3400,10 +3402,10 @@ fn a_toggle_right_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext)
     assert!(cx.update(|cx| session::is_visible(cx)));
 }
 
-#[cfg(target_os = "linux")]
 #[gpui::test]
 fn a_second_toggle_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext) {
-    let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+    let (_, fake) = open_launcher(backend(Vec::new()), cx);
+    fake.state().focus_loss_toggle_grace = SHORTCUT_GRACE;
     move_focus_away(cx);
     cx.update(session::toggle);
 
@@ -3413,13 +3415,12 @@ fn a_second_toggle_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext
     assert!(cx.update(|cx| session::is_visible(cx)));
 }
 
-#[cfg(target_os = "linux")]
 #[gpui::test]
-fn a_toggle_long_after_a_focus_loss_shows_the_launcher(cx: &mut TestAppContext) {
-    let (_, _fake) = open_launcher(backend(Vec::new()), cx);
+fn a_toggle_after_the_grace_shows_the_launcher(cx: &mut TestAppContext) {
+    let (_, fake) = open_launcher(backend(Vec::new()), cx);
+    fake.state().focus_loss_toggle_grace = SHORTCUT_GRACE;
     move_focus_away(cx);
-    cx.executor()
-        .advance_clock(session::FOCUS_LOSS_TOGGLE_GRACE * 2);
+    cx.executor().advance_clock(SHORTCUT_GRACE * 2);
 
     cx.update(session::toggle);
     cx.run_until_parked();

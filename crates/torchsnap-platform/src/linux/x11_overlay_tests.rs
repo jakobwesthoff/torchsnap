@@ -20,6 +20,19 @@ fn only_an_x11_session_gets_the_x11_overlay() {
     assert!(X11Overlay::from_session(&LinuxSession::default()).is_none());
 }
 
+// XFCE's shortcut takes the focus from the launcher before the toggle
+// arrives, so a toggle right after a focus loss keeps it hidden.
+#[test]
+fn a_toggle_shortly_after_a_focus_loss_counts_as_the_shortcuts_press() {
+    let overlay = X11Overlay::from_session(&LinuxSession::from_environment(DisplayServer::X11))
+        .expect("X11 gets the X11 overlay");
+
+    assert_eq!(
+        overlay.focus_loss_toggle_grace(),
+        Duration::from_millis(300)
+    );
+}
+
 #[test]
 fn the_work_area_is_the_monitor_under_the_pointer() {
     let monitors = [left_monitor(), right_monitor()];

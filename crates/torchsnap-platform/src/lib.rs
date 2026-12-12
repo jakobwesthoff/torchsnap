@@ -54,7 +54,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub use global_hotkey::hotkey::HotKey;
 pub use raw_window_handle::RawWindowHandle;
@@ -561,6 +561,15 @@ pub trait OverlayWindow {
     fn place(&self, window: RawWindowHandle, frame: Rect) -> PlatformResult<Placed>;
     /// Brings the placed window to the screen.
     fn show(&self, window: RawWindowHandle) -> PlatformResult<()>;
+    /// How long after a focus loss hid the launcher a toggle still counts
+    /// as the key press that took the focus, and leaves the launcher
+    /// hidden. Where a desktop's own shortcut runs the toggle, its key
+    /// press can take the focus from the open launcher, which hides it,
+    /// before the toggle reaches the app; the toggle would show it again.
+    /// Zero where a shortcut takes no focus.
+    fn focus_loss_toggle_grace(&self) -> Duration {
+        Duration::ZERO
+    }
     /// The raw handle of `window`, which the calls above take. `None` for
     /// a window that has none. The recording fake gives every window a
     /// handle, as GPUI's test windows have none.

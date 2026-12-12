@@ -40,6 +40,7 @@ use std::fmt::Display;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use crate::{
     Alert, ContentOrigin, DiscoveredApp, DownloadOrigin, Features, HotKey, HotkeyBinding,
@@ -80,6 +81,8 @@ pub struct FakeState {
     pub scale: f64,
     /// What `AppActivation::app_is_active` answers.
     pub app_active: bool,
+    /// What `OverlayWindow::focus_loss_toggle_grace` answers.
+    pub focus_loss_toggle_grace: Duration,
     /// Which overlay the fake is: a `Popup` placed on the work area of the
     /// cursor's screen, or a `Dialog` that the app sizes.
     pub overlay_creation: OverlayCreation,
@@ -166,6 +169,7 @@ impl Default for FakeState {
             cursor: (720.0, 450.0),
             scale: 2.0,
             app_active: false,
+            focus_loss_toggle_grace: Duration::ZERO,
             overlay_creation: OverlayCreation::Popup,
             dialog_work_area: None,
             clipboard: None,

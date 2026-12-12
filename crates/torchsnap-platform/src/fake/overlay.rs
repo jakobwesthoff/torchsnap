@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::time::Duration;
+
 use crate::{
     OverlayCreation, OverlayWindow, Placed, PlatformResult, RawWindowHandle, Rect, Screens,
 };
@@ -43,6 +45,9 @@ impl OverlayWindow for Fake {
     }
     fn show(&self, _window: RawWindowHandle) -> PlatformResult<()> {
         self.record("OverlayWindow::show", "")
+    }
+    fn focus_loss_toggle_grace(&self) -> Duration {
+        self.state().focus_loss_toggle_grace
     }
     fn handle_of(
         &self,

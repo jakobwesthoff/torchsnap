@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 use gpui::{AnyWindowHandle, App, Entity, Global, WindowHandle};
 use torchsnap_control::host::StatusReport;
 use torchsnap_control::snapshot::LauncherSnapshot;
+use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::assets::HeroIconAssets;
 
 use super::Launcher;
@@ -117,19 +118,6 @@ pub fn launcher_window(cx: &App) -> Option<WindowHandle<Launcher>> {
     registry::window_handle::<Launcher>(cx)
 }
 
-/// How long after a focus loss hid the launcher a toggle still counts as
-/// the press that took the focus. On XFCE the global shortcut's key press
-/// moves the focus away from the open launcher, which hides it, before the
-/// command the shortcut runs reaches the app and asks for the toggle (about
-/// 300 ms on the test VM). Without this the toggle finds the launcher
-/// hidden and shows it again, so the shortcut never closes it. Zero on
-/// other platforms, where a toggle after a focus loss shows the launcher.
-pub(super) const FOCUS_LOSS_TOGGLE_GRACE: Duration = if cfg!(target_os = "linux") {
-    Duration::from_millis(750)
-} else {
-    Duration::ZERO
-};
-
 /// When a focus loss last hid the launcher, until a toggle uses it up.
 struct FocusLossHide(Instant);
 
@@ -150,7 +138,16 @@ fn follows_a_focus_loss(cx: &mut App) -> bool {
         return false;
     }
     let FocusLossHide(hidden_at) = cx.remove_global::<FocusLossHide>();
-    cx.background_executor().now().duration_since(hidden_at) < FOCUS_LOSS_TOGGLE_GRACE
+    let since_hide = cx.background_executor().now().duration_since(hidden_at);
+    let grace = MainThreadPlatform::current().map_or(Duration::ZERO, |platform| {
+        platform.overlay.focus_loss_toggle_grace()
+    });
+    log::debug!(
+        "a toggle came {} ms after a focus loss hid the launcher; the grace is {} ms",
+        since_hide.as_millis(),
+        grace.as_millis()
+    );
+    since_hide < grace
 }
 
 pub fn toggle(cx: &mut App) {

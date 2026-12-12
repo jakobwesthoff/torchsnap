@@ -2,6 +2,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use std::time::Duration;
+
 use raw_window_handle::{RawWindowHandle, WaylandWindowHandle};
 
 use super::*;
@@ -35,6 +37,13 @@ fn a_headless_session_gets_no_dialog() {
 #[test]
 fn the_dialog_opens_as_a_dialog() {
     assert_eq!(DialogOverlay.creation(), OverlayCreation::Dialog);
+}
+
+// GNOME's and KDE Plasma's shortcuts take no focus from the launcher, so a
+// toggle right after a focus loss is a new request.
+#[test]
+fn the_dialog_gives_a_toggle_after_a_focus_loss_no_grace() {
+    assert_eq!(DialogOverlay.focus_loss_toggle_grace(), Duration::ZERO);
 }
 
 #[test]
