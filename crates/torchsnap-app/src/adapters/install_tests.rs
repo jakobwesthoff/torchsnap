@@ -59,6 +59,7 @@ fn started_with(relaunch: Relaunch) -> (CoreInstall, tempfile::TempDir) {
         registered,
         None,
         Vec::new(),
+        Arc::new(torchsnap_install::provenance::NoProvenance),
         relaunch,
     );
     (install, dir)
@@ -406,4 +407,50 @@ fn a_start_without_a_marker_does_not_reopen_settings() {
     let left = leftovers();
     let startup = run_startup(&left.data, &left.cache, left.store.as_ref());
     assert!(!startup.reopen_settings);
+}
+
+// =========================================================
+// Provenance
+// =========================================================
+
+#[test]
+fn the_provenance_is_what_the_platform_recorded_for_the_archive() {
+    let fake = torchsnap_platform::fake::Fake::new();
+    let archive = PathBuf::from("/downloads/weather.torchsnap");
+    fake.state().download_origins.insert(
+        archive.clone(),
+        torchsnap_platform::DownloadOrigin {
+            download_url: Some("https://example.com/weather.torchsnap".to_owned()),
+            referrer_url: Some("https://example.com/".to_owned()),
+            downloaded_by: Some("Safari".to_owned()),
+        },
+    );
+    let source = PlatformProvenance::new(fake.platform().downloads);
+
+    assert_eq!(
+        source.provenance(&archive),
+        Some(Provenance {
+            download_url: Some("https://example.com/weather.torchsnap".to_owned()),
+            referrer_url: Some("https://example.com/".to_owned()),
+            downloaded_by: Some("Safari".to_owned()),
+        })
+    );
+    assert_eq!(
+        source.provenance(Path::new("/downloads/other.torchsnap")),
+        None
+    );
+}
+
+#[test]
+fn a_platform_that_cannot_say_gives_no_provenance() {
+    let fake = torchsnap_platform::fake::Fake::new();
+    let archive = PathBuf::from("/downloads/weather.torchsnap");
+    fake.state().download_origins.insert(
+        archive.clone(),
+        torchsnap_platform::DownloadOrigin::default(),
+    );
+    fake.fail("Downloads::origin");
+    let source = PlatformProvenance::new(fake.platform().downloads);
+
+    assert_eq!(source.provenance(&archive), None);
 }

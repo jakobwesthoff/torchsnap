@@ -35,7 +35,7 @@ use tokio::sync::watch;
 use super::decision::{InstallDecision, decide_install, name_problem, platform_problem};
 use super::intake::{InstallOrigin, archive_path};
 use super::pending::PendingChanges;
-use super::provenance::read_provenance;
+use super::provenance::ProvenanceSource;
 use super::review::{InstallReview, build_review};
 use super::staging::{StagedArchive, StagingArea};
 use super::{GadgetInstaller, InstalledGadgetInfo, install_staged};
@@ -98,6 +98,8 @@ pub struct QueueContext {
     ///
     /// [`AppDirs::own_dirs`]: torchsnap_base::app_dirs::AppDirs::own_dirs
     pub own_dirs: Vec<OwnDir>,
+    /// Where a picked archive was downloaded from, for its review.
+    pub provenance: Arc<dyn ProvenanceSource>,
 }
 
 /// [`decide_install`], plus a check of the incoming gadget's command
@@ -347,7 +349,7 @@ impl InstallQueue {
             }
         };
 
-        let provenance = read_provenance(&source_path);
+        let provenance = context.provenance.provenance(&source_path);
         let outcome = context.staging.stage(&source_path).map(|staged| {
             let gadget = &staged.manifest().gadget;
             log::info!(

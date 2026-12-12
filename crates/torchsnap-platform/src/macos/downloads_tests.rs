@@ -20,6 +20,32 @@ fn where_froms(urls: &[&str]) -> Vec<u8> {
     ))
 }
 
+/// What [`MacDownloads`] reads for `file`. Reading never fails: a
+/// missing file or attribute is a file without an origin.
+fn origin_of(file: &Path) -> Option<DownloadOrigin> {
+    MacDownloads
+        .origin(file)
+        .expect("reading the attributes does not fail")
+}
+
+fn set_xattr(path: &Path, name: &str, value: &[u8]) {
+    let path = CString::new(path.as_os_str().as_bytes()).expect("path has no NUL");
+    let name = CString::new(name).expect("name has no NUL");
+    // SAFETY: both strings are NUL-terminated and outlive the call;
+    // `value` points to `value.len()` readable bytes.
+    let result = unsafe {
+        libc::setxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            value.as_ptr().cast(),
+            value.len(),
+            0,
+            0,
+        )
+    };
+    assert_eq!(result, 0, "setxattr failed");
+}
+
 // =========================================================
 // kMDItemWhereFroms
 // =========================================================
@@ -82,43 +108,17 @@ fn quarantine_without_an_agent_or_malformed_is_none() {
 // =========================================================
 
 #[test]
-fn a_file_without_attributes_has_no_provenance() {
+fn a_file_without_attributes_has_no_origin() {
     let file = tempfile::NamedTempFile::new().expect("create temp file");
 
-    assert_eq!(read_provenance(file.path()), None);
+    assert_eq!(origin_of(file.path()), None);
 }
 
 #[test]
-fn a_missing_file_has_no_provenance() {
-    assert_eq!(
-        read_provenance(std::path::Path::new("/nonexistent/x.torchsnap")),
-        None
-    );
+fn a_missing_file_has_no_origin() {
+    assert_eq!(origin_of(Path::new("/nonexistent/x.torchsnap")), None);
 }
 
-#[cfg(target_os = "macos")]
-fn set_xattr(path: &std::path::Path, name: &str, value: &[u8]) {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt as _;
-
-    let path = CString::new(path.as_os_str().as_bytes()).expect("path has no NUL");
-    let name = CString::new(name).expect("name has no NUL");
-    // SAFETY: both strings are NUL-terminated and outlive the call;
-    // `value` points to `value.len()` readable bytes.
-    let result = unsafe {
-        libc::setxattr(
-            path.as_ptr(),
-            name.as_ptr(),
-            value.as_ptr().cast(),
-            value.len(),
-            0,
-            0,
-        )
-    };
-    assert_eq!(result, 0, "setxattr failed");
-}
-
-#[cfg(target_os = "macos")]
 #[test]
 fn a_downloaded_file_reports_where_it_came_from() {
     let file = tempfile::NamedTempFile::new().expect("create temp file");
@@ -137,8 +137,8 @@ fn a_downloaded_file_reports_where_it_came_from() {
     );
 
     assert_eq!(
-        read_provenance(file.path()),
-        Some(Provenance {
+        origin_of(file.path()),
+        Some(DownloadOrigin {
             download_url: Some(
                 "https://github.com/acme/weather/releases/download/v1/weather.torchsnap"
                     .to_string()
@@ -149,7 +149,6 @@ fn a_downloaded_file_reports_where_it_came_from() {
     );
 }
 
-#[cfg(target_os = "macos")]
 #[test]
 fn a_large_attribute_is_read_completely() {
     let file = tempfile::NamedTempFile::new().expect("create temp file");
@@ -160,7 +159,7 @@ fn a_large_attribute_is_read_completely() {
         &where_froms(&[&long_url]),
     );
 
-    let provenance = read_provenance(file.path()).expect("provenance present");
+    let origin = origin_of(file.path()).expect("the file has an origin");
 
-    assert_eq!(provenance.download_url, Some(long_url));
+    assert_eq!(origin.download_url, Some(long_url));
 }

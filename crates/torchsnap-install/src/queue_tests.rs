@@ -5,6 +5,7 @@
 use super::*;
 use crate::intake::InstallOrigin;
 use crate::paths::InstallPaths;
+use crate::provenance::{NoProvenance, Provenance, ProvenanceSource};
 use crate::registered::{RegisteredGadgets, Registration};
 use crate::review::ReviewAction;
 use crate::staging::StagingArea;
@@ -45,6 +46,7 @@ impl Fixture {
                 OwnDir::Cache(root.path().join("cache")),
                 OwnDir::Logs(root.path().join("logs")),
             ],
+            provenance: Arc::new(NoProvenance),
         };
         Self {
             root,
@@ -237,6 +239,48 @@ fn processing_stages_the_archive_and_builds_the_review() {
     assert_eq!(review.gadget.id, "weather");
     assert_eq!(review.permissions.len(), 1);
     assert_eq!(fixture.staged_files().len(), 1);
+}
+
+/// Answers one provenance for every archive and keeps the paths it was
+/// asked about.
+struct KnownDownload {
+    asked: Mutex<Vec<PathBuf>>,
+}
+
+impl ProvenanceSource for KnownDownload {
+    fn provenance(&self, archive: &Path) -> Option<Provenance> {
+        self.asked
+            .lock()
+            .expect("asked lock")
+            .push(archive.to_path_buf());
+        Some(Provenance {
+            download_url: Some("https://example.com/weather.torchsnap".to_owned()),
+            referrer_url: None,
+            downloaded_by: Some("Safari".to_owned()),
+        })
+    }
+}
+
+#[test]
+fn the_review_carries_where_the_picked_archive_was_downloaded_from() {
+    let mut fixture = Fixture::new(RegisteredGadgets::default());
+    let source = Arc::new(KnownDownload {
+        asked: Mutex::new(Vec::new()),
+    });
+    fixture.context.provenance = Arc::clone(&source) as Arc<dyn ProvenanceSource>;
+    fixture.queue.start(fixture.context.clone());
+    let (_src, archive) = archive_with_manifest("weather", "1.0.0", "");
+
+    let id = fixture.submit_and_process(&archive);
+
+    let RequestStateView::Ready { review } = state_of(&fixture.queue, &id) else {
+        panic!("expected a ready request");
+    };
+    let provenance = review.provenance.expect("the review has a provenance");
+    assert_eq!(provenance.downloaded_by.as_deref(), Some("Safari"));
+    let asked = source.asked.lock().expect("asked lock");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].file_name(), archive.file_name());
 }
 
 /// The resolved check of command rules runs at review time, so a

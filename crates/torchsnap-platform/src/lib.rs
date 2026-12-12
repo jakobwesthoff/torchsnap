@@ -200,6 +200,26 @@ pub trait ClipboardOrigin: Send + Sync {
     fn own_write_type(&self) -> Option<&'static str>;
 }
 
+/// Where a downloaded file came from, as the system recorded it when the
+/// file was downloaded. Each part is optional, as browsers record what
+/// they know.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DownloadOrigin {
+    pub download_url: Option<String>,
+    /// The page the download started from.
+    pub referrer_url: Option<String>,
+    /// The app that downloaded the file, such as `Safari`.
+    pub downloaded_by: Option<String>,
+}
+
+/// What the system recorded about downloaded files.
+pub trait Downloads: Send + Sync {
+    /// Where `file` was downloaded from. `None` for a file the system
+    /// recorded nothing about, such as one made locally or copied without
+    /// its metadata.
+    fn origin(&self, file: &Path) -> PlatformResult<Option<DownloadOrigin>>;
+}
+
 /// Where an installed application lives.
 pub trait ApplicationLookup: Send + Sync {
     /// The path of the application with the bundle identifier
@@ -791,6 +811,7 @@ pub struct Platform {
     pub opener: Arc<dyn Opener>,
     pub clipboard: Arc<dyn Clipboard>,
     pub clipboard_origin: Arc<dyn ClipboardOrigin>,
+    pub downloads: Arc<dyn Downloads>,
     pub login_item: Arc<dyn LoginItem>,
     pub appearance: Arc<dyn SystemAppearance>,
     pub resources: Arc<dyn Resources>,
@@ -832,6 +853,7 @@ impl Platform {
             opener: unsupported.clone(),
             clipboard: unsupported.clone(),
             clipboard_origin: unsupported.clone(),
+            downloads: unsupported.clone(),
             login_item: unsupported.clone(),
             appearance: unsupported.clone(),
             resources: unsupported.clone(),

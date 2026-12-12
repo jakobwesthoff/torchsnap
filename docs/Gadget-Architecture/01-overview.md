@@ -204,9 +204,10 @@ review and the install both use the staged copy.
 
 **Review** (`review.rs`, `provenance.rs`, `permission_groups.rs`).
 Lists every grant of the manifest as its own item with a severity, and
-on a replace marks what is new and what the new version drops. On macOS
-it adds the download origin from the `kMDItemWhereFroms` and quarantine
-extended attributes. `permission_groups.rs` groups the items by what
+on a replace marks what is new and what the new version drops. It adds
+the download origin through the `ProvenanceSource` port, which the app
+maps onto the platform's `Downloads` service: on macOS the
+`kMDItemWhereFroms` and quarantine extended attributes. `permission_groups.rs` groups the items by what
 they touch, in the words the review shows.
 
 **Decision** (`decision.rs`). Pure functions over two views of an id:

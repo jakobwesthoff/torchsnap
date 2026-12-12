@@ -42,7 +42,7 @@ use super::control_host::{self, GpuiControl};
 use super::discovery::{PlatformApps, PlatformPanes};
 use super::gadgets::CoreGadgets;
 use super::host_services::{GpuiHostServices, HotkeyHandlers};
-use super::install::CoreInstall;
+use super::install::{CoreInstall, PlatformProvenance};
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
@@ -318,6 +318,7 @@ pub fn start(
     );
     let clipboard_origin = PlatformClipboardOrigin::new(Arc::clone(&platform.clipboard_origin));
     let system_actions: Arc<dyn SystemActions> = Arc::new(PlatformSystemActions::new(&platform));
+    let provenance = Arc::new(PlatformProvenance::new(Arc::clone(&platform.downloads)));
     let app_lookup = Arc::new(PlatformAppLookup::new(
         Arc::clone(&platform.applications),
         Arc::clone(&platform.icons),
@@ -453,6 +454,7 @@ pub fn start(
         registered,
         Some(platform_paths),
         own_dirs,
+        provenance,
         relaunch,
     ));
     let gadgets: Arc<dyn GadgetsPort> = Arc::new(CoreGadgets::new(

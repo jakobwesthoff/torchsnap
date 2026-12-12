@@ -2,19 +2,12 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Where a downloaded archive came from, for the install review.
-//!
-//! macOS browsers tag downloads with two extended attributes:
-//! `com.apple.metadata:kMDItemWhereFroms`, a binary plist array holding
-//! the download URL and usually the referring page, and
-//! `com.apple.quarantine`, a `flags;timestamp;agent;uuid` string that
-//! names the downloading app. Both are optional hints: a file copied
-//! without its attributes, or created locally, simply has none, and
-//! the review then shows no provenance line. Other platforms never
-//! report provenance.
+//! Where a downloaded archive came from, for the install review. The
+//! system records it, where it does, when the archive is downloaded;
+//! [`ProvenanceSource`] reads it. An archive without a record gets a
+//! review without a provenance line.
 
-const WHERE_FROMS_ATTRIBUTE: &str = "com.apple.metadata:kMDItemWhereFroms";
-const QUARANTINE_ATTRIBUTE: &str = "com.apple.quarantine";
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provenance {
@@ -24,92 +17,19 @@ pub struct Provenance {
     pub downloaded_by: Option<String>,
 }
 
-/// The non-empty strings of a `kMDItemWhereFroms` value, in order.
-/// Anything that is not a plist array yields nothing.
-pub fn parse_where_froms(bytes: &[u8]) -> Vec<String> {
-    match plist::Value::from_reader(std::io::Cursor::new(bytes)) {
-        Ok(plist::Value::Array(values)) => values
-            .into_iter()
-            .filter_map(|value| value.into_string())
-            .filter(|url| !url.is_empty())
-            .collect(),
-        _ => Vec::new(),
+/// Reads where a downloaded archive came from.
+pub trait ProvenanceSource: Send + Sync {
+    /// Where `archive` was downloaded from, or `None` when nothing is
+    /// known about it.
+    fn provenance(&self, archive: &Path) -> Option<Provenance>;
+}
+
+/// A source that knows nothing, for queues whose archives were never
+/// downloaded, such as in tests and headless runs.
+pub struct NoProvenance;
+
+impl ProvenanceSource for NoProvenance {
+    fn provenance(&self, _archive: &Path) -> Option<Provenance> {
+        None
     }
 }
-
-/// The agent field of a `com.apple.quarantine` value.
-pub fn parse_quarantine(bytes: &[u8]) -> Option<String> {
-    let value = std::str::from_utf8(bytes).ok()?;
-    let agent = value.split(';').nth(2)?.trim();
-    (!agent.is_empty()).then(|| agent.to_string())
-}
-
-/// Read both attributes of `path`. `None` when neither says anything.
-pub fn read_provenance(path: &std::path::Path) -> Option<Provenance> {
-    let mut urls = read_attribute(path, WHERE_FROMS_ATTRIBUTE)
-        .map(|bytes| parse_where_froms(&bytes))
-        .unwrap_or_default()
-        .into_iter();
-    let provenance = Provenance {
-        download_url: urls.next(),
-        referrer_url: urls.next(),
-        downloaded_by: read_attribute(path, QUARANTINE_ATTRIBUTE)
-            .and_then(|bytes| parse_quarantine(&bytes)),
-    };
-    let known = provenance.download_url.is_some()
-        || provenance.referrer_url.is_some()
-        || provenance.downloaded_by.is_some();
-    known.then_some(provenance)
-}
-
-/// The raw value of extended attribute `name`, or `None` when the file
-/// or the attribute is missing or unreadable.
-#[cfg(target_os = "macos")]
-fn read_attribute(path: &std::path::Path, name: &str) -> Option<Vec<u8>> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt as _;
-
-    let path = CString::new(path.as_os_str().as_bytes()).ok()?;
-    let name = CString::new(name).ok()?;
-
-    // The attribute can change size between the probe and the read
-    // (`ERANGE`), so the pair is retried a few times before giving up.
-    for _ in 0..3 {
-        // SAFETY: both strings are NUL-terminated and live for the
-        // call; a null buffer with size 0 asks only for the length.
-        let size =
-            unsafe { libc::getxattr(path.as_ptr(), name.as_ptr(), std::ptr::null_mut(), 0, 0, 0) };
-        if size < 0 {
-            return None;
-        }
-        let mut buffer = vec![0u8; size as usize];
-        // SAFETY: `buffer` has exactly `buffer.len()` writable bytes.
-        let read = unsafe {
-            libc::getxattr(
-                path.as_ptr(),
-                name.as_ptr(),
-                buffer.as_mut_ptr().cast(),
-                buffer.len(),
-                0,
-                0,
-            )
-        };
-        if read >= 0 {
-            buffer.truncate(read as usize);
-            return Some(buffer);
-        }
-        if std::io::Error::last_os_error().raw_os_error() != Some(libc::ERANGE) {
-            return None;
-        }
-    }
-    None
-}
-
-#[cfg(not(target_os = "macos"))]
-fn read_attribute(_path: &std::path::Path, _name: &str) -> Option<Vec<u8>> {
-    None
-}
-
-#[cfg(test)]
-#[path = "provenance_tests.rs"]
-mod tests;

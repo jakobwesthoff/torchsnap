@@ -14,11 +14,14 @@ use torchsnap_base::app_dirs::OwnDir;
 use torchsnap_base::paths::PlatformPaths;
 use torchsnap_base::settings::SettingsStore;
 use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_install::provenance::{Provenance, ProvenanceSource};
 use torchsnap_install::{
     GadgetInstaller, InstallOrigin, InstallPaths, InstallQueue, InstallRequestId,
     InstallRequestView, PendingGadget, QueueContext, RegisteredGadgets, StagingArea,
     process_in_background, process_uninstall_markers, submit_inputs, take_reopen_marker,
 };
+
+use torchsnap_platform::Downloads;
 
 use crate::bridge::pump;
 use crate::ports::PortError;
@@ -42,6 +45,7 @@ impl CoreInstall {
     /// queues what arrived before. `platform` resolves a gadget's command
     /// rules as loading would, and `own_dirs` are the directories they may
     /// not point into, so a review refuses rules loading refuses.
+    /// `provenance` says where a picked archive was downloaded from.
     /// `relaunch` is what "Restart now" runs after leaving its marker.
     pub fn start(
         app_data_dir: &Path,
@@ -49,6 +53,7 @@ impl CoreInstall {
         registered: RegisteredGadgets,
         platform: Option<Arc<PlatformPaths>>,
         own_dirs: Vec<OwnDir>,
+        provenance: Arc<dyn ProvenanceSource>,
         relaunch: Relaunch,
     ) -> Self {
         let installer =
@@ -60,6 +65,7 @@ impl CoreInstall {
             staging,
             platform,
             own_dirs,
+            provenance,
         });
         process_in_background(&queue, buffered);
         Self {
@@ -67,6 +73,34 @@ impl CoreInstall {
             queue,
             relaunch,
         }
+    }
+}
+
+/// Where a picked archive was downloaded from, as the platform's
+/// [`Downloads`] recorded it.
+pub struct PlatformProvenance {
+    downloads: Arc<dyn Downloads>,
+}
+
+impl PlatformProvenance {
+    pub fn new(downloads: Arc<dyn Downloads>) -> Self {
+        Self { downloads }
+    }
+}
+
+impl ProvenanceSource for PlatformProvenance {
+    /// A platform that cannot say counts as knowing nothing, so the
+    /// review shows no provenance line.
+    fn provenance(&self, archive: &Path) -> Option<Provenance> {
+        let origin = self.downloads.origin(archive).unwrap_or_else(|error| {
+            log::debug!("cannot read where {} came from: {error}", archive.display());
+            None
+        })?;
+        Some(Provenance {
+            download_url: origin.download_url,
+            referrer_url: origin.referrer_url,
+            downloaded_by: origin.downloaded_by,
+        })
     }
 }
 

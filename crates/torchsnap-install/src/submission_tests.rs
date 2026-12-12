@@ -32,6 +32,7 @@ impl TestQueue {
             staging: StagingArea::new(root.path().join("staging")),
             platform: None,
             own_dirs: Vec::new(),
+            provenance: Arc::new(crate::provenance::NoProvenance),
         });
         Self {
             _root: root,

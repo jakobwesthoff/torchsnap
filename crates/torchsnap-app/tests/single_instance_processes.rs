@@ -33,6 +33,7 @@ use torchsnap_app::install::attach_intake_to;
 use torchsnap_app::ports::install::InstallPort;
 use torchsnap_app::single_instance::{self, LaunchAction};
 use torchsnap_install::RegisteredGadgets;
+use torchsnap_install::provenance::NoProvenance;
 use torchsnap_platform::ForwardedLaunch;
 use torchsnap_platform::unix::single_instance::process_instance;
 
@@ -75,6 +76,7 @@ fn helper_queue_primary() {
         RegisteredGadgets::from_entries([]),
         None,
         Vec::new(),
+        Arc::new(NoProvenance),
         Arc::new(|| Ok(())),
     ));
     attach_intake_to(

@@ -16,6 +16,7 @@ mod clipboard;
 mod clipboard_origin;
 mod dark_mode;
 mod disc_drive;
+mod downloads;
 mod hotkeys;
 mod icons;
 mod key_capture;
@@ -41,9 +42,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::{
-    Alert, ContentOrigin, DiscoveredApp, Features, HotKey, HotkeyBinding, IconImage, InstanceRole,
-    KeyCode, MainThreadPlatform, OverlayCreation, Platform, PlatformError, PlatformResult, Rect,
-    Screen, SettingsPane, TrayMenuItem,
+    Alert, ContentOrigin, DiscoveredApp, DownloadOrigin, Features, HotKey, HotkeyBinding,
+    IconImage, InstanceRole, KeyCode, MainThreadPlatform, OverlayCreation, Platform, PlatformError,
+    PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -120,6 +121,8 @@ pub struct FakeState {
     pub applications: HashMap<String, PathBuf>,
     /// What `ClipboardOrigin::current` answers.
     pub clipboard_origin: ContentOrigin,
+    /// What `Downloads::origin` answers per file.
+    pub download_origins: HashMap<PathBuf, DownloadOrigin>,
     pub locale: Option<String>,
     pub os_version: (u32, u32, u32),
     /// The bindings `Hotkeys::replace` accepted last.
@@ -184,6 +187,7 @@ impl Default for FakeState {
             icon_theme: None,
             applications: HashMap::new(),
             clipboard_origin: ContentOrigin::default(),
+            download_origins: HashMap::new(),
             locale: Some("en-US".to_owned()),
             os_version: (15, 0, 0),
             hotkeys: Vec::new(),
@@ -220,6 +224,7 @@ impl Fake {
             opener: Arc::new(self.clone()),
             clipboard: Arc::new(self.clone()),
             clipboard_origin: Arc::new(self.clone()),
+            downloads: Arc::new(self.clone()),
             login_item: Arc::new(self.clone()),
             appearance: Arc::new(self.clone()),
             resources: Arc::new(self.clone()),

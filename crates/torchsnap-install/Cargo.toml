@@ -12,7 +12,6 @@ torchsnap-gadget-services = { path = "../torchsnap-gadget-services" }
 torchsnap-gadget-manifest = { version = "0.16.0", path = "../../gadgets/gadget-manifest" }
 anyhow = "1"
 log = { version = "0.4.35", features = ["kv"] }
-plist = "1.8.0"
 semver = "1.0.28"
 tokio = { version = "1.50.0", default-features = false, features = ["sync", "time", "net", "io-util", "process", "rt", "rt-multi-thread", "macros"] }
 ulid = "3.0"

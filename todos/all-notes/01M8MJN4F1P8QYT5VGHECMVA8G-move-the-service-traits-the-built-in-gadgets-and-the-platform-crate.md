@@ -12,24 +12,27 @@ The operating system services the built-in gadgets need are declared twice: once
 
 ## Finding
 
-The pairs (first the gadget side, then the platform side in `crates/torchsnap-platform/src/lib.rs`), counted 2026-11-29:
+The pairs as of 2026-12-12 (first the consumer's port, then the platform side in `crates/torchsnap-platform/src/lib.rs`):
 
-- `InstalledApps` with `DiscoveredApp` (`crates/torchsnap-builtin-gadgets/src/platform/installed_apps.rs`, before 2026-12-11 `AppDiscovery` in `app_discovery.rs:31-93`) and `AppDiscovery` with `DiscoveredApp` (`lib.rs:325-335`). The gadget's struct has two more fields, `id` (the path as a string) and `icon_path`.
-- `SettingsDiscovery` with `SettingsPane` (`platform/settings_discovery.rs:30-78`) and `SystemSettings` with `SettingsPane` (`lib.rs:337-353`, named `SettingsDiscovery` before 2026-12-11).
-- `ClipboardPlatform` (`platform/clipboard.rs:23-41`) and `Clipboard` (`lib.rs:158`).
-- `ScriptRunner` (`platform/scripts.rs:9`) and `Scripts` (`lib.rs:176`).
-- `AppLookup` (`crates/torchsnap-gadget-services/src/images/icons/app_icon.rs`) and `ApplicationLookup` plus `Icons` (`lib.rs:167`, `lib.rs:355`).
+- `InstalledApps` with `DiscoveredApp` (`crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs`) and `AppDiscovery` with `DiscoveredApp`. The gadget's struct has two more fields, `id` (the path as a string) and `icon_path`.
+- `SettingsDiscovery` with `SettingsPane` (`ports/settings_discovery.rs`) and `SystemSettings` with `SettingsPane`.
+- `ClipboardOrigin` (`ports/clipboard.rs`, three methods) and `ClipboardOrigin` with `ContentOrigin`.
+- `SystemActions` with `SystemAction` (`ports/system_actions.rs`) and the five services `UserSession`, `DarkMode`, `Trash`, `ScreenSaver` and `DiscDrive`, with `Features` saying which exist.
+- `AppLookup` (`crates/torchsnap-gadget-services/src/images/icons/app_icon.rs`) and `ApplicationLookup` plus `Icons`.
+- `ProvenanceSource` with `Provenance` (`crates/torchsnap-install/src/provenance.rs`) and `Downloads` with `DownloadOrigin`. `torchsnap-install` is a core crate too.
 
-The adapters: `crates/torchsnap-app/src/adapters/discovery.rs` (137 lines: `PlatformApps`, `PlatformPanes`) and `adapters/system.rs` (121 lines: `PasteboardMarks`, `PlatformAppLookup`, `PlatformScripts`), with `discovery_tests.rs` (213 lines) and `system_tests.rs` (189 lines). `PlatformApps` keeps a `Mutex<HashMap<String, PathBuf>>` of app paths only because the gadget launches an app by its id and the platform's `AppLauncher` takes the path. `crates/torchsnap-gadget-host/examples/headless.rs` implements the four gadget traits a third time as `NoDesktop`.
+The adapters: `crates/torchsnap-app/src/adapters/discovery.rs` (`PlatformApps`, `PlatformPanes`), `adapters/system.rs` (`PlatformClipboardOrigin`, `PlatformAppLookup`, `PlatformSystemActions`) and `PlatformProvenance` in `adapters/install.rs`, each with tests. `PlatformApps` keeps a `Mutex<HashMap<String, PathBuf>>` of app paths only because the gadget launches an app by its id and the platform's `AppLauncher` takes the path. `crates/torchsnap-gadget-host/examples/headless.rs` implements the gadget traits a third time as `NoDesktop`.
+
+Jakob decided on 2026-12-12 to keep adding pairs this way (port, platform trait, adapter) until this todo is unblocked, so the trait crate merges all of them in one step.
 
 The rule behind it is ADR 33: `CORE_FAMILY_BANS` in `crates/torchsnap-architecture/tests/architecture/dependencies.rs:112-118` lists `torchsnap-platform`, and the ADR says the traits that gadgets and the icon cache need from the system are defined next to their users and `torchsnap-app` implements them over the services of `torchsnap-platform`. The two sides also differ in method names and fields, so the merge is a small redesign and not a rename.
 
 ## Proposal
 
-A new crate without operating system dependencies and without `torchsnap-*` dependencies beyond what the data structs need. It holds the five traits and the plain structs they pass (one `DiscoveredApp`, one `SettingsPane`, and so on). `torchsnap-platform` depends on it and implements the traits over the OS, its `Fake` and `Unsupported` services included; `torchsnap-builtin-gadgets` and the `images` module of `torchsnap-gadget-services` depend on it and take the traits directly. The core family still never links `torchsnap-platform`, so the rule of ADR 33 stays and only its list of crates grows by one.
+A new crate without operating system dependencies and without `torchsnap-*` dependencies beyond what the data structs need. It holds the traits and the plain structs they pass (one `DiscoveredApp`, one `SettingsPane`, and so on). `torchsnap-platform` depends on it and implements the traits over the OS, its `Fake` and `Unsupported` services included; `torchsnap-builtin-gadgets` and the `images` module of `torchsnap-gadget-services` depend on it and take the traits directly. The core family still never links `torchsnap-platform`, so the rule of ADR 33 stays and only its list of crates grows by one.
 
-- Delete `crates/torchsnap-builtin-gadgets/src/platform/`, `AppLookup` and the adapters `discovery.rs` and `system.rs` with their tests. What the adapters do beyond forwarding moves to the one user: the icon decode (`file_icon`) into the gadgets or the icon cache, the pasteboard type names (`CONCEALED_TYPE`, `SELF_WRITE_TYPE`) into the clipboard gadget, the `id` and `icon_path` fields into a gadget-side struct that wraps the shared `DiscoveredApp`.
-- The gadget tests that use local fakes (5 test implementations of `ClipboardPlatform`, 7 of `InstalledApps`, 5 of `SettingsDiscovery`) move onto the platform's `Fake` or onto one fake in the trait crate.
+- Delete `crates/torchsnap-builtin-gadgets/src/ports/`, `AppLookup`, `ProvenanceSource` and the adapters with their tests. What the adapters do beyond forwarding moves to the one user: the icon decode (`file_icon`) into the gadgets or the icon cache, the mapping of the five system services onto actions into the system commands gadget, the `id` and `icon_path` fields into a gadget-side struct that wraps the shared `DiscoveredApp`.
+- The gadget tests that use local fakes (of `ClipboardOrigin`, `InstalledApps`, `SettingsDiscovery` and `SystemActions`) move onto the platform's `Fake` or onto one fake in the trait crate.
 - Keep the long doc comment on `InstalledApps::discover` about embedded bundles and empty Spotlight answers, as the contract.
 - Name the crate and the traits it holds in a new ADR that amends ADR 33, and add the crate to `torchsnap-architecture`'s rules and to `docs/development.md` where it lists crates.
 
@@ -40,7 +43,7 @@ A new crate without operating system dependencies and without `torchsnap-*` depe
 
 ## Open questions
 
-- Which traits of `torchsnap-platform` belong in the small crate: only the five pairs above, or every service trait? Only what the gadgets and the icon cache name is the smaller cut.
+- Which traits of `torchsnap-platform` belong in the small crate: only the pairs above, or every service trait? Only what the gadgets and the icon cache name is the smaller cut.
 - The crate restructure (decided 2026-12-09) keeps `torchsnap-builtin-gadgets` until the WASM move; this crate is the one new crate and is decided here.
 
 ## Decisions

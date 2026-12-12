@@ -8078,7 +8078,6 @@ dependencies = [
  "anyhow",
  "libc",
  "log",
- "plist",
  "semver",
  "tempfile",
  "tokio",

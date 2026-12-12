@@ -17,6 +17,7 @@ pub mod clipboard;
 pub mod clipboard_origin;
 pub mod dark_mode;
 pub mod disc_drive;
+pub mod downloads;
 pub mod hotkeys;
 pub mod icons;
 pub mod key_capture;
@@ -58,6 +59,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
         opener: Arc::new(opener::MacOpener),
         clipboard: Arc::new(clipboard::MacClipboard),
         clipboard_origin: Arc::new(clipboard_origin::MacClipboardOrigin),
+        downloads: Arc::new(downloads::MacDownloads),
         login_item: Arc::new(login_item::MacLoginItem::for_current_process()),
         appearance: Arc::new(appearance::MacAppearance::new()),
         resources: Arc::new(ResourceLookup::for_process(InstallLayout::APP_BUNDLE)),
