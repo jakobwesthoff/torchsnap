@@ -1,27 +1,27 @@
 ---
 title: "Hide the emoji the system font cannot draw in the Emoji Picker"
 kind: bug
-component: gadgets
-status: needs-discussion
+component: gadget-host
 origin: discussion
-tags: [rendering, macos, capabilities, gpui-rewrite]
+tags: [rendering, macos, capabilities, api-design, gpui-rewrite]
 ---
 # Hide the emoji the system font cannot draw in the Emoji Picker
 
-The Emoji Picker lists every emoji of its bundled emojibase data, including ones the system's emoji font does not have yet. Such a cell shows the font's "?" box. Found in the docs picture `gadget-emoji-picker` (rendered on macOS 27.0.1, 2026-12-04): the second cell of the second row is "cracking face" (Emoji 18, emojibase order 12), which Apple Color Emoji on that system lacks.
+The Emoji Picker lists every emoji of its bundled emojibase data, including ones the system's emoji font does not have yet. Such a cell shows the font's "?" box. Found in the docs picture `gadget-emoji-picker` (rendered on macOS 27.0.1, 2026-12-04): the second cell of the second row is "cracking face" (Emoji 18, emojibase order 12), which Apple Color Emoji on that system lacks. It shows again for `:smile` (2026-12-14): hit 59 is "leftwards thumb sign" (U+1FAF9, Emoji 18).
 
-Jakob decided in asqr round 196 (2026-12-04) to fix this before the release, after a discussion of the approach once the current work is through. His question: can we find out at all whether the system has an emoji, or can we not know?
+## Decision
+
+The host checks the system's emoji font, and the picker leaves out what the font cannot draw (Jakob, 2026-12-14). Rejected: a fixed newest emoji version in the gadget, and shipping data no newer than the oldest supported macOS.
 
 ## Facts
 
-- The data carries an emoji version per entry (`gadgets/emoji-picker/src/emojibase/data.json`, field `version`). The newest entries on 2026-12-04: Emoji 15 (21), 15.1 (28), 16 (8), 17 (8), 18 (9).
-- The gadget is a WASM component; it cannot ask the system's fonts. Anything it learns about the font has to come from the host.
-- The saluting face that looked cut off in the same picture is drawn correctly: that is how the Apple glyph looks (Jakob, round 196). No work there.
+- Apple Color Emoji on macOS 27.0.1 has no glyph for 9 of the 17 entries of Emoji 17 and 18 in the data (checked against the font's cmap, 2026-12-14): U+1FAEB, U+1FAF9, U+1FAFA, U+1FACC, U+1FADD, U+1F6D9, U+1FA8B, U+1FA8C, U+1FA8D. Noto Color Emoji on Linux draws them.
+- The data carries an emoji version per entry (`gadgets/emoji-picker/src/emojibase/data.json`, field `version`). The newest entries: Emoji 15 (21), 15.1 (28), 16 (8), 17 (8), 18 (9).
+- The gadget is a WASM component; it cannot ask the system's fonts. What it learns about the font comes from the host.
+- The saluting face that looked cut off in the same picture is drawn correctly: that is how the Apple glyph looks. No work there.
 
-## Options to discuss
+## Suggested approach
 
-1. **The host probes the font per emoji.** On macOS CoreText can say whether a font has glyphs for a string (`CTFontGetGlyphsForCharacters` for single code points; for ZWJ sequences, whether a line lays the sequence out as one glyph). Exact, but the gadget would have to hand the host its strings, or the host would filter the gadget's grid, which crosses the line between host and gadget view.
-2. **The host reports the newest emoji version the system draws**, and the gadget leaves out entries with a newer `version`. The host can find the version by probing one known code point per emoji version once at start (or from a table of OS releases). One small value through the host API (a capability or a field of the gadget's environment); coarse, as a system can lack single emoji of an older version.
-3. **Ship data no newer than the oldest supported macOS draws** (macOS 12 since ADR 65, `packaging/macos/min-macos`). Simplest, but users of current systems lose the newest emoji.
+On macOS CoreText says whether a font has glyphs for a string (`CTFontGetGlyphsForCharacters` for single code points; for a ZWJ sequence, whether a line lays it out as one glyph). A host call takes the gadget's emoji strings once per session and answers which ones the system draws; the picker drops the others from its catalogue. Linux and Windows need the same check against their emoji font (fontconfig's coverage on Linux).
 
-Linux and Windows fonts differ again; whichever way is chosen needs a rule there too.
+The shape of the call (a capability with its permission, or part of the gadget's environment) is settled with the implementation.
