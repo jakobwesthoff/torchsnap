@@ -28,6 +28,16 @@ _loader.exec_module(icons)
 OWL = [("#120a07", "M0 0H10V10H0Z"), ("#fdf8e4", "M2 2H8V8H2Z"), ("#ffffff", "M4 4H5V5H4Z")]
 FLAT_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
             + "".join(f'<path fill="{f}" d="{d}"/>' for f, d in OWL) + "</svg>\n")
+# A stand-in for the stacked emblem, told apart from the flat one by its
+# path data.
+STACKED = [("#120a07", "M0 0H11V11H0Z"), ("#fdf8e4", "M2 2H9V9H2Z"), ("#ffffff", "M4 4H6V6H4Z")]
+STACKED_SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">'
+               + "".join(f'<path fill="{f}" d="{d}"/>' for f, d in STACKED) + "</svg>\n")
+
+
+def owl_paths_in(group):
+    """The `d` of every path in an owl group, in order."""
+    return [p.get("d") for p in svg_root(icons.svg(group)).iter("{http://www.w3.org/2000/svg}path")]
 
 
 def svg_root(text):
@@ -118,7 +128,7 @@ class Sky(unittest.TestCase):
 
 class Manifest(unittest.TestCase):
     def setUp(self):
-        self.candidates = icons.candidates(OWL)
+        self.candidates = icons.candidates(OWL, STACKED)
 
     def owl_layer(self, manifest):
         return manifest["groups"][0]["layers"][0]
@@ -206,6 +216,17 @@ class Manifest(unittest.TestCase):
         self.assertEqual(aurora["groups"][1]["layers"][0]["image-name"], "sky.png")
         self.assertEqual([g["name"] for g in icons.manifest(self.candidates["ink"])["groups"]], ["Owl"])
 
+    def test_the_colour_owl_draws_the_stacked_emblem(self):
+        for key in ("aurora", "aurora-rise"):
+            self.assertEqual(owl_paths_in(self.candidates[key]["owl"]["any"]), [d for _, d in STACKED])
+
+    def test_the_toned_owls_draw_the_flat_emblem(self):
+        flat = {d for _, d in OWL}
+        for key, candidate in self.candidates.items():
+            for appearance, group in candidate["owl"].items():
+                if key == "ink" or appearance != "any":
+                    self.assertTrue(set(owl_paths_in(group)) <= flat, (key, appearance))
+
     def test_owl_is_not_glass(self):
         for candidate in self.candidates.values():
             self.assertFalse(self.owl_layer(icons.manifest(candidate))["glass"])
@@ -217,14 +238,16 @@ class Build(unittest.TestCase):
             work = pathlib.Path(work)
             flat = work / "flat.svg"
             flat.write_text(FLAT_SVG)
+            stacked = work / "stacked.svg"
+            stacked.write_text(STACKED_SVG)
             out = work / "app-icon"
-            self.assertEqual(build("--flat", str(flat), "--out", str(out), "--no-raster"), 0)
+            self.assertEqual(build("--flat", str(flat), "--stacked", str(stacked), "--out", str(out), "--no-raster"), 0)
 
-            for key in icons.candidates(OWL):
+            for key in icons.candidates(OWL, STACKED):
                 svg_root((out / key / f"{key}.svg").read_text())
                 manifest = json.loads((out / key / f"{key}.icon" / "icon.json").read_text())
                 self.assertIn("groups", manifest)
-                for name in icons.owl_files(icons.candidates(OWL)[key]).values():
+                for name in icons.owl_files(icons.candidates(OWL, STACKED)[key]).values():
                     svg_root((out / key / f"{key}.icon" / "Assets" / name).read_text())
             self.assertTrue((out / "aurora" / "sky.svg").exists())
             self.assertFalse((out / "ink" / "sky.svg").exists())
@@ -235,11 +258,13 @@ class Build(unittest.TestCase):
             work = pathlib.Path(work)
             flat = work / "flat.svg"
             flat.write_text(FLAT_SVG)
+            stacked = work / "stacked.svg"
+            stacked.write_text(STACKED_SVG)
             out = work / "app-icon"
-            build("--flat", str(flat), "--out", str(out), "--no-raster")
+            build("--flat", str(flat), "--stacked", str(stacked), "--out", str(out), "--no-raster")
             stale = out / "ink" / "ink.icon" / "Assets" / "stale.svg"
             stale.write_text("<svg/>")
-            build("--flat", str(flat), "--out", str(out), "--no-raster")
+            build("--flat", str(flat), "--stacked", str(stacked), "--out", str(out), "--no-raster")
             self.assertFalse(stale.exists())
 
 

@@ -9,21 +9,28 @@
 # ///
 
 #
-# Flatten the Snappy emblem into one path per colour, none overlapping.
+# Write the Snappy emblem in two forms for the app icon: flattened into
+# one path per colour, none overlapping, and stacked as plain paths.
 #
 # `assets/snappy-emblem-feathered.svg` paints its shapes back to front:
 # every shape covers its whole area and the details lie on top. Artwork
 # that recolours the emblem per colour with an opacity (the one-ink app
 # icon) cannot use that stack, because overlapping shapes would add
-# their opacities up. This tool keeps of every shape only the part no
-# later shape covers and unites the parts of equal fill into one path.
-# The colours and the look stay the same.
+# their opacities up. The flat form keeps of every shape only the part
+# no later shape covers and unites the parts of equal fill into one path.
 #
-# Group transforms (`translate(...) scale(...)`) and clip paths are
-# applied, so the output paths are in the emblem's own viewBox.
+# In the flat form neighbouring colours only touch. A renderer smooths
+# both edges of such a seam, each covers the pixel only in part, and the
+# background shows through as a thin line. The colour owl paints every
+# shape opaque, so it takes the stacked form, where each shape still
+# covers its whole area and the shape on top hides the seam.
+#
+# Both forms apply group transforms (`translate(...) scale(...)`) and
+# clip paths, so their paths are in the emblem's own viewBox.
 #
 # Usage:
-#   tools/flatten-emblem assets/snappy-emblem-feathered.svg assets/app-icon/snappy-emblem-flat.svg
+#   tools/flatten-emblem assets/snappy-emblem-feathered.svg \
+#       assets/app-icon/snappy-emblem-flat.svg assets/app-icon/snappy-emblem-stacked.svg
 
 import re
 import sys
@@ -130,23 +137,32 @@ def d(path):
     return pen.getCommands()
 
 
-def flattened_svg(svg_text):
-    root = ET.fromstring(svg_text)
-    view_box = root.get("viewBox")
-    paths = "".join(f'<path fill="{fill}" d="{d(path)}"/>' for fill, path in by_fill(flatten(stack(svg_text))).items())
+def svg_of(svg_text, pieces):
+    view_box = ET.fromstring(svg_text).get("viewBox")
+    paths = "".join(f'<path fill="{fill}" d="{d(path)}"/>' for fill, path in pieces)
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{view_box}">{paths}</svg>\n'
 
 
+def flattened_svg(svg_text):
+    return svg_of(svg_text, by_fill(flatten(stack(svg_text))).items())
+
+
+def stacked_svg(svg_text):
+    """Every shape whole, back to front, as one path each."""
+    return svg_of(svg_text, stack(svg_text))
+
+
 def main(argv):
-    if len(argv) != 2:
-        print("Usage: flatten-emblem <emblem.svg> <flat.svg>", file=sys.stderr)
+    if len(argv) != 3:
+        print("Usage: flatten-emblem <emblem.svg> <flat.svg> <stacked.svg>", file=sys.stderr)
         return 1
-    source, target = argv
+    source, flat, stacked = argv
     with open(source, encoding="utf-8") as f:
-        text = flattened_svg(f.read())
-    with open(target, "w", encoding="utf-8") as f:
-        f.write(text)
-    print(f"{target}: {text.count('<path')} paths, {len(text) // 1024} KiB")
+        emblem = f.read()
+    for target, text in ((flat, flattened_svg(emblem)), (stacked, stacked_svg(emblem))):
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"{target}: {text.count('<path')} paths, {len(text) // 1024} KiB")
     return 0
 
 

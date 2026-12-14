@@ -29,7 +29,8 @@ candidate.
 
 | Path | What |
 |---|---|
-| `snappy-emblem-flat.svg` | The emblem flattened: one path per colour, none overlapping (`tools/flatten-emblem`). The source of every owl here. |
+| `snappy-emblem-flat.svg` | The emblem flattened: one path per colour, none overlapping (`tools/flatten-emblem`). The source of the one-ink and negative owls. |
+| `snappy-emblem-stacked.svg` | The emblem's shapes, each whole, back to front (`tools/flatten-emblem`). The source of the colour owl. |
 | `<candidate>/<candidate>.svg` | The whole icon as one square SVG, full bleed, without the macOS tile shape. |
 | `<candidate>/sky.svg` | The sky (stars and aurora ribbons) of the aurora candidates, the source of their sky layer. |
 | `<candidate>/<candidate>.icon/` | The Icon Composer document: `icon.json` (background fill, layer groups, per-appearance overrides) and `Assets/` with the owl layer SVGs and the sky layer PNG. |
@@ -45,7 +46,8 @@ rebuild overwrites them, and edits made in Icon Composer as well.
 just app-icon-candidates
 ```
 
-It runs `tools/flatten-emblem` (the emblem to `snappy-emblem-flat.svg`)
+It runs `tools/flatten-emblem` (the emblem to `snappy-emblem-flat.svg`
+and `snappy-emblem-stacked.svg`)
 and then `tools/build-app-icons` (all other files). Requirements:
 
 - `uv`, which installs the flattening tool's Python packages
@@ -79,12 +81,15 @@ standard library alone and skips the flattening tests;
 
 ## How the icons are put together
 
-- **The owl** is the flattened emblem. In the colour candidates every
-  path keeps its colour. The one-ink owl gives every colour the navy ink
-  at an opacity from its luminance L: `(1 - L - 0.06) / 0.7`, so the
-  head prints solid and the cream face as paper. The negative uses pale
-  ink at `(L - 0.2) / 0.65`. Without the flattening, overlapping shapes
-  would add their opacities up.
+- **The owl.** The colour owl is the stacked emblem: every shape whole,
+  in its colour, the details on top. The one-ink owl is the flattened
+  emblem and gives every colour the navy ink at an opacity from its
+  luminance L: `(1 - L - 0.06) / 0.7`, so the head prints solid and the
+  cream face as paper. The negative uses pale ink at
+  `(L - 0.2) / 0.65`. Without the flattening, overlapping shapes would
+  add their opacities up. The colour owl does not take the flattened
+  form: there neighbouring colours only touch, the renderer smooths both
+  edges of each seam, and the sky shows through as a thin dark line.
 - **The sky** is SVG: stars as circles from a seeded random sequence,
   the aurora as wavy bands softened with a Gaussian blur filter.
 - **Coordinates.** The designs were sketched on Apple's 824 px icon tile

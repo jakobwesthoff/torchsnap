@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The app icon no longer shows thin dark lines where two colours of the
+  owl meet, on macOS and Linux and in the gadget document icon.
+
 ## [0.18.0-beta.2] - 2026-12-11
 
 ### Added

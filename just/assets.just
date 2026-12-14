@@ -85,7 +85,7 @@ asset-tray-icon:
 
 # Rebuild the app icon candidates in assets/app-icon/ from the Snappy emblem
 app-icon-candidates:
-    tools/flatten-emblem assets/snappy-emblem-feathered.svg assets/app-icon/snappy-emblem-flat.svg
+    tools/flatten-emblem assets/snappy-emblem-feathered.svg assets/app-icon/snappy-emblem-flat.svg assets/app-icon/snappy-emblem-stacked.svg
     tools/build-app-icons
 
 # The candidate that is the app icon. Changing it needs

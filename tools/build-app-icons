@@ -4,8 +4,10 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #
-# Build the app icon candidates in `assets/app-icon/` from the flattened
-# Snappy emblem (`tools/flatten-emblem` writes it).
+# Build the app icon candidates in `assets/app-icon/` from the Snappy
+# emblem in the two forms `tools/flatten-emblem` writes: the stacked
+# shapes for the colour owl, the flattened colours for the owls that
+# recolour it with an opacity per tone.
 #
 # The candidates, all built from vectors:
 #
@@ -52,6 +54,7 @@
 #
 # Usage:
 #   tools/build-app-icons [--flat assets/app-icon/snappy-emblem-flat.svg]
+#                         [--stacked assets/app-icon/snappy-emblem-stacked.svg]
 #                         [--out assets/app-icon] [--no-raster]
 
 import argparse
@@ -88,7 +91,7 @@ PALE = "#f3efe2"
 
 
 def read_owl(path):
-    """The flattened emblem as (fill, d) pairs, one per colour."""
+    """An emblem form as (fill, d) pairs in paint order."""
     root = ET.parse(path).getroot()
     return [(p.get("fill"), p.get("d")) for p in root.iter("{http://www.w3.org/2000/svg}path")]
 
@@ -215,8 +218,11 @@ RISE_CENTRE_Y = SKETCH_TILE - (0.74 - 0.5) * RISE_OWL_WIDTH * BOX_H / BOX_W
 SKY_FAINT = 0.35
 
 
-def candidates(owl):
+def candidates(flat, stacked):
     """Per key: background gradient, its dark override, the sky, and the owl per appearance.
+
+    The colour owl draws the `stacked` emblem, the ink and negative owls
+    the `flat` one.
 
     Appearance keys follow Icon Composer: `any`, `dark`, and `tinted`
     (which also covers the clear renditions). Clear and tinted draw the
@@ -224,10 +230,10 @@ def candidates(owl):
     owl, whose light face and dark eyes read, where the colour owl's
     dark head turns into a grey shadow (the maintainer's choice).
     """
-    aurora_owl = {"any": owl_group(owl, "colour", 520, (412, 470)),
-                  "tinted": owl_group(owl, "negative", 520, (412, 470))}
-    rise_owl = {"any": owl_group(owl, "colour", RISE_OWL_WIDTH, (412, RISE_CENTRE_Y)),
-                "tinted": owl_group(owl, "negative", RISE_OWL_WIDTH, (412, RISE_CENTRE_Y))}
+    aurora_owl = {"any": owl_group(stacked, "colour", 520, (412, 470)),
+                  "tinted": owl_group(flat, "negative", 520, (412, 470))}
+    rise_owl = {"any": owl_group(stacked, "colour", RISE_OWL_WIDTH, (412, RISE_CENTRE_Y)),
+                "tinted": owl_group(flat, "negative", RISE_OWL_WIDTH, (412, RISE_CENTRE_Y))}
     return {
         "aurora": {
             "background": ("#081027", "#17204a"), "dark_background": None,
@@ -236,9 +242,9 @@ def candidates(owl):
         "ink": {
             "background": ("#ffffff", "#e9ecf1"), "dark_background": (NAVY, NAVY),
             "sky": None, "sky_tinted": None,
-            "owl": {"any": owl_group(owl, "ink", 600, (412, 420)),
-                    "dark": owl_group(owl, "negative", 600, (412, 420)),
-                    "tinted": owl_group(owl, "negative", 600, (412, 420))},
+            "owl": {"any": owl_group(flat, "ink", 600, (412, 420)),
+                    "dark": owl_group(flat, "negative", 600, (412, 420)),
+                    "tinted": owl_group(flat, "negative", 600, (412, 420))},
         },
         "aurora-rise": {
             "background": ("#081027", "#3a2f6e"), "dark_background": None,
@@ -356,14 +362,14 @@ def write_preview(key, document, out):
 
 
 def main(argv):
-    parser = argparse.ArgumentParser(description="Build the app icon candidates from the flattened emblem.")
+    parser = argparse.ArgumentParser(description="Build the app icon candidates from the emblem's two forms.")
     parser.add_argument("--flat", type=Path, default=ROOT / "assets/app-icon/snappy-emblem-flat.svg")
+    parser.add_argument("--stacked", type=Path, default=ROOT / "assets/app-icon/snappy-emblem-stacked.svg")
     parser.add_argument("--out", type=Path, default=ROOT / "assets/app-icon")
     parser.add_argument("--no-raster", action="store_true", help="skip the sky PNGs and the previews")
     args = parser.parse_args(argv)
 
-    owl = read_owl(args.flat)
-    for key, candidate in candidates(owl).items():
+    for key, candidate in candidates(read_owl(args.flat), read_owl(args.stacked)).items():
         document = write_candidate(key, candidate, args.out)
         if not args.no_raster:
             if candidate["sky"]:

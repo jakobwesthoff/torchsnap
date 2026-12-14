@@ -12,6 +12,7 @@ import importlib.machinery
 import importlib.util
 import io
 import pathlib
+import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -88,9 +89,37 @@ class Flatten(unittest.TestCase):
                '<path fill="#000000" d="M0 0H1V1H0Z"/></svg>')
         self.assertEqual(ET.fromstring(self.tool.flattened_svg(svg)).get("viewBox"), "0 0 1024 1024")
 
+    def test_stacked_keeps_every_shape_whole_in_paint_order(self):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+               '<path fill="#000000" d="M0 0H40V40H0Z"/><path fill="#ffffff" d="M20 20H60V60H20Z"/>'
+               '<path fill="#000000" d="M80 0H90V10H80Z"/></svg>')
+        paths = paths_of(self.tool.stacked_svg(svg))
+        self.assertEqual([fill for fill, _ in paths], ["#000000", "#ffffff", "#000000"])
+        self.assertEqual([round(area(d)) for _, d in paths], [40 * 40, 40 * 40, 10 * 10])
+
+    def test_stacked_applies_clip_paths(self):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+               '<defs><clipPath id="half"><path d="M0 0H50V100H0Z"/></clipPath></defs>'
+               '<path fill="#000000" clip-path="url(#half)" d="M0 0H100V100H0Z"/></svg>')
+        (_, d), = paths_of(self.tool.stacked_svg(svg))
+        self.assertAlmostEqual(area(d), 50 * 100)
+
+    def test_main_writes_both_forms(self):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+               '<path fill="#000000" d="M0 0H40V40H0Z"/><path fill="#ffffff" d="M20 20H60V60H20Z"/></svg>')
+        with tempfile.TemporaryDirectory() as work:
+            work = pathlib.Path(work)
+            (work / "emblem.svg").write_text(svg)
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = self.tool.main([str(work / "emblem.svg"), str(work / "flat.svg"), str(work / "stacked.svg")])
+            self.assertEqual(code, 0)
+            self.assertEqual((work / "flat.svg").read_text(), self.tool.flattened_svg(svg))
+            self.assertEqual((work / "stacked.svg").read_text(), self.tool.stacked_svg(svg))
+
     def test_main_rejects_wrong_arguments(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.tool.main([]), 1)
+            self.assertEqual(self.tool.main(["emblem.svg", "flat.svg"]), 1)
 
 
 if __name__ == "__main__":
