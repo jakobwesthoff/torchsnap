@@ -29,6 +29,14 @@ class DrawCratesTest(unittest.TestCase):
             with self.subTest(member=member):
                 self.assertIn(manifest["package"]["name"], draw_crates.CRATES)
 
+    def test_every_crate_is_in_a_band_the_picture_draws(self):
+        # A crate in a band without a row in BANDS would be laid out but
+        # have no band behind it.
+        bands = {key for key, *_rest in draw_crates.BANDS}
+        for name, (band, _line) in draw_crates.CRATES.items():
+            with self.subTest(crate=name):
+                self.assertIn(band, bands)
+
     def test_reduce_drops_the_edges_a_longer_path_implies(self):
         edges = [("a", "b"), ("a", "c"), ("a", "d"), ("b", "c"), ("c", "d")]
         self.assertEqual(draw_crates.reduce(edges), [("a", "b"), ("b", "c"), ("c", "d")])

@@ -16,9 +16,11 @@ sets the split and its layering.
 
 ### What depends on what
 
-![The crates of the root workspace in layers, with the crates of gadgets/ they depend on](development/crates.svg)
+![The crates of the root workspace in bands by role, with the crates of gadgets/ they depend on](development/crates.svg)
 
-An arrow points from a crate to a crate it depends on. The picture
+An arrow points from a crate to a crate it depends on. The bands group
+the crates by role: the app, the gadget host, the foundation, the crates
+of `gadgets/` that host and gadgets share, and the tools. The picture
 counts normal dependencies only, resolved for `aarch64-apple-darwin`, as
 the architecture test does. An arrow that a longer path implies is left
 out: the app depends on `torchsnap-base` directly, but the picture draws
@@ -29,8 +31,12 @@ each crate of the host logic may have.
 `just docs-crate-pictures` redraws the picture from `cargo metadata`. It
 needs Graphviz (`dot`). Run it after a crate or a dependency between
 crates changed and commit what it writes to `docs/development/`. A new
-member of the root workspace needs a group and a line in `CRATES` of
-`tools/draw-crates`; `just test-tools` fails until it has them.
+member of the root workspace needs a band and a line in `CRATES` of
+`tools/draw-crates`; `just test-tools` fails until it has them. Graphviz
+places each crate in its band below the crates it depends on. The SVG
+embeds the Inter subsets of `docs/development/fonts/` (SIL Open Font
+License, `Inter-OFL.txt` there), so it shows the same text without Inter
+installed.
 
 ### What each crate holds
 
