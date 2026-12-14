@@ -1,9 +1,268 @@
 # Developing Torchsnap
 
 This page is for contributors to the Rust workspace at the repository
-root. Setting up a checkout and the common recipes are in the
-[README](../README.md#setting-up-a-fresh-checkout). Gadget authors read
+root. The [README](../README.md#getting-started) has the four commands
+that set up a fresh checkout. Gadget authors read
 [`docs/api/gadget-development.md`](api/gadget-development.md).
+
+## Setting up a checkout
+
+The README walks you through the four commands that get a fresh checkout
+going: `just doctor`, `just install`, `just fullcycle` and `just start`.
+Here's what the first two actually do, in case one of them trips you up.
+
+`just doctor` looks for every external tool our recipes call. For each
+one it tells you what needs it and how to install it, and it only fails
+when a required tool is missing. On macOS, two of them are easy to miss:
+
+- bash 5 or newer. macOS still ships bash 3.2 as `/bin/bash`, so install
+  bash with Homebrew and put it in front of `/bin/bash` on your `PATH`.
+- Xcode with its Metal toolchain. GPUI compiles its Metal shaders with
+  it, and the app icon needs it too.
+
+ImageMagick 7, cargo-audit and cargo-llvm-cov are optional. You only need
+them to regenerate the tray icon, for `just audit` and for
+`just coverage`.
+
+`just install` gets the checkout ready to build:
+
+- It generates the assets the build reads and git ignores: the time-zone
+  table from your system's `zone.tab`, the DuckDuckGo bang database
+  (downloaded, see [Bang data](#bang-data)) and the tray icon, when its
+  source changed.
+- It fetches the crates of both workspaces.
+- It installs cargo-nextest, unless you have one on `PATH` already, and
+  the cargo-about version pinned in
+  `packaging/licences/cargo-about-version`, which the bundle recipes need
+  for the licence texts.
+
+> **On macOS, keep your build output out of Spotlight.** Spotlight indexes
+> every new file, and a Rust build writes gigabytes of them. It skips a
+> folder whose name ends in `.noindex`, so put the build output there and
+> link `target` to it, before your first build:
+>
+>     mkdir target.noindex && ln -s target.noindex target
+>
+> `.gitignore` ignores both names. Do the same in every worktree.
+
+### A build cache: kache
+
+If you plan to work on Torchsnap for more than an afternoon, we recommend
+[kache](https://crates.io/crates/kache), a compiler cache for Rust and
+C/C++. It runs in front of rustc and hands out a stored result when a
+crate was already compiled with the same inputs, so switching branches or
+worktrees doesn't rebuild everything from scratch. On a Linux
+machine, a cold `cargo test --workspace --no-run` took 241 s with kache
+and 768 s without.
+
+kache is optional, and nothing in the repository requires it.
+`cargo install kache` installs it, and `kache init` sets it up as cargo's
+rustc wrapper. The repository is tuned for it in a few places, which the
+sections below point out.
+
+## Building
+
+Torchsnap's code lives in two Cargo workspaces, and each one builds on
+its own:
+
+- The app is the workspace at the repository root. It builds into
+  `target/`, like any Rust project.
+- The gadgets are a second workspace in `gadgets/`. Each gadget compiles
+  to a WebAssembly component, and `gadgets/.cargo/config.toml` makes
+  `wasm32-wasip2` the default target there. So a plain
+  `cargo build --release` in `gadgets/` builds every gadget, into
+  `gadgets/target/`.
+
+You won't need `cargo-component`, which many WebAssembly tutorials use.
+For `wasm32-wasip2`, cargo already builds a component, and our SDK
+generates the bindings from the WIT itself. To check or format the WIT,
+we use `wasm-tools`.
+
+Day to day, you rarely call cargo for a build yourself: the recipes below
+build what you need. And if you ever want a clean slate, `just clean`
+removes the build output of both workspaces, the bundles and the release
+build directory.
+
+### Running the app
+
+`just start` builds the app and starts it as a debug build. That's the
+one you'll use most.
+
+It does a bit more than `cargo run`: in the same cargo call, it builds
+the helper programs listed in `packaging/helpers.toml`. The app compiles
+gadgets in such a helper process, so with a plain `cargo run` every
+gadget that still needs compiling fails to start.
+
+To see the app the way users get it, run `just start-bundle`. It builds
+the release bundle and opens it. A release build finds the mascots and
+the emblem only inside a bundle.
+
+### Bundles
+
+A bundle is the app as users install it. `just bundle` builds one for the
+system you're on:
+
+1. It copies the gadgets listed in `gadgets/bundled.toml` into
+   `target/bundled-gadgets/` (`just stage-bundled-gadgets`). An archive
+   whose content didn't change stays untouched, so a bundle build without
+   a changed gadget doesn't recompile the app (ADR 31).
+2. It builds the release binary and the helpers.
+3. It puts the bundle together and checks it with `tools/verify-bundle`.
+
+On macOS you get `target/bundle/Torchsnap.app`, unsigned. Signing is
+covered in [releasing.md](releasing.md#signing-macos-builds). On Linux
+you get the install prefix `target/bundle/torchsnap/` (ADR 0078), and
+`just tarball` packs it.
+
+If `just bundle` refuses its build directory, here's why. It builds the
+release binary outside your home directory, so no path of your machine
+ends up in the binary: in `/private/tmp/torchsnap-release-<uid>-<hash>/`,
+or wherever `TORCHSNAP_RELEASE_TARGET_DIR` points. The build stops when
+that directory or a parent is a symlink, belongs to another account or is
+writable by others. Point the variable at a directory of your own, and
+it builds.
+
+For a quicker check, `just bundle-smoke` puts a bundle together from the
+debug binaries, in `target/bundle-smoke/`. `just fullcycle` ends with it.
+
+### Linux release builds
+
+A Linux binary runs only on systems whose glibc is at least as new as the
+one it was linked against. That's why the Linux files we publish aren't
+built on a developer's machine but in a Debian 12 container:
+`just linux-container bundle` (podman or Docker, see
+`packaging/linux/Containerfile`). There the checks also fail a binary
+that needs a glibc newer than 2.35, so it runs on Debian 12 and newer
+systems. `just appimage` runs in the container as well.
+
+A `just bundle` or `just tarball` on your own Linux machine is fine for
+your own use, it just may not start on older systems.
+
+### The minimum macOS version
+
+The minimum macOS lives in `packaging/macos/min-macos`, and everything
+else reads it from there. `.cargo/config.toml` sets
+`MACOSX_DEPLOYMENT_TARGET` to the same value, so `cargo`, `just start` and
+`just bundle` build with the same environment, and switching between them
+doesn't recompile the crates that build C code.
+
+If you raise the minimum, change both files. `just test-tools` fails when
+they disagree. From there the value flows into the bundle's
+`LSMinimumSystemVersion` and the release feed's `min_macos`, and
+`tools/verify-bundle` complains when the binary, the plist and the file
+don't match.
+
+## Testing efficiently
+
+`just test` runs everything: the workspace tests under cargo-nextest, the
+doctests, and the gadget and tool tests. `just fullcycle` runs it too.
+That's the run you want once before a change lands. While you're working
+on something, though, it's much faster to run only what answers your
+question:
+
+| You want | Run | It calls |
+|---|---|---|
+| The unit tests of one crate | `just test-unit torchsnap-ui keys::` | `cargo test -p torchsnap-ui --lib keys::` |
+| One integration test file of `crates/*/tests/` | `just test-target crash_hook` | `cargo test --workspace --test crash_hook` |
+| The tests of every crate your change reaches | `just test-affected torchsnap-ui` | `cargo nextest run --workspace -E 'rdeps(torchsnap-ui)'` |
+| The same tests many times | `tools/test-repeat 10 torchsnap-base paths::tests::platform_recognizes_own_variables` | `cargo test --no-run`, then the test executable once per run |
+| The tests of one gadget | `just test-gadget calculator` | `cargo test` of `gadgets/calculator/` on the host target |
+| Only the screenshot tests | `just test-visual` | the visual tests against the tracked references |
+
+Why it pays off: most of the time goes into linking.
+`cargo test --workspace` relinks every test executable downstream of
+your edit. Touch a crate low in the graph, such as `torchsnap-base`, and
+everything above it gets relinked, even for a comment. So it's worth
+collecting such changes into one run. Here's what the unit tests of one
+crate cost after a change to its `lib.rs`:
+
+| Crate | `just test-unit` | `cargo test --workspace --lib` |
+|---|---|---|
+| `torchsnap-base` | 2 s, 0.01 GB written | 106 s, 1.28 GB |
+| `torchsnap-ui` | 18 s, 0.12 GB | 50 s, 0.40 GB |
+
+A few things to know about these recipes:
+
+- `just test-unit` builds with `-p <crate>`, so cargo resolves the
+  features of that crate alone. In a worktree that hasn't built that
+  feature set yet, the first run recompiles; after that it's fast.
+  `just test-target` keeps the workspace's features.
+- Both pass extra arguments on to cargo, such as a test name filter. If
+  you mistype a name, cargo's error lists the targets there are.
+- `tools/test-repeat <runs> <crate-or-test> <test name>...` builds once,
+  then starts the test executable `runs` times with `--exact`. A crate
+  name under `crates/` means its unit tests, anything else an
+  integration test. Name each test in full, as `cargo test -- --list`
+  prints it: repeating a whole module adds up fast (ten runs over a
+  module of 238 tests wrote 2.76 GB). It reports each run as passed or
+  failed and exits 1 when a run failed. The executable starts in the
+  package directory with `CARGO_MANIFEST_DIR` set, but none of cargo's
+  other test variables.
+
+### Why nextest
+
+We run the workspace tests under [cargo-nextest](https://nexte.st)
+(ADR 0051), through `tools/nextest`. nextest runs the tests of all
+executables side by side, where `cargo test` goes through them one after
+the other. On a four-core Linux machine that took the whole suite from
+80 s down to 67 s.
+
+nextest starts every test as a process of its own. So a test can't rely
+on anything another test left behind, and a lock between two tests only
+works inside one process. It also runs no doctests, which is why
+`just test-workspace` runs those with cargo afterwards.
+
+### Keeping disk writes down
+
+Tests write a lot to disk if you let them, so we keep data off the disk
+wherever a test doesn't look at it:
+
+- `FileSettingsStore::open` takes a `Durability`. The app passes
+  `Synced`; the tests that save hundreds of times pass `Unsynced`.
+- Tests of gadget bridges share one compile-cache directory per gadget
+  under `target/<profile>/test-compile-cache/`
+  (`torchsnap_test_support::compile_cache::dir_for`). Tests of
+  persistence, WAL and the file layout stay on temporary directories.
+- If you use kache, it doesn't store test executables: `.kache.toml`
+  turns that off. A test executable of a crate you just changed never
+  gets a cache hit, so storing it would only cost writes. The numbers
+  are in [Test executables and kache](#test-executables-and-kache).
+
+### Debug info in test builds
+
+The test executables of our own crates build with
+`split-debuginfo = "off"` (root `Cargo.toml`). Dependencies keep
+`unpacked`, and so does `torchsnap-app`, whose tests read file and line
+from their own binary. On macOS this saves time with kache: kache runs
+`dsymutil` on every test executable it stores whose debug info is split,
+and with `off` there's nothing to run it on.
+
+The catch: rustc deletes the crate's own object files after linking, so
+a backtrace from such a test shows no file and line for that crate's
+code, and lldb can't map it to source. When you need them, build the
+tests with full debug info for that run:
+
+    CARGO_PROFILE_TEST_SPLIT_DEBUGINFO=unpacked cargo test -p torchsnap-gadget-host
+
+`CARGO_PROFILE_DEV_DEBUG=true` adds variable info to a debug build
+(`.cargo/config.toml`).
+
+## Other recipes
+
+`just --list` shows every recipe with a line on what it does. A few you
+might want that didn't come up above:
+
+- `just bundle-gadget <name>` builds the gadget in `gadgets/<name>/` and
+  packs it as `<name>.torchsnap`, the file you install or hand on.
+- `just check-wit` is a quick check of the WIT definitions.
+- `just coverage` runs the root workspace's tests with coverage and
+  writes HTML and `lcov.info` to `target/coverage/crates/`.
+- The app icon has recipes of its own. `just app-icon-candidates`
+  rebuilds the icon candidates from the Snappy emblem, and
+  `just app-icon-compile` compiles the chosen one for macOS (on a Mac
+  with Xcode's Icon Composer). `just app-icon-linux` turns it into the
+  Linux icons (needs `rsvg-convert`). `assets/app-icon/README.md` has
+  the details.
 
 ## The crates
 
@@ -1254,9 +1513,8 @@ Welcome's last page needs the mascot pack in the scene's resource directory
 
 `just test-target`, `just test-unit` and `tools/test-repeat` build only the
 test executable a run needs, and `just test-affected` runs only the
-crates a change reaches; the README's [Building and testing
-efficiently](../README.md#building-and-testing-efficiently) has the
-measurements.
+crates a change reaches; [Testing efficiently](#testing-efficiently)
+has the measurements.
 
 `just test-workspace` and `just test-affected` run the tests under
 cargo-nextest through `tools/nextest` (ADR 0051). nextest starts each

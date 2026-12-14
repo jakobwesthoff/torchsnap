@@ -20,7 +20,7 @@ logs
 # dir for bundled gadgets (`target/bundled-gadgets/`,
 # populated by `just stage-bundled-gadgets`). `gadgets/` keeps
 # its own `target/` dir. `/target` also matches a symlink to
-# `target.noindex/` (see "Building and testing efficiently" in the README).
+# `target.noindex/` (see "Setting up a checkout" in docs/development.md).
 /target
 /target.noindex/
 

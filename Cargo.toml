@@ -59,8 +59,8 @@ gpui_renderer_wgpu = "0.3.0"
 # value, so this setting gives them no second build beside `cargo
 # build`'s; the workspace libraries are built once per profile.
 # torchsnap-app keeps `unpacked`: its tests read file and line from their
-# own binary (`tests/console_log_stack.rs`). README, "Debug info in test
-# builds".
+# own binary (`tests/console_log_stack.rs`). docs/development.md, "Debug
+# info in test builds".
 [profile.test]
 split-debuginfo = "off"
 
