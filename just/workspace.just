@@ -195,12 +195,12 @@ test-visual-update:
 #
 # The pictures of the gadgets' rows and views run the gadgets as built:
 # the bundled ones as `stage-bundled-gadgets` stages them and ZeroTier as
-# `build-gadget` packs it. A scene whose gadget has no build fails, so the
+# `bundle-gadget` packs it. A scene whose gadget has no build fails, so the
 # recipe builds them first and a run cannot show an older gadget than the
 # source.
 
 # Render the docs gallery's pictures, light and dark, into TORCHSNAP_DOCS_GALLERY_DIR
-docs-gallery: stage-bundled-gadgets (build-gadget "zerotier")
+docs-gallery: stage-bundled-gadgets (bundle-gadget "zerotier")
     tools/nextest run -p torchsnap-app --run-ignored only -E 'test(docs_gallery)'
 
 # Render only the website's gadget pictures into TORCHSNAP_DOCS_GALLERY_DIR/web-gadgets/

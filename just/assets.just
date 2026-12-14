@@ -166,7 +166,7 @@ asset-timezone-data:
 # file via the `assets::read` host import as a fallback when
 # the gadget cannot fetch a fresh copy from DDG at runtime.
 # The file ships inside the `.torchsnap` archive produced by
-# `just build-gadget bangs`.
+# `just bundle-gadget bangs`.
 
 # The URL is overridable so the recipe tests can serve a response
 # without the network.
@@ -176,7 +176,7 @@ bang_url := env("TORCHSNAP_BANG_URL", "https://duckduckgo.com/bang.js")
 # replaces it only when it is a list of bangs with the fields the gadget
 # deserializes (`BangEntry`), so an error page or a captive portal cannot
 # overwrite a good fallback. The file sits in the gadget directory, which
-# `package-gadget` packs without a whitelist, so the trap removes it.
+# `bundle-gadget` packs without a whitelist, so the trap removes it.
 
 # Download DuckDuckGo bang database into gadgets/bangs/assets/
 asset-bang-data:
@@ -195,7 +195,7 @@ asset-bang-data:
     mv "$tmp" "$dst"
     echo "Bang data: done ($(jq length "$dst") bangs)."
 
-# `build-gadget bangs` calls this, so a release never packs the gadget
+# `bundle-gadget bangs` calls this, so a release never packs the gadget
 # without its fallback. An existing file is kept, also an old one:
 # `just asset-bang-data` refreshes it.
 

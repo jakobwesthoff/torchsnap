@@ -10,7 +10,7 @@ The emoji picker compiles these files into its WASM binary with
 | `shortcodes/github.json` | `en/shortcodes/github.json` |
 | `shortcodes/emojibase.json` | `en/shortcodes/emojibase.json` |
 
-They live under `src/` because `just package-gadget` leaves `src/` out
+They live under `src/` because `just bundle-gadget` leaves `src/` out
 of the `.torchsnap` archive; the gadget needs them only at compile time.
 
 To update, run `tools/update-emojibase <version>`. It downloads that release of the package from the npm

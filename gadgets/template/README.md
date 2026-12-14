@@ -36,12 +36,13 @@ built for.
 
    ```sh
    cargo test --target host-tuple
-   cargo torchsnap build
+   cargo torchsnap bundle
    ```
 
 `.cargo/config.toml` makes `wasm32-wasip2` the default target and holds
 the release profile, so the tests name the host target. `cargo torchsnap
-build` writes `<dir>.torchsnap` next to the directory. Open that file in
+bundle` builds the gadget and writes `<dir>.torchsnap` next to the
+directory. `cargo torchsnap build` only builds it. Open the archive in
 Torchsnap to install the gadget, and restart Torchsnap to load it.
 
 To build for another Torchsnap release, change the tag in both SDK

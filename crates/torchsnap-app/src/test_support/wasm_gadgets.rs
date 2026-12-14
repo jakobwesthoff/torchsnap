@@ -87,7 +87,7 @@ impl WasmGadget {
     }
 
     /// A gadget of the `gadgets/` folder that does not ship, as
-    /// `just build-gadget <id>` packs it.
+    /// `just bundle-gadget <id>` packs it.
     pub fn packed(id: &'static str, edge: Edge) -> Result<Self, String> {
         Self::at(
             id,
@@ -95,7 +95,7 @@ impl WasmGadget {
                 .join("gadgets")
                 .join(format!("{id}.torchsnap")),
             edge,
-            &format!("just build-gadget {id}"),
+            &format!("just bundle-gadget {id}"),
         )
     }
 

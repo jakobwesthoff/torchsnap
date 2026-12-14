@@ -52,7 +52,7 @@ member of the root workspace needs a group and a line in `CRATES` of
 | `torchsnap-app` | The windows, their models, the ports and the adapters over the host logic, the main-thread bridge, the mascot selection and the `torchsnap` binary. | It is the program, and the only crate that sees the host logic, `platform` and `ui` together. |
 | `torchsnap-test-support` | Test helpers: a capturing logger, a read-only directory guard, the compile-cache directories of the gadget bridge tests. | It depends on no other `torchsnap-*` crate, so every crate can take it as a dev-dependency, and only dev-dependencies name it. |
 | `torchsnap-architecture` | The architecture rules, as one integration test. | It reads the workspace as files and as `cargo metadata` output and depends on no crate of it. |
-| `torchsnap-gadget-tool` | `cargo torchsnap build` and `cargo torchsnap pack` for gadget authors. | It is a program of its own. Of the product it uses only `gadget-manifest`, to check a manifest with the host's rules. |
+| `torchsnap-gadget-tool` | `cargo torchsnap build` and `cargo torchsnap bundle` for gadget authors. | It is a program of its own. Of the product it uses only `gadget-manifest`, to check a manifest with the host's rules. |
 | `torchsnap-sign-update` | Signs the update archive of a release. | It is a program of its own, for releases, and depends on no other `torchsnap-*` crate. |
 | `torchsnap-ui-kit` (`gadgets/ui-kit`) | The layout primitives of gadget UI, the `Ui` trait and the components host and gadgets share, without GPUI. | Every gadget builds it for `wasm32-wasip2` through the SDK, and the host links it. It depends on no other `torchsnap-*` crate. |
 | `torchsnap-link` (`gadgets/link`) | The rule a link target must pass before the host shows or opens it. | Every gadget compiles it through `gadget-ui`, and `markdown` takes it too. |
@@ -1171,7 +1171,7 @@ layout with stand-in icons into `stand-in/web-gadgets/`. `just
 docs-gallery-web` renders only the website's pictures.
 
 `just docs-gallery` stages the bundled gadgets (`just stage-bundled-gadgets`)
-and packs ZeroTier (`just build-gadget zerotier`) first. A scene whose
+and packs ZeroTier (`just bundle-gadget zerotier`) first. A scene whose
 gadget has no build fails and names the command; it never skips, since a
 picture made without the gadget would show an older one. The tests that run
 a built gadget (`build_for_test`) skip it in a checkout that built none, as
@@ -1296,7 +1296,7 @@ The bangs gadget reads `gadgets/bangs/assets/bang.json` as its offline
 fallback. The file is gitignored. `just asset-bang-data` downloads it
 (`just install` runs it) and replaces an existing file only when the
 download is a non-empty list of bangs with the `t`, `s`, `u` and `d`
-strings the gadget reads. `just build-gadget bangs` downloads it only
+strings the gadget reads. `just bundle-gadget bangs` downloads it only
 when it is missing, so a stale file stays until `just asset-bang-data`
 refreshes it. `tools/verify-bundle` opens the archives named in
 `packaging/macos/required-gadget-assets.txt` and fails a bundle whose

@@ -136,7 +136,8 @@ Common recipes (run `just --list` for the full set):
   `packaging/linux/icons/` from the app icon. It needs `rsvg-convert`
   (librsvg); the outputs are tracked.
 - `just build-gadget <name>` rebuilds a single gadget under
-  `gadgets/<name>/` and repackages it as `<name>.torchsnap`.
+  `gadgets/<name>/`, and `just bundle-gadget <name>` also packs it as
+  `<name>.torchsnap`.
 - `just test-gadget <name>` runs the tests of the gadget under
   `gadgets/<name>/` on the host target.
 - `just check-wit` is a fast validation of the WIT definitions.

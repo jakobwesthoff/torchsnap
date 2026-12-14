@@ -31,8 +31,9 @@ logs
 gadgets/target/
 gadgets/*/target/
 # Compiled WASM artifacts copied to gadget root by `just build-gadget`
+# and `just bundle-gadget`
 gadgets/*/*.wasm
-# Packaged gadget archives built by `just package-gadget`
+# Packaged gadget archives built by `just bundle-gadget`
 gadgets/*.torchsnap
 
 # Test fixture crate build artifacts — each fixture is a

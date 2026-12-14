@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `cargo torchsnap build`: builds a gadget, stamps its manifest, checks
-//! the manifest the way the host does and packs the `.torchsnap` archive.
+//! `cargo torchsnap build` builds a gadget, stamps its manifest and checks
+//! the manifest the way the host does. `cargo torchsnap bundle` does the
+//! same and packs the `.torchsnap` archive the host installs.
 
 use std::ffi::OsString;
 use std::fs;
@@ -38,9 +39,20 @@ impl Options {
 /// What a build produced.
 #[derive(Debug)]
 pub struct Built {
+    /// The gadget API the manifest declares after the build.
+    pub api: String,
+    /// The component, at the path the manifest's `wasm` names.
+    pub wasm: PathBuf,
+    /// What the host would warn about in the gadget's console.
+    pub warnings: Vec<String>,
+}
+
+/// What a bundle produced.
+#[derive(Debug)]
+pub struct Bundled {
     /// `<dir>.torchsnap`, next to the gadget directory.
     pub archive: PathBuf,
-    /// The gadget API the manifest now declares.
+    /// The gadget API the packed manifest declares.
     pub api: String,
     /// The component, at the path the manifest's `wasm` names.
     pub wasm: PathBuf,
@@ -50,16 +62,13 @@ pub struct Built {
     pub warnings: Vec<String>,
 }
 
-/// Builds, stamps and packs the gadget in `dir`.
+/// Builds the gadget in `dir` and stamps its manifest.
 ///
 /// The manifest is stamped and checked before cargo runs, and the stamped
 /// manifest is written only after the build succeeded, so a refused
 /// manifest or a failed build leaves the directory as it was.
 pub fn build(dir: &Path, options: &Options) -> Result<Built, Error> {
-    let dir = fs::canonicalize(dir).map_err(|source| Error::Read {
-        path: dir.to_owned(),
-        source,
-    })?;
+    let dir = canonical(dir)?;
     let manifest_path = dir.join("manifest.toml");
     let cargo_toml = dir.join("Cargo.toml");
     for (file, path) in [
@@ -106,25 +115,32 @@ pub fn build(dir: &Path, options: &Options) -> Result<Built, Error> {
         })?;
     }
 
-    let (archive, members) = pack_directory(&dir)?;
-
     Ok(Built {
-        archive,
         api,
         wasm,
-        members,
         warnings,
     })
 }
 
-/// Packs the already built gadget in `dir`: the manifest is checked as
-/// `build` checks it and the component must be at the path it names.
-/// Cargo does not run and the manifest is not changed.
-pub fn package(dir: &Path) -> Result<Packaged, Error> {
-    let dir = fs::canonicalize(dir).map_err(|source| Error::Read {
-        path: dir.to_owned(),
-        source,
-    })?;
+/// Builds the gadget in `dir` as [`build`] does and packs it into
+/// `<dir>.torchsnap`. A refusal or a failed build writes no archive.
+pub fn bundle(dir: &Path, options: &Options) -> Result<Bundled, Error> {
+    let built = build(dir, options)?;
+    let (archive, members) = pack_directory(&canonical(dir)?)?;
+    Ok(Bundled {
+        archive,
+        api: built.api,
+        wasm: built.wasm,
+        members,
+        warnings: built.warnings,
+    })
+}
+
+/// Packs the already built gadget in `dir` into `<dir>.torchsnap`: the
+/// manifest is checked as [`build`] checks it and the component must be at
+/// the path it names. Cargo does not run and the manifest is not changed.
+pub fn bundle_built(dir: &Path) -> Result<Bundled, Error> {
+    let dir = canonical(dir)?;
     let manifest_path = dir.join("manifest.toml");
     let text = fs::read_to_string(&manifest_path).map_err(|source| Error::Read {
         path: manifest_path.clone(),
@@ -139,22 +155,22 @@ pub fn package(dir: &Path) -> Result<Packaged, Error> {
     let mut warnings = manifest.unknown_key_warnings();
     warnings.extend(manifest.max_size_warning());
     let (archive, members) = pack_directory(&dir)?;
-    Ok(Packaged {
+    Ok(Bundled {
         archive,
+        api: manifest.gadget.api,
+        wasm,
         members,
         warnings,
     })
 }
 
-/// What `package` produced.
-#[derive(Debug)]
-pub struct Packaged {
-    /// `<dir>.torchsnap`, next to the gadget directory.
-    pub archive: PathBuf,
-    /// The archive's members, directories ending in `/`.
-    pub members: Vec<String>,
-    /// What the host would warn about in the gadget's console.
-    pub warnings: Vec<String>,
+/// `dir` resolved, so the archive lands beside the directory however the
+/// path was spelled (`demo/`, `.`, a symlink).
+fn canonical(dir: &Path) -> Result<PathBuf, Error> {
+    fs::canonicalize(dir).map_err(|source| Error::Read {
+        path: dir.to_owned(),
+        source,
+    })
 }
 
 /// Packs `dir` into `<dir>.torchsnap` beside it.

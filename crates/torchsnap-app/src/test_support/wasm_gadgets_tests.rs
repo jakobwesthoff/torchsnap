@@ -91,12 +91,12 @@ fn a_build_that_is_no_archive_is_an_error_that_names_the_command_to_run() {
     let archive = folder.path().join("calculator.torchsnap");
     std::fs::write(&archive, b"not a zip").expect("the file is written");
 
-    let Err(error) = WasmGadget::at("calculator", archive, Edge::Host, "just build-gadget x")
+    let Err(error) = WasmGadget::at("calculator", archive, Edge::Host, "just bundle-gadget x")
     else {
         panic!("a file that is no archive is not loaded");
     };
 
-    assert!(error.contains("Run `just build-gadget x`"), "{error}");
+    assert!(error.contains("Run `just bundle-gadget x`"), "{error}");
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn the_bundled_and_the_packed_builds_lie_in_their_own_folders() {
     );
     assert!(
         packed.contains("gadgets/no-such-gadget.torchsnap")
-            && packed.contains("just build-gadget no-such-gadget"),
+            && packed.contains("just bundle-gadget no-such-gadget"),
         "{packed}"
     );
 }

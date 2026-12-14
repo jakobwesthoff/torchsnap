@@ -2,7 +2,7 @@
 # must hold. One line per file: the archive name, then the entry path
 # inside it. tools/verify-bundle opens each archive and checks them.
 #
-# The files are gitignored data that `package-gadget` packs only when it
+# The files are gitignored data that `bundle-gadget` packs only when it
 # exists, so an archive built without them passes the build.
 #
 # gadgets/bangs/assets/bang.json is the offline fallback the bangs gadget

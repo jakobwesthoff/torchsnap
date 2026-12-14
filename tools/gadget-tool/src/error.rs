@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! Why `cargo torchsnap build` stops. Each message is written for the
+//! Why `cargo torchsnap` stops. Each message is written for the
 //! gadget's author and names the file or step it is about.
 
 use std::io;

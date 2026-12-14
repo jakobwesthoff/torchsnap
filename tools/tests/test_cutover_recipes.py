@@ -173,14 +173,17 @@ class GadgetBuildGateTest(unittest.TestCase):
             return [tuple(line.split("|", 1)) for line in log.read_text().splitlines()]
 
     def test_the_tests_build_and_stage_the_gadgets_first(self):
-        build = 'just build-gadget "$name"'
+        build = ' build-gadget "$name"'
+        bundle = ' bundle-gadget "$id"'
         stage = 'tools/stage-bundled-archives "$stage" "${archives[@]}"'
         for recipe, (command, _) in self.RECIPES.items():
             with self.subTest(recipe=recipe):
                 output = self.dry_run(recipe)
                 self.assertIn(build, output)
+                self.assertIn(bundle, output)
                 self.assertIn(stage, output)
                 self.assertLess(output.index(build), output.index(command))
+                self.assertLess(output.index(bundle), output.index(stage))
                 self.assertLess(output.index(stage), output.index(command))
 
     def test_the_tests_require_the_gadget_builds(self):

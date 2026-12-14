@@ -95,7 +95,9 @@ There is **no `cargo-component`**. Gadget crates depend on the
 `cargo build --release` in the `gadgets/` workspace, whose default
 target `gadgets/.cargo/config.toml` sets to `wasm32-wasip2`;
 `cargo torchsnap build` (run by `just build-gadget`) runs that build and
-puts the component where the app finds it (see [Building](#building)).
+puts the component where the app finds it, and `cargo torchsnap bundle`
+(run by `just bundle-gadget`) also packs the archive (see
+[Building](#building)).
 
 ---
 
@@ -222,9 +224,11 @@ service modules and the logging macros into scope.
 
 ### Building
 
-`cargo torchsnap build [<dir>]` builds the gadget in `<dir>` (default:
-the current directory), stamps its manifest and packs it. It is a cargo
-subcommand from the `torchsnap-gadget-tool` crate of the Torchsnap
+`cargo torchsnap bundle [<dir>]` builds the gadget in `<dir>` (default:
+the current directory), stamps its manifest and packs it.
+`cargo torchsnap build [<dir>]` does the same without packing: it leaves
+the component and the stamped manifest in the directory. Both are cargo
+subcommands from the `torchsnap-gadget-tool` crate of the Torchsnap
 repository:
 
 ```sh
@@ -232,9 +236,12 @@ cargo install --git https://github.com/jakobwesthoff/torchsnap --tag v0.17.0 tor
 ```
 
 In the repository, `just build-gadget mygadget` runs
-`cargo torchsnap build gadgets/mygadget` without installing anything.
-The command works in this order, and writes nothing before the manifest
-check passes:
+`cargo torchsnap build gadgets/mygadget` and `just bundle-gadget mygadget`
+runs `cargo torchsnap bundle gadgets/mygadget`, without installing
+anything. `just build-gadgets` and `just bundle-gadgets` do the same for
+every gadget. `cargo torchsnap bundle` works in this order, and writes
+nothing before the manifest check passes. `cargo torchsnap build` stops
+after step 4:
 
 1. It reads the gadget API from the `torchsnap-gadget-sdk` the gadget
    resolves (`cargo metadata`): `major.minor` of the package line in the
@@ -262,11 +269,11 @@ check passes:
    `*.torchsnap` file. A new file kind a manifest points at (migrations,
    assets) needs no change to the command.
 
-`cargo torchsnap pack [<dir>]` runs steps 3 and 5 for a gadget that is
-built already. It does not run cargo and does not change the manifest;
-it stops when the component is missing at the path the manifest names
-and when the manifest's `api` is one Torchsnap does not run.
-`just package-gadget mygadget` runs it.
+`cargo torchsnap bundle --no-build [<dir>]` runs steps 3 and 5 for a
+gadget that is built already. It does not run cargo and does not change
+the manifest; it stops when the component is missing at the path the
+manifest names and when the manifest's `api` is one Torchsnap does not
+run.
 
 A plain `cargo build --release -p mygadget-gadget` compiles the
 component but copies nothing to the path the manifest names, so the app
@@ -292,7 +299,10 @@ does not see it.
 In a debug build the `gadgets/` directory of the checkout is a gadget
 root of its own (see [Discovery](#discovery-bundling-and-distribution)).
 There `gadgets/<your-id>.torchsnap` wins over the directory
-`gadgets/<your-id>/`, and `just build-gadget` writes both.
+`gadgets/<your-id>/`. `just build-gadget` writes only the component into
+the directory and `just bundle-gadget` writes both, so once a gadget is
+bundled, the app shows a later `just build-gadget` of it only after the
+archive is bundled again or deleted.
 
 ---
 
@@ -2732,8 +2742,8 @@ does not load and says so (ADR 0056). A component that declares the
 host's `api` but imports another version of an interface fails to link
 with wasmtime's message, which names the import.
 `cargo torchsnap build` (which `just build-gadget` runs) writes the
-value of the WIT packages into `manifest.toml` before it packs the
-archive. A value that is not
+value of the WIT packages into `manifest.toml`, and
+`cargo torchsnap bundle` does so before it packs the archive. A value that is not
 `major.minor` fails the manifest load.
 The host checks `api` before it parses the settings page and before it
 refuses a `prefixes` key, so a gadget for another API gets the version

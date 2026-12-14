@@ -9,7 +9,9 @@ mod common;
 use std::fs;
 use std::process::{Command, Output};
 
-use common::{Build, MANIFEST, Sandbox, fake_sdk, gadget, stamped_manifest, stub_cargo, write};
+use common::{
+    Build, MANIFEST, Sandbox, fake_sdk, gadget, recorded_calls, stamped_manifest, stub_cargo, write,
+};
 use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
 
 struct Run {
@@ -47,6 +49,14 @@ impl Run {
         command.env("CARGO", &self.cargo);
         command
     }
+
+    fn archive(&self) -> std::path::PathBuf {
+        self.sandbox.root.join("demo.torchsnap")
+    }
+
+    fn component(&self) -> std::path::PathBuf {
+        self.dir.join("demo_gadget.wasm")
+    }
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -56,6 +66,10 @@ fn text(bytes: &[u8]) -> String {
 fn succeeded(output: &Output) {
     assert!(output.status.success(), "{}", text(&output.stderr));
 }
+
+// =========================================================
+// build
+// =========================================================
 
 #[test]
 fn cargo_starts_it_with_the_subcommand_name_first() {
@@ -67,10 +81,24 @@ fn cargo_starts_it_with_the_subcommand_name_first() {
         .output()
         .expect("runs");
     succeeded(&output);
-    assert!(run.sandbox.root.join("demo.torchsnap").exists());
+    assert!(run.component().exists());
     let out = text(&output.stdout);
-    assert!(out.contains("demo.torchsnap"), "{out}");
+    assert!(out.contains("demo_gadget.wasm"), "{out}");
     assert!(out.contains(&GADGET_PACKAGE_API.track()), "{out}");
+}
+
+#[test]
+fn build_writes_no_archive() {
+    let run = Run::current();
+    let output = run
+        .command()
+        .args(["torchsnap", "build"])
+        .arg(&run.dir)
+        .output()
+        .expect("runs");
+    succeeded(&output);
+    assert!(!run.archive().exists());
+    assert!(!text(&output.stdout).contains(".torchsnap"));
 }
 
 #[test]
@@ -83,7 +111,7 @@ fn a_shell_may_leave_the_subcommand_name_out() {
         .output()
         .expect("runs");
     succeeded(&output);
-    assert!(run.sandbox.root.join("demo.torchsnap").exists());
+    assert!(run.component().exists());
 }
 
 #[test]
@@ -96,7 +124,7 @@ fn without_a_directory_the_current_one_is_built() {
         .output()
         .expect("runs");
     succeeded(&output);
-    assert!(run.sandbox.root.join("demo.torchsnap").exists());
+    assert!(run.component().exists());
 }
 
 #[test]
@@ -118,7 +146,7 @@ fn a_refusal_prints_the_whole_chain_and_fails() {
         "{err}"
     );
     assert!(err.contains("gadget.version"), "{err}");
-    assert!(!run.sandbox.root.join("demo.torchsnap").exists());
+    assert!(!run.component().exists());
 }
 
 #[test]
@@ -140,18 +168,6 @@ fn warnings_go_to_the_error_stream_and_do_not_fail_the_build() {
 }
 
 #[test]
-fn help_names_the_build_command() {
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-torchsnap"))
-        .args(["torchsnap", "--help"])
-        .output()
-        .expect("runs");
-    succeeded(&output);
-    let out = text(&output.stdout);
-    assert!(out.contains("build"), "{out}");
-    assert!(out.contains("cargo torchsnap"), "{out}");
-}
-
-#[test]
 fn the_manifest_is_left_stamped_for_the_next_run() {
     let run = Run::current();
     succeeded(
@@ -168,30 +184,126 @@ fn the_manifest_is_left_stamped_for_the_next_run() {
     );
 }
 
+// =========================================================
+// bundle
+// =========================================================
+
 #[test]
-fn pack_packs_a_built_gadget() {
-    let run = Run::new(
-        &format!("{}.0", GADGET_PACKAGE_API.track()),
-        &stamped_manifest(),
-    );
-    write(&run.dir.join("demo_gadget.wasm"), b"\0asm");
+fn bundle_builds_and_packs_the_gadget() {
+    let run = Run::current();
     let output = run
         .command()
-        .args(["torchsnap", "pack"])
+        .args(["torchsnap", "bundle"])
         .arg(&run.dir)
         .output()
         .expect("runs");
     succeeded(&output);
-    assert!(run.sandbox.root.join("demo.torchsnap").exists());
-    assert!(text(&output.stdout).contains("demo.torchsnap"));
+    assert!(run.component().exists());
+    assert!(run.archive().exists());
+    assert_eq!(recorded_calls(&run.sandbox.root).len(), 1);
+    let out = text(&output.stdout);
+    assert!(out.contains("demo.torchsnap"), "{out}");
+    assert!(out.contains(&GADGET_PACKAGE_API.track()), "{out}");
 }
 
 #[test]
-fn pack_of_an_unbuilt_gadget_fails_with_the_way_out() {
+fn without_a_directory_the_current_one_is_bundled() {
     let run = Run::current();
     let output = run
         .command()
-        .arg("pack")
+        .args(["torchsnap", "bundle"])
+        .current_dir(&run.dir)
+        .output()
+        .expect("runs");
+    succeeded(&output);
+    assert!(run.archive().exists());
+}
+
+#[test]
+fn a_refused_bundle_fails_without_an_archive() {
+    let run = Run::new(
+        &format!("{}.0", GADGET_PACKAGE_API.track()),
+        &MANIFEST.replace("0.1.0", "one"),
+    );
+    let output = run
+        .command()
+        .arg("bundle")
+        .arg(&run.dir)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(1));
+    let err = text(&output.stderr);
+    assert!(
+        err.starts_with("error: Torchsnap would refuse manifest.toml"),
+        "{err}"
+    );
+    assert!(!run.archive().exists());
+}
+
+#[test]
+fn bundle_passes_on_the_hosts_warnings() {
+    let manifest = MANIFEST.replace("wasm =", "colour = \"red\"\nwasm =");
+    let run = Run::new(&format!("{}.0", GADGET_PACKAGE_API.track()), &manifest);
+    let output = run
+        .command()
+        .arg("bundle")
+        .arg(&run.dir)
+        .output()
+        .expect("runs");
+    succeeded(&output);
+    assert!(
+        text(&output.stderr).contains("warning: manifest.toml has the key `gadget.colour`"),
+        "{}",
+        text(&output.stderr)
+    );
+}
+
+#[test]
+fn bundle_without_a_build_packs_a_built_gadget_and_runs_no_cargo() {
+    let run = Run::new(
+        &format!("{}.0", GADGET_PACKAGE_API.track()),
+        &stamped_manifest(),
+    );
+    write(&run.component(), b"\0asm");
+    let output = run
+        .command()
+        .args(["torchsnap", "bundle", "--no-build"])
+        .arg(&run.dir)
+        .output()
+        .expect("runs");
+    succeeded(&output);
+    assert!(run.archive().exists());
+    assert!(recorded_calls(&run.sandbox.root).is_empty());
+    let out = text(&output.stdout);
+    assert!(out.contains("demo.torchsnap"), "{out}");
+    assert!(out.contains(&GADGET_PACKAGE_API.track()), "{out}");
+}
+
+#[test]
+fn bundle_without_a_build_takes_the_directory_after_the_flag_or_before_it() {
+    let run = Run::new(
+        &format!("{}.0", GADGET_PACKAGE_API.track()),
+        &stamped_manifest(),
+    );
+    write(&run.component(), b"\0asm");
+    let output = run
+        .command()
+        .arg("bundle")
+        .arg(&run.dir)
+        .arg("--no-build")
+        .output()
+        .expect("runs");
+    succeeded(&output);
+    assert!(run.archive().exists());
+    assert!(recorded_calls(&run.sandbox.root).is_empty());
+}
+
+#[test]
+fn bundle_without_a_build_of_an_unbuilt_gadget_fails_with_the_way_out() {
+    let run = Run::current();
+    let output = run
+        .command()
+        .args(["bundle", "--no-build"])
         .arg(&run.dir)
         .output()
         .expect("runs");
@@ -199,4 +311,67 @@ fn pack_of_an_unbuilt_gadget_fails_with_the_way_out() {
     let err = text(&output.stderr);
     assert!(err.starts_with("error: "), "{err}");
     assert!(err.contains("cargo torchsnap build"), "{err}");
+    assert!(!run.archive().exists());
+    assert!(recorded_calls(&run.sandbox.root).is_empty());
+}
+
+// =========================================================
+// The command line itself
+// =========================================================
+
+#[test]
+fn help_names_build_and_bundle() {
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-torchsnap"))
+        .args(["torchsnap", "--help"])
+        .output()
+        .expect("runs");
+    succeeded(&output);
+    let out = text(&output.stdout);
+    let commands: Vec<&str> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("  "))
+        .filter_map(|line| line.split_whitespace().next())
+        .collect();
+    assert!(commands.contains(&"build"), "{out}");
+    assert!(commands.contains(&"bundle"), "{out}");
+    assert!(out.contains("cargo torchsnap"), "{out}");
+}
+
+#[test]
+fn bundle_help_names_the_no_build_flag() {
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-torchsnap"))
+        .args(["torchsnap", "bundle", "--help"])
+        .output()
+        .expect("runs");
+    succeeded(&output);
+    let out = text(&output.stdout);
+    assert!(out.contains("--no-build"), "{out}");
+}
+
+#[test]
+fn build_takes_no_no_build_flag() {
+    let run = Run::current();
+    let output = run
+        .command()
+        .args(["build", "--no-build"])
+        .arg(&run.dir)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert!(recorded_calls(&run.sandbox.root).is_empty());
+}
+
+#[test]
+fn pack_is_no_subcommand() {
+    let run = Run::current();
+    let output = run
+        .command()
+        .args(["torchsnap", "pack"])
+        .arg(&run.dir)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    let err = text(&output.stderr);
+    assert!(err.contains("unrecognized subcommand 'pack'"), "{err}");
+    assert!(!run.archive().exists());
 }

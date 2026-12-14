@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- For gadget authors: `cargo torchsnap build` builds the gadget's
+  component and stamps its manifest without packing an archive.
+  `cargo torchsnap bundle` builds the gadget and packs it into
+  `<dir>.torchsnap`, and `cargo torchsnap bundle --no-build` packs a
+  gadget that is built already, in place of `cargo torchsnap pack`.
+
 ### Fixed
 
 - The app icon no longer shows thin dark lines where two colours of the

@@ -1,7 +1,7 @@
 [package]
 name = "torchsnap-gadget-tool"
 version = "0.16.0"
-description = "Builds, stamps and packs a Torchsnap gadget: `cargo torchsnap build`"
+description = "Builds and bundles a Torchsnap gadget: `cargo torchsnap build` and `cargo torchsnap bundle`"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"
 license = "MPL-2.0"

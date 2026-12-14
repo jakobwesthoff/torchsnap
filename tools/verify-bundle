@@ -283,7 +283,7 @@ def asset_problem(entry, data):
 
 
 def check_gadget_assets(resources, required_file):
-    """`package-gadget` packs a gadget directory with a blacklist, so an
+    """`bundle-gadget` packs a gadget directory with a blacklist, so an
     archive built without a gitignored data file still passes the build
     and ships without it."""
     gadgets = resources / "gadgets"

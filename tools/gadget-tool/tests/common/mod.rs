@@ -13,6 +13,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
+use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
+use torchsnap_gadget_tool::Options;
 
 pub const MANIFEST: &str = "\
 [gadget]
@@ -28,13 +30,13 @@ clipboard = true
 ";
 
 /// [`MANIFEST`] as `build` leaves it: with the `api` it stamped. `pack`
-/// and `package` do not stamp, so they need a manifest that has it.
+/// and `bundle_built` do not stamp, so they need a manifest that has it.
 pub fn stamped_manifest() -> String {
     MANIFEST.replacen(
         "\n\n[permissions]",
         &format!(
             "\napi = \"{}\"\n\n[permissions]",
-            torchsnap_gadget_manifest::api::GADGET_PACKAGE_API.track()
+            GADGET_PACKAGE_API.track()
         ),
         1,
     )
@@ -214,4 +216,70 @@ pub fn member_bytes(archive: &Path, name: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
     member.read_to_end(&mut bytes).expect("the member reads");
     bytes
+}
+
+/// A gadget project in a sandbox of its own: the fake SDK, the gadget
+/// directory `demo` and the path where the stand-in cargo writes the
+/// component.
+pub struct Project {
+    pub sandbox: Sandbox,
+    pub dir: PathBuf,
+    pub artifact: PathBuf,
+}
+
+impl Project {
+    pub fn new(sdk_version: &str, manifest: &str) -> Self {
+        let sandbox = Sandbox::new();
+        let sdk = fake_sdk(&sandbox.root, sdk_version);
+        let dir = gadget(&sandbox.root, "demo", &sdk, manifest);
+        let artifact = dir.join("target/wasm32-wasip2/release/demo_gadget.wasm");
+        Self {
+            sandbox,
+            dir,
+            artifact,
+        }
+    }
+
+    /// A project whose SDK declares the API of this tool's host.
+    pub fn current(manifest: &str) -> Self {
+        Self::new(&format!("{}.0", GADGET_PACKAGE_API.track()), manifest)
+    }
+
+    /// A project that is built already: the stamped manifest and the
+    /// component in place, so it packs without cargo.
+    pub fn built(manifest: &str) -> Self {
+        let project = Self::current(manifest);
+        write(&project.dir.join("demo_gadget.wasm"), b"\0asm");
+        project
+    }
+
+    /// Options whose cargo builds the component as the real one reports
+    /// it.
+    pub fn options(&self) -> Options {
+        self.options_with(Build::Reports {
+            gadget_dir: &self.dir,
+            artifact: &self.artifact,
+        })
+    }
+
+    pub fn options_with(&self, build: Build<'_>) -> Options {
+        Options {
+            cargo: stub_cargo(&self.sandbox.root, build).into(),
+        }
+    }
+
+    pub fn manifest(&self) -> String {
+        fs::read_to_string(self.dir.join("manifest.toml")).expect("manifest read")
+    }
+
+    pub fn archive(&self) -> PathBuf {
+        self.sandbox.root.join("demo.torchsnap")
+    }
+}
+
+/// The host's gadget API with its minor moved by `offset`, as the version
+/// of a fake SDK.
+pub fn host_api_with_minor(offset: i64) -> String {
+    let minor = i64::from(GADGET_PACKAGE_API.minor) + offset;
+    format!("{}.{minor}.0", GADGET_PACKAGE_API.major)
 }

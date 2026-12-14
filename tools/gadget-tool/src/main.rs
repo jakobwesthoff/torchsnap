@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use torchsnap_gadget_manifest::chain::Chain;
-use torchsnap_gadget_tool::{Options, build, package};
+use torchsnap_gadget_tool::{Options, build, bundle, bundle_built};
 
 #[derive(Parser)]
 #[command(name = "cargo-torchsnap", bin_name = "cargo torchsnap", version)]
@@ -23,26 +23,30 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Build a gadget, stamp its manifest and pack `<dir>.torchsnap`
+    /// Build a gadget's component and stamp its manifest
     ///
     /// Builds the crate in DIR for wasm32-wasip2 in release mode, copies
     /// the component to the path `gadget.wasm` of its manifest.toml names,
     /// writes the gadget API of the SDK the crate resolves into the
-    /// manifest, refuses a manifest Torchsnap would refuse and packs the
-    /// directory.
+    /// manifest and refuses a manifest Torchsnap would refuse.
     Build {
         /// The gadget directory, holding Cargo.toml and manifest.toml
         #[arg(default_value = ".")]
         dir: PathBuf,
     },
 
-    /// Pack an already built gadget into `<dir>.torchsnap`
+    /// Build a gadget and pack it into `<dir>.torchsnap`
     ///
-    /// Checks the manifest as `build` does, requires the component at the
-    /// path `gadget.wasm` names and packs the directory. Cargo does not
-    /// run and the manifest is not changed.
-    Pack {
-        /// The gadget directory, holding manifest.toml and the component
+    /// Does everything `build` does, then packs the directory into
+    /// `<dir>.torchsnap` next to it.
+    Bundle {
+        /// Pack the component that is already built: check the manifest,
+        /// require the component at the path `gadget.wasm` names, run no
+        /// cargo and change no file
+        #[arg(long)]
+        no_build: bool,
+
+        /// The gadget directory, holding Cargo.toml and manifest.toml
         #[arg(default_value = ".")]
         dir: PathBuf,
     },
@@ -55,22 +59,25 @@ fn main() -> ExitCode {
     }
     let outcome = match Cli::parse_from(args).command {
         Command::Build { dir } => build(&dir, &Options::from_environment()).map(|built| {
-            let summary = format!(
-                "Packed {} (gadget API {}, {} members)",
-                built.archive.display(),
-                built.api,
-                built.members.len()
-            );
+            let summary = format!("Built {} (gadget API {})", built.wasm.display(), built.api);
             (summary, built.warnings)
         }),
-        Command::Pack { dir } => package(&dir).map(|packed| {
-            let summary = format!(
-                "Packed {} ({} members)",
-                packed.archive.display(),
-                packed.members.len()
-            );
-            (summary, packed.warnings)
-        }),
+        Command::Bundle { no_build, dir } => {
+            let bundled = if no_build {
+                bundle_built(&dir)
+            } else {
+                bundle(&dir, &Options::from_environment())
+            };
+            bundled.map(|bundled| {
+                let summary = format!(
+                    "Packed {} (gadget API {}, {} members)",
+                    bundled.archive.display(),
+                    bundled.api,
+                    bundled.members.len()
+                );
+                (summary, bundled.warnings)
+            })
+        }
     };
     match outcome {
         Ok((summary, warnings)) => {

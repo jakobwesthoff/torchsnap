@@ -6,9 +6,11 @@
 # gadgets/ is a standalone Rust project that compiles to a .wasm
 # component targeting wasm32-wasip2.
 
-# The loop keys off `manifest.toml` rather than `Cargo.toml` so the
+# The loops key off `manifest.toml` rather than `Cargo.toml` so the
 # shared `gadget-sdk` workspace member (which has a `Cargo.toml` but no
-# gadget manifest) is transparently skipped.
+# gadget manifest) is transparently skipped. Each recipe calls the next
+# through this justfile and the working directory it runs in, so it
+# works from any directory the caller names.
 
 BUNDLED_DIR := "target/bundled-gadgets"
 
@@ -19,32 +21,35 @@ build-gadgets:
     for dir in gadgets/*/; do
         if [ -f "$dir/manifest.toml" ]; then
             name=$(basename "$dir")
-            just build-gadget "$name"
+            "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . build-gadget "$name"
+        fi
+    done
+
+# Build and pack all WASM gadgets
+bundle-gadgets:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for dir in gadgets/*/; do
+        if [ -f "$dir/manifest.toml" ]; then
+            name=$(basename "$dir")
+            "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . bundle-gadget "$name"
         fi
     done
 
 # `cargo torchsnap build` (tools/gadget-tool) builds the crate for
 # `wasm32-wasip2`, copies the component to the path the manifest's
 # `wasm` names, writes the gadget API of the SDK the crate resolves into
-# the manifest, refuses a manifest the host would refuse and packs
-# `gadgets/<name>.torchsnap`. Authors outside this repository run the
-# same command, installed with `cargo install --git`.
+# the manifest and refuses a manifest the host would refuse. Authors
+# outside this repository run the same command, installed with
+# `cargo install --git`.
 
 # Build a single WASM gadget by name
 build-gadget name:
-    #!/usr/bin/env bash
-    set -euo pipefail
-
-    # The bangs gadget ships its gitignored bang database as the offline
-    # fallback; `tools/verify-bundle` fails a bundle without it.
-    if [ "{{ name }}" = "bangs" ]; then
-        just ensure-bang-data
-    fi
-
     cargo run --quiet --manifest-path "{{ justfile_directory() }}/Cargo.toml" \
         -p torchsnap-gadget-tool --bin cargo-torchsnap -- build "gadgets/{{ name }}"
 
-# Package a gadget directory into a .torchsnap zip archive.
+# `cargo torchsnap bundle` does what `cargo torchsnap build` does and
+# packs `gadgets/<name>.torchsnap`.
 #
 # **Blacklist semantics**: every file under the gadget directory is
 # included by default, except the build inputs `target/`, `Cargo.toml`,
@@ -52,15 +57,21 @@ build-gadget name:
 # and any `*.torchsnap` file. New manifest features that reference additional
 # files (SQL migrations, asset bundles, fixture data) work without a
 # change here, and no file the runtime loader expects is left out
-# silently. The tool checks the manifest as `build-gadget` does and
-# needs the component at the path the manifest names.
+# silently.
 
-# Package a gadget directory into a .torchsnap zip archive
-package-gadget name:
+# Build a single WASM gadget by name and pack it into gadgets/<name>.torchsnap
+bundle-gadget name:
     #!/usr/bin/env bash
     set -euo pipefail
+
+    # The bangs archive ships its gitignored bang database as the offline
+    # fallback; `tools/verify-bundle` fails a bundle without it.
+    if [ "{{ name }}" = "bangs" ]; then
+        "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . ensure-bang-data
+    fi
+
     cargo run --quiet --manifest-path "{{ justfile_directory() }}/Cargo.toml" \
-        -p torchsnap-gadget-tool --bin cargo-torchsnap -- pack "gadgets/{{ name }}"
+        -p torchsnap-gadget-tool --bin cargo-torchsnap -- bundle "gadgets/{{ name }}"
 
 # Stage the curated set of bundled WASM gadgets into
 # `target/bundled-gadgets/` so `tools/bundle-app` can copy them
@@ -113,11 +124,11 @@ stage-bundled-gadgets:
         fi
     done
 
-    # Build each listed gadget, then stage the archives.
-    # `build-gadget` is idempotent and handles WASM + packaging.
+    # Bundle each listed gadget, then stage the archives.
+    # `bundle-gadget` is idempotent and handles WASM + packaging.
     archives=()
     for id in "${ids[@]}"; do
-        just build-gadget "$id"
+        "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . bundle-gadget "$id"
         archives+=("gadgets/$id.torchsnap")
     done
     tools/stage-bundled-archives "$stage" "${archives[@]}"

@@ -10,7 +10,6 @@ import http.server
 import json
 import os
 import pathlib
-import re
 import shutil
 import subprocess
 import tempfile
@@ -135,14 +134,6 @@ class EnsureBangDataTest(BangDataTest):
     def test_a_failed_download_fails_the_recipe(self):
         self.server.status = 500
         self.assertNotEqual(self.recipe("ensure-bang-data").returncode, 0)
-
-
-class BuildGadgetTest(unittest.TestCase):
-    def test_building_the_bangs_gadget_ensures_its_data_first(self):
-        source = (REPO / "just/gadgets.just").read_text()
-        match = re.search(r'if \[ "\{\{ name \}\}" = "bangs" \]; then\n\s+just ensure-bang-data\n\s+fi', source)
-        self.assertIsNotNone(match)
-        self.assertLess(match.start(), source.index("cargo build --manifest-path"))
 
 
 if __name__ == "__main__":
