@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import xml.etree.ElementTree as ET
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
 QMP = REPO / "tools/linux-vm/qmp"
@@ -285,6 +286,26 @@ class VmScriptCase(unittest.TestCase):
     def test_click_needs_numeric_coordinates(self):
         result = self.run_vm("click", "left", "top")
         self.assertEqual(result.returncode, 2)
+
+
+class XfceKickstartCase(unittest.TestCase):
+    """The power settings the XFCE kickstart part writes for xfce4-power-manager."""
+
+    def power_manager_properties(self):
+        kickstart = (REPO / "tools/linux-vm/kickstart/desktop-xfce.ks").read_text()
+        start = kickstart.index("xfce4-power-manager.xml <<'XML'\n")
+        body = kickstart[kickstart.index("\n", start) + 1 :]
+        channel = ET.fromstring(body[: body.index("\nXML\n")])
+        return {
+            prop.get("name"): prop.get("value")
+            for prop in channel.iter("property")
+            if prop.get("value") is not None
+        }
+
+    def test_the_guest_never_sleeps_on_inactivity(self):
+        # xfce4-power-manager reads `inactivity-on-ac` as minutes and
+        # treats only 0 as "never" (xfpm-manager.c of 4.20.0).
+        self.assertEqual(self.power_manager_properties()["inactivity-on-ac"], "0")
 
 
 if __name__ == "__main__":

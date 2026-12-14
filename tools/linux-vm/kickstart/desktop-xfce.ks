@@ -28,7 +28,8 @@ autologin-session=xfce
 LIGHTDM
 
 # No blanking, no DPMS, no suspend. xfce4-power-manager reads this
-# system default until the account sets its own value.
+# system default until the account sets its own value. It reads
+# `inactivity-on-ac` as minutes until the system sleeps, 0 meaning never.
 mkdir -p /etc/xdg/xfce4/xfconf/xfce-perchannel-xml
 cat > /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml <<'XML'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -38,7 +39,7 @@ cat > /etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml <<'XML'
     <property name="blank-on-ac" type="int" value="0"/>
     <property name="dpms-on-ac-sleep" type="uint" value="0"/>
     <property name="dpms-on-ac-off" type="uint" value="0"/>
-    <property name="inactivity-on-ac" type="uint" value="14"/>
+    <property name="inactivity-on-ac" type="uint" value="0"/>
     <property name="lock-screen-suspend-hibernate" type="bool" value="false"/>
   </property>
 </channel>
