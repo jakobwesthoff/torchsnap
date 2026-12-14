@@ -77,6 +77,8 @@ struct GalleryScene {
     /// the scene lowers the limit to show a picture that waits for its
     /// turn.
     decode_budget: Option<u64>,
+    /// Which Snappy stands on the card, and how.
+    figure: FigureSpec,
 }
 
 /// A pointer at a place of the card, in points from the card's top left
@@ -112,6 +114,7 @@ impl GalleryScene {
             keystrokes: &[],
             pointer: None,
             decode_budget: None,
+            figure: FigureSpec::DEFAULT,
         }
     }
 
@@ -132,6 +135,11 @@ impl GalleryScene {
     /// the view.
     const fn pressing(self, keystrokes: &'static [&'static str]) -> Self {
         Self { keystrokes, ..self }
+    }
+
+    /// The scene with `figure` on the card instead of the plain Snappy.
+    const fn with_figure(self, figure: FigureSpec) -> Self {
+        Self { figure, ..self }
     }
 }
 
@@ -275,7 +283,7 @@ fn picture(appearance: WindowAppearance, scene: &GalleryScene) -> RgbaImage {
     let radius_in_drive = Rc::clone(&radius);
     let card_bounds = Rc::new(Cell::new(None));
     let card_bounds_in_drive = Rc::clone(&card_bounds);
-    let snappy = Figure::load(FigureSpec::DEFAULT);
+    let snappy = Figure::load(scene.figure);
     let shown = snappy.prepared.clone();
     let window = capture(Scene::new(
         size(px(WINDOW_WIDTH), px(unplaced_window_height())),
@@ -635,6 +643,27 @@ const GADGET_DICTIONARY: GalleryScene =
         super::dictionary::tree(super::dictionary::DictScene::Laufen)
     });
 
+// =========================================================
+// The showcase picture
+// =========================================================
+//
+// The three windows of the picture in `assets/showcase/`, each with its
+// own costume of Snappy.
+
+/// The Dictionary's view for `dict werwolf`, with the werewolf on it.
+const SHOWCASE_DICTIONARY: GalleryScene =
+    GalleryScene::new("showcase-dictionary", "dict werwolf", "dict ", || {
+        super::dictionary::tree(super::dictionary::DictScene::Werwolf)
+    })
+    .with_figure(FigureSpec::new("werewolf", MascotMode::Center));
+
+/// The app search in front of the picture, with the torch bearer on it.
+#[test]
+#[ignore = "writes the showcase's app search picture; `just docs-gallery` runs it"]
+fn docs_gallery_showcase_app_launcher() {
+    rows::write(&rows::SHOWCASE_APP_LAUNCHER);
+}
+
 site_tests! {
     docs_gallery_site_launcher => rows::LAUNCHER,
     docs_gallery_site_mascot_cosplay => rows::MASCOT_COSPLAY,
@@ -685,6 +714,15 @@ macro_rules! view_height_tests {
     };
 }
 
+/// The Emoji Picker's window of the showcase picture in
+/// `assets/showcase/`, which the picture's own HTML places beside the
+/// other windows.
+#[test]
+#[ignore = "writes the showcase's emoji picture; `just docs-gallery` runs it"]
+fn docs_gallery_showcase_emoji_picker() {
+    views::write_in_gallery(&views::SHOWCASE_EMOJI_PICKER);
+}
+
 view_height_tests! {
     docs_gallery_view_height_emoji_few => views::VIEW_HEIGHT_EMOJI_FEW,
     docs_gallery_view_height_calculator_fresh => views::VIEW_HEIGHT_CALCULATOR_FRESH,
@@ -724,6 +762,7 @@ web_tests! {
 
 gallery_tests! {
     docs_gallery_gadget_dictionary => GADGET_DICTIONARY,
+    docs_gallery_showcase_dictionary => SHOWCASE_DICTIONARY,
     docs_gallery_primitives_div => primitives::DIV,
     docs_gallery_primitives_div_grid => primitives::DIV_GRID,
     docs_gallery_primitives_icon => primitives::ICON,

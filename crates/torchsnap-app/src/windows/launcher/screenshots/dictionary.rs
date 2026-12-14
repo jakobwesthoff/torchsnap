@@ -34,6 +34,9 @@ pub(super) enum DictScene {
     Run,
     /// A list that ends in the row that says there are more hits.
     MoreHits,
+    /// The list with detail for `dict werwolf`, the werewolf Snappy's
+    /// window in the showcase picture.
+    Werwolf,
 }
 
 impl DictScene {
@@ -44,6 +47,7 @@ impl DictScene {
             DictScene::NoHit => "dict qxzvt",
             DictScene::Run => "dict run",
             DictScene::MoreHits => "dict s",
+            DictScene::Werwolf => "dict werwolf",
             _ => "dict laufen",
         }
     }
@@ -63,7 +67,9 @@ pub(super) fn tree(scene: DictScene) -> Tree {
         DictScene::ImportFailed => import_failed(),
         DictScene::Hint => hint(),
         DictScene::NoHit => no_hit(),
-        DictScene::Laufen | DictScene::Run | DictScene::MoreHits => results(scene),
+        DictScene::Laufen | DictScene::Run | DictScene::MoreHits | DictScene::Werwolf => {
+            results(scene)
+        }
     }
 }
 
@@ -71,6 +77,7 @@ fn entries_of(scene: DictScene) -> Vec<Entry> {
     match scene {
         DictScene::Run => run(),
         DictScene::MoreHits => many(),
+        DictScene::Werwolf => werwolf(),
         _ => laufen(),
     }
 }
@@ -122,6 +129,7 @@ const INTRANSITIVE: Option<(&str, &str)> = Some(("intr. verb", "intransitive ver
 const TRANSITIVE: Option<(&str, &str)> = Some(("tr. verb", "transitive verb"));
 const VERB: Option<(&str, &str)> = Some(("verb", "verb"));
 const ADJECTIVE: Option<(&str, &str)> = Some(("adj.", "adjective"));
+const PLURAL: Option<(&str, &str)> = Some(("plural", "plural"));
 
 impl Entry {
     fn matched_head(&self) -> &'static str {
@@ -185,6 +193,44 @@ fn entry_of(key: &'static str, side: Side, german: &'static str, english: &'stat
         forms: &[],
         phrases: &[],
     }
+}
+
+/// The four hits of `werwolf`, in the order the gadget's search returns
+/// them on the 2026-12-03 file. The second hit matches inside
+/// `Werwolf-Syndrom`; the last is the plural part of the first line.
+fn werwolf() -> Vec<Entry> {
+    vec![
+        Entry {
+            grammar: MASCULINE,
+            forms: &[("Werwölfe", "werewolves; werwolves")],
+            ..entry_of("werwolf", Side::German, "Werwolf", "werewolf; werwolf")
+        },
+        Entry {
+            german_comment: "(Hypertrichosis)",
+            grammar: NEUTER,
+            labels: &[("ugs.", REGISTER), ("med.", SUBJECT)],
+            ..entry_of(
+                "werwolf-syndrom",
+                Side::German,
+                "übermäßige Körperbehaarung; Überbehaarung; Ambras-Syndrom; Werwolf-Syndrom; Hypertrichose",
+                "hypertrichosis; hypertrichiasis; Ambras syndrome; werewolf syndrome; pilosis",
+            )
+        },
+        Entry {
+            grammar: MASCULINE,
+            labels: &[("lit.", SUBJECT)],
+            ..entry_of("werwolfmensch", Side::German, "Werwolfmensch", "wolfman")
+        },
+        Entry {
+            grammar: PLURAL,
+            ..entry_of(
+                "werwolf-plural",
+                Side::German,
+                "Werwölfe",
+                "werewolves; werwolves",
+            )
+        },
+    ]
 }
 
 fn laufen() -> Vec<Entry> {
@@ -450,14 +496,21 @@ fn laufen_phrases() -> &'static [(&'static str, &'static str)] {
 // =========================================================
 
 /// The UTF-16 offsets of the first place `word` stands in `title`,
-/// ignoring case, for the row's highlights.
+/// ignoring case, for the row's highlights. An umlaut in the title
+/// matches its plain vowel, as the gadget's fold lets `werwolf` find
+/// `Werwölfe`.
 fn highlights(title: &str, word: &str) -> Vec<u32> {
     let wanted: Vec<char> = word.chars().flat_map(char::to_lowercase).collect();
     let chars: Vec<char> = title.chars().collect();
     if wanted.is_empty() || wanted.len() > chars.len() {
         return Vec::new();
     }
-    let lowered = |c: &char| c.to_lowercase().next();
+    let lowered = |c: &char| match c.to_lowercase().next() {
+        Some('ä') => Some('a'),
+        Some('ö') => Some('o'),
+        Some('ü') => Some('u'),
+        other => other,
+    };
     let Some(start) = (0..=chars.len() - wanted.len()).find(|&at| {
         chars[at..at + wanted.len()]
             .iter()
@@ -956,3 +1009,7 @@ fn many() -> Vec<Entry> {
         word("s-schaf", "Schaf", "sheep", NEUTER),
     ]
 }
+
+#[cfg(test)]
+#[path = "dictionary_tests.rs"]
+mod tests;

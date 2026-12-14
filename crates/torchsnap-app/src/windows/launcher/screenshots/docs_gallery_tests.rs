@@ -951,6 +951,26 @@ fn the_dictionary_scene_types_the_prefix_of_the_gadget_and_its_query() {
     );
 }
 
+#[test]
+fn the_showcase_dictionary_scene_is_a_view_the_host_accepts() {
+    let tree = (SHOWCASE_DICTIONARY.tree)();
+
+    let checked = checked_with_markdown(&tree);
+
+    assert!(checked.is_ok(), "{:?}", checked.err());
+}
+
+#[test]
+fn the_showcase_dictionary_scene_types_the_prefix_of_the_gadget_and_its_query() {
+    assert_eq!(SHOWCASE_DICTIONARY.name, "showcase-dictionary");
+    assert_eq!(SHOWCASE_DICTIONARY.query, "dict werwolf");
+    assert!(
+        SHOWCASE_DICTIONARY
+            .query
+            .starts_with(SHOWCASE_DICTIONARY.prefix)
+    );
+}
+
 // =========================================================
 // The website's pictures
 // =========================================================

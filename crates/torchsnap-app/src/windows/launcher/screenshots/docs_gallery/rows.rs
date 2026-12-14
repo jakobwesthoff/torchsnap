@@ -180,6 +180,14 @@ pub(super) const GADGET_APP_LAUNCHER: RowsScene = RowsScene::native(
     Some(SYSTEM_ICONS),
 );
 
+/// The app search for `app` in front of the showcase picture in
+/// `assets/showcase/`, with the torch bearer on it.
+pub(super) const SHOWCASE_APP_LAUNCHER: RowsScene = RowsScene {
+    name: "showcase-app-launcher",
+    ..GADGET_APP_LAUNCHER
+}
+.with_figure(FigureSpec::new("torch-raised", MascotMode::Center));
+
 pub(super) const GADGET_SYSTEM_PREFERENCES: RowsScene = RowsScene::native(
     "gadget-system-preferences",
     "sound",

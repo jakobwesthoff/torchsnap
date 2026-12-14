@@ -1,0 +1,57 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* The showcase picture, 1640 x 1000. Type, colours and copy follow the
+     torchsnap.app hero. Every window is a render of the docs gallery with
+     its Snappy on it, so the picture shows what GPUI draws. */
+  @font-face { font-family: "Inter"; src: url("Inter-Variable.woff2") format("woff2"); font-weight: 100 900; }
+  :root { --surface: #1c1c1e; --text: #ffffff; --secondary: #a1a1aa; --accent: #ff6900; }
+  * { margin: 0; box-sizing: border-box; }
+  html, body { width: 1640px; height: 1000px; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(ellipse 900px 520px at 8% 0%, color-mix(in srgb, var(--accent) 13%, transparent), transparent 62%),
+      radial-gradient(ellipse 1000px 520px at 72% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+      var(--surface);
+    color: var(--text); font-family: "Inter", sans-serif; position: relative;
+  }
+  .brand { position: absolute; left: 84px; top: 72px; display: flex; align-items: center; gap: 14px;
+    font-size: 34px; font-weight: 600; letter-spacing: -0.02em; }
+  .brand img { width: 56px; height: 56px; object-fit: contain; }
+  .eyebrow { position: absolute; left: 88px; top: 330px; font-size: 19px; font-weight: 600;
+    letter-spacing: 0.22em; color: var(--accent); }
+  h1 { position: absolute; left: 82px; top: 366px; font-size: 92px; font-weight: 600;
+    line-height: 1.04; letter-spacing: -0.035em; }
+  h1 span { color: var(--accent); }
+  .lede { position: absolute; left: 88px; top: 580px; width: 560px; font-size: 32px;
+    line-height: 1.4; color: var(--secondary); }
+  .facts { position: absolute; left: 88px; bottom: 84px; font-size: 21px; line-height: 1.6; color: var(--secondary); }
+  .facts b { color: var(--text); font-weight: 600; }
+
+  /* The renders are 1360 px wide, with the Snappy above the card. Each
+     `top` puts the card's top edge where the layout wants it: the
+     dictionary's at 230, the emoji picker's at 150 and the app search's
+     at 461, less the render's rows above the card at the window's scale.
+     The back windows and their Snappys are dimmed together. */
+  .window { position: absolute; display: block; }
+  .dictionary { left: 650px; top: 95px; width: 560px;
+    filter: brightness(.72) drop-shadow(0 18px 40px rgb(0 0 0 / .55)); }
+  .emoji { left: 1030px; top: 23px; width: 540px;
+    filter: brightness(.72) drop-shadow(0 18px 40px rgb(0 0 0 / .55)); }
+  .search { left: 760px; top: 309px; width: 700px;
+    filter: drop-shadow(0 26px 50px rgb(0 0 0 / .6)); }
+</style>
+</head>
+<body>
+  <div class="brand"><img src="../mascot/snappy-original-384.webp" alt="">Torchsnap</div>
+  <p class="eyebrow">LIGHT · FIND · LAUNCH</p>
+  <h1>Strike a key,<br><span>light the way.</span></h1>
+  <p class="lede">The keyboard-first launcher.</p>
+  <p class="facts"><b>Drawn with GPUI.</b> Gadgets run sandboxed<br>as WebAssembly components.</p>
+  <img class="window dictionary" src="windows/dictionary.png" alt="">
+  <img class="window emoji" src="windows/emoji-picker.png" alt="">
+  <img class="window search" src="windows/app-launcher.png" alt="">
+</body>
+</html>

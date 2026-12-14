@@ -114,6 +114,16 @@ pub(super) const GADGET_CLIPBOARD_MANAGER: ViewScene = ViewScene {
     figure: FigureSpec::DEFAULT,
 };
 
+/// The Emoji Picker for `:happy`, with the dinosaur on it, for the
+/// showcase picture in `assets/showcase/`. Every emoji it shows has a
+/// glyph in Apple Color Emoji on macOS 27.
+pub(super) const SHOWCASE_EMOJI_PICKER: ViewScene = ViewScene {
+    name: "showcase-emoji-picker",
+    query: ":happy",
+    figure: FigureSpec::new("dino-kigurumi", MascotMode::Center),
+    ..GADGET_EMOJI_PICKER
+};
+
 // =========================================================
 // The view's height (ADR 71)
 // =========================================================
