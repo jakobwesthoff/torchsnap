@@ -216,4 +216,4 @@ ensure-bang-data:
 
 # Rebuild the Linux app icon (SVG and PNG sizes) in packaging/linux/icons/ from the app icon
 app-icon-linux:
-    tools/build-linux-icon
+    tools/build-linux-icon --source "assets/app-icon/{{ app_icon }}/{{ app_icon }}.svg"

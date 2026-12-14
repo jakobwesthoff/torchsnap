@@ -9,6 +9,7 @@
 import importlib.machinery
 import importlib.util
 import pathlib
+import re
 import shutil
 import struct
 import tempfile
@@ -33,6 +34,16 @@ png_check = load("png_check", "png-check")
 
 SVG = "{http://www.w3.org/2000/svg}"
 TRACKED = REPO / "packaging/linux/icons"
+
+
+def app_icon_source():
+    """The SVG of the candidate that `app_icon` in `just/assets.just`
+    names, which `just app-icon-linux` builds the tracked icon from."""
+    recipes = (REPO / "just/assets.just").read_text()
+    match = re.search(r'^app_icon := "([^"]+)"$', recipes, re.MULTILINE)
+    assert match, "just/assets.just names no app_icon"
+    name = match.group(1)
+    return REPO / "assets/app-icon" / name / f"{name}.svg"
 
 
 def read_rgba(path):
@@ -88,7 +99,7 @@ class ShapedSvgTest(unittest.TestCase):
 class TrackedIconTest(unittest.TestCase):
     def test_the_tracked_svg_is_what_the_tool_makes_of_the_app_icon(self):
         tracked = TRACKED / "scalable/apps/app.torchsnap.svg"
-        self.assertEqual(tracked.read_text(), icon.shaped_svg(icon.SOURCE.read_text()))
+        self.assertEqual(tracked.read_text(), icon.shaped_svg(app_icon_source().read_text()))
 
     def test_every_size_is_tracked_with_its_own_pixel_size(self):
         for size in icon.SIZES:
@@ -110,12 +121,22 @@ class TrackedIconTest(unittest.TestCase):
         self.assertEqual(alpha_at(rows, 128, 20), 255)
 
 
+class SourceArgumentTest(unittest.TestCase):
+    def test_the_tool_refuses_to_run_without_a_source(self):
+        # The source follows `app_icon`, which only the recipe knows, so
+        # the tool has no default that could fall behind it.
+        with tempfile.TemporaryDirectory() as scratch, self.assertRaises(SystemExit):
+            icon.main(["--out", scratch])
+
+
 @unittest.skipIf(shutil.which("rsvg-convert") is None, "rsvg-convert is not installed")
 class RenderTest(unittest.TestCase):
     def test_the_tool_writes_the_theme_layout(self):
         with tempfile.TemporaryDirectory() as scratch:
             out = pathlib.Path(scratch)
-            self.assertEqual(icon.main(["--out", str(out)]), 0)
+            self.assertEqual(
+                icon.main(["--source", str(app_icon_source()), "--out", str(out)]), 0
+            )
             self.assertTrue((out / "scalable/apps/app.torchsnap.svg").is_file())
             for size in icon.SIZES:
                 width, height, _ = read_rgba(out / f"{size}x{size}/apps/app.torchsnap.png")

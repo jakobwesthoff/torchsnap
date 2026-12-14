@@ -4,7 +4,10 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #
-# Build the Linux app icon from the app icon's SVG (ADR 0029).
+# Build the Linux app icon from the app icon's SVG (ADR 0029). The
+# source is the full-bleed SVG of the candidate that `app_icon` in
+# `just/assets.just` names, the same candidate the macOS icon compiles
+# from. `just app-icon-linux` passes it.
 #
 # The app icon is a full-bleed square, because macOS applies its own
 # tile shape. Linux desktops show the file as it is, so the icon here
@@ -26,7 +29,7 @@
 # not on every build.
 #
 # Usage:
-#   tools/build-linux-icon [--source <icon.svg>] [--out packaging/linux/icons]
+#   tools/build-linux-icon --source <icon.svg> [--out packaging/linux/icons]
 #
 
 import argparse
@@ -37,7 +40,6 @@ import subprocess
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
-SOURCE = REPO / "assets/app-icon/aurora-rise/aurora-rise.svg"
 OUT = REPO / "packaging/linux/icons"
 ICON_NAME = "app.torchsnap"
 
@@ -95,7 +97,7 @@ def build(source, out):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("--source", type=pathlib.Path, default=SOURCE)
+    parser.add_argument("--source", type=pathlib.Path, required=True)
     parser.add_argument("--out", type=pathlib.Path, default=OUT)
     args = parser.parse_args(argv)
     try:
