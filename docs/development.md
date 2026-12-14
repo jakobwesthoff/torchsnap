@@ -75,8 +75,10 @@ its own:
 
 You won't need `cargo-component`, which many WebAssembly tutorials use.
 For `wasm32-wasip2`, cargo already builds a component, and our SDK
-generates the bindings from the WIT itself. To check or format the WIT,
-we use `wasm-tools`.
+generates the bindings from the WIT itself. We dropped `cargo-component`
+early on because it pins its own, older wit-bindgen, and that clashed
+with the version our SDK uses. To check or format the WIT, we use
+`wasm-tools`.
 
 Day to day, you rarely call cargo for a build yourself: the recipes below
 build what you need. And if you ever want a clean slate, `just clean`
