@@ -1,57 +1,70 @@
 # torchsnap-test-support
 
-Test helpers that more than one Torchsnap crate needs. Only tests use it:
-a crate lists it under `[dev-dependencies]`, never under `[dependencies]`,
-and `tests/architecture/dependencies.rs` of `torchsnap-architecture` fails the build
-if a normal dependency names it.
+This crate holds test helpers that more than one Torchsnap crate needs. It
+depends on no other Torchsnap crate, so every crate can use it in its
+tests. You'll end up here when a test needs to read log records, make a
+file operation fail, or share a compiled gadget with other tests.
 
-## How it works
+## How it fits together
 
-A process has one logger and the test harness runs tests in parallel
-threads. `log_capture` installs one logger for the whole test binary. It
-keeps the records of the Torchsnap crates (targets that start with
-`torchsnap_`) and hands each test only the records its own thread logged.
-Records of other crates are dropped, because wasmtime emits trace records
-by the million while a test compiles a component.
+Only tests use this crate. A crate lists it under `[dev-dependencies]`,
+never under `[dependencies]`, and the architecture test fails when a normal
+dependency names it.
 
-`ReadOnlyDir` makes a directory read-only for the length of a test, so a
-test can make a delete fail. It gives the permissions back when dropped,
-so the temporary directory can still be removed.
+```toml
+[dev-dependencies]
+torchsnap-test-support = { path = "../torchsnap-test-support" }
+```
 
-`compile_cache::dir_for` gives the tests of gadget bridges one compile-cache
-directory per WASM content, under `test-compile-cache` next to the `deps`
-directory of the running test executable. A bridge writes the compiled
-component to its cache directory, and a directory of its own per test would
-compile the same fixture into a new file each time. The caller's closure
-compiles the content into the directory once per process, under a lock per
-content, before the first test gets the path. A cache directory holds one
-content, because a cache removes the other compiled files in its
-directory.
+The crate has four helpers.
 
-## Getting started
+`log_capture` lets a test assert on the log records its code wrote. A
+process has one logger, and the test harness runs tests in parallel
+threads. So `capture` installs one logger for the whole test binary and
+hands each test only the records its own thread logged. The logger keeps
+records whose target starts with `torchsnap_` and drops the rest, since
+wasmtime emits trace records by the million while a test compiles a
+component.
 
-1. Add the crate as a dev-dependency.
+```rust
+let records = torchsnap_test_support::log_capture::capture(|| {
+    assert_eq!(rig.machine.install(Some("0.12.0")), InstallOutcome::Failed);
+});
+assert_eq!(records[0].level, log::Level::Error);
+assert_eq!(records[0].threads, ["update:0.12.0"]);
+```
 
-   ```toml
-   [dev-dependencies]
-   torchsnap-test-support = { path = "../torchsnap-test-support" }
-   ```
+A captured record also carries its target, its message and the gadget it
+names.
 
-2. Wrap the code under test in `capture` and assert on the records.
+`ReadOnlyDir` makes a directory read-only while it lives, so a test can
+make a delete fail. When it's dropped, it makes the directory writable
+again, so the temporary directory can still be removed. It exists on Unix
+only.
 
-   ```rust
-   use torchsnap_test_support::log_capture::capture;
+`compile_cache::dir_for` lets the tests of gadget bridges share compiled
+gadgets. A bridge compiles its gadget's WASM on first use and writes the
+result to a cache directory. Without this helper, every test would compile
+the same fixture again into a directory of its own. `dir_for` hands out one
+directory per WASM content, below the target directory, and runs your
+closure once per process to compile the content into it.
 
-   let records = capture(|| cache.cleanup("weather", &HashSet::new()));
-   assert!(records.iter().any(|record| record.level == log::Level::Warn));
-   ```
+`stack_serial` is a lock for tests that resolve a console stack or expect a
+capture of one. A resolution in another test would make the capture
+decline.
 
-3. Make a failure happen by locking a directory.
+## Making a change
 
-   ```rust
-   let _locked = torchsnap_test_support::ReadOnlyDir::new(shard);
-   ```
+A new helper belongs here only if it needs no types of another Torchsnap
+crate. A helper that does goes behind a `test-support` feature of the crate
+that owns the types, as `torchsnap-base` and `torchsnap-storage` do. Only
+dev-dependencies may turn such a feature on. `just lint` checks that for
+the crates listed in `lint-workspace-test-features` in
+`just/workspace.just`.
 
-Helpers that need types of another Torchsnap crate do not live here, since
-this crate depends on none. They sit behind a `test-support` feature of
-the crate that owns the types.
+## Further reading
+
+- The rule that keeps this crate a dev-dependency is
+  `test_support_users` in
+  [`tests/architecture/dependencies.rs`](../torchsnap-architecture/tests/architecture/dependencies.rs)
+  of `torchsnap-architecture`.

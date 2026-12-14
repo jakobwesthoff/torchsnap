@@ -1,53 +1,55 @@
-# Minimal Test Gadget Fixture
+# The minimal test gadget
 
-Test-only WASM gadget used by the Rust test suite in
-`src-tauri/src/wasm/runtime.rs` and `src-tauri/src/wasm/bridge.rs`.
+This directory holds a test gadget: a WASM component that implements
+every export of the gadget world and does as little as it can in each.
+The runtime and gadget host tests use it where they need a real component
+without behaviour of its own. You'll end up here when you change the WIT
+world, or when a test of yours needs a component to load.
 
-## What it is
+## How the tests use it
 
-A standalone `wasm32-wasip2` crate that implements every guest export of
-the shared WIT world (`lifecycle`, `gadget-events`, `search`) with a
-no-op body. It exists solely to give the bridge / runtime tests a real,
-compilable component they can instantiate and call into without
-triggering any meaningful guest logic.
+The tests load the committed `minimal_gadget.wasm`, not the source. Some
+embed it with `include_bytes!` and compile it directly. Others open this
+directory as a gadget source, or copy `manifest.toml` and the `.wasm` into
+a temporary gadget directory, so they get a component together with its
+manifest. Its users are the unit tests of `torchsnap-gadget-runtime` and
+the gadget loader tests of `torchsnap-gadget-host`.
 
-The canonical artifact consumed by tests is the committed
-`minimal_gadget.wasm` sitting next to this README. Tests load it either
-via `include_bytes!` (for raw bytes passed to `WasmRuntime::compile`) or
-by pointing a `DirectorySource` at this directory (for end-to-end
-bridge construction tests that need a real `GadgetSource` + manifest).
+`src/lib.rs` binds the WIT world under `gadgets/gadget-sdk/wit/` with
+`wit-bindgen` directly, without the SDK. `enable` writes one log record,
+so a test can follow a gadget's log call from the import to the console.
+Every other export answers with an empty result or an error.
 
-## When to rebuild
+## When to rebuild it
 
-Rebuild this fixture whenever:
-
-- The shared WIT world at `wit/torchsnap-gadget.wit` changes in a way
-  that invalidates the existing guest bindings
-- You update `wit-bindgen` in this crate's `Cargo.toml`
-
-Tests that fail with a cryptic "WIT mismatch" error typically mean the
-committed `.wasm` was built against an older WIT world.
-
-## How to rebuild
-
-From the repository root:
+The `.wasm` needs a rebuild after a change to the WIT world, to
+`src/lib.rs`, or to the `wit-bindgen` version in `Cargo.toml`. A new
+gadget API version is such a change too, and it also changes the `api`
+line of `manifest.toml`. From the repository root:
 
 ```sh
 just build-test-fixtures
 ```
 
-This recipe compiles the crate against `wasm32-wasip2`, copies the
-artifact to `minimal_gadget.wasm` in this directory, and does the same
-for the companion `failing-enable-gadget/` fixture.
+The recipe builds every fixture under `tests/fixtures/` that has a
+`Cargo.toml`, for `wasm32-wasip2`, and copies each component to the file
+its manifest names. The rebuilt `.wasm` belongs in the same commit as the
+change that needed it. `just test-affected torchsnap-gadget-runtime` then
+runs every test that loads it, the gadget host's included.
 
-CI does not compile fixtures — it runs the Rust test suite against the
-committed `.wasm`. Rebuilds are a human responsibility gated behind
-`just build-test-fixtures`, and the updated `.wasm` must be committed
-alongside any change that requires it.
+`../loop-at-start/` is a copy of this component with a start function
+added by hand. It has no `Cargo.toml`, so the recipe skips it, and its
+README says how to make it again after this component changes its WIT
+version.
 
-## Why the artifact is committed
+## Why the `.wasm` is committed
 
-Committing the `.wasm` means the Rust test suite has no `wasm32-wasip2`
-toolchain dependency — `cargo test -p torchsnap` runs with just the host
-toolchain. Building the fixture is an explicit developer action, not an
-implicit test-time step.
+The tests read the component as a file, and neither `just test` nor CI
+builds the fixtures. So the `.wasm` in the repository is what every test
+run loads, on every machine, and a fixture changes only when someone
+rebuilds it on purpose.
+
+## Further reading
+
+- The [torchsnap-gadget-runtime README](../../../README.md) explains the
+  runtime these tests exercise.

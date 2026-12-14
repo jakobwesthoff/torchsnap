@@ -1,56 +1,82 @@
 # torchsnap-storage
 
-Two kinds of storage for the host and for gadgets: sharded files keyed by
-hash, and SQLite databases.
+This crate is where Torchsnap keeps data on disk. It has two kinds of
+storage: files named by a hash, and SQLite databases. The host uses both
+for its own caches and stores, and every gadget with a database gets one
+through this crate. You'll end up here when you change how a database is
+opened or limited, or how stored files are laid out.
 
-## How it works
+## How it fits together
 
-`FileStorage` keeps blobs below a base directory in a two-level layout,
-`<2-hex-prefix>/<full-hash>.<ext>`, so no directory grows flat. A
-`StorageKey` wraps a blake3 hex hash, so a raw string cannot stand in for a
-key.
+`FileStorage` keeps blobs below a base directory. A file's path is
+`<first two hex digits>/<full hash>.<ext>`, so no single directory grows
+large. The key is a `StorageKey`, which wraps a blake3 hash in hex, so a
+raw string can't stand in for one. The icon cache and the favicon store in
+`torchsnap-gadget-services` use it, as does the built-in clipboard manager.
 
-`SqlStorage` wraps one SQLite database with WAL pragmas and migrations. Its
-API speaks `SqlValue`, so callers do not see `rusqlite` types. Every
-connection is confined to its own database file (`torchsnap_gadget_sql`
-holds the rules).
+```rust
+let files = FileStorage::new(base_dir);
+let key = StorageKey::new(favicon_url);
+files.store(&key, &image_bytes, "webp")?;
+```
 
-`GuestDatabase` is a gadget's database. SQLite looks at a deadline or an
-interrupt only at the bottom of a loop or when it returns a row, so the
-connection lives on a worker thread of its own. A call waits for the answer
-until the statement's deadline or the gadget's abort, plus a short grace.
-A statement still running then is given up: the call ends and the worker
-ends when the statement does. `DatabaseLimits` sets the memory budget, the
-file size, the WAL limit and the room for migrations. `guest_sql::alloc`
-charges SQLite's memory to the gadget that allocated it.
+`SqlStorage` wraps one SQLite database for the host's own stores, such as
+frecency and the website metadata cache. It opens the file in WAL mode and
+runs the migrations it's given. Its API takes and returns `SqlValue`, so
+callers never see `rusqlite` types.
 
-## Getting started
+```rust
+let db = SqlStorage::open(db_path, schema::MIGRATIONS)?;
+```
 
-1. Open a host database with its migrations.
+`GuestDatabase` is the database of a WASM gadget. A gadget sends whatever
+SQL it likes, so its database needs guards the host's stores don't:
 
-   ```rust
-   let sql = SqlStorage::open(db_path, schema::MIGRATIONS)?;
-   ```
+- The connection lives on a worker thread of its own. SQLite checks a
+  deadline only at certain points, so a statement can run past it. The
+  caller waits until the deadline or the gadget's abort, plus a short
+  grace, and then gives the statement up. The worker ends when the
+  statement does.
+- `DatabaseLimits` sets how much SQLite memory the connection may hold, how
+  large the file and the WAL may grow, and how much room the migrations get
+  beyond that. `DatabaseLimits::GADGET` holds the defaults.
+- SQLite's memory is counted per gadget. `guest_sql/alloc.rs` wraps
+  SQLite's allocator and charges every allocation to the gadget whose
+  worker made it.
 
-2. Store a blob under a key derived from its identity.
+Every connection, the host's included, is confined to its own database
+file. The rules for that, and for what a gadget's SQL may use, live in
+[`torchsnap-gadget-sql`](../../gadgets/gadget-sql/README.md).
 
-   ```rust
-   let files = FileStorage::new(data_dir.join("files"));
-   let key = StorageKey::new(&pane.id);
-   files.store(&key, &webp_bytes, ICON_EXT)?;
-   ```
+## Making a change
 
-3. Hand a gadget its own database with `GuestDatabase::open`, its limits
-   from `DatabaseLimits::GADGET` and a different `max_bytes` where the
-   manifest asks for one.
+To change a guard of gadget databases, start in `src/guest_sql/mod.rs`. The
+memory accounting is in `guest_sql/alloc.rs` and the size bounds are in
+`guest_sql/size.rs`.
 
-   ```rust
-   crate::storage::DatabaseLimits {
-       max_bytes: self.max_bytes,
-       ..crate::storage::DatabaseLimits::GADGET
-   }
-   ```
+To change the limits a gadget's database gets, look at two places.
+`DatabaseLimits::GADGET` here holds the defaults. The SQL capability in
+`torchsnap-gadget-services` opens the database with them, and replaces
+`max_bytes` with the size the gadget's manifest asks for.
 
-The `test-support` feature adds a plain connection to a database file, the
-size bounds on a gadget's connection and handles to watch a worker end or
-panic. Only dev-dependencies enable it.
+To change the schema or the queries of a host store, go to the store
+itself, frecency in `torchsnap-gadget-services` for example. This crate
+only runs them.
+
+## Tests
+
+Most tests are unit tests next to the code, and
+`just test-unit torchsnap-storage` runs them. Two more live in `tests/`:
+
+- `sql_gadget_memory.rs` tests the memory accounting in a binary of its
+  own, since the allocator wrapper is the same for the whole process.
+  `just test-unit` doesn't run it, but
+  `just test-affected torchsnap-storage` does.
+- `batch_benchmark.rs` prints how fast a gadget's database takes rows. It
+  asserts nothing and is ignored by default. Its header has the command to
+  run it.
+
+The `test-support` feature gives other crates' tests a few seams: a plain
+connection to a database file, the size bounds of a gadget's connection,
+and handles to watch a worker end or panic. Only dev-dependencies turn it
+on.

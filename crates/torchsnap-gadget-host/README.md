@@ -1,67 +1,88 @@
 # torchsnap-gadget-host
 
-The gadget host: the one authority over the lifecycle of every gadget, native
-and WASM. A `GadgetHost` is shared as `Arc<GadgetHost>` and needs no lock,
-since each field is immutable after start or uses interior mutability.
+This crate holds the gadget host, the one place that owns every gadget,
+built-in and WASM alike. It registers the gadgets, starts and stops them,
+and routes searches, actions and setting changes to them. It's the top
+layer of the host logic and the only crate of it that depends on both
+kinds of gadget. You'll end up here when you change how gadgets are
+loaded, started, searched or told about their settings.
 
-## How it works
+## How it fits together
 
-`GadgetHost` is the single entry point for:
+The host knows a gadget only through the `Gadget` trait of
+`torchsnap_gadget_services::host_api`. A WASM gadget arrives as a
+`WasmGadgetBridge` from `torchsnap-gadget-runtime`, a built-in one as a
+module of `torchsnap-builtin-gadgets`. `gadget_loader` registers both
+kinds: `register_builtin_gadgets` the built-in ones, and
+`load_wasm_gadgets` the WASM gadgets it finds in the gadget directories.
+Those are the directory that ships with the app, the checkout's
+`gadgets/` in debug builds and the user's own gadget directory.
 
-- registration of a gadget with the capabilities it requests
-  (`register_with_caps`), which builds a slot for it;
-- settings initialisation, in two phases: synchronous defaults first, then the
-  parallel enable of all gadgets on the blocking pool;
-- turning a gadget on and off through the `enabled.<id>` key, and the failure
-  a gadget's `enable` reported (`enable_failures`);
-- the change dispatch of settings to a gadget, serialised per gadget by the
-  `CoalescingDispatcher` of `torchsnap_base::settings` (`settings_dispatch`);
-- the global shortcuts of all gadgets, registered and re-registered when a
-  setting changes;
-- search routing: matching with nucleo and by prefix, and the entries and
-  inline views of all gadgets merged into one answer;
-- executing an action and routing a message to the gadget that owns it;
-- shutdown, which disables all gadgets.
+A gadget never builds its own capabilities. `register_with_caps` builds
+the ones a gadget asks for and hands them to the gadget's constructor.
 
-`lifecycle` holds starting a gadget, applying a change of its `enabled.<id>`
-setting and retrying a failed start. `search_refresh` decides when a gadget
-may refresh its search results (the `rerun-query` effect): one run per gadget
-in a window of 250 ms, and none while the gadget answers a keystroke.
+The app builds one `GadgetHost` at start and shares it as
+`Arc<GadgetHost>`, without a lock. Once all gadgets are registered,
+`initialize_and_start` writes the settings defaults of every gadget, and
+`start_gadgets` starts the enabled ones in parallel on the blocking pool.
+A gadget that fails to start is kept with its error, so Settings can show
+it. The `enabled.<id>` setting turns a gadget on and off.
 
-The host knows a gadget only through the contract of `torchsnap_gadget_services::host_api`. A WASM
-gadget arrives as the bridge of `torchsnap-gadget-runtime`, a native one as a
-module of `torchsnap-builtin-gadgets`, and `gadget_loader` registers both:
-`register_builtin_gadgets` the built-in gadgets, `load_wasm_gadgets` the WASM
-gadgets from the system, dev and user gadget directories.
+`GadgetHost::search` answers one query. Behind a prefix that a gadget
+claims, that gadget answers alone or shows its view. Without a prefix,
+every active gadget is asked, and their entries stream back through a
+`ResultSink` as each gadget finishes. `execute` runs the action the user
+picked on the gadget that owns it.
 
-The time limit of a gadget's database migrations is `ProvisioningContext::migration_limit`; the app
-passes `MIGRATION_TIMEOUT`.
+Setting changes reach the host through `settings_dispatch`, which runs on
+a thread of its own. The host routes each `gadgets.<id>.*` key to the
+gadget behind it, and registers the global shortcuts again when a change
+affects one.
 
-## Getting started
+## Making a change
 
-1. Create the host over the settings store and the frecency store, and give
-   it the console handle before the first gadget is registered.
+To change how gadgets are found or registered, start in
+`src/gadget_loader.rs`. To change how a gadget starts, stops or retries
+a failed start, look at `src/lifecycle.rs`. Search, actions and views
+live on `GadgetHost` in `src/lib.rs`.
 
-   ```rust
-   let mut host = GadgetHost::new(Arc::clone(&settings), Arc::clone(&frecency));
-   host.set_console(collector.log());
-   ```
+To add a built-in gadget, write it in `torchsnap-builtin-gadgets` and
+register it in `register_builtin_gadgets`.
 
-2. Register the gadgets, then start them.
+To try the host without a window, run the headless example. It wires the
+same pieces the app does and answers one query on the command line. WASM
+gadgets compile in a helper process, so the example needs the helpers
+built in the same cargo call:
 
-   ```rust
-   gadget_loader::register_builtin_gadgets(&mut host, &context, /* ... */);
-   host.start_gadgets();
-   ```
+```sh
+cargo build -p torchsnap-gadget-host --example headless $(tools/list-helpers --cargo-args)
+target/debug/examples/headless --data-dir /tmp/headless Settings
+```
 
-3. Search and execute through the shared host, and disable all gadgets at quit.
+## Tests
 
-   ```rust
-   host.disable_all();
-   ```
+`just test-unit torchsnap-gadget-host` runs the unit tests. They drive
+the host with fake gadgets and with fixture gadgets from
+`torchsnap-gadget-runtime`, which they compile in the test's own process.
+Two of the test files pin texts that gadget authors read:
+`src/error_texts.rs` and `src/page_error_texts.rs` hold the full text of
+every manifest and settings page error, so a change of the error types
+can't reword them unnoticed.
 
-4. Run the host without a window, as `examples/headless.rs` does.
+The integration tests in `tests/api_compatibility/` check the gadget API
+against the copy of its last release in `gadgets/released-api/`. A change
+that breaks the contract fails here until it is accepted on purpose.
+Before 1.0 we're less strict: a new minor version is a hard cut. The
+runtime then refuses gadgets built for the previous minor, and the check
+asks for no accepted breaks. "Changing the gadget API" in
+[gadgets/released-api/README.md](../../gadgets/released-api/README.md#changing-the-gadget-api)
+explains how.
 
-   ```sh
-   cargo run -p torchsnap-gadget-host --example headless
-   ```
+## Further reading
+
+- `examples/headless.rs` shows the whole setup of the host in one file.
+- `crates/torchsnap-app/src/adapters/core.rs` builds the host for the
+  app.
+- "One search through the crates" in
+  [docs/development.md](../../docs/development.md#one-search-through-the-crates)
+  follows one keystroke from the launcher through the host to a gadget.

@@ -1,74 +1,126 @@
 # torchsnap-gadget-ui
 
-The model of gadget UI: what a gadget asks the host to do and the rows a
-search answers with. It has no WIT types.
+This crate is a gadget's UI, as the gadget writes it. With it a gadget
+answers a search with result rows or a small card above them, and it can
+open views of its own: whole screens in the launcher, such as the
+calculator, the calendar's month or the emoji picker's grid. It also holds what a gadget may ask
+the host to do, such as closing the launcher or showing a message.
+You'll end up here when you change what a gadget can show or ask for.
 
-## How it works
+A gadget describes its UI as data, and the host draws it. The crate
+builds for WASM inside every gadget, through the SDK, and natively in
+the host, which reads the same types. It lives in `gadgets/`, the
+workspace whose crates build for WASM, next to the SDK and the gadgets.
 
-The host crates and the gadget SDK both need to agree on these
-values without a WIT boundary in between. The SDK encodes them into the
-generated bindings, and core decodes the bindings back into them.
+## How it fits together
 
-The crate holds what a gadget links: `View` and its events, the excerpt
-cut of a view's lists and grids (`excerpt`), the matcher that ranks rows
-and filters lists (`filter`), and the encoders that write a tree, an
-inline view or rows as the JSON text the host receives. A view's tree is
-a `torchsnap_ui_kit::Primitive`; `ui` re-exports the kit's primitives and
-components beside the rows. The host's check of a tree is in
-`torchsnap-gadget-ui-host`, which a gadget links only through the SDK's
-`testing` feature.
+A gadget shows up in the launcher in three ways. The first is rows: it
+answers a search with rows that the launcher lists among the other
+results. A gadget builds a row with `ui::item`, as the template gadget
+does:
 
-`encode_tree` maps the gadget's messages to command strings with the
-kit's `try_map_commands` and writes the text with `serde_json`. The types
-of `gadget-ui` and `ui-kit` use no `#[serde(flatten)]`, which an
-architecture test checks.
+```rust
+ui::item("template-echo", query)
+    .subtitle("Typed after the tpl: prefix")
+    .icon(Icon::HeroIcon("puzzle-piece".into()))
+    .primary("Run demo", Command::Demo)
+    .scored(1000)
+```
 
-The main types are:
+The second is an inline view: a small card that a search answer can
+carry besides its rows, such as the calculator's result. The launcher
+shows it above the results, and of all gadgets' cards only the one with
+the best score. A card has no buttons or rows of its own. Its actions
+belong to the card as a whole.
 
-- `Cmd` and `Effect`: what a gadget asks the host to do after a call, such
-  as dismiss the launcher, show a message, run a task or query again.
-- `Item`, `Scored` and `QueryResponse`: the rows of a search and their
-  scores.
-- `View`, `Event` and `ui::Primitive`: the gadget's own views.
+The third is views. A view is a screen of its own in the launcher,
+laid out from the components of [torchsnap-ui-kit](../ui-kit/README.md):
+lists, a list with a detail pane, grids, buttons, dialogs, text and
+code. A view implements the `View` trait, which works like a small Elm
+program:
 
-A gadget author rarely names this crate. The SDK re-exports what a gadget
-needs through `torchsnap_gadget_sdk::prelude`.
+- `open` builds the view's model when the view opens.
+- `update` gets one event at a time and changes the model. An event is
+  the text typed after the view's prefix, the row the selection moved
+  to, a changed setting, or a message: an action the user ran, a timer
+  that fired.
+- `view` turns the model into a tree of components. The host draws the
+  tree and keeps whatever needs keys and pixels to itself: the query
+  field, the selection, scrolling and focus.
+- `subscriptions` lists what the view keeps listening to: timers, the
+  selection and its gadget's settings.
 
-## Getting started
+Whenever a gadget or a view handles an event, it answers with a `Cmd`.
+A `Cmd` holds effects, which ask the host for something, such as closing
+the launcher, showing a message, opening another view or running the
+query again. It can also hold tasks: work that runs in the background
+and hands its result to `update` as a message when it's done.
 
-1. Build a row with `ui::item`, give it an action in a slot, and score
-   it. This is how the template gadget builds its entry.
+A WASM gadget gets all of this through the SDK, whose prelude re-exports
+it, so a gadget rarely names this crate itself. The built-in gadgets
+compiled into the app use it directly, and the host crates use it to
+read what the gadgets send.
 
-   ```rust
-   ui::item("template-echo", query)
-       .subtitle("Typed after the tpl: prefix")
-       .primary("Run demo", Command::Demo)
-       .scored(1000)
-   ```
+A WASM gadget's values reach the host in two forms. Effects cross the
+WIT interface as generated types: the SDK converts them into the
+bindings, and the runtime's `bindings.rs` turns them back into `Effect`.
+Trees and rows cross as JSON text: the `encode_*` functions here write
+it, and [torchsnap-gadget-ui-host](../gadget-ui-host/README.md) reads
+and checks it on the host's side. This crate holds no checks of its own.
 
-2. Answer a call with a `Cmd` that says what happens next.
+The `model` module exposes the rows and encoders as the host and the
+SDK's test harness read them. Gadgets don't import it, and nothing in it
+is promised to stay as it is.
 
-   ```rust
-   Cmd::dismiss()
-   Cmd::show_message(format!("open URL: {e}"))
-   ```
+## Making a change
 
-3. Clean a string that came from outside before it reaches a row.
+To add an effect, add it to `Effect` and give `Cmd` a constructor for it
+in `src/cmd.rs`. A WASM gadget's effects cross WIT, so the effect also
+needs a variant in the WIT world under `gadgets/gadget-sdk/wit/`, its
+encoding in the SDK's `src/effects.rs` and its decoding in the runtime's
+`src/bindings.rs`. A change to the WIT is a change of the gadget API, which
+[the released-API check](../released-api/README.md) holds to a new
+version.
 
-   ```rust
-   let title = torchsnap_ui_kit::text::clean_text(&raw);
-   ```
+To change what a row holds, start in `src/item.rs`. The fields of `Item`
+are private and gadgets build a row with `ui::item`, so a row can grow
+without a change in any gadget's source.
 
-   The feature `send-tasks` makes the futures of `Cmd::task` and
-   `Cmd::run` `Send`. Only the host's crates turn it on.
+To change what a view can draw, go to `torchsnap-ui-kit`. The
+components and the primitives they're made of live there, not here.
+Their JSON is whatever serde writes for their types, so a new field
+there also changes what crosses to the host.
 
-## Where to look next
+This crate and the kit use no `#[serde(flatten)]`, and an architecture
+test keeps it that way. A flattened field makes serde buffer every key it
+doesn't know before it decodes, and the host's decoder could no longer
+bound what a gadget's tree makes it allocate.
 
-- `src/cmd.rs`: `Cmd` and `Effect`.
-- `src/item.rs`: the rows of a search answer.
-- `src/matcher.rs`: `ui::Matcher`, which ranks a gadget's items and
-  computes the highlights of the texts its rows draw.
-- `src/excerpt.rs`: how a view's long lists and grids are cut to their
-  excerpts.
-- `src/limits.rs`: the sizes the host allows a gadget's calls.
-- `docs/api/gadget-development.md`: the gadget author's guide.
+The feature `send-tasks` makes the futures of `Cmd::task` and `Cmd::run`
+`Send`. A WASM gadget runs its tasks on one thread and needs no `Send`.
+The host's crates turn the feature on, because a native view's task runs
+on the host's runtime.
+
+## Tests
+
+The unit tests live next to the modules, in `src/*_tests.rs`.
+`just test-gadget gadget-ui` runs them on your machine's target, without
+`send-tasks`. `just test-gadgets` runs the whole gadgets workspace and
+then this crate once more with `send-tasks`, as the host builds it. A
+change to `Cmd`'s tasks is worth checking both ways.
+
+`src/surface_tests.rs` keeps the encoders and the wire types out of `ui`
+and in `model`, so a gadget that builds with `ui` can't come to depend on
+them.
+
+Every host crate that uses this crate is `torchsnap-storage` or depends
+on it, so `just test-affected torchsnap-storage` runs their tests.
+
+## Further reading
+
+- [docs/api/gadget-development.md](../../docs/api/gadget-development.md)
+  is the guide for gadget authors and shows the crate from their side.
+- [torchsnap-gadget-ui-host](../gadget-ui-host/README.md) reads and checks
+  what this crate writes.
+- `src/matcher.rs` explains how a gadget's scores sort among the host's
+  catalog results.

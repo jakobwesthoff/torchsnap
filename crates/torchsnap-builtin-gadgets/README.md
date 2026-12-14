@@ -1,61 +1,96 @@
 # torchsnap-builtin-gadgets
 
-The gadgets compiled into Torchsnap, and the traits they need from the
-operating system. The gadget contract they implement is in
-`torchsnap_gadget_services::host_api` and is re-exported here, so a caller can name it
-through `gadgets`.
+This crate holds the gadgets that are compiled into Torchsnap instead of
+running as WASM. They implement the same gadget contract as a WASM
+gadget, from `torchsnap_gadget_services::host_api`, so the host treats
+both kinds alike. You'll end up here when you change one of these
+gadgets.
 
-## How it works
+In the long run we want no native gadgets at all. Each one is here
+because the WASM API can't yet give a gadget what it needs, or can't yet
+give it safely, as with watching the clipboard. Once the API can, the
+gadget is to move to WASM. Whether that works out for every one of them
+is still open.
 
-Five gadgets, one module each:
+## How it fits together
 
-- `commands`: the always-available commands Quit, Settings and Developer
-  Tools.
-- `system_commands`: lock screen, sleep, restart, shutdown, log out, the
-  appearance toggle, empty trash, the screen saver and eject disc, as far as
-  `SystemActions` has them on this system, which it also runs them through.
-- `app_launcher`: the installed applications as searchable entries. It
-  discovers and launches them through `InstalledApps`, keeps them in memory
-  and refreshes them in the background every 5 minutes. A search within 30 seconds
-  of a failed refresh starts no new one.
-- `system_preferences`: the panes of the system settings app as entries, from
-  `SettingsDiscovery`.
-- `clipboard`: a clipboard manager. A watcher thread records every clipboard
-  change in all of its formats into SQL and file storage, and a view browses
-  and pastes the history. `ClipboardOrigin` tells the watcher which
-  content to skip.
+There are five gadgets, one module each. Each of them puts entries into
+the launcher that you can search for and run:
 
-`ports` holds the traits these gadgets take: `InstalledApps`,
-`SettingsDiscovery`, `ClipboardOrigin` and `SystemActions`. The embedding
-application implements them over the operating system and hands them to
-`register_builtin_gadgets` of `torchsnap-gadget-host`. This crate links no
-operating system framework itself.
+- `commands` offers the app's own commands: Quit, Settings, Check for
+  Updates and Developer Tools.
+- `system_commands` offers the actions of the system, such as lock
+  screen, sleep, dark mode or empty trash, as far as this system has
+  them.
+- `app_launcher` offers the installed applications, to open them. It
+  keeps them in memory and refreshes the list in the background.
+- `system_preferences` offers the panes of the system settings, to open
+  them.
+- `clipboard` is a clipboard manager. A watcher thread records each
+  clipboard change, and a view lets you browse the history and paste an
+  entry.
 
-## Getting started
+Each gadget implements `Gadget` and `Search`. `Search` covers the
+launcher entries: what the gadget lists, what it finds for a query, and
+what happens when you run an entry. A gadget says what an entry does
+with a Rust type of its own, its `Command`. The app launcher's, for
+example, is an enum with `Open` and `Reveal`, each holding the app's id.
+The host never looks inside a command. It gets the command as JSON with
+the entry and hands it back to `execute` when you run the entry.
 
-1. Implement the ports in the embedding application. The app does it
-   over `torchsnap-platform` in `adapters/system.rs`.
+The gadgets need things from the operating system: the installed apps,
+the settings panes, the system actions and where clipboard content comes
+from. Each of these is a trait in `ports`, in the gadgets' own terms.
+The app implements the ports over `torchsnap-platform` and hands them to
+`register_builtin_gadgets` of `torchsnap-gadget-host`. That way this
+crate never depends on the platform crate.
 
-   ```rust
-   impl SystemActions for PlatformSystemActions {
-       fn available(&self) -> Vec<SystemAction> {
-           // ...
-       }
+## Making a change
 
-       fn run(&self, action: SystemAction) -> anyhow::Result<()> {
-           // ...
-       }
-   }
-   ```
+To change what a gadget offers or does, find its module. `Gadget` covers
+more than the launcher entries: a gadget can also have a settings page,
+global shortcuts and views of its own, as the clipboard manager does.
+The host builds each gadget through `register_builtin_gadgets`, with the
+capabilities that the gadget's `cap_requests()` asks for.
 
-2. Hand them to the registration, which builds each gadget with the
-   capabilities it requests.
+> [!IMPORTANT]
+> Before you write a new built-in gadget, ask whether it really has to
+> be native. We want to get rid of native gadgets in the long run, so
+> the better way is often to extend the WASM API with what your gadget
+> needs and write it as a WASM gadget.
 
-   ```rust
-   gadget_loader::register_builtin_gadgets(
-       &mut host, &context, app_discovery, settings_discovery, clipboard_origin, system_actions,
-   );
-   ```
+To add a gadget anyway, write a module that implements `Gadget` and
+`Search` and register it in `register_builtin_gadgets`. If it needs
+something new from the operating system, add a trait to `ports` and
+implement it in the app's adapters, as
+`crates/torchsnap-app/src/adapters/system.rs` does for the system
+actions:
 
-3. Add a native gadget by writing a module that implements `Gadget` and
-   `Search`, and register it in `torchsnap-gadget-host`'s `gadget_loader`.
+```rust
+impl SystemActions for PlatformSystemActions {
+    fn available(&self) -> Vec<SystemAction> {
+        // ...
+    }
+
+    fn run(&self, action: SystemAction) -> anyhow::Result<()> {
+        // ...
+    }
+}
+```
+
+## Tests
+
+`just test-unit torchsnap-builtin-gadgets` runs the crate's tests, which
+are all unit tests. They give the gadgets fake ports instead of the
+operating system. The `test-support` feature adds
+`ClipboardGadget::seeded`, a clipboard gadget over a history the test
+wrote, which watches no system clipboard.
+
+## Further reading
+
+- `src/ports/mod.rs` lists what the gadgets need from the operating
+  system.
+- `src/clipboard/mod.rs` describes how the clipboard manager is built
+  and how it starts and stops.
+- `crates/torchsnap-app/src/adapters/discovery.rs` implements the
+  discovery of applications and settings panes.

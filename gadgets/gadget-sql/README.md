@@ -1,54 +1,85 @@
 # torchsnap-gadget-sql
 
-What a gadget's SQL may use. It holds the allowlists, the replacements of
-the functions a gadget may not call, the limits of a statement and the
-size bound of a gadget's database.
+This crate holds the rules for a gadget's SQL: which pragmas and functions
+a gadget may use, how much one statement may do, and how large its
+database may grow. The host and the SDK's test harness both apply these
+rules to their own SQLite connections, so a gadget's tests meet the same
+rules the app keeps. You'll end up here when you change what a gadget may
+do with its database.
 
-## How it works
+## How it fits together
 
-The host crates and the SQL fake of the gadget SDK's `testing`
-feature both call these functions on their own connection. A gadget's
-tests therefore meet the rules the host keeps.
+No gadget links this crate. A gadget's SQL reaches the host through the
+`sql-storage` import, and `torchsnap-storage` opens and runs the gadget's
+database. The SDK's `testing` feature fakes that import over a local
+SQLite, so a gadget's tests run without the host. Both sides call this
+crate at the same points, so a rule you change here reaches both.
 
-`restrict` puts the rules on a connection: it replaces the functions a
-gadget may not call, installs the authorizer with the pragma and function
-allowlists, and limits the depth of triggers. The other modules hold the
-parts: `limits`, `size`, `migrate` (the loop that runs a gadget's
-migrations), `vacuum`, `statement` and `batch` (a statement run for many
-rows, and the statements refused while a transaction resource is open).
+A gadget's connection gets two layers of rules. `confine` comes first and
+is what every connection of `torchsnap-storage` gets: no attached
+databases, no pragmas that reach the whole process, and SQLite's defensive
+mode. `restrict` then adds what only a gadget's connection gets: the
+pragma and function allowlists of `policy`, replacements for the functions
+a gadget may not call (`overrides`), and a limit on how deep triggers may
+nest.
 
-The crate is empty on WebAssembly: no gadget links SQLite, and its
-dependencies are for native targets only.
+After the open, both sides run a gadget's work through the same
+functions. `migrate::run` runs its migrations, `statement::prepare_one`
+prepares the one statement of a call, `batch` runs a statement over many
+rows and keeps the rules for a transaction the gadget holds, and `vacuum`
+runs the VACUUM the host does on the gadget's behalf. `failure::classify`
+decides how a failed statement reads to the gadget.
 
-## Getting started
+The crate is empty on WebAssembly. Its dependencies are for native
+targets only, so a check of the whole gadgets workspace for
+`wasm32-wasip2` builds no SQLite.
 
-1. Open a connection and restrict it.
+## Making a change
 
-   ```rust
-   torchsnap_gadget_sql::restrict(&conn)?;
-   ```
+Most modules open with a comment on the SQLite behaviour their rules
+guard against. It's worth reading that before you loosen a rule, since
+several rules close a gap that isn't obvious from the code alone.
 
-2. Bound the database's size with the call the SDK's test harness makes.
+To let a gadget call an SQLite function, add it to `ALLOWED_FUNCTIONS` in
+`src/policy.rs`. The list is grouped by how a function's time grows with
+its arguments, which matters because nothing interrupts a single function
+call. To refuse a function on purpose, add it to `DENIED_FUNCTIONS` with
+its reason:
 
-   ```rust
-   torchsnap_gadget_sql::size::bound(connection, sql.database_bytes())?;
-   ```
+```rust
+("load_extension", "loads native code"),
+```
 
-3. Run the migrations the manifest lists.
+The pragmas a gadget may use are in the same file, in three lists:
+settings it may change, pragmas that read the schema, and settings it may
+only read. `pragma_allowed` adds a few special cases. Any other pragma is
+refused.
 
-   ```rust
-   torchsnap_gadget_sql::migrate::run(&connection, &named, &|| false)
-   ```
+To change how much one statement or migration may do, look in
+`src/limits.rs`. The column limit is the exception: it comes from
+`torchsnap_gadget_ui::limits`, where the host's other sizes for a gadget's
+calls live.
 
-4. To decide on a function, name it in `ALLOWED_FUNCTIONS` or
-   `DENIED_FUNCTIONS` in `src/policy.rs`. The tests run each workspace's
-   SQLite through `undecided_functions`, so a function a new SQLite adds
-   fails until a list names it.
+## Tests
 
-## Where to look next
+The tests live under `src/`, next to the modules, and
+`just test-gadget gadget-sql` runs them. The gadgets workspace builds for
+`wasm32-wasip2` by default, and the recipe runs the tests on your
+machine's own target instead.
 
-- `src/lib.rs`: `restrict`.
-- `src/policy.rs`: the allowlists and the authorizers.
-- `src/limits.rs`: the limits of statements and migrations.
-- `gadgets/gadget-sdk/src/testing/manifest.rs`: where the SDK's fake
-  applies the same rules.
+Every function SQLite lists must be in exactly one of the two function
+lists. A test checks this, so when an SQLite update brings a new
+function, the tests fail until you decide on it. The gadgets workspace and
+the root workspace each have their own lockfile, so the check runs twice:
+here for the SQLite the SDK's fake uses, and in `torchsnap-storage` for
+the host's. `just test-affected torchsnap-storage` runs the host side,
+together with every crate above it.
+
+## Further reading
+
+- The header comments of `src/confine.rs`, `src/policy.rs` and
+  `src/overrides.rs` explain why each layer of rules exists.
+- [torchsnap-storage](../../crates/torchsnap-storage/README.md) holds the
+  host's side: the gadget's database, its worker thread and its limits.
+- `gadgets/gadget-sdk/src/testing/host.rs` is the SDK's fake, which opens
+  its connection with the same steps.

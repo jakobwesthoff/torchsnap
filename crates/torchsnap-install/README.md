@@ -1,55 +1,79 @@
 # torchsnap-install
 
-Installing, replacing and uninstalling user gadgets. Every
-install arrives through one queue, whatever the entry point is: the
-settings picker, the drop zone, Finder or the command line.
+This crate installs, replaces and uninstalls the gadgets a user adds as
+`.torchsnap` archives. Every archive arrives through one queue, whatever
+the entry point: the settings picker, the drop zone, a file Finder opens or
+the command line. You'll end up here when you change what the install
+review shows, which installs are allowed, or what an install or uninstall
+does on disk.
 
-## How it works
+## How it fits together
 
-`InstallQueue` takes a request, `StagingArea` copies the archive into a
-staging directory and opens the copy (`ArchiveSource::open` validates the
-zip and parses the manifest), and the queue offers a review. The review
-(`review`, `permission_groups`) lists what the gadget asks for in words a
-person reads, grouped by what it touches. On confirmation
-`GadgetInstaller` publishes the archive as `gadgets/<id>.torchsnap`; a
-replace renames the new copy over the old archive, so a loaded gadget
-keeps reading the file it opened.
+The set of loaded gadgets is fixed once the app has started, so no change
+takes effect before the next start. `PendingChanges` records every install,
+replace and uninstall since the start. That way the next decision and the
+Gadgets page see what happened a moment ago, not the state at start.
 
-The set of loaded gadgets is frozen after start, so every change is
-recorded in `PendingChanges` and takes effect at the next start. An
-uninstall removes the archive and leaves a marker. `archive_ops::process_uninstall_markers`
-deletes the gadget's state, settings and usage history at the next start,
-before any gadget loads.
+An install goes through the `InstallQueue` in three steps:
 
-`decision` decides from the registry (`RegisteredGadgets`) and the pending
-changes which installs and uninstalls are allowed. `provenance` reads the
-macOS extended attributes that say where a downloaded archive came from.
+1. The queue takes a request. `submission.rs` holds the entry points and
+   `intake.rs` turns what each one delivers into an absolute archive path.
+2. `StagingArea` copies the archive into a directory the app owns and opens
+   the copy, which checks the zip and parses the manifest. Everything after
+   this works on the copy, so the file the user picked can't change what
+   gets installed.
+3. The queue offers a review of the gadget's permissions. On confirmation,
+   `GadgetInstaller` publishes the archive as `gadgets/<id>.torchsnap`. A
+   replace renames the new copy over the old archive, so a running gadget
+   keeps reading the file it opened.
 
-## Getting started
+The queue exists before the app is ready, since macOS can hand over a
+double-clicked file at any moment. Until `start` gives it what it needs to
+install, it only buffers what arrives.
 
-1. Run the start-up steps before the gadget host starts. They finish the
-   uninstalls of the last session and take the marker that reopens
-   Settings. `StagingArea::sweep` clears the staging directory.
+`decision.rs` decides whether an install or uninstall may go ahead. It
+combines how a gadget was registered at start (`RegisteredGadgets`) with
+the pending changes. Built-in, bundled and dev gadgets can't be replaced or
+uninstalled, for example.
 
-   ```rust
-   let paths = InstallPaths::new(app_data_dir, app_cache_dir);
-   let removed = process_uninstall_markers(&paths, settings)?;
-   let reopen_settings = take_reopen_marker(&paths)?;
-   ```
+An uninstall removes the archive and leaves a marker. The gadget keeps
+running until the app quits, so its data, compiled code, settings and usage
+history go at the next start. `process_uninstall_markers` does that before
+any gadget loads.
 
-2. Create the installer and start the queue.
+This crate draws nothing and doesn't know the platform. The app wires it up
+in `crates/torchsnap-app/src/adapters/install.rs`: it starts the queue,
+runs the start-up steps and implements `ProvenanceSource` over the
+platform, so the review can say where a downloaded archive came from. The
+review window lives in `crates/torchsnap-app/src/windows/settings/install/`.
 
-   ```rust
-   let installer = GadgetInstaller::new(InstallPaths::new(app_data_dir, app_cache_dir), registered);
-   let queue = Arc::new(InstallQueue::new());
-   let buffered = queue.start(QueueContext {
-       installer: Arc::clone(&installer),
-       staging: StagingArea::new(app_cache_dir.join(STAGING_DIR)),
-       platform,
-       own_dirs: app_dirs.own_dirs(),
-   });
-   process_in_background(&queue, buffered);
-   ```
+## Making a change
 
-3. Hand an archive to the queue with `submit_picked`, `submit_inputs` or
-   `submit_command_line`, and show the review the queue publishes.
+To change what the review lists, start in `review.rs`, which holds one item
+per grant. `permission_groups.rs` groups the grants by what they touch, in
+the words the review and the gadget cards show.
+
+To change which installs or uninstalls are allowed, change
+`decide_install` or `decide_uninstall` in `decision.rs`.
+
+To add an entry point, add a function to `submission.rs`. If it delivers a
+new kind of input, teach `intake.rs` to turn it into an archive path.
+
+To change what an uninstall removes, look at `process_uninstall_markers` in
+`archive_ops.rs`.
+
+## Tests
+
+The tests are unit tests next to each module, and
+`just test-unit torchsnap-install` runs them. The decisions are pure
+functions, so each combination of registration and pending change has a
+test of its own in `decision_tests.rs`. The same goes for every transition
+of `PendingChanges`, which `pending.rs` lists as a table.
+
+## Further reading
+
+- The module docs at the top of `src/lib.rs` walk through the install and
+  uninstall steps.
+- "Install and uninstall" in
+  [docs/Gadget-Architecture/01-overview.md](../../docs/Gadget-Architecture/01-overview.md#install-and-uninstall)
+  explains where the files go and how a restart finishes the changes.

@@ -1,83 +1,103 @@
 # torchsnap-gadget-runtime
 
-The runtime for WASM gadgets: loading a gadget's component, the wasmtime
-host, the host API the guest calls and the rules that keep a guest inside
-its permissions. A gadget carries a WASM component as its backend and has
-no frontend (ADR 0035). It loads from a `.torchsnap` archive or, in
-development, from a plain directory.
+This crate runs WASM gadgets. It compiles a gadget's component, runs it on
+wasmtime, implements the host API the gadget calls and keeps the gadget
+inside its permissions. A gadget is a WASM component. It describes its UI
+as data, and the app draws it. It comes from a `.torchsnap` archive or,
+during development, from a plain directory. You'll end up here when you
+change what a gadget can call, how its calls are scheduled or how its
+component is compiled and cached.
 
-## How it works
+## How it fits together
 
-`runtime::WasmRuntime` is the stateless service that compiles a component and
-instantiates it. A `CachedComponent` wraps it with a cache on disk and
-`acquire` and `release`, so a gadget that is off keeps no compiled code in
-memory.
+To the host, a WASM gadget is a `bridge::WasmGadgetBridge`. The bridge
+implements the `Gadget` trait of `torchsnap_gadget_services::host_api`,
+so the host treats it like a built-in gadget. It compiles the component
+when the gadget is registered, creates an instance when the gadget is
+turned on and drops it when the gadget is turned off. Dropping the
+instance frees the gadget's memory.
 
-A compile runs in the compile helper, `torchsnap-helper-compile`, which
-the runtime starts for each cache miss and which exits when it has
-answered, so the compiler's memory goes with it. The WASM streams from
-the gadget source to the helper, and the compiled component from the
-helper into the cache file, so the app holds neither. `runtime::Compiler` says
-where the helper is: `Compiler::bundled()` finds it next to the running
-executable. At most four compiles run at once, and one may take
-`GuestLimits::compile` (120 s). A helper that cannot be started, or that
-was built with another engine configuration, fails the gadget's start with
-a text that asks for a reinstall; a crash or a timeout fails it with the
-reason. The `test-support` feature adds `Compiler::InProcess`, which
-compiles in the test's own process. A `WasmGadgetInstance` owns the wasmtime `Store` and the guest and
-runs its calls. `bridge::WasmGadgetBridge` is the host-side face of a gadget.
-It compiles the component when the gadget is registered, instantiates it on
-enable, drops it on disable and implements the `Gadget` trait of
-`torchsnap_gadget_services::host_api`, so a WASM gadget takes part in the host like a native
-one.
+Compiling runs in a separate process, the compile helper from
+`torchsnap-helper-compile`, so the compiler's memory, a crash or a hang
+ends with that process. `runtime::WasmRuntime` starts the helper, and
+`CachedComponent` keeps the compiled component in a cache on disk. A
+gadget that is turned on again loads from that cache instead of
+compiling again.
 
-`bindings` holds what wasmtime's `bindgen!` generates from the WIT of
-`gadgets/gadget-sdk/wit`, and `runtime::host` the implementations of each
-imported interface: opener, HTTP, filesystem, command, clipboard, SQL storage,
-website metadata and the others. Each one asks the capability of
-`torchsnap_gadget_services::caps` and maps its error to the WIT error of the guest.
-`interface_gate` refuses a component that imports an interface its manifest
-did not ask for, before any guest code runs.
+A `runtime::WasmGadgetInstance` holds one running gadget and makes the
+calls into it. Before any guest code runs, `interface_gate` refuses a
+component that imports an interface its manifest didn't ask for.
+`runtime::limits` bounds what an instance may use: its memory, the data
+it hands back in one call and the time of each call. A call that runs
+past its limit is stopped, and the runtime drops the gadget's instance
+as crashed.
 
-A guest call never blocks the launcher. `runtime::lane` queues and merges the
-events of a gadget or of a view session and knows nothing of wasmtime.
-`guest_lane` is its target over a real instance, and `native_ui` is the target
-for a native gadget's views. What a call answers passes the model crate's
-validator first (`ui_tree`, `view_images`, `view_markdown`). `judge` decides
-which effects of a call that no user waits for the host honours, and
-`published_catalog` keeps the entries a gadget publishes to be matched
-without calling it.
+The host API comes from the WIT in `gadgets/gadget-sdk/wit`. `bindings`
+generates the Rust side of it, and `runtime/host/` implements each
+imported interface in a file of its own: opener, HTTP, filesystem, SQL
+storage, clipboard and the others. Most of them go through the gadget's
+capabilities from `torchsnap-gadget-services`, which decide what the
+gadget may do.
 
-The manifest of a gadget is in `torchsnap-gadget-manifest`. `manifest` names
-its items where the host finds them and adds the prefix rules for a gadget's
-code.
+Everything that reaches a running gadget, such as an action, a setting
+change or a timer tick, goes through its lane in `runtime::lane`. The lane
+queues the events, merges the ones that may be merged and feeds them to
+the gadget one call at a time from a thread of its own. The gadget sees
+its events in order, and the caller doesn't wait while the gadget is busy.
 
-The `test-support` feature adds `runtime::clock::FakeClock`, a clock a test
-moves by hand. Only dev-dependencies enable it. The timers of a gadget run
-on `torchsnap_base::recurring::RecurringWork`; its `ManualTime` is the hand
-that tests use. The
-tests load the gadgets under `tests/fixtures/`, which `just
-build-test-fixtures` builds.
+What a gadget shows comes back from its calls as data: the rows of a
+search answer, the small card above the results, the content of a view.
+Before the host uses any of it, `ui_tree.rs` has
+`torchsnap-gadget-ui-host` read and check it. A refused part costs the
+gadget only that part. Refused rows count as no answer from the gadget,
+and a refused card leaves its rows alone.
 
-## Getting started
+## Making a change
 
-1. Create the runtime once per app, with the compile helper next to the
-   app's executable.
+To change what a host import does, find its file in `src/runtime/host/`.
+Most of what an import may do is decided by the capability it calls, so
+a permission rule usually lives in `torchsnap-gadget-services` instead.
 
-   ```rust
-   let runtime = WasmRuntime::new(Compiler::bundled()).context("create the WASM runtime")?;
-   ```
+To add a host import, add the interface to the WIT in
+`gadgets/gadget-sdk/wit` and implement it in a new file under
+`src/runtime/host/`. That changes the gadget API, which has rules of its
+own; see "Changing the gadget API" in
+[gadgets/released-api/README.md](../../gadgets/released-api/README.md#changing-the-gadget-api).
 
-2. Build the bridge of a gadget over its source and register it with the host.
+To change how events reach a gadget, start in `src/runtime/lane.rs` and
+`src/guest_lane.rs`. To change how components are compiled and cached,
+look at `src/runtime/compiler.rs` and `src/runtime/cached_component.rs`.
 
-   ```rust
-   host.register_with_caps::<WasmGadgetBridge, _>(/* id, cap requests, ... */)
-   ```
+## Tests
 
-3. Test a call of a gadget against a fixture component. The fixtures live
-   in `tests/fixtures/<name>-gadget/`, and `just build-test-fixtures` builds
-   them.
+`just test-unit torchsnap-gadget-runtime` runs the unit tests. Many of
+them load a small fixture gadget, one directory per fixture under
+`tests/fixtures/`. Most fixtures are standalone crates built for
+`wasm32-wasip2`. The built `.wasm` of each fixture is committed, so the
+tests need no build step. When you change a fixture's source or the WIT,
+rebuild them:
 
-   ```rust
-   const MINIMAL: &[u8] = include_bytes!("../../tests/fixtures/minimal-gadget/minimal_gadget.wasm");
-   ```
+```sh
+just build-test-fixtures
+```
+
+Most tests compile in their own process with `Compiler::InProcess`
+instead of starting the compile helper. The `test-support` feature
+offers the same to the tests of other crates, and adds
+`runtime::clock::FakeClock`, a clock a test moves by hand.
+
+A few tests load the real gadgets of `gadgets/` as built, such as
+`tests/bundled_gadget_wasm.rs`. `just test` builds those gadgets first.
+A plain `cargo test` doesn't, and then these tests pass with a note for
+each gadget that has no build.
+
+## Further reading
+
+- `src/runtime/mod.rs` sketches the runtime, the cached component and
+  the instance.
+- "Gadget builds in the tests" in
+  [docs/development.md](../../docs/development.md#gadget-builds-in-the-tests)
+  explains when the tests need built gadgets.
+- "One search through the crates" in
+  [docs/development.md](../../docs/development.md#one-search-through-the-crates)
+  follows a search through the bridge into a gadget's database.

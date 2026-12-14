@@ -1,55 +1,58 @@
 # torchsnap-app
 
-The `torchsnap` binary: Torchsnap's windows and their models, over GPUI.
-It is the only crate that sees core, platform and ui together, and it
-connects them.
+This crate builds the `torchsnap` binary: the windows you see and the
+models behind them, on top of GPUI. It's the one crate that sees core,
+platform and ui at once, and its job is to wire them together. You'll end
+up here whenever you change what a window shows or what it can ask core
+for.
 
-## How it works
+## How it fits together
 
-`src/main.rs` runs the steps that come before GPUI starts (update verify
-mode, the single-instance guard, the application builder). Inside GPUI's
-run closure, `start::run` carries out the rest of the start order, one
-owner function per step.
+The app starts in `src/main.rs`, which sets up a few things before GPUI
+runs. Once GPUI is up, `start::run` takes over and works through the rest
+of the start, one function per step.
 
-The windows are `Launcher`, `Settings`, `Console`, `Update` and `Welcome`
-(`WindowId` in `src/shell/spec.rs`). Each lives in its own module under
-`src/windows/` and imports no other window. A window implements
-`WindowSpec` and registers with `shell::registry`, which opens, focuses
-and closes them.
+There are five windows: `Launcher`, `Settings`, `Console`, `Update` and
+`Welcome` (`WindowId` in `src/shell/spec.rs`). Each one lives in its own
+module under `src/windows/` and doesn't import any other window. A window
+implements `WindowSpec` and registers with `shell::registry`, which opens,
+focuses and closes it.
 
-A window shows what its models hold. A model reaches core through one
-trait in `src/ports/`, which takes and returns plain data and core data
-types, never a GPUI type. The adapters in `src/adapters/` implement the
-ports over core's handles, and they are the only place that names them.
-Core runs on its own tokio runtime, so a model starts its work with
-`bridge::call`, which hands back a GPUI `Task`. Work that starts on a
-core thread reaches the UI through `bridge::main_thread::MainThread`.
+A window only shows what its models hold. A model talks to core through
+one trait in `src/ports/`, and that trait takes and returns plain data and
+core types, never GPUI types. The adapters in `src/adapters/` implement
+those traits over core's handles; they're the only code that names them.
 
-## Getting started
+Core runs on its own tokio runtime, so there are two crossings between it
+and the UI. A model starts work in core with `bridge::call`, which hands
+back a GPUI `Task`. Work that starts on a core thread gets to the UI
+through `bridge::main_thread::MainThread`.
 
-1. Open a window the way the tray does.
+## Making a change
 
-   ```rust
-   registry::open(OpenRequest::Settings { section: None }, cx)
-   ```
+To change what a window shows, find its module in `src/windows/` and the
+model it reads in `src/models/`.
 
-2. To change what a window shows, find its module in `src/windows/` and
-   the model it reads in `src/models/`. A model takes its port as a
-   trait object, so a test gives it a fake from `src/test_support/`.
+To let a model reach something new in core, add a method to its trait in
+`src/ports/` and implement it in `src/adapters/`.
 
-3. To let a model reach something new in core, add a method to its trait
-   in `src/ports/` and implement it in `src/adapters/`.
+To open a window from code, do what the tray does:
 
-4. Run the tests. They include the windows' screenshot tests.
+```rust
+registry::open(OpenRequest::Settings { section: None }, cx)
+```
 
-   ```sh
-   cargo test -p torchsnap-app
-   ```
+## Tests
 
-## Where to look next
+A model gets its port as a trait object, so its tests hand it a fake from
+`src/test_support/` instead of core. The windows have screenshot tests as
+well. `just test-unit torchsnap-app` runs the crate's unit tests, the
+screenshot tests included.
 
-- `src/start.rs`: the start order, step by step.
-- `src/bridge/`: the two crossings between core's threads and the GPUI
-  foreground.
-- `docs/development.md`, "Threads, ports and adapters".
-- ADR 0033: the split of the host into crates.
+## Further reading
+
+- `src/start.rs` walks through the start order step by step.
+- `src/bridge/` holds the two crossings between core's threads and the UI.
+- "Threads, ports and adapters" in
+  [docs/development.md](../../docs/development.md#threads-ports-and-adapters)
+  explains the pattern behind ports and adapters.
