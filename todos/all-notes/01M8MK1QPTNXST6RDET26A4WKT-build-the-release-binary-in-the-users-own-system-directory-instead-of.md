@@ -30,7 +30,7 @@ What would be lost: the guard for an overridden directory, and a path in the bin
 
 ## Effort and risk
 
-Small. `just/bundle.just`, `just/maintenance.just`, the path allowlist or one more remap, README "Releasing". One release rehearsal to see that `verify-bundle --check-paths` passes. Do it outside a release window.
+Small. `just/bundle.just`, `just/maintenance.just`, the path allowlist or one more remap, `docs/releasing.md`, "Releasing". One release rehearsal to see that `verify-bundle --check-paths` passes. Do it outside a release window.
 
 ## To assess
 

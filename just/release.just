@@ -220,7 +220,7 @@ release-check-credentials-linux:
     fail() { echo "release-build-linux: $*" >&2; exit 1; }
 
     [ -n "${TORCHSNAP_UPDATER_KEY_PATH:-}" ] \
-        || fail "TORCHSNAP_UPDATER_KEY_PATH is set neither in the release file nor in the environment (see README, 'Releasing')"
+        || fail "TORCHSNAP_UPDATER_KEY_PATH is set neither in the release file nor in the environment (see docs/releasing.md, 'Releasing')"
     [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
         || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set"
     [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
@@ -248,7 +248,7 @@ release-build-linux version: (release-check-version version) release-check-crede
         || fail "main differs from origin/main; pull or push first"
 
     release_file="${TORCHSNAP_RELEASE_ENV:-${HOME:-}/.config/torchsnap/release.env}"
-    [ -f "$release_file" ] || fail "the release file $release_file does not exist (see README, 'Releasing')"
+    [ -f "$release_file" ] || fail "the release file $release_file does not exist (see docs/releasing.md, 'Releasing')"
     key_path=$(tools/with-release-env printenv TORCHSNAP_UPDATER_KEY_PATH)
 
     tools/linux-container \
@@ -441,7 +441,7 @@ release-check-credentials:
     fail() { echo "release-build: $*" >&2; exit 1; }
 
     for var in APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH TORCHSNAP_UPDATER_KEY_PATH; do
-        [ -n "${!var:-}" ] || fail "$var is set neither in the release file nor in the environment (see README, 'Releasing')"
+        [ -n "${!var:-}" ] || fail "$var is set neither in the release file nor in the environment (see docs/releasing.md, 'Releasing')"
     done
     [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
         || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set"
@@ -621,7 +621,7 @@ release-publish version:
         if [ "$served" = "$version" ]; then
             echo "{{ RELEASE_FEED_URL }} serves v$version."
         else
-            echo "{{ RELEASE_FEED_URL }} still serves '${served:-nothing}' after $timeout seconds. Check it by hand (README, 'Making a release') before telling anyone."
+            echo "{{ RELEASE_FEED_URL }} still serves '${served:-nothing}' after $timeout seconds. Check it by hand (docs/releasing.md, 'Making a release') before telling anyone."
         fi
     fi
 

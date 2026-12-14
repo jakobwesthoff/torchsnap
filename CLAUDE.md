@@ -188,7 +188,7 @@ Record decisions in `docs/adr/`:
   `packaging/macos/Entitlements.plist` (ADR 0017). `just notarized-bundle`
   and the DMG notarization of `just signed-dmg` go through
   `tools/notarize`; it submits nothing for an ad-hoc identity or
-  without credentials (ADR 0024). Variables and checks: README,
+  without credentials (ADR 0024). Variables and checks: `docs/releasing.md`,
   "Signing macOS builds".
 - `tools/build-dmg` builds the DMG with dmgbuild (ADR 0024). The layout
   is `packaging/macos/dmg-settings.py`.
@@ -203,7 +203,7 @@ Record decisions in `docs/adr/`:
   bundle is `Torchsnap.app`, identifier `app.torchsnap` (ADR 0024).
 - Releases are made locally with `just release-build <version>` and
   `just release-publish <version>`, never from CI; no signing secrets in
-  GitHub (ADR 0024, README "Releasing"). `release-build` stages in
+  GitHub (ADR 0024, `docs/releasing.md`). `release-build` stages in
   `target/release-dist`.
 - The version of a release lives in `crates/torchsnap-app/Cargo.toml`
   and its `Cargo.lock` entry; `just release-check-version <version>`
@@ -213,9 +213,9 @@ Record decisions in `docs/adr/`:
   feed written by `tools/release-feed`. torchsnap.app serves the latest
   `release.json` as `/updates/latest.json` (ADR 0025). The archive is
   signed with `torchsnap-sign-update` (ADR 0024) and checked with the
-  app's hidden `--verify-update` mode; README, "The update archive and
-  the feed", has the commands.
-- Release order (README "Making a release"): version bump and CHANGELOG
+  app's hidden `--verify-update` mode; `docs/releasing.md`, "The update
+  archive and the feed", has the commands.
+- Release order (`docs/releasing.md`, "Making a release"): version bump and CHANGELOG
   section committed and pushed, `release-build`, the maintainer tries
   the DMG, `release-publish`, torchsnap-docs and torchsnap-web `main`
   fast-forwarded to `next` and pushed (not for a pre-release), then check

@@ -601,7 +601,7 @@ release archive for ignored tests of the updater's verification and extraction;
 single-instance tests), `TORCHSNAP_CRASH_TEST_DIR` and
 `TORCHSNAP_CRASH_TEST_MODE` (the crash hook test) and
 `TORCHSNAP_CONSOLE_NOTE_DIR` (the console crash note test). The release
-recipes' variables are in the README, "Releasing".
+recipes' variables are in `docs/releasing.md`, "Releasing".
 
 ## Adding a dependency
 

@@ -185,7 +185,7 @@ require-developer-id:
 
     identity=$(tools/with-release-env bash -c 'printf %s "${APPLE_SIGNING_IDENTITY:--}"')
     if [ "$identity" = "-" ]; then
-        echo "signed-dmg needs a Developer ID in APPLE_SIGNING_IDENTITY or in the release file, see README, 'Releasing'" >&2
+        echo "signed-dmg needs a Developer ID in APPLE_SIGNING_IDENTITY or in the release file, see docs/releasing.md, 'Releasing'" >&2
         exit 1
     fi
 

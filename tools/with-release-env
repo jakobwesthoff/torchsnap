@@ -7,7 +7,7 @@
 # Run a command with the release credentials in its environment.
 #
 # The signing identity, the notarization key and the updater key live in
-# a file outside the repository (README, "Releasing"): `release.env` in
+# a file outside the repository (`docs/releasing.md`, "Releasing"): `release.env` in
 # `~/.config/torchsnap/`, or the file `TORCHSNAP_RELEASE_ENV` names. The
 # file is read here, in this process, and the command replaces it, so the
 # credentials reach that command and its children and nothing else. The
