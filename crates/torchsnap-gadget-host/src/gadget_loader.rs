@@ -199,7 +199,8 @@ fn register_builtin_gadgets_on(
 // the gadget then loads. A source that cannot be opened has no readable
 // name to protect.
 //
-// Per-root precedence (archive-over-directory) is owned by
+// Per-root precedence between an archive and a directory of the
+// same name is owned by
 // `torchsnap_gadget_services::gadget_source::discovery::scan_gadget_entries`.
 // =========================================================
 
@@ -249,8 +250,10 @@ fn load_wasm_gadgets_with(
     let fixed_name_count = protected.len();
 
     for (source_kind, root) in roots {
-        for path in torchsnap_gadget_services::gadget_source::discovery::scan_gadget_entries(&root)
-        {
+        for path in torchsnap_gadget_services::gadget_source::discovery::scan_gadget_entries(
+            &root,
+            source_kind,
+        ) {
             // Open the source once. On any error — corrupt
             // archive, missing manifest, failing path guard —
             // log and move on so one broken gadget does not

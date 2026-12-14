@@ -298,11 +298,10 @@ does not see it.
 
 In a debug build the `gadgets/` directory of the checkout is a gadget
 root of its own (see [Discovery](#discovery-bundling-and-distribution)).
-There `gadgets/<your-id>.torchsnap` wins over the directory
-`gadgets/<your-id>/`. `just build-gadget` writes only the component into
-the directory and `just bundle-gadget` writes both, so once a gadget is
-bundled, the app shows a later `just build-gadget` of it only after the
-archive is bundled again or deleted.
+There the directory `gadgets/<your-id>/` wins over
+`gadgets/<your-id>.torchsnap`, so the app loads what the last
+`just build-gadget` wrote, even when an older archive of the gadget
+lies beside it.
 
 ---
 
@@ -3939,7 +3938,8 @@ whether or not the bundled gadget loaded. The display name of a bundled
 gadget is reserved too: a gadget of another source with a name that looks
 like it does not load, also when the bundled gadget failed to load.
 Inside a single root, an archive
-(`foo.torchsnap`) wins over a sibling directory (`foo/`).
+(`foo.torchsnap`) wins over a sibling directory (`foo/`), except in the
+Dev root, where the directory wins.
 
 The host tags each loaded gadget with a `GadgetSourceKind`
 (`system`, `dev`, `user`, `builtin`); only `user` gadgets can

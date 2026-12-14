@@ -23,13 +23,13 @@ fn make_dir_gadget(root: &Path, name: &str) {
 fn scan_returns_empty_when_root_is_missing() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let missing = tmp.path().join("does-not-exist");
-    assert!(scan_gadget_entries(&missing).is_empty());
+    assert!(scan_gadget_entries(&missing, GadgetSourceKind::User).is_empty());
 }
 
 #[test]
 fn scan_returns_empty_when_root_is_empty() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    assert!(scan_gadget_entries(tmp.path()).is_empty());
+    assert!(scan_gadget_entries(tmp.path(), GadgetSourceKind::User).is_empty());
 }
 
 #[test]
@@ -38,7 +38,7 @@ fn scan_finds_archive_entries() {
     touch(&tmp.path().join("alpha.torchsnap"));
     touch(&tmp.path().join("beta.torchsnap"));
 
-    let entries = scan_gadget_entries(tmp.path());
+    let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::User);
     let names: Vec<String> = entries
         .iter()
         .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
@@ -54,7 +54,7 @@ fn scan_finds_directory_gadgets() {
     make_dir_gadget(tmp.path(), "alpha");
     make_dir_gadget(tmp.path(), "beta");
 
-    let entries = scan_gadget_entries(tmp.path());
+    let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::User);
     assert_eq!(entries.len(), 2);
 }
 
@@ -62,7 +62,7 @@ fn scan_finds_directory_gadgets() {
 fn scan_skips_directories_without_manifest() {
     let tmp = tempfile::tempdir().expect("tempdir");
     std::fs::create_dir_all(tmp.path().join("not-a-gadget")).expect("mkdir");
-    assert!(scan_gadget_entries(tmp.path()).is_empty());
+    assert!(scan_gadget_entries(tmp.path(), GadgetSourceKind::User).is_empty());
 }
 
 #[test]
@@ -70,21 +70,82 @@ fn scan_skips_unrelated_files() {
     let tmp = tempfile::tempdir().expect("tempdir");
     touch(&tmp.path().join("README.md"));
     touch(&tmp.path().join("notes.txt"));
-    assert!(scan_gadget_entries(tmp.path()).is_empty());
+    assert!(scan_gadget_entries(tmp.path(), GadgetSourceKind::User).is_empty());
 }
 
-/// The precedence rule exists so a developer can keep a
-/// working-tree copy (`foo/`) alongside a published
-/// artifact (`foo.torchsnap`) and have the artifact win.
-/// A collision in the other direction would silently load
-/// stale code.
+/// Outside the dev root, an archive wins over a directory
+/// with the same stem.
 #[test]
 fn archive_wins_over_sibling_directory_with_same_stem() {
     let tmp = tempfile::tempdir().expect("tempdir");
     touch(&tmp.path().join("calculator.torchsnap"));
     make_dir_gadget(tmp.path(), "calculator");
 
-    let entries = scan_gadget_entries(tmp.path());
+    let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::User);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].file_name().and_then(|n| n.to_str()),
+        Some("calculator.torchsnap")
+    );
+}
+
+/// The System root keeps the archive as the User root does.
+#[test]
+fn archive_wins_over_sibling_directory_in_the_system_root() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    touch(&tmp.path().join("calculator.torchsnap"));
+    make_dir_gadget(tmp.path(), "calculator");
+
+    let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::System);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].file_name().and_then(|n| n.to_str()),
+        Some("calculator.torchsnap")
+    );
+}
+
+/// In the dev root the directory is the working copy that
+/// `just build-gadget` writes, so it wins over an archive with
+/// its name.
+#[test]
+fn directory_wins_over_sibling_archive_in_the_dev_root() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    touch(&tmp.path().join("calculator.torchsnap"));
+    make_dir_gadget(tmp.path(), "calculator");
+
+    let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::Dev);
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].file_name().and_then(|n| n.to_str()),
+        Some("calculator")
+    );
+}
+
+/// In the dev root an archive without a sibling directory
+/// still loads, as does a directory without an archive.
+#[test]
+fn dev_root_keeps_an_archive_without_a_sibling_directory() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    touch(&tmp.path().join("archive-only.torchsnap"));
+    make_dir_gadget(tmp.path(), "dir-only");
+
+    let mut names: Vec<String> = scan_gadget_entries(tmp.path(), GadgetSourceKind::Dev)
+        .iter()
+        .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
+        .collect();
+    names.sort();
+    assert_eq!(names, ["archive-only.torchsnap", "dir-only"]);
+}
+
+/// A directory without a manifest is no gadget, so in the dev
+/// root it doesn't hide an archive with its name.
+#[test]
+fn dev_root_keeps_an_archive_beside_a_directory_without_manifest() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    touch(&tmp.path().join("calculator.torchsnap"));
+    std::fs::create_dir_all(tmp.path().join("calculator")).expect("mkdir");
+
+    let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::Dev);
     assert_eq!(entries.len(), 1);
     assert_eq!(
         entries[0].file_name().and_then(|n| n.to_str()),
@@ -100,7 +161,7 @@ fn archive_without_matching_directory_does_not_block_other_dirs() {
     touch(&tmp.path().join("archive-only.torchsnap"));
     make_dir_gadget(tmp.path(), "dir-only");
 
-    let entries = scan_gadget_entries(tmp.path());
+    let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::User);
     assert_eq!(entries.len(), 2);
 }
 

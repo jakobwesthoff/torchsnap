@@ -24,12 +24,16 @@
 //    user-installed `.torchsnap` archives (and optional
 //    directory-form gadgets for development) live.
 //
-// Per-root, archive entries win over a sibling directory
-// with the same stem — so `calculator.torchsnap` shadows
-// `calculator/` if both exist in the same root. Collisions
+// Within one root, an archive and a sibling directory with
+// the same stem are one gadget, and only one of them loads.
+// In the System and User roots the archive wins, so
+// `calculator.torchsnap` shadows `calculator/`. In the Dev
+// root the directory wins: it is the working copy that
+// `just build-gadget` writes, and an archive beside it is
+// whatever `just bundle-gadget` packed last. Collisions
 // *across* roots are handled by the caller
-// (`load_wasm_gadgets` in `lib.rs`): the earlier root wins
-// and a warning is logged.
+// (`load_wasm_gadgets` in `gadget_loader.rs`): the earlier
+// root wins and a warning is logged.
 // =========================================================
 
 use std::collections::HashSet;
@@ -89,10 +93,11 @@ pub fn enumerate_search_roots(
     roots
 }
 
-/// List every gadget entry inside a single root, applying the
-/// per-root archive-over-directory precedence rule. Returns
-/// `Ok(Vec::new())` when the root does not exist or is not
-/// readable — a missing root is not an error.
+/// List every gadget entry inside a single root of the given
+/// kind, applying the root's precedence between an archive and
+/// a directory with the same stem. Returns an empty list when
+/// the root does not exist or is not readable — a missing root
+/// is not an error.
 ///
 /// An entry is one of:
 ///
@@ -103,53 +108,45 @@ pub fn enumerate_search_roots(
 ///   not gadgets and are skipped).
 ///
 /// When both forms coexist (`foo.torchsnap` alongside
-/// `foo/`), the archive is kept and the directory is dropped.
-pub fn scan_gadget_entries(root: &Path) -> Vec<PathBuf> {
+/// `foo/`), the Dev root keeps the directory and every other
+/// root keeps the archive.
+pub fn scan_gadget_entries(root: &Path, kind: GadgetSourceKind) -> Vec<PathBuf> {
     let read_dir = match std::fs::read_dir(root) {
         Ok(d) => d,
         Err(_) => return Vec::new(),
     };
 
-    // First pass: collect all entries so we can do the
-    // archive-over-directory precedence check in the second
-    // pass. A single read_dir iteration would work if we
-    // remembered seen names, but the two-pass shape is easier
-    // to reason about and read_dir results are already
-    // materialized into Vec for precedence lookups anyway.
     let all_entries: Vec<PathBuf> = read_dir.flatten().map(|entry| entry.path()).collect();
 
-    // Track archive stems so the directory pass can skip
-    // `foo/` when `foo.torchsnap` is present in the same root.
-    let mut archive_stems: HashSet<OsString> = HashSet::new();
-    let mut entries: Vec<PathBuf> = Vec::new();
+    // Sort the root's contents into the two forms first, so the
+    // precedence below can look up a name in the other form.
+    let archives: Vec<(OsString, &PathBuf)> = all_entries
+        .iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "torchsnap") && path.is_file())
+        .filter_map(|path| Some((path.file_stem()?.to_os_string(), path)))
+        .collect();
+    let directories: Vec<(OsString, &PathBuf)> = all_entries
+        .iter()
+        .filter(|path| path.is_dir() && path.join("manifest.toml").exists())
+        .filter_map(|path| Some((path.file_name()?.to_os_string(), path)))
+        .collect();
 
-    for path in &all_entries {
-        if path.extension().is_some_and(|ext| ext == "torchsnap") && path.is_file() {
-            if let Some(stem) = path.file_stem() {
-                archive_stems.insert(stem.to_os_string());
-            }
-            entries.push(path.clone());
-        }
-    }
+    // Only one form of a name loads: the directory in the Dev
+    // root, the archive everywhere else.
+    let directory_wins = kind == GadgetSourceKind::Dev;
+    let archive_names: HashSet<&OsString> = archives.iter().map(|(name, _)| name).collect();
+    let directory_names: HashSet<&OsString> = directories.iter().map(|(name, _)| name).collect();
 
-    for path in &all_entries {
-        if !path.is_dir() {
-            continue;
-        }
-        if !path.join("manifest.toml").exists() {
-            continue;
-        }
-        let name = match path.file_name() {
-            Some(n) => n.to_os_string(),
-            None => continue,
-        };
-        if archive_stems.contains(&name) {
-            continue;
-        }
-        entries.push(path.clone());
-    }
-
-    entries
+    let kept_archives = archives
+        .iter()
+        .filter(|(name, _)| !(directory_wins && directory_names.contains(name)));
+    let kept_directories = directories
+        .iter()
+        .filter(|(name, _)| directory_wins || !archive_names.contains(name));
+    kept_archives
+        .chain(kept_directories)
+        .map(|(_, path)| (*path).clone())
+        .collect()
 }
 
 // =========================================================

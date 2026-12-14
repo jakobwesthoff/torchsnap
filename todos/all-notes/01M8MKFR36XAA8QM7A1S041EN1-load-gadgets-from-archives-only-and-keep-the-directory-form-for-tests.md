@@ -13,16 +13,16 @@ A gadget can be loaded from a `.torchsnap` archive or from a plain directory wit
 ## Finding
 
 - `crates/torchsnap-gadget-services/src/gadget_source/source.rs`: `DirectorySource` with `resolve_inside_root` and `existing_inside_root` (the symlink-target guard through `path_safety::existing_under_root`, whose only production user this is), `open_regular_file`, `read_directory_file` and the error mapping for files that are no regular file or not downloaded.
-- `crates/torchsnap-gadget-services/src/gadget_source/discovery.rs`, `scan_gadget_entries`: lists archives and directories in two passes so that `foo.torchsnap` shadows `foo/`, in all three roots (System, Dev, User). The module doc calls the directories in the user root "optional directory-form gadgets for development".
+- `crates/torchsnap-gadget-services/src/gadget_source/discovery.rs`, `scan_gadget_entries`: lists archives and directories and keeps one form per name: in the System and User roots `foo.torchsnap` shadows `foo/`, in the Dev root `foo/` shadows `foo.torchsnap` (since 2026-12-15, so a debug build loads what the last `just build-gadget` wrote). The module doc calls the directories in the user root "optional directory-form gadgets for development".
 - `crates/torchsnap-gadget-host/src/gadget_loader.rs` picks the source "by directory-ness".
 - `crates/torchsnap-install/src/lib.rs` (module doc, uninstall step 2) removes "any archive installed since and the directory form".
 - Two open todos are about this reader alone: `01KWFZ4KKAQ7SPWNM2NCKET1G1-directorysource-reads-residual-check-then-read-race-and-per-read-root.md` (a race between the guard and the read, and a canonicalization per read) and `01KWFZ4KKAQ7SPWNM2NCKET1FY-system-gadget-root-shadows-dev-root-in-a-debug-binary-that-has-a.md`.
-- In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/calculator/` and `gadgets/calculator.torchsnap` (eight archives on 2026-11-29). By the precedence rule the archive is the one that loads; the directory loads only for a gadget that was never packaged.
+- In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/calculator/` and `gadgets/calculator.torchsnap` (eight archives on 2026-11-29). Since 2026-12-15 the directory is the one that loads there.
 - Tests use the directory form widely: the fixture gadgets under `crates/torchsnap-gadget-runtime/tests/fixtures/` and `tests/bundled_gadget_wasm.rs` open directories.
 
 ## Why it is worth less than it costs
 
-The case served in production: a developer who puts an unpacked gadget into a gadgets folder and wants it to load without packaging. `cargo torchsnap build` (and `just build-gadget`) writes the archive in the same step that builds the component, so the saving is zero for anyone who uses the tool. The cost is a second reader of untrusted files with its own guards, its own open bugs, a shadowing rule that already confuses which form runs, and a second thing for uninstall to delete.
+The case served in production: a developer who puts an unpacked gadget into a gadgets folder and wants it to load without packaging. `cargo torchsnap bundle` (and `just bundle-gadget`) builds the component and packs the archive in one step, so the saving is zero for anyone who uses the tool. In the repository's own Dev root the directory form is the development loop: `just build-gadget` builds and stamps the directory without packing, and the Dev root prefers it. The cost is a second reader of untrusted files with its own guards, its own open bugs, a shadowing rule that already confuses which form runs, and a second thing for uninstall to delete.
 
 ## Proposal
 
@@ -38,7 +38,7 @@ Small to medium. `discovery.rs`, `source.rs`, `gadget_loader.rs`, the install cr
 
 ## To assess
 
-- Does Jakob's own gadget development loop rely on a directory without an archive (a `just` recipe that builds the component but does not package)?
+- Jakob's own gadget development loop relies on the directory form in the Dev root (`just build-gadget` does not pack), which the alternative below keeps.
 - `Make just start build only stale gadgets and add a gadget watch loop` (open todo): would a watch loop want the directory form back, or does it package as well?
 
 Found by Fable in the review of 2026-11-29 (simplification).
