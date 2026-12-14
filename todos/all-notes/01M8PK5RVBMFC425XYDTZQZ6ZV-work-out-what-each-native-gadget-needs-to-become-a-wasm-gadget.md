@@ -35,6 +35,11 @@ All of them also take host services through traits (`crates/torchsnap-builtin-ga
 - Should the app's own command table (Commands) be a gadget at all?
 - What does each move cost in start time and memory, as a WASM instance per gadget replaces a Rust struct?
 - Which order moves the most for the least capability work?
+- Should some capabilities be open only to gadgets we have signed? See the idea below.
+
+## Idea for discussion: capabilities only for signed gadgets
+
+Raised by Jakob on 2026-12-14 as one possible way, not decided. Some things a gadget may want to do are too sensitive to offer every WASM gadget; watching the clipboard is one, and there is no good answer for it yet. Such a capability could be open only to gadgets that carry a particular signature of ours, meaning gadgets we have approved for it. Those could be our own gadgets that need it, or later third-party gadgets that went through a review with us, which we then sign because what they do with it is fine. That would let a native gadget move to WASM even where it needs one of these capabilities. The session should weigh it against the other ways to offer such a capability, or none.
 
 ## Decisions
 
