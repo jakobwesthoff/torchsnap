@@ -134,49 +134,33 @@ fn the_save_targets_list_holds_the_content_targets_only() {
 
 const MANAGER: Window = 50;
 const OWN_WINDOW: Window = 60;
-const GPUI_WINDOW: Window = 70;
-const THIS_PID: u32 = 4242;
-
-fn no_pid_asked(_: Window) -> Option<u32> {
-    panic!("the pid is asked only for a foreign owner")
-}
+const OTHER_WINDOW: Window = 70;
 
 #[test]
 fn the_own_owner_hands_off_to_the_manager() {
     assert_eq!(
-        hand_off_step(
-            MANAGER,
-            OWN_WINDOW,
-            Some(OWN_WINDOW),
-            no_pid_asked,
-            THIS_PID
-        ),
+        hand_off_step(MANAGER, OWN_WINDOW, Some(OWN_WINDOW)),
         HandOffStep::HandOff
     );
 }
 
+/// GPUI's window is one of this process, and its content stays with it.
 #[test]
-fn a_window_of_this_process_is_taken_over() {
+fn another_window_keeps_its_clipboard() {
     assert_eq!(
-        hand_off_step(
-            MANAGER,
-            GPUI_WINDOW,
-            Some(OWN_WINDOW),
-            |_| Some(THIS_PID),
-            THIS_PID
-        ),
-        HandOffStep::TakeOver
+        hand_off_step(MANAGER, OTHER_WINDOW, Some(OWN_WINDOW)),
+        HandOffStep::NotOurs
     );
     assert_eq!(
-        hand_off_step(MANAGER, GPUI_WINDOW, None, |_| Some(THIS_PID), THIS_PID),
-        HandOffStep::TakeOver
+        hand_off_step(MANAGER, OTHER_WINDOW, None),
+        HandOffStep::NotOurs
     );
 }
 
 #[test]
 fn without_a_manager_nothing_is_handed_off() {
     assert_eq!(
-        hand_off_step(NONE, OWN_WINDOW, Some(OWN_WINDOW), no_pid_asked, THIS_PID),
+        hand_off_step(NONE, OWN_WINDOW, Some(OWN_WINDOW)),
         HandOffStep::NoManager
     );
 }
@@ -184,53 +168,8 @@ fn without_a_manager_nothing_is_handed_off() {
 #[test]
 fn a_cleared_clipboard_is_not_handed_off() {
     assert_eq!(
-        hand_off_step(MANAGER, NONE, Some(OWN_WINDOW), no_pid_asked, THIS_PID),
+        hand_off_step(MANAGER, NONE, Some(OWN_WINDOW)),
         HandOffStep::NotOurs
     );
-}
-
-#[test]
-fn another_process_or_an_unknown_pid_keeps_its_clipboard() {
-    assert_eq!(
-        hand_off_step(
-            MANAGER,
-            GPUI_WINDOW,
-            Some(OWN_WINDOW),
-            |_| Some(7),
-            THIS_PID
-        ),
-        HandOffStep::NotOurs
-    );
-    assert_eq!(
-        hand_off_step(MANAGER, GPUI_WINDOW, Some(OWN_WINDOW), |_| None, THIS_PID),
-        HandOffStep::NotOurs
-    );
-}
-
-fn client_id(mask: ClientIdMask, value: Vec<u32>) -> ClientIdValue {
-    ClientIdValue {
-        spec: x11rb::protocol::res::ClientIdSpec {
-            client: GPUI_WINDOW,
-            mask,
-        },
-        value,
-    }
-}
-
-#[test]
-fn the_pid_is_read_from_its_client_id() {
-    let ids = [
-        client_id(ClientIdMask::CLIENT_XID, vec![99]),
-        client_id(ClientIdMask::LOCAL_CLIENT_PID, vec![THIS_PID]),
-    ];
-    assert_eq!(pid_from(&ids), Some(THIS_PID));
-}
-
-#[test]
-fn an_answer_without_a_pid_gives_none() {
-    assert_eq!(pid_from(&[]), None);
-    assert_eq!(
-        pid_from(&[client_id(ClientIdMask::LOCAL_CLIENT_PID, Vec::new())]),
-        None
-    );
+    assert_eq!(hand_off_step(MANAGER, NONE, None), HandOffStep::NotOurs);
 }

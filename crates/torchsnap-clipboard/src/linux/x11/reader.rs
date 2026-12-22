@@ -9,8 +9,8 @@
 //! `THIRD-PARTY-NOTICES`), and changed for Torchsnap: the conversion is
 //! stamped with the time the caller gives instead of `CurrentTime`; any
 //! property type is accepted for content (Mousepad and Firefox answer
-//! with types clipboard-rs rejected), `ATOM` is required for `TARGETS`
-//! only; the waits go through `wait.rs` and a `ReadBudget` whose idle
+//! with types clipboard-rs rejected), `TARGETS` needs 32-bit values;
+//! the waits go through `wait.rs` and a `ReadBudget` whose idle
 //! wait each `INCR` chunk restarts; an owner change during the wait ends
 //! the read and is kept for the watch.
 
@@ -41,9 +41,6 @@ pub(crate) struct Conversion<'a> {
     /// `selection_timestamp`, so an owner that refuses requests older
     /// than its claim answers them.
     pub(crate) time: Timestamp,
-    /// When every read must end, whatever its limits allow: the quit
-    /// of a hand-off. The watch has none.
-    pub(crate) deadline: Option<Instant>,
 }
 
 impl Conversion<'_> {
@@ -64,12 +61,8 @@ impl Conversion<'_> {
         if pending.is_some() {
             return Err(ReadFailure::Superseded);
         }
-        let limits = match self.deadline {
-            Some(deadline) => limits.capped_at(deadline, Instant::now()),
-            None => *limits,
-        };
         let window = self.requestor_window().map_err(read_failure)?;
-        let answer = self.transfer(window, target, &limits, pending);
+        let answer = self.transfer(window, target, limits, pending);
         match self.connection.destroy_window(window) {
             Ok(cookie) => cookie.ignore_error(),
             Err(error) => log::debug!("destroy a requestor window: {error}"),

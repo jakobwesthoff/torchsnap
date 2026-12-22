@@ -12,7 +12,6 @@
 //!                               [--png FILE] [--own-write] [--concealed]
 //!                               [--again TEXT --after S] [--hold S] [--hand-off S]
 //!                               [--files PATH...]
-//! clipboard_check x11 take-over-check TEXT --hand-off S
 //!     route: data-control or x11 (Linux), mac (macOS)
 //! ```
 //!
@@ -21,10 +20,8 @@
 //! seconds; `--hand-off` then hands it to the clipboard manager within
 //! that many seconds (x11). `--again` writes a second text with the same
 //! marks through the same clipboard `--after` seconds later, so one
-//! process writes across an Xwayland restart. `take-over-check` writes
-//! `TEXT` through a second `X11Clipboard`, standing in for GPUI's window,
-//! and hands off through the first, which takes it over. The crate's log
-//! lines go to standard error, debug included.
+//! process writes across an Xwayland restart. The crate's log lines go
+//! to standard error, debug included.
 
 #![expect(
     clippy::disallowed_macros,
@@ -142,24 +139,6 @@ mod check {
                     hand_off(route, clipboard.as_ref(), seconds)?;
                 }
             }
-            #[cfg(target_os = "linux")]
-            "take-over-check" => {
-                let text = options
-                    .free
-                    .first()
-                    .ok_or("take-over-check needs the text as its argument")?;
-                let seconds = options
-                    .hand_off
-                    .ok_or("take-over-check needs --hand-off S")?;
-                // Another owner window of this process, as GPUI's is.
-                let stand_in = X11Clipboard::new();
-                stand_in.write(
-                    vec![ClipContent::Text(text.clone())],
-                    &WriteMarks::default(),
-                )?;
-                println!("{} written by the stand-in", timestamp());
-                hand_off(route, clipboard.as_ref(), seconds)?;
-            }
             other => return Err(format!("unknown command {other}").into()),
         }
         Ok(())
@@ -183,9 +162,6 @@ mod check {
         rtf: Option<PathBuf>,
         png: Option<PathBuf>,
         files: Vec<String>,
-        /// Arguments that belong to no option, such as the text of
-        /// `take-over-check`.
-        free: Vec<String>,
     }
 
     impl Options {
@@ -221,10 +197,7 @@ mod check {
                             options.files.push(path.clone());
                         }
                     }
-                    other if other.starts_with("--") => {
-                        return Err(format!("unknown option {other}").into());
-                    }
-                    other => options.free.push(other.to_owned()),
+                    other => return Err(format!("unknown argument {other}").into()),
                 }
             }
             Ok(options)

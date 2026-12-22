@@ -31,9 +31,9 @@ failure is a `ClipboardError`.
   Xwayland's included, over x11rb. `watch` fails without the XFixes
   extension. A write starts a thread that owns the selection and
   serves the content until another client takes it or the
-  `X11Clipboard` is dropped. `hand_off` gives the content to the
-  clipboard manager before the process quits, also the content that
-  GPUI's own window holds.
+  `X11Clipboard` is dropped. `hand_off` gives that content to the
+  clipboard manager before the process quits; content another window
+  holds, GPUI's included, stays with that window.
 - `MacClipboard` (macOS): the general pasteboard, over clipboard-rs
   for the formats and `NSPasteboard` for the marks. The watch polls
   `changeCount` every 500 ms.
