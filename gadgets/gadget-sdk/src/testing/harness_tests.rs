@@ -169,11 +169,11 @@ impl Gadget for Net {
         }
     }
 
-    fn subscriptions(&self) -> Sub<Msg> {
+    fn subscriptions(&self) -> Vec<Sub<Msg>> {
         if self.ticking {
-            Sub::every("tock", Duration::from_secs(5), Msg::Tock)
+            vec![Sub::every("tock", Duration::from_secs(5), Msg::Tock)]
         } else {
-            Sub::none()
+            Vec::new()
         }
     }
 }
@@ -474,9 +474,9 @@ fn a_sleep_below_the_floor_waits_the_floor() {
 #[test]
 fn a_timer_fires_by_its_key_and_an_unknown_key_fails_the_test() {
     let mut gadget = started();
-    assert!(subscriptions(&gadget).entries().is_empty());
+    assert!(subscriptions(&gadget).is_empty());
     send(&mut gadget, Msg::Ticking);
-    assert_eq!(subscriptions(&gadget).entries().len(), 1);
+    assert_eq!(subscriptions(&gadget).len(), 1);
 
     let cmd = tick(&mut gadget, "tock");
     assert_eq!(cmd.effects(), [Effect::RerunQuery]);

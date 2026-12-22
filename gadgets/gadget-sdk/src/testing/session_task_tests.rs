@@ -356,11 +356,15 @@ impl View for Page {
         ui::status_line(ui::Line::sanitized(&self.status))
     }
 
-    fn subscriptions(&self) -> torchsnap_gadget_ui::Sub<PageMsg> {
+    fn subscriptions(&self) -> Vec<torchsnap_gadget_ui::Sub<PageMsg>> {
         if self.status == "tick armed" {
-            torchsnap_gadget_ui::Sub::every("tick", Duration::from_secs(1), PageMsg::Tick)
+            vec![torchsnap_gadget_ui::Sub::every(
+                "tick",
+                Duration::from_secs(1),
+                PageMsg::Tick,
+            )]
         } else {
-            torchsnap_gadget_ui::Sub::none()
+            Vec::new()
         }
     }
 

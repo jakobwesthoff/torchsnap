@@ -77,14 +77,14 @@ fn the_gadget_scope_effects_keep_their_case_and_content() {
 fn every_subscription_keeps_its_case_key_and_interval() {
     use std::time::Duration;
 
-    let sub = Sub::batch([
+    let subscriptions = vec![
         Sub::every("clock", Duration::from_millis(1500), 1_u8),
         Sub::selection(),
         Sub::setting("units"),
         Sub::every("slow", Duration::from_secs(u64::MAX / 1000), 2),
-    ]);
+    ];
 
-    let encoded = encode_subscriptions(sub);
+    let encoded = encode_subscriptions(subscriptions);
 
     assert!(matches!(
         &encoded[0],
@@ -98,11 +98,40 @@ fn every_subscription_keeps_its_case_key_and_interval() {
     ));
 }
 
+/// The host keeps the first timer of a repeated key and the first 16 timers
+/// of a list, so the SDK hands it the whole list in the gadget's order.
+#[test]
+fn the_list_crosses_whole_and_in_order_with_a_repeated_key_and_past_sixteen_timers() {
+    use std::time::Duration;
+
+    let mut subscriptions: Vec<Sub<u8>> = (0..17)
+        .map(|index| Sub::every(format!("t{index:02}"), Duration::from_secs(60), 1))
+        .collect();
+    subscriptions.insert(1, Sub::every("t00", Duration::from_secs(120), 2));
+
+    let keys: Vec<String> = encode_subscriptions(subscriptions)
+        .into_iter()
+        .map(|subscription| match subscription {
+            wit::Subscription::Every(timer) => format!("{}:{}", timer.key, timer.interval_ms),
+            other => panic!("only timers, got {other:?}"),
+        })
+        .collect();
+
+    assert_eq!(keys.len(), 18);
+    assert_eq!(keys[..3], ["t00:60000", "t00:120000", "t01:60000"]);
+    assert_eq!(keys[17], "t16:60000");
+}
+
+#[test]
+fn an_empty_list_encodes_to_no_subscriptions() {
+    assert!(encode_subscriptions(Vec::<Sub<u8>>::new()).is_empty());
+}
+
 #[test]
 fn the_timer_interval_is_in_milliseconds() {
     use std::time::Duration;
 
-    let encoded = encode_subscriptions(Sub::every("t", Duration::from_micros(2_500), 1_u8));
+    let encoded = encode_subscriptions(vec![Sub::every("t", Duration::from_micros(2_500), 1_u8)]);
     let wit::Subscription::Every(timer) = &encoded[0] else {
         panic!("an every subscription");
     };
@@ -114,7 +143,7 @@ fn the_timer_placement_reaches_the_wire() {
     use std::time::Duration;
 
     let encode = |sub: Sub<u8>| {
-        let encoded = encode_subscriptions(sub);
+        let encoded = encode_subscriptions(vec![sub]);
         let wit::Subscription::Every(timer) = &encoded[0] else {
             panic!("an every subscription");
         };

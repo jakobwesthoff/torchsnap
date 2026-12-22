@@ -139,8 +139,8 @@ impl View for DictView {
         }
     }
 
-    fn subscriptions(&self) -> Sub<ViewMsg> {
-        Sub::selection()
+    fn subscriptions(&self) -> Vec<Sub<ViewMsg>> {
+        vec![Sub::selection()]
     }
 }
 

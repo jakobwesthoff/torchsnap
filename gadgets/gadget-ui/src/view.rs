@@ -79,8 +79,8 @@ pub trait View: Sized + 'static {
     }
 
     /// What the session listens to while the model is as it is.
-    fn subscriptions(&self) -> Sub<Self::Msg> {
-        Sub::none()
+    fn subscriptions(&self) -> Vec<Sub<Self::Msg>> {
+        Vec::new()
     }
 
     /// The session ended while the gadget still runs; after a crash it

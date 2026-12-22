@@ -79,11 +79,11 @@ fn the_gadget_subscribes_a_heartbeat_and_a_log_trim() {
     // it by its key.
     assert_eq!(
         testing::subscriptions(&gadget),
-        Sub::batch([
+        [
             Sub::every("heartbeat", Duration::from_secs(5 * 60), Command::Heartbeat),
             Sub::every("trim-log", Duration::from_secs(30 * 60), Command::TrimLog)
                 .soon_after_start(),
-        ])
+        ]
     );
 }
 

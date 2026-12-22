@@ -602,12 +602,12 @@ fn the_gadget_subscribes_a_retention_timer_every_thirty_minutes() {
     // tick does follows in the tests below, which fire it by its key.
     assert_eq!(
         testing::subscriptions(&gadget),
-        Sub::every(
+        [Sub::every(
             "retention-cleanup",
             Duration::from_secs(30 * 60),
             Command::CleanUp
         )
-        .soon_after_start()
+        .soon_after_start()]
     );
 }
 
@@ -1316,7 +1316,7 @@ fn switching_the_history_off_empties_an_open_view() {
     let _ = testing::update(&mut gadget, copy("1+1", "2"));
     let mut session = calc_view(&gadget, "");
     assert_eq!(session.item_keys().len(), 1);
-    assert_eq!(session.subscriptions(), Sub::setting("history_enabled"));
+    assert_eq!(session.subscriptions(), [Sub::setting("history_enabled")]);
 
     let _ = testing::update(
         &mut gadget,

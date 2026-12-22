@@ -281,15 +281,15 @@ impl View for NotesView {
         ui::list(ui::List::new("notes", ui::Line::sanitized("Notes"), rows))
     }
 
-    fn subscriptions(&self) -> Sub<NotesMsg> {
+    fn subscriptions(&self) -> Vec<Sub<NotesMsg>> {
         if self.ticking {
-            Sub::batch([
+            vec![
                 Sub::every("tick", Duration::from_millis(250), NotesMsg::Tick),
                 Sub::selection(),
                 Sub::setting("theme"),
-            ])
+            ]
         } else {
-            Sub::none()
+            Vec::new()
         }
     }
 

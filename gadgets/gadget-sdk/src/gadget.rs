@@ -100,10 +100,12 @@ pub trait Gadget: Sized + 'static {
 
     /// What the gadget listens to: the whole list, asked for after every
     /// call. A timer that stays in the list keeps its phase, one that
-    /// leaves the list stops. The message of a timer reaches `update` as
+    /// leaves the list stops, and an empty list listens to nothing. Of a
+    /// key listed twice the first timer runs, and the host runs the first
+    /// 16 timers of the list. The message of a timer reaches `update` as
     /// `GadgetEvent::Msg`.
-    fn subscriptions(&self) -> Sub<Self::Msg> {
-        Sub::none()
+    fn subscriptions(&self) -> Vec<Sub<Self::Msg>> {
+        Vec::new()
     }
 
     /// Every keystroke without a prefix, and behind one of `PREFIXES`.

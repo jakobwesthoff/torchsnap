@@ -84,8 +84,10 @@ impl<M> PartialEq for Timer<M> {
     }
 }
 
-/// One thing a gadget listens to.
-pub enum SubEntry<M> {
+/// One thing a gadget listens to. `subscriptions` returns all of them as a
+/// list every time the host asks, so a subscription ends by leaving the
+/// list, and an empty list listens to nothing.
+pub enum Sub<M> {
     /// A message every `interval`, under a key.
     Every(Timer<M>),
     /// The selection stops of a view.
@@ -94,60 +96,7 @@ pub enum SubEntry<M> {
     Setting(String),
 }
 
-impl<M> Clone for SubEntry<M> {
-    fn clone(&self) -> Self {
-        match self {
-            SubEntry::Every(timer) => SubEntry::Every(timer.clone()),
-            SubEntry::Selection => SubEntry::Selection,
-            SubEntry::Setting(key) => SubEntry::Setting(key.clone()),
-        }
-    }
-}
-
-impl<M> fmt::Debug for SubEntry<M> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SubEntry::Every(timer) => f.debug_tuple("Every").field(timer).finish(),
-            SubEntry::Selection => f.write_str("Selection"),
-            SubEntry::Setting(key) => f.debug_tuple("Setting").field(key).finish(),
-        }
-    }
-}
-
-impl<M> PartialEq for SubEntry<M> {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (SubEntry::Every(a), SubEntry::Every(b)) => a == b,
-            (SubEntry::Selection, SubEntry::Selection) => true,
-            (SubEntry::Setting(a), SubEntry::Setting(b)) => a == b,
-            _ => false,
-        }
-    }
-}
-
-/// What a gadget keeps receiving. The gadget returns the whole list every
-/// time the host asks, so a subscription ends by leaving the list.
-pub struct Sub<M> {
-    entries: Vec<SubEntry<M>>,
-}
-
 impl<M> Sub<M> {
-    pub fn none() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
-    }
-
-    /// All the subscriptions, in order.
-    pub fn batch(subscriptions: impl IntoIterator<Item = Sub<M>>) -> Self {
-        Self {
-            entries: subscriptions
-                .into_iter()
-                .flat_map(|sub| sub.entries)
-                .collect(),
-        }
-    }
-
     /// `msg` every `interval`, while declared, on a fixed slot of the wall
     /// clock that the host computes from the gadget id and `key`, so
     /// recurring work of different gadgets does not run together and a Mac
@@ -161,97 +110,81 @@ impl<M> Sub<M> {
     where
         M: Clone + 'static,
     {
-        Self {
-            entries: vec![SubEntry::Every(Timer {
-                key: key.into(),
-                interval,
-                placement: TimerPlacement::Spread,
-                make: Rc::new(move || msg.clone()),
-            })],
-        }
+        Sub::Every(Timer {
+            key: key.into(),
+            interval,
+            placement: TimerPlacement::Spread,
+            make: Rc::new(move || msg.clone()),
+        })
     }
 
     /// Also a first tick one to ten minutes after the timer started, at a
     /// place in that window the host takes from the same hash. For
     /// retention cleanups that should not wait a whole interval after a
-    /// start. Applies to every timer of this `Sub`; has no effect on a timer
-    /// that is [`exactly`](Sub::exactly).
+    /// start. Has no effect on a timer that is [`exactly`](Sub::exactly),
+    /// nor on a subscription that is not a timer.
     #[must_use]
     pub fn soon_after_start(mut self) -> Self {
-        for entry in &mut self.entries {
-            if let SubEntry::Every(timer) = entry
-                && timer.placement == TimerPlacement::Spread
-            {
-                timer.placement = TimerPlacement::SpreadSoonAfterStart;
-            }
+        if let Sub::Every(timer) = &mut self
+            && timer.placement == TimerPlacement::Spread
+        {
+            timer.placement = TimerPlacement::SpreadSoonAfterStart;
         }
         self
     }
 
     /// The interval counted from the moment the timer started, with no
     /// offset: the exception for a clock in a view that must tick on the
-    /// second, or a short poll in an open view. Applies to every timer of
-    /// this `Sub`.
+    /// second, or a short poll in an open view. Has no effect on a
+    /// subscription that is not a timer.
     #[must_use]
     pub fn exactly(mut self) -> Self {
-        for entry in &mut self.entries {
-            if let SubEntry::Every(timer) = entry {
-                timer.placement = TimerPlacement::Exactly;
-            }
+        if let Sub::Every(timer) = &mut self {
+            timer.placement = TimerPlacement::Exactly;
         }
         self
     }
 
     /// The selection stops of a view. Has no effect at gadget scope.
     pub fn selection() -> Self {
-        Self {
-            entries: vec![SubEntry::Selection],
-        }
+        Sub::Selection
     }
 
     /// The change of one key of the gadget's own settings. Has no effect
     /// at gadget scope.
     pub fn setting(key: impl Into<String>) -> Self {
-        Self {
-            entries: vec![SubEntry::Setting(key.into())],
-        }
-    }
-
-    /// The entries, in order.
-    pub fn entries(&self) -> &[SubEntry<M>] {
-        &self.entries
-    }
-
-    pub fn into_entries(self) -> Vec<SubEntry<M>> {
-        self.entries
+        Sub::Setting(key.into())
     }
 }
 
 impl<M> Clone for Sub<M> {
     fn clone(&self) -> Self {
-        Self {
-            entries: self.entries.clone(),
+        match self {
+            Sub::Every(timer) => Sub::Every(timer.clone()),
+            Sub::Selection => Sub::Selection,
+            Sub::Setting(key) => Sub::Setting(key.clone()),
         }
     }
 }
 
 impl<M> fmt::Debug for Sub<M> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Sub")
-            .field("entries", &self.entries)
-            .finish()
+        match self {
+            Sub::Every(timer) => f.debug_tuple("Every").field(timer).finish(),
+            Sub::Selection => f.write_str("Selection"),
+            Sub::Setting(key) => f.debug_tuple("Setting").field(key).finish(),
+        }
     }
 }
 
 impl<M> PartialEq for Sub<M> {
     fn eq(&self, other: &Self) -> bool {
-        self.entries == other.entries
-    }
-}
-
-impl<M> Default for Sub<M> {
-    fn default() -> Self {
-        Self::none()
+        match (self, other) {
+            (Sub::Every(a), Sub::Every(b)) => a == b,
+            (Sub::Selection, Sub::Selection) => true,
+            (Sub::Setting(a), Sub::Setting(b)) => a == b,
+            _ => false,
+        }
     }
 }
 

@@ -214,26 +214,27 @@ impl Gadget for AsyncGadget {
         }
     }
 
-    fn subscriptions(&self) -> Sub<Msg> {
-        let hourly = Sub::batch((0..self.timers).map(|index| {
-            Sub::every(
-                format!("t{index}"),
-                HOUR,
-                Msg::Done(format!("tick t{index}")),
-            )
-        }));
-        if self.fast_ms == 0 {
-            return hourly;
+    fn subscriptions(&self) -> Vec<Sub<Msg>> {
+        let mut subscriptions: Vec<Sub<Msg>> = (0..self.timers)
+            .map(|index| {
+                Sub::every(
+                    format!("t{index}"),
+                    HOUR,
+                    Msg::Done(format!("tick t{index}")),
+                )
+            })
+            .collect();
+        if self.fast_ms != 0 {
+            subscriptions.push(
+                Sub::every(
+                    "fast",
+                    Duration::from_millis(u64::from(self.fast_ms)),
+                    Msg::FastTick,
+                )
+                .exactly(),
+            );
         }
-        Sub::batch([
-            hourly,
-            Sub::every(
-                "fast",
-                Duration::from_millis(u64::from(self.fast_ms)),
-                Msg::FastTick,
-            )
-            .exactly(),
-        ])
+        subscriptions
     }
 
     /// The query `spin` starts a task that needs more rounds than one call

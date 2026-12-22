@@ -127,15 +127,17 @@ impl Gadget for CalculatorPlugin {
         info!("Calculator disabled");
     }
 
-    fn subscriptions(&self) -> Sub<Command> {
-        Sub::every(
-            "retention-cleanup",
-            RETENTION_CLEANUP_INTERVAL,
-            Command::CleanUp,
-        )
-        // A first cleanup soon after the start, as the history may have
-        // outlived its retention while the app was off.
-        .soon_after_start()
+    fn subscriptions(&self) -> Vec<Sub<Command>> {
+        vec![
+            Sub::every(
+                "retention-cleanup",
+                RETENTION_CLEANUP_INTERVAL,
+                Command::CleanUp,
+            )
+            // A first cleanup soon after the start, as the history may have
+            // outlived its retention while the app was off.
+            .soon_after_start(),
+        ]
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
@@ -523,8 +525,8 @@ impl View for CalcView {
         })
     }
 
-    fn subscriptions(&self) -> Sub<CalcMsg> {
-        Sub::setting("history_enabled")
+    fn subscriptions(&self) -> Vec<Sub<CalcMsg>> {
+        vec![Sub::setting("history_enabled")]
     }
 }
 

@@ -37,6 +37,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first one point below the same match on the first text, so an item
   whose name holds the query ranks before one that holds it in another
   text.
+- For gadget authors: `subscriptions` of a gadget and of a view returns
+  `Vec<Sub<Msg>>`, one `Sub` per subscription. `Sub::batch` and
+  `Sub::none` are gone: several subscriptions are several entries of the
+  list, and an empty list listens to nothing. `Sub::every`, `.exactly()`,
+  `.soon_after_start()`, `Sub::selection` and `Sub::setting` build one
+  `Sub` as before.
 
 ### Fixed
 

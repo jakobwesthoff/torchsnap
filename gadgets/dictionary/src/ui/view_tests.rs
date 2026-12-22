@@ -373,7 +373,7 @@ fn a_failing_clipboard_shows_a_message() {
 #[test]
 fn the_view_follows_the_selection() {
     let (_gadget, session) = installed_view("laufen");
-    assert_eq!(session.subscriptions(), Sub::selection());
+    assert_eq!(session.subscriptions(), [Sub::selection()]);
 }
 
 #[test]

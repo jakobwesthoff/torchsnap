@@ -48,7 +48,7 @@ pub use encode::{
 };
 pub use extension_arg::{ExtensionArg, ExtensionValue};
 pub use item::{ItemParts, QueryResponse, Scored};
-pub use sub::{Sub, SubEntry, Timer, TimerPlacement};
+pub use sub::{Sub, Timer, TimerPlacement};
 pub use view::{Event, OpenRequest, Selection, Surface, View, ViewInfo};
 
 /// What a gadget builds its trees with: the primitives and components of

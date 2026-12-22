@@ -184,15 +184,18 @@ impl View for ListView {
         ui::list(ui::List::new("notes", ui::Line::sanitized("Notes"), rows))
     }
 
-    fn subscriptions(&self) -> Sub<ListMsg> {
+    fn subscriptions(&self) -> Vec<Sub<ListMsg>> {
         if self.listening {
-            Sub::batch([
+            vec![
                 Sub::every("clock", Duration::from_secs(1), ListMsg::Tick),
                 Sub::selection(),
                 Sub::setting("units"),
-            ])
+                // A repeated key: the host runs the first timer of a key,
+                // and a tick of it delivers the first one's message.
+                Sub::every("clock", Duration::from_secs(2), ListMsg::Listen),
+            ]
         } else {
-            Sub::none()
+            Vec::new()
         }
     }
 }
@@ -458,7 +461,7 @@ fn notify_reaches_only_sessions_of_its_view() {
 }
 
 #[test]
-fn selection_and_setting_subscriptions_leave_the_view() {
+fn selection_and_setting_subscriptions_leave_the_view_in_list_order() {
     started();
     <NotesWiring as UiGuest>::open(1, request("list", "")).expect("opens");
     let answer = update(1, vec![action(&ListMsg::Listen)]);
@@ -472,9 +475,18 @@ fn selection_and_setting_subscriptions_leave_the_view() {
             Subscription::Extension(extension) => format!("extension:{}", extension.kind),
         })
         .collect();
-    assert_eq!(kinds, ["every:clock:1000", "selection", "setting:units"]);
+    assert_eq!(
+        kinds,
+        [
+            "every:clock:1000",
+            "selection",
+            "setting:units",
+            "every:clock:2000"
+        ],
+        "the list crosses as the view returned it, a repeated key included"
+    );
 
-    // A tick reaches the view as the timer's message.
+    // A tick reaches the view as the message of the first timer of its key.
     log();
     update(1, vec![WitEvent::Tick("clock".into())]);
     assert_eq!(log(), ["update:Msg(Tick)", "view"]);

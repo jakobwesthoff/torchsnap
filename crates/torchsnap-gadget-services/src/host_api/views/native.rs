@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use torchsnap_gadget_ui::excerpt::{self, Asks, ExcerptAsk};
 use torchsnap_gadget_ui::wire::TreeJson;
 use torchsnap_gadget_ui::{
-    Cmd, Effect, Event, OpenRequest, SelectTarget, SubEntry, TaskSpec, TaskWork, View, ViewInfo,
+    Cmd, Effect, Event, OpenRequest, SelectTarget, Sub, TaskSpec, TaskWork, View, ViewInfo,
 };
 
 use super::{HostView, Notify, OpenView, REMEMBERED_EXCERPT, SessionId, UiEvent, ViewSubscription};
@@ -565,16 +565,17 @@ fn event_of<V: View>(
             }
         },
         // The timer left the subscriptions while its tick waited.
-        UiEvent::Tick(key) => Event::Msg(
-            model
-                .subscriptions()
-                .into_entries()
-                .into_iter()
-                .find_map(|entry| match entry {
-                    SubEntry::Every(timer) if timer.key() == key => Some(timer.message()),
-                    _ => None,
-                })?,
-        ),
+        UiEvent::Tick(key) => {
+            Event::Msg(
+                model
+                    .subscriptions()
+                    .into_iter()
+                    .find_map(|entry| match entry {
+                        Sub::Every(timer) if timer.key() == key => Some(timer.message()),
+                        _ => None,
+                    })?,
+            )
+        }
         UiEvent::Setting { key, value } => match serde_json::from_str(value) {
             Ok(value) => Event::SettingChanged {
                 key: key.clone(),
@@ -628,16 +629,15 @@ fn render<V: View>(
 ) {
     reply.subscriptions = model
         .subscriptions()
-        .into_entries()
         .into_iter()
         .map(|entry| match entry {
-            SubEntry::Every(timer) => ViewSubscription::Every {
+            Sub::Every(timer) => ViewSubscription::Every {
                 key: timer.key().to_owned(),
                 milliseconds: u32::try_from(timer.interval().as_millis()).unwrap_or(u32::MAX),
                 placement: timer.placement(),
             },
-            SubEntry::Selection => ViewSubscription::Selection,
-            SubEntry::Setting(key) => ViewSubscription::Setting(key),
+            Sub::Selection => ViewSubscription::Selection,
+            Sub::Setting(key) => ViewSubscription::Setting(key),
         })
         .collect();
     let encode = |message: &V::Msg| serde_json::to_string(message).map_err(|e| e.to_string());

@@ -444,7 +444,7 @@ where
     }
 
     /// What the view listens to now.
-    pub fn subscriptions(&self) -> Sub<V::Msg> {
+    pub fn subscriptions(&self) -> Vec<Sub<V::Msg>> {
         views::subscriptions_of::<V>(self.id)
             .unwrap_or_else(|| panic!("the session {} is not open", self.id))
     }

@@ -169,11 +169,11 @@ impl Gadget for Probe {
         }
     }
 
-    fn subscriptions(&self) -> Sub<Msg> {
+    fn subscriptions(&self) -> Vec<Sub<Msg>> {
         if self.ticking {
-            Sub::every("tock", Duration::from_secs(1), Msg::Tock)
+            vec![Sub::every("tock", Duration::from_secs(1), Msg::Tock)]
         } else {
-            Sub::none()
+            Vec::new()
         }
     }
 

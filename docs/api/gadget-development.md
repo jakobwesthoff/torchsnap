@@ -319,7 +319,7 @@ and `stop` takes it back. No `thread_local!` is needed.
 | `start(ctx) -> Result<(Self, Cmd<Msg>), String>` | yes | The host enabled the gadget. |
 | `stop(self)` | no | The host disables the gadget. |
 | `update(&mut self, GadgetEvent<Msg>) -> Cmd<Msg>` | no | Everything gadget-wide that is not a query. |
-| `subscriptions(&self) -> Sub<Msg>` | no | The timers the gadget wants, asked for after every call. |
+| `subscriptions(&self) -> Vec<Sub<Msg>>` | no | The timers the gadget wants, asked for after every call. |
 | `query(&self, &QueryRequest) -> (QueryResponse<Msg>, Cmd<Msg>)` | no | Every keystroke without a prefix, and behind one of `PREFIXES`. |
 | `stats(&self, &StatsRequest) -> Result<StatsReply, String>` | no | Rows for a `stats` item of the settings page. |
 | `catalog(&self) -> Vec<ui::Item<Msg>>` | no | The gadget's always-on entries, which the SDK publishes to the host (see [Catalog entries](#catalog-entries)). |
@@ -962,7 +962,7 @@ holds one session's model:
 | `update(&mut self, context, Event<Msg>) -> Cmd<Msg>` | yes | Reacts to one event. |
 | `view(&self) -> ui::Primitive<Msg>` | yes | The whole view as a tree of primitives, every row of its lists and grids included (see [Building a view's tree](#building-a-views-tree)). |
 | `image(&self, key) -> Option<Arc<[u8]>>` | no | The bytes of the image the tree shows under `key` (see [Images](#images)). Default: none, and the image shows its placeholder. |
-| `subscriptions(&self) -> Sub<Msg>` | no | What the session listens to while the model is as it is. |
+| `subscriptions(&self) -> Vec<Sub<Msg>>` | no | What the session listens to while the model is as it is. |
 | `close(self, context)` | no | The session ended while the gadget still runs. After a crash it is not called. |
 
 `OpenRequest` holds the launcher's text after the prefix (`query`) and
@@ -1459,8 +1459,8 @@ nothing here, unless the list is marked `reading`.
 A view loads its detail by subscribing to the selection:
 
 ```rust
-fn subscriptions(&self) -> Sub<Msg> {
-    Sub::selection()
+fn subscriptions(&self) -> Vec<Sub<Msg>> {
+    vec![Sub::selection()]
 }
 
 fn update(&mut self, _: &Notes, event: Event<Msg>) -> Cmd<Msg> {
@@ -2133,16 +2133,17 @@ loop:
 
 ## Timers
 
-`subscriptions(&self) -> Sub<Msg>` says what the gadget listens to. The
-SDK asks for the whole list after every call, so a timer runs while it
-is in the list and stops when it leaves it.
+`subscriptions(&self) -> Vec<Sub<Msg>>` says what the gadget listens to,
+one `Sub` per subscription. The SDK asks for the whole list after every
+call, so a timer runs while it is in the list and stops when it leaves it.
+An empty list listens to nothing.
 
 ```rust
-fn subscriptions(&self) -> Sub<Command> {
+fn subscriptions(&self) -> Vec<Sub<Command>> {
     if self.polling {
-        Sub::every("poll", Duration::from_secs(5), Command::Poll).exactly()
+        vec![Sub::every("poll", Duration::from_secs(5), Command::Poll).exactly()]
     } else {
-        Sub::none()
+        Vec::new()
     }
 }
 ```
@@ -2157,9 +2158,20 @@ list with the same interval and the same placement keeps its phase. A shorter in
 50 ms, a longer one than `u32::MAX` milliseconds (about 49.7 days) is cut
 to it, a gadget keeps at most 16 timers (the host drops the rest with a
 warn record), and of two timers with the same key the
-first counts. `Sub::batch` joins several lists. A tick carries no user
-action, so its `Cmd` honours `rerun_query`, `report_problem` and
-`clear_problem` only.
+first counts. Several timers are several entries of the list:
+
+```rust
+fn subscriptions(&self) -> Vec<Sub<Command>> {
+    vec![
+        Sub::every("heartbeat", Duration::from_secs(5 * 60), Command::Heartbeat),
+        Sub::every("trim-log", Duration::from_secs(30 * 60), Command::TrimLog)
+            .soon_after_start(),
+    ]
+}
+```
+
+A tick carries no user action, so its `Cmd` honours `rerun_query`,
+`report_problem` and `clear_problem` only.
 
 `Sub::selection` and `Sub::setting` have no effect at gadget scope; the
 host drops them with a warn record.
@@ -2396,13 +2408,15 @@ the timer's message reaches `update`. The calculator's retention cleanup
 runs every 30 minutes:
 
 ```rust
-fn subscriptions(&self) -> Sub<Command> {
-    Sub::every(
-        "retention-cleanup",
-        Duration::from_secs(30 * 60),
-        Command::CleanUp,
-    )
-    .soon_after_start()
+fn subscriptions(&self) -> Vec<Sub<Command>> {
+    vec![
+        Sub::every(
+            "retention-cleanup",
+            Duration::from_secs(30 * 60),
+            Command::CleanUp,
+        )
+        .soon_after_start(),
+    ]
 }
 ```
 

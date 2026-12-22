@@ -181,11 +181,15 @@ impl View for Checklist {
         })
     }
 
-    fn subscriptions(&self) -> Sub<ChecklistMsg> {
+    fn subscriptions(&self) -> Vec<Sub<ChecklistMsg>> {
         if self.mistake == Some(Mistake::SettingsOnTick) {
-            Sub::every("clock", Duration::from_secs(1), ChecklistMsg::Tick)
+            vec![Sub::every(
+                "clock",
+                Duration::from_secs(1),
+                ChecklistMsg::Tick,
+            )]
         } else {
-            Sub::none()
+            Vec::new()
         }
     }
 }
@@ -318,9 +322,9 @@ fn close_ends_the_session() {
 #[test]
 fn subscriptions_are_the_view_s_own() {
     let mut checklist = session("");
-    assert_eq!(checklist.subscriptions(), Sub::none());
+    assert!(checklist.subscriptions().is_empty());
     let _ = checklist.send(ChecklistMsg::Make(Mistake::SettingsOnTick));
-    assert_eq!(checklist.subscriptions().entries().len(), 1);
+    assert_eq!(checklist.subscriptions().len(), 1);
 }
 
 /// A view of `Tasks` that its wiring does not list.

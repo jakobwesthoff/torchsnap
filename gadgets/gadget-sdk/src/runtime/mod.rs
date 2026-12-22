@@ -410,19 +410,14 @@ pub fn drive_as<G: Gadget>(entry: Entry) -> Driven {
 pub fn tick_message<G: Gadget>(key: &str) -> Result<Option<G::Msg>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("timer tick", why))?;
     let subscriptions = lease.gadget().subscriptions();
-    Ok(subscriptions
-        .into_entries()
-        .into_iter()
-        .find_map(|entry| match entry {
-            torchsnap_gadget_ui::SubEntry::Every(timer) if timer.key() == key => {
-                Some(timer.message())
-            }
-            _ => None,
-        }))
+    Ok(subscriptions.into_iter().find_map(|entry| match entry {
+        torchsnap_gadget_ui::Sub::Every(timer) if timer.key() == key => Some(timer.message()),
+        _ => None,
+    }))
 }
 
 /// The gadget's subscriptions now.
-pub fn subscriptions<G: Gadget>() -> Result<Sub<G::Msg>, Unavailable> {
+pub fn subscriptions<G: Gadget>() -> Result<Vec<Sub<G::Msg>>, Unavailable> {
     let mut lease = lease::<G>().inspect_err(|why| warn_unavailable("subscriptions", why))?;
     Ok(lease.gadget().subscriptions())
 }

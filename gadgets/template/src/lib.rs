@@ -113,14 +113,14 @@ impl Gadget for TemplatePlugin {
     /// is on, with or without a view open. Both timers sit on slots of the
     /// wall clock that the host computes from the gadget id and the key,
     /// so they do not tick together with the timers of other gadgets.
-    fn subscriptions(&self) -> Sub<Command> {
-        Sub::batch([
+    fn subscriptions(&self) -> Vec<Sub<Command>> {
+        vec![
             Sub::every("heartbeat", HEARTBEAT_INTERVAL, Command::Heartbeat),
             // Retention work of a gadget's own table: it also runs once
             // soon after the start, so a log that grew while the gadget was
             // off is trimmed without waiting a whole interval.
             Sub::every("trim-log", LOG_TRIM_INTERVAL, Command::TrimLog).soon_after_start(),
-        ])
+        ]
     }
 
     fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {

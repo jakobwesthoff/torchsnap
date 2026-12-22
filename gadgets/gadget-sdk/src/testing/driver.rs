@@ -671,7 +671,7 @@ fn earliest_sleep_due_by(target: u64, session: Option<u64>) -> Option<(u64, u64)
 }
 
 /// The subscriptions of the gadget now.
-pub fn subscriptions<G: Gadget>(_gadget: &TestGadget<G>) -> Sub<G::Msg> {
+pub fn subscriptions<G: Gadget>(_gadget: &TestGadget<G>) -> Vec<Sub<G::Msg>> {
     runtime::subscriptions::<G>()
         .unwrap_or_else(|why| panic!("the subscriptions did not reach the gadget: {why}"))
 }
@@ -683,12 +683,9 @@ pub fn tick<G: Gadget>(_gadget: &mut TestGadget<G>, key: &str) -> Cmd<G::Msg> {
         .unwrap_or_else(|| {
             let keys: Vec<String> = runtime::subscriptions::<G>()
                 .map(|sub| {
-                    sub.into_entries()
-                        .into_iter()
+                    sub.into_iter()
                         .filter_map(|entry| match entry {
-                            torchsnap_gadget_ui::SubEntry::Every(timer) => {
-                                Some(timer.key().to_owned())
-                            }
+                            torchsnap_gadget_ui::Sub::Every(timer) => Some(timer.key().to_owned()),
                             _ => None,
                         })
                         .collect()

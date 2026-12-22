@@ -521,8 +521,8 @@ impl View for HistoryView {
         }
     }
 
-    fn subscriptions(&self) -> Sub<HistoryMsg> {
-        Sub::selection()
+    fn subscriptions(&self) -> Vec<Sub<HistoryMsg>> {
+        vec![Sub::selection()]
     }
 }
 
