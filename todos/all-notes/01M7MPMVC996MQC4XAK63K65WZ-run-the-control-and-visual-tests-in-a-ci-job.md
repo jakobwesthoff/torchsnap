@@ -21,6 +21,10 @@ Found in the adversarial review of the GPUI rewrite, 2026-11-17 (finding S4-1, a
 
 A CI job runs `just test-control` and `just test-visual` on a macOS runner and fails when either fails. Check: break show handling, push, and the job must go red while `just fullcycle` stays green.
 
+## Trial run first
+
+Before the job is built, one manual run shows whether the references hold on GitHub's runners. A workflow with `workflow_dispatch` runs the visual tests without the `without-screenshots` profile on `macos-latest` and `ubuntu-latest` and uploads the diff images of failing screenshots as an artifact. The Linux runner needs a Vulkan driver for the offscreen renderer (`crates/torchsnap-ui/src/test_support/screenshot.rs:5-16`) and compares against `tests/references/linux/`. Starting the run needs a branch on GitHub, which needs Jakob's go to push.
+
 ## Open question
 
 Whether CI runs the tests on a macOS runner belongs to the open CI decision with Jakob (2026-11-17 asqr topic "CI push").
@@ -28,3 +32,4 @@ Whether CI runs the tests on a macOS runner belongs to the open CI decision with
 ## Decisions
 
 - 2026-11-17, Jakob (asqr 01M7MW23TDSZK6C3JAMVJR3XS7): "mach ein todos für den ci-job und das andere rufen wir hier dann erstmal weiter manuell auf, wenn wir es brauchen". This todo holds the CI job for later; it is not part of the current work and nothing is built for it now. Locally the control tests stay a manual `just test-control` run when needed, no VM, and no gate is built, neither locally nor in the required checks.
+- 2026-12-15, Jakob (asqr 01M9X5FW2EMKQ7MG1GMZBK5P0M): prepare the trial run of the visual tests on GitHub CI and try it the same evening.
