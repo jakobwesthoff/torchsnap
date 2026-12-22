@@ -35,7 +35,8 @@ use torchsnap_gadget_services::host_api::host::{
     HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration,
 };
 use torchsnap_platform::{
-    HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
+    ClipContent, HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
+    WriteMarks,
 };
 
 use crate::bridge::main_thread::MainThread;
@@ -202,7 +203,10 @@ impl HostServices for GpuiHostServices {
     fn write_clipboard(&self, text: &str) -> Result<(), HostError> {
         self.platform
             .clipboard
-            .write_text(text)
+            .write(
+                vec![ClipContent::Text(text.to_owned())],
+                &WriteMarks::default(),
+            )
             .map_err(|error| HostError::Clipboard(error.into()))
     }
 

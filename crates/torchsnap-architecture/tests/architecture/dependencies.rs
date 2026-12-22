@@ -140,8 +140,8 @@ const CRATE_RULES: &[CrateRule] = &[
         may_use: &[],
         direct_bans: &[],
     },
-    // The clipboard code of macOS and Linux. The platform crate will
-    // depend on it, never the reverse, and GPUI's clipboard stays out.
+    // The clipboard code of macOS and Linux. The platform crate
+    // depends on it, never the reverse, and GPUI's clipboard stays out.
     CrateRule {
         name: "torchsnap-clipboard",
         transitive_bans: &["gpui*", "torchsnap-*"],
@@ -897,7 +897,7 @@ mod planted {
         assert!(dependency_violations(&graph, CRATE_RULES).is_empty());
     }
 
-    /// The platform crate will depend on the clipboard crate, so the
+    /// The platform crate depends on the clipboard crate, so the
     /// clipboard crate may reach neither it nor any other crate of the
     /// product, and keeps GPUI's clipboard out.
     #[test]

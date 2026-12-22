@@ -82,8 +82,7 @@ pub struct ClipboardChange {
 
 /// What the writing app says about a clipboard change, beside the content
 /// itself. A mark the system has no way to express reads as `false` or
-/// `None`. The same fields as the platform crate's `ContentOrigin`, which
-/// it replaces with a re-export of this type when it uses the crate.
+/// `None`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContentOrigin {
     /// Torchsnap wrote it with `write` and `WriteMarks::own_write`, which

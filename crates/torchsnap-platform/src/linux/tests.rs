@@ -86,3 +86,21 @@ fn a_session_without_gio_launches_no_app() {
         "{error}"
     );
 }
+
+#[test]
+fn a_headless_session_has_no_clipboard() {
+    let (platform, _) = super::build(&LinuxSession::default(), &PlatformSinks::discard());
+
+    let error = platform
+        .clipboard
+        .write(
+            vec![crate::ClipContent::Text("copied".to_owned())],
+            &crate::WriteMarks::default(),
+        )
+        .expect_err("no clipboard");
+
+    assert!(
+        matches!(error, crate::PlatformError::Unsupported { .. }),
+        "{error}"
+    );
+}

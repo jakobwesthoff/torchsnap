@@ -356,10 +356,7 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
 
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 0);
     assert_eq!(recorder.received(), 0);
-    assert_eq!(
-        fake.state().clipboard.as_deref(),
-        Some("copied by a gadget")
-    );
+    assert_eq!(fake.clipboard_text().as_deref(), Some("copied by a gadget"));
 }
 
 /// The text a gadget and a log line carry is the platform's, as it was
@@ -373,7 +370,7 @@ fn a_failing_platform_service_keeps_its_cause_and_its_text() {
         "Opener::open_url",
         "Opener::open_path",
         "Opener::reveal_path",
-        "Clipboard::write_text",
+        "Clipboard::write",
     ] {
         fake.fail(operation);
     }
@@ -399,7 +396,7 @@ fn a_failing_platform_service_keeps_its_cause_and_its_text() {
         "Opener::open_url",
         "Opener::open_path",
         "Opener::reveal_path",
-        "Clipboard::write_text",
+        "Clipboard::write",
     ]) {
         assert_eq!(
             error.reported(),

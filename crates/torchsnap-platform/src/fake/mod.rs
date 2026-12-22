@@ -33,6 +33,7 @@ mod tray;
 mod user_session;
 mod window;
 
+pub use clipboard::ClipboardWrite;
 pub use clipboard_origin::FAKE_OWN_WRITE_TYPE;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -44,8 +45,8 @@ use std::time::Duration;
 
 use crate::{
     Alert, ContentOrigin, DiscoveredApp, DownloadOrigin, Features, HotKey, HotkeyBinding,
-    IconImage, InstanceRole, KeyCode, MainThreadPlatform, OverlayCreation, Platform, PlatformError,
-    PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
+    IconImage, InstanceRole, KeyCode, MainThreadPlatform, OnChange, OverlayCreation, Platform,
+    PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -63,6 +64,15 @@ pub struct ReduceMotionWatcher(pub Arc<dyn Fn() + Send + Sync>);
 impl std::fmt::Debug for ReduceMotionWatcher {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ReduceMotionWatcher")
+    }
+}
+
+/// The callback `Clipboard::watch` got.
+pub struct ClipboardWatcher(pub OnChange);
+
+impl std::fmt::Debug for ClipboardWatcher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ClipboardWatcher")
     }
 }
 
@@ -89,7 +99,11 @@ pub struct FakeState {
     /// What a `Dialog` overlay answers as its work area instead of the
     /// display it is given.
     pub dialog_work_area: Option<Rect>,
-    pub clipboard: Option<String>,
+    /// What `Clipboard::write` got last.
+    pub clipboard: Option<ClipboardWrite>,
+    /// The callback of the running `Clipboard::watch`, called by
+    /// [`Fake::copy`].
+    pub clipboard_watcher: Option<ClipboardWatcher>,
     pub login_enabled: bool,
     /// What `DarkMode::is_enabled` answers; `DarkMode::set_enabled`
     /// changes it.
@@ -173,6 +187,7 @@ impl Default for FakeState {
             overlay_creation: OverlayCreation::Popup,
             dialog_work_area: None,
             clipboard: None,
+            clipboard_watcher: None,
             login_enabled: false,
             dark_mode: false,
             reduce_motion: false,

@@ -252,12 +252,9 @@ mod native {
     use torchsnap_platform::linux::{DisplayServer, LinuxSession};
     use torchsnap_platform::unix::single_instance;
     use torchsnap_platform::{
-        Clipboard, MainThreadPlatform, Platform, PlatformResult, PlatformSinks, SingleInstance,
+        MainThreadPlatform, Platform, PlatformResult, PlatformSinks, SingleInstance,
         SystemAppearance,
     };
-
-    use crate::adapters::clipboard::GpuiClipboard;
-    use crate::bridge::main_thread::MainThread;
 
     pub(super) fn single_instance() -> PlatformResult<Arc<dyn SingleInstance>> {
         Ok(single_instance::process_instance()?)
@@ -276,27 +273,7 @@ mod native {
 
     pub(super) fn build(sinks: &PlatformSinks, cx: &App) -> (Platform, MainThreadPlatform) {
         let server = display_server(cx.compositor_name());
-        let session = LinuxSession::from_environment(server);
-        let (mut platform, main_thread) = torchsnap_platform::linux::build(&session, sinks);
-        if let Some(clipboard) = clipboard(server, cx.try_global::<MainThread>().cloned()) {
-            platform.clipboard = clipboard;
-        }
-        (platform, main_thread)
-    }
-
-    /// The clipboard of GPUI's connection to `server`. Without a display
-    /// server there is none, and the platform's own service keeps
-    /// answering that it has no clipboard.
-    pub(super) fn clipboard(
-        server: DisplayServer,
-        main_thread: Option<MainThread>,
-    ) -> Option<Arc<dyn Clipboard>> {
-        match server {
-            DisplayServer::Wayland | DisplayServer::X11 => {
-                Some(Arc::new(GpuiClipboard::new(main_thread?)))
-            }
-            DisplayServer::None => None,
-        }
+        torchsnap_platform::linux::build(&LinuxSession::from_environment(server), sinks)
     }
 
     /// The display server GPUI's `compositor_name` names: `Wayland`, `X11`,

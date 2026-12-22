@@ -28,6 +28,8 @@
 //! system setting, which [`SystemAppearance::watch_reduce_motion`]
 //! registers on the service itself.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod clipboard_backend;
 #[cfg(test)]
 mod error_summary;
 pub mod fake;
@@ -58,6 +60,9 @@ use std::time::{Duration, Instant};
 
 pub use global_hotkey::hotkey::HotKey;
 pub use raw_window_handle::RawWindowHandle;
+pub use torchsnap_clipboard::{
+    ClipContent, ClipFormat, ClipboardChange, ContentOrigin, OnChange, WatchHandle, WriteMarks,
+};
 
 pub use geometry::{Rect, Screen, screen_at};
 pub use mascot_store::{MascotStore, MascotStoreError};
@@ -165,27 +170,22 @@ pub trait Opener: Send + Sync {
     fn reveal_path(&self, path: &Path, limit: &OpenLimit) -> PlatformResult<()>;
 }
 
-/// The system clipboard, for writing text.
+/// The system clipboard. Any app may change it, Torchsnap's own text
+/// fields included, which copy through GPUI.
 pub trait Clipboard: Send + Sync {
-    fn write_text(&self, text: &str) -> PlatformResult<()>;
-}
+    /// Calls `on_change` for every change after this call, on a thread of
+    /// its own, until the handle is dropped. [`WatchHandle`] says where it
+    /// must not be dropped.
+    fn watch(&self, on_change: OnChange) -> PlatformResult<WatchHandle>;
 
-/// What the system says about the content now on the clipboard, beside the
-/// content itself. Apps mark what they write; a mark the system has no way
-/// to express reads as `false` or `None`.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ContentOrigin {
-    /// Torchsnap wrote it, with [`ClipboardOrigin::own_write_type`].
-    pub own_write: bool,
-    /// The writing app marked it as secret, as a password manager does.
-    pub concealed: bool,
-    /// The writing app marked it as short-lived, not meant for a history.
-    pub transient: bool,
-    /// The writing app made it up itself, without the user copying it.
-    pub auto_generated: bool,
-    /// The app that wrote it, where that app names itself: its bundle
-    /// identifier on macOS.
-    pub source_app: Option<String>,
+    /// Puts `contents` on the clipboard as one copy, with `marks` beside
+    /// them.
+    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> PlatformResult<()>;
+
+    /// Hands what Torchsnap wrote to the system's clipboard manager, within
+    /// `limit`, for the quit. Does nothing where Torchsnap has nothing to
+    /// hand over.
+    fn hand_off(&self, _limit: Duration) {}
 }
 
 /// Where the content on the clipboard comes from. The clipboard history

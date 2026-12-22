@@ -22,7 +22,7 @@ use torchsnap_ui_kit::{Icon, Slot};
 
 use crate::test_support::ids::gid;
 
-use torchsnap_platform::{OpenLimit, Platform};
+use torchsnap_platform::{ClipContent, OpenLimit, Platform, WriteMarks};
 
 use crate::ports::launcher::{
     Action, IconBytes, IconFormat, LauncherPort, OpenRefused, OpenViewRequest, PostAction, Route,
@@ -150,6 +150,13 @@ impl MockLauncher {
         result
             .map(|()| PostAction::Dismiss)
             .map_err(SharedError::new)
+    }
+
+    fn copy(&self, text: &str) -> Result<PostAction, SharedError> {
+        self.dismiss_after(self.platform.clipboard.write(
+            vec![ClipContent::Text(text.to_owned())],
+            &WriteMarks::default(),
+        ))
     }
 
     fn find(&self, gadget: &str, item_id: &str) -> Option<&CatalogItem> {
@@ -379,7 +386,7 @@ impl LauncherPort for MockLauncher {
                     let url = format!("https://duckduckgo.com/?q={}", url_encode(query));
                     self.dismiss_after(self.platform.opener.open_url(&url, &OpenLimit::none()))
                 }
-                Slot::Copy => self.dismiss_after(self.platform.clipboard.write_text(query)),
+                Slot::Copy => self.copy(query),
                 _ => Err(SharedError::msg("this entry has no such action")),
             };
         }
@@ -407,11 +414,9 @@ impl LauncherPort for MockLauncher {
                     &OpenLimit::none(),
                 ))
             }
-            ("torchsnap", "downloads", Slot::Copy) => self.dismiss_after(
-                self.platform
-                    .clipboard
-                    .write_text(item.subtitle.as_deref().unwrap_or_default()),
-            ),
+            ("torchsnap", "downloads", Slot::Copy) => {
+                self.copy(item.subtitle.as_deref().unwrap_or_default())
+            }
             ("torchsnap", "downloads", Slot::Reveal) => {
                 self.dismiss_after(self.platform.opener.reveal_path(
                     Path::new(item.subtitle.as_deref().unwrap_or_default()),
@@ -423,9 +428,7 @@ impl LauncherPort for MockLauncher {
             ("torchsnap", "downloads", Slot::Delete) => {
                 Err(SharedError::msg("the mock backend does not delete folders"))
             }
-            ("app-torchsnap-emoji-picker", _, Slot::Primary) => {
-                self.dismiss_after(self.platform.clipboard.write_text("🔥"))
-            }
+            ("app-torchsnap-emoji-picker", _, Slot::Primary) => self.copy("🔥"),
             _ => Err(SharedError::msg(
                 "the mock backend does not implement this action",
             )),

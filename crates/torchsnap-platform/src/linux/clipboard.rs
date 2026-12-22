@@ -1,0 +1,55 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Which of the clipboards of `torchsnap-clipboard` a session gets.
+
+use std::sync::Arc;
+
+use torchsnap_clipboard::{ClipboardError, DataControlClipboard, X11Clipboard};
+
+use super::session::{DisplayServer, LinuxSession};
+use crate::Clipboard;
+use crate::clipboard_backend::Backend;
+
+#[derive(Debug, PartialEq, Eq)]
+enum Route {
+    /// The compositor's data-control protocol.
+    DataControl,
+    /// The X server, on a Wayland desktop Xwayland.
+    X11,
+}
+
+/// The clipboard of `session`, or `None` where nothing reaches one without
+/// a focused window.
+pub(super) fn from_session(session: &LinuxSession) -> Option<Arc<dyn Clipboard>> {
+    let route = route(session, DataControlClipboard::check_available);
+    log::info!("this session's clipboard: {route:?}");
+    match route? {
+        Route::DataControl => Some(Arc::new(Backend(DataControlClipboard::new()))),
+        Route::X11 => Some(Arc::new(Backend(X11Clipboard::new()))),
+    }
+}
+
+/// `check_data_control` connects to the compositor, so only a Wayland
+/// session calls it.
+fn route(
+    session: &LinuxSession,
+    check_data_control: impl FnOnce() -> Result<(), ClipboardError>,
+) -> Option<Route> {
+    match session.display {
+        DisplayServer::Wayland => match check_data_control() {
+            Ok(()) => Some(Route::DataControl),
+            Err(error) => {
+                log::debug!("clipboard: no data-control: {error}");
+                session.x11_display.then_some(Route::X11)
+            }
+        },
+        DisplayServer::X11 => Some(Route::X11),
+        DisplayServer::None => None,
+    }
+}
+
+#[cfg(test)]
+#[path = "clipboard_tests.rs"]
+mod tests;

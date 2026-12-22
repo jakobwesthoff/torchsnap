@@ -19,6 +19,7 @@ memmap2 = "0.9"
 raw-window-handle = "0.6"
 serde = { version = "1.0.229", features = ["derive"] }
 thiserror = "2"
+torchsnap-clipboard = { version = "0.0.0", path = "../torchsnap-clipboard" }
 zip = { version = "9", default-features = false }
 
 # Everything below links macOS frameworks or needs GTK on Linux, so it

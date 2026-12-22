@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 pub struct LinuxSession {
     /// The display server GPUI connected to.
     pub display: DisplayServer,
+    /// Whether the session names an X display, which on Wayland is
+    /// Xwayland's.
+    pub x11_display: bool,
     /// The desktops the session names in `XDG_CURRENT_DESKTOP`, in its
     /// order, such as `["ubuntu", "GNOME"]`. The `OnlyShowIn` and
     /// `NotShowIn` keys of a `.desktop` file are matched against them.
@@ -78,6 +81,7 @@ impl LinuxSession {
         let runtime_dir = variable("XDG_RUNTIME_DIR").map(PathBuf::from);
         Self {
             display,
+            x11_display: variable("DISPLAY").is_some_and(|name| !name.is_empty()),
             desktops: variable("XDG_CURRENT_DESKTOP")
                 .map(|desktops| {
                     desktops

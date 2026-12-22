@@ -13,7 +13,6 @@ pub mod appearance;
 pub(crate) mod apple_script;
 pub mod application_lookup;
 pub mod bundle;
-pub mod clipboard;
 pub mod clipboard_origin;
 pub mod dark_mode;
 pub mod disc_drive;
@@ -39,6 +38,7 @@ use std::sync::Arc;
 
 use objc2::MainThreadMarker;
 
+use crate::clipboard_backend::Backend;
 use crate::{
     Features, InstallLayout, MainThreadPlatform, Platform, PlatformError, PlatformResult,
     PlatformSinks, ResourceLookup,
@@ -57,7 +57,7 @@ pub fn platform(sinks: &PlatformSinks) -> Platform {
     Platform {
         features: Features::ALL,
         opener: Arc::new(opener::MacOpener),
-        clipboard: Arc::new(clipboard::MacClipboard),
+        clipboard: Arc::new(Backend(torchsnap_clipboard::MacClipboard::new())),
         clipboard_origin: Arc::new(clipboard_origin::MacClipboardOrigin),
         downloads: Arc::new(downloads::MacDownloads),
         login_item: Arc::new(login_item::MacLoginItem::for_current_process()),

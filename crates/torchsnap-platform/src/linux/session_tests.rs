@@ -65,6 +65,13 @@ fn a_session_without_a_current_desktop_names_none() {
 }
 
 #[test]
+fn an_x11_display_is_one_the_session_names() {
+    assert!(session_of(&[("DISPLAY", ":0".into())]).x11_display);
+    assert!(!session_of(&[("DISPLAY", "".into())]).x11_display);
+    assert!(!session_of(&[]).x11_display);
+}
+
+#[test]
 fn the_programs_are_found_on_the_search_path() {
     let fixture = fixture();
     let session = session_of(&[

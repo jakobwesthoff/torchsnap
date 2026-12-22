@@ -6,6 +6,7 @@
 //! [`Unsupported`](crate::unsupported::Unsupported) one of
 //! [`Platform::unsupported`] and [`MainThreadPlatform::unsupported`].
 
+mod clipboard;
 mod entries;
 mod icon_theme;
 mod icons;
@@ -36,6 +37,7 @@ pub fn build(session: &LinuxSession, sinks: &PlatformSinks) -> (Platform, MainTh
     };
     let entries = entries::DesktopEntries::from_session(session);
     let platform = Platform {
+        clipboard: clipboard::from_session(session).unwrap_or_else(|| none.clipboard.clone()),
         app_discovery: Arc::new(entries::apps::DesktopApps::new(entries.clone())),
         system_settings: Arc::new(entries::panes::DesktopPanes::new(
             entries,

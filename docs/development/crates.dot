@@ -103,6 +103,7 @@ digraph crates {
   "torchsnap-helper-compile" -> "torchsnap-base" [color="#ec9455"];
   "torchsnap-install" -> "torchsnap-gadget-services" [color="#ec9455"];
   "torchsnap-markdown" -> "torchsnap-link" [color="#ec9455"];
+  "torchsnap-platform" -> "torchsnap-clipboard" [color="#ec9455"];
   "torchsnap-storage" -> "torchsnap-base" [color="#ec9455"];
   "torchsnap-storage" -> "torchsnap-gadget-sql" [color="#ec9455"];
   "torchsnap-ui" -> "torchsnap-markdown" [color="#ec9455"];

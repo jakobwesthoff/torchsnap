@@ -220,27 +220,6 @@ fn the_linux_build_takes_the_linux_platform_services(cx: &mut TestAppContext) {
     );
 }
 
-/// The test app runs without a display server, so the services GPUI's
-/// display connection carries are put in by the server's name.
-#[cfg(target_os = "linux")]
-#[gpui::test]
-fn gadgets_copy_through_gpui_where_there_is_a_display_server(cx: &mut TestAppContext) {
-    use torchsnap_platform::linux::DisplayServer;
-
-    let (main_thread, mut recorder) = MainThread::recording();
-    for server in [DisplayServer::Wayland, DisplayServer::X11] {
-        let clipboard = native::clipboard(server, Some(main_thread.clone()))
-            .expect("a display server has a clipboard");
-
-        clipboard.write_text("copied").expect("queued");
-
-        assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 1);
-    }
-
-    assert!(native::clipboard(DisplayServer::None, Some(main_thread)).is_none());
-    assert!(native::clipboard(DisplayServer::Wayland, None).is_none());
-}
-
 /// A checkout laid out like the repository, with the emoji font in it or not.
 #[cfg(target_os = "linux")]
 fn resources_of_a_checkout(
