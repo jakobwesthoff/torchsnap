@@ -74,6 +74,3 @@ of `PendingChanges`, which `pending.rs` lists as a table.
 
 - The module docs at the top of `src/lib.rs` walk through the install and
   uninstall steps.
-- "Install and uninstall" in
-  [docs/Gadget-Architecture/01-overview.md](../../docs/Gadget-Architecture/01-overview.md#install-and-uninstall)
-  explains where the files go and how a restart finishes the changes.

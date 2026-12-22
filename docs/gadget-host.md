@@ -1,0 +1,500 @@
+# How the host runs gadgets
+
+This page explains what Torchsnap's gadget host does with a gadget once it
+has found one. It covers how the host turns gadgets on and off, how a query
+reaches them and how their answers become one list. It also covers how
+setting changes and shortcuts reach a gadget. You'll want it when you work
+on `torchsnap-gadget-host`, `torchsnap-gadget-runtime` or
+`torchsnap-gadget-services`, or when you wonder why the launcher behaves
+the way it does.
+
+The page leaves out what other docs already explain. The gadget API, from
+the manifest to every host service, is documented for gadget authors on
+[docs.torchsnap.app](https://docs.torchsnap.app). The crates' READMEs give
+each crate's shape. "One search through the crates" in
+[development.md](development.md#one-search-through-the-crates) follows one
+keystroke from the launcher into a gadget's database. This page fills in
+the rules the host follows along that way.
+
+The host knows two kinds of gadget. A WASM gadget is a WebAssembly
+component that the runtime runs, and the host reaches it through a
+`WasmGadgetBridge`. A built-in gadget is compiled into the app. Both
+implement the `Gadget` trait of `torchsnap_gadget_services::host_api`, so
+the host treats them alike.
+
+The host keeps each gadget in a slot, a `GadgetSlot` in the host's
+`lib.rs`. The slot holds the gadget and a flag that says whether the host
+uses it. It also holds a queue of changes for the gadget, such as its start
+or a new setting value, and hands them over one at a time. Most sections
+below come back to the slot, starting with how the slots get filled.
+
+## Where gadgets come from
+
+At startup, `gadget_loader.rs` fills the slots. It registers the built-in
+gadgets first. Then it looks for WASM gadgets in up to three directories,
+in this order:
+
+1. The gadgets that ship with the app, in the app's resource directory.
+2. In debug builds only, the checkout's `gadgets/` directory.
+3. The user's own gadgets, in `<app_data_dir>/gadgets/`.
+
+A WASM gadget comes either as a `.torchsnap` archive or as a plain
+directory. When one directory holds both forms under the same name, only
+one of them loads. In the app's and the user's directory the archive wins.
+In the checkout the directory wins, since it's the working copy that
+`just build-gadget` writes. `discovery.rs` in `torchsnap-gadget-services`
+has these rules.
+
+Two directories can also offer the same gadget id. The earlier directory
+owns the id, even when its copy fails to load. Settings then shows the
+failure, and no later copy takes its place.
+
+The ids in `gadgets/bundled.toml` belong to the gadgets that ship with the
+app. A gadget in the user's directory with one of those ids doesn't load,
+even when the bundled gadget is missing or broken. The id decides which
+home directory, database, settings and usage history a gadget gets, so a
+user's gadget under it would run on the bundled gadget's data. The display
+names of the bundled gadgets are protected in the same way.
+
+A gadget in the user's directory under the old id of one of Torchsnap's
+gadgets, such as `calculator` for `app-torchsnap-calculator`, doesn't load
+either. Every start moves what the profile keeps under an old id to the new
+id, so a user's gadget under the old id would hand its state to Torchsnap's
+gadget. `renamed_gadgets.rs` in `torchsnap-base` holds the table.
+
+Once the app has started, the slots stay as they are. That's why
+installing, replacing or removing a gadget takes effect only after a
+restart. [torchsnap-install's README](../crates/torchsnap-install/README.md)
+covers how those changes wait for it.
+
+## Turning a gadget on and off
+
+Every gadget has a switch in Settings. The switch is the setting
+`enabled.<id>`, and the host owns it. A gadget's own settings live under
+`gadgets.<id>.`, so a gadget can neither read nor change its switch.
+
+The switch records what the user wants. Whether the host uses the gadget
+is the slot's flag, and we call a gadget with that flag set active.
+Searches, shortcuts and actions reach a gadget only while it's active.
+Usually the flag follows the switch. The next two sections cover what
+happens when a gadget can't run: a failed start and a crash.
+
+### When a start fails
+
+A start that fails clears the slot's flag and leaves the switch on. The
+host keeps the error in `EnableFailures`, and Settings shows it on the
+gadget's page with a Retry button. Retry calls `GadgetHost::retry_enable`,
+which starts the gadget the same way turning the switch on does. When the
+user turns the gadget off instead, the error goes.
+
+### When a gadget crashes
+
+A gadget crashes when one of its calls traps or runs past one of its
+limits. The host then writes the switch off itself, so the gadget stays off
+after a restart. A crash is the only case in which the host changes a
+switch. The host keeps the cause in `CrashNotes`. The launcher and the
+gadget's page in Settings say that the gadget crashed until the user turns
+it on again or restarts the app.
+
+### Starting at launch
+
+At launch, `start_gadgets` starts every gadget whose switch is on. The
+starts run side by side on the blocking pool, the threads the async
+runtime keeps for work that may block. Each start goes through the slot's
+queue as a `SlotChange::Start`. A switch the user flips during a slow start
+therefore waits behind it instead of racing it.
+
+A switch to off doesn't wait for the whole start, though. The slot cuts
+the running start short, and the off follows once the start has ended.
+
+### Stopping a WASM gadget
+
+A built-in gadget stops in its own `disable`. A WASM gadget may still be
+running a call when the switch goes off, so the bridge stops it in steps
+(`disable_by` in `bridge.rs`).
+
+First the bridge lets go of the gadget's instance, and the instance's
+lane closes. The lane is the queue that feeds events to the gadget one
+call at a time, such as actions, setting changes and timer ticks. Closing
+it drops the queued events, stops the timers and cancels the requests the
+gadget started. The gadget's prefixes stop routing at the same moment.
+
+A call that already runs then gets time to end:
+
+- It gets up to 10 seconds (`TEARDOWN_LIMIT` in the runtime's
+  `limits.rs`).
+- A call that has already run for more than 2 seconds gets no wait. The
+  bridge cuts it at once.
+- After a cut, the bridge waits one more second for the call to stop.
+
+When the gadget went quiet in time, the bridge closes the views the gadget
+has open, its own screens in the launcher or in Settings. Then it calls the
+gadget's `disable`. When the gadget didn't go quiet, it stays off without
+its `disable`, and its console shows the warning "<gadget> did not stop in
+time and was turned off". The
+[runtime's README](../crates/torchsnap-gadget-runtime/README.md) explains
+what happens to the instance and its compiled component.
+
+### Quitting the app
+
+At quit, `disable_all` stops every gadget at once. It doesn't go through
+the slots' queues. Instead it marks every slot as shutting down, so no
+queued change runs from then on. Then it asks the gadgets to begin their
+shutdown. For a WASM gadget, that cuts a running start and closes the
+lane.
+
+Only then does the quit wait. All gadgets share one deadline of 10 seconds
+(`QUIT_TIMEOUT`), and each one stops on a thread of its own. A slow gadget
+therefore doesn't add its wait to the next one's.
+
+## A search inside the host
+
+The launcher asks the host for results on every keystroke.
+`GadgetHost::search` answers one query, but it doesn't hand back the rows in
+one piece. It reports through a `ResultSink`, a callback that takes one
+`SearchMessage` per call, and a search calls it several times.
+
+A search without a prefix shows why. The host first sends the rows of the
+catalogs, the entry lists gadgets keep ready, as one message. Then, as each
+gadget answers, it sends that gadget's rows as a message of their own. The
+launcher merges each batch into its list when it arrives, so the list grows
+while the user looks at it. A last message says that the search is over.
+
+A search sends these messages:
+
+- `SearchResults` carries one batch of rows, either from the catalogs or
+  from one gadget.
+- `Inline` names the inline view that wins, or none. An inline view is the
+  small card a gadget can show above the rows, such as the calculator's
+  result.
+- `Note` carries a line for the launcher's footer, when the host refused
+  something a gadget sent.
+- `Refreshed` carries a gadget's new rows after it asked to answer again.
+  It can arrive after `Done`.
+- `Done` ends the search.
+
+The host never cancels a search. The next keystroke starts the next
+search, and the older one runs to its end. To keep old rows out, each
+search gets a generation number from the entry store
+(`EntryStore::begin_search`). The entry store holds the rows of the
+current search, so a row's action can be found when the user runs it. It
+drops whatever arrives for an older generation.
+
+Before the host asks anyone, it decides where the query goes.
+
+### Where a query goes
+
+A gadget can claim prefixes, short strings at the start of a query. A
+search prefix, such as the template gadget's `tpl:`, sends the query to
+that gadget alone. A view prefix, such as the emoji picker's `:`, opens
+one of the gadget's views in the launcher. `route_of` picks one of three
+routes:
+
+- `Route::Plain`: no prefix matches. The catalogs and every gadget that
+  answers queries without a prefix get the query.
+- `Route::Search`: the query starts with a search prefix, and only the
+  gadget that owns it answers.
+- `Route::View`: the query starts with a view prefix. The launcher shows
+  that view, and the host only sends `Done`.
+
+The longest matching prefix wins. Search prefixes and view prefixes
+compete in the same pool, and only active gadgets claim any. An empty query
+never gets this far: the host answers it with `Done` and nothing else.
+
+Two active gadgets can claim the same prefix. `prefix_owners` gives it to
+a gadget that ships with the app first, and otherwise to the gadget that
+started first. Gadgets that start at launch count in the order the
+loader registered them, no matter which start finishes first. A gadget
+the user turns on later counts after every gadget that already runs. The
+gadget that loses keeps its other prefixes.
+
+### Behind a prefix
+
+Behind a search prefix, only the gadget that owns it answers. The host
+calls its `search_ordered` on the blocking pool, with the query minus the
+prefix and with the prefix itself. Then it adds frecency to the rows'
+scores, the bonus a row earns when the user runs it often and recently.
+
+The host sends the rows as one `SearchResults` batch with
+`matched_prefix` set. Then it offers the gadget's inline view and sends
+`Done`. No catalog is searched.
+
+### Without a prefix
+
+Without a prefix, the search runs in two phases: the catalogs first, then
+the gadgets.
+
+A catalog is a list of entries a gadget keeps ready, such as the app
+launcher's applications. The host matches the query with `ui::Matcher`,
+the matcher gadgets rank their own rows with, so the catalog's scores and
+a gadget's sort together. An entry's title and each of its keywords score
+on their own, and the best wins, a keyword one point below the same match
+on the title. When none of them holds every word of the query, all of them
+joined score once more. A keyword that matches is scored but not
+highlighted.
+
+No gadget code runs for this. A WASM gadget publishes its catalog again
+whenever the list changes, and the bridge keeps the last list it
+accepted. A new list counts from the next keystroke.
+
+The catalog rows of all gadgets go out as one batch. The host sends it
+even when it's empty, because the launcher takes the first message of a
+search as the signal to replace the old rows.
+
+Then every active gadget gets a `search_ordered` call, all of them at once
+on the blocking pool. A gadget whose manifest sets `[query] root = false`
+answers only behind its prefixes. It gets no call, and nothing waits for
+it. Each answer goes out as its own batch as soon as it arrives, so a slow
+gadget doesn't hold back the fast ones. An answer that offers only an
+inline view and no list sends no batch. After the last answer the host sends `Done`.
+
+### The order of the rows
+
+The host sorts each batch before it sends it. A catalog batch and a
+gadget's batch without a prefix use `cmp_sort_key`: score, highest first,
+then the gadget id, then the entry's id. Strings compare by code point.
+Behind a prefix, the host sorts by score alone and keeps equal scores in
+the gadget's order. The frecency bonus is already part of the score at
+that point.
+
+The launcher merges the batches into one list (`apply_batch` in
+`windows/launcher/results.rs`). It numbers each batch as it arrives and
+gives each row its index in the batch. `compare_entries` then sorts the
+rows by score, gadget id, batch number and index. Rows of one gadget with
+equal scores therefore keep the host's order, and behind a prefix the
+gadget's own order reaches the screen. A batch that replaces a gadget's
+rows, such as a refresh, keeps the number of the batch it replaces. A
+gadget whose rows an empty batch removed gets a new number when it sends
+rows again.
+
+Without a prefix, one difference to the host's order remains. A catalog
+row and a query row of the same gadget with equal scores go by batch, not
+by entry id, so the catalog row comes first.
+
+### The inline view
+
+Every gadget's answer can offer an inline view, but only one shows. The
+host collects the offers of a search in an `InlinePool` and picks a winner
+after each answer (`InlinePool::winner`). The highest score wins, then a
+gadget that ships with the app, then the lower gadget id. The host sends
+`Inline` only when the winner changes.
+
+The host refuses a view whose tree fails its checks. The gadget then
+offers nothing, and the launcher gets a `Note` for its footer instead. The
+notes are limited to one per gadget every 2 seconds (`NOTE_WINDOW`), so a
+refused view doesn't flood the footer while the user types.
+
+While the user types, the launcher keeps the previous search's card,
+marked stale. It drops the card only when the new search says something
+about its inline view. So every search sends one definitive `Inline`. When
+none has gone out by the time the gadgets allowed to offer a view have
+answered, `finish_inline` sends `Inline(None)`. And when a gadget stops
+while its card is on screen, `withdraw_inline` takes its offer out and
+sends the next winner.
+
+### When a gadget refreshes its answer
+
+When a gadget handles an event, such as an action or a finished task, it
+can return effects. An effect is a request to the host, such as opening
+Settings or closing the launcher. With the `rerun-query` effect, a gadget
+asks to answer the current query again, for example when a lookup it
+started has finished.
+
+The host then runs that one gadget's search again for the query on screen.
+It sends the result as `Refreshed`, and the launcher replaces the gadget's
+rows with it. An answer without any rows leaves the gadget's rows as they
+are. An empty list of rows removes them.
+
+`search_refresh.rs` keeps the refreshes from flooding the launcher:
+
+- A gadget refreshes at most once every 250 ms (`REFRESH_WINDOW`). An ask
+  inside that window runs once, when the window ends.
+- While the gadget answers a keystroke, its refresh waits, because the
+  keystroke's batch is newer.
+- A refresh of a search the user has typed past is dropped.
+
+A refresh can change the row under the user's selection. The launcher
+then refuses to run that row for 400 ms (`CHANGE_DELAY`) and shows
+"Changed, press again" in its footer. A key press that quick was meant for
+the row that was there before.
+
+### A gadget that is busy
+
+A WASM gadget answers one call at a time. A search that waits behind a
+long call holds a thread of the blocking pool for as long as it waits. So
+the bridge skips the search in two cases:
+
+- One of the gadget's calls has run for more than 500 ms
+  (`BusyTimes::skip_search` in `bridge.rs`).
+- The gadget is still starting.
+
+A skipped search answers nothing, and the bridge notes that it owes one.
+When the busy call or the start ends, the bridge asks the host for a
+refresh, just as a gadget can. The gadget then answers the query on
+screen.
+
+Shorter calls are waited for, so searches can pile up behind one. The
+instance then skips every search that a newer one has overtaken
+(`newest_search` in the runtime's `instance.rs`). The order that counts is
+the host's. Each call carries a `SearchOrder::Host` with its generation and
+a sequence number, so a late call of an older search is the one that gets
+skipped. A call from outside the host's searches, such as a test's,
+carries `SearchOrder::Latest` and is never skipped.
+
+### Older searches
+
+The host never cancels a search. A gadget's call can't be stopped halfway
+without losing the gadget: a call that the host stops poisons the
+component's store and ends the instance (ADR 45). So an older search runs
+to its end, and the newer one keeps its rows apart by generation.
+
+Its rows still reach the entry store, which drops them for their old
+generation. They don't reach the launcher either. When the next search
+starts, the launcher drops the old search's handle, and the old sink
+refuses every message from then on. The host also forgets the old search,
+so a gadget's later refresh can't reach it.
+
+A closed sink doesn't stop the host's search. It still collects every
+gadget's answer before it ends.
+
+## Running an action
+
+A row carries its actions in a few action slots, such as primary, copy or
+open settings. When the user runs one, the launcher sends the row's
+address and the action slot. The address is the gadget id and the row's
+entry id.
+
+`GadgetHost::execute` looks the row up in the entry store and takes the
+command in that action slot. A row the store doesn't hold, or an action
+slot without an action, is logged as a bug and runs nothing. The launcher
+should only offer rows of the current search with filled action slots.
+
+The host records the use for frecency before the command runs, so a use
+counts even when the action fails. Opening a row's settings inspects the
+row rather than using it, so it isn't recorded.
+
+The command then goes to the gadget's `execute_stamped`. A WASM gadget
+gets it as an `action` event on its lane, in a call of its own. The
+gadget's effects come back to `apply_effects`. It carries out the host's
+share, such as opening Settings, and hands the rest to the launcher.
+
+## Setting changes
+
+A setting change reaches a gadget only after the settings store announces
+it. Writing a value alone tells nobody, which keeps the defaults written
+at startup quiet. Most changes come from the app's settings model. It
+collects the user's changes, writes them in batches and has the store
+announce each key. The host itself writes and announces one kind of key,
+the switch of a crashed gadget.
+
+### From the store to the slot
+
+`spawn_settings_dispatch` in `settings_dispatch.rs` listens to the
+announcements on a thread of its own and applies them in order. It hands
+each key to three stages:
+
+1. The `SettingsNotifier` feeds the `SettingsWatch` channels of the parts
+   outside the gadgets, such as frecency and the control server.
+2. `GadgetHost::handle_setting_changed` routes the key to its gadget's
+   slot.
+3. The shortcut reactor hears about the key when it's one the reactor
+   watches. "Global shortcuts" below explains which keys those are.
+
+Each stage catches its own panic, so a panic in one stage doesn't keep the
+next from hearing about the key. When the thread falls so far behind that
+the channel drops announcements, it applies the current value of every key
+in the store instead.
+
+`route_setting_key` turns a key into a gadget id and a `SlotChange`. The
+key `enabled.<id>` becomes `SlotChange::Enabled`. A key
+`gadgets.<id>.<key>` becomes `SlotChange::Setting` with the key relative
+to the gadget. The id ends at the first dot, so a gadget's own key may
+contain dots. Every other key belongs to no gadget.
+
+### The slot's queue
+
+The queue of a slot is a `CoalescingDispatcher`. It holds three kinds of
+change: the start at launch, the switch and a gadget's own setting.
+Changes that pile up while the slot applies an earlier one collapse to
+the latest value per key, and different keys keep their order. A burst of
+writes to one key then reaches the gadget once, with the final value.
+
+Three callers submit changes to a slot: the start at launch, the dispatch
+thread and a Retry from Settings. Whichever caller starts draining the
+queue applies every change in it, the others' too. The others return at
+once. One drain applies one change at a time, so a gadget never sees a
+setting change while its start or stop still runs.
+
+The slot catches a panic per change and logs it. Without that, the
+queue's drain flag would stay set, and the gadget would never hear of a
+change again.
+
+A WASM gadget gets a setting change as a `setting-changed` event on its
+lane. The bridge queues the event and returns without waiting for the
+gadget.
+
+## Global shortcuts
+
+Gadgets can declare global shortcuts, and the user can change each
+shortcut's key combination in Settings. The combinations are settings,
+which is why the shortcut reactor listens to the settings dispatch.
+
+The reactor (`run_shortcut_reactor`) waits for a signal and then registers
+every shortcut again. The dispatch signals it when a watched key changes:
+the launcher's own shortcut, a gadget's switch or one of a gadget's
+shortcut keys. A slot signals it too, after it applied a switch, a failed
+start or a crash, since only an active gadget's shortcuts count. Signals
+that arrive during a round fold into one more round.
+
+A round (`register_all_shortcuts`) plans before it touches anything:
+
+1. It lists the launcher's shortcut first, then the shortcuts of every
+   active gadget. The order decides who wins a collision.
+2. `plan_shortcuts` checks each request on its own. A combination that is
+   missing, doesn't parse or is already taken becomes a problem for that
+   shortcut only.
+3. The accepted shortcuts go to `HostServices::register_shortcuts`. A
+   combination the system refuses comes back as a problem for that
+   shortcut.
+4. The new problems replace the old ones, and Settings shows each one next
+   to its shortcut.
+
+Sometimes the registration doesn't come back at all, for example when the
+thread that registers doesn't answer in time. Then nobody knows which
+shortcuts the system holds. Shortcuts that didn't change since the last
+answered round keep their state, and changed ones show the failure. The
+reactor then tries once more.
+
+## Settings page calls
+
+A gadget's settings page can show rows the gadget computes, the `stats`
+items. It can also show buttons that run something in the gadget, the
+`action` items. Both reach the gadget outside of any search.
+
+Settings calls `GadgetHost::stats` or `GadgetHost::settings_action` on the
+blocking pool. It gives the call 10 seconds (`MESSAGE_TIMEOUT` in the
+app's `models/gadgets.rs`). After that the item shows "The gadget did not
+answer in time". The host refuses the call when the gadget isn't active.
+
+A WASM gadget answers `stats` from its `stats` export, which the bridge
+calls on the lane. The host checks every stats tree as a display-only tree
+before Settings sees it, from a WASM and a built-in gadget alike.
+
+A settings action reaches a WASM gadget as a `settings-action` event on
+its lane, in a call of its own. The bridge takes the gadget's first
+`show-message` effect as the failure text. A built-in gadget answers both
+calls in its own `Gadget::stats` and `Gadget::settings_action`. Only a
+built-in gadget can also report what an action that worked did, such as
+the number of applications the app launcher's rescan found.
+
+## Further reading
+
+- The module comment of `search_refresh.rs` explains the refresh rules in
+  more detail.
+- [crates/torchsnap-gadget-runtime/README.md](../crates/torchsnap-gadget-runtime/README.md)
+  covers the bridge, the lane and the limits of a gadget's calls.
+- [Search](https://docs.torchsnap.app/development/search/) and
+  [Exports](https://docs.torchsnap.app/development/interfaces/exports/) on
+  docs.torchsnap.app describe what a gadget author sees of these rules.
+- "The log file" in [development.md](development.md#the-log-file) covers
+  how the host and gadgets log.

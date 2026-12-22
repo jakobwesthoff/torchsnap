@@ -61,9 +61,9 @@ the app launcher, are still compiled into the app, in
 `crates/torchsnap-builtin-gadgets`. The goal is to turn them into WASM
 gadgets wherever that is possible.
 
-[docs/Gadget-Architecture/](docs/Gadget-Architecture/01-overview.md)
-explains how the host loads a gadget, routes a search to it and hands it
-the host's services.
+[docs/gadget-host.md](docs/gadget-host.md) explains how the host turns
+gadgets on and off, routes a search to them and hands them setting
+changes and shortcuts.
 
 ### Decisions
 

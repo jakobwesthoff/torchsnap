@@ -87,3 +87,6 @@ explains how.
 - "One search through the crates" in
   [docs/development.md](../../docs/development.md#one-search-through-the-crates)
   follows one keystroke from the launcher through the host to a gadget.
+- [docs/gadget-host.md](../../docs/gadget-host.md) explains the rules
+  the host follows on the way: the switches, the routes and order of a
+  search, setting changes and shortcuts.

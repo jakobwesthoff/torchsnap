@@ -15,7 +15,7 @@ What the code does: the manifest permissions struct (`gadgets/gadget-manifest/sr
 
 ## Remaining
 
-The host-side provisioning design belongs in `docs/Gadget-Architecture/`. A search of `docs/` for `CapRequest`, `ProvisionedCaps` and `ProvisioningContext` finds only a passing mention of `ProvisioningContext::migration_limit` in `docs/development.md`. It needs:
+The host-side provisioning design belongs in `docs/gadget-host.md`, in a section of its own. A search of `docs/` for `CapRequest`, `ProvisionedCaps` and `ProvisioningContext` finds only a passing mention of `ProvisioningContext::migration_limit` in `docs/development.md`. It needs:
 
 - `CapRequest` (`crates/torchsnap-gadget-services/src/caps/mod.rs`) and the `From` conversions from the manifest permission structs; native gadgets provide theirs through inherent `cap_requests()` (for example `crates/torchsnap-builtin-gadgets/src/app_launcher.rs`), WASM gadgets through `WasmGadgetBridge::cap_requests_from_manifest` (`crates/torchsnap-gadget-runtime/src/bridge.rs`).
 - Why `cap_requests` is not on the `Gadget` trait: a static method breaks object safety, and an instance method cannot work because caps are built before the gadget is constructed.
