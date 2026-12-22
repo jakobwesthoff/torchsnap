@@ -14,4 +14,14 @@ pub enum ClipboardError {
     ThreadStart(#[source] std::io::Error),
     #[error("the clipboard owner did not take the content in time")]
     TimedOut,
+
+    #[cfg(target_os = "linux")]
+    #[error("the compositor offers no data-control clipboard")]
+    DataControlUnavailable(#[source] wl_clipboard_rs::paste::Error),
+    #[cfg(target_os = "linux")]
+    #[error("watch the data-control clipboard")]
+    DataControlWatch(#[source] wl_clipboard_rs::paste::Error),
+    #[cfg(target_os = "linux")]
+    #[error("put the content on the data-control clipboard")]
+    DataControlCopy(#[source] wl_clipboard_rs::copy::Error),
 }

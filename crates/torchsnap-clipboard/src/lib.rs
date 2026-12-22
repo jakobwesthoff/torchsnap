@@ -8,9 +8,21 @@
 //! On other targets the crate holds only these types, so a crate that
 //! depends on it compiles everywhere.
 
+#[cfg(target_os = "linux")]
+mod delivery;
 mod error;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod marks;
+#[cfg(target_os = "linux")]
+mod watch_handle;
 
 pub use error::ClipboardError;
+#[cfg(target_os = "linux")]
+pub use linux::DataControlClipboard;
+#[cfg(target_os = "linux")]
+pub use watch_handle::WatchHandle;
 
 /// One format of the clipboard history, as the gadget stores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

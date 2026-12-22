@@ -11,8 +11,41 @@ A clipboard change is a `ClipboardChange`: the formats that could be
 read, each a `ClipFormat` with its bytes, and the marks of the change, a
 `ContentOrigin`. The bytes are what the clipboard history stores: UTF-8
 for text, HTML and RTF, a JSON array of path strings for files, PNG for
-an image.
+an image. A change that is Torchsnap's own write or concealed arrives
+without formats; a change none of whose formats could be read does not
+arrive at all.
 
-Every failure is a `ClipboardError`.
+Each backend has the same methods: `watch` takes a callback and returns
+a `WatchHandle`, `write_text` puts text on the clipboard as a copy the
+history records, and `write` puts formats on the clipboard with the
+own-write marker, so the history skips its own paste. Dropping the
+handle stops the watch; once the drop returns, the callback is never
+called again. Every failure is a `ClipboardError`.
 
-On a target other than macOS and Linux the crate holds these types only.
+- `DataControlClipboard` (Linux): Wayland compositors with
+  ext-data-control or wlr-data-control version 2 or later, over
+  wl-clipboard-rs. `connect` fails where the compositor has neither.
+
+No constructor reads an environment variable; the libraries connect
+through the environment themselves. On a target other than macOS and
+Linux the crate holds the types only.
+
+## Getting started
+
+1. Connect and watch:
+
+   ```rust
+   let clipboard = DataControlClipboard::connect()?;
+   let handle = clipboard.watch(Box::new(|change| record(change)))?;
+   ```
+
+2. Paste a history entry back:
+
+   ```rust
+   clipboard.write(vec![(ClipFormat::Text, b"hello".to_vec())])?;
+   ```
+
+The Linux code is in `src/linux/`: `formats.rs` holds the table of
+which Linux types each format is read from and written as,
+`data_control.rs` the backend. `examples/clipboard_check.rs` is the test
+program for the Linux VMs; its doc comment lists its commands.
