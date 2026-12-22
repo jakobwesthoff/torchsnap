@@ -1,0 +1,13 @@
+--- a/libxfce4ui/xfce-clipboard-manager.c	2025-08-14 08:36:06.000000000 +0200
++++ b/libxfce4ui/xfce-clipboard-manager.c	2026-12-12 21:21:22.775690768 +0100
+@@ -920,6 +920,10 @@
+           else if (xev->xselection.property == None)
+             {
+               send_selection_notify (manager, False);
++              /* save_targets() filled contents before asking for MULTIPLE;
++               * left set, they make every later SAVE_TARGETS fail */
++              g_slist_free_full (manager->contents, (GDestroyNotify) target_data_unref);
++              manager->contents = NULL;
+               clipboard_manager_watch_cb (manager,
+                                           manager->requestor,
+                                           False,

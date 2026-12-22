@@ -112,7 +112,8 @@ again before acting on one.
   (`crates/torchsnap-builtin-gadgets`), and ideas for gadgets that do
   not exist yet; the gadget is named in the title
 - `platform`: OS-specific bugs and integrations (macOS, Linux, Windows),
-  `crates/torchsnap-platform` and the adapters over it in
+  `crates/torchsnap-platform`, the clipboard backends in
+  `crates/torchsnap-clipboard` and the adapters over them in
   `crates/torchsnap-app/src/adapters/`
 - `project`: build, CI, release, repository-wide docs, product
   decisions, the workspace's architecture rules

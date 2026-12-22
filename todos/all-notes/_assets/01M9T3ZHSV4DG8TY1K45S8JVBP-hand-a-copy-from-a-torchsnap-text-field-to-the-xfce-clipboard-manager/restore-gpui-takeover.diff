@@ -1,0 +1,613 @@
+diff --git a/crates/torchsnap-clipboard/Cargo.toml b/crates/torchsnap-clipboard/Cargo.toml
+index 5a0f94640..a42b58a43 100644
+--- a/crates/torchsnap-clipboard/Cargo.toml
++++ b/crates/torchsnap-clipboard/Cargo.toml
+@@ -13,7 +13,7 @@ thiserror = "2"
+ [target.'cfg(target_os = "linux")'.dependencies]
+ rustix = { version = "1.1.6", features = ["event"] }
+ wl-clipboard-rs = "0.9.5"
+-x11rb = { version = "0.13", features = ["xfixes"] }
++x11rb = { version = "0.13", features = ["res", "xfixes"] }
+ 
+ # In the app GPUI turns on wayland-backend's `client_system` and `dlopen`,
+ # so wl-clipboard-rs runs over the system's libwayland-client. The tests
+diff --git a/crates/torchsnap-clipboard/README.md b/crates/torchsnap-clipboard/README.md
+index 6404d1b2a..ef7818f3d 100644
+--- a/crates/torchsnap-clipboard/README.md
++++ b/crates/torchsnap-clipboard/README.md
+@@ -31,9 +31,9 @@ failure is a `ClipboardError`.
+   Xwayland's included, over x11rb. `watch` fails without the XFixes
+   extension. A write starts a thread that owns the selection and
+   serves the content until another client takes it or the
+-  `X11Clipboard` is dropped. `hand_off` gives that content to the
+-  clipboard manager before the process quits; content another window
+-  holds, GPUI's included, stays with that window.
++  `X11Clipboard` is dropped. `hand_off` gives the content to the
++  clipboard manager before the process quits, also the content that
++  GPUI's own window holds.
+ - `MacClipboard` (macOS): the general pasteboard, over clipboard-rs
+   for the formats and `NSPasteboard` for the marks. The watch polls
+   `changeCount` every 500 ms.
+diff --git a/crates/torchsnap-clipboard/examples/clipboard_check.rs b/crates/torchsnap-clipboard/examples/clipboard_check.rs
+index f887400f2..55e83bf0c 100644
+--- a/crates/torchsnap-clipboard/examples/clipboard_check.rs
++++ b/crates/torchsnap-clipboard/examples/clipboard_check.rs
+@@ -12,6 +12,7 @@
+ //!                               [--png FILE] [--own-write] [--concealed]
+ //!                               [--again TEXT --after S] [--hold S] [--hand-off S]
+ //!                               [--files PATH...]
++//! clipboard_check x11 take-over-check TEXT --hand-off S
+ //!     route: data-control or x11 (Linux), mac (macOS)
+ //! ```
+ //!
+@@ -20,8 +21,10 @@
+ //! seconds; `--hand-off` then hands it to the clipboard manager within
+ //! that many seconds (x11). `--again` writes a second text with the same
+ //! marks through the same clipboard `--after` seconds later, so one
+-//! process writes across an Xwayland restart. The crate's log lines go
+-//! to standard error, debug included.
++//! process writes across an Xwayland restart. `take-over-check` writes
++//! `TEXT` through a second `X11Clipboard`, standing in for GPUI's window,
++//! and hands off through the first, which takes it over. The crate's log
++//! lines go to standard error, debug included.
+ 
+ #![expect(
+     clippy::disallowed_macros,
+@@ -139,6 +142,24 @@ mod check {
+                     hand_off(route, clipboard.as_ref(), seconds)?;
+                 }
+             }
++            #[cfg(target_os = "linux")]
++            "take-over-check" => {
++                let text = options
++                    .free
++                    .first()
++                    .ok_or("take-over-check needs the text as its argument")?;
++                let seconds = options
++                    .hand_off
++                    .ok_or("take-over-check needs --hand-off S")?;
++                // Another owner window of this process, as GPUI's is.
++                let stand_in = X11Clipboard::new();
++                stand_in.write(
++                    vec![ClipContent::Text(text.clone())],
++                    &WriteMarks::default(),
++                )?;
++                println!("{} written by the stand-in", timestamp());
++                hand_off(route, clipboard.as_ref(), seconds)?;
++            }
+             other => return Err(format!("unknown command {other}").into()),
+         }
+         Ok(())
+@@ -162,6 +183,9 @@ mod check {
+         rtf: Option<PathBuf>,
+         png: Option<PathBuf>,
+         files: Vec<String>,
++        /// Arguments that belong to no option, such as the text of
++        /// `take-over-check`.
++        free: Vec<String>,
+     }
+ 
+     impl Options {
+@@ -197,7 +221,10 @@ mod check {
+                             options.files.push(path.clone());
+                         }
+                     }
+-                    other => return Err(format!("unknown argument {other}").into()),
++                    other if other.starts_with("--") => {
++                        return Err(format!("unknown option {other}").into());
++                    }
++                    other => options.free.push(other.to_owned()),
+                 }
+             }
+             Ok(options)
+diff --git a/crates/torchsnap-clipboard/src/linux/limits.rs b/crates/torchsnap-clipboard/src/linux/limits.rs
+index 37ad95538..8995c21f8 100644
+--- a/crates/torchsnap-clipboard/src/linux/limits.rs
++++ b/crates/torchsnap-clipboard/src/linux/limits.rs
+@@ -23,6 +23,18 @@ pub(crate) struct ReadLimits {
+     pub(crate) max_bytes: usize,
+ }
+ 
++impl ReadLimits {
++    /// These limits, with both waits ending at `deadline` at the latest.
++    pub(crate) fn capped_at(&self, deadline: Instant, now: Instant) -> ReadLimits {
++        let left = deadline.saturating_duration_since(now);
++        ReadLimits {
++            idle: self.idle.min(left),
++            total: self.total.min(left),
++            max_bytes: self.max_bytes,
++        }
++    }
++}
++
+ pub(crate) const FORMAT_READ_LIMITS: ReadLimits = ReadLimits {
+     idle: READ_IDLE_TIMEOUT,
+     total: READ_TOTAL_TIMEOUT,
+diff --git a/crates/torchsnap-clipboard/src/linux/limits_tests.rs b/crates/torchsnap-clipboard/src/linux/limits_tests.rs
+index e4695920a..59f8ebbf5 100644
+--- a/crates/torchsnap-clipboard/src/linux/limits_tests.rs
++++ b/crates/torchsnap-clipboard/src/linux/limits_tests.rs
+@@ -97,3 +97,31 @@ fn the_bytes_left_shrink_with_each_chunk() {
+     budget.on_chunk(40, start).expect("100 bytes fit into 100");
+     assert_eq!(budget.remaining_bytes(), 0);
+ }
++
++#[test]
++fn limits_capped_by_a_near_deadline_end_there() {
++    let now = Instant::now();
++    let capped = LIMITS.capped_at(now + seconds(2), now);
++    assert_eq!(capped.idle, seconds(2));
++    assert_eq!(capped.total, seconds(2));
++    assert_eq!(capped.max_bytes, 100);
++}
++
++#[test]
++fn limits_capped_by_a_far_deadline_stay() {
++    let now = Instant::now();
++    let capped = LIMITS.capped_at(now + seconds(60), now);
++    assert_eq!(capped.idle, seconds(5));
++    assert_eq!(capped.total, seconds(12));
++}
++
++#[test]
++fn limits_capped_by_a_passed_deadline_time_out_at_once() {
++    let now = Instant::now();
++    let capped = LIMITS.capped_at(now, now + seconds(1));
++    let budget = ReadBudget::start(&capped, now + seconds(1));
++    assert!(matches!(
++        budget.next_wait(now + seconds(1)),
++        Err(ReadFailure::TimedOut)
++    ));
++}
+diff --git a/crates/torchsnap-clipboard/src/linux/x11/mod.rs b/crates/torchsnap-clipboard/src/linux/x11/mod.rs
+index 0d347f58c..3127cf00d 100644
+--- a/crates/torchsnap-clipboard/src/linux/x11/mod.rs
++++ b/crates/torchsnap-clipboard/src/linux/x11/mod.rs
+@@ -22,12 +22,17 @@ mod watch;
+ use crate::linux::formats::{Route, write_items};
+ use crate::watch_handle::WatchHandle;
+ use crate::{ClipContent, Clipboard, ClipboardError, OnChange, WriteMarks};
+-use atoms::ProtocolAtoms;
++use atoms::{ProtocolAtoms, TypeAtoms};
++use capture::{CaptureEnd, capture_change};
+ use owner::{Command, Offer, OwnerThread};
+-use protocol::{HandOffStep, hand_off_step};
++use protocol::{HandOffStep, hand_off_step, pid_from};
++use reader::Conversion;
+ use std::sync::{Arc, Mutex, PoisonError};
+ use std::time::{Duration, Instant};
++use wait::wake_pair;
++use x11rb::connection::{Connection, RequestConnection};
+ use x11rb::errors::ReplyOrIdError;
++use x11rb::protocol::res::{self, ClientIdMask, ClientIdSpec, ConnectionExt as _};
+ use x11rb::protocol::xproto::{ConnectionExt as _, Window};
+ use x11rb::rust_connection::RustConnection;
+ 
+@@ -45,7 +50,8 @@ pub struct X11Clipboard {
+ 
+ impl X11Clipboard {
+     /// No connection yet: the watch connects on `watch`, the owner on the
+-    /// first `write`.
++    /// first `write`, or on a `hand_off` that takes the clipboard over
++    /// from GPUI's window.
+     pub fn new() -> Self {
+         X11Clipboard {
+             owner: Mutex::new(None),
+@@ -79,31 +85,36 @@ impl Clipboard for X11Clipboard {
+         self.claim(offer(write_items(Route::X11, contents, marks)))
+     }
+ 
+-    /// Hands what the owner thread holds to the clipboard manager before
+-    /// the process quits, all within `limit`. Without a manager, or when
+-    /// the clipboard is not the owner thread's, nothing happens. A
+-    /// failure is logged: the quit goes on regardless.
++    /// Hands this process's clipboard content to the clipboard manager
++    /// before the process quits, all within `limit`. Content that another
++    /// window of this process holds, GPUI's, is taken over first, so the
++    /// manager gets it too. Without a manager nothing happens. A failure
++    /// is logged: the quit goes on regardless.
+     fn hand_off(&self, limit: Duration) {
+         let deadline = Instant::now() + limit;
+-        let owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
+-        let live_owner = owner.as_ref().filter(|owner| owner.is_alive());
+-        let step = match look_at_owners(live_owner.map(OwnerThread::window)) {
+-            Ok(step) => step,
++        let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
++        let own_window = owner
++            .as_ref()
++            .filter(|owner| owner.is_alive())
++            .map(OwnerThread::window);
++        match look_at_owners(own_window, deadline) {
++            Ok(HandOffWork::Nothing) => return,
++            Ok(HandOffWork::HandOff) => {}
++            Ok(HandOffWork::TakeOver(offer)) => {
++                let taken = running_owner(&mut owner)
++                    .and_then(|thread| thread.send(Command::Claim { offer }, deadline));
++                if let Err(error) = taken {
++                    log::warn!("take the clipboard over from GPUI's window: {error}");
++                    return;
++                }
++            }
+             Err(error) => {
+                 log::warn!("look for the clipboard manager: {error}");
+                 return;
+             }
+-        };
+-        let thread = match (step, live_owner) {
+-            (HandOffStep::HandOff, Some(thread)) => thread,
+-            (HandOffStep::NoManager, _) => {
+-                log::debug!("no hand-off: no clipboard manager runs");
+-                return;
+-            }
+-            _ => {
+-                log::debug!("no hand-off: the clipboard has no owner, or not this process's");
+-                return;
+-            }
++        }
++        let Some(thread) = owner.as_ref() else {
++            return;
+         };
+         match thread.send(Command::HandOff, deadline) {
+             Ok(()) => log::debug!("the hand-off to the clipboard manager ended"),
+@@ -146,20 +157,33 @@ fn running_owner(owner: &mut Option<OwnerThread>) -> Result<&OwnerThread, Clipbo
+ }
+ 
+ // =========================================================================
+-// The hand-off at quit
++// The takeover at quit
+ // =========================================================================
+ 
+-/// What the owners of `CLIPBOARD` and `CLIPBOARD_MANAGER` leave to do, on
+-/// a connection of its own that closes on return.
+-fn look_at_owners(own_window: Option<Window>) -> Result<HandOffStep, ClipboardError> {
+-    let (connection, _) = x11rb::connect(None).map_err(ClipboardError::X11Connect)?;
+-    find_hand_off_step(&connection, own_window).map_err(ClipboardError::X11)
++/// What the owners of `CLIPBOARD` and `CLIPBOARD_MANAGER` leave to do.
++enum HandOffWork {
++    Nothing,
++    HandOff,
++    /// GPUI's window holds the clipboard; this is its content, to claim.
++    TakeOver(Offer),
++}
++
++/// Looks at the owners, and reads GPUI's content for a takeover, on a
++/// connection of its own that only reads and closes on return.
++fn look_at_owners(
++    own_window: Option<Window>,
++    deadline: Instant,
++) -> Result<HandOffWork, ClipboardError> {
++    let (connection, screen) = x11rb::connect(None).map_err(ClipboardError::X11Connect)?;
++    find_hand_off_work(&connection, screen, own_window, deadline).map_err(ClipboardError::X11)
+ }
+ 
+-fn find_hand_off_step(
++fn find_hand_off_work(
+     connection: &RustConnection,
++    screen: usize,
+     own_window: Option<Window>,
+-) -> Result<HandOffStep, ReplyOrIdError> {
++    deadline: Instant,
++) -> Result<HandOffWork, ReplyOrIdError> {
+     let atoms = ProtocolAtoms::new(connection)?.reply()?;
+     let clipboard_owner = connection
+         .get_selection_owner(atoms.CLIPBOARD)?
+@@ -169,5 +193,85 @@ fn find_hand_off_step(
+         .get_selection_owner(atoms.CLIPBOARD_MANAGER)?
+         .reply()?
+         .owner;
+-    Ok(hand_off_step(manager, clipboard_owner, own_window))
++    let step = hand_off_step(
++        manager,
++        clipboard_owner,
++        own_window,
++        |window| client_pid(connection, window),
++        std::process::id(),
++    );
++    match step {
++        HandOffStep::NoManager => {
++            log::debug!("no hand-off: no clipboard manager runs");
++            return Ok(HandOffWork::Nothing);
++        }
++        HandOffStep::NotOurs => {
++            log::debug!("no hand-off: the clipboard has no owner, or one outside this process");
++            return Ok(HandOffWork::Nothing);
++        }
++        HandOffStep::HandOff => return Ok(HandOffWork::HandOff),
++        HandOffStep::TakeOver => {}
++    }
++
++    // GPUI's window answers a conversion stamped `CurrentTime`. Nobody
++    // rings this wake; the reads end at the deadline.
++    let types = TypeAtoms::intern(connection)?;
++    let (wake, _waker) =
++        wake_pair().map_err(|error| ReplyOrIdError::ConnectionError(error.into()))?;
++    let conversion = Conversion {
++        connection,
++        atoms: &atoms,
++        root: connection.setup().roots[screen].root,
++        wake: &wake,
++        time: x11rb::CURRENT_TIME,
++        deadline: Some(deadline),
++    };
++    let mut pending = None;
++    match capture_change(&conversion, &types, &mut pending) {
++        // The take-over is a user's copy, so it gets no marker.
++        Ok(Some(change)) if !change.contents.is_empty() => Ok(HandOffWork::TakeOver(offer(
++            write_items(Route::X11, change.contents, &WriteMarks::default()),
++        ))),
++        Ok(_) => {
++            log::debug!("GPUI's clipboard holds nothing to take over");
++            Ok(HandOffWork::Nothing)
++        }
++        Err(CaptureEnd::Broken(error)) => Err(error.into()),
++        Err(end) => {
++            log::debug!("the takeover read ended early: {end:?}");
++            Ok(HandOffWork::Nothing)
++        }
++    }
++}
++
++/// The process of the client that created `window`, through X-Resource.
++/// `None` when the server lacks the extension or cannot tell, as the
++/// takeover then cannot know the window is GPUI's.
++fn client_pid(connection: &RustConnection, window: Window) -> Option<u32> {
++    match connection.extension_information(res::X11_EXTENSION_NAME) {
++        Ok(Some(_)) => {}
++        Ok(None) => {
++            log::debug!("the X server has no X-Resource extension, so no takeover");
++            return None;
++        }
++        Err(error) => {
++            log::debug!("ask the X server for X-Resource: {error}");
++            return None;
++        }
++    }
++    let spec = ClientIdSpec {
++        client: window,
++        mask: ClientIdMask::LOCAL_CLIENT_PID,
++    };
++    let reply = match connection.res_query_client_ids(&[spec]) {
++        Ok(cookie) => cookie.reply(),
++        Err(error) => Err(error.into()),
++    };
++    match reply {
++        Ok(reply) => pid_from(&reply.ids),
++        Err(error) => {
++            log::debug!("ask the X server for the clipboard owner's process: {error}");
++            None
++        }
++    }
+ }
+diff --git a/crates/torchsnap-clipboard/src/linux/x11/protocol.rs b/crates/torchsnap-clipboard/src/linux/x11/protocol.rs
+index 293818aac..39ee6b0e5 100644
+--- a/crates/torchsnap-clipboard/src/linux/x11/protocol.rs
++++ b/crates/torchsnap-clipboard/src/linux/x11/protocol.rs
+@@ -7,6 +7,7 @@
+ 
+ use crate::linux::limits::ReadFailure;
+ use std::ops::Range;
++use x11rb::protocol::res::{ClientIdMask, ClientIdValue};
+ use x11rb::protocol::xproto::{Atom, Timestamp, Window};
+ use x11rb::{CURRENT_TIME, NONE};
+ 
+@@ -132,26 +133,45 @@ pub(crate) fn save_targets_property(meta: &MetaTargets, content_targets: &[Atom]
+ pub(crate) enum HandOffStep {
+     /// No clipboard manager runs.
+     NoManager,
+-    /// The clipboard has no owner, or one that is not the owner thread's
+-    /// window.
++    /// The clipboard has no owner, or another process's.
+     NotOurs,
+     /// The owner thread holds the clipboard: hand it to the manager.
+     HandOff,
++    /// Another window of this process holds it, GPUI's: take its content
++    /// over first, then hand it off.
++    TakeOver,
+ }
+ 
+-/// `own_window` is the window of a live owner thread, if one runs.
++/// `owner_pid` asks the X server for the process of a window's client;
++/// it runs only for a clipboard owner that is not the owner thread's.
+ pub(crate) fn hand_off_step(
+     manager: Window,
+     clipboard_owner: Window,
+     own_window: Option<Window>,
++    owner_pid: impl FnOnce(Window) -> Option<u32>,
++    this_pid: u32,
+ ) -> HandOffStep {
+     if manager == NONE {
+         return HandOffStep::NoManager;
+     }
+-    if clipboard_owner == NONE || own_window != Some(clipboard_owner) {
++    if clipboard_owner == NONE {
+         return HandOffStep::NotOurs;
+     }
+-    HandOffStep::HandOff
++    if own_window == Some(clipboard_owner) {
++        return HandOffStep::HandOff;
++    }
++    if owner_pid(clipboard_owner) == Some(this_pid) {
++        HandOffStep::TakeOver
++    } else {
++        HandOffStep::NotOurs
++    }
++}
++
++/// The process id in an X-Resource `QueryClientIds` answer.
++pub(crate) fn pid_from(ids: &[ClientIdValue]) -> Option<u32> {
++    ids.iter()
++        .find(|id| id.spec.mask.contains(ClientIdMask::LOCAL_CLIENT_PID))
++        .and_then(|id| id.value.first().copied())
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/torchsnap-clipboard/src/linux/x11/protocol_tests.rs b/crates/torchsnap-clipboard/src/linux/x11/protocol_tests.rs
+index 6d505b338..b78e17cb5 100644
+--- a/crates/torchsnap-clipboard/src/linux/x11/protocol_tests.rs
++++ b/crates/torchsnap-clipboard/src/linux/x11/protocol_tests.rs
+@@ -134,33 +134,49 @@ fn the_save_targets_list_holds_the_content_targets_only() {
+ 
+ const MANAGER: Window = 50;
+ const OWN_WINDOW: Window = 60;
+-const OTHER_WINDOW: Window = 70;
++const GPUI_WINDOW: Window = 70;
++const THIS_PID: u32 = 4242;
++
++fn no_pid_asked(_: Window) -> Option<u32> {
++    panic!("the pid is asked only for a foreign owner")
++}
+ 
+ #[test]
+ fn the_own_owner_hands_off_to_the_manager() {
+     assert_eq!(
+-        hand_off_step(MANAGER, OWN_WINDOW, Some(OWN_WINDOW)),
++        hand_off_step(
++            MANAGER,
++            OWN_WINDOW,
++            Some(OWN_WINDOW),
++            no_pid_asked,
++            THIS_PID
++        ),
+         HandOffStep::HandOff
+     );
+ }
+ 
+-/// GPUI's window is one of this process, and its content stays with it.
+ #[test]
+-fn another_window_keeps_its_clipboard() {
++fn a_window_of_this_process_is_taken_over() {
+     assert_eq!(
+-        hand_off_step(MANAGER, OTHER_WINDOW, Some(OWN_WINDOW)),
+-        HandOffStep::NotOurs
++        hand_off_step(
++            MANAGER,
++            GPUI_WINDOW,
++            Some(OWN_WINDOW),
++            |_| Some(THIS_PID),
++            THIS_PID
++        ),
++        HandOffStep::TakeOver
+     );
+     assert_eq!(
+-        hand_off_step(MANAGER, OTHER_WINDOW, None),
+-        HandOffStep::NotOurs
++        hand_off_step(MANAGER, GPUI_WINDOW, None, |_| Some(THIS_PID), THIS_PID),
++        HandOffStep::TakeOver
+     );
+ }
+ 
+ #[test]
+ fn without_a_manager_nothing_is_handed_off() {
+     assert_eq!(
+-        hand_off_step(NONE, OWN_WINDOW, Some(OWN_WINDOW)),
++        hand_off_step(NONE, OWN_WINDOW, Some(OWN_WINDOW), no_pid_asked, THIS_PID),
+         HandOffStep::NoManager
+     );
+ }
+@@ -168,8 +184,53 @@ fn without_a_manager_nothing_is_handed_off() {
+ #[test]
+ fn a_cleared_clipboard_is_not_handed_off() {
+     assert_eq!(
+-        hand_off_step(MANAGER, NONE, Some(OWN_WINDOW)),
++        hand_off_step(MANAGER, NONE, Some(OWN_WINDOW), no_pid_asked, THIS_PID),
++        HandOffStep::NotOurs
++    );
++}
++
++#[test]
++fn another_process_or_an_unknown_pid_keeps_its_clipboard() {
++    assert_eq!(
++        hand_off_step(
++            MANAGER,
++            GPUI_WINDOW,
++            Some(OWN_WINDOW),
++            |_| Some(7),
++            THIS_PID
++        ),
++        HandOffStep::NotOurs
++    );
++    assert_eq!(
++        hand_off_step(MANAGER, GPUI_WINDOW, Some(OWN_WINDOW), |_| None, THIS_PID),
+         HandOffStep::NotOurs
+     );
+-    assert_eq!(hand_off_step(MANAGER, NONE, None), HandOffStep::NotOurs);
++}
++
++fn client_id(mask: ClientIdMask, value: Vec<u32>) -> ClientIdValue {
++    ClientIdValue {
++        spec: x11rb::protocol::res::ClientIdSpec {
++            client: GPUI_WINDOW,
++            mask,
++        },
++        value,
++    }
++}
++
++#[test]
++fn the_pid_is_read_from_its_client_id() {
++    let ids = [
++        client_id(ClientIdMask::CLIENT_XID, vec![99]),
++        client_id(ClientIdMask::LOCAL_CLIENT_PID, vec![THIS_PID]),
++    ];
++    assert_eq!(pid_from(&ids), Some(THIS_PID));
++}
++
++#[test]
++fn an_answer_without_a_pid_gives_none() {
++    assert_eq!(pid_from(&[]), None);
++    assert_eq!(
++        pid_from(&[client_id(ClientIdMask::LOCAL_CLIENT_PID, Vec::new())]),
++        None
++    );
+ }
+diff --git a/crates/torchsnap-clipboard/src/linux/x11/reader.rs b/crates/torchsnap-clipboard/src/linux/x11/reader.rs
+index c250e3ee7..6c767aa4c 100644
+--- a/crates/torchsnap-clipboard/src/linux/x11/reader.rs
++++ b/crates/torchsnap-clipboard/src/linux/x11/reader.rs
+@@ -9,8 +9,8 @@
+ //! `THIRD-PARTY-NOTICES`), and changed for Torchsnap: the conversion is
+ //! stamped with the time the caller gives instead of `CurrentTime`; any
+ //! property type is accepted for content (Mousepad and Firefox answer
+-//! with types clipboard-rs rejected), `TARGETS` needs 32-bit values;
+-//! the waits go through `wait.rs` and a `ReadBudget` whose idle
++//! with types clipboard-rs rejected), `ATOM` is required for `TARGETS`
++//! only; the waits go through `wait.rs` and a `ReadBudget` whose idle
+ //! wait each `INCR` chunk restarts; an owner change during the wait ends
+ //! the read and is kept for the watch.
+ 
+@@ -41,6 +41,9 @@ pub(crate) struct Conversion<'a> {
+     /// `selection_timestamp`, so an owner that refuses requests older
+     /// than its claim answers them.
+     pub(crate) time: Timestamp,
++    /// When every read must end, whatever its limits allow: the quit
++    /// of a hand-off. The watch has none.
++    pub(crate) deadline: Option<Instant>,
+ }
+ 
+ impl Conversion<'_> {
+@@ -61,8 +64,12 @@ impl Conversion<'_> {
+         if pending.is_some() {
+             return Err(ReadFailure::Superseded);
+         }
++        let limits = match self.deadline {
++            Some(deadline) => limits.capped_at(deadline, Instant::now()),
++            None => *limits,
++        };
+         let window = self.requestor_window().map_err(read_failure)?;
+-        let answer = self.transfer(window, target, limits, pending);
++        let answer = self.transfer(window, target, &limits, pending);
+         match self.connection.destroy_window(window) {
+             Ok(cookie) => cookie.ignore_error(),
+             Err(error) => log::debug!("destroy a requestor window: {error}"),
+diff --git a/crates/torchsnap-clipboard/src/linux/x11/watch.rs b/crates/torchsnap-clipboard/src/linux/x11/watch.rs
+index 9b7a24430..a52c48e90 100644
+--- a/crates/torchsnap-clipboard/src/linux/x11/watch.rs
++++ b/crates/torchsnap-clipboard/src/linux/x11/watch.rs
+@@ -173,6 +173,7 @@ impl WatchSession {
+                     root: self.root,
+                     wake,
+                     time: change.selection_timestamp,
++                    deadline: None,
+                 };
+                 match capture_change(&conversion, &self.types, &mut pending) {
+                     Ok(Some(captured)) => delivery.deliver(*sequence, captured),

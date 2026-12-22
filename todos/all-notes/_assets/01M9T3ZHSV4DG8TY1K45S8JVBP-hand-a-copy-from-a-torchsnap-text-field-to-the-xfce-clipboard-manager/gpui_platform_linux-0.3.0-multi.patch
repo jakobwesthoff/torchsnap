@@ -1,0 +1,84 @@
+--- a/src/linux/x11/clipboard.rs	2026-12-12 21:20:09.064191669 +0100
++++ b/src/linux/x11/clipboard.rs	2026-12-12 21:20:47.021462501 +0100
+@@ -64,6 +64,8 @@
+         CLIPBOARD_MANAGER,
+         SAVE_TARGETS,
+         TARGETS,
++        MULTIPLE,
++        ATOM_PAIR,
+         ATOM,
+         INCR,
+ 
+@@ -689,6 +691,7 @@
+             );
+             let mut targets = Vec::with_capacity(10);
+             targets.push(self.atoms.TARGETS);
++            targets.push(self.atoms.MULTIPLE);
+             targets.push(self.atoms.SAVE_TARGETS);
+             let data = self.selection_of(selection).data.read();
+             if let Some(data_list) = &*data {
+@@ -715,6 +718,64 @@
+                 .map_err(into_unknown)?;
+             self.server.conn.flush().map_err(into_unknown)?;
+             success = true;
++        } else if event.target == self.atoms.MULTIPLE {
++            // Clipboard managers (xfsettingsd, GTK's, gsd's) fetch the
++            // SAVE_TARGETS hand-off through one MULTIPLE request (ICCCM
++            // 2.6.2): the requestor's property holds (target, property) atom
++            // pairs. Each pair is converted into its property; a pair that
++            // cannot be converted gets None as its property, and the pair
++            // list is written back. Formats are stored whole, so no INCR.
++            log::trace!("Handling MULTIPLE");
++            let reply = self
++                .server
++                .conn
++                .get_property(
++                    false,
++                    event.requestor,
++                    event.property,
++                    self.atoms.ATOM_PAIR,
++                    0,
++                    u32::MAX / 4,
++                )
++                .map_err(into_unknown)?
++                .reply()
++                .map_err(into_unknown)?;
++            let pairs: Option<Vec<Atom>> = reply.value32().map(Iterator::collect);
++            let data = self.selection_of(selection).data.read();
++            success = match (pairs, &*data) {
++                (Some(mut pairs), Some(data_list)) if event.property != NONE => {
++                    for pair in pairs.chunks_exact_mut(2) {
++                        match data_list.iter().find(|d| d.format == pair[0]) {
++                            Some(data) => {
++                                self.server
++                                    .conn
++                                    .change_property8(
++                                        PropMode::REPLACE,
++                                        event.requestor,
++                                        pair[1],
++                                        pair[0],
++                                        &data.bytes,
++                                    )
++                                    .map_err(into_unknown)?;
++                            }
++                            None => pair[1] = NONE,
++                        }
++                    }
++                    self.server
++                        .conn
++                        .change_property32(
++                            PropMode::REPLACE,
++                            event.requestor,
++                            event.property,
++                            self.atoms.ATOM_PAIR,
++                            &pairs,
++                        )
++                        .map_err(into_unknown)?;
++                    self.server.conn.flush().map_err(into_unknown)?;
++                    true
++                }
++                _ => false,
++            };
+         } else {
+             log::trace!("Handling request for (probably) the clipboard contents.");
+             let data = self.selection_of(selection).data.read();

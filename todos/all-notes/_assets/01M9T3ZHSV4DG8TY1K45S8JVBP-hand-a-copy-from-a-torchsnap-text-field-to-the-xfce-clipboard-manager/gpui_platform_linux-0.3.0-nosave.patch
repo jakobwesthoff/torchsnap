@@ -1,0 +1,15 @@
+--- a/src/linux/x11/clipboard.rs	2026-12-12 21:20:09.064191669 +0100
++++ b/src/linux/x11/clipboard.rs	2026-12-12 21:20:49.029475321 +0100
+@@ -772,6 +772,12 @@
+     }
+ 
+     fn ask_clipboard_manager_to_request_our_data(&self) -> Result<()> {
++        // The hand-off is never sent: the content is lost at exit, and the
++        // clipboard manager is never asked for a MULTIPLE this file
++        // cannot serve.
++        if true {
++            return Ok(());
++        }
+         if self.server.win_id == 0 {
+             // This shouldn't really ever happen but let's just check.
+             log::error!("The server's window id was 0. This is unexpected");
