@@ -488,12 +488,10 @@ impl CallKind {
 /// and a call with a user event may ask for every effect of the view's
 /// own UI, opening Settings only when the call answers what the user typed
 /// or ran. A rebuild and an open without the user's stamp may only show a
-/// message, and a call without a user
-/// event may only show a message or go back. `rerun-query`,
-/// `report-problem` and `clear-problem`, which a view asks for through
-/// `to_gadget`, pass from every call, as they do at gadget scope. A refused
-/// tree's `set-query` and `select` point into a tree the launcher never
-/// shows, so they go.
+/// message, and a call without a user event may only show a message or go
+/// back. `rerun-query`, `report-problem` and `clear-problem` pass from
+/// every call, as they do at gadget scope. A refused tree's `set-query` and
+/// `select` point into a tree the launcher never shows, so they go.
 pub fn judge_view_effects(kind: CallKind, effects: Vec<Effect>) -> JudgedEffects {
     let mut judged = JudgedEffects::default();
     for effect in effects {
