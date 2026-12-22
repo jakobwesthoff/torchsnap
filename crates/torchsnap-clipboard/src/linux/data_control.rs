@@ -206,7 +206,11 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
                 log::debug!("receive the password hint: {error}");
                 ReadFailure::Refused
             })
-            .and_then(|pipe| pipe_read::read(pipe, &HINT_READ_LIMITS));
+            .and_then(|pipe| {
+                pipe_read::read_all(vec![pipe], &HINT_READ_LIMITS)
+                    .pop()
+                    .expect("one pipe gives one result")
+            });
         origin.concealed = hint_conceals(&read);
     }
     if !reads_content(&origin) {
@@ -235,12 +239,18 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
     let started = std::thread::Builder::new()
         .name("clipboard-data-control-read".to_owned())
         .spawn(move || {
-            let reads = pipes
+            let (types, pipes): (Vec<_>, Vec<_>) = pipes
                 .into_iter()
-                .map(|(format, mime, pipe)| {
-                    let read = pipe_read::read(pipe, &FORMAT_READ_LIMITS)
-                        .and_then(|answer| stored_bytes(format, mime, answer));
-                    (format, read)
+                .map(|(format, mime, pipe)| ((format, mime), pipe))
+                .unzip();
+            let reads = types
+                .into_iter()
+                .zip(pipe_read::read_all(pipes, &FORMAT_READ_LIMITS))
+                .map(|((format, mime), read)| {
+                    (
+                        format,
+                        read.and_then(|answer| stored_bytes(format, mime, answer)),
+                    )
                 })
                 .collect();
             match change_from_reads(reads) {
