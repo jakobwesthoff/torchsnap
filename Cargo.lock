@@ -7931,7 +7931,11 @@ dependencies = [
 name = "torchsnap-clipboard"
 version = "0.0.0"
 dependencies = [
+ "clipboard-rs",
  "log",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "rustix",
  "serde_json",
  "thiserror 2.0.21",

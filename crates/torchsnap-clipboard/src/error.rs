@@ -36,4 +36,8 @@ pub enum ClipboardError {
     #[cfg(target_os = "linux")]
     #[error("put the content on the data-control clipboard")]
     DataControlCopy(#[source] wl_clipboard_rs::copy::Error),
+
+    #[cfg(target_os = "macos")]
+    #[error("write to the pasteboard")]
+    Pasteboard(#[source] Box<dyn std::error::Error + Send + Sync>),
 }

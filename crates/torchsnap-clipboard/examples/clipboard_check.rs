@@ -12,7 +12,7 @@
 //!                               [--png FILE] [--files PATH...] [--hold S] [--hand-off S]
 //! clipboard_check <route> write-text TEXT [--hold S] [--hand-off S]
 //! clipboard_check x11 take-over-check TEXT --hand-off S
-//!     route: data-control or x11
+//!     route: data-control or x11 (Linux), mac (macOS)
 //! ```
 //!
 //! `write` offers the own-write marker, as the crate's `write` does. A
@@ -20,83 +20,109 @@
 //! many seconds; `--hand-off` then hands it to the clipboard manager
 //! within that many seconds (x11). `take-over-check` writes `TEXT`
 //! through a second `X11Clipboard`, standing in for GPUI's window, and
-//! hands off through the first, which takes it over. The crate's log lines go to standard error, debug
-//! included.
+//! hands off through the first, which takes it over. The crate's log
+//! lines go to standard error, debug included.
 
 #![expect(
     clippy::disallowed_macros,
     reason = "a terminal program prints its findings and its log to the terminal"
 )]
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> std::process::ExitCode {
     check::main()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn main() {
-    eprintln!("clipboard_check runs on Linux only");
+    eprintln!("clipboard_check runs on Linux and macOS only");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod check {
     use std::error::Error;
     use std::path::PathBuf;
     use std::process::ExitCode;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
-    use torchsnap_clipboard::{
-        ClipFormat, ClipboardChange, ClipboardError, DataControlClipboard, OnChange, WatchHandle,
-        X11Clipboard,
-    };
+    #[cfg(target_os = "macos")]
+    use torchsnap_clipboard::MacClipboard;
+    use torchsnap_clipboard::{ClipFormat, ClipboardChange, ClipboardError, OnChange, WatchHandle};
+    #[cfg(target_os = "linux")]
+    use torchsnap_clipboard::{DataControlClipboard, X11Clipboard};
 
     // =====================================================================
     // Routes and commands
     // =====================================================================
 
     enum Clipboard {
+        #[cfg(target_os = "linux")]
         DataControl(DataControlClipboard),
+        #[cfg(target_os = "linux")]
         X11(X11Clipboard),
+        #[cfg(target_os = "macos")]
+        Mac(MacClipboard),
     }
 
     impl Clipboard {
         fn open(route: &str) -> Result<Self, Box<dyn Error>> {
             match route {
+                #[cfg(target_os = "linux")]
                 "data-control" => Ok(Clipboard::DataControl(DataControlClipboard::connect()?)),
+                #[cfg(target_os = "linux")]
                 "x11" => Ok(Clipboard::X11(X11Clipboard::new())),
+                #[cfg(target_os = "macos")]
+                "mac" => Ok(Clipboard::Mac(MacClipboard::new())),
                 other => Err(format!("unknown route {other}").into()),
             }
         }
 
         fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
             match self {
+                #[cfg(target_os = "linux")]
                 Clipboard::DataControl(clipboard) => clipboard.watch(on_change),
+                #[cfg(target_os = "linux")]
                 Clipboard::X11(clipboard) => clipboard.watch(on_change),
+                #[cfg(target_os = "macos")]
+                Clipboard::Mac(clipboard) => clipboard.watch(on_change),
             }
         }
 
         fn write(&self, items: Items) -> Result<(), ClipboardError> {
             match self {
+                #[cfg(target_os = "linux")]
                 Clipboard::DataControl(clipboard) => clipboard.write(items),
+                #[cfg(target_os = "linux")]
                 Clipboard::X11(clipboard) => clipboard.write(items),
+                #[cfg(target_os = "macos")]
+                Clipboard::Mac(clipboard) => clipboard.write(items),
             }
         }
 
         fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
             match self {
+                #[cfg(target_os = "linux")]
                 Clipboard::DataControl(clipboard) => clipboard.write_text(text),
+                #[cfg(target_os = "linux")]
                 Clipboard::X11(clipboard) => clipboard.write_text(text),
+                #[cfg(target_os = "macos")]
+                Clipboard::Mac(clipboard) => clipboard.write_text(text),
             }
         }
 
+        #[cfg_attr(
+            target_os = "macos",
+            expect(unused_variables, reason = "only the x11 route hands off")
+        )]
         fn hand_off(&self, seconds: u64) -> Result<(), Box<dyn Error>> {
             match self {
-                Clipboard::DataControl(_) => Err("only the x11 route hands off".into()),
+                #[cfg(target_os = "linux")]
                 Clipboard::X11(clipboard) => {
                     clipboard.hand_off(Duration::from_secs(seconds));
                     println!("{} handed off", timestamp());
                     Ok(())
                 }
+                _ => Err("only the x11 route hands off".into()),
             }
         }
     }
@@ -161,6 +187,7 @@ mod check {
                     clipboard.hand_off(seconds)?;
                 }
             }
+            #[cfg(target_os = "linux")]
             "take-over-check" => {
                 let text = options
                     .free

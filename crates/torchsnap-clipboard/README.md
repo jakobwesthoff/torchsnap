@@ -32,6 +32,9 @@ called again. Every failure is a `ClipboardError`.
   `X11Clipboard` is dropped. `hand_off` gives the content to the
   clipboard manager before the process quits, also the content that
   GPUI's own window holds.
+- `MacClipboard` (macOS): the general pasteboard, over clipboard-rs
+  for the formats and `NSPasteboard` for the marks. The watch polls
+  `changeCount` every 500 ms.
 
 No constructor reads an environment variable; the libraries connect
 through the environment themselves. On a target other than macOS and

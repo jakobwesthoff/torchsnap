@@ -23,6 +23,12 @@ x11rb = { version = "0.13", features = ["res", "xfixes"] }
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 wl-clipboard-rs = { version = "0.9.5", features = ["dlopen"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+clipboard-rs = "0.3.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSPasteboard"] }
+objc2-foundation = "0.3"
+
 [lints.clippy]
 unwrap_used = "deny"
 let_underscore_must_use = "deny"
