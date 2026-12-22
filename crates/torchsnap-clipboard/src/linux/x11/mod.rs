@@ -101,7 +101,7 @@ impl Clipboard for X11Clipboard {
                 return;
             }
             _ => {
-                log::debug!("no hand-off: the clipboard has no owner, or not this process's");
+                log::debug!("no hand-off: the clipboard has no owner, or not the owner thread's");
                 return;
             }
         };

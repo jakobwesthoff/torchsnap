@@ -345,3 +345,14 @@ fn utf8_string_is_written_on_x11_only() {
         unmarked(Route::DataControl, contents())
     );
 }
+
+/// The pair KeePassXC writes, which the watch reads as concealed.
+#[test]
+fn a_concealed_write_offers_the_password_hint_secret() {
+    let concealed = WriteMarks {
+        concealed: true,
+        ..WriteMarks::default()
+    };
+    let items = write_items(Route::DataControl, vec![text("x")], &concealed);
+    assert!(items.contains(&("x-kde-passwordManagerHint".to_owned(), b"secret".to_vec())));
+}

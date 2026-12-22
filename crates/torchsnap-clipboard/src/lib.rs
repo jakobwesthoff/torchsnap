@@ -48,8 +48,8 @@ pub enum ClipContent {
     Text(String),
     Html(String),
     Rtf(String),
-    /// The paths as the system gives them. On Linux a path keeps its
-    /// bytes, also when they are not UTF-8.
+    /// Absolute paths, as the system gives them. On Linux a path keeps
+    /// its bytes, also when they are not UTF-8.
     Files(Vec<PathBuf>),
     /// PNG bytes. A read checks the PNG signature.
     Image(Vec<u8>),
@@ -88,7 +88,8 @@ pub struct ClipboardChange {
 /// it replaces with a re-export of this type when it uses the crate.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ContentOrigin {
-    /// Torchsnap wrote it with `write`, which adds the own-write marker.
+    /// Torchsnap wrote it with `write` and `WriteMarks::own_write`, which
+    /// adds the own-write marker.
     pub own_write: bool,
     /// The writing app marked it as secret, as a password manager does.
     pub concealed: bool,
@@ -102,7 +103,9 @@ pub struct ContentOrigin {
 }
 
 /// The marks a write puts beside its content, so a watch reads them back
-/// as the `ContentOrigin` of the change.
+/// as the `ContentOrigin` of the change. With both set, macOS reports
+/// both; on Linux the own-write marker wins and the hint is not read, so
+/// only `own_write` is reported.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WriteMarks {
     /// Offer the own-write marker, so the history skips Torchsnap's own

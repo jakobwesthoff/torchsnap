@@ -16,10 +16,10 @@ arrives without contents; a change none of whose formats could be read
 does not arrive at all.
 
 Each backend implements the `Clipboard` trait: `watch` takes a callback
-and returns a `WatchHandle`, and `write` puts contents on the clipboard with the
-marks of a `WriteMarks`: `own_write` adds the own-write marker, so the
-history skips its own paste, and `concealed` marks the content as
-secret the way a password manager does. Dropping the handle stops the
+and returns a `WatchHandle`, and `write` puts contents on the clipboard
+with the marks of a `WriteMarks`: `own_write` adds the own-write
+marker, so the history skips its own paste, and `concealed` marks the
+content as secret the way a password manager does. Dropping the handle stops the
 watch; once the drop returns, the callback is never called again. Every
 failure is a `ClipboardError`.
 
