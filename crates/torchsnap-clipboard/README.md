@@ -8,12 +8,12 @@ no other `torchsnap-*` crate and on no GPUI crate (ADR 74).
 ## How it works
 
 A clipboard change is a `ClipboardChange`: the formats that could be
-read, each a `ClipFormat` with its bytes, and the marks of the change, a
-`ContentOrigin`. The bytes are what the clipboard history stores: UTF-8
-for text, HTML and RTF, a JSON array of path strings for files, PNG for
-an image. A change that is Torchsnap's own write or concealed arrives
-without formats; a change none of whose formats could be read does not
-arrive at all.
+read, each a `ClipContent`, and the marks of the change, a
+`ContentOrigin`. A `ClipContent` holds a string for text, HTML and RTF,
+the paths for files, and PNG bytes for an image; its `format()` is the
+`ClipFormat`. A change that is Torchsnap's own write or concealed
+arrives without contents; a change none of whose formats could be read
+does not arrive at all.
 
 Each backend has the same methods: `watch` takes a callback and returns
 a `WatchHandle`, `write_text` puts text on the clipboard as a copy the
@@ -52,7 +52,7 @@ Linux the crate holds the types only.
 2. Paste a history entry back:
 
    ```rust
-   clipboard.write(vec![(ClipFormat::Text, b"hello".to_vec())])?;
+   clipboard.write(vec![ClipContent::Text("hello".to_owned())])?;
    ```
 
 The Linux code is in `src/linux/`: `formats.rs` holds the table of

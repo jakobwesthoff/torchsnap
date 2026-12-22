@@ -9,7 +9,7 @@
 //! `THIRD-PARTY-NOTICES`), which checks for a pending owner change before
 //! each target. No code was copied.
 
-use crate::linux::formats::{read_plan, stored_bytes};
+use crate::linux::formats::{content_of, read_plan};
 use crate::linux::limits::{FORMAT_READ_LIMITS, HINT_READ_LIMITS, ReadFailure, ReadLimits};
 use crate::linux::marks::{
     PASSWORD_HINT_TYPE, hint_conceals, offers_own_write_marker, offers_password_hint,
@@ -82,19 +82,19 @@ pub(crate) fn capture_offer(
     }
     if !reads_content(&origin) {
         return Ok(Some(ClipboardChange {
-            formats: Vec::new(),
+            contents: Vec::new(),
             origin,
         }));
     }
 
-    let mut formats = Vec::new();
+    let mut contents = Vec::new();
     for (format, types) in read_plan(offered) {
         for mime in types {
             let read = ends_capture(convert(mime, &FORMAT_READ_LIMITS))?
-                .and_then(|answer| stored_bytes(format, mime, answer));
+                .and_then(|answer| content_of(format, mime, answer));
             match read {
-                Ok(bytes) => {
-                    formats.push((format, bytes));
+                Ok(content) => {
+                    contents.push(content);
                     break;
                 }
                 Err(ReadFailure::Refused) => {
@@ -107,11 +107,11 @@ pub(crate) fn capture_offer(
             }
         }
     }
-    if formats.is_empty() {
+    if contents.is_empty() {
         log::debug!("no format of the clipboard change could be read");
         return Ok(None);
     }
-    Ok(Some(ClipboardChange { formats, origin }))
+    Ok(Some(ClipboardChange { contents, origin }))
 }
 
 /// Splits a read: a failure that ends the whole capture becomes the

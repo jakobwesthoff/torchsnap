@@ -80,36 +80,3 @@ fn gnome_copied_files_are_written_as_copy_without_a_trailing_newline() {
         "copy\nfile:///a%20b\nfile:///c"
     );
 }
-
-#[test]
-fn json_holds_the_paths_as_strings() {
-    let list = paths(&["/a", "/b c"]);
-    let json = paths_to_json(&list).expect("two paths");
-    assert_eq!(json, br#"["/a","/b c"]"#);
-    assert_eq!(json_to_paths(&json), list);
-}
-
-#[test]
-fn a_path_that_is_not_utf8_is_dropped_from_json() {
-    let list = vec![
-        PathBuf::from(OsString::from_vec(b"/bad\xff".to_vec())),
-        PathBuf::from("/good"),
-    ];
-    assert_eq!(
-        paths_to_json(&list).expect("one path is left"),
-        br#"["/good"]"#
-    );
-}
-
-#[test]
-fn an_empty_list_is_no_json() {
-    assert_eq!(paths_to_json(&[]), None);
-    let only_bad = [PathBuf::from(OsString::from_vec(b"/bad\xff".to_vec()))];
-    assert_eq!(paths_to_json(&only_bad), None);
-}
-
-#[test]
-fn json_that_is_not_a_list_of_strings_gives_no_paths() {
-    assert!(json_to_paths(b"{}").is_empty());
-    assert!(json_to_paths(b"not json").is_empty());
-}

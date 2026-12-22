@@ -28,6 +28,8 @@ pub use macos::MacClipboard;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use watch_handle::WatchHandle;
 
+use std::path::PathBuf;
+
 /// One format of the clipboard history, as the gadget stores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ClipFormat {
@@ -38,16 +40,40 @@ pub enum ClipFormat {
     Image,
 }
 
+/// One format of a clipboard change with its content.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClipContent {
+    Text(String),
+    Html(String),
+    Rtf(String),
+    /// The paths as the system gives them. On Linux a path keeps its
+    /// bytes, also when they are not UTF-8.
+    Files(Vec<PathBuf>),
+    /// PNG bytes. A read checks the PNG signature.
+    Image(Vec<u8>),
+}
+
+impl ClipContent {
+    pub fn format(&self) -> ClipFormat {
+        match self {
+            ClipContent::Text(_) => ClipFormat::Text,
+            ClipContent::Html(_) => ClipFormat::Html,
+            ClipContent::Rtf(_) => ClipFormat::Rtf,
+            ClipContent::Files(_) => ClipFormat::Files,
+            ClipContent::Image(_) => ClipFormat::Image,
+        }
+    }
+}
+
 /// One clipboard change, read completely.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClipboardChange {
-    /// The formats that could be read, in the order of `ClipFormat`:
-    /// UTF-8 for Text, Html and Rtf, a JSON array of path strings for
-    /// Files, PNG for Image. A format whose read was refused, timed out,
-    /// exceeded the limit or came back empty is missing. Empty only when
-    /// the origin is an own write or concealed: then nothing is read. A
+    /// The formats that could be read, in the order of `ClipFormat`, each
+    /// at most once. A format whose read was refused, timed out, exceeded
+    /// the limit or came back empty is missing. Empty only when the
+    /// origin is an own write or concealed: then nothing is read. A
     /// change none of whose formats could be read is not delivered.
-    pub formats: Vec<(ClipFormat, Vec<u8>)>,
+    pub contents: Vec<ClipContent>,
     /// The marks of this change, read from the same offer (data-control)
     /// or owner (X11) as the formats, or checked against the same
     /// `changeCount` (macOS).

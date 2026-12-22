@@ -22,7 +22,7 @@ mod watch;
 use crate::linux::formats::{Route, write_items};
 use crate::marks::OWN_WRITE_TYPE;
 use crate::watch_handle::WatchHandle;
-use crate::{ClipFormat, ClipboardError, OnChange};
+use crate::{ClipContent, ClipboardError, OnChange};
 use atoms::{ProtocolAtoms, TypeAtoms};
 use capture::{CaptureEnd, capture_change};
 use owner::{Command, Offer, OwnerThread};
@@ -72,19 +72,19 @@ impl X11Clipboard {
     pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
         self.claim(offer(write_items(
             Route::X11,
-            vec![(ClipFormat::Text, text.as_bytes().to_vec())],
+            vec![ClipContent::Text(text.to_owned())],
         )))
     }
 
-    /// Puts these formats on the clipboard with the own-write marker, so
+    /// Puts these contents on the clipboard with the own-write marker, so
     /// the history does not record its own paste. Torchsnap serves the
     /// content until another client takes the clipboard or the
     /// `X11Clipboard` is dropped.
-    pub fn write(&self, items: Vec<(ClipFormat, Vec<u8>)>) -> Result<(), ClipboardError> {
-        if items.is_empty() {
+    pub fn write(&self, contents: Vec<ClipContent>) -> Result<(), ClipboardError> {
+        if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
-        let mut offered = write_items(Route::X11, items);
+        let mut offered = write_items(Route::X11, contents);
         offered.push((OWN_WRITE_TYPE.to_owned(), Vec::new()));
         self.claim(offer(offered))
     }
@@ -241,8 +241,8 @@ fn find_hand_off_work(
     let mut pending = None;
     match capture_change(&conversion, &types, &mut pending) {
         // The take-over is a user's copy, so it gets no marker.
-        Ok(Some(change)) if !change.formats.is_empty() => Ok(HandOffWork::TakeOver(offer(
-            write_items(Route::X11, change.formats),
+        Ok(Some(change)) if !change.contents.is_empty() => Ok(HandOffWork::TakeOver(offer(
+            write_items(Route::X11, change.contents),
         ))),
         Ok(_) => {
             log::debug!("GPUI's clipboard holds nothing to take over");

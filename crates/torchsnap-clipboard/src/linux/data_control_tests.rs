@@ -4,6 +4,10 @@
 
 use super::*;
 
+fn text(value: &str) -> ClipContent {
+    ClipContent::Text(value.to_owned())
+}
+
 #[test]
 fn the_first_event_is_the_clipboard_at_start_and_skipped() {
     let mut events = EventFilter::default();
@@ -97,9 +101,9 @@ fn an_offer_without_a_known_type_reads_nothing() {
 fn a_change_with_no_readable_format_is_not_delivered() {
     assert_eq!(change_from_reads(Vec::new()), None);
     assert_eq!(
-        change_from_reads(vec![(ClipFormat::Text, Ok(b"x".to_vec()))]),
+        change_from_reads(vec![(ClipFormat::Text, Ok(text("x")))]),
         Some(ClipboardChange {
-            formats: vec![(ClipFormat::Text, b"x".to_vec())],
+            contents: vec![text("x")],
             origin: ContentOrigin::default(),
         })
     );
@@ -109,11 +113,11 @@ fn a_change_with_no_readable_format_is_not_delivered() {
 fn a_format_whose_read_failed_is_missing() {
     assert_eq!(
         change_from_reads(vec![
-            (ClipFormat::Text, Ok(b"x".to_vec())),
+            (ClipFormat::Text, Ok(text("x"))),
             (ClipFormat::Image, Err(ReadFailure::TimedOut)),
         ]),
         Some(ClipboardChange {
-            formats: vec![(ClipFormat::Text, b"x".to_vec())],
+            contents: vec![text("x")],
             origin: ContentOrigin::default(),
         })
     );

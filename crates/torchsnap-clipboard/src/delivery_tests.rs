@@ -3,14 +3,14 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::{ClipFormat, ContentOrigin};
+use crate::{ClipContent, ContentOrigin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier, Condvar, Mutex};
 use std::time::Duration;
 
 fn text_change(text: &str) -> ClipboardChange {
     ClipboardChange {
-        formats: vec![(ClipFormat::Text, text.as_bytes().to_vec())],
+        contents: vec![ClipContent::Text(text.to_owned())],
         origin: ContentOrigin::default(),
     }
 }

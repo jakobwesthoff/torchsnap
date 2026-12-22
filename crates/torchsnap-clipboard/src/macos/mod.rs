@@ -10,10 +10,11 @@ mod marks;
 use crate::delivery::Delivery;
 use crate::marks::{OWN_WRITE_TYPE, reads_content};
 use crate::watch_handle::WatchHandle;
-use crate::{ClipFormat, ClipboardChange, ClipboardError, OnChange};
+use crate::{ClipContent, ClipboardChange, ClipboardError, OnChange};
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext, ContentFormat, RustImageData};
 use objc2_app_kit::NSPasteboard;
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -57,23 +58,23 @@ impl MacClipboard {
             .map_err(ClipboardError::Pasteboard)
     }
 
-    /// Puts these formats on the pasteboard with the own-write marker, so
-    /// the history does not record its own paste. A format whose bytes do
-    /// not decode is left out; clipboard-rs leaves out files that no
+    /// Puts these contents on the pasteboard with the own-write marker,
+    /// so the history does not record its own paste. An image whose bytes
+    /// do not decode is left out; clipboard-rs leaves out files that no
     /// longer exist.
-    pub fn write(&self, items: Vec<(ClipFormat, Vec<u8>)>) -> Result<(), ClipboardError> {
-        if items.is_empty() {
+    pub fn write(&self, contents: Vec<ClipContent>) -> Result<(), ClipboardError> {
+        if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
-        let mut contents: Vec<ClipboardContent> = items
+        let mut written: Vec<ClipboardContent> = contents
             .into_iter()
-            .filter_map(|(format, bytes)| content_of(format, bytes))
+            .filter_map(pasteboard_content)
             .collect();
-        contents.push(ClipboardContent::Other(
+        written.push(ClipboardContent::Other(
             OWN_WRITE_TYPE.to_owned(),
             Vec::new(),
         ));
-        context()?.set(contents).map_err(ClipboardError::Pasteboard)
+        context()?.set(written).map_err(ClipboardError::Pasteboard)
     }
 }
 
@@ -82,22 +83,26 @@ fn context() -> Result<ClipboardContext, ClipboardError> {
     ClipboardContext::new().map_err(ClipboardError::Pasteboard)
 }
 
-fn content_of(format: ClipFormat, bytes: Vec<u8>) -> Option<ClipboardContent> {
-    let content = match format {
-        ClipFormat::Text => String::from_utf8(bytes).ok().map(ClipboardContent::Text),
-        ClipFormat::Html => String::from_utf8(bytes).ok().map(ClipboardContent::Html),
-        ClipFormat::Rtf => String::from_utf8(bytes).ok().map(ClipboardContent::Rtf),
-        ClipFormat::Files => serde_json::from_slice::<Vec<String>>(&bytes)
-            .ok()
-            .map(ClipboardContent::Files),
-        ClipFormat::Image => RustImageData::from_bytes(&bytes)
-            .ok()
-            .map(ClipboardContent::Image),
-    };
-    if content.is_none() {
-        log::warn!("{format:?} of a write does not decode; it is left out");
+fn pasteboard_content(content: ClipContent) -> Option<ClipboardContent> {
+    match content {
+        ClipContent::Text(text) => Some(ClipboardContent::Text(text)),
+        ClipContent::Html(html) => Some(ClipboardContent::Html(html)),
+        ClipContent::Rtf(rtf) => Some(ClipboardContent::Rtf(rtf)),
+        // macOS file names are UTF-8, so the lossy conversion keeps them.
+        ClipContent::Files(paths) => Some(ClipboardContent::Files(
+            paths
+                .iter()
+                .map(|path| path.to_string_lossy().into_owned())
+                .collect(),
+        )),
+        ClipContent::Image(png) => match RustImageData::from_bytes(&png) {
+            Ok(image) => Some(ClipboardContent::Image(image)),
+            Err(error) => {
+                log::warn!("the image of a write does not decode: {error}; it is left out");
+                None
+            }
+        },
     }
-    content
 }
 
 // =========================================================================
@@ -144,8 +149,8 @@ fn watch_loop(start_count: isize, stop: &StopSignal, delivery: &Delivery) {
                 return;
             }
             let origin = marks::current_origin();
-            let formats = if reads_content(&origin) {
-                read_formats()
+            let contents = if reads_content(&origin) {
+                read_contents()
             } else {
                 Vec::new()
             };
@@ -155,12 +160,12 @@ fn watch_loop(start_count: isize, stop: &StopSignal, delivery: &Delivery) {
             last_count = count;
             // `clearContents`, as a password manager does after its
             // timeout, raises the count and leaves nothing to read.
-            if reads_content(&origin) && formats.is_empty() {
+            if reads_content(&origin) && contents.is_empty() {
                 log::debug!("no format of the pasteboard change could be read");
                 return;
             }
             sequence += 1;
-            delivery.deliver(sequence, ClipboardChange { formats, origin });
+            delivery.deliver(sequence, ClipboardChange { contents, origin });
         });
     }
 }
@@ -172,7 +177,7 @@ fn change_count() -> isize {
 /// The formats the history keeps, read as the gadget read them before
 /// this crate: clipboard-rs's PNG conversion keeps the bytes, and so the
 /// hashes, of existing entries. An empty value counts as missing.
-fn read_formats() -> Vec<(ClipFormat, Vec<u8>)> {
+fn read_contents() -> Vec<ClipContent> {
     let clipboard = match context() {
         Ok(clipboard) => clipboard,
         Err(error) => {
@@ -180,45 +185,39 @@ fn read_formats() -> Vec<(ClipFormat, Vec<u8>)> {
             return Vec::new();
         }
     };
-    let mut formats = Vec::new();
-    let mut keep = |format: ClipFormat, read: Option<Vec<u8>>| {
-        if let Some(bytes) = read.filter(|bytes| !bytes.is_empty()) {
-            formats.push((format, bytes));
-        }
-    };
-    if clipboard.has(ContentFormat::Text) {
-        keep(
-            ClipFormat::Text,
-            clipboard.get_text().ok().map(String::into_bytes),
-        );
+    let mut contents = Vec::new();
+    if clipboard.has(ContentFormat::Text)
+        && let Some(text) = clipboard.get_text().ok().filter(|text| !text.is_empty())
+    {
+        contents.push(ClipContent::Text(text));
     }
-    if clipboard.has(ContentFormat::Html) {
-        keep(
-            ClipFormat::Html,
-            clipboard.get_html().ok().map(String::into_bytes),
-        );
+    if clipboard.has(ContentFormat::Html)
+        && let Some(html) = clipboard.get_html().ok().filter(|html| !html.is_empty())
+    {
+        contents.push(ClipContent::Html(html));
     }
-    if clipboard.has(ContentFormat::Rtf) {
-        keep(
-            ClipFormat::Rtf,
-            clipboard.get_rich_text().ok().map(String::into_bytes),
-        );
+    if clipboard.has(ContentFormat::Rtf)
+        && let Some(rtf) = clipboard.get_rich_text().ok().filter(|rtf| !rtf.is_empty())
+    {
+        contents.push(ClipContent::Rtf(rtf));
     }
-    if clipboard.has(ContentFormat::Files) {
-        let files = clipboard.get_files().ok().filter(|files| !files.is_empty());
-        keep(
-            ClipFormat::Files,
-            files.and_then(|files| serde_json::to_vec(&files).ok()),
-        );
+    if clipboard.has(ContentFormat::Files)
+        && let Some(files) = clipboard.get_files().ok().filter(|files| !files.is_empty())
+    {
+        contents.push(ClipContent::Files(
+            files.into_iter().map(PathBuf::from).collect(),
+        ));
     }
-    if clipboard.has(ContentFormat::Image) {
-        let image = clipboard.get_image().ok().filter(|image| !image.is_empty());
-        keep(
-            ClipFormat::Image,
-            image
-                .and_then(|image| image.to_png().ok())
-                .map(|png| png.get_bytes().to_vec()),
-        );
+    if clipboard.has(ContentFormat::Image)
+        && let Some(png) = clipboard
+            .get_image()
+            .ok()
+            .filter(|image| !image.is_empty())
+            .and_then(|image| image.to_png().ok())
+            .map(|png| png.get_bytes().to_vec())
+            .filter(|png| !png.is_empty())
+    {
+        contents.push(ClipContent::Image(png));
     }
-    formats
+    contents
 }

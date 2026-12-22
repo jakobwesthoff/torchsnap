@@ -2,16 +2,13 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! File lists as Linux offers them, and as the history stores them.
+//! File lists as Linux offers them.
 //!
 //! The URI list coding is copied from clipboard-rs 1.0, pull request #93
 //! at revision 480970bc, `src/files.rs` (桃树夭, MIT, see
 //! `THIRD-PARTY-NOTICES`), and changed for Torchsnap: a line that is not
 //! a local file is dropped instead of failing the whole list, and
-//! `x-special/gnome-copied-files` and the JSON of the history are added.
-//!
-//! Linux offers `file://` URIs; the history stores a JSON array of path
-//! strings, as macOS gives them.
+//! `x-special/gnome-copied-files` is added.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -52,42 +49,6 @@ pub(crate) fn encode_gnome_copied_files(paths: &[PathBuf]) -> String {
         .chain(paths.iter().map(|path| file_uri(path)))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-/// The JSON array of path strings the history stores, or `None` when no
-/// path is left. A path that is not UTF-8 cannot be a JSON string; it is
-/// dropped and logged. Desktops write UTF-8 file names, so such a path is
-/// rare.
-pub(crate) fn paths_to_json(paths: &[PathBuf]) -> Option<Vec<u8>> {
-    let strings: Vec<&str> = paths
-        .iter()
-        .filter_map(|path| {
-            let text = path.to_str();
-            if text.is_none() {
-                log::warn!(
-                    "drop the file {} from the clipboard change: its path is not UTF-8",
-                    path.display()
-                );
-            }
-            text
-        })
-        .collect();
-    if strings.is_empty() {
-        return None;
-    }
-    Some(serde_json::to_vec(&strings).expect("a list of strings always serialises"))
-}
-
-/// The paths of a stored JSON array of path strings; nothing for any
-/// other JSON.
-pub(crate) fn json_to_paths(bytes: &[u8]) -> Vec<PathBuf> {
-    match serde_json::from_slice::<Vec<String>>(bytes) {
-        Ok(strings) => strings.into_iter().map(PathBuf::from).collect(),
-        Err(error) => {
-            log::warn!("read the stored file list: {error}");
-            Vec::new()
-        }
-    }
 }
 
 fn file_uri(path: &Path) -> String {

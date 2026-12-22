@@ -12,7 +12,7 @@
 //! was delivered.
 
 use crate::delivery::Delivery;
-use crate::linux::formats::{Route, read_plan, stored_bytes, write_items};
+use crate::linux::formats::{Route, content_of, read_plan, write_items};
 use crate::linux::limits::{FORMAT_READ_LIMITS, HINT_READ_LIMITS, ReadFailure};
 use crate::linux::marks::{
     PASSWORD_HINT_TYPE, hint_conceals, offers_own_write_marker, offers_password_hint,
@@ -20,7 +20,7 @@ use crate::linux::marks::{
 use crate::linux::pipe_read;
 use crate::marks::{OWN_WRITE_TYPE, reads_content};
 use crate::watch_handle::WatchHandle;
-use crate::{ClipFormat, ClipboardChange, ClipboardError, ContentOrigin, OnChange};
+use crate::{ClipContent, ClipFormat, ClipboardChange, ClipboardError, ContentOrigin, OnChange};
 use std::sync::Arc;
 use wl_clipboard_rs::copy::{MimeSource, MimeType, Options, Source};
 use wl_clipboard_rs::paste::Seat;
@@ -67,17 +67,17 @@ impl DataControlClipboard {
     pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
         copy(write_items(
             Route::DataControl,
-            vec![(ClipFormat::Text, text.as_bytes().to_vec())],
+            vec![ClipContent::Text(text.to_owned())],
         ))
     }
 
-    /// Puts these formats on the clipboard with the own-write marker, so
+    /// Puts these contents on the clipboard with the own-write marker, so
     /// the history does not record its own paste.
-    pub fn write(&self, items: Vec<(ClipFormat, Vec<u8>)>) -> Result<(), ClipboardError> {
-        if items.is_empty() {
+    pub fn write(&self, contents: Vec<ClipContent>) -> Result<(), ClipboardError> {
+        if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
-        let mut offered = write_items(Route::DataControl, items);
+        let mut offered = write_items(Route::DataControl, contents);
         offered.push((OWN_WRITE_TYPE.to_owned(), Vec::new()));
         copy(offered)
     }
@@ -214,8 +214,8 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
         origin.concealed = hint_conceals(&read);
     }
     if !reads_content(&origin) {
-        let formats = Vec::new();
-        delivery.deliver(sequence, ClipboardChange { formats, origin });
+        let contents = Vec::new();
+        delivery.deliver(sequence, ClipboardChange { contents, origin });
         return;
     }
 
@@ -249,7 +249,7 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
                 .map(|((format, mime), read)| {
                     (
                         format,
-                        read.and_then(|answer| stored_bytes(format, mime, answer)),
+                        read.and_then(|answer| content_of(format, mime, answer)),
                     )
                 })
                 .collect();
@@ -266,12 +266,12 @@ fn read_offer(sequence: u64, plan: OfferPlan, offer: &mut Offer<'_>, delivery: &
 /// The change of the formats that could be read, or `None` when none
 /// could: such a change gives the history nothing to keep.
 fn change_from_reads(
-    reads: Vec<(ClipFormat, Result<Vec<u8>, ReadFailure>)>,
+    reads: Vec<(ClipFormat, Result<ClipContent, ReadFailure>)>,
 ) -> Option<ClipboardChange> {
-    let formats: Vec<(ClipFormat, Vec<u8>)> = reads
+    let contents: Vec<ClipContent> = reads
         .into_iter()
         .filter_map(|(format, read)| match read {
-            Ok(bytes) => Some((format, bytes)),
+            Ok(content) => Some(content),
             Err(ReadFailure::Refused) => {
                 log::debug!("the {format:?} answer was empty or invalid; the format is missing");
                 None
@@ -282,8 +282,8 @@ fn change_from_reads(
             }
         })
         .collect();
-    (!formats.is_empty()).then(|| ClipboardChange {
-        formats,
+    (!contents.is_empty()).then(|| ClipboardChange {
+        contents,
         origin: ContentOrigin::default(),
     })
 }

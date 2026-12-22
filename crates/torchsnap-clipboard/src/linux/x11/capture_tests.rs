@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::ClipFormat;
+use crate::ClipContent;
 use std::collections::HashMap;
 
 /// What a scripted owner answers for one type.
@@ -62,9 +62,9 @@ fn secret() -> Result<Vec<u8>, ReadFailure> {
 /// Mousepad's targets (vm-logs/xfce/watch-x11.log:14).
 const MOUSEPAD: &[&str] = &["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
 
-fn plain(formats: Vec<(ClipFormat, Vec<u8>)>) -> Option<ClipboardChange> {
+fn plain(contents: Vec<ClipContent>) -> Option<ClipboardChange> {
     Some(ClipboardChange {
-        formats,
+        contents,
         origin: ContentOrigin::default(),
     })
 }
@@ -74,7 +74,7 @@ fn mousepad_text_is_read_from_its_first_type() {
     let mut owner = ScriptedOwner::new(&[("text/plain;charset=utf-8", hello)]);
     assert_eq!(
         owner.capture(MOUSEPAD).expect("the capture ends normally"),
-        plain(vec![(ClipFormat::Text, b"hello".to_vec())])
+        plain(vec![ClipContent::Text("hello".to_owned())])
     );
     assert_eq!(owner.asked, ["text/plain;charset=utf-8"]);
 }
@@ -87,8 +87,8 @@ fn firefox_text_gives_text_and_html() {
             .capture(&["text/html", "UTF8_STRING", "text/plain;charset=utf-8"])
             .expect("the capture ends normally"),
         plain(vec![
-            (ClipFormat::Text, b"hello".to_vec()),
-            (ClipFormat::Html, b"<b>hello</b>".to_vec()),
+            ClipContent::Text("hello".to_owned()),
+            ClipContent::Html("<b>hello</b>".to_owned()),
         ])
     );
 }
@@ -103,7 +103,7 @@ fn a_refused_first_type_falls_back_to_the_next_of_its_row() {
     ]);
     assert_eq!(
         owner.capture(MOUSEPAD).expect("the capture ends normally"),
-        plain(vec![(ClipFormat::Text, b"hello".to_vec())])
+        plain(vec![ClipContent::Text("hello".to_owned())])
     );
     assert_eq!(owner.asked, ["text/plain;charset=utf-8", "UTF8_STRING"]);
 }
@@ -118,7 +118,7 @@ fn an_image_that_times_out_keeps_the_text() {
         owner
             .capture(&["text/plain;charset=utf-8", "image/png"])
             .expect("the capture ends normally"),
-        plain(vec![(ClipFormat::Text, b"hello".to_vec())])
+        plain(vec![ClipContent::Text("hello".to_owned())])
     );
 }
 
@@ -147,7 +147,7 @@ fn the_marker_wins_over_the_hint_and_nothing_is_read() {
         .expect("an own write is delivered");
     assert!(change.origin.own_write);
     assert!(!change.origin.concealed);
-    assert!(change.formats.is_empty());
+    assert!(change.contents.is_empty());
     assert!(owner.asked.is_empty());
 }
 
@@ -160,7 +160,7 @@ fn a_secret_hint_conceals_and_reads_no_content() {
         .expect("the capture ends normally")
         .expect("a concealed change is delivered");
     assert!(change.origin.concealed);
-    assert!(change.formats.is_empty());
+    assert!(change.contents.is_empty());
     assert_eq!(owner.asked, ["x-kde-passwordManagerHint"]);
 }
 
@@ -172,7 +172,7 @@ fn a_hint_that_cannot_be_read_conceals() {
         .expect("the capture ends normally")
         .expect("a concealed change is delivered");
     assert!(change.origin.concealed);
-    assert!(change.formats.is_empty());
+    assert!(change.contents.is_empty());
 }
 
 #[test]

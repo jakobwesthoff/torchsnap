@@ -3,15 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The formats of the history as Linux types: which offered types are
-//! read for each format, how an answer becomes the stored bytes, and
+//! read for each format, how an answer becomes a format's content, and
 //! which types a write offers.
 //!
 //! Reads take only these types, never every offered one. `STRING` is
 //! Latin-1 under ICCCM, so it is neither read nor written.
 
-use crate::ClipFormat;
 use crate::linux::file_list;
 use crate::linux::limits::ReadFailure;
+use crate::{ClipContent, ClipFormat};
 
 pub(crate) const TEXT_READ_TYPES: &[&str] =
     &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
@@ -58,35 +58,37 @@ pub(crate) fn read_plan(offered: &[&str]) -> Vec<(ClipFormat, Vec<&'static str>)
         .collect()
 }
 
-/// The answer to a read of `mime` turned into the stored bytes of
-/// `format`. Text must be UTF-8 (`text/plain` without a charset is taken
-/// as UTF-8 too), files become JSON, PNG must start with its signature.
+/// The answer to a read of `mime` as the content of `format`. Text must
+/// be UTF-8 (`text/plain` without a charset is taken as UTF-8 too), a
+/// file list must hold a local file, PNG must start with its signature.
 /// An answer that is empty or fails its check counts as `Refused`: on
 /// X11 the next type of the row is then tried, on data-control the
 /// format is missing.
-pub(crate) fn stored_bytes(
+pub(crate) fn content_of(
     format: ClipFormat,
     mime: &str,
     answer: Vec<u8>,
-) -> Result<Vec<u8>, ReadFailure> {
+) -> Result<ClipContent, ReadFailure> {
     if answer.is_empty() {
         return Err(ReadFailure::Refused);
     }
-    let stored = match format {
-        ClipFormat::Text | ClipFormat::Html | ClipFormat::Rtf => {
-            std::str::from_utf8(&answer).is_ok().then_some(answer)
-        }
+    let content = match format {
+        ClipFormat::Text => String::from_utf8(answer).ok().map(ClipContent::Text),
+        ClipFormat::Html => String::from_utf8(answer).ok().map(ClipContent::Html),
+        ClipFormat::Rtf => String::from_utf8(answer).ok().map(ClipContent::Rtf),
         ClipFormat::Files => {
             let paths = if mime == "x-special/gnome-copied-files" {
                 file_list::decode_gnome_copied_files(&answer)
             } else {
                 file_list::decode_uri_list(&answer)
             };
-            file_list::paths_to_json(&paths)
+            (!paths.is_empty()).then_some(ClipContent::Files(paths))
         }
-        ClipFormat::Image => answer.starts_with(PNG_SIGNATURE).then_some(answer),
+        ClipFormat::Image => answer
+            .starts_with(PNG_SIGNATURE)
+            .then_some(ClipContent::Image(answer)),
     };
-    stored.ok_or(ReadFailure::Refused)
+    content.ok_or(ReadFailure::Refused)
 }
 
 /// Who serves a write. The route decides one difference: X11 also
@@ -97,27 +99,24 @@ pub(crate) enum Route {
     DataControl,
 }
 
-/// The types and bytes a write offers for these formats, never
+/// The types and bytes a write offers for these contents, never
 /// `STRING`. The marker is not among them: the `write` paths append it
 /// themselves.
-pub(crate) fn write_items(
-    route: Route,
-    items: Vec<(ClipFormat, Vec<u8>)>,
-) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn write_items(route: Route, contents: Vec<ClipContent>) -> Vec<(String, Vec<u8>)> {
     let mut offered = Vec::new();
-    for (format, bytes) in items {
-        match format {
-            ClipFormat::Text => {
+    for content in contents {
+        match content {
+            ClipContent::Text(text) => {
+                let bytes = text.into_bytes();
                 offered.push(("text/plain;charset=utf-8".to_owned(), bytes.clone()));
                 if route == Route::X11 {
                     offered.push(("UTF8_STRING".to_owned(), bytes.clone()));
                 }
                 offered.push(("text/plain".to_owned(), bytes));
             }
-            ClipFormat::Html => offered.push(("text/html".to_owned(), bytes)),
-            ClipFormat::Rtf => offered.push(("text/rtf".to_owned(), bytes)),
-            ClipFormat::Files => {
-                let paths = file_list::json_to_paths(&bytes);
+            ClipContent::Html(html) => offered.push(("text/html".to_owned(), html.into_bytes())),
+            ClipContent::Rtf(rtf) => offered.push(("text/rtf".to_owned(), rtf.into_bytes())),
+            ClipContent::Files(paths) => {
                 let uri_list = file_list::encode_uri_list(&paths).into_bytes();
                 offered.push(("text/uri-list".to_owned(), uri_list.clone()));
                 // Dolphin offers the same list under KDE's own type.
@@ -127,7 +126,7 @@ pub(crate) fn write_items(
                     file_list::encode_gnome_copied_files(&paths).into_bytes(),
                 ));
             }
-            ClipFormat::Image => offered.push(("image/png".to_owned(), bytes)),
+            ClipContent::Image(png) => offered.push(("image/png".to_owned(), png)),
         }
     }
     offered

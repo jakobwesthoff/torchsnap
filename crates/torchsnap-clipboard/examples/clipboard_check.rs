@@ -49,7 +49,9 @@ mod check {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     #[cfg(target_os = "macos")]
     use torchsnap_clipboard::MacClipboard;
-    use torchsnap_clipboard::{ClipFormat, ClipboardChange, ClipboardError, OnChange, WatchHandle};
+    use torchsnap_clipboard::{
+        ClipContent, ClipboardChange, ClipboardError, OnChange, WatchHandle,
+    };
     #[cfg(target_os = "linux")]
     use torchsnap_clipboard::{DataControlClipboard, X11Clipboard};
 
@@ -90,14 +92,14 @@ mod check {
             }
         }
 
-        fn write(&self, items: Items) -> Result<(), ClipboardError> {
+        fn write(&self, contents: Vec<ClipContent>) -> Result<(), ClipboardError> {
             match self {
                 #[cfg(target_os = "linux")]
-                Clipboard::DataControl(clipboard) => clipboard.write(items),
+                Clipboard::DataControl(clipboard) => clipboard.write(contents),
                 #[cfg(target_os = "linux")]
-                Clipboard::X11(clipboard) => clipboard.write(items),
+                Clipboard::X11(clipboard) => clipboard.write(contents),
                 #[cfg(target_os = "macos")]
-                Clipboard::Mac(clipboard) => clipboard.write(items),
+                Clipboard::Mac(clipboard) => clipboard.write(contents),
             }
         }
 
@@ -170,7 +172,7 @@ mod check {
                 println!("{} stopped", timestamp());
             }
             "write" => {
-                clipboard.write(options.items()?)?;
+                clipboard.write(options.contents()?)?;
                 println!("{} written", timestamp());
                 hold(options.hold);
                 if let Some(seconds) = options.hand_off {
@@ -218,9 +220,6 @@ mod check {
     // =====================================================================
     // Options
     // =====================================================================
-
-    /// The formats of a write with their bytes.
-    type Items = Vec<(ClipFormat, Vec<u8>)>;
 
     #[derive(Default)]
     struct Options {
@@ -280,36 +279,34 @@ mod check {
             Ok(options)
         }
 
-        /// The formats `write` puts on the clipboard, read from the files
-        /// the options name.
-        fn items(&self) -> Result<Items, Box<dyn Error>> {
-            let mut items = Vec::new();
+        /// The contents `write` puts on the clipboard, read from the
+        /// files the options name.
+        fn contents(&self) -> Result<Vec<ClipContent>, Box<dyn Error>> {
+            let mut contents = Vec::new();
             if let Some(text) = &self.text {
-                items.push((ClipFormat::Text, text.clone().into_bytes()));
+                contents.push(ClipContent::Text(text.clone()));
             }
             if let Some(path) = &self.text_file {
-                items.push((ClipFormat::Text, std::fs::read(path)?));
+                contents.push(ClipContent::Text(std::fs::read_to_string(path)?));
             }
             if let Some(path) = &self.html {
-                items.push((ClipFormat::Html, std::fs::read(path)?));
+                contents.push(ClipContent::Html(std::fs::read_to_string(path)?));
             }
             if let Some(path) = &self.rtf {
-                items.push((ClipFormat::Rtf, std::fs::read(path)?));
+                contents.push(ClipContent::Rtf(std::fs::read_to_string(path)?));
             }
             if !self.files.is_empty() {
-                let absolute: Vec<String> = self
+                let absolute: Vec<PathBuf> = self
                     .files
                     .iter()
-                    .map(|path| {
-                        std::path::absolute(path).map(|path| path.to_string_lossy().into_owned())
-                    })
+                    .map(std::path::absolute)
                     .collect::<Result<_, _>>()?;
-                items.push((ClipFormat::Files, serde_json::to_vec(&absolute)?));
+                contents.push(ClipContent::Files(absolute));
             }
             if let Some(path) = &self.png {
-                items.push((ClipFormat::Image, std::fs::read(path)?));
+                contents.push(ClipContent::Image(std::fs::read(path)?));
             }
-            Ok(items)
+            Ok(contents)
         }
     }
 
@@ -332,28 +329,26 @@ mod check {
             origin.auto_generated,
             origin.source_app,
         );
-        for (format, bytes) in &change.formats {
-            println!(
-                "    {format:?}: {} bytes: {}",
-                bytes.len(),
-                preview(*format, bytes)
-            );
+        for content in &change.contents {
+            println!("    {:?}: {}", content.format(), describe(content));
         }
     }
 
-    fn preview(format: ClipFormat, bytes: &[u8]) -> String {
-        match format {
-            ClipFormat::Image => {
-                let hex: String = bytes
+    /// The size and the start of a content.
+    fn describe(content: &ClipContent) -> String {
+        match content {
+            ClipContent::Text(text) | ClipContent::Html(text) | ClipContent::Rtf(text) => {
+                let start: String = text.chars().take(120).collect();
+                format!("{} bytes: {start:?}", text.len())
+            }
+            ClipContent::Files(paths) => format!("{} files: {paths:?}", paths.len()),
+            ClipContent::Image(png) => {
+                let hex: String = png
                     .iter()
                     .take(16)
                     .map(|byte| format!("{byte:02x}"))
                     .collect();
-                format!("hex {hex}")
-            }
-            _ => {
-                let text: String = String::from_utf8_lossy(bytes).chars().take(120).collect();
-                format!("{:?}", text)
+                format!("{} bytes: hex {hex}", png.len())
             }
         }
     }
