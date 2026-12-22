@@ -11,7 +11,7 @@ Two platform services are missing on Linux and are not on the must-have list of 
 
 ## Problem
 
-The clipboard gadget records on Linux, through X11 or XWayland. Without `ClipboardOrigin` it takes no content as concealed, so a password copied from a password manager goes into the history. Read in the code, not tried with a password manager (2026-12-22).
+The clipboard gadget does not run on Linux (`CLIPBOARD_PLATFORMS`, `crates/torchsnap-gadget-host/src/gadget_loader.rs`). Its watcher would take no content as concealed there without `ClipboardOrigin`, so it would record a password copied from a password manager. The marks come before the gadget runs on Linux.
 
 KeePassXC marks a copied secret on Linux with the type `x-kde-passwordManagerHint` and the value `secret` (its `src/gui/Clipboard.cpp`, read 2026-12-22). Which other password managers set it is not checked.
 
