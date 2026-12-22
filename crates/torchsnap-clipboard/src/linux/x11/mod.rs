@@ -21,7 +21,7 @@ mod watch;
 
 use crate::linux::formats::{Route, write_items};
 use crate::watch_handle::WatchHandle;
-use crate::{ClipContent, ClipboardError, OnChange, WriteMarks};
+use crate::{ClipContent, Clipboard, ClipboardError, OnChange, WriteMarks};
 use atoms::{ProtocolAtoms, TypeAtoms};
 use capture::{CaptureEnd, capture_change};
 use owner::{Command, Offer, OwnerThread};
@@ -50,30 +50,35 @@ pub struct X11Clipboard {
 
 impl X11Clipboard {
     /// No connection yet: the watch connects on `watch`, the owner on the
-    /// first `write` or `write_text`, or on a `hand_off` that takes the
-    /// clipboard over from GPUI's window.
+    /// first `write`, or on a `hand_off` that takes the clipboard over
+    /// from GPUI's window.
     pub fn new() -> Self {
         X11Clipboard {
             owner: Mutex::new(None),
         }
     }
 
+    fn claim(&self, offer: Offer) -> Result<(), ClipboardError> {
+        let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
+        let thread = running_owner(&mut owner)?;
+        // The timeout starts after the connect: a cold Xwayland start took
+        // up to 434 ms in the VM runs.
+        thread.send(Command::Claim { offer }, Instant::now() + CLAIM_TIMEOUT)
+    }
+}
+
+impl Clipboard for X11Clipboard {
     /// Connects, checks for XFixes, and calls `on_change` for every
     /// owner change after this call; the clipboard as it is now is not
     /// reported. When the connection breaks (an Xwayland crash) the
     /// watch connects again and logs the gap.
-    pub fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
+    fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
         watch::start(on_change)
     }
 
-    /// Puts `contents` on the clipboard with the types of `marks`.
     /// Torchsnap serves the content until another client takes the
     /// clipboard or the `X11Clipboard` is dropped.
-    pub fn write(
-        &self,
-        contents: Vec<ClipContent>,
-        marks: &WriteMarks,
-    ) -> Result<(), ClipboardError> {
+    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> Result<(), ClipboardError> {
         if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
@@ -85,7 +90,7 @@ impl X11Clipboard {
     /// window of this process holds, GPUI's, is taken over first, so the
     /// manager gets it too. Without a manager nothing happens. A failure
     /// is logged: the quit goes on regardless.
-    pub fn hand_off(&self, limit: Duration) {
+    fn hand_off(&self, limit: Duration) {
         let deadline = Instant::now() + limit;
         let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
         let own_window = owner
@@ -115,14 +120,6 @@ impl X11Clipboard {
             Ok(()) => log::debug!("the hand-off to the clipboard manager ended"),
             Err(error) => log::warn!("hand the clipboard to the clipboard manager: {error}"),
         }
-    }
-
-    fn claim(&self, offer: Offer) -> Result<(), ClipboardError> {
-        let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
-        let thread = running_owner(&mut owner)?;
-        // The timeout starts after the connect: a cold Xwayland start took
-        // up to 434 ms in the VM runs.
-        thread.send(Command::Claim { offer }, Instant::now() + CLAIM_TIMEOUT)
     }
 }
 

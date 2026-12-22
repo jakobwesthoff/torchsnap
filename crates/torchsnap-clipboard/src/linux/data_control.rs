@@ -21,7 +21,8 @@ use crate::linux::pipe_read;
 use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
 use crate::{
-    ClipContent, ClipFormat, ClipboardChange, ClipboardError, ContentOrigin, OnChange, WriteMarks,
+    ClipContent, ClipFormat, Clipboard, ClipboardChange, ClipboardError, ContentOrigin, OnChange,
+    WriteMarks,
 };
 use std::sync::Arc;
 use wl_clipboard_rs::copy::{MimeSource, MimeType, Options, Source};
@@ -30,25 +31,30 @@ use wl_clipboard_rs::watch::{ClipboardEvent, ClipboardType, Offer, Watcher};
 
 /// The data-control clipboard of the compositor the environment names.
 /// Each watch and each write opens a Wayland connection of its own.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct DataControlClipboard {
     _private: (),
 }
 
 impl DataControlClipboard {
+    /// No connection yet: each `watch` and each `write` connects.
+    pub fn new() -> Self {
+        DataControlClipboard::default()
+    }
+
     /// Ok when a data-control watcher can be created: the compositor
     /// offers a seat and ext-data-control or wlr-data-control version 2
     /// or later, which watching and writing need.
-    pub fn connect() -> Result<Self, ClipboardError> {
+    pub fn check_available() -> Result<(), ClipboardError> {
         let probe = Watcher::new(ClipboardType::Regular, Seat::Unspecified)
             .map_err(ClipboardError::DataControlUnavailable)?;
         drop(probe);
-        Ok(DataControlClipboard { _private: () })
+        Ok(())
     }
+}
 
-    /// Calls `on_change` for every change after this call; the clipboard
-    /// as it is now is not reported.
-    pub fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
+impl Clipboard for DataControlClipboard {
+    fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
         let watcher = Watcher::new(ClipboardType::Regular, Seat::Unspecified)
             .map_err(ClipboardError::DataControlWatch)?;
         let cancel = watcher.cancel_handle();
@@ -64,12 +70,7 @@ impl DataControlClipboard {
         ))
     }
 
-    /// Puts `contents` on the clipboard with the types of `marks`.
-    pub fn write(
-        &self,
-        contents: Vec<ClipContent>,
-        marks: &WriteMarks,
-    ) -> Result<(), ClipboardError> {
+    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> Result<(), ClipboardError> {
         if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }

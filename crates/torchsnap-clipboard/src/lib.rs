@@ -29,6 +29,8 @@ pub use macos::MacClipboard;
 pub use watch_handle::WatchHandle;
 
 use std::path::PathBuf;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::time::Duration;
 
 /// One format of the clipboard history, as the gadget stores it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -108,6 +110,24 @@ pub struct WriteMarks {
     pub own_write: bool,
     /// Mark the content as secret, as a password manager does.
     pub concealed: bool,
+}
+
+/// A clipboard backend: `DataControlClipboard` and `X11Clipboard` on
+/// Linux, `MacClipboard` on macOS.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub trait Clipboard: Send + Sync {
+    /// Calls `on_change` for every change after this call; the clipboard
+    /// as it is now is not reported.
+    fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError>;
+
+    /// Puts `contents` on the clipboard with the types of `marks`. Empty
+    /// `contents` is [`ClipboardError::NothingToWrite`].
+    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> Result<(), ClipboardError>;
+
+    /// Hands the content this process serves to the clipboard manager
+    /// before the process quits, within `limit`. Only the X11 backend has
+    /// a hand-off; the others do nothing.
+    fn hand_off(&self, _limit: Duration) {}
 }
 
 /// What a watch calls for each change, on a thread of the crate.

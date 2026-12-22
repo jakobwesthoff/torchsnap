@@ -15,8 +15,8 @@ the paths for files, and PNG bytes for an image; its `format()` is the
 arrives without contents; a change none of whose formats could be read
 does not arrive at all.
 
-Each backend has the same methods: `watch` takes a callback and returns
-a `WatchHandle`, and `write` puts contents on the clipboard with the
+Each backend implements the `Clipboard` trait: `watch` takes a callback
+and returns a `WatchHandle`, and `write` puts contents on the clipboard with the
 marks of a `WriteMarks`: `own_write` adds the own-write marker, so the
 history skips its own paste, and `concealed` marks the content as
 secret the way a password manager does. Dropping the handle stops the
@@ -25,7 +25,8 @@ failure is a `ClipboardError`.
 
 - `DataControlClipboard` (Linux): Wayland compositors with
   ext-data-control or wlr-data-control version 2 or later, over
-  wl-clipboard-rs. `connect` fails where the compositor has neither.
+  wl-clipboard-rs. `check_available` fails where the compositor has
+  neither.
 - `X11Clipboard` (Linux): the `CLIPBOARD` selection of an X server,
   Xwayland's included, over x11rb. `watch` fails without the XFixes
   extension. A write starts a thread that owns the selection and
@@ -43,10 +44,11 @@ Linux the crate holds the types only.
 
 ## Getting started
 
-1. Connect and watch:
+1. Check the compositor and watch:
 
    ```rust
-   let clipboard = DataControlClipboard::connect()?;
+   DataControlClipboard::check_available()?;
+   let clipboard = DataControlClipboard::new();
    let handle = clipboard.watch(Box::new(|change| record(change)))?;
    ```
 

@@ -10,9 +10,11 @@ mod marks;
 use crate::delivery::Delivery;
 use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
-use crate::{ClipContent, ClipboardChange, ClipboardError, OnChange, WriteMarks};
+use crate::{ClipContent, Clipboard, ClipboardChange, ClipboardError, OnChange, WriteMarks};
 use clipboard_rs::common::RustImage;
-use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext, ContentFormat, RustImageData};
+use clipboard_rs::{
+    Clipboard as _, ClipboardContent, ClipboardContext, ContentFormat, RustImageData,
+};
 use objc2_app_kit::NSPasteboard;
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -32,10 +34,10 @@ impl MacClipboard {
     pub fn new() -> Self {
         MacClipboard::default()
     }
+}
 
-    /// Calls `on_change` for every pasteboard change after this call; the
-    /// pasteboard as it is now is not reported.
-    pub fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
+impl Clipboard for MacClipboard {
+    fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
         // Read before `watch` returns, so a copy right after the call is
         // a change and not the starting point.
         let start_count = objc2::rc::autoreleasepool(|_| change_count());
@@ -50,14 +52,9 @@ impl MacClipboard {
         Ok(WatchHandle::new(delivery, Box::new(move || stop.stop())))
     }
 
-    /// Puts `contents` on the pasteboard with the types of `marks`. An
-    /// image whose bytes do not decode is left out; clipboard-rs leaves
-    /// out files that no longer exist.
-    pub fn write(
-        &self,
-        contents: Vec<ClipContent>,
-        marks: &WriteMarks,
-    ) -> Result<(), ClipboardError> {
+    /// An image whose bytes do not decode is left out; clipboard-rs
+    /// leaves out files that no longer exist.
+    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> Result<(), ClipboardError> {
         if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }

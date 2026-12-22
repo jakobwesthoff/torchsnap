@@ -50,9 +50,7 @@ mod check {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     #[cfg(target_os = "macos")]
     use torchsnap_clipboard::MacClipboard;
-    use torchsnap_clipboard::{
-        ClipContent, ClipboardChange, ClipboardError, OnChange, WatchHandle, WriteMarks,
-    };
+    use torchsnap_clipboard::{ClipContent, Clipboard, ClipboardChange, WriteMarks};
     #[cfg(target_os = "linux")]
     use torchsnap_clipboard::{DataControlClipboard, X11Clipboard};
 
@@ -60,69 +58,34 @@ mod check {
     // Routes and commands
     // =====================================================================
 
-    enum Clipboard {
-        #[cfg(target_os = "linux")]
-        DataControl(DataControlClipboard),
-        #[cfg(target_os = "linux")]
-        X11(X11Clipboard),
-        #[cfg(target_os = "macos")]
-        Mac(MacClipboard),
+    fn open(route: &str) -> Result<Box<dyn Clipboard>, Box<dyn Error>> {
+        match route {
+            #[cfg(target_os = "linux")]
+            "data-control" => {
+                DataControlClipboard::check_available()?;
+                Ok(Box::new(DataControlClipboard::new()))
+            }
+            #[cfg(target_os = "linux")]
+            "x11" => Ok(Box::new(X11Clipboard::new())),
+            #[cfg(target_os = "macos")]
+            "mac" => Ok(Box::new(MacClipboard::new())),
+            other => Err(format!("unknown route {other}").into()),
+        }
     }
 
-    impl Clipboard {
-        fn open(route: &str) -> Result<Self, Box<dyn Error>> {
-            match route {
-                #[cfg(target_os = "linux")]
-                "data-control" => Ok(Clipboard::DataControl(DataControlClipboard::connect()?)),
-                #[cfg(target_os = "linux")]
-                "x11" => Ok(Clipboard::X11(X11Clipboard::new())),
-                #[cfg(target_os = "macos")]
-                "mac" => Ok(Clipboard::Mac(MacClipboard::new())),
-                other => Err(format!("unknown route {other}").into()),
-            }
+    /// Only the x11 route has a hand-off; on the others it would do
+    /// nothing, which a check run should not report as done.
+    fn hand_off(
+        route: &str,
+        clipboard: &dyn Clipboard,
+        seconds: u64,
+    ) -> Result<(), Box<dyn Error>> {
+        if route != "x11" {
+            return Err("only the x11 route hands off".into());
         }
-
-        fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
-            match self {
-                #[cfg(target_os = "linux")]
-                Clipboard::DataControl(clipboard) => clipboard.watch(on_change),
-                #[cfg(target_os = "linux")]
-                Clipboard::X11(clipboard) => clipboard.watch(on_change),
-                #[cfg(target_os = "macos")]
-                Clipboard::Mac(clipboard) => clipboard.watch(on_change),
-            }
-        }
-
-        fn write(
-            &self,
-            contents: Vec<ClipContent>,
-            marks: &WriteMarks,
-        ) -> Result<(), ClipboardError> {
-            match self {
-                #[cfg(target_os = "linux")]
-                Clipboard::DataControl(clipboard) => clipboard.write(contents, marks),
-                #[cfg(target_os = "linux")]
-                Clipboard::X11(clipboard) => clipboard.write(contents, marks),
-                #[cfg(target_os = "macos")]
-                Clipboard::Mac(clipboard) => clipboard.write(contents, marks),
-            }
-        }
-
-        #[cfg_attr(
-            target_os = "macos",
-            expect(unused_variables, reason = "only the x11 route hands off")
-        )]
-        fn hand_off(&self, seconds: u64) -> Result<(), Box<dyn Error>> {
-            match self {
-                #[cfg(target_os = "linux")]
-                Clipboard::X11(clipboard) => {
-                    clipboard.hand_off(Duration::from_secs(seconds));
-                    println!("{} handed off", timestamp());
-                    Ok(())
-                }
-                _ => Err("only the x11 route hands off".into()),
-            }
-        }
+        clipboard.hand_off(Duration::from_secs(seconds));
+        println!("{} handed off", timestamp());
+        Ok(())
     }
 
     pub(super) fn main() -> ExitCode {
@@ -151,7 +114,7 @@ mod check {
             );
         };
         let options = Options::parse(options)?;
-        let clipboard = Clipboard::open(route)?;
+        let clipboard = open(route)?;
         match command.as_str() {
             "watch" => {
                 let handle = clipboard.watch(Box::new(print_change))?;
@@ -176,7 +139,7 @@ mod check {
                 }
                 hold(options.hold);
                 if let Some(seconds) = options.hand_off {
-                    clipboard.hand_off(seconds)?;
+                    hand_off(route, clipboard.as_ref(), seconds)?;
                 }
             }
             #[cfg(target_os = "linux")]
@@ -195,7 +158,7 @@ mod check {
                     &WriteMarks::default(),
                 )?;
                 println!("{} written by the stand-in", timestamp());
-                clipboard.hand_off(seconds)?;
+                hand_off(route, clipboard.as_ref(), seconds)?;
             }
             other => return Err(format!("unknown command {other}").into()),
         }
