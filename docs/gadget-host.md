@@ -67,6 +67,70 @@ installing, replacing or removing a gadget takes effect only after a
 restart. [torchsnap-install's README](../crates/torchsnap-install/README.md)
 covers how those changes wait for it.
 
+## What a gadget may use
+
+A gadget reaches the clipboard, the network or its database through a
+capability. [torchsnap-gadget-services' README](../crates/torchsnap-gadget-services/README.md)
+explains what a capability is and how to add one. This section covers how
+a gadget gets the ones it may use.
+
+Only the host builds capabilities, and it builds them before the gadget
+exists. The loader hands `GadgetHost::register_with_caps` a list of
+`CapRequest`s. Each request names one capability, and some also carry its
+permission rules or its configuration. `build_provisioned_caps` turns the
+list into the gadget's `ProvisionedCaps`, in which everything the gadget
+didn't ask for is `None`. The gadget's constructor then receives the
+finished bundle.
+
+What the capabilities are built from, such as the settings store and the
+icon cache, is in the `ProvisioningContext`. The app creates it once at
+start, and no gadget ever sees it.
+
+### Where the requests come from
+
+- **WASM gadgets.** `WasmGadgetBridge::cap_requests_from_manifest` reads
+  them from the manifest, from `[permissions]` and `[storage.sql]`. It
+  always adds the gadget's own settings and usage history, which need no
+  permission because both are limited to the gadget's id.
+- **Built-in gadgets.** They have no manifest. Most have a function
+  `cap_requests()` that returns the list, permission rules included.
+
+`inline-view` is a permission without a capability. The bridge reads it
+from the manifest and drops an inline view the gadget may not show.
+
+You might expect `cap_requests` on the `Gadget` trait. It isn't there
+because a WASM gadget's list depends on its manifest and not on its type.
+
+### When it happens
+
+The host builds the capabilities of every gadget while the app starts,
+also of those that are turned off. That's why the database capability
+only remembers its path and its migrations. The database opens when the
+gadget starts.
+
+When this fails, for example because a migration file is missing or a
+command rule doesn't compile, the gadget gets no slot. Settings lists it
+with the error.
+
+A second check follows when a WASM gadget starts, before any of its code
+runs. The interface gate (`interface_gate.rs` in the runtime) compares
+the component's imports with its capabilities. A gadget that imports
+`clipboard` without the permission for it doesn't start, and the error
+names the interface. The gate also refuses an interface it doesn't know.
+
+### Paths in permission rules
+
+A manifest can use variables such as `${home}` and `${xdg-config}` in
+its rules. `GadgetPaths` holds their values for one gadget, and the host
+uses it in two places:
+
+- While it builds the filesystem and the command capability, it replaces
+  the variables in their rules. The gadget needs no permission for that
+  and doesn't notice it.
+- With `path-resolver = true`, the gadget can ask for the values itself
+  through the `path-resolver` import. It needs them to build a command
+  argument that a `path-under` rule accepts.
+
 ## Turning a gadget on and off
 
 Every gadget has a switch in Settings. The switch is the setting
