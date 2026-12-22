@@ -104,7 +104,9 @@ impl X11Clipboard {
             Ok(Found::Nothing) => return,
             Ok(Found::HandOff) => {}
             Ok(Found::TakeOver(offer)) => {
-                if let Err(error) = claim(&mut owner, offer, deadline) {
+                let taken = running_owner(&mut owner)
+                    .and_then(|thread| thread.send(Command::Claim { offer }, deadline));
+                if let Err(error) = taken {
                     log::warn!("take the clipboard over from GPUI's window: {error}");
                     return;
                 }
@@ -125,7 +127,10 @@ impl X11Clipboard {
 
     fn claim(&self, offer: Offer) -> Result<(), ClipboardError> {
         let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
-        claim(&mut owner, offer, Instant::now() + CLAIM_TIMEOUT)
+        let thread = running_owner(&mut owner)?;
+        // The timeout starts after the connect: a cold Xwayland start took
+        // up to 434 ms in the VM runs.
+        thread.send(Command::Claim { offer }, Instant::now() + CLAIM_TIMEOUT)
     }
 }
 
@@ -150,22 +155,16 @@ fn offer(offered: Vec<(String, Vec<u8>)>) -> Offer {
         .collect()
 }
 
-/// Claims `offer` through the owner thread, which starts when none is
-/// alive. The caller holds the lock of `X11Clipboard::owner`.
-fn claim(
-    owner: &mut Option<OwnerThread>,
-    offer: Offer,
-    deadline: Instant,
-) -> Result<(), ClipboardError> {
-    if !owner.as_ref().is_some_and(OwnerThread::is_alive) {
-        // Dropping an ended owner joins its thread.
-        *owner = None;
-        *owner = Some(OwnerThread::start()?);
-    }
-    owner
-        .as_ref()
-        .expect("an owner was started above when none was alive")
-        .send(Command::Claim { offer }, deadline)
+/// The owner thread, started when none is alive. The caller holds the
+/// lock of `X11Clipboard::owner`.
+fn running_owner(owner: &mut Option<OwnerThread>) -> Result<&OwnerThread, ClipboardError> {
+    // `filter` drops an ended owner, which joins its thread, before the
+    // new one starts. A failed start leaves `None`.
+    let thread = match owner.take().filter(OwnerThread::is_alive) {
+        Some(thread) => thread,
+        None => OwnerThread::start()?,
+    };
+    Ok(owner.insert(thread))
 }
 
 // =========================================================================

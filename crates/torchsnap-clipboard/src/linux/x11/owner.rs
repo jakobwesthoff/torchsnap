@@ -306,8 +306,11 @@ impl Owner {
     // ---------------------------------------------------------------------
 
     /// A claim needs a real server time, so a request from before it can
-    /// be told apart: appending nothing to a property of the owner window
-    /// makes the server send a `PropertyNotify` with its time.
+    /// be told apart: writing nothing to a property of the owner window
+    /// makes the server send a `PropertyNotify` with its time. The write
+    /// replaces: the hand-off and the clipboard manager leave an `ATOM`
+    /// list there, and an append of another type would fail with
+    /// `BadMatch` and no notify.
     fn ask_claim_time(
         &mut self,
         offer: Offer,
@@ -328,7 +331,7 @@ impl Owner {
             }
         }
         self.connection.change_property8(
-            PropMode::APPEND,
+            PropMode::REPLACE,
             self.window,
             self.atoms.TORCHSNAP_SELECTION,
             AtomEnum::STRING,
