@@ -1446,9 +1446,9 @@ impl GadgetHost {
                 }
                 CapRequest::Clipboard => {
                     let services = Arc::clone(&ctx.services);
-                    let clipboard_writer =
-                        Box::new(move |text: &str| services.write_clipboard(text));
-                    caps.clipboard = Some(Arc::new(ClipboardCap::new(clipboard_writer)));
+                    caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(
+                        move |contents, marks| services.write_clipboard(contents, marks),
+                    ))));
                 }
                 CapRequest::WebsiteMetadata => {
                     caps.website_metadata = Some(Arc::new(WebsiteMetadataCap::new(Arc::clone(

@@ -337,7 +337,10 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
         shortcut: "Alt+KeyV".parse::<HotKey>().expect("parses"),
         on_press: Arc::new(move || {
             torchsnap_base::best_effort::discard(
-                host.write_clipboard("copied by a gadget"),
+                host.write_clipboard(
+                    vec![ClipContent::Text("copied by a gadget".to_owned())],
+                    &WriteMarks::default(),
+                ),
                 "the test reads the event, not the result",
             );
         }),
@@ -385,7 +388,12 @@ fn a_failing_platform_service_keeps_its_cause_and_its_text() {
         services
             .reveal_path("/tmp/file", &HostOpenLimit::none())
             .expect_err("fails"),
-        services.write_clipboard("text").expect_err("fails"),
+        services
+            .write_clipboard(
+                vec![ClipContent::Text("text".to_owned())],
+                &WriteMarks::default(),
+            )
+            .expect_err("fails"),
     ];
 
     assert!(matches!(errors[0], HostError::OpenUrl(_)));

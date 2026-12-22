@@ -150,7 +150,7 @@ fn provision(
                 }));
             }
             CapRequest::Clipboard => {
-                caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));
+                caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(())))));
             }
             // No origin is permitted: the measurement imports a file and
             // never downloads.

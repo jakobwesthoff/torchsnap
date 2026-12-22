@@ -11,6 +11,7 @@ use super::*;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_services::caps::CapRequest;
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::commands::types::{
     Action, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
@@ -479,6 +480,11 @@ fn a_gadget_that_is_on_starts_when_the_host_starts() {
 #[test]
 fn the_clipboard_cap_writes_through_the_services() {
     let fixture = fixture();
+    let copied = vec![ClipContent::Text("copied".to_owned())];
+    let concealed = WriteMarks {
+        concealed: true,
+        ..WriteMarks::default()
+    };
 
     let caps = GadgetHost::build_provisioned_caps(
         &gid("notes"),
@@ -491,12 +497,12 @@ fn the_clipboard_cap_writes_through_the_services() {
     caps.clipboard
         .as_ref()
         .expect("clipboard cap")
-        .write_text("copied")
+        .write(copied.clone(), &concealed)
         .expect("writes");
 
     assert_eq!(
         *fixture.services.clipboard.lock().expect("not poisoned"),
-        vec!["copied"]
+        [(copied, concealed)]
     );
 }
 
@@ -521,7 +527,10 @@ fn a_clipboard_failure_carries_the_services_message() {
         .clipboard
         .as_ref()
         .expect("clipboard cap")
-        .write_text("copied")
+        .write(
+            vec![ClipContent::Text("copied".to_owned())],
+            &WriteMarks::default(),
+        )
         .expect_err("the services refuse");
 
     assert!(error.guest_message().contains("pasteboard busy"), "{error}");

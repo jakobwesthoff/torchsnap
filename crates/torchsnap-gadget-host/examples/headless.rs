@@ -179,7 +179,11 @@ impl HostServices for HeadlessServices {
             "a headless launcher reveals nothing".into(),
         ))
     }
-    fn write_clipboard(&self, _text: &str) -> Result<(), HostError> {
+    fn write_clipboard(
+        &self,
+        _contents: Vec<ClipContent>,
+        _marks: &WriteMarks,
+    ) -> Result<(), HostError> {
         Err(HostError::Clipboard(
             "a headless launcher has no clipboard".into(),
         ))

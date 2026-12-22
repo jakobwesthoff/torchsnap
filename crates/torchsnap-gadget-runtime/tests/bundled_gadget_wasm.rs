@@ -58,6 +58,7 @@ use torchsnap_gadget_services::caps::{
 use torchsnap_gadget_services::gadget_source::source::{
     ArchiveSource, DirectorySource, GadgetSource,
 };
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_gadget_services::host_api::frecency::{FrecencyStore, GadgetFrecency};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
 use torchsnap_gadget_services::host_api::host::{HostError, OpenLimit};
@@ -244,16 +245,21 @@ fn provision(
             }
             CapRequest::Clipboard => {
                 let log = data.join(CLIPBOARD_WRITES);
-                caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(move |text| {
-                    use std::io::Write;
-                    let mut file = std::fs::OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(&log)
-                        .expect("the clipboard log opens");
-                    writeln!(file, "{text}").expect("the clipboard log writes");
-                    Ok(())
-                }))));
+                caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(
+                    move |contents, _marks| {
+                        use std::io::Write;
+                        let [ClipContent::Text(text)] = &contents[..] else {
+                            panic!("the bundled gadgets copy one text, got {contents:?}");
+                        };
+                        let mut file = std::fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(&log)
+                            .expect("the clipboard log opens");
+                        writeln!(file, "{text}").expect("the clipboard log writes");
+                        Ok(())
+                    },
+                ))));
             }
             CapRequest::Http { .. } => {
                 caps.http = Some(Arc::new(HttpCap::new(Vec::new())));

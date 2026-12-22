@@ -71,7 +71,7 @@ fn full_caps() -> (ProvisionedCaps, tempfile::TempDir) {
             vec![],
             std::path::PathBuf::from("/tmp/test"),
         ))),
-        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(()))))),
+        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(()))))),
         sql_storage: Some(Arc::new(SqlStorageCap::new(
             dir.path().join("gate.sqlite3"),
             vec!["CREATE TABLE _gate_probe (id INTEGER PRIMARY KEY);".to_owned()],
@@ -215,7 +215,7 @@ fn unknown_interface_is_not_provisioned() {
 #[test]
 fn individual_cap_presence_checked_correctly() {
     let mut caps = empty_caps();
-    caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));
+    caps.clipboard = Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(())))));
     assert!(is_provisioned("clipboard", &caps));
     assert!(!is_provisioned("sql-storage", &caps));
 }

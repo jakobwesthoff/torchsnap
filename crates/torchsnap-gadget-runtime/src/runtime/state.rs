@@ -204,7 +204,7 @@ impl GadgetState {
             filesystem: None,
             command: None,
             clipboard: Some(Arc::new(
-                torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_| {
+                torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_, _| {
                     Err(
                         torchsnap_gadget_services::host_api::host::HostError::Clipboard(
                             "clipboard not initialized".into(),

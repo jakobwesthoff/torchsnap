@@ -73,7 +73,7 @@ fn make_env(enabled: bool) -> ShimEnv {
         http: Some(Arc::new(HttpCap::new(Vec::new()))),
         filesystem: None,
         command: None,
-        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_| {
+        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| {
             Err(
                 torchsnap_gadget_services::host_api::host::HostError::Clipboard(
                     "clipboard not initialized".into(),

@@ -18,6 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
+use crate::host_api::clipboard::{ClipContent, WriteMarks};
 use crate::host_api::shortcuts::Shortcut;
 use crate::host_api::user_stamp::UserStamp;
 use torchsnap_base::app_dirs::OwnDir;
@@ -167,7 +168,13 @@ pub trait HostServices: Send + Sync + 'static {
     fn open_url(&self, url: &str, limit: &OpenLimit) -> Result<(), HostError>;
     fn open_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
     fn reveal_path(&self, path: &str, limit: &OpenLimit) -> Result<(), HostError>;
-    fn write_clipboard(&self, text: &str) -> Result<(), HostError>;
+    /// Puts `contents` on the clipboard as one copy, with `marks` beside
+    /// them.
+    fn write_clipboard(
+        &self,
+        contents: Vec<ClipContent>,
+        marks: &WriteMarks,
+    ) -> Result<(), HostError>;
 
     /// Opens the system's file panel for one file and answers with the
     /// path the user chose, or `None` when the user cancelled. `prompt` is

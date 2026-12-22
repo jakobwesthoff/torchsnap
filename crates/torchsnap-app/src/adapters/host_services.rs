@@ -200,13 +200,14 @@ impl HostServices for GpuiHostServices {
             .map_err(|error| HostError::RevealPath(error.into()))
     }
 
-    fn write_clipboard(&self, text: &str) -> Result<(), HostError> {
+    fn write_clipboard(
+        &self,
+        contents: Vec<ClipContent>,
+        marks: &WriteMarks,
+    ) -> Result<(), HostError> {
         self.platform
             .clipboard
-            .write(
-                vec![ClipContent::Text(text.to_owned())],
-                &WriteMarks::default(),
-            )
+            .write(contents, marks)
             .map_err(|error| HostError::Clipboard(error.into()))
     }
 

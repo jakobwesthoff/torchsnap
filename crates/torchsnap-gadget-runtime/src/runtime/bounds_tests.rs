@@ -261,17 +261,22 @@ impl ClipboardGate {
             filesystem: defaults.filesystem.clone(),
             command: defaults.command.clone(),
             clipboard: Some(Arc::new(
-                torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(move |_text| {
-                    torchsnap_base::best_effort::discard(arrive.send(()), "the test may be over");
-                    torchsnap_base::best_effort::discard(
-                        passes
-                            .lock()
-                            .expect("not poisoned")
-                            .recv_timeout(Duration::from_secs(10)),
-                        "a test that failed lets the write go on its own",
-                    );
-                    Ok(())
-                })),
+                torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(
+                    move |_contents, _marks| {
+                        torchsnap_base::best_effort::discard(
+                            arrive.send(()),
+                            "the test may be over",
+                        );
+                        torchsnap_base::best_effort::discard(
+                            passes
+                                .lock()
+                                .expect("not poisoned")
+                                .recv_timeout(Duration::from_secs(10)),
+                            "a test that failed lets the write go on its own",
+                        );
+                        Ok(())
+                    },
+                )),
             )),
             sql_storage: defaults.sql_storage.clone(),
             website_metadata: defaults.website_metadata.clone(),

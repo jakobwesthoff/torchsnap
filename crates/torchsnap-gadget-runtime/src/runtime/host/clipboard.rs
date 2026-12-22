@@ -7,19 +7,18 @@
 //
 // Thin bridge layer converting between WIT types and the
 // native `ClipboardCap`. Read access is intentionally not
-// exposed — see the `clipboard` interface doc in the WIT.
+// exposed, see the `clipboard` interface doc in the WIT.
 // =========================================================
 
 use crate::bindings;
 use torchsnap_gadget_services::caps::ClipboardCapError;
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 
 use super::super::GadgetState;
 
 impl From<ClipboardCapError> for bindings::torchsnap::host::clipboard::ClipboardError {
     fn from(e: ClipboardCapError) -> Self {
-        match e {
-            ClipboardCapError::BackendFailure(_) => Self::Other(e.guest_message()),
-        }
+        Self::Other(e.guest_message())
     }
 }
 
@@ -28,7 +27,10 @@ impl bindings::torchsnap::host::clipboard::Host for GadgetState {
         &mut self,
         text: String,
     ) -> Result<(), bindings::torchsnap::host::clipboard::ClipboardError> {
-        let written = self.caps().clipboard().write_text(&text);
+        let written = self
+            .caps()
+            .clipboard()
+            .write(vec![ClipContent::Text(text)], &WriteMarks::default());
         self.logged("gadget.cap.clipboard", "write_text", written)
             .map_err(Into::into)
     }

@@ -20,7 +20,7 @@ pub struct RecordingHost {
     calls_changed: std::sync::Condvar,
     /// Makes every `open_url` fail with this message.
     pub open_url_error: Mutex<Option<String>>,
-    pub clipboard: Mutex<Vec<String>>,
+    pub clipboard: Mutex<Vec<(Vec<ClipContent>, WriteMarks)>>,
     pub registrations: Mutex<Vec<Registered>>,
     /// Settings keys `register_shortcuts` refuses, with the reason.
     pub refuse: Mutex<BTreeMap<String, String>>,
@@ -169,14 +169,18 @@ impl HostServices for RecordingHost {
         self.record(format!("reveal_path {path}"));
         Ok(())
     }
-    fn write_clipboard(&self, text: &str) -> Result<(), HostError> {
+    fn write_clipboard(
+        &self,
+        contents: Vec<ClipContent>,
+        marks: &WriteMarks,
+    ) -> Result<(), HostError> {
         if let Some(error) = self.clipboard_error.lock().expect("not poisoned").clone() {
             return Err(HostError::Clipboard(error.into()));
         }
         self.clipboard
             .lock()
             .expect("not poisoned")
-            .push(text.to_string());
+            .push((contents, marks.clone()));
         Ok(())
     }
     fn pick_file(&self, prompt: &str) -> tokio::sync::oneshot::Receiver<PickedPath> {

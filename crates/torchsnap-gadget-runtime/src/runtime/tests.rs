@@ -727,7 +727,7 @@ fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedCaps {
         http: Some(Arc::new(HttpCap::new(vec![]))),
         filesystem: None,
         command: None,
-        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_| Ok(()))))),
+        clipboard: Some(Arc::new(ClipboardCap::new(Box::new(|_, _| Ok(()))))),
         sql_storage: None,
         website_metadata: None,
         icon_cache: None,

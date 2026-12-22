@@ -210,7 +210,7 @@ pub(super) fn test_caps_inner() -> torchsnap_gadget_services::caps::ProvisionedC
             ),
         )),
         clipboard: Some(Arc::new(
-            torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_| Ok(()))),
+            torchsnap_gadget_services::caps::ClipboardCap::new(Box::new(|_, _| Ok(()))),
         )),
         sql_storage: None,
         website_metadata: None,

@@ -13,7 +13,7 @@ use torchsnap_gadget_services::host_api::host::HostError;
 fn state_whose_clipboard_fails(collector: &Collector) -> GadgetState {
     let mut state = state_with_console(collector);
     edit_caps(&mut state, |caps| {
-        caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(|_| {
+        caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(|_, _| {
             Err(HostError::Clipboard(Box::new(std::io::Error::other(
                 "pasteboard busy",
             ))))
@@ -50,7 +50,9 @@ fn a_write_that_succeeds_leaves_no_failure_record() {
     let collector = Collector::new(true);
     let mut state = state_with_console(&collector);
     edit_caps(&mut state, |caps| {
-        caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(|_| Ok(())))));
+        caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(|_, _| {
+            Ok(())
+        }))));
     });
 
     state.write_text("text".into()).expect("the write works");
