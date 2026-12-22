@@ -106,8 +106,9 @@ to `spawn_blocking`. Inside the blocking task:
   slice until a discovery replaces it.
 - Each entry's title is cleaned as the row draws it; a plain title is
   borrowed as it is. `Matcher::score` scores the title and each keyword
-  on its own and takes the best; when none holds every word of the
-  query, the texts joined by spaces score once more.
+  on its own and takes the best, a keyword one point below the same
+  match on the title, so a title match wins a tie. When none holds every
+  word of the query, the texts joined by spaces score once more.
 - A match produces a `SourcedEntry` whose `title_positions` are
   `Matcher::highlights` of the cleaned title (empty when only keywords
   match), and an empty `subtitle_positions`.

@@ -395,7 +395,7 @@ fn catalog_hits(entries: Vec<CatalogEntry>, query: &str) -> Vec<(String, u32, Ve
 }
 
 #[test]
-fn a_keyword_scores_on_its_own_like_a_title_of_the_same_text() {
+fn a_title_ranks_one_point_above_a_keyword_that_matches_alike() {
     let hits = catalog_hits(
         vec![
             keyword_entry("dateien", "Dateien", &["Files", "folder"]),
@@ -405,13 +405,49 @@ fn a_keyword_scores_on_its_own_like_a_title_of_the_same_text() {
     );
 
     assert_eq!(hits.len(), 2);
-    assert_eq!(hits[0].1, hits[1].1, "{hits:?}");
-    let dateien = hits.iter().find(|hit| hit.0 == "dateien").expect("found");
-    assert!(dateien.2.is_empty(), "a keyword is not highlighted");
+    assert_eq!(hits[0].0, "files");
+    assert_eq!(hits[1].0, "dateien");
+    assert_eq!(hits[0].1, hits[1].1 + 1, "{hits:?}");
+    assert!(hits[1].2.is_empty(), "a keyword is not highlighted");
 }
 
 #[test]
-fn a_keyword_that_matches_better_than_the_title_gives_the_score() {
+fn term_ranks_terminal_above_the_apps_that_name_it_as_a_keyword() {
+    let mut entries = vec![keyword_entry(
+        "terminal",
+        "Terminal",
+        &["shell", "console", "command line", "prompt"],
+    )];
+    // Ids that sort before `terminal`, so only the score can put it first.
+    for name in ["Alacritty", "Ghostty", "Warp", "WezTerm", "kitty"] {
+        entries.push(keyword_entry(
+            &format!("a-{name}"),
+            name,
+            &["terminal", "shell"],
+        ));
+    }
+
+    let hits = catalog_hits(entries, "term");
+
+    assert_eq!(hits[0].0, "terminal", "{hits:?}");
+}
+
+#[test]
+fn calc_ranks_calculator_above_an_app_that_names_it_as_a_keyword() {
+    let hits = catalog_hits(
+        vec![
+            keyword_entry("a-rechner", "Rechner", &["Calculator"]),
+            keyword_entry("calculator", "Calculator", &["math", "arithmetic"]),
+        ],
+        "calc",
+    );
+
+    let ids: Vec<&str> = hits.iter().map(|hit| hit.0.as_str()).collect();
+    assert_eq!(ids, ["calculator", "a-rechner"]);
+}
+
+#[test]
+fn a_keyword_that_matches_better_than_the_title_gives_its_score_less_one() {
     let hits = catalog_hits(
         vec![keyword_entry("vscode", "Visual Studio Code", &["code"])],
         "code",
@@ -423,7 +459,7 @@ fn a_keyword_that_matches_better_than_the_title_gives_the_score() {
     );
 
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].1, keyword_alone[0].1);
+    assert_eq!(hits[0].1, keyword_alone[0].1 - 1);
     assert!(hits[0].1 > title_alone[0].1, "{hits:?} {title_alone:?}");
     // The title holds the query too, so it lights up.
     assert_eq!(hits[0].2, vec![14, 15, 16, 17]);

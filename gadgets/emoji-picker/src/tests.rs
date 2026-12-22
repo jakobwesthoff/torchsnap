@@ -755,14 +755,15 @@ fn the_words_of_an_entry_are_its_name_then_its_tags() {
 }
 
 #[test]
-fn a_tag_that_holds_the_query_scores_like_a_name_that_holds_it() {
+fn a_tag_that_holds_the_query_scores_one_point_below_a_name_that_holds_it() {
+    // The name is the first of an entry's words, and `ui::Matcher` ranks
+    // the first text above a later one that matches alike.
     let by_tag = emoji_with(&["x"], "crab", &["cancer"]);
     let by_name = emoji_with(&["y"], "cancer", &["crab"]);
     let matcher = ui::Matcher::new("canc");
-    let score = entry_score(&by_tag, &matcher);
-    assert!(score.is_some());
-    assert_eq!(score, entry_score(&by_name, &matcher));
-    assert_eq!(score, matcher.score(&["cancer"]));
+    let name_score = entry_score(&by_name, &matcher).expect("the name matches");
+    assert_eq!(name_score, matcher.score(&["cancer"]).expect("a match"));
+    assert_eq!(entry_score(&by_tag, &matcher), Some(name_score - 1));
 }
 
 #[test]

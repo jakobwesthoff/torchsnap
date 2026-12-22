@@ -46,8 +46,31 @@ fn the_best_text_on_its_own_wins() {
     let prefix = catalog_score("app", "Apple").expect("a match");
     assert!(prefix > inner, "a prefix match scores higher");
 
-    assert_eq!(matcher.score(&["Pineapple", "Apple"]), Some(prefix));
+    // A later text that wins gives its score less one, see below.
+    assert_eq!(matcher.score(&["Pineapple", "Apple"]), Some(prefix - 1));
     assert_eq!(matcher.score(&["Apple", "Pineapple"]), Some(prefix));
+}
+
+#[test]
+fn the_first_text_wins_a_tie_with_a_later_one_by_one_point() {
+    // A title and a keyword that match alike: the title ranks first, also
+    // against another item whose keyword is that word.
+    let matcher = Matcher::new("files");
+    let full = catalog_score("files", "Files").expect("a match");
+    assert_eq!(matcher.score(&["Files", "Files"]), Some(full));
+    assert_eq!(matcher.score(&["Files", "Dateien"]), Some(full));
+    assert_eq!(matcher.score(&["Dateien", "Files"]), Some(full - 1));
+    assert_eq!(
+        matcher.score(&["Dateien", "Ordner", "Files"]),
+        Some(full - 1)
+    );
+}
+
+#[test]
+fn a_later_text_that_scores_0_stays_at_0() {
+    // A query of only a negative word scores every text it keeps 0.
+    let matcher = Matcher::new("!pine");
+    assert_eq!(matcher.score(&["Pineapple", "Apple"]), Some(0));
 }
 
 #[test]
@@ -67,8 +90,8 @@ fn the_joined_texts_count_only_when_no_text_matches_on_its_own() {
     let matcher = Matcher::new("apple");
     let alone = catalog_score("apple", "apple").expect("a match");
     let joined = catalog_score("apple", "Fruit apple").expect("a match");
-    assert!(alone > joined);
-    assert_eq!(matcher.score(&["Fruit", "apple"]), Some(alone));
+    assert!(alone - 1 > joined);
+    assert_eq!(matcher.score(&["Fruit", "apple"]), Some(alone - 1));
 }
 
 #[test]

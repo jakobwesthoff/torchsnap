@@ -198,9 +198,10 @@ Native gadgets return their entries from `entries()`; the host reads
 every catalog as a shared slice, `Arc<[CatalogEntry]>`.
 
 The host matches every entry with `ui::Matcher`: the title and each
-keyword score on their own and the best wins, and when none holds every
-word of the query, all of them joined score once more. A keyword hit is
-scored but not highlighted.
+keyword score on their own and the best wins, a keyword one point below
+the same match on the title. When none holds every word of the query,
+all of them joined score once more. A keyword hit is scored but not
+highlighted.
 
 ## Query mode
 

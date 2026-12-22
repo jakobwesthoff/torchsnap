@@ -95,9 +95,12 @@ impl Matcher {
     }
 
     /// The score of an item with these `texts`, or `None` when it does not
-    /// match. Each text is matched on its own and the best one wins. When
-    /// none holds every word of the query, the texts joined by spaces are
-    /// matched once more, so the words may fall into different texts.
+    /// match. Each text is matched on its own and the best one wins. The
+    /// first text is the item's name: every later text scores one point
+    /// below the same match on it, so of two items that match alike, the
+    /// one whose name holds the query ranks first. When none holds every
+    /// word of the query, the texts joined by spaces are matched once
+    /// more, so the words may fall into different texts.
     ///
     /// A negative word (`!word`) is judged per text as well: a text that
     /// lacks it can keep the item although another of its texts holds it.
@@ -116,9 +119,16 @@ impl Matcher {
 
         let best = texts
             .iter()
-            .filter_map(|text| {
-                self.pattern
-                    .score(Utf32Str::new(text.as_ref(), chars), nucleo)
+            .enumerate()
+            .filter_map(|(position, text)| {
+                let score = self
+                    .pattern
+                    .score(Utf32Str::new(text.as_ref(), chars), nucleo)?;
+                Some(if position == 0 {
+                    score
+                } else {
+                    score.saturating_sub(1)
+                })
             })
             .max();
         // One text joined is the text itself, which did not match.

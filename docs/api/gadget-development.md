@@ -1247,7 +1247,10 @@ search uses too. Searching and showing are two steps:
   equal score keep their order. The closure may add its own bonus, or
   return `None` for an item that never shows.
 - `matcher.score(&texts)` matches each of an item's texts on its own and
-  takes the best. When no text holds every word of the query, it matches
+  takes the best. The first text is the item's name: a later text scores
+  one point below the same match on it, so of two items that match alike,
+  the one whose name holds the query ranks first. When no text holds
+  every word of the query, it matches
   the texts joined by spaces, so the words may fall into different texts.
   It reads the texts as given, borrowed, so a search over thousands of
   items builds nothing.
