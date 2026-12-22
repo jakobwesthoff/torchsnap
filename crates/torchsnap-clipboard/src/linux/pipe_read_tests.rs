@@ -60,6 +60,46 @@ fn pipes_are_read_at_the_same_time_whatever_order_their_writer_serves() {
     assert!(elapsed < LIMITS.idle, "the reads took {elapsed:?}");
 }
 
+/// A source that serves its pipes one after another, as wl-clipboard-rs
+/// does, blocks on a full pipe. A pipe whose read ended must close, so
+/// the writer gets `EPIPE` and reaches the next pipe.
+#[test]
+fn a_pipe_that_is_too_large_closes_so_its_writer_goes_on_to_the_next() {
+    const LIMITS: ReadLimits = ReadLimits {
+        idle: Duration::from_secs(2),
+        total: Duration::from_secs(10),
+        max_bytes: 8,
+    };
+    let (text_reader, mut text_writer) = std::io::pipe().expect("the test makes a pipe");
+    let (html_reader, mut html_writer) = std::io::pipe().expect("the test makes a pipe");
+    let writer = std::thread::spawn(move || {
+        let text_written = text_writer.write_all(&vec![7_u8; 1024 * 1024]);
+        drop(text_writer);
+        html_writer
+            .write_all(b"hello")
+            .expect("the html pipe takes five bytes");
+        text_written
+    });
+
+    let started = Instant::now();
+    let reads = read_all(vec![text_reader, html_reader], &LIMITS);
+    let elapsed = started.elapsed();
+    let text_written = writer.join().expect("the writer returns");
+
+    assert!(
+        text_written.is_err(),
+        "the reader closed the text pipe while it was written"
+    );
+    assert!(
+        matches!(
+            &reads[..],
+            [Err(ReadFailure::TooLarge { limit: 8 }), Ok(html)] if html == b"hello"
+        ),
+        "the second pipe is read to its end"
+    );
+    assert!(elapsed < LIMITS.idle, "the reads took {elapsed:?}");
+}
+
 #[test]
 fn a_pipe_is_read_to_its_end() {
     let (reader, mut writer) = std::io::pipe().expect("the test makes a pipe");

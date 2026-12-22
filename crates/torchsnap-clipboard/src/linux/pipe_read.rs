@@ -15,12 +15,45 @@ use std::time::{Duration, Instant};
 const CHUNK_BYTES: usize = 64 * 1024;
 
 /// One pipe of [`read_all`] and how far its read got.
-struct PipeRead<P> {
-    pipe: P,
-    budget: ReadBudget,
-    data: Vec<u8>,
-    /// Set once the pipe ended, failed or ran out of its budget.
-    outcome: Option<Result<Vec<u8>, ReadFailure>>,
+enum PipeRead<P> {
+    Open {
+        pipe: P,
+        budget: ReadBudget,
+        data: Vec<u8>,
+    },
+    /// The pipe ended, failed or ran out of its budget. It is closed with
+    /// that, so a writer blocked on its full buffer gets `EPIPE` and goes
+    /// on to the next pipe: a source that serves its pipes one after
+    /// another would wait on it, and the later pipes would time out.
+    Ended(Result<Vec<u8>, ReadFailure>),
+}
+
+impl<P: Read> PipeRead<P> {
+    fn is_open(&self) -> bool {
+        matches!(self, PipeRead::Open { .. })
+    }
+
+    /// Reads what the writer has written so far into an open pipe.
+    fn read_some(&mut self, chunk: &mut [u8]) {
+        let PipeRead::Open { pipe, budget, data } = self else {
+            return;
+        };
+        let ended = match pipe.read(chunk) {
+            Ok(0) => Some(Ok(std::mem::take(data))),
+            Ok(count) => match budget.on_chunk(count, Instant::now()) {
+                Ok(()) => {
+                    data.extend_from_slice(&chunk[..count]);
+                    None
+                }
+                Err(failure) => Some(Err(failure)),
+            },
+            Err(error) if error.kind() == ErrorKind::Interrupted => None,
+            Err(error) => Some(Err(ReadFailure::Pipe(error))),
+        };
+        if let Some(outcome) = ended {
+            *self = PipeRead::Ended(outcome);
+        }
+    }
 }
 
 /// Everything the writer writes into each pipe until it closes it, in
@@ -37,38 +70,44 @@ pub(crate) fn read_all<P: Read + AsFd>(
     let started = Instant::now();
     let mut reads: Vec<PipeRead<P>> = pipes
         .into_iter()
-        .map(|pipe| PipeRead {
+        .map(|pipe| PipeRead::Open {
             pipe,
             budget: ReadBudget::start(limits, started),
             data: Vec::new(),
-            outcome: None,
         })
         .collect();
     let mut chunk = vec![0; CHUNK_BYTES];
     loop {
         // The poll waits until the earliest deadline of the open pipes; a
-        // pipe whose budget ran out has its outcome.
+        // pipe whose budget ran out ends.
         let now = Instant::now();
         let mut wait: Option<Duration> = None;
-        for read in reads.iter_mut().filter(|read| read.outcome.is_none()) {
-            match read.budget.next_wait(now) {
+        for read in &mut reads {
+            let PipeRead::Open { budget, .. } = read else {
+                continue;
+            };
+            match budget.next_wait(now) {
                 Ok(left) => wait = Some(wait.map_or(left, |shortest| shortest.min(left))),
-                Err(failure) => read.outcome = Some(Err(failure)),
+                Err(failure) => *read = PipeRead::Ended(Err(failure)),
             }
         }
         let Some(wait) = wait else {
             break;
         };
         let open: Vec<usize> = (0..reads.len())
-            .filter(|&index| reads[index].outcome.is_none())
+            .filter(|&index| reads[index].is_open())
             .collect();
 
         let timeout =
             Timespec::try_from(wait).expect("a read waits for seconds, which a timespec holds");
         let polled = {
-            let mut descriptors: Vec<PollFd<'_>> = open
+            // One descriptor per open pipe, in the order of `open`.
+            let mut descriptors: Vec<PollFd<'_>> = reads
                 .iter()
-                .map(|&index| PollFd::new(&reads[index].pipe, PollFlags::IN))
+                .filter_map(|read| match read {
+                    PipeRead::Open { pipe, .. } => Some(PollFd::new(pipe, PollFlags::IN)),
+                    PipeRead::Ended(_) => None,
+                })
                 .collect();
             rustix::event::poll(&mut descriptors, Some(&timeout)).map(|_| {
                 // A hang-up counts as readable: the read sees the end.
@@ -84,30 +123,23 @@ pub(crate) fn read_all<P: Read + AsFd>(
             Err(rustix::io::Errno::INTR) => continue,
             Err(error) => {
                 for &index in &open {
-                    reads[index].outcome = Some(Err(ReadFailure::Pipe(error.into())));
+                    reads[index] = PipeRead::Ended(Err(ReadFailure::Pipe(error.into())));
                 }
                 break;
             }
         };
 
         for (&index, _) in open.iter().zip(readable).filter(|(_, readable)| *readable) {
-            let read = &mut reads[index];
-            match read.pipe.read(&mut chunk) {
-                Ok(0) => read.outcome = Some(Ok(std::mem::take(&mut read.data))),
-                Ok(count) => match read.budget.on_chunk(count, Instant::now()) {
-                    Ok(()) => read.data.extend_from_slice(&chunk[..count]),
-                    Err(failure) => read.outcome = Some(Err(failure)),
-                },
-                Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) => read.outcome = Some(Err(ReadFailure::Pipe(error))),
-            }
+            reads[index].read_some(&mut chunk);
         }
     }
     reads
         .into_iter()
-        .map(|read| {
-            read.outcome
-                .expect("the loop ends once every pipe has its outcome")
+        .map(|read| match read {
+            PipeRead::Ended(outcome) => outcome,
+            PipeRead::Open { .. } => {
+                unreachable!("the loop ends once every pipe has its outcome")
+            }
         })
         .collect()
 }
