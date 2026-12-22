@@ -287,7 +287,19 @@ impl Owner {
                 }
             }
             let now = Instant::now();
-            self.transfers.retain(|transfer| transfer.deadline > now);
+            self.transfers.retain(|transfer| {
+                let running = transfer.deadline > now;
+                if !running {
+                    log::debug!(
+                        "drop a stalled INCR transfer of target {} to window {}: {} of {} bytes sent",
+                        transfer.target,
+                        transfer.requestor,
+                        transfer.offset,
+                        transfer.data.len()
+                    );
+                }
+                running
+            });
             let deadline = self
                 .transfers
                 .iter()
