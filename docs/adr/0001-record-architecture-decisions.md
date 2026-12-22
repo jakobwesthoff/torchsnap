@@ -6,6 +6,8 @@ Date: 2026-03-24
 
 Accepted
 
+Amended by [71. Consolidate and renumber accepted ADRs only by exception and by explicit decision](0071-consolidate-and-renumber-accepted-adrs-only-by-exception-and-by-explicit-decision.md)
+
 ## Context
 
 We need to record the architectural decisions made on this project.
