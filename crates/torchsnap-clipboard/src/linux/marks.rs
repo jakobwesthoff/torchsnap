@@ -11,6 +11,9 @@ use crate::marks::OWN_WRITE_TYPE;
 
 pub(crate) const PASSWORD_HINT_TYPE: &str = "x-kde-passwordManagerHint";
 
+/// The hint value that conceals: `secret`, as KeePassXC writes it.
+pub(crate) const SECRET_HINT: &[u8] = b"secret";
+
 pub(crate) fn offers_own_write_marker(offered: &[&str]) -> bool {
     offered.contains(&OWN_WRITE_TYPE)
 }
@@ -19,9 +22,8 @@ pub(crate) fn offers_password_hint(offered: &[&str]) -> bool {
     offered.contains(&PASSWORD_HINT_TYPE)
 }
 
-/// `secret`, as KeePassXC writes it.
 pub(crate) fn hint_is_secret(value: &[u8]) -> bool {
-    value == b"secret"
+    value == SECRET_HINT
 }
 
 /// The hint's read result as a mark. `secret` conceals, any other value

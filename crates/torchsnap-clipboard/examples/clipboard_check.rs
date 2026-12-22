@@ -9,21 +9,22 @@
 //! ```text
 //! clipboard_check <route> watch [--seconds N]
 //! clipboard_check <route> write [--text T | --text-file FILE] [--html FILE] [--rtf FILE]
-//!                               [--png FILE] [--files PATH...] [--hold S] [--hand-off S]
-//! clipboard_check <route> write-text TEXT [--again TEXT --after S] [--hold S] [--hand-off S]
+//!                               [--png FILE] [--own-write] [--concealed]
+//!                               [--again TEXT --after S] [--hold S] [--hand-off S]
+//!                               [--files PATH...]
 //! clipboard_check x11 take-over-check TEXT --hand-off S
 //!     route: data-control or x11 (Linux), mac (macOS)
 //! ```
 //!
-//! `write` offers the own-write marker, as the crate's `write` does. A
-//! write is served by this process, so `--hold` keeps it alive for that
-//! many seconds; `--hand-off` then hands it to the clipboard manager
-//! within that many seconds (x11). `take-over-check` writes `TEXT`
-//! through a second `X11Clipboard`, standing in for GPUI's window, and
-//! hands off through the first, which takes it over. `--again` writes a
-//! second text through the same clipboard `--after` seconds later, so
-//! one process writes across an Xwayland restart. The crate's log lines
-//! go to standard error, debug included.
+//! `--own-write` and `--concealed` set the marks of the write. A write is
+//! served by this process, so `--hold` keeps it alive for that many
+//! seconds; `--hand-off` then hands it to the clipboard manager within
+//! that many seconds (x11). `--again` writes a second text with the same
+//! marks through the same clipboard `--after` seconds later, so one
+//! process writes across an Xwayland restart. `take-over-check` writes
+//! `TEXT` through a second `X11Clipboard`, standing in for GPUI's window,
+//! and hands off through the first, which takes it over. The crate's log
+//! lines go to standard error, debug included.
 
 #![expect(
     clippy::disallowed_macros,
@@ -50,7 +51,7 @@ mod check {
     #[cfg(target_os = "macos")]
     use torchsnap_clipboard::MacClipboard;
     use torchsnap_clipboard::{
-        ClipContent, ClipboardChange, ClipboardError, OnChange, WatchHandle,
+        ClipContent, ClipboardChange, ClipboardError, OnChange, WatchHandle, WriteMarks,
     };
     #[cfg(target_os = "linux")]
     use torchsnap_clipboard::{DataControlClipboard, X11Clipboard};
@@ -92,25 +93,18 @@ mod check {
             }
         }
 
-        fn write(&self, contents: Vec<ClipContent>) -> Result<(), ClipboardError> {
+        fn write(
+            &self,
+            contents: Vec<ClipContent>,
+            marks: &WriteMarks,
+        ) -> Result<(), ClipboardError> {
             match self {
                 #[cfg(target_os = "linux")]
-                Clipboard::DataControl(clipboard) => clipboard.write(contents),
+                Clipboard::DataControl(clipboard) => clipboard.write(contents, marks),
                 #[cfg(target_os = "linux")]
-                Clipboard::X11(clipboard) => clipboard.write(contents),
+                Clipboard::X11(clipboard) => clipboard.write(contents, marks),
                 #[cfg(target_os = "macos")]
-                Clipboard::Mac(clipboard) => clipboard.write(contents),
-            }
-        }
-
-        fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
-            match self {
-                #[cfg(target_os = "linux")]
-                Clipboard::DataControl(clipboard) => clipboard.write_text(text),
-                #[cfg(target_os = "linux")]
-                Clipboard::X11(clipboard) => clipboard.write_text(text),
-                #[cfg(target_os = "macos")]
-                Clipboard::Mac(clipboard) => clipboard.write_text(text),
+                Clipboard::Mac(clipboard) => clipboard.write(contents, marks),
             }
         }
 
@@ -172,24 +166,12 @@ mod check {
                 println!("{} stopped", timestamp());
             }
             "write" => {
-                clipboard.write(options.contents()?)?;
-                println!("{} written", timestamp());
-                hold(options.hold);
-                if let Some(seconds) = options.hand_off {
-                    clipboard.hand_off(seconds)?;
-                }
-            }
-            "write-text" => {
-                let text = options
-                    .free
-                    .first()
-                    .ok_or("write-text needs the text as its argument")?;
-                clipboard.write_text(text)?;
+                clipboard.write(options.contents()?, &options.marks)?;
                 println!("{} written", timestamp());
                 if let Some(again) = &options.again {
                     let after = options.after.ok_or("--again needs --after S")?;
                     hold(after);
-                    clipboard.write_text(again)?;
+                    clipboard.write(vec![ClipContent::Text(again.clone())], &options.marks)?;
                     println!("{} written again", timestamp());
                 }
                 hold(options.hold);
@@ -208,7 +190,10 @@ mod check {
                     .ok_or("take-over-check needs --hand-off S")?;
                 // Another owner window of this process, as GPUI's is.
                 let stand_in = X11Clipboard::new();
-                stand_in.write_text(text)?;
+                stand_in.write(
+                    vec![ClipContent::Text(text.clone())],
+                    &WriteMarks::default(),
+                )?;
                 println!("{} written by the stand-in", timestamp());
                 clipboard.hand_off(seconds)?;
             }
@@ -226,6 +211,7 @@ mod check {
         seconds: Option<u64>,
         hold: u64,
         hand_off: Option<u64>,
+        marks: WriteMarks,
         again: Option<String>,
         after: Option<u64>,
         text: Option<String>,
@@ -235,7 +221,7 @@ mod check {
         png: Option<PathBuf>,
         files: Vec<String>,
         /// Arguments that belong to no option, such as the text of
-        /// `write-text`.
+        /// `take-over-check`.
         free: Vec<String>,
     }
 
@@ -254,6 +240,8 @@ mod check {
                     "--seconds" => options.seconds = Some(value()?.parse()?),
                     "--hold" => options.hold = value()?.parse()?,
                     "--hand-off" => options.hand_off = Some(value()?.parse()?),
+                    "--own-write" => options.marks.own_write = true,
+                    "--concealed" => options.marks.concealed = true,
                     "--again" => options.again = Some(value()?),
                     "--after" => options.after = Some(value()?.parse()?),
                     "--text" => options.text = Some(value()?),

@@ -51,6 +51,19 @@ fn the_source_names_the_writing_app_and_an_empty_one_names_none() {
     assert_eq!(empty.source_app, None);
 }
 
+#[test]
+fn the_marks_of_a_write_are_read_back() {
+    for (own_write, concealed) in [(false, false), (true, false), (false, true), (true, true)] {
+        let marks = WriteMarks {
+            own_write,
+            concealed,
+        };
+        let written: Vec<String> = mark_types(&marks).into_iter().map(str::to_owned).collect();
+        let origin = origin_from(&written, None);
+        assert_eq!((origin.own_write, origin.concealed), (own_write, concealed));
+    }
+}
+
 // Only reads: a test must not overwrite what the user copied last.
 #[test]
 fn the_general_pasteboard_answers() {

@@ -16,11 +16,12 @@ arrives without contents; a change none of whose formats could be read
 does not arrive at all.
 
 Each backend has the same methods: `watch` takes a callback and returns
-a `WatchHandle`, `write_text` puts text on the clipboard as a copy the
-history records, and `write` puts formats on the clipboard with the
-own-write marker, so the history skips its own paste. Dropping the
-handle stops the watch; once the drop returns, the callback is never
-called again. Every failure is a `ClipboardError`.
+a `WatchHandle`, and `write` puts contents on the clipboard with the
+marks of a `WriteMarks`: `own_write` adds the own-write marker, so the
+history skips its own paste, and `concealed` marks the content as
+secret the way a password manager does. Dropping the handle stops the
+watch; once the drop returns, the callback is never called again. Every
+failure is a `ClipboardError`.
 
 - `DataControlClipboard` (Linux): Wayland compositors with
   ext-data-control or wlr-data-control version 2 or later, over
@@ -52,7 +53,8 @@ Linux the crate holds the types only.
 2. Paste a history entry back:
 
    ```rust
-   clipboard.write(vec![ClipContent::Text("hello".to_owned())])?;
+   let marks = WriteMarks { own_write: true, ..WriteMarks::default() };
+   clipboard.write(vec![ClipContent::Text("hello".to_owned())], &marks)?;
    ```
 
 The Linux code is in `src/linux/`: `formats.rs` holds the table of

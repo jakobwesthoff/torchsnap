@@ -3,7 +3,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::ClipContent;
+use crate::linux::formats::{Route, write_items};
+use crate::{ClipContent, WriteMarks};
 use std::collections::HashMap;
 
 /// What a scripted owner answers for one type.
@@ -217,4 +218,54 @@ fn a_stopped_hint_read_ends_the_capture_without_a_change() {
         Err(CaptureEnd::Stopped)
     ));
     assert_eq!(owner.asked, ["x-kde-passwordManagerHint"]);
+}
+
+/// The marks of what `write` offers, read back by the capture.
+fn origin_read_back(marks: &WriteMarks) -> ContentOrigin {
+    let items = write_items(
+        Route::X11,
+        vec![ClipContent::Text("hello".to_owned())],
+        marks,
+    );
+    let offered: Vec<&str> = items.iter().map(|(mime, _)| mime.as_str()).collect();
+    capture_offer(&offered, |mime, _limits| {
+        items
+            .iter()
+            .find(|(offered, _)| offered == mime)
+            .map(|(_, bytes)| bytes.clone())
+            .ok_or(ReadFailure::Refused)
+    })
+    .expect("the capture ends normally")
+    .expect("the change is delivered")
+    .origin
+}
+
+#[test]
+fn the_marks_of_a_write_are_read_back() {
+    let own_write = WriteMarks {
+        own_write: true,
+        ..WriteMarks::default()
+    };
+    let concealed = WriteMarks {
+        concealed: true,
+        ..WriteMarks::default()
+    };
+    assert_eq!(
+        origin_read_back(&WriteMarks::default()),
+        ContentOrigin::default()
+    );
+    assert_eq!(
+        origin_read_back(&own_write),
+        ContentOrigin {
+            own_write: true,
+            ..ContentOrigin::default()
+        }
+    );
+    assert_eq!(
+        origin_read_back(&concealed),
+        ContentOrigin {
+            concealed: true,
+            ..ContentOrigin::default()
+        }
+    );
 }

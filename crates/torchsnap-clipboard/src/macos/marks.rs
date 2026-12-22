@@ -9,8 +9,8 @@
 //! Torchsnap marks its own pastes with a type of its own. The same rule
 //! as `torchsnap-platform`'s `MacClipboardOrigin`.
 
-use crate::ContentOrigin;
 use crate::marks::OWN_WRITE_TYPE;
+use crate::{ContentOrigin, WriteMarks};
 use objc2_app_kit::NSPasteboard;
 use objc2_foundation::NSString;
 
@@ -30,6 +30,18 @@ pub(crate) fn origin_from(types: &[String], source: Option<String>) -> ContentOr
         auto_generated: offers(AUTO_GENERATED_TYPE),
         source_app: source.filter(|bundle_id| !bundle_id.is_empty()),
     }
+}
+
+/// The pasteboard types a write adds for `marks`.
+pub(crate) fn mark_types(marks: &WriteMarks) -> Vec<&'static str> {
+    let mut types = Vec::new();
+    if marks.own_write {
+        types.push(OWN_WRITE_TYPE);
+    }
+    if marks.concealed {
+        types.push(CONCEALED_TYPE);
+    }
+    types
 }
 
 /// The marks of what the general pasteboard holds now. The caller runs

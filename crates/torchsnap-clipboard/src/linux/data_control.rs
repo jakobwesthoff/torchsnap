@@ -18,9 +18,11 @@ use crate::linux::marks::{
     PASSWORD_HINT_TYPE, hint_conceals, offers_own_write_marker, offers_password_hint,
 };
 use crate::linux::pipe_read;
-use crate::marks::{OWN_WRITE_TYPE, reads_content};
+use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
-use crate::{ClipContent, ClipFormat, ClipboardChange, ClipboardError, ContentOrigin, OnChange};
+use crate::{
+    ClipContent, ClipFormat, ClipboardChange, ClipboardError, ContentOrigin, OnChange, WriteMarks,
+};
 use std::sync::Arc;
 use wl_clipboard_rs::copy::{MimeSource, MimeType, Options, Source};
 use wl_clipboard_rs::paste::Seat;
@@ -62,24 +64,16 @@ impl DataControlClipboard {
         ))
     }
 
-    /// Puts `text` on the clipboard without the own-write marker, so the
-    /// history records it.
-    pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
-        copy(write_items(
-            Route::DataControl,
-            vec![ClipContent::Text(text.to_owned())],
-        ))
-    }
-
-    /// Puts these contents on the clipboard with the own-write marker, so
-    /// the history does not record its own paste.
-    pub fn write(&self, contents: Vec<ClipContent>) -> Result<(), ClipboardError> {
+    /// Puts `contents` on the clipboard with the types of `marks`.
+    pub fn write(
+        &self,
+        contents: Vec<ClipContent>,
+        marks: &WriteMarks,
+    ) -> Result<(), ClipboardError> {
         if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
-        let mut offered = write_items(Route::DataControl, contents);
-        offered.push((OWN_WRITE_TYPE.to_owned(), Vec::new()));
-        copy(offered)
+        copy(write_items(Route::DataControl, contents, marks))
     }
 }
 

@@ -99,5 +99,16 @@ pub struct ContentOrigin {
     pub source_app: Option<String>,
 }
 
+/// The marks a write puts beside its content, so a watch reads them back
+/// as the `ContentOrigin` of the change.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WriteMarks {
+    /// Offer the own-write marker, so the history skips Torchsnap's own
+    /// paste.
+    pub own_write: bool,
+    /// Mark the content as secret, as a password manager does.
+    pub concealed: bool,
+}
+
 /// What a watch calls for each change, on a thread of the crate.
 pub type OnChange = Box<dyn FnMut(ClipboardChange) + Send>;

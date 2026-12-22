@@ -11,7 +11,9 @@
 
 use crate::linux::file_list;
 use crate::linux::limits::ReadFailure;
-use crate::{ClipContent, ClipFormat};
+use crate::linux::marks::{PASSWORD_HINT_TYPE, SECRET_HINT};
+use crate::marks::OWN_WRITE_TYPE;
+use crate::{ClipContent, ClipFormat, WriteMarks};
 
 pub(crate) const TEXT_READ_TYPES: &[&str] =
     &["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
@@ -100,9 +102,12 @@ pub(crate) enum Route {
 }
 
 /// The types and bytes a write offers for these contents, never
-/// `STRING`. The marker is not among them: the `write` paths append it
-/// themselves.
-pub(crate) fn write_items(route: Route, contents: Vec<ClipContent>) -> Vec<(String, Vec<u8>)> {
+/// `STRING`, followed by the types of `marks`.
+pub(crate) fn write_items(
+    route: Route,
+    contents: Vec<ClipContent>,
+    marks: &WriteMarks,
+) -> Vec<(String, Vec<u8>)> {
     let mut offered = Vec::new();
     for content in contents {
         match content {
@@ -128,6 +133,12 @@ pub(crate) fn write_items(route: Route, contents: Vec<ClipContent>) -> Vec<(Stri
             }
             ClipContent::Image(png) => offered.push(("image/png".to_owned(), png)),
         }
+    }
+    if marks.own_write {
+        offered.push((OWN_WRITE_TYPE.to_owned(), Vec::new()));
+    }
+    if marks.concealed {
+        offered.push((PASSWORD_HINT_TYPE.to_owned(), SECRET_HINT.to_vec()));
     }
     offered
 }

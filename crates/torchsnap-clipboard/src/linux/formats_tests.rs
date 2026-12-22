@@ -255,6 +255,10 @@ fn a_file_list_without_a_local_file_is_refused() {
     ));
 }
 
+fn unmarked(route: Route, contents: Vec<ClipContent>) -> Vec<(String, Vec<u8>)> {
+    write_items(route, contents, &WriteMarks::default())
+}
+
 fn offered_types(items: &[(String, Vec<u8>)]) -> Vec<&str> {
     items.iter().map(|(mime, _)| mime.as_str()).collect()
 }
@@ -265,7 +269,7 @@ fn text(value: &str) -> ClipContent {
 
 #[test]
 fn text_is_written_under_its_utf8_types_and_never_as_string() {
-    let items = write_items(Route::DataControl, vec![text("hello")]);
+    let items = unmarked(Route::DataControl, vec![text("hello")]);
     assert_eq!(
         offered_types(&items),
         ["text/plain;charset=utf-8", "text/plain"]
@@ -275,7 +279,7 @@ fn text_is_written_under_its_utf8_types_and_never_as_string() {
 
 #[test]
 fn html_rtf_and_png_are_written_under_one_type_each() {
-    let items = write_items(
+    let items = unmarked(
         Route::DataControl,
         vec![
             ClipContent::Html("<b>x</b>".to_owned()),
@@ -295,7 +299,7 @@ fn html_rtf_and_png_are_written_under_one_type_each() {
 
 #[test]
 fn files_are_written_as_uri_lists_and_gnome_copied_files() {
-    let items = write_items(
+    let items = unmarked(
         Route::DataControl,
         vec![ClipContent::Files(paths(&["/a b", "/c"]))],
     );
@@ -320,7 +324,7 @@ fn files_are_written_as_uri_lists_and_gnome_copied_files() {
 
 #[test]
 fn x11_also_writes_text_as_utf8_string_and_never_as_string() {
-    let items = write_items(Route::X11, vec![text("hello")]);
+    let items = unmarked(Route::X11, vec![text("hello")]);
     assert_eq!(
         offered_types(&items),
         ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"]
@@ -337,7 +341,7 @@ fn utf8_string_is_written_on_x11_only() {
         ]
     };
     assert_eq!(
-        write_items(Route::X11, contents()),
-        write_items(Route::DataControl, contents())
+        unmarked(Route::X11, contents()),
+        unmarked(Route::DataControl, contents())
     );
 }

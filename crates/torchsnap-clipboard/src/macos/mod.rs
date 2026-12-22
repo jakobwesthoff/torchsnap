@@ -8,9 +8,9 @@
 mod marks;
 
 use crate::delivery::Delivery;
-use crate::marks::{OWN_WRITE_TYPE, reads_content};
+use crate::marks::reads_content;
 use crate::watch_handle::WatchHandle;
-use crate::{ClipContent, ClipboardChange, ClipboardError, OnChange};
+use crate::{ClipContent, ClipboardChange, ClipboardError, OnChange, WriteMarks};
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext, ContentFormat, RustImageData};
 use objc2_app_kit::NSPasteboard;
@@ -50,19 +50,14 @@ impl MacClipboard {
         Ok(WatchHandle::new(delivery, Box::new(move || stop.stop())))
     }
 
-    /// Puts `text` on the pasteboard without the own-write marker, so the
-    /// history records it.
-    pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
-        context()?
-            .set_text(text.to_owned())
-            .map_err(ClipboardError::Pasteboard)
-    }
-
-    /// Puts these contents on the pasteboard with the own-write marker,
-    /// so the history does not record its own paste. An image whose bytes
-    /// do not decode is left out; clipboard-rs leaves out files that no
-    /// longer exist.
-    pub fn write(&self, contents: Vec<ClipContent>) -> Result<(), ClipboardError> {
+    /// Puts `contents` on the pasteboard with the types of `marks`. An
+    /// image whose bytes do not decode is left out; clipboard-rs leaves
+    /// out files that no longer exist.
+    pub fn write(
+        &self,
+        contents: Vec<ClipContent>,
+        marks: &WriteMarks,
+    ) -> Result<(), ClipboardError> {
         if contents.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
@@ -70,10 +65,13 @@ impl MacClipboard {
             .into_iter()
             .filter_map(pasteboard_content)
             .collect();
-        written.push(ClipboardContent::Other(
-            OWN_WRITE_TYPE.to_owned(),
-            Vec::new(),
-        ));
+        // A mark is a type without data, as the nspasteboard.org
+        // conventions have it.
+        written.extend(
+            marks::mark_types(marks)
+                .into_iter()
+                .map(|mark| ClipboardContent::Other(mark.to_owned(), Vec::new())),
+        );
         context()?.set(written).map_err(ClipboardError::Pasteboard)
     }
 }
