@@ -10,7 +10,7 @@
 //! clipboard_check <route> watch [--seconds N]
 //! clipboard_check <route> write [--text T | --text-file FILE] [--html FILE] [--rtf FILE]
 //!                               [--png FILE] [--files PATH...] [--hold S] [--hand-off S]
-//! clipboard_check <route> write-text TEXT [--hold S] [--hand-off S]
+//! clipboard_check <route> write-text TEXT [--again TEXT --after S] [--hold S] [--hand-off S]
 //! clipboard_check x11 take-over-check TEXT --hand-off S
 //!     route: data-control or x11 (Linux), mac (macOS)
 //! ```
@@ -20,8 +20,10 @@
 //! many seconds; `--hand-off` then hands it to the clipboard manager
 //! within that many seconds (x11). `take-over-check` writes `TEXT`
 //! through a second `X11Clipboard`, standing in for GPUI's window, and
-//! hands off through the first, which takes it over. The crate's log
-//! lines go to standard error, debug included.
+//! hands off through the first, which takes it over. `--again` writes a
+//! second text through the same clipboard `--after` seconds later, so
+//! one process writes across an Xwayland restart. The crate's log lines
+//! go to standard error, debug included.
 
 #![expect(
     clippy::disallowed_macros,
@@ -182,6 +184,12 @@ mod check {
                     .ok_or("write-text needs the text as its argument")?;
                 clipboard.write_text(text)?;
                 println!("{} written", timestamp());
+                if let Some(again) = &options.again {
+                    let after = options.after.ok_or("--again needs --after S")?;
+                    hold(after);
+                    clipboard.write_text(again)?;
+                    println!("{} written again", timestamp());
+                }
                 hold(options.hold);
                 if let Some(seconds) = options.hand_off {
                     clipboard.hand_off(seconds)?;
@@ -219,6 +227,8 @@ mod check {
         seconds: Option<u64>,
         hold: u64,
         hand_off: Option<u64>,
+        again: Option<String>,
+        after: Option<u64>,
         text: Option<String>,
         text_file: Option<PathBuf>,
         html: Option<PathBuf>,
@@ -245,6 +255,8 @@ mod check {
                     "--seconds" => options.seconds = Some(value()?.parse()?),
                     "--hold" => options.hold = value()?.parse()?,
                     "--hand-off" => options.hand_off = Some(value()?.parse()?),
+                    "--again" => options.again = Some(value()?),
+                    "--after" => options.after = Some(value()?.parse()?),
                     "--text" => options.text = Some(value()?),
                     "--text-file" => options.text_file = Some(value()?.into()),
                     "--html" => options.html = Some(value()?.into()),
