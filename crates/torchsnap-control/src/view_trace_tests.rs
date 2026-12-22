@@ -149,6 +149,47 @@ fn clearing_forgets_the_steps_but_keeps_the_numbering() {
 }
 
 #[test]
+fn a_long_query_is_kept_only_up_to_its_first_256_characters() {
+    // Multi-byte characters count as one each, so the cut never splits a
+    // character.
+    let mut ring = Ring::new(4);
+    let long = "ü".repeat(300);
+    ring.push(
+        0,
+        Step::TextChanged,
+        Detail {
+            query: Some(long),
+            ..Detail::default()
+        },
+    );
+
+    let answer = ring.read(None).expect("reads");
+    let kept = answer.events[0]
+        .query
+        .as_deref()
+        .expect("the step keeps its query");
+
+    assert_eq!(kept, "ü".repeat(QUERY_LIMIT));
+}
+
+#[test]
+fn a_query_within_the_limit_is_kept_whole() {
+    let mut ring = Ring::new(4);
+    ring.push(
+        0,
+        Step::QuerySent,
+        Detail {
+            query: Some(":kiss".to_owned()),
+            ..Detail::default()
+        },
+    );
+
+    let answer = ring.read(None).expect("reads");
+
+    assert_eq!(answer.events[0].query.as_deref(), Some(":kiss"));
+}
+
+#[test]
 fn an_event_leaves_out_the_details_its_step_has_none_of() {
     let mut ring = Ring::new(2);
     ring.push(

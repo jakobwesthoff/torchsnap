@@ -389,7 +389,7 @@ A step has these fields:
 | `at_us` | number | Microseconds since the app's first step |
 | `step` | string | One of the steps below |
 | `version` | number | The tree version, for the steps that concern a tree. Left out otherwise |
-| `query` | string | The query text, for `text_changed`, `open_sent` and `query_sent`. For the last two it is the text after the view's prefix. Left out otherwise |
+| `query` | string | The query text, for `text_changed`, `open_sent` and `query_sent`. For the last two it is the text after the view's prefix. At most its first 256 characters are kept. Left out otherwise |
 | `total` | number | `tree_received` and `prepainted`: the items the tree's first list or grid holds, in all |
 | `sent` | number | `tree_received` and `prepainted`: how many of them came with the tree, the cells it can draw |
 | `first`, `count` | number | `excerpt_asked`: the first item and the number of items asked |

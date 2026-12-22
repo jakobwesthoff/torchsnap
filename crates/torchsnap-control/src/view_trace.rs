@@ -105,6 +105,12 @@ pub struct CursorAhead {
     pub newest: u64,
 }
 
+/// The longest query text a step keeps, in characters. A pasted text can
+/// be any length and the ring holds a copy per step, so without a cut
+/// the ring's memory would follow the longest paste. The beginning is
+/// what a reader matches a step against.
+pub const QUERY_LIMIT: usize = 256;
+
 /// The newest steps, bounded: a step pushes the oldest out once the ring
 /// is full.
 #[derive(Debug)]
@@ -135,7 +141,14 @@ impl Ring {
             at_us,
             step,
             version: detail.version,
-            query: detail.query,
+            query: detail.query.map(|mut query| {
+                // Cut on a character boundary, so a multi-byte character
+                // is kept whole or not at all.
+                if let Some((end, _)) = query.char_indices().nth(QUERY_LIMIT) {
+                    query.truncate(end);
+                }
+                query
+            }),
             total: detail.total,
             sent: detail.sent,
             first: detail.first,
