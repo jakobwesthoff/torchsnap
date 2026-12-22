@@ -401,7 +401,7 @@ does not block them later.
   one touches the WIT file, `wasm/runtime/host/`, `caps/`, the manifest
   permission parser, `wasm/bridge.rs`, `crates/torchsnap-gadget-host/src/lib.rs`,
   `wasm/interface_gate.rs`, the SDK, test fixtures,
-  `docs/api/gadget-development.md` and an ADR (ADR 0019 calls each new WIT
+  the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/) and an ADR (ADR 0019 calls each new WIT
   interface "an ADR-worthy decision"). A WIT `resource` with host-side
   state also needs a `with:` mapping in `wasm/bindings.rs` and, if its
   handles are tracked, a list on `GadgetState` in `wasm/runtime/state.rs`

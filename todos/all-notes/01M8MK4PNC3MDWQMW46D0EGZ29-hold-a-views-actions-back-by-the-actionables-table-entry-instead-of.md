@@ -41,7 +41,7 @@ What it loses: a gadget that keeps the label and the actions of the selected ent
 
 ## Effort and risk
 
-Medium. `view_session_tests.rs` has 16 mentions of the dwell; the cases that change the look only must be re-decided. The spec and `docs/api/gadget-development.md` describe the dwell to authors.
+Medium. `view_session_tests.rs` has 16 mentions of the dwell; the cases that change the look only must be re-decided. The spec and the docs site (https://docs.torchsnap.app/development/gadget-ui/views/) describe the dwell to authors.
 
 ## To assess
 

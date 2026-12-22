@@ -48,5 +48,5 @@ the host uses.
 - `src/lib.rs`: `build`, `bundle` and `bundle_built`.
 - `src/stamp.rs` and `src/inspect.rs`: writing and reading the gadget API.
 - `src/pack.rs`: what goes into the archive.
-- `docs/api/gadget-development.md`: how a gadget is built and
-  distributed.
+- The docs site's [Packaging](https://docs.torchsnap.app/development/packaging/) page: how a gadget
+  is built and distributed.

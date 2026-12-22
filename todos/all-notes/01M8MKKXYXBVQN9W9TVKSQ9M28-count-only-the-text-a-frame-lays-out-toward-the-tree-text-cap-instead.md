@@ -30,7 +30,7 @@ What it loses: a tree can carry more bytes in commands, labels and `data:` icons
 
 ## Effort and risk
 
-Small. Check the tests that pin `TooMuchText` with keys or commands, the spec's "Wire format" paragraph and `docs/api/gadget-development.md`.
+Small. Check the tests that pin `TooMuchText` with keys or commands, the spec's "Wire format" paragraph and https://docs.torchsnap.app/development/gadget-ui/#limits.
 
 ## To assess
 

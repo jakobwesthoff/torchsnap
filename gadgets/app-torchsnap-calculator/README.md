@@ -25,5 +25,5 @@ rows older than the `retention_days` setting.
 - Storage and timer: `[storage.sql]` and the `retention-cleanup` timer
   of `Gadget::subscriptions`, which fires every 30 minutes.
 - Tests: `src/tests.rs`.
-- `docs/api/gadget-development.md` walks through this gadget under
-  "Worked example: the Calculator gadget".
+- [Calculator](https://docs.torchsnap.app/start/gadgets/calculator/) on
+  the docs site describes the gadget for its users.

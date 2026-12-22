@@ -79,7 +79,8 @@ target. They use the same fakes a gadget's tests use, so they cover the
 
 ## Further reading
 
-- [docs/api/gadget-development.md](../../docs/api/gadget-development.md)
-  is the guide for gadget authors, with every host API.
+- The [gadget development](https://docs.torchsnap.app/development/) pages of the docs site are the
+  guide for gadget authors; [Imports](https://docs.torchsnap.app/development/interfaces/imports/) has
+  every host API.
 - [com-example-template/README.md](../com-example-template/README.md) starts a new gadget with
   the SDK.

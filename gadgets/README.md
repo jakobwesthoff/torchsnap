@@ -48,7 +48,7 @@ debug build of the app loads it from there at its next start.
 
 - [com-example-template/README.md](com-example-template/README.md) walks through starting a new
   gadget.
-- [docs/api/gadget-development.md](../docs/api/gadget-development.md) is
+- The [gadget development](https://docs.torchsnap.app/development/) pages of the docs site are
   the guide for gadget authors.
 - [released-api/README.md](released-api/README.md#changing-the-gadget-api)
   explains what to do when you change the gadget API.

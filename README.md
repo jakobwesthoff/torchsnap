@@ -14,7 +14,7 @@ WebAssembly. Torchsnap runs on macOS (Apple silicon) and Linux (x86_64).
 - Download and install it from [torchsnap.app](https://torchsnap.app).
 - Learn how to use it on [docs.torchsnap.app](https://docs.torchsnap.app).
 - Write your own gadget with the
-  [Gadget Development Guide](docs/api/gadget-development.md).
+  [gadget development](https://docs.torchsnap.app/development/) pages.
 
 Want to build Torchsnap yourself or work on its code? The sections below
 show you how.

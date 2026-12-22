@@ -13,7 +13,7 @@ A gadget cannot say how the scrollbar of a scrolling `div`, a list or a grid in 
 
 ## Where it stands
 
-- A gadget sends its view as a tree of kit primitives (JSON, `gadgets/ui-kit/src/primitives.rs`), not as a WIT record. A new choice is a kit field, checked by the host (`gadgets/gadget-ui-host/src/primitive_check.rs`), drawn by the renderer (`crates/torchsnap-ui/src/primitive/`), documented in `docs/api/gadget-development.md` and the docs site. It is no WIT change.
+- A gadget sends its view as a tree of kit primitives (JSON, `gadgets/ui-kit/src/primitives.rs`), not as a WIT record. A new choice is a kit field, checked by the host (`gadgets/gadget-ui-host/src/primitive_check.rs`), drawn by the renderer (`crates/torchsnap-ui/src/primitive/`), documented on the docs site (https://docs.torchsnap.app/development/ui-kit/div/). It is no WIT change.
 - What a gadget can choose today: a scrolling `div` with `overflow: auto` follows the window's rule, with `overflow: scroll` its bar always shows. Lists and grids always follow the window's rule.
 - The window's rule (rounds 179 to 181, the package that follows them): the bar has a visibility of `FollowSystem`, `OnHover`, `Always` or `Never` in `torchsnap-ui`. The launcher draws its own lists and the gadget views in it with `OnHover`; Settings, the console and the update window follow macOS (`FollowSystem`). `Never` exists, but no window uses it yet.
 - What a gadget cannot say: "never a bar", for example for a row of chips that scrolls sideways, or anything else per scroll view.

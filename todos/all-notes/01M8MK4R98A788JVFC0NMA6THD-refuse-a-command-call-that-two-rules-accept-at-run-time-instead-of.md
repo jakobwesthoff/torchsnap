@@ -15,7 +15,7 @@ Found in the simplification review of 2026-11-29. ADR 0021 (WASM plugin command 
 - `gadgets/gadget-manifest/src/permissions/command.rs`: `validate_rules` calls `detect_command_rule_overlap` (around 418-440), `argv_shapes_can_overlap` (from 444), `fixed_compatible_with_rest_rule` (487-504), `unwrap_rest` (506-511) and `position_overlaps` (526-544), which returns `true` for any pair that involves a pattern. About 150 lines with their doc comments; 16 mentions in `command_tests.rs`; `PermissionError::OverlappingRules` in `error.rs:217`; two pinned texts in `crates/torchsnap-gadget-host/src/error_texts.rs` (`two_command_rules_that_can_accept_the_same_call`, `the_second_rule_carries_its_own_index`).
 - The runtime matcher already scans the rules: `crates/torchsnap-gadget-services/src/gadget_source/argv_matcher.rs`, `matches` "return the first rule that accepts", which is correct only because the manifest check ran.
 - The cost to an author: `gadgets/app-torchsnap-awake/manifest.toml` lines 20-41 explain that "an `enum` rule for the fixed status/stop scripts plus a `regex` rule for the parameterized start script cannot coexist. Everything is folded into one anchored alternation instead." The resulting rule is one regex of about 600 characters that the install review shows to the user.
-- Docs: ADR 0021 (lines 104-107: "If two rules accept the same `(binary, argv)`, the manifest fails to load"), `docs/api/gadget-development.md` (around 2561 and 3264).
+- Docs: ADR 0021 (lines 104-107: "If two rules accept the same `(binary, argv)`, the manifest fails to load"), https://docs.torchsnap.app/development/manifest/#overlap-detection.
 
 ## Why it is worth less than it costs
 

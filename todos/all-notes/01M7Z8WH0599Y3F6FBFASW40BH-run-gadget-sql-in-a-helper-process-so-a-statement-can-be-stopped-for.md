@@ -111,7 +111,7 @@ The generic mechanism took over the framing and codec, the start, handshake, kil
 2. `GuestDatabase` as a client of `Supervisor<Sql>`: give-up by kill, test helpers through `Program::test_binary`; worker thread, `GivenUpWorkers` and the host note removed; the app process stops installing the per-owner allocator (L).
 3. Helper stderr into the console; an unexpected exit traps and turns the gadget off (M).
 4. Quit and turn-off: close all helpers at once, kill at turn-off (S to M).
-5. Docs: a new ADR amending ADR 0045, which holds the SQL bounds and the given-up rule (the numbers 0118, 0119, 0080 and 0046 this step first named are gone since the ADR consolidation of 2026-12-05); author guide on given-up statements; CHANGELOG; torchsnap-docs note on `next`; delete this todo (M).
+5. Docs: a new ADR amending ADR 0045, which holds the SQL bounds and the given-up rule (the numbers 0118, 0119, 0080 and 0046 this step first named are gone since the ADR consolidation of 2026-12-05); the docs site's imports page (https://docs.torchsnap.app/development/interfaces/imports/#time-and-memory-limits) on given-up statements; CHANGELOG; torchsnap-docs note on `next`; delete this todo (M).
 
 ## Risks
 

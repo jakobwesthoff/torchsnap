@@ -315,8 +315,8 @@ the gadget's view in the result list's place, or says
 `<gadget>: this view is not available` for one the gadget does not list
 (ADR 0005). A `show-message` is the action's failure: the launcher shows
 `<entry title> failed: <text>` in its footer. The table of every entry
-point is in the author guide,
-[Effects](../api/gadget-development.md#effects).
+point is on the docs site,
+[Effects](https://docs.torchsnap.app/development/interfaces/exports/#effects).
 
 `view-request` carries `view`, `argument` and `query`; the
 launcher opens the view with the argument and the query (ADR 0005).
@@ -520,7 +520,7 @@ with more is refused. An image's `alt` is `{"text": ...}` or
 shown one to the newest name, 8 MiB per image and 32 MiB per session.
 
 The effects of a view's calls are judged by the call: see
-[What a view's calls may ask for](../api/gadget-development.md#what-a-views-calls-may-ask-for).
+[What a view's calls may ask for](https://docs.torchsnap.app/development/gadget-ui/views/#what-a-views-calls-may-ask-for).
 
 ## Requests
 

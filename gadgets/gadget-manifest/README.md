@@ -39,5 +39,5 @@ targets only. No gadget links it.
 - `src/lib.rs`: `Manifest`, `GadgetMeta` and `GadgetId`.
 - `src/error.rs`: the errors that word a refusal.
 - `tools/cargo-torchsnap/src/lib.rs`: a call site.
-- `docs/api/gadget-development.md`, "Manifest (`manifest.toml`)": every
+- The docs site's [Manifest](https://docs.torchsnap.app/development/manifest/) page: every
   table and key.

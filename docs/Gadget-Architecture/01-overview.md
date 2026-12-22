@@ -572,5 +572,5 @@ impl Gadget for MyGadget {
 define_gadget!(MyGadget);
 ```
 
-[`docs/api/gadget-development.md`](../api/gadget-development.md) is the
+The docs site's [gadget development](https://docs.torchsnap.app/development/) pages are the
 author's guide.

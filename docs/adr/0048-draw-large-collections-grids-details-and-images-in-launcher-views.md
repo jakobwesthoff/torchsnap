@@ -112,8 +112,8 @@ Keys and focus:
 ## Consequences
 
 - A gadget can send lists of any length and draw grids, details, images,
-  markdown and code; the author guide (`docs/api/gadget-development.md`)
-  describes them.
+  markdown and code; the docs site's
+  [Views](https://docs.torchsnap.app/development/gadget-ui/views/) page describes them.
 - A list's places the gadget has not sent yet show the list's
   `placeholder` tree until their excerpt arrives.
 - The first tree of a long collection is bounded by 1 000 nodes of rows,

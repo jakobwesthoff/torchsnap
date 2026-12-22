@@ -118,8 +118,8 @@ on it, so `just test-affected torchsnap-storage` runs their tests.
 
 ## Further reading
 
-- [docs/api/gadget-development.md](../../docs/api/gadget-development.md)
-  is the guide for gadget authors and shows the crate from their side.
+- The [Gadget UI](https://docs.torchsnap.app/development/gadget-ui/) pages of the docs site are
+  the guide for gadget authors and show the crate from their side.
 - [torchsnap-gadget-ui-host](../gadget-ui-host/README.md) reads and checks
   what this crate writes.
 - `src/matcher.rs` explains how a gadget's scores sort among the host's

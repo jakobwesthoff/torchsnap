@@ -54,15 +54,33 @@ The template is a member of the `gadgets/` workspace and takes the SDK
 by path, so it builds against the SDK it sits next to.
 
 ```sh
-just build-gadget template
-just test-gadget template
+just build-gadget com-example-template
+just test-gadget com-example-template
 ```
 
 A debug build of the app loads the gadgets under `gadgets/` without
 listing them in `gadgets/bundled.toml`. Only the ids in that file ship in
-the app. "From the template to a running gadget" in
-`docs/api/gadget-development.md` walks through a new gadget inside the
-repository.
+the app. A new gadget inside the repository starts from the template:
+
+1. Copy `gadgets/com-example-template/` to `gadgets/<your-id>/`.
+2. In `manifest.toml`, set `[gadget] id`, `name`, `description` and
+   `wasm` (the file the build copies the component to, such as
+   `mygadget_gadget.wasm`). In `Cargo.toml`, set `package.name` (such
+   as `mygadget-gadget`).
+3. Change `PREFIXES` in `src/lib.rs`. The template claims `tpl:`, and
+   once it is built (`just build-gadgets` and `just test` build every
+   gadget) it loads in a debug build too.
+4. Add `<your-id>` to the `members` list of `gadgets/Cargo.toml`.
+5. Run `just build-gadget <your-id>`.
+6. Start the debug app with `just start`, or quit and start it again
+   when it runs. The app reads the gadgets when it starts and loads a
+   new build only at the next start. A gadget it has not seen before is
+   switched on.
+
+In `gadgets/` the directory `gadgets/<your-id>/` wins over
+`gadgets/<your-id>.torchsnap`, so the app loads what the last
+`just build-gadget` wrote, even when an older archive of the gadget
+lies beside it.
 
 ## What it uses
 

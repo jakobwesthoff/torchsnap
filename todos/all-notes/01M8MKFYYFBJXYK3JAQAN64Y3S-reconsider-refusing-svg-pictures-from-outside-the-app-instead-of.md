@@ -31,7 +31,7 @@ Against that stands the hardest security code in the UI crate. Its safety rests 
 - A picture from outside the app that is an SVG is refused with one console record ("SVG icons are not supported; ship a PNG or WebP, or name a Heroicon") and draws the fallback icon. `svg_policy.rs`, its tests, `rasterise_untrusted_svg`, `MAX_SVG_NODES`, `MAX_UNTRUSTED_RASTER_SIDE` and `looks_like_svg` as a decode path go; `looks_like_svg` stays only to word the refusal.
 - The website metadata fetch prefers a pixel favicon and skips SVG ones.
 - Bundled gadgets are built from this repository; if one wants a vector icon, it names a Heroicon or ships a PNG rendered at build time.
-- The manifest rules and `docs/api/gadget-development.md` say which icon formats a gadget may ship. ADR 0043 (Rasterise untrusted SVG) gets an amending ADR.
+- The manifest rules and https://docs.torchsnap.app/development/manifest/#icons say which icon formats a gadget may ship. ADR 0043 (Rasterise untrusted SVG) gets an amending ADR.
 
 Alternative that keeps SVG for authors: rasterise an SVG icon to PNG when the gadget is packaged (`just build-gadget`, the SDK's tooling), on the author's machine, so the host only ever sees pixels. The policy then moves out of the app, or is not needed at all, as the author renders their own file.
 

@@ -2,8 +2,8 @@
 
 This page is for contributors to the Rust workspace at the repository
 root. The [README](../README.md#getting-started) has the four commands
-that set up a fresh checkout. Gadget authors read
-[`docs/api/gadget-development.md`](api/gadget-development.md).
+that set up a fresh checkout. Gadget authors read the
+[gadget development](https://docs.torchsnap.app/development/) pages of the docs site.
 
 ## Setting up a checkout
 

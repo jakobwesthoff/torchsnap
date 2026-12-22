@@ -102,7 +102,7 @@ subsystem *bans* opener-class binaries (`open`, `xdg-open`, `start`)
 at manifest parse, and redirects authors to `[permissions.opener]
 open-path = true` (the module doc of
 `gadgets/gadget-manifest/src/permissions/command.rs`, and the
-paragraph on opener-class binaries in `docs/api/gadget-development.md`). The sanctioned replacement for a banned-as-dangerous primitive
+paragraph on opener-class binaries on the docs site, https://docs.torchsnap.app/development/manifest/#opener). The sanctioned replacement for a banned-as-dangerous primitive
 therefore applies **no root constraint at all**. Meanwhile `command` itself offers a
 `path-under` argv constraint that canonicalizes an argument under a
 declared root. The safe path is less constrained than the thing it
@@ -191,7 +191,7 @@ model.
 - `docs/adr/0020-gate-opener-and-http-calls-by-manifest-allowlists-and-leave-a-gadget-s-own-assets-ungated.md`
   (the opener paragraph of its Decision: scheme allowlist, booleans that
   do not constrain paths, and why)
-- `docs/api/gadget-development.md` (the `[permissions.opener]` examples
+- https://docs.torchsnap.app/development/manifest/#opener (the `[permissions.opener]` examples
   with `open-path = true` and the opener-class binary paragraph; doc
   framing to correct)
 
