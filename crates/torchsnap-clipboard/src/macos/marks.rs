@@ -6,8 +6,7 @@
 //! extra pasteboard types following the conventions of nspasteboard.org:
 //! a type each for concealed, transient and auto-generated content, and
 //! `org.nspasteboard.source` holding the writing app's bundle identifier.
-//! Torchsnap marks its own pastes with a type of its own. The same rule
-//! as `torchsnap-platform`'s `MacClipboardOrigin`.
+//! Torchsnap marks its own pastes with a type of its own.
 
 use crate::marks::OWN_WRITE_TYPE;
 use crate::{ContentOrigin, WriteMarks};

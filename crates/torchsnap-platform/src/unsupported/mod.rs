@@ -14,7 +14,6 @@ mod appearance;
 mod application_lookup;
 mod bundle;
 mod clipboard;
-mod clipboard_origin;
 mod dark_mode;
 mod disc_drive;
 mod downloads;

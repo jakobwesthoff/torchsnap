@@ -42,7 +42,7 @@ use torchsnap_base::error::SharedError;
 use torchsnap_base::runtime;
 use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore, SettingsInit, SettingsStore};
-use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin;
+use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
 use torchsnap_builtin_gadgets::ports::installed_apps::{
     DiscoveredApp, InstalledApps, InstalledAppsError,
 };
@@ -58,6 +58,9 @@ use torchsnap_gadget_host::gadget_loader;
 use torchsnap_gadget_host::settings_dispatch::spawn_settings_dispatch;
 use torchsnap_gadget_host::{GadgetHost, ProvisioningContext};
 use torchsnap_gadget_runtime::manifest::GadgetId;
+use torchsnap_gadget_services::host_api::clipboard::{
+    ClipContent, OnChange, WatchHandle, WriteMarks,
+};
 use torchsnap_gadget_services::host_api::commands::types::SearchMessage;
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::{
@@ -92,17 +95,13 @@ impl InstalledApps for NoDesktop {
     }
 }
 
-impl ClipboardOrigin for NoDesktop {
-    fn is_sensitive(&self) -> bool {
-        false
+impl SystemClipboard for NoDesktop {
+    fn watch(&self, _on_change: OnChange) -> anyhow::Result<WatchHandle> {
+        Ok(WatchHandle::new(|| {}))
     }
 
-    fn is_self_written(&self) -> bool {
-        false
-    }
-
-    fn ownership_marker_type(&self) -> Option<&str> {
-        None
+    fn write(&self, _contents: Vec<ClipContent>, _marks: &WriteMarks) -> anyhow::Result<()> {
+        anyhow::bail!("a process without a desktop has no clipboard")
     }
 }
 
@@ -416,7 +415,7 @@ fn main() -> anyhow::Result<()> {
         &context,
         NoDesktop,
         NoDesktop,
-        NoDesktop,
+        Arc::new(NoDesktop),
         Arc::new(NoDesktop),
     );
     let source_registry = torchsnap_gadget_services::gadget_source::source_registry::new_registry();

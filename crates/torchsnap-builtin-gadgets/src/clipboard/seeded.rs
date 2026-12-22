@@ -7,9 +7,8 @@
 //
 // The clipboard gadget over a history that was written before the
 // gadget started, for pictures and tests that need a history without a
-// system clipboard to copy from. The gadget watches nothing: the system
-// clipboard of the machine that renders a picture would otherwise put
-// whatever its user copies meanwhile into the history.
+// copy for each entry. The caller passes a clipboard that no user copies
+// to, or a copy made meanwhile would show in the picture.
 // =========================================================
 
 use std::sync::Arc;
@@ -20,7 +19,7 @@ use torchsnap_storage::SqlValue;
 
 use super::formats::Capture;
 use super::storage::SharedState;
-use super::{ClipboardGadget, ClipboardOrigin, ProvisionedCaps};
+use super::{ClipboardGadget, ProvisionedCaps, SystemClipboard};
 
 /// One entry of a seeded history.
 pub struct SeededEntry {
@@ -32,17 +31,15 @@ pub struct SeededEntry {
 }
 
 impl ClipboardGadget {
-    /// The gadget with `entries` in its history once it is enabled. It
-    /// watches no system clipboard and runs no retention cleanup.
+    /// The gadget with `entries` in its history once it is enabled.
     pub fn seeded(
         caps: Arc<ProvisionedCaps>,
-        platform: impl ClipboardOrigin + 'static,
+        clipboard: Arc<dyn SystemClipboard>,
         entries: Vec<SeededEntry>,
     ) -> Self {
         Self {
-            open_clipboard: || Ok(None),
             seed: entries,
-            ..Self::new(caps, platform)
+            ..Self::new(caps, clipboard)
         }
     }
 }

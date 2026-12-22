@@ -5,75 +5,31 @@
 // =========================================================
 // Clipboard Watcher
 //
-// Background handler that responds to clipboard changes,
-// captures all available formats, stores the entry, and tells
-// the open histories so they reload.
+// What a clipboard change becomes in the history. The system
+// clipboard calls `record_change` on its own thread.
 // =========================================================
 
-use std::sync::Arc;
-use std::sync::Mutex;
-
 use anyhow::{Context as _, Result};
-use clipboard_rs::{ClipboardContext, ClipboardHandler};
-
-use crate::ports::clipboard::ClipboardOrigin;
+use torchsnap_gadget_services::host_api::clipboard::ClipboardChange;
 use torchsnap_gadget_services::host_api::views::ViewHost;
 
-use super::WatcherLifecycle;
-use super::formats;
+use super::formats::Capture;
 use super::storage::SharedState;
 use super::view::{HistoryMsg, HistoryView};
 
-// =========================================================
-// WatcherHandler
-// =========================================================
-
-/// Clipboard change handler passed to clipboard-rs.
-///
-/// On each change: checks platform flags (self-written,
-/// sensitive), extracts all formats via `formats::extract_all_formats`,
-/// stores the entry, and tells the open histories.
-pub struct WatcherHandler {
-    pub platform: Arc<dyn ClipboardOrigin>,
-    pub state: Arc<SharedState>,
-    pub views: Arc<ViewHost<HistoryView>>,
-    pub shutdown: Arc<Mutex<WatcherLifecycle>>,
-    pub clipboard: ClipboardContext,
-}
-
-impl ClipboardHandler for WatcherHandler {
-    fn on_clipboard_change(&mut self) {
-        // Check if the watcher has been stopped (disabled or
-        // app shutting down).
-        {
-            let lc = self.shutdown.lock().expect("lifecycle not poisoned");
-            if !lc.running || lc.app_shutting_down {
-                return;
-            }
-        }
-
-        // Skip our own writes and sensitive content (e.g.,
-        // password manager entries).
-        if self.platform.is_self_written() || self.platform.is_sensitive() {
-            return;
-        }
-
-        if let Err(e) = self.process_clipboard_change() {
-            log::warn!("clipboard: process change failed: {e:#}");
-        }
+/// Store `change` in the history, unless it is Torchsnap's own paste or an
+/// app marked it as concealed, as a password manager does.
+pub(super) fn record_change(
+    change: ClipboardChange,
+    state: &SharedState,
+    views: &ViewHost<HistoryView>,
+) {
+    if change.origin.own_write || change.origin.concealed {
+        return;
     }
-}
-
-impl WatcherHandler {
-    fn process_clipboard_change(&mut self) -> Result<()> {
-        let result = formats::extract_all_formats(&self.clipboard);
-
-        // Nothing captured — skip.
-        if result.contents.is_empty() {
-            return Ok(());
-        }
-
-        store_capture(&self.state, &result, &self.views)
+    let capture = Capture::new(change.contents, change.origin.source_app);
+    if let Err(error) = store_capture(state, &capture, views) {
+        log::warn!("clipboard: process change failed: {error:#}");
     }
 }
 
@@ -81,7 +37,7 @@ impl WatcherHandler {
 /// same content to the top, and tell the open histories either way.
 pub(super) fn store_capture(
     state: &SharedState,
-    capture: &formats::Capture,
+    capture: &Capture,
     views: &ViewHost<HistoryView>,
 ) -> Result<()> {
     let id = ulid::Ulid::generate().to_string().to_lowercase();

@@ -34,7 +34,7 @@ pub fn register_builtin_gadgets(
     app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
     settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
     + 'static,
-    clipboard: impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin + 'static,
+    clipboard: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard>,
     system_actions: std::sync::Arc<
         dyn torchsnap_builtin_gadgets::ports::system_actions::SystemActions,
     >,
@@ -59,7 +59,7 @@ fn register_builtin_gadgets_on(
     app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
     settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
     + 'static,
-    clipboard: impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin + 'static,
+    clipboard: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard>,
     system_actions: std::sync::Arc<
         dyn torchsnap_builtin_gadgets::ports::system_actions::SystemActions,
     >,

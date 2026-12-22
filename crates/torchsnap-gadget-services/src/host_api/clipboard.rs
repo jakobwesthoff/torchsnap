@@ -5,4 +5,6 @@
 //! The types of a clipboard change, which the host and the gadgets hand
 //! each other. The backends stay with the platform.
 
-pub use torchsnap_clipboard::{ClipContent, ClipFormat};
+pub use torchsnap_clipboard::{
+    ClipContent, ClipFormat, ClipboardChange, ContentOrigin, OnChange, WatchHandle, WriteMarks,
+};

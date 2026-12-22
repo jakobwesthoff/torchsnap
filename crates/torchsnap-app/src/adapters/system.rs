@@ -3,57 +3,36 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The platform's answers to the questions core asks of the system, other
-//! than the discoveries: what the pasteboard says about its content, where
+//! than the discoveries: the clipboard of the clipboard history, where
 //! an application lives and what its icon looks like, and which system
 //! actions exist and running them. Core defines the traits
-//! (`ClipboardOrigin`, `AppLookup`, `SystemActions`) and this module
+//! (`SystemClipboard`, `AppLookup`, `SystemActions`) and this module
 //! implements them over the services of `torchsnap-platform`.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use image::DynamicImage;
-use torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin as GadgetClipboardOrigin;
+use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
 use torchsnap_builtin_gadgets::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_gadget_services::images::icons::AppLookup;
 use torchsnap_platform::{
-    ApplicationLookup, ClipboardOrigin, ContentOrigin, DarkMode, DiscDrive, Features, Icons,
-    Platform, ScreenSaver, Trash, UserSession,
+    ApplicationLookup, ClipContent, Clipboard, DarkMode, DiscDrive, Features, Icons, OnChange,
+    Platform, ScreenSaver, Trash, UserSession, WatchHandle, WriteMarks,
 };
 
 use super::discovery::file_icon;
 
-/// The clipboard origin of the clipboard gadget.
-pub struct PlatformClipboardOrigin {
-    origin: Arc<dyn ClipboardOrigin>,
-}
+/// The system clipboard of the clipboard gadget.
+pub struct PlatformClipboard(pub Arc<dyn Clipboard>);
 
-impl PlatformClipboardOrigin {
-    pub fn new(origin: Arc<dyn ClipboardOrigin>) -> Self {
-        Self { origin }
+impl SystemClipboard for PlatformClipboard {
+    fn watch(&self, on_change: OnChange) -> anyhow::Result<WatchHandle> {
+        Ok(self.0.watch(on_change)?)
     }
 
-    /// The marks of the content now on the clipboard. A clipboard that
-    /// cannot say counts as unmarked, so the watcher records the change.
-    fn current(&self) -> ContentOrigin {
-        self.origin.current().unwrap_or_else(|error| {
-            log::debug!("cannot read the clipboard's marks: {error}");
-            ContentOrigin::default()
-        })
-    }
-}
-
-impl GadgetClipboardOrigin for PlatformClipboardOrigin {
-    fn is_sensitive(&self) -> bool {
-        self.current().concealed
-    }
-
-    fn is_self_written(&self) -> bool {
-        self.current().own_write
-    }
-
-    fn ownership_marker_type(&self) -> Option<&str> {
-        self.origin.own_write_type()
+    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> anyhow::Result<()> {
+        Ok(self.0.write(contents, marks)?)
     }
 }
 

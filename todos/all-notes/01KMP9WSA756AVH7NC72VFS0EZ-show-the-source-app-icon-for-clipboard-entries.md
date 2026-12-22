@@ -8,9 +8,11 @@ status: needs-discussion
 
 The clipboard history list shows an icon per entry that reflects the content type (text, image, file and so on), not the app the content came from. Jakob asked on 2026-12-12 to record and use the source app.
 
-## What the platform gives
+## What the history has
 
-`ClipboardOrigin::current()` of `torchsnap-platform` answers `ContentOrigin::source_app`: on macOS the bundle identifier the writing app put into the nspasteboard.org type `org.nspasteboard.source` (`crates/torchsnap-platform/src/macos/clipboard_origin.rs`). That is an opt-in convention and most apps do not set it.
+A clipboard change carries `ContentOrigin::source_app` (`crates/torchsnap-clipboard/src/lib.rs`): on macOS the bundle identifier the writing app put into the nspasteboard.org type `org.nspasteboard.source`. That is an opt-in convention and most apps do not set it. On Linux it is always `None`, as neither X11 nor data-control names the app.
+
+The history stores the value in the column `source_app` of `clipboard_entries` (`MIGRATION_002` in `crates/torchsnap-builtin-gadgets/src/clipboard/schema.rs`); a repeated copy replaces it. Nothing reads the column yet.
 
 ## Open questions
 
@@ -19,7 +21,6 @@ The clipboard history list shows an icon per entry that reflects the content typ
 
 ## Implementation outline
 
-- The gadget's port `ClipboardOrigin` (`crates/torchsnap-builtin-gadgets/src/ports/clipboard.rs`) passes the source app on; the watcher (`WatcherHandler` in `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`) reads it with the self-written and sensitive checks it makes already.
-- Store the bundle identifier with the entry in the clipboard's `SqlStorage` database (a migration after `MIGRATION_001` in `schema.rs`).
+- `search_history` and `load_full_entry` (`crates/torchsnap-builtin-gadgets/src/clipboard/storage.rs`) select the column.
 - Show it with the `Icon::AppIcon(bundle_id)` variant of the ui kit (`gadgets/ui-kit/src/icon.rs`, ADR 0014), which the host resolves to the app's icon through the icon cache. The row's icon is chosen in `crates/torchsnap-builtin-gadgets/src/clipboard/view.rs` (`format_icon`).
 - Fall back to the content-type icon when no source app is known.

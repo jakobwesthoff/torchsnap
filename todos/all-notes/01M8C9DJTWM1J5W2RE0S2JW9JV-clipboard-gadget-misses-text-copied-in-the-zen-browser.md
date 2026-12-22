@@ -22,19 +22,20 @@ Firefox adds types of its own), so the mix of types is the first
 suspect. Places in the rewrite where a change can be dropped:
 
 - `crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`,
-  `WatcherHandler::on_clipboard_change`: the change is skipped when
-  `is_sensitive()` or `is_self_written()` answers yes. Both are type
-  checks in `crates/torchsnap-app/src/adapters/system.rs`
-  (`PasteboardMarks`): `org.nspasteboard.ConcealedType` and
-  `app.torchsnap.clipboard-self-write`. If the browser sets the concealed
-  type on an ordinary copy, the entry is dropped without a log line.
-- `crates/torchsnap-builtin-gadgets/src/clipboard/formats.rs`,
-  `extract_all_formats`: reads text, HTML, RTF, files and image through
-  `clipboard-rs`. A format whose read fails is left out silently. Only
-  when nothing is captured is the change dropped, also without a log
-  line.
-- `process_clipboard_change` logs a warning when storing fails, so the
-  app log of a failing copy tells this case apart from the two above.
+  `record_change`: a change with `own_write` or `concealed` is skipped
+  without a log line. Both are type checks in
+  `crates/torchsnap-clipboard/src/macos/marks.rs`:
+  `app.torchsnap.clipboard-self-write` and
+  `org.nspasteboard.ConcealedType`. If the browser sets the concealed
+  type on an ordinary copy, the entry is dropped.
+- `crates/torchsnap-clipboard/src/macos/mod.rs`, `watch_loop`: reads
+  text, HTML, RTF, files and image through `clipboard-rs`. A change none
+  of whose formats could be read is dropped with a debug log line.
+- `record_change` logs a warning when storing fails, so the app log of a
+  failing copy tells this case apart from the two above.
+
+The bug was seen with the watcher before `torchsnap-clipboard`; whether
+that crate's watch still misses the copy has not been tried.
 
 The release 0.16 (Tauri) has the same concealed-type filter
 (`src-tauri/src/platform/macos/clipboard.rs` at tag `v0.16.0`; the

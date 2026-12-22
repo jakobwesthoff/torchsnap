@@ -13,6 +13,9 @@ use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_runtime::manifest::prefix_rules::PrefixContext;
 use torchsnap_gadget_services::gadget_source::source::GadgetSourceKind;
 use torchsnap_gadget_services::gadget_source::source_registry::new_registry;
+use torchsnap_gadget_services::host_api::clipboard::{
+    ClipContent, OnChange, WatchHandle, WriteMarks,
+};
 use torchsnap_gadget_services::host_api::frecency::FrecencyStore;
 use torchsnap_gadget_services::host_api::host::testing::RecordingHost;
 use torchsnap_gadget_services::images::icons::IconCache;
@@ -55,20 +58,16 @@ impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps for NoApps 
     }
 }
 
-/// Registration needs a clipboard platform and a script runner too.
+/// Registration needs a clipboard and a script runner too.
 struct NoSystem;
 
-impl torchsnap_builtin_gadgets::ports::clipboard::ClipboardOrigin for NoSystem {
-    fn is_sensitive(&self) -> bool {
-        false
+impl torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard for NoSystem {
+    fn watch(&self, _on_change: OnChange) -> anyhow::Result<WatchHandle> {
+        Ok(WatchHandle::new(|| {}))
     }
 
-    fn is_self_written(&self) -> bool {
-        false
-    }
-
-    fn ownership_marker_type(&self) -> Option<&str> {
-        None
+    fn write(&self, contents: Vec<ClipContent>, _marks: &WriteMarks) -> anyhow::Result<()> {
+        anyhow::bail!("no paste expected, got {contents:?}")
     }
 }
 
@@ -347,7 +346,7 @@ fn the_native_gadgets_register_as_builtin() {
         &fixture.context,
         NoApps,
         NoPanes,
-        NoSystem,
+        Arc::new(NoSystem),
         Arc::new(NoSystem),
     );
 
@@ -384,7 +383,7 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
         &fixture.context,
         NoApps,
         NoPanes,
-        NoSystem,
+        Arc::new(NoSystem),
         Arc::new(NoSystem),
     );
     let mut ids: Vec<GadgetId> = fixture.host.gadget_sources().keys().cloned().collect();
@@ -415,7 +414,7 @@ fn clipboard_is_registered_on_macos_and_left_out_on_linux() {
             &fixture.context,
             NoApps,
             NoPanes,
-            NoSystem,
+            Arc::new(NoSystem),
             Arc::new(NoSystem),
         );
 
@@ -468,7 +467,7 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
         &context,
         NoApps,
         NoPanes,
-        NoSystem,
+        Arc::new(NoSystem),
         Arc::new(NoSystem),
     );
 
@@ -518,7 +517,7 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
         &context,
         NoApps,
         NoPanes,
-        NoSystem,
+        Arc::new(NoSystem),
         Arc::new(NoSystem),
     );
 
@@ -572,7 +571,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
         &context,
         NoApps,
         NoPanes,
-        NoSystem,
+        Arc::new(NoSystem),
         Arc::new(NoSystem),
     );
 

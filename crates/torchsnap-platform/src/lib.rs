@@ -188,18 +188,6 @@ pub trait Clipboard: Send + Sync {
     fn hand_off(&self, _limit: Duration) {}
 }
 
-/// Where the content on the clipboard comes from. The clipboard history
-/// asks on every change, from its watcher thread.
-pub trait ClipboardOrigin: Send + Sync {
-    /// The marks of the content now on the clipboard.
-    fn current(&self) -> PlatformResult<ContentOrigin>;
-
-    /// The data type Torchsnap writes, without data, along with the content
-    /// it pastes, so [`ContentOrigin::own_write`] recognises its own write.
-    /// `None` where the clipboard has no such type.
-    fn own_write_type(&self) -> Option<&'static str>;
-}
-
 /// Where a downloaded file came from, as the system recorded it when the
 /// file was downloaded. Each part is optional, as browsers record what
 /// they know.
@@ -819,7 +807,6 @@ pub struct Platform {
     pub features: Features,
     pub opener: Arc<dyn Opener>,
     pub clipboard: Arc<dyn Clipboard>,
-    pub clipboard_origin: Arc<dyn ClipboardOrigin>,
     pub downloads: Arc<dyn Downloads>,
     pub login_item: Arc<dyn LoginItem>,
     pub appearance: Arc<dyn SystemAppearance>,
@@ -861,7 +848,6 @@ impl Platform {
             features: Features::NONE,
             opener: unsupported.clone(),
             clipboard: unsupported.clone(),
-            clipboard_origin: unsupported.clone(),
             downloads: unsupported.clone(),
             login_item: unsupported.clone(),
             appearance: unsupported.clone(),

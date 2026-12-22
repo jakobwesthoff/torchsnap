@@ -7906,7 +7906,6 @@ dependencies = [
  "anyhow",
  "blake3",
  "chrono",
- "clipboard-rs",
  "flate2",
  "image",
  "log",

@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! Tests of the history view through core's `ViewHost`, on a database in a
-//! temporary directory and with a writer that records the pastes.
+//! temporary directory and a clipboard that records the pastes.
 
 use std::sync::Mutex as StdMutex;
 use std::sync::atomic::Ordering;
@@ -20,6 +20,7 @@ use super::*;
 use crate::clipboard::formats::Capture;
 use crate::clipboard::preview::{Deadline, Decode, Previews, read_preview};
 use crate::clipboard::schema::ID;
+use crate::clipboard::test_rig::FakeClipboard;
 use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_gadget_services::host_api::views::{
     ErasedUi, HostView, NativeReply, OpenView, SessionId, UiEvent,
@@ -29,39 +30,6 @@ use torchsnap_storage::SqlValue;
 
 const ONE: SessionId = SessionId(1);
 
-/// A platform that marks what it writes, as the macOS one does.
-struct MarkingClipboard;
-
-impl ClipboardOrigin for MarkingClipboard {
-    fn is_sensitive(&self) -> bool {
-        false
-    }
-
-    fn is_self_written(&self) -> bool {
-        false
-    }
-
-    fn ownership_marker_type(&self) -> Option<&str> {
-        Some("test.marker")
-    }
-}
-
-struct QuietClipboard;
-
-impl ClipboardOrigin for QuietClipboard {
-    fn is_sensitive(&self) -> bool {
-        false
-    }
-
-    fn is_self_written(&self) -> bool {
-        false
-    }
-
-    fn ownership_marker_type(&self) -> Option<&str> {
-        None
-    }
-}
-
 /// The history view over a fresh database, with the pastes it writes and
 /// the notifies it sends recorded.
 struct Rig {
@@ -69,7 +37,7 @@ struct Rig {
     state: Arc<SharedState>,
     cell: StateCell,
     bring_to_front: Arc<AtomicBool>,
-    pasted: Arc<StdMutex<Vec<Vec<ClipboardContent>>>>,
+    clipboard: Arc<FakeClipboard>,
     notified: StdMutex<mpsc::Receiver<String>>,
     book: Arc<PreviewBook>,
     pool: &'static ImagePool,
@@ -96,23 +64,17 @@ fn rig() -> Rig {
 }
 
 fn rig_with(decode: Decode, deadline: Deadline) -> Rig {
-    rig_on(decode, deadline, Arc::new(QuietClipboard))
-}
-
-fn rig_on(decode: Decode, deadline: Deadline, platform: Arc<dyn ClipboardOrigin>) -> Rig {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = Arc::new(SharedState::open(dir.path()).expect("a fresh temp dir holds a database"));
     let cell: StateCell = Arc::new(std::sync::Mutex::new(Some(Arc::clone(&state))));
     let bring_to_front = Arc::new(AtomicBool::new(true));
-    let pasted: Arc<StdMutex<Vec<Vec<ClipboardContent>>>> = Arc::default();
-    let into = Arc::clone(&pasted);
+    let clipboard = Arc::new(FakeClipboard::default());
     let pool = private_pool();
     let book = Arc::new(PreviewBook::default());
     let host = ClipboardViews::host(
         Arc::clone(&cell),
         Arc::clone(&bring_to_front),
-        platform,
-        Arc::new(move |contents| into.lock().unwrap().push(contents)),
+        Arc::clone(&clipboard) as Arc<dyn SystemClipboard>,
         Previews::new(pool, decode, deadline),
         Arc::clone(&book),
     );
@@ -129,7 +91,7 @@ fn rig_on(decode: Decode, deadline: Deadline, platform: Arc<dyn ClipboardOrigin>
         state,
         cell,
         bring_to_front,
-        pasted,
+        clipboard,
         notified: StdMutex::new(notified),
         book,
         pool,
@@ -1502,21 +1464,26 @@ fn a_row_shows_its_text_on_one_line_from_the_first_visible_character() {
 // ----- the actions ----------------------------------------------------------
 
 #[test]
-fn paste_writes_the_entry_back_brings_it_to_the_front_and_dismisses() {
+fn paste_writes_every_format_back_brings_the_entry_to_the_front_and_dismisses() {
     let rig = rig();
-    rig.store_text("old", "apple", "2026-11-01T10:00:00.000Z");
+    let contents = [
+        ClipContent::Html("<b>apple</b>".to_owned()),
+        ClipContent::Text("apple".to_owned()),
+    ];
+    rig.store("old", "apple", &contents, "2026-11-01T10:00:00.000Z");
     rig.store_text("new", "banana", "2026-11-01T11:00:00.000Z");
     rig.open("");
 
     let reply = rig.update(&[action(&HistoryMsg::Paste("old".into()))]);
 
     assert_eq!(reply.effects, [Effect::Dismiss]);
-    let pasted = std::mem::take(&mut *rig.pasted.lock().unwrap());
-    assert_eq!(pasted.len(), 1);
-    assert!(
-        matches!(&pasted[0][..], [ClipboardContent::Text(text)] if text == "apple"),
-        "{:?}",
-        pasted[0].len()
+    let own_write = WriteMarks {
+        own_write: true,
+        ..WriteMarks::default()
+    };
+    assert_eq!(
+        *rig.clipboard.written.lock().unwrap(),
+        [(contents.to_vec(), own_write)]
     );
     let notified = rig.take_notified();
     assert_eq!(notified, [UiEvent::Message(changed())]);
@@ -1534,7 +1501,7 @@ fn paste_without_bring_to_front_keeps_the_order_and_notifies_nobody() {
     let reply = rig.update(&[action(&HistoryMsg::Paste("old".into()))]);
 
     assert_eq!(reply.effects, [Effect::Dismiss]);
-    assert_eq!(rig.pasted.lock().unwrap().len(), 1);
+    assert_eq!(rig.clipboard.written.lock().unwrap().len(), 1);
     assert!(rig.take_notified().is_empty());
     assert_eq!(
         rig.state.search_history(None).expect("history")[0].id,
@@ -1558,48 +1525,28 @@ fn a_failed_paste_says_so_and_keeps_the_launcher() {
         panic!("one message, got {:?}", reply.effects);
     };
     assert!(text.starts_with("Copying the entry failed: "), "{text}");
-    assert!(rig.pasted.lock().unwrap().is_empty());
+    assert!(rig.clipboard.written.lock().unwrap().is_empty());
 }
 
 #[test]
-fn paste_adds_the_platforms_ownership_marker_after_the_contents() {
-    let rig = rig_on(Arc::new(read_preview), never(), Arc::new(MarkingClipboard));
-    rig.store_text("e1", "apple", "2026-11-01T10:00:00.000Z");
+fn a_paste_the_clipboard_refuses_says_so_and_moves_nothing() {
+    let rig = rig();
+    rig.store_text("old", "apple", "2026-11-01T10:00:00.000Z");
+    rig.store_text("new", "banana", "2026-11-01T11:00:00.000Z");
     rig.open("");
+    rig.clipboard.broken.store(true, Ordering::SeqCst);
 
-    let reply = rig.update(&[action(&HistoryMsg::Paste("e1".into()))]);
+    let reply = rig.update(&[action(&HistoryMsg::Paste("old".into()))]);
 
-    assert_eq!(reply.effects, [Effect::Dismiss]);
-    let pasted = std::mem::take(&mut *rig.pasted.lock().unwrap());
-    assert_eq!(pasted.len(), 1);
-    assert!(
-        matches!(
-            &pasted[0][..],
-            [ClipboardContent::Text(text), ClipboardContent::Other(format, bytes)]
-                if text == "apple" && format == "test.marker" && bytes.is_empty()
-        ),
-        "{} items",
-        pasted[0].len()
+    let [Effect::ShowMessage(text)] = &reply.effects[..] else {
+        panic!("one message, got {:?}", reply.effects);
+    };
+    assert_eq!(text, "Copying the entry failed: no clipboard here");
+    assert!(rig.take_notified().is_empty());
+    assert_eq!(
+        rig.state.search_history(None).expect("history")[0].id,
+        "new"
     );
-}
-
-/// An entry whose formats the clipboard cannot take back leaves the
-/// clipboard as it is, and so no marker is written either.
-#[test]
-fn paste_of_an_entry_without_contents_writes_nothing_and_dismisses() {
-    let rig = rig_on(Arc::new(read_preview), never(), Arc::new(MarkingClipboard));
-    rig.store(
-        "broken",
-        "Image (1x1)",
-        &[ClipContent::Image(b"not a picture".to_vec())],
-        "2026-11-01T10:00:00.000Z",
-    );
-    rig.open("");
-
-    let reply = rig.update(&[action(&HistoryMsg::Paste("broken".into()))]);
-
-    assert_eq!(reply.effects, [Effect::Dismiss]);
-    assert!(rig.pasted.lock().unwrap().is_empty());
 }
 
 #[test]

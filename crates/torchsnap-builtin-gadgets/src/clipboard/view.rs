@@ -22,20 +22,17 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::thread;
 
 use anyhow::{Context as _, Result};
-use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext};
 use serde::{Deserialize, Serialize};
 use torchsnap_gadget_ui::ui::{self, Fact, FactValue, primitives};
 use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
 use torchsnap_ui_kit::{Action, Actions, Icon};
 
-use crate::ports::clipboard::ClipboardOrigin;
-use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
+use crate::ports::clipboard::SystemClipboard;
+use torchsnap_gadget_services::host_api::clipboard::{ClipFormat, WriteMarks};
 use torchsnap_gadget_services::host_api::views::ViewHost;
 
-use super::formats::clipboard_rs_contents;
 use super::preview::{Preview, PreviewJob, Previews};
 use super::schema::{
     ClipboardHistoryEntry, ClipboardListEntry, FormatData, MAX_DISPLAY_TEXT_CHARS,
@@ -45,9 +42,6 @@ use super::storage::SharedState;
 /// The gadget's state while it runs: `enable()` fills it, `disable()`
 /// empties it.
 pub(super) type StateCell = Arc<Mutex<Option<Arc<SharedState>>>>;
-
-/// Puts contents on the system clipboard. Tests record them instead.
-pub(super) type Writer = Arc<dyn Fn(Vec<ClipboardContent>) + Send + Sync>;
 
 /// The most file facts a files detail lists; it counts the rest below
 /// them.
@@ -158,9 +152,7 @@ impl PreviewBook {
 pub struct ClipboardViews {
     state: StateCell,
     bring_to_front: Arc<AtomicBool>,
-    /// Gives a paste the marker that keeps the watcher from recording it.
-    platform: Arc<dyn ClipboardOrigin>,
-    write: Writer,
+    clipboard: Arc<dyn SystemClipboard>,
     previews: Previews,
     book: Arc<PreviewBook>,
     /// The host that holds these views, for `notify_all`.
@@ -172,8 +164,7 @@ impl ClipboardViews {
     pub(super) fn host(
         state: StateCell,
         bring_to_front: Arc<AtomicBool>,
-        platform: Arc<dyn ClipboardOrigin>,
-        write: Writer,
+        clipboard: Arc<dyn SystemClipboard>,
         previews: Previews,
         book: Arc<PreviewBook>,
     ) -> Arc<ViewHost<HistoryView>> {
@@ -181,8 +172,7 @@ impl ClipboardViews {
             ViewHost::new(Arc::new(ClipboardViews {
                 state,
                 bring_to_front,
-                platform,
-                write,
+                clipboard,
                 previews,
                 book,
                 host: host.clone(),
@@ -243,45 +233,22 @@ impl ClipboardViews {
     }
 
     /// Put the entry `id` back on the clipboard. With "Bring to front on
-    /// paste" the entry moves to the top of the history: the ownership
-    /// marker keeps the watcher from recording the paste, so its own
-    /// dedup would never bump the entry.
+    /// paste" the entry moves to the top of the history: the own-write
+    /// mark keeps the watcher from recording the paste, so its own dedup
+    /// would never bump the entry.
     fn paste(&self, id: &str) -> Result<()> {
         let state = self.state()?;
-        let stored = state.load_contents(id)?;
+        let own_write = WriteMarks {
+            own_write: true,
+            ..WriteMarks::default()
+        };
+        self.clipboard.write(state.load_contents(id)?, &own_write)?;
         if self.bring_to_front.load(Ordering::Relaxed) {
             state.touch_entry(id).context("touch pasted entry")?;
             self.changed();
         }
-        let mut contents = clipboard_rs_contents(&stored);
-        if contents.is_empty() {
-            return Ok(());
-        }
-        if let Some(marker_type) = self.platform.ownership_marker_type() {
-            contents.push(ClipboardContent::Other(marker_type.to_owned(), Vec::new()));
-        }
-        (self.write)(contents);
         Ok(())
     }
-}
-
-/// Writes to the system clipboard on a thread of its own, so the view's
-/// call returns before the pasteboard has taken a large entry.
-pub(super) fn system_writer() -> Writer {
-    Arc::new(|contents| {
-        thread::spawn(move || {
-            let ctx = match ClipboardContext::new() {
-                Ok(ctx) => ctx,
-                Err(e) => {
-                    log::warn!("clipboard: create context for paste: {e}");
-                    return;
-                }
-            };
-            if let Err(e) = ctx.set(contents) {
-                log::warn!("clipboard: write to clipboard: {e}");
-            }
-        });
-    })
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

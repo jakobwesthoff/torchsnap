@@ -2,56 +2,20 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
+use super::test_rig::{FakeClipboard, caps_in};
 use super::*;
-use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_gadget_manifest::test_support::gid;
-use torchsnap_gadget_services::caps::PathResolverCap;
 use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 
-struct QuietClipboard;
-
-impl ClipboardOrigin for QuietClipboard {
-    fn is_sensitive(&self) -> bool {
-        false
-    }
-
-    fn is_self_written(&self) -> bool {
-        false
-    }
-
-    fn ownership_marker_type(&self) -> Option<&str> {
-        None
-    }
+fn gadget_with_data_dir(data_dir: &std::path::Path) -> ClipboardGadget {
+    gadget_over(data_dir, &Arc::default())
 }
 
-/// Caps with only the path resolver, so `gadget-data` points at
-/// `data_dir`. The settings cap needs a settings store and is left
-/// out, which limits these tests to paths that fail or finish
-/// before reading settings.
-fn gadget_with_data_dir(data_dir: &std::path::Path) -> ClipboardGadget {
-    let paths = GadgetPaths {
-        platform: Arc::new(PlatformPaths {
-            home: data_dir.join("home"),
-            xdg_config: data_dir.join("config"),
-            xdg_data: data_dir.join("data"),
-        }),
-        gadget_data: data_dir.to_path_buf(),
-        gadget_archive: data_dir.join("archive"),
-    };
-    let caps = ProvisionedCaps {
-        opener: None,
-        http: None,
-        filesystem: None,
-        command: None,
-        clipboard: None,
-        sql_storage: None,
-        website_metadata: None,
-        icon_cache: None,
-        settings: None,
-        frecency: None,
-        path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(paths)))),
-    };
-    ClipboardGadget::new(Arc::new(caps), QuietClipboard)
+fn gadget_over(data_dir: &std::path::Path, clipboard: &Arc<FakeClipboard>) -> ClipboardGadget {
+    ClipboardGadget::new(
+        caps_in(data_dir),
+        Arc::clone(clipboard) as Arc<dyn SystemClipboard>,
+    )
 }
 
 fn opened_state(data_dir: &std::path::Path) -> Arc<SharedState> {
@@ -128,19 +92,12 @@ fn enable_reports_a_database_that_cannot_be_opened() {
     assert!(format!("{error:#}").contains("open clipboard database"));
 }
 
-/// Only acquires the handles; nothing reads or writes the
-/// pasteboard, and no watcher starts.
-#[cfg(target_os = "macos")]
 #[test]
-fn the_system_clipboard_is_acquired_on_macos() {
-    assert!(open_system_clipboard().is_ok());
-}
-
-#[test]
-fn enable_fails_when_the_clipboard_cannot_be_acquired() {
+fn enable_fails_when_the_clipboard_cannot_be_watched() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let mut gadget = gadget_with_data_dir(dir.path());
-    gadget.open_clipboard = || anyhow::bail!("no pasteboard");
+    let clipboard = Arc::new(FakeClipboard::default());
+    clipboard.broken.store(true, Ordering::SeqCst);
+    let gadget = gadget_over(dir.path(), &clipboard);
 
     let error = gadget
         .enable()
@@ -148,11 +105,79 @@ fn enable_fails_when_the_clipboard_cannot_be_acquired() {
 
     let chain = format!("{error:#}");
     assert!(chain.contains("start the clipboard watcher"), "{chain}");
-    assert!(chain.contains("no pasteboard"), "{chain}");
+    assert!(chain.contains("no clipboard here"), "{chain}");
     let not_enabled = gadget
         .stats("stats")
         .expect_err("a failed enable keeps no state");
     assert!(format!("{not_enabled:#}").contains("not enabled"));
+}
+
+#[test]
+fn a_copy_is_recorded_while_the_gadget_is_enabled_and_only_then() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let clipboard = Arc::new(FakeClipboard::default());
+    let gadget = gadget_over(dir.path(), &clipboard);
+
+    gadget.enable().expect("enables");
+    clipboard.copy_text("first");
+    gadget.disable();
+    clipboard.copy_text("while off");
+    gadget.enable().expect("enables again");
+    clipboard.copy_text("second");
+
+    let history = gadget
+        .state()
+        .expect("enabled")
+        .search_history(None)
+        .expect("reads the history");
+    let mut texts: Vec<_> = history
+        .iter()
+        .map(|entry| entry.display_text.as_str())
+        .collect();
+    texts.sort_unstable();
+    assert_eq!(texts, ["first", "second"]);
+    gadget.disable();
+}
+
+/// The end of the watch waits for the running callback, so `disable()` may
+/// hold no lock the callback takes.
+#[test]
+fn disable_during_a_change_waits_for_it_and_does_not_deadlock() {
+    use std::sync::mpsc::channel;
+    let limit = Duration::from_secs(10);
+    let dir = tempfile::tempdir().expect("tempdir");
+    let clipboard = Arc::new(FakeClipboard::default());
+    let gadget = gadget_over(dir.path(), &clipboard);
+    let (entered, change_is_running) = channel();
+    let (open_gate, gate) = channel::<()>();
+    let (disabled, is_disabled) = channel();
+    let at_the_gate = Mutex::new((entered, gate));
+    gadget.views.bind(Arc::new(move |_session, _text| {
+        let (entered, gate) = &*at_the_gate.lock().expect("not poisoned");
+        entered.send(()).expect("the test listens");
+        gate.recv_timeout(limit).expect("the gate opens");
+    }));
+    gadget.enable().expect("enables");
+    let state = gadget.state().expect("enabled");
+
+    std::thread::scope(|scope| {
+        scope.spawn(|| clipboard.copy_text("copied"));
+        change_is_running
+            .recv_timeout(limit)
+            .expect("the change runs");
+        scope.spawn(|| {
+            gadget.disable();
+            disabled.send(()).expect("the test listens");
+        });
+        assert!(
+            is_disabled.recv_timeout(Duration::from_millis(50)).is_err(),
+            "disable returned during the change"
+        );
+        open_gate.send(()).expect("the change waits");
+        is_disabled.recv_timeout(limit).expect("disable returns");
+    });
+
+    assert_eq!(state.search_history(None).expect("reads").len(), 1);
 }
 
 #[test]
@@ -476,18 +501,12 @@ fn stopping_the_watcher_ends_the_retention_cleanup() {
     let state = opened_state(dir.path());
     store_entry_from(&state, "old", 40);
     let (time, work) = manual_work();
-    let lifecycle = Arc::new(Mutex::new(WatcherLifecycle {
-        watcher_shutdown: None,
-        running: true,
-        app_shutting_down: false,
-        retention: Some(schedule_retention(
-            &work,
-            Arc::clone(&state),
-            Arc::new(AtomicU32::new(30)),
-        )),
+    let running = Mutex::new(Some(Running {
+        watch: WatchHandle::new(|| {}),
+        retention: schedule_retention(&work, Arc::clone(&state), Arc::new(AtomicU32::new(30))),
     }));
 
-    stop_watcher(&lifecycle);
+    stop_watcher(&running);
     time.advance(RETENTION_CLEANUP_INTERVAL * 2);
 
     assert_eq!(entry_ids(&state), ["old"], "no run after the stop");

@@ -10,18 +10,18 @@
 // and paste previous entries in a launcher view.
 //
 // Module layout:
-//   formats  - format-agnostic extraction and conversion logic
+//   formats  - a capture and the bytes the history stores for it
 //   preview  - bounded previews of stored images, on the image pool
 //   schema   - database migrations, serialized types, constants
 //   storage  - SharedState (SQL + file storage)
 //   view     - the history view with its detail pane
-//   watcher  - clipboard change handler (background thread)
+//   watcher  - what a clipboard change becomes in the history
 //
 // Lifecycle:
 //   The host manages enable/disable. On enable(), the gadget
 //   opens its database, starts the clipboard watcher and registers
 //   the retention cleanup with the recurring work service. When the
-//   system clipboard cannot be acquired, enable() fails. On
+//   system clipboard cannot be watched, enable() fails. On
 //   disable(), both are stopped.
 //   The host calls setting_changed() for runtime updates to
 //   retention_days and bring_to_front_on_paste.
@@ -35,6 +35,8 @@ mod search;
 mod seeded;
 mod settings_page;
 mod storage;
+#[cfg(test)]
+mod test_rig;
 mod view;
 mod watcher;
 
@@ -45,20 +47,19 @@ pub use seeded::SeededEntry;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 use torchsnap_base::recurring::RecurringRun;
 use torchsnap_base::recurring::RecurringWork;
 use torchsnap_ui_kit::Icon;
 
 use anyhow::{Context, Result};
-use clipboard_rs::{ClipboardContext, ClipboardWatcher, ClipboardWatcherContext, WatcherShutdown};
 use torchsnap_gadget_manifest::GadgetId;
 use torchsnap_gadget_ui::View;
 
-use crate::ports::clipboard::ClipboardOrigin;
+use crate::ports::clipboard::SystemClipboard;
 use torchsnap_base::settings::SettingsInit;
 use torchsnap_gadget_services::caps::{CapRequest, ProvisionedCaps};
+use torchsnap_gadget_services::host_api::clipboard::WatchHandle;
 use torchsnap_gadget_services::host_api::commands::types::{
     CatalogEntry, EntryActions, NativeOutcome,
 };
@@ -67,7 +68,6 @@ use torchsnap_gadget_services::host_api::views::{ErasedUi, ViewHost};
 use self::schema::PLUGIN_ID;
 use self::storage::SharedState;
 use self::view::{ClipboardViews, HistoryMsg, HistoryView, PreviewBook, StateCell};
-use self::watcher::WatcherHandler;
 
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search, SettingsActionReply};
 
@@ -76,29 +76,10 @@ use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search, Setti
 /// that disk usage doesn't grow unbounded.
 const RETENTION_CLEANUP_INTERVAL: Duration = Duration::from_secs(30 * 60);
 
-// =========================================================
-// WatcherLifecycle — shared mutable watcher state
-//
-// Extracted into its own struct behind Arc<Mutex<...>> so that
-// both the lifecycle management thread and disable() can
-// start/stop the watcher independently.
-// =========================================================
-
-pub(super) struct WatcherLifecycle {
-    /// Shutdown handle for clipboard-rs. Present while running.
-    watcher_shutdown: Option<WatcherShutdown>,
-
-    /// Whether the watcher is currently running.
-    pub running: bool,
-
-    /// Flipped to true during app teardown. The watcher thread
-    /// checks this to know when to exit entirely (vs. just
-    /// stopping the watcher because `enabled` was toggled off).
-    pub app_shutting_down: bool,
-
-    /// The registered retention cleanup. Present while running;
-    /// dropping it ends the cleanup.
-    retention: Option<RecurringRun>,
+/// What runs between `enable()` and `disable()`.
+struct Running {
+    watch: WatchHandle,
+    retention: RecurringRun,
 }
 
 // =========================================================
@@ -107,7 +88,7 @@ pub(super) struct WatcherLifecycle {
 
 pub struct ClipboardGadget {
     caps: Arc<ProvisionedCaps>,
-    platform: Arc<dyn ClipboardOrigin>,
+    clipboard: Arc<dyn SystemClipboard>,
 
     /// Shared state (DB + file storage). Initialized in `enable()`,
     /// cleared in `disable()`. The history view reads the same cell.
@@ -120,9 +101,9 @@ pub struct ClipboardGadget {
     /// The ready previews the views keep, which go with the entries.
     previews: Arc<PreviewBook>,
 
-    /// Shared lifecycle state for the watcher, accessible from
-    /// both the enable/disable path and background threads.
-    lifecycle: Arc<Mutex<WatcherLifecycle>>,
+    /// The watch and the retention cleanup. Set in `enable()`, taken out
+    /// in `disable()`.
+    running: Mutex<Option<Running>>,
 
     /// The service that runs the retention cleanup.
     work: RecurringWork,
@@ -136,34 +117,10 @@ pub struct ClipboardGadget {
     /// Updated by the host via `setting_changed("bring_to_front_on_paste", ...)`.
     bring_to_front: Arc<AtomicBool>,
 
-    /// Acquires the system clipboard for the watcher. Always
-    /// [`open_system_clipboard`] outside tests, which replace it to
-    /// make the acquisition fail.
-    open_clipboard: fn() -> Result<Option<ClipboardAccess>>,
-
     /// The history `enable()` writes before the gadget runs, which a
     /// seeded gadget has and the gadget of the app does not.
     #[cfg(any(test, feature = "test-support"))]
     seed: Vec<seeded::SeededEntry>,
-}
-
-/// What the clipboard watcher needs from the system.
-struct ClipboardAccess {
-    watcher: ClipboardWatcherContext<WatcherHandler>,
-    clipboard: ClipboardContext,
-}
-
-/// Acquire the system clipboard, or `None` for a gadget that watches
-/// none. On macOS this cannot fail; on Linux it fails without a reachable
-/// X server.
-fn open_system_clipboard() -> Result<Option<ClipboardAccess>> {
-    let watcher = ClipboardWatcherContext::new()
-        .map_err(anyhow::Error::from_boxed)
-        .context("create the clipboard watcher")?;
-    let clipboard = ClipboardContext::new()
-        .map_err(anyhow::Error::from_boxed)
-        .context("acquire the clipboard context")?;
-    Ok(Some(ClipboardAccess { watcher, clipboard }))
 }
 
 impl ClipboardGadget {
@@ -171,44 +128,27 @@ impl ClipboardGadget {
         vec![CapRequest::Settings, CapRequest::PathResolver]
     }
 
-    pub fn new(caps: Arc<ProvisionedCaps>, platform: impl ClipboardOrigin + 'static) -> Self {
-        Self::with_writer(caps, Arc::new(platform), view::system_writer())
-    }
-
-    /// The gadget with the history's pastes going to `write` instead of the
-    /// system clipboard.
-    fn with_writer(
-        caps: Arc<ProvisionedCaps>,
-        platform: Arc<dyn ClipboardOrigin>,
-        write: view::Writer,
-    ) -> Self {
+    pub fn new(caps: Arc<ProvisionedCaps>, clipboard: Arc<dyn SystemClipboard>) -> Self {
         let state: StateCell = Arc::default();
         let bring_to_front = Arc::new(AtomicBool::new(true));
         let previews = Arc::new(PreviewBook::default());
         let views = ClipboardViews::host(
             Arc::clone(&state),
             Arc::clone(&bring_to_front),
-            Arc::clone(&platform),
-            write,
+            Arc::clone(&clipboard),
             preview::Previews::system(),
             Arc::clone(&previews),
         );
         Self {
             caps,
-            platform,
+            clipboard,
             state,
             views,
             previews,
-            lifecycle: Arc::new(Mutex::new(WatcherLifecycle {
-                watcher_shutdown: None,
-                running: false,
-                app_shutting_down: false,
-                retention: None,
-            })),
+            running: Mutex::new(None),
             work: RecurringWork::system(),
             retention_days: Arc::new(AtomicU32::new(30)),
             bring_to_front,
-            open_clipboard: open_system_clipboard,
             #[cfg(any(test, feature = "test-support"))]
             seed: Vec::new(),
         }
@@ -234,70 +174,14 @@ fn retention_days_from(days: u64) -> u32 {
     u32::try_from(days).unwrap_or(u32::MAX).max(1)
 }
 
-/// Start the clipboard watcher thread and register the retention cleanup
-/// on the acquired clipboard.
-///
-/// Standalone function (not a method) so it can be called from
-/// `enable()` without borrowing issues.
-fn start_watcher(
-    access: ClipboardAccess,
-    platform: &Arc<dyn ClipboardOrigin>,
-    state: &Arc<SharedState>,
-    views: &Arc<ViewHost<HistoryView>>,
-    lifecycle: &Arc<Mutex<WatcherLifecycle>>,
-    work: &RecurringWork,
-    retention_days: &Arc<AtomicU32>,
-) {
-    let mut lc = lifecycle.lock().expect("lifecycle not poisoned");
-    if lc.running {
-        return;
+/// End the watch and the retention cleanup. The end of the watch waits for
+/// a change that is being stored, so it happens outside the lock.
+fn stop_watcher(running: &Mutex<Option<Running>>) {
+    let stopped = running.lock().expect("running not poisoned").take();
+    if let Some(Running { watch, retention }) = stopped {
+        drop(watch);
+        drop(retention);
     }
-
-    // ----- Clipboard watcher thread -----
-    let ClipboardAccess {
-        watcher: mut watcher_ctx,
-        clipboard,
-    } = access;
-
-    let handler = WatcherHandler {
-        platform: Arc::clone(platform),
-        state: Arc::clone(state),
-        views: Arc::clone(views),
-        shutdown: Arc::clone(lifecycle),
-        clipboard,
-    };
-
-    watcher_ctx.add_handler(handler);
-    lc.watcher_shutdown = Some(watcher_ctx.get_shutdown_channel());
-    lc.running = true;
-    lc.retention = Some(schedule_retention(
-        work,
-        Arc::clone(state),
-        Arc::clone(retention_days),
-    ));
-
-    // Drop the lock before spawning the thread.
-    drop(lc);
-
-    thread::spawn(move || {
-        watcher_ctx.start_watch();
-    });
-}
-
-/// Stop the clipboard watcher and end the retention cleanup.
-fn stop_watcher(lifecycle: &Arc<Mutex<WatcherLifecycle>>) {
-    let mut lc = lifecycle.lock().expect("lifecycle not poisoned");
-    if !lc.running {
-        return;
-    }
-
-    lc.running = false;
-
-    if let Some(shutdown) = lc.watcher_shutdown.take() {
-        shutdown.stop();
-    }
-
-    lc.retention = None;
 }
 
 /// Register the retention cleanup: every `RETENTION_CLEANUP_INTERVAL` on
@@ -397,14 +281,21 @@ impl Gadget for ClipboardGadget {
 
         let shared = Arc::new(SharedState::open(&data_dir)?);
 
-        // Without the clipboard the gadget records nothing and its
-        // retention cleanup never runs, so it fails to start. Acquiring
-        // the clipboard before the state is kept means a failure leaves
-        // nothing behind.
-        let access = (self.open_clipboard)().context("start the clipboard watcher")?;
-
         #[cfg(any(test, feature = "test-support"))]
         seeded::plant(&shared, &self.seed).context("write the seeded history")?;
+
+        // A gadget that cannot watch the clipboard records nothing, so it
+        // fails to start. The watch comes before the state is kept, so a
+        // failure leaves nothing behind.
+        let watch = {
+            let state = Arc::clone(&shared);
+            let views = Arc::clone(&self.views);
+            self.clipboard
+                .watch(Box::new(move |change| {
+                    watcher::record_change(change, &state, &views);
+                }))
+                .context("start the clipboard watcher")?
+        };
 
         *self.state.lock().expect("state not poisoned") = Some(Arc::clone(&shared));
 
@@ -418,34 +309,13 @@ impl Gadget for ClipboardGadget {
         let bring_to_front: bool = settings.get("bring_to_front_on_paste").unwrap_or(true);
         self.bring_to_front.store(bring_to_front, Ordering::Relaxed);
 
-        // Reset the shutdown flag in case this is a re-enable.
-        {
-            let mut lc = self.lifecycle.lock().expect("lifecycle not poisoned");
-            lc.app_shutting_down = false;
-        }
-
-        // ----- Start watcher + retention cleanup -----
-        if let Some(access) = access {
-            start_watcher(
-                access,
-                &self.platform,
-                &shared,
-                &self.views,
-                &self.lifecycle,
-                &self.work,
-                &self.retention_days,
-            );
-        }
+        let retention = schedule_retention(&self.work, shared, Arc::clone(&self.retention_days));
+        *self.running.lock().expect("running not poisoned") = Some(Running { watch, retention });
         Ok(())
     }
 
     fn disable(&self) {
-        // Signal shutdown and stop the watcher + retention cleanup.
-        {
-            let mut lc = self.lifecycle.lock().expect("lifecycle not poisoned");
-            lc.app_shutting_down = true;
-        }
-        stop_watcher(&self.lifecycle);
+        stop_watcher(&self.running);
 
         // Drop the host's reference to the database and file storage.
         // Operations already running hold their own `Arc` and finish;

@@ -18,8 +18,6 @@ use std::borrow::Cow;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use clipboard_rs::common::RustImage;
-use clipboard_rs::{Clipboard, ContentFormat};
 use image::{ImageFormat, ImageReader};
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipFormat};
 
@@ -134,56 +132,6 @@ fn path_from(bytes: &[u8]) -> PathBuf {
 }
 
 // =========================================================
-// Capture
-// =========================================================
-
-/// All clipboard formats we know how to capture. Order does
-/// not matter — every present format is read unconditionally.
-const KNOWN_FORMATS: &[ContentFormat] = &[
-    ContentFormat::Text,
-    ContentFormat::Html,
-    ContentFormat::Rtf,
-    ContentFormat::Files,
-    ContentFormat::Image,
-];
-
-/// Read all available formats from the clipboard.
-pub fn extract_all_formats(clipboard: &impl Clipboard) -> Capture {
-    let contents = KNOWN_FORMATS
-        .iter()
-        .filter(|format| clipboard.has((*format).clone()))
-        .filter_map(|format| read_format(clipboard, format))
-        .collect();
-    Capture::new(contents, None)
-}
-
-/// Read a single format from the clipboard; `None` for one that is empty
-/// or cannot be read.
-fn read_format(clipboard: &impl Clipboard, content_format: &ContentFormat) -> Option<ClipContent> {
-    let filled = |text: String| (!text.is_empty()).then_some(text);
-    match content_format {
-        ContentFormat::Text => filled(clipboard.get_text().ok()?).map(ClipContent::Text),
-        ContentFormat::Html => filled(clipboard.get_html().ok()?).map(ClipContent::Html),
-        ContentFormat::Rtf => filled(clipboard.get_rich_text().ok()?).map(ClipContent::Rtf),
-        ContentFormat::Files => {
-            let files = clipboard.get_files().ok()?;
-            (!files.is_empty())
-                .then(|| ClipContent::Files(files.into_iter().map(PathBuf::from).collect()))
-        }
-        ContentFormat::Image => {
-            let image = clipboard.get_image().ok()?;
-            if image.is_empty() {
-                return None;
-            }
-            Some(ClipContent::Image(
-                image.to_png().ok()?.get_bytes().to_vec(),
-            ))
-        }
-        ContentFormat::Other(_) => None,
-    }
-}
-
-// =========================================================
 // Display text
 //
 // The display text comes from the contents of the capture, so
@@ -241,34 +189,6 @@ fn file_paths_to_display_text(paths: &[PathBuf]) -> String {
     } else {
         format!("{} files: {}", names.len(), names.join(", "))
     }
-}
-
-// =========================================================
-// Clipboard Content Conversion
-// =========================================================
-
-/// `contents` as clipboard-rs writes them. An image that is no PNG and a
-/// path that is not UTF-8 are left out.
-pub fn clipboard_rs_contents(contents: &[ClipContent]) -> Vec<clipboard_rs::ClipboardContent> {
-    contents
-        .iter()
-        .filter_map(|content| {
-            Some(match content {
-                ClipContent::Text(text) => clipboard_rs::ClipboardContent::Text(text.clone()),
-                ClipContent::Html(html) => clipboard_rs::ClipboardContent::Html(html.clone()),
-                ClipContent::Rtf(rtf) => clipboard_rs::ClipboardContent::Rtf(rtf.clone()),
-                ClipContent::Files(paths) => clipboard_rs::ClipboardContent::Files(
-                    paths
-                        .iter()
-                        .filter_map(|path| path.to_str().map(str::to_owned))
-                        .collect(),
-                ),
-                ClipContent::Image(png) => clipboard_rs::ClipboardContent::Image(
-                    clipboard_rs::RustImageData::from_bytes(png).ok()?,
-                ),
-            })
-        })
-        .collect()
 }
 
 // =========================================================

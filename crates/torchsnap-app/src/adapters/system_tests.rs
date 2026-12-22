@@ -18,46 +18,6 @@ fn png(side: u32) -> Vec<u8> {
     bytes.into_inner()
 }
 
-// ---- clipboard origin ------------------------------------------
-
-#[test]
-fn concealed_content_is_sensitive() {
-    let fake = Fake::new();
-    let origin = PlatformClipboardOrigin::new(fake.platform().clipboard_origin);
-    assert!(!origin.is_sensitive());
-
-    fake.state().clipboard_origin.concealed = true;
-
-    assert!(origin.is_sensitive());
-    assert!(!origin.is_self_written());
-}
-
-#[test]
-fn torchsnaps_own_write_is_self_written_and_names_the_platforms_type() {
-    let fake = Fake::new();
-    let origin = PlatformClipboardOrigin::new(fake.platform().clipboard_origin);
-    fake.state().clipboard_origin.own_write = true;
-
-    assert!(origin.is_self_written());
-    assert!(!origin.is_sensitive());
-    assert_eq!(
-        origin.ownership_marker_type(),
-        Some(torchsnap_platform::fake::FAKE_OWN_WRITE_TYPE)
-    );
-}
-
-#[test]
-fn a_clipboard_that_cannot_answer_counts_as_unmarked() {
-    let fake = Fake::new();
-    fake.state().clipboard_origin.concealed = true;
-    fake.state().clipboard_origin.own_write = true;
-    fake.fail("ClipboardOrigin::current");
-    let origin = PlatformClipboardOrigin::new(fake.platform().clipboard_origin);
-
-    assert!(!origin.is_sensitive());
-    assert!(!origin.is_self_written());
-}
-
 // ---- application lookup ----------------------------------------
 
 fn lookup_of(fake: &Fake) -> PlatformAppLookup {

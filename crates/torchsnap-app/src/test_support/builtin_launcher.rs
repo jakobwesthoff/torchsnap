@@ -40,7 +40,7 @@ use super::wasm_gadgets::{self, WasmGadget};
 use crate::adapters::discovery::{PlatformApps, PlatformPanes};
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launcher::CoreLauncher;
-use crate::adapters::system::{PlatformAppLookup, PlatformClipboardOrigin, PlatformSystemActions};
+use crate::adapters::system::{PlatformAppLookup, PlatformClipboard, PlatformSystemActions};
 use crate::bridge::main_thread::{MainThread, Recorder};
 
 /// How long [`BuiltinLauncher::wait_until_view_opens`] waits.
@@ -51,7 +51,7 @@ pub enum Native {
     /// All of them, as the app registers them.
     All,
     /// Only the clipboard gadget, over a history that was written before it
-    /// starts and without a system clipboard to watch.
+    /// starts. It watches the clipboard of the platform it is given.
     SeededClipboard(Vec<SeededEntry>),
     /// No built-in gadget, so no row of one shows beside the rows and views
     /// of the gadgets built as WASM.
@@ -188,7 +188,7 @@ impl BuiltinLauncher {
             Arc::clone(&platform.system_settings),
             Arc::clone(&platform.icons),
         );
-        let clipboard = PlatformClipboardOrigin::new(Arc::clone(&platform.clipboard_origin));
+        let clipboard = Arc::new(PlatformClipboard(Arc::clone(&platform.clipboard)));
         let system_actions = Arc::new(PlatformSystemActions::new(&platform));
         let app_lookup = Arc::new(PlatformAppLookup::new(
             Arc::clone(&platform.applications),

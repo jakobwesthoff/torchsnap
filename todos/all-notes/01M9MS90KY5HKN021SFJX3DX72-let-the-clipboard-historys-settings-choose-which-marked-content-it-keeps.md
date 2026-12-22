@@ -8,7 +8,7 @@ tags: [privacy, config]
 ---
 # Let the clipboard history's settings choose which marked content it keeps
 
-The clipboard gadget decides in code which content stays out of its history: Torchsnap's own pastes and content an app marked as concealed (`crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`). Jakob raised on 2026-12-12 whether the gadget's settings page should let the user choose per mark whether such content is recorded: concealed, transient and auto-generated, as `ContentOrigin` of `torchsnap-platform` reports them.
+The clipboard gadget decides in code which content stays out of its history: Torchsnap's own pastes and content an app marked as concealed (`crates/torchsnap-builtin-gadgets/src/clipboard/watcher.rs`). Jakob raised on 2026-12-12 whether the gadget's settings page should let the user choose per mark whether such content is recorded: concealed, transient and auto-generated, as the `ContentOrigin` of a clipboard change reports them (`record_change` there). Transient and auto-generated content is recorded today, which Jakob decided on 2026-12-14.
 
 ## Open questions
 
@@ -18,5 +18,4 @@ The clipboard gadget decides in code which content stays out of its history: Tor
 
 ## Relations
 
-- Relates to: [Decide whether the clipboard history leaves out transient content](01M9MS90HPZWGG20DNVF652TT1-decide-whether-the-clipboard-history-leaves-out-transient-content.md)
 - Relates to: [Show the source app icon for clipboard entries](01KMP9WSA756AVH7NC72VFS0EZ-show-the-source-app-icon-for-clipboard-entries.md)

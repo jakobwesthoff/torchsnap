@@ -3,29 +3,15 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 use super::*;
 use crate::clipboard::schema::MIGRATIONS;
+use crate::clipboard::test_rig::FakeClipboard;
 use crate::clipboard::view::ClipboardViews;
-use torchsnap_gadget_services::host_api::clipboard::ClipContent;
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ContentOrigin};
 use torchsnap_gadget_services::host_api::views::ErasedUi;
 use torchsnap_storage::{FileStorage, SqlStorage};
-
-struct QuietClipboard;
-
-impl ClipboardOrigin for QuietClipboard {
-    fn is_sensitive(&self) -> bool {
-        false
-    }
-
-    fn is_self_written(&self) -> bool {
-        false
-    }
-
-    fn ownership_marker_type(&self) -> Option<&str> {
-        None
-    }
-}
 
 fn state(dir: &std::path::Path) -> SharedState {
     SharedState {
@@ -40,8 +26,7 @@ fn views() -> (Arc<ViewHost<HistoryView>>, Arc<Mutex<Vec<String>>>) {
     let views = ClipboardViews::host(
         Arc::default(),
         Arc::new(AtomicBool::new(true)),
-        Arc::new(QuietClipboard),
-        Arc::new(|_| {}),
+        Arc::new(FakeClipboard::default()),
         crate::clipboard::preview::Previews::system(),
         Arc::default(),
     );
@@ -53,8 +38,8 @@ fn views() -> (Arc<ViewHost<HistoryView>>, Arc<Mutex<Vec<String>>>) {
     (views, notified)
 }
 
-fn capture(text: &str) -> formats::Capture {
-    formats::Capture::new(vec![ClipContent::Text(text.to_owned())], None)
+fn capture(text: &str) -> Capture {
+    Capture::new(vec![ClipContent::Text(text.to_owned())], None)
 }
 
 #[test]
@@ -93,4 +78,89 @@ fn a_capture_that_cannot_be_stored_names_the_store_and_keeps_the_database_error(
     );
     assert!(chain.contains("no such table"), "{chain}");
     assert!(notified.lock().expect("not poisoned").is_empty());
+}
+
+fn change(text: &str, origin: ContentOrigin) -> ClipboardChange {
+    ClipboardChange {
+        contents: vec![ClipContent::Text(text.to_owned())],
+        origin,
+    }
+}
+
+#[test]
+fn own_and_concealed_changes_leave_no_entry_and_the_other_marks_do() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = state(dir.path());
+    let (views, notified) = views();
+    let unmarked = ContentOrigin::default;
+
+    for origin in [
+        ContentOrigin {
+            own_write: true,
+            ..unmarked()
+        },
+        ContentOrigin {
+            concealed: true,
+            ..unmarked()
+        },
+    ] {
+        record_change(change("left out", origin), &state, &views);
+    }
+    assert!(state.search_history(None).expect("reads").is_empty());
+    assert!(notified.lock().expect("not poisoned").is_empty());
+
+    for (text, origin) in [
+        (
+            "transient",
+            ContentOrigin {
+                transient: true,
+                ..unmarked()
+            },
+        ),
+        (
+            "auto-generated",
+            ContentOrigin {
+                auto_generated: true,
+                ..unmarked()
+            },
+        ),
+    ] {
+        record_change(change(text, origin), &state, &views);
+    }
+    assert_eq!(state.search_history(None).expect("reads").len(), 2);
+}
+
+#[test]
+fn a_change_that_cannot_be_stored_is_logged_and_the_next_one_is_recorded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = state(dir.path());
+    let (views, _) = views();
+    state
+        .sql
+        .execute(
+            "CREATE TRIGGER block BEFORE INSERT ON clipboard_entries
+                 WHEN new.display_text = 'blocked'
+                 BEGIN SELECT RAISE(ABORT, 'full'); END",
+            &[],
+        )
+        .expect("create the blocking trigger");
+
+    let records = torchsnap_test_support::log_capture::capture(|| {
+        record_change(change("blocked", ContentOrigin::default()), &state, &views);
+    });
+    record_change(change("next", ContentOrigin::default()), &state, &views);
+
+    assert!(
+        records.iter().any(|record| {
+            record.level == log::Level::Warn
+                && record
+                    .message
+                    .starts_with("clipboard: process change failed: ")
+                && record.message.contains("full")
+        }),
+        "{records:?}"
+    );
+    let history = state.search_history(None).expect("reads");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].display_text, "next");
 }

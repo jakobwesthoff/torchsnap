@@ -118,26 +118,39 @@ fn a_launcher_without_native_gadgets_answers_no_built_in_row() {
 }
 
 #[test]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a test waits for the first tree of a view a gadget sends from a thread of its own, bounded by TIMEOUT"
-)]
-fn the_seeded_history_opens_in_the_clipboard_view_as_a_list_of_its_entries() {
+fn a_copy_joins_the_seeded_history_in_the_clipboard_view() {
+    let fake = torchsnap_platform::fake::Fake::new();
     let gadgets = BuiltinLauncher::start_with(
-        fake_platform(),
+        fake.platform(),
         Setup {
             native: Native::SeededClipboard(vec![text_entry("older", 5), text_entry("newer", 1)]),
             ..Setup::native()
         },
     )
     .expect("the launcher starts");
-    let launcher = gadgets.launcher();
     gadgets
         .wait_until_view_opens("app-torchsnap-clipboard-manager", "history")
         .expect("the gadget starts");
+    assert_eq!(listed_in_the_history(&gadgets), [2]);
+
+    fake.copy(torchsnap_platform::ClipboardChange {
+        contents: vec![ClipContent::Text("copied".to_owned())],
+        origin: torchsnap_platform::ContentOrigin::default(),
+    });
+
+    assert_eq!(listed_in_the_history(&gadgets), [3]);
+}
+
+/// The entries each list of a newly opened history counts.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test waits for the first tree of a view a gadget sends from a thread of its own, bounded by TIMEOUT"
+)]
+fn listed_in_the_history(gadgets: &BuiltinLauncher) -> Vec<u32> {
+    let launcher = gadgets.launcher();
     let (sender, receiver) = std::sync::mpsc::channel();
 
-    let _session = launcher
+    let session = launcher
         .open_view(
             OpenViewRequest {
                 gadget: crate::test_support::ids::gid("app-torchsnap-clipboard-manager"),
@@ -163,8 +176,8 @@ fn the_seeded_history_opens_in_the_clipboard_view_as_a_list_of_its_entries() {
             _ => continue,
         }
     };
-    let totals: Vec<u32> = tree.collections.iter().map(|list| list.total).collect();
-    assert_eq!(totals, [2], "the history lists the two seeded entries");
+    launcher.close(&session);
+    tree.collections.iter().map(|list| list.total).collect()
 }
 
 // =========================================================

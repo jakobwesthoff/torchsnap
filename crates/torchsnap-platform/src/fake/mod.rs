@@ -13,7 +13,6 @@ mod appearance;
 mod application_lookup;
 mod bundle;
 mod clipboard;
-mod clipboard_origin;
 mod dark_mode;
 mod disc_drive;
 mod downloads;
@@ -34,7 +33,6 @@ mod user_session;
 mod window;
 
 pub use clipboard::ClipboardWrite;
-pub use clipboard_origin::FAKE_OWN_WRITE_TYPE;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Display;
@@ -44,9 +42,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::{
-    Alert, ContentOrigin, DiscoveredApp, DownloadOrigin, Features, HotKey, HotkeyBinding,
-    IconImage, InstanceRole, KeyCode, MainThreadPlatform, OnChange, OverlayCreation, Platform,
-    PlatformError, PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
+    Alert, DiscoveredApp, DownloadOrigin, Features, HotKey, HotkeyBinding, IconImage, InstanceRole,
+    KeyCode, MainThreadPlatform, OnChange, OverlayCreation, Platform, PlatformError,
+    PlatformResult, Rect, Screen, SettingsPane, TrayMenuItem,
 };
 
 /// Builds the error a failing fake method returns.
@@ -136,8 +134,6 @@ pub struct FakeState {
     pub icon_theme: Option<String>,
     /// The path of each application by its bundle identifier.
     pub applications: HashMap<String, PathBuf>,
-    /// What `ClipboardOrigin::current` answers.
-    pub clipboard_origin: ContentOrigin,
     /// What `Downloads::origin` answers per file.
     pub download_origins: HashMap<PathBuf, DownloadOrigin>,
     pub locale: Option<String>,
@@ -205,7 +201,6 @@ impl Default for FakeState {
             file_icons: HashMap::new(),
             icon_theme: None,
             applications: HashMap::new(),
-            clipboard_origin: ContentOrigin::default(),
             download_origins: HashMap::new(),
             locale: Some("en-US".to_owned()),
             os_version: (15, 0, 0),
@@ -242,7 +237,6 @@ impl Fake {
             features: self.state().features,
             opener: Arc::new(self.clone()),
             clipboard: Arc::new(self.clone()),
-            clipboard_origin: Arc::new(self.clone()),
             downloads: Arc::new(self.clone()),
             login_item: Arc::new(self.clone()),
             appearance: Arc::new(self.clone()),
