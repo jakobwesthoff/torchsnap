@@ -71,6 +71,7 @@ CRATES = {
     "torchsnap-app": ("app", "windows, models, adapters, binary"),
     "torchsnap-ui": ("app", "GPUI components, theme"),
     "torchsnap-platform": ("app", "OS services behind traits"),
+    "torchsnap-clipboard": ("app", "clipboard on macOS and Linux"),
     "torchsnap-updates": ("app", "updater, welcome state"),
     "torchsnap-control": ("app", "control server (socket)"),
     "torchsnap-gadget-host": ("host", "every gadget: search, actions, loader"),

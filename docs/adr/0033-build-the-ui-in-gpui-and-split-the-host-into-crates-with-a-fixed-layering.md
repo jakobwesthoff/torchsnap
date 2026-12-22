@@ -12,6 +12,8 @@ Amends [8. Route a search to the catalog and to every gadget, and stream the ans
 
 Amends [32. Drive the GPUI app over the control channel in an isolated test instance](0032-drive-the-gpui-app-over-the-control-channel-in-an-isolated-test-instance.md)
 
+Amended by [74. Keep the clipboard implementations of macOS and Linux in a crate of their own](0074-keep-the-clipboard-implementations-of-macos-and-linux-in-a-crate-of-their-own.md)
+
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a

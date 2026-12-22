@@ -140,6 +140,14 @@ const CRATE_RULES: &[CrateRule] = &[
         may_use: &[],
         direct_bans: &[],
     },
+    // The clipboard code of macOS and Linux. The platform crate will
+    // depend on it, never the reverse, and GPUI's clipboard stays out.
+    CrateRule {
+        name: "torchsnap-clipboard",
+        transitive_bans: &["gpui*", "torchsnap-*"],
+        may_use: &[],
+        direct_bans: &[],
+    },
     // Of the product, the ui crate may use only the crates free of GPUI
     // and of the product's domain.
     CrateRule {
@@ -887,6 +895,27 @@ mod planted {
             ("torchsnap-gadget-ui-host", "torchsnap-gadget-ui"),
         ]);
         assert!(dependency_violations(&graph, CRATE_RULES).is_empty());
+    }
+
+    /// The platform crate will depend on the clipboard crate, so the
+    /// clipboard crate may reach neither it nor any other crate of the
+    /// product, and keeps GPUI's clipboard out.
+    #[test]
+    fn the_clipboard_crate_depending_on_the_platform_crate_or_gpui_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-clipboard", "torchsnap-platform"),
+            ("torchsnap-clipboard", "helper"),
+            ("helper", "gpui"),
+        ]);
+        let mut violations = dependency_violations(&graph, CRATE_RULES);
+        violations.sort();
+        assert_eq!(
+            violations,
+            [
+                "torchsnap-clipboard depends on gpui (banned: gpui*)",
+                "torchsnap-clipboard depends on torchsnap-platform (banned: torchsnap-*)",
+            ]
+        );
     }
 
     /// The author tool checks manifests and has no use for the link rule.

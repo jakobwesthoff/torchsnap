@@ -89,7 +89,7 @@ coverage: build-gadgets stage-bundled-gadgets
 # other. The WIT is parsed by the SDK and the runtime on every build, and
 # `build-gadgets` compiles every gadget for wasm in `test-workspace`.
 
-# The crates of the core family and `torchsnap-platform` have no UI toolkit and no
+# The crates of the core family, `torchsnap-platform` and `torchsnap-clipboard` have no UI toolkit and no
 # macOS-only code outside `cfg(target_os = "macos")`, so they must
 # compile for Linux and Windows too. CI checks them on runners of both
 # (`.github/workflows/ci.yml`); this recipe does it from one machine with
@@ -99,7 +99,7 @@ coverage: build-gadgets stage-bundled-gadgets
 # when zig is installed. It skips with a message when a target or a
 # compiler is missing, and stays out of `fullcycle` for that reason.
 
-# Check that core and platform compile for Linux and Windows
+# Check that core, platform and clipboard compile for Linux and Windows
 check-portable:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -140,7 +140,7 @@ check-portable:
     done
     for target in $targets; do
         echo "check-portable: $target"
-        RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-base -p torchsnap-storage -p torchsnap-gadget-services -p torchsnap-gadget-runtime -p torchsnap-builtin-gadgets -p torchsnap-gadget-host -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform --target "$target"
+        RUSTFLAGS="-D warnings" cargo check --tests -p torchsnap-base -p torchsnap-storage -p torchsnap-gadget-services -p torchsnap-gadget-runtime -p torchsnap-builtin-gadgets -p torchsnap-gadget-host -p torchsnap-updates -p torchsnap-control -p torchsnap-install -p torchsnap-platform -p torchsnap-clipboard --target "$target"
     done
 
 # Lint everything (Rust + rustdoc + WASM gadgets + shell scripts)

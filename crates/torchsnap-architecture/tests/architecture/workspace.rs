@@ -50,6 +50,7 @@ pub(crate) fn crate_dir(name: &str) -> PathBuf {
 /// The crates under `crates/`: the app and the crates it is built from.
 pub(crate) const CRATES: &[&str] = &[
     "torchsnap-platform",
+    "torchsnap-clipboard",
     "torchsnap-test-support",
     "torchsnap-updates",
     "torchsnap-control",

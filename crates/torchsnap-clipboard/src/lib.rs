@@ -1,0 +1,61 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! Torchsnap's clipboard on macOS and Linux: watch the clipboard, read
+//! the formats the clipboard history keeps, and write them back.
+//!
+//! On other targets the crate holds only these types, so a crate that
+//! depends on it compiles everywhere.
+
+mod error;
+
+pub use error::ClipboardError;
+
+/// One format of the clipboard history, as the gadget stores it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ClipFormat {
+    Text,
+    Html,
+    Rtf,
+    Files,
+    Image,
+}
+
+/// One clipboard change, read completely.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipboardChange {
+    /// The formats that could be read, in the order of `ClipFormat`:
+    /// UTF-8 for Text, Html and Rtf, a JSON array of path strings for
+    /// Files, PNG for Image. A format whose read was refused, timed out,
+    /// exceeded the limit or came back empty is missing. Empty only when
+    /// the origin is an own write or concealed: then nothing is read. A
+    /// change none of whose formats could be read is not delivered.
+    pub formats: Vec<(ClipFormat, Vec<u8>)>,
+    /// The marks of this change, read from the same offer (data-control)
+    /// or owner (X11) as the formats, or checked against the same
+    /// `changeCount` (macOS).
+    pub origin: ContentOrigin,
+}
+
+/// What the writing app says about a clipboard change, beside the content
+/// itself. A mark the system has no way to express reads as `false` or
+/// `None`. The same fields as the platform crate's `ContentOrigin`, which
+/// it replaces with a re-export of this type when it uses the crate.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContentOrigin {
+    /// Torchsnap wrote it with `write`, which adds the own-write marker.
+    pub own_write: bool,
+    /// The writing app marked it as secret, as a password manager does.
+    pub concealed: bool,
+    /// The writing app marked it as short-lived, not meant for a history.
+    pub transient: bool,
+    /// The writing app made it up itself, without the user copying it.
+    pub auto_generated: bool,
+    /// The app that wrote it, where that app names itself: its bundle
+    /// identifier on macOS.
+    pub source_app: Option<String>,
+}
+
+/// What a watch calls for each change, on a thread of the crate.
+pub type OnChange = Box<dyn FnMut(ClipboardChange) + Send>;

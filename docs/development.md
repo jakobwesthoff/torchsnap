@@ -404,7 +404,7 @@ every crate from `torchsnap-base` up to `torchsnap-gadget-host`, with
 | `torchsnap-platform` | `gpui*`, `torchsnap-gadget-host`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-ui` | every `torchsnap-*` crate but `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | | `objc2*` |
-| the small crates, such as `torchsnap-markdown`, `torchsnap-gadget-ui` or `cargo-torchsnap` | `gpui*`, every `torchsnap-*` crate but the few their `*_MAY_USE` list names | |
+| the small crates, such as `torchsnap-clipboard`, `torchsnap-markdown`, `torchsnap-gadget-ui` or `cargo-torchsnap` | `gpui*`, every `torchsnap-*` crate but the few their `*_MAY_USE` list names | |
 
 So `torchsnap-app` is the only crate that sees the host logic, the
 platform and the UI together, and calls into the operating system go
@@ -460,12 +460,12 @@ time.
 Some lints are stricter in some crates, and it helps to know them before
 you write code there:
 
-- `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
-  `clippy.toml` that bans calls that block a thread, such as
-  `std::thread::sleep`, `std::process::Command::output` or
-  `Receiver::recv`. The app also bans the handle types of the host
+- `torchsnap-platform`, `torchsnap-clipboard`, `torchsnap-ui` and
+  `torchsnap-app` each have a `clippy.toml` that bans calls that block a
+  thread, such as `std::thread::sleep`, `std::process::Command::output`
+  or `Receiver::recv`. The app also bans the handle types of the host
   logic outside `adapters/`.
-- `unwrap_used` is denied in platform, markdown, ui and app. Use
+- `unwrap_used` is denied in platform, clipboard, markdown, ui and app. Use
   `expect()` with the reason it cannot fail.
 - `let_underscore_must_use`, `map_err_ignore` and `unused_result_ok` are
   denied in every crate under `crates/`, tests included. A result that
@@ -808,9 +808,10 @@ screen or emptying the trash.
 
 The app compiles for macOS and Linux. Its code branches on
 `cfg(target_os = "macos")` and `cfg(target_os = "linux")`, with no
-branch for other systems (ADR 65). The crates of the host logic and
-`torchsnap-platform` also compile on Windows, and a CI job checks that.
-So a dependency or an import that only exists on Unix shows up early.
+branch for other systems (ADR 65). The crates of the host logic,
+`torchsnap-platform` and `torchsnap-clipboard` also compile on Windows,
+and a CI job checks that. So a dependency or an import that only exists
+on Unix shows up early.
 
 Tests build a `Fake`, take `platform()` or `main_thread()` from it and
 hand those to the code under test. `Fake::state()` scripts what the

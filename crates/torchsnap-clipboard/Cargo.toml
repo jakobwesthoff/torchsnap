@@ -1,0 +1,21 @@
+[package]
+name = "torchsnap-clipboard"
+version = "0.0.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+description = "Torchsnap's clipboard on macOS and Linux: watch, read and write the formats of the clipboard history"
+
+[dependencies]
+thiserror = "2"
+
+[lints.clippy]
+unwrap_used = "deny"
+let_underscore_must_use = "deny"
+map_err_ignore = "deny"
+unused_result_ok = "deny"
+
+# `just lint-workspace-docs` documents private items too, so a link from
+# a public item to a private one resolves in the docs it checks.
+[lints.rustdoc]
+private_intra_doc_links = "allow"

@@ -1,0 +1,17 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+//! The one error type of the crate. Each message is the step that failed,
+//! in the imperative (ADR 41).
+
+/// What a watch or a write of any backend returns in `Err`.
+#[derive(Debug, thiserror::Error)]
+pub enum ClipboardError {
+    #[error("there is nothing to write")]
+    NothingToWrite,
+    #[error("start a clipboard thread")]
+    ThreadStart(#[source] std::io::Error),
+    #[error("the clipboard owner did not take the content in time")]
+    TimedOut,
+}

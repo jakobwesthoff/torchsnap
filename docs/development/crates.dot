@@ -6,6 +6,8 @@ digraph crates {
   "title_app" [shape=point, style=invis, width=0.01, height=0.5];
   "torchsnap-app" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">app</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">windows, models, adapters, binary</font></td></tr></table>>, color="#f76b15"];
   "title_app" -> "torchsnap-app" [style=invis];
+  "torchsnap-clipboard" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">clipboard</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">clipboard on macOS and Linux</font></td></tr></table>>, color="#f76b15"];
+  "title_app" -> "torchsnap-clipboard" [style=invis];
   "torchsnap-control" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">control</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">control server (socket)</font></td></tr></table>>, color="#f76b15"];
   "title_app" -> "torchsnap-control" [style=invis];
   "torchsnap-platform" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">platform</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">OS services behind traits</font></td></tr></table>>, color="#f76b15"];
@@ -28,6 +30,7 @@ digraph crates {
   "torchsnap-install" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">install</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">gadget installation</font></td></tr></table>>, color="#ef5f00"];
   "title_host" -> "torchsnap-install" [style=invis];
   "torchsnap-app" -> "title_host" [style=invis];
+  "torchsnap-clipboard" -> "title_host" [style=invis];
   "torchsnap-control" -> "title_host" [style=invis];
   "torchsnap-platform" -> "title_host" [style=invis];
   "torchsnap-ui" -> "title_host" [style=invis];
