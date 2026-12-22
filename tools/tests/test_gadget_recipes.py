@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Checks of the gadget recipes of just/gadgets.just, which run the gadget
-# author tool (`cargo torchsnap`, tools/gadget-tool) for gadgets under
+# author tool (`cargo torchsnap`, tools/cargo-torchsnap) for gadgets under
 # `gadgets/`: `build-gadget` and `build-gadgets` build the components,
 # `bundle-gadget` and `bundle-gadgets` also pack the archives. The recipes
 # run in a scratch directory with a stub `cargo` first on PATH that records
@@ -88,7 +88,7 @@ class SingleGadgetTest(GadgetRecipesTest):
                 self.assertEqual(self.just(recipe, "alpha").returncode, 0)
                 arguments, _ = self.recorded()[0]
                 self.assertTrue(arguments.startswith(
-                    f"run --quiet --manifest-path {REPO}/Cargo.toml -p torchsnap-gadget-tool "
+                    f"run --quiet --manifest-path {REPO}/Cargo.toml -p cargo-torchsnap "
                     "--bin cargo-torchsnap -- "), arguments)
 
     def test_a_failing_tool_fails_the_recipe(self):

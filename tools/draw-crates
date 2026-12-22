@@ -90,7 +90,7 @@ CRATES = {
     "torchsnap-link": ("gadgets", "the link rule"),
     "torchsnap-test-support": ("tools", "test helpers (dev only)"),
     "torchsnap-architecture": ("tools", "the architecture test"),
-    "torchsnap-gadget-tool": ("tools", "cargo torchsnap"),
+    "cargo-torchsnap": ("tools", "cargo torchsnap"),
     "torchsnap-sign-update": ("tools", "signs the update archive"),
 }
 

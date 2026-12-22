@@ -90,7 +90,7 @@ The GPUI build of Torchsnap is a Cargo workspace at the repository root.
 - `torchsnap-gadget-manifest` (in `gadgets/gadget-manifest`): the rules of
   a gadget's manifest, which the SDK's test harness takes as well. It
   depends on no other `torchsnap-*` crate.
-- `torchsnap-gadget-tool` (in `tools/gadget-tool`): the author tool. It
+- `cargo-torchsnap` (in `tools/cargo-torchsnap`): the author tool. It
   checks a gadget's manifest with the host's own rules, so it may depend
   on `torchsnap-gadget-manifest` and on no other `torchsnap-*` crate.
 - `torchsnap-markdown`: the Markdown parser that core and the ui crate
@@ -149,7 +149,7 @@ Allowed dependencies of the other crates:
 | `torchsnap-gadget-ui-host` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
 | `torchsnap-gadget-sql` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
 | `torchsnap-gadget-manifest` | `gpui*`, `tauri*`, `torchsnap-*` | |
-| `torchsnap-gadget-tool` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-manifest` | |
+| `cargo-torchsnap` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-gadget-manifest` | |
 | `torchsnap-markdown` | `gpui*`, `tauri*`, every `torchsnap-*` crate except `torchsnap-link` | |
 | `torchsnap-test-support`, `torchsnap-architecture` | `gpui*`, `tauri*`, `torchsnap-*` | |
 
@@ -158,7 +158,7 @@ dependency. `torchsnap-ui` depends on `torchsnap-markdown` and
 `torchsnap-ui-kit`, and through the Markdown crate on `torchsnap-link`,
 and on no other `torchsnap-*` crate. For `torchsnap-ui`,
 `torchsnap-markdown`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`,
-`torchsnap-gadget-sql` and `torchsnap-gadget-tool` the test bans
+`torchsnap-gadget-sql` and `cargo-torchsnap` the test bans
 `torchsnap-*` except the crates of the crate's allowed list (`UI_MAY_USE`,
 `MARKDOWN_MAY_USE`, `MODEL_MAY_USE`, `UI_HOST_MAY_USE`,
 `SQL_RULES_MAY_USE`, `GADGET_TOOL_MAY_USE`), so a new crate is banned for

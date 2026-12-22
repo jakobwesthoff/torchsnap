@@ -35,7 +35,7 @@ Why the files are apart, from their module docs:
 - `async_channels.rs`, `keyed_state.rs`: probes of GPUI and tokio behaviour ("which lifetime does state created under an element id have?"), which use nothing of the app.
 - `heroicons.rs`: a check across crates. (`link_rule.rs` went with `42e138616`, which moved link checking to `torchsnap-link`.)
 
-`tools/gadget-tool/tests/` has six executables the same way (`build`, `cli`, `pack`, `real_build`, `repository_gadgets`, `sdk_api`, 15 to 25 MB each), `torchsnap-gadget-runtime/tests/` four, `torchsnap-gadget-host/tests/` three.
+`tools/cargo-torchsnap/tests/` has six executables the same way (`build`, `cli`, `pack`, `real_build`, `repository_gadgets`, `sdk_api`, 15 to 25 MB each), `torchsnap-gadget-runtime/tests/` four, `torchsnap-gadget-host/tests/` three.
 
 ## Why it is worth less than it costs
 
@@ -43,7 +43,7 @@ One executable per file is cargo's default, not a decision. The one real reason 
 
 ## Proposal
 
-`crates/torchsnap-app/tests/integration/main.rs` with `mod crash_hook; mod console_crash_note; ...`, as `torchsnap-architecture/tests/architecture/` and `torchsnap-ui/tests/visual/` already do. `control.rs` stays apart (it needs the `window-screenshot` binary and runs through `just test-control`). The same for `tools/gadget-tool/tests/`.
+`crates/torchsnap-app/tests/integration/main.rs` with `mod crash_hook; mod console_crash_note; ...`, as `torchsnap-architecture/tests/architecture/` and `torchsnap-ui/tests/visual/` already do. `control.rs` stays apart (it needs the `window-screenshot` binary and runs through `just test-control`). The same for `tools/cargo-torchsnap/tests/`.
 
 Move the two probes that use nothing of the app (`async_channels`, `keyed_state`) to `torchsnap-ui`'s or a small crate's tests, or delete them if what they pinned down is settled: a probe of a dependency's behaviour is a note, and it relinks with every app change today.
 

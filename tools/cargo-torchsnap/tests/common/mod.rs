@@ -12,9 +12,9 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use cargo_torchsnap::Options;
 use tempfile::TempDir;
 use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
-use torchsnap_gadget_tool::Options;
 
 pub const MANIFEST: &str = "\
 [gadget]

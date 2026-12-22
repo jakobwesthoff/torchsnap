@@ -43,7 +43,7 @@ class WorkspaceLicenceTest(unittest.TestCase):
         # Guards the test above: it must keep seeing the crates it was written for.
         names = [p["name"] for p in workspace_packages("Cargo.toml")]
         self.assertIn("torchsnap-sign-update", names)
-        self.assertIn("torchsnap-gadget-tool", names)
+        self.assertIn("cargo-torchsnap", names)
 
 
 if __name__ == "__main__":

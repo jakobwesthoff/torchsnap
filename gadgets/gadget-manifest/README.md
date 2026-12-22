@@ -38,6 +38,6 @@ targets only. No gadget links it.
 
 - `src/lib.rs`: `Manifest`, `GadgetMeta` and `GadgetId`.
 - `src/error.rs`: the errors that word a refusal.
-- `tools/gadget-tool/src/lib.rs`: a call site.
+- `tools/cargo-torchsnap/src/lib.rs`: a call site.
 - `docs/api/gadget-development.md`, "Manifest (`manifest.toml`)": every
   table and key.

@@ -991,6 +991,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cargo-torchsnap"
+version = "0.16.0"
+dependencies = [
+ "cargo_metadata",
+ "clap",
+ "tempfile",
+ "thiserror 2.0.21",
+ "toml_edit 0.25.21+spec-1.1.0",
+ "torchsnap-gadget-manifest",
+ "zip",
+]
+
+[[package]]
 name = "cargo_metadata"
 version = "0.23.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8023,19 +8036,6 @@ dependencies = [
  "anyhow",
  "rusqlite",
  "torchsnap-gadget-ui",
-]
-
-[[package]]
-name = "torchsnap-gadget-tool"
-version = "0.16.0"
-dependencies = [
- "cargo_metadata",
- "clap",
- "tempfile",
- "thiserror 2.0.21",
- "toml_edit 0.25.21+spec-1.1.0",
- "torchsnap-gadget-manifest",
- "zip",
 ]
 
 [[package]]

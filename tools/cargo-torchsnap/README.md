@@ -1,4 +1,4 @@
-# torchsnap-gadget-tool
+# cargo-torchsnap
 
 `cargo torchsnap`, the tool that builds a gadget directory and turns it
 into a `.torchsnap` archive.

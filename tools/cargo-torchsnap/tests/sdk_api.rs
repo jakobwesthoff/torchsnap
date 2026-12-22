@@ -8,9 +8,9 @@ mod common;
 
 use std::path::Path;
 
+use cargo_torchsnap::Error;
+use cargo_torchsnap::inspect;
 use common::{Build, MANIFEST, Sandbox, fake_sdk, gadget, stub_cargo, write};
-use torchsnap_gadget_tool::Error;
-use torchsnap_gadget_tool::inspect;
 
 /// The real cargo's answer, through the stub so it runs without a rustc
 /// wrapper. `inspect::sdk_api` asks cargo nothing but `metadata`.

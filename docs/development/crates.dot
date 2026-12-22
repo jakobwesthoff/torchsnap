@@ -62,10 +62,10 @@ digraph crates {
   "torchsnap-markdown" -> "title_gadgets" [style=invis];
   "torchsnap-storage" -> "title_gadgets" [style=invis];
   "title_tools" [shape=point, style=invis, width=0.01, height=0.5];
+  "cargo-torchsnap" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">cargo-torchsnap</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">cargo torchsnap</font></td></tr></table>>, color="#8d8d8d"];
+  "title_tools" -> "cargo-torchsnap" [style=invis];
   "torchsnap-architecture" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">architecture</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">the architecture test</font></td></tr></table>>, color="#8d8d8d"];
   "title_tools" -> "torchsnap-architecture" [style=invis];
-  "torchsnap-gadget-tool" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">gadget-tool</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">cargo torchsnap</font></td></tr></table>>, color="#8d8d8d"];
-  "title_tools" -> "torchsnap-gadget-tool" [style=invis];
   "torchsnap-sign-update" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">sign-update</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">signs the update archive</font></td></tr></table>>, color="#8d8d8d"];
   "title_tools" -> "torchsnap-sign-update" [style=invis];
   "torchsnap-test-support" [label=<<table border="0" cellborder="0" cellspacing="0" cellpadding="1"><tr><td><font face="Inter Semi-Bold">test-support</font></td></tr><tr><td height="3"></td></tr><tr><td><font point-size="10.5" color="#646464">test helpers (dev only)</font></td></tr></table>>, color="#8d8d8d"];
@@ -76,6 +76,7 @@ digraph crates {
   "torchsnap-gadget-ui-host" -> "title_tools" [style=invis];
   "torchsnap-link" -> "title_tools" [style=invis];
   "torchsnap-ui-kit" -> "title_tools" [style=invis];
+  "cargo-torchsnap" -> "torchsnap-gadget-manifest" [color="#8d8d8d", constraint=false];
   "torchsnap-app" -> "torchsnap-control" [color="#ec9455"];
   "torchsnap-app" -> "torchsnap-gadget-host" [color="#ec9455"];
   "torchsnap-app" -> "torchsnap-install" [color="#ec9455"];
@@ -93,7 +94,6 @@ digraph crates {
   "torchsnap-gadget-services" -> "torchsnap-markdown" [color="#ec9455"];
   "torchsnap-gadget-services" -> "torchsnap-storage" [color="#ec9455"];
   "torchsnap-gadget-sql" -> "torchsnap-gadget-ui" [color="#8d8d8d"];
-  "torchsnap-gadget-tool" -> "torchsnap-gadget-manifest" [color="#8d8d8d", constraint=false];
   "torchsnap-gadget-ui" -> "torchsnap-link" [color="#8d8d8d"];
   "torchsnap-gadget-ui" -> "torchsnap-ui-kit" [color="#8d8d8d"];
   "torchsnap-gadget-ui-host" -> "torchsnap-gadget-ui" [color="#8d8d8d"];

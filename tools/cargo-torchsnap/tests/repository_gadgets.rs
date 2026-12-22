@@ -9,8 +9,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+use cargo_torchsnap::inspect::api_of_wit;
 use torchsnap_gadget_manifest::Manifest;
-use torchsnap_gadget_tool::inspect::api_of_wit;
 
 fn gadgets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../gadgets")

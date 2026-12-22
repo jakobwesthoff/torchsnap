@@ -21,7 +21,7 @@ The template keeps `path` inside the repository because a git dependency there d
 The standalone template should include:
 
 - the crate as `gadgets/template/` has it: plain `cargo build --release`, its own `.cargo/config.toml`, the SDK as a dependency from outside the repository,
-- `just` recipes for build, package and dev (the monorepo's `build-gadget` and `package-gadget` recipes in `just/gadgets.just` are the model, including `cargo torchsnap build` (`tools/gadget-tool`), which stamps the manifest's `api`),
+- `just` recipes for build, package and dev (the monorepo's `build-gadget` and `package-gadget` recipes in `just/gadgets.just` are the model, including `cargo torchsnap build` (`tools/cargo-torchsnap`), which stamps the manifest's `api`),
 - a packaging script that produces the final `.torchsnap` zip,
 - the SDK's `testing` feature as a dev-dependency, as `gadgets/template/Cargo.toml` has it, so the template's tests run natively.
 

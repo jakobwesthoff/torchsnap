@@ -8,9 +8,9 @@ mod common;
 
 use std::fs;
 
+use cargo_torchsnap::Error;
+use cargo_torchsnap::pack::pack;
 use common::{Sandbox, member_bytes, members, write};
-use torchsnap_gadget_tool::Error;
-use torchsnap_gadget_tool::pack::pack;
 
 /// A gadget directory the way `just build-gadget` leaves one: sources and
 /// build files next to what ships.

@@ -14,10 +14,10 @@ mod common;
 use std::fs;
 use std::path::PathBuf;
 
+use cargo_torchsnap::inspect::api_of_wit;
+use cargo_torchsnap::{Options, bundle};
 use common::{MANIFEST, Sandbox, member_bytes, write};
 use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
-use torchsnap_gadget_tool::inspect::api_of_wit;
-use torchsnap_gadget_tool::{Options, bundle};
 
 fn repository_sdk() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/gadget-sdk")

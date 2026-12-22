@@ -228,7 +228,7 @@ service modules and the logging macros into scope.
 the current directory), stamps its manifest and packs it.
 `cargo torchsnap build [<dir>]` does the same without packing: it leaves
 the component and the stamped manifest in the directory. Both are cargo
-subcommands from the `torchsnap-gadget-tool` crate of the Torchsnap
+subcommands from the `cargo-torchsnap` crate of the Torchsnap
 repository:
 
 ```sh

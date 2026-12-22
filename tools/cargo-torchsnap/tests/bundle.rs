@@ -10,12 +10,12 @@ mod common;
 use std::fs;
 use std::path::PathBuf;
 
+use cargo_torchsnap::{Error, bundle, bundle_built};
 use common::{
     Build, MANIFEST, Project, host_api_with_minor, member_bytes, members, recorded_calls,
     stamped_manifest,
 };
 use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
-use torchsnap_gadget_tool::{Error, bundle, bundle_built};
 
 // =========================================================
 // Building and packing

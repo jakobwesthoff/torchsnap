@@ -1,5 +1,5 @@
 [package]
-name = "torchsnap-gadget-tool"
+name = "cargo-torchsnap"
 version = "0.16.0"
 description = "Builds and bundles a Torchsnap gadget: `cargo torchsnap build` and `cargo torchsnap bundle`"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]

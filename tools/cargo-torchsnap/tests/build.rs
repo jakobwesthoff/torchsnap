@@ -9,9 +9,9 @@ mod common;
 use std::fs;
 use std::path::Path;
 
+use cargo_torchsnap::{Error, Options, build};
 use common::{Build, MANIFEST, Project, host_api_with_minor, recorded_calls};
 use torchsnap_gadget_manifest::api::GADGET_PACKAGE_API;
-use torchsnap_gadget_tool::{Error, Options, build};
 
 #[test]
 fn a_build_stamps_the_manifest_and_copies_the_component() {

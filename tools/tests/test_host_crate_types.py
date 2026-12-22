@@ -39,7 +39,7 @@ class RootWorkspaceCrateTypesTest(unittest.TestCase):
 
     def test_the_root_workspace_holds_the_app_crates_and_the_tools(self):
         # The release tool `torchsnap-sign-update` (ADR 0024) and the
-        # gadget author tool `torchsnap-gadget-tool` build with the root
+        # gadget author tool `cargo-torchsnap` build with the root
         # lockfile like the app crates.
         # Every directory below `crates/` is a member, and the two tools
         # are the only members outside it.
@@ -49,7 +49,7 @@ class RootWorkspaceCrateTypesTest(unittest.TestCase):
         ]
         self.assertEqual(
             sorted(package["name"] for package in self.packages),
-            sorted(crates + ["torchsnap-gadget-tool", "torchsnap-sign-update"]))
+            sorted(crates + ["cargo-torchsnap", "torchsnap-sign-update"]))
 
     def test_every_root_library_is_a_plain_rust_library(self):
         # The GPUI app links its libraries statically into one binary;

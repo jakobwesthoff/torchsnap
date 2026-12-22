@@ -22,10 +22,10 @@ The compatibility check, the released copy in `gadgets/released-api/`, the relea
 
 ## Publishing the SDK on crates.io
 
-Until 1.0 a gadget outside the repository takes the SDK by git at the Torchsnap release tag, `torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v<version>" }`, and installs the tool with `cargo install --git ... --tag v<version> torchsnap-gadget-tool`; `gadgets/template/` and the author docs (torchsnap-docs: `src/content/docs/development/your-first-gadget.mdx`) say so, with a note that the SDK comes to crates.io with 1.0. Publishing it there needs:
+Until 1.0 a gadget outside the repository takes the SDK by git at the Torchsnap release tag, `torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v<version>" }`, and installs the tool with `cargo install --git ... --tag v<version> cargo-torchsnap`; `gadgets/template/` and the author docs (torchsnap-docs: `src/content/docs/development/your-first-gadget.mdx`) say so, with a note that the SDK comes to crates.io with 1.0. Publishing it there needs:
 
 - a `description` on `torchsnap-gadget-sdk`, the only crate of the set without one, and `repository`, `readme` and `keywords` on all of them;
-- `publish = false` removed from `torchsnap-link`, `torchsnap-ui-kit`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-sdk` and `torchsnap-gadget-tool`;
+- `publish = false` removed from `torchsnap-link`, `torchsnap-ui-kit`, `torchsnap-gadget-ui`, `torchsnap-gadget-ui-host`, `torchsnap-gadget-sql`, `torchsnap-gadget-manifest`, `torchsnap-gadget-sdk` and `cargo-torchsnap`;
 - the tests that read files outside their crate kept out of the published crates, for example with `exclude`: `gadgets/gadget-sdk/tests/version_lockstep.rs`, `gadgets/gadget-manifest/src/api_tests.rs`, `gadgets/gadget-ui-host/src/primitive_check_tests.rs`;
 - docs.rs target metadata;
 - `cargo package` with verification for each crate, not tried yet;

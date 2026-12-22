@@ -36,7 +36,7 @@ bundle-gadgets:
         fi
     done
 
-# `cargo torchsnap build` (tools/gadget-tool) builds the crate for
+# `cargo torchsnap build` (tools/cargo-torchsnap) builds the crate for
 # `wasm32-wasip2`, copies the component to the path the manifest's
 # `wasm` names, writes the gadget API of the SDK the crate resolves into
 # the manifest and refuses a manifest the host would refuse. Authors
@@ -46,7 +46,7 @@ bundle-gadgets:
 # Build a single WASM gadget by name
 build-gadget name:
     cargo run --quiet --manifest-path "{{ justfile_directory() }}/Cargo.toml" \
-        -p torchsnap-gadget-tool --bin cargo-torchsnap -- build "gadgets/{{ name }}"
+        -p cargo-torchsnap --bin cargo-torchsnap -- build "gadgets/{{ name }}"
 
 # `cargo torchsnap bundle` does what `cargo torchsnap build` does and
 # packs `gadgets/<name>.torchsnap`.
@@ -71,7 +71,7 @@ bundle-gadget name:
     fi
 
     cargo run --quiet --manifest-path "{{ justfile_directory() }}/Cargo.toml" \
-        -p torchsnap-gadget-tool --bin cargo-torchsnap -- bundle "gadgets/{{ name }}"
+        -p cargo-torchsnap --bin cargo-torchsnap -- bundle "gadgets/{{ name }}"
 
 # Stage the curated set of bundled WASM gadgets into
 # `target/bundled-gadgets/` so `tools/bundle-app` can copy them

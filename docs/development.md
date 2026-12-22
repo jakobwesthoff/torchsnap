@@ -269,7 +269,7 @@ might want that didn't come up above:
 ## The crates
 
 The root workspace has 17 members: 15 crates under `crates/` and two
-tools, `tools/gadget-tool` and `tools/sign-update`. They depend on six
+tools, `tools/cargo-torchsnap` and `tools/sign-update`. They depend on six
 crates of `gadgets/`, a second workspace with its own lockfile. The
 fixture crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are
 standalone wasm crates, each with a `[workspace]` of its own. ADR 0033
@@ -319,7 +319,7 @@ installed.
 | `torchsnap-app` | The windows, their models, the ports and the adapters over the host logic, the main-thread bridge, the mascot selection and the `torchsnap` binary. | It is the program, and the only crate that sees the host logic, `platform` and `ui` together. |
 | `torchsnap-test-support` | Test helpers: a capturing logger, a read-only directory guard, the compile-cache directories of the gadget bridge tests. | It depends on no other `torchsnap-*` crate, so every crate can take it as a dev-dependency, and only dev-dependencies name it. |
 | `torchsnap-architecture` | The architecture rules, as one integration test. | It reads the workspace as files and as `cargo metadata` output and depends on no crate of it. |
-| `torchsnap-gadget-tool` | `cargo torchsnap build` and `cargo torchsnap bundle` for gadget authors. | It is a program of its own. Of the product it uses only `gadget-manifest`, to check a manifest with the host's rules. |
+| `cargo-torchsnap` | `cargo torchsnap build` and `cargo torchsnap bundle` for gadget authors. | It is a program of its own. Of the product it uses only `gadget-manifest`, to check a manifest with the host's rules. |
 | `torchsnap-sign-update` | Signs the update archive of a release. | It is a program of its own, for releases, and depends on no other `torchsnap-*` crate. |
 | `torchsnap-ui-kit` (`gadgets/ui-kit`) | The layout primitives of gadget UI, the `Ui` trait and the components host and gadgets share, without GPUI. | Every gadget builds it for `wasm32-wasip2` through the SDK, and the host links it. It depends on no other `torchsnap-*` crate. |
 | `torchsnap-link` (`gadgets/link`) | The rule a link target must pass before the host shows or opens it. | Every gadget compiles it through `gadget-ui`, and `markdown` takes it too. |
@@ -425,7 +425,7 @@ where to start. Gadget authors find one in each gadget directory too.
 - [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
 - [`torchsnap-gadget-manifest`](../gadgets/gadget-manifest/README.md)
 - [`torchsnap-gadget-sql`](../gadgets/gadget-sql/README.md)
-- [`torchsnap-gadget-tool`](../tools/gadget-tool/README.md)
+- [`cargo-torchsnap`](../tools/cargo-torchsnap/README.md)
 - [`torchsnap-sign-update`](../tools/sign-update/README.md)
 
 ### The architecture rules
@@ -453,7 +453,7 @@ dependencies count, not dev-dependencies and build-dependencies.
 | `torchsnap-gadget-ui-host` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
 | `torchsnap-gadget-sql` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
 | `torchsnap-gadget-manifest` | `gpui*`, every `torchsnap-*` crate | |
-| `torchsnap-gadget-tool` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
+| `cargo-torchsnap` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
 
 So `torchsnap-app` is the only crate that sees core, platform and ui
 together, and calls into the operating system go through

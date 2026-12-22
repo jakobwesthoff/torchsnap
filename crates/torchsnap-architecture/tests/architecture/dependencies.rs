@@ -202,7 +202,7 @@ const CRATE_RULES: &[CrateRule] = &[
     // The author tool checks a gadget's manifest with the host's own rules
     // and nothing else of the product.
     CrateRule {
-        name: "torchsnap-gadget-tool",
+        name: "cargo-torchsnap",
         transitive_bans: &["gpui*", "torchsnap-*"],
         may_use: GADGET_TOOL_MAY_USE,
         direct_bans: &[],
@@ -761,7 +761,7 @@ mod planted {
             ("torchsnap-gadget-ui", "torchsnap-new"),
             ("torchsnap-gadget-ui-host", "torchsnap-new"),
             ("torchsnap-gadget-sql", "torchsnap-new"),
-            ("torchsnap-gadget-tool", "torchsnap-new"),
+            ("cargo-torchsnap", "torchsnap-new"),
             ("torchsnap-app", "torchsnap-new"),
         ]);
         let mut violations = dependency_violations(&graph, CRATE_RULES);
@@ -769,8 +769,8 @@ mod planted {
         assert_eq!(
             violations,
             [
+                "cargo-torchsnap depends on torchsnap-new (banned: torchsnap-*)",
                 "torchsnap-gadget-sql depends on torchsnap-new (banned: torchsnap-*)",
-                "torchsnap-gadget-tool depends on torchsnap-new (banned: torchsnap-*)",
                 "torchsnap-gadget-ui depends on torchsnap-new (banned: torchsnap-*)",
                 "torchsnap-gadget-ui-host depends on torchsnap-new (banned: torchsnap-*)",
                 "torchsnap-markdown depends on torchsnap-new (banned: torchsnap-*)",
@@ -784,12 +784,12 @@ mod planted {
     /// product.
     #[test]
     fn the_author_tool_may_use_the_manifest_rules_only() {
-        let allowed = graph(&[("torchsnap-gadget-tool", "torchsnap-gadget-manifest")]);
+        let allowed = graph(&[("cargo-torchsnap", "torchsnap-gadget-manifest")]);
         assert!(dependency_violations(&allowed, CRATE_RULES).is_empty());
-        let banned = graph(&[("torchsnap-gadget-tool", "torchsnap-gadget-host")]);
+        let banned = graph(&[("cargo-torchsnap", "torchsnap-gadget-host")]);
         assert_eq!(
             dependency_violations(&banned, CRATE_RULES),
-            ["torchsnap-gadget-tool depends on torchsnap-gadget-host (banned: torchsnap-*)"]
+            ["cargo-torchsnap depends on torchsnap-gadget-host (banned: torchsnap-*)"]
         );
     }
 
@@ -892,10 +892,10 @@ mod planted {
     /// The author tool checks manifests and has no use for the link rule.
     #[test]
     fn the_author_tool_depending_on_the_link_rule_is_caught() {
-        let graph = graph(&[("torchsnap-gadget-tool", "torchsnap-link")]);
+        let graph = graph(&[("cargo-torchsnap", "torchsnap-link")]);
         assert_eq!(
             dependency_violations(&graph, CRATE_RULES),
-            ["torchsnap-gadget-tool depends on torchsnap-link (banned: torchsnap-*)"]
+            ["cargo-torchsnap depends on torchsnap-link (banned: torchsnap-*)"]
         );
     }
 }

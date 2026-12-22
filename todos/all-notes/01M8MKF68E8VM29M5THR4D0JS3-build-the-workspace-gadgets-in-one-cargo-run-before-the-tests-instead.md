@@ -8,12 +8,12 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, testing, tooling, perfor
 ---
 # Build the workspace gadgets in one cargo run before the tests instead of eight in a row
 
-`just test-workspace` first runs `just build-gadgets`, which builds each gadget under `gadgets/` with its own `cargo run -p torchsnap-gadget-tool -- build gadgets/<name>`, and the tool runs one `cargo build --release --manifest-path <gadget>/Cargo.toml` per gadget. After a change of the SDK or `gadget-ui` the eight builds run one after another, about 87 s on the four-core Linux machine, and the SDK and `gadget-ui` compile twice because two gadgets resolve their features differently. One cargo invocation over all gadget packages would compile them side by side and the shared crates once.
+`just test-workspace` first runs `just build-gadgets`, which builds each gadget under `gadgets/` with its own `cargo run -p cargo-torchsnap -- build gadgets/<name>`, and the tool runs one `cargo build --release --manifest-path <gadget>/Cargo.toml` per gadget. After a change of the SDK or `gadget-ui` the eight builds run one after another, about 87 s on the four-core Linux machine, and the SDK and `gadget-ui` compile twice because two gadgets resolve their features differently. One cargo invocation over all gadget packages would compile them side by side and the shared crates once.
 
 ## Finding
 
-- `just/gadgets.just`, `build-gadgets` (line 16): a loop over `gadgets/*/manifest.toml` calling `just build-gadget <name>`. `build-gadget` (line 34) runs `cargo run --quiet ... -p torchsnap-gadget-tool --bin cargo-torchsnap -- build gadgets/<name>`.
-- `tools/gadget-tool/src/lib.rs`, `build` (line 58): `inspect::sdk_api` (a `cargo metadata` call), the manifest stamp and the host's checks, then `cargo::compile`, which runs `cargo build --release --target wasm32-wasip2 --manifest-path <gadget>/Cargo.toml` (`tools/gadget-tool/src/cargo.rs`, line 24), then the copy, the stamped manifest and the pack.
+- `just/gadgets.just`, `build-gadgets` (line 16): a loop over `gadgets/*/manifest.toml` calling `just build-gadget <name>`. `build-gadget` (line 34) runs `cargo run --quiet ... -p cargo-torchsnap --bin cargo-torchsnap -- build gadgets/<name>`.
+- `tools/cargo-torchsnap/src/lib.rs`, `build` (line 58): `inspect::sdk_api` (a `cargo metadata` call), the manifest stamp and the host's checks, then `cargo::compile`, which runs `cargo build --release --target wasm32-wasip2 --manifest-path <gadget>/Cargo.toml` (`tools/cargo-torchsnap/src/cargo.rs`, line 24), then the copy, the stamped manifest and the pack.
 - The gate of 2026-11-29 21:42, after an SDK-side change: awake 10.56 s, bangs 6.38 s, calculator 17.20 s, emoji-picker 10.41 s, hello-world 8.85 s, open-url 17.89 s, template 5.22 s, zerotier 10.29 s. That is 86.8 s of serial compiling. `torchsnap-gadget-ui` and `torchsnap-gadget-sdk` compile at the start of awake and again at the start of open-url: `cargo build --manifest-path` resolves the features of one package, and open-url's dependencies (`url`, `addr`) change the feature set of a crate the SDK shares, so cargo builds a second variant.
 - `stage-bundled-gadgets` then runs the tool once more for the five bundled gadgets; those calls find everything fresh (0.06 s each).
 
@@ -31,7 +31,7 @@ A smaller step that keeps the per-gadget builds: find which feature of `url` or 
 
 ## Effort and risk
 
-Medium for the multi-directory mode (the tool's `build`, its tests in `tools/gadget-tool/tests/`, the recipe). Measure the joint build on the Linux machine first: the gain is the overlap of eight release compiles on four cores, likely more than half of the 87 s, but unmeasured. The release path must keep producing the same archives (`tools/verify-bundle`).
+Medium for the multi-directory mode (the tool's `build`, its tests in `tools/cargo-torchsnap/tests/`, the recipe). Measure the joint build on the Linux machine first: the gain is the overlap of eight release compiles on four cores, likely more than half of the 87 s, but unmeasured. The release path must keep producing the same archives (`tools/verify-bundle`).
 
 ## To assess
 

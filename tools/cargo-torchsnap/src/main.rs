@@ -10,9 +10,9 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use cargo_torchsnap::{Options, build, bundle, bundle_built};
 use clap::{Parser, Subcommand};
 use torchsnap_gadget_manifest::chain::Chain;
-use torchsnap_gadget_tool::{Options, build, bundle, bundle_built};
 
 #[derive(Parser)]
 #[command(name = "cargo-torchsnap", bin_name = "cargo torchsnap", version)]

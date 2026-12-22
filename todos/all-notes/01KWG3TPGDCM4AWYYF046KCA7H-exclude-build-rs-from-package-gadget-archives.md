@@ -10,7 +10,7 @@ impact: low
 
 ## Problem
 
-The recipe `package-gadget` in `just/gadgets.just` (line 59) runs `cargo run ... -p torchsnap-gadget-tool --bin cargo-torchsnap -- pack "gadgets/{{ name }}"`. There is no `zip -r` call any more. The exclusion list is the constant `BUILD_INPUTS` in `tools/gadget-tool/src/pack.rs` (lines 24-31): "target", "Cargo.toml", "Cargo.lock", "src", ".gitignore" and ".git", applied only at the gadget root.
+The recipe `package-gadget` in `just/gadgets.just` (line 59) runs `cargo run ... -p cargo-torchsnap --bin cargo-torchsnap -- pack "gadgets/{{ name }}"`. There is no `zip -r` call any more. The exclusion list is the constant `BUILD_INPUTS` in `tools/cargo-torchsnap/src/pack.rs` (lines 24-31): "target", "Cargo.toml", "Cargo.lock", "src", ".gitignore" and ".git", applied only at the gadget root.
 
 `build.rs` is not in `BUILD_INPUTS`, so a `build.rs` at a gadget root would be packed. No gadget under `gadgets/` has one today.
 
@@ -20,4 +20,4 @@ None today. If a gadget added a `build.rs`, it would ship in the archive. That i
 
 ## Suggested fix
 
-Add "build.rs" to `BUILD_INPUTS` in `tools/gadget-tool/src/pack.rs`, and if wanted ".cargo" and "rust-toolchain.toml" as well. Add a test next to `build_inputs_at_the_root_are_excluded` in the same file. Spot-check a packed archive with `unzip -l`.
+Add "build.rs" to `BUILD_INPUTS` in `tools/cargo-torchsnap/src/pack.rs`, and if wanted ".cargo" and "rust-toolchain.toml" as well. Add a test next to `build_inputs_at_the_root_are_excluded` in the same file. Spot-check a packed archive with `unzip -l`.

@@ -225,7 +225,7 @@ the architecture test enforce this:
   and `torchsnap-gadget-ui` keeps its ban on every `torchsnap-*` crate
   except the kit and `torchsnap-link`, so the model crate cannot reach the host crate. The
   `torchsnap-*` bans of `torchsnap-ui`, `torchsnap-gadget-sql` and
-  `torchsnap-gadget-tool` cover the host crate, as none of their allowed
+  `cargo-torchsnap` cover the host crate, as none of their allowed
   lists names it. The host crate is on the rows of `torchsnap-gadget-services` and
   `torchsnap-gadget-runtime` in `CORE_FAMILY_LAYERS`.
 - `manifests.rs` reads `Cargo.toml` of every crate in `gadgets/`, because
