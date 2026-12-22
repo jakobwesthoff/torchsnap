@@ -50,7 +50,7 @@ pub(super) struct WebScene {
 
 /// The Emoji Picker after `:part`, with the pirate Snappy.
 pub(super) const WEB_EMOJI_PICKER: WebScene = WebScene {
-    name: "emoji-picker",
+    name: "app-torchsnap-emoji-picker",
     shot: WebShot::View(ViewScene {
         name: "web-emoji-picker",
         query: ":part",
@@ -65,7 +65,7 @@ pub(super) const WEB_EMOJI_PICKER: WebScene = WebScene {
 /// The Calculator's inline result for `2^32 - 1`, with the Snappy that
 /// holds out two pills.
 pub(super) const WEB_CALCULATOR: WebScene = WebScene {
-    name: "calculator",
+    name: "app-torchsnap-calculator",
     shot: WebShot::Rows(
         RowsScene::gadgets(
             "web-calculator",
@@ -113,7 +113,7 @@ pub(super) static WEB_BANGS_SYSTEM: SystemFixture = SystemFixture {
 /// match `pantine` by their names and the gadget's keywords, and nucleo
 /// reads `!crates` as "does not contain crates", which every pane passes.
 pub(super) const WEB_BANGS: WebScene = WebScene {
-    name: "bangs",
+    name: "app-torchsnap-bangs",
     shot: WebShot::Rows(
         RowsScene::gadgets(
             "web-bangs",

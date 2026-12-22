@@ -111,12 +111,19 @@ fn a_set_shows_at_once_and_reaches_the_store_after_the_quiet_period(cx: &mut Tes
     let fake = FakeSettings::new([]);
     let rig = rig(&fake, cx);
 
-    rig.set_raw("gadgets.calculator.retention_days", json!(7), cx);
+    rig.set_raw(
+        "gadgets.app-torchsnap-calculator.retention_days",
+        json!(7),
+        cx,
+    );
     assert_eq!(
-        rig.raw("gadgets.calculator.retention_days", cx),
+        rig.raw("gadgets.app-torchsnap-calculator.retention_days", cx),
         Some(json!(7))
     );
-    assert_eq!(rig.changed(), ["gadgets.calculator.retention_days"]);
+    assert_eq!(
+        rig.changed(),
+        ["gadgets.app-torchsnap-calculator.retention_days"]
+    );
     cx.run_until_parked();
     assert!(
         fake.writes().is_empty(),
@@ -125,7 +132,7 @@ fn a_set_shows_at_once_and_reaches_the_store_after_the_quiet_period(cx: &mut Tes
 
     settle(cx);
     assert_eq!(
-        fake.stored("gadgets.calculator.retention_days"),
+        fake.stored("gadgets.app-torchsnap-calculator.retention_days"),
         Some(json!(7))
     );
     assert!(!rig.is_writing(cx));
@@ -183,13 +190,24 @@ fn a_foreign_change_while_our_write_is_pending_is_applied_after_it(cx: &mut Test
     let rig = rig(&fake, cx);
     // The gadget host changes the key right after our write landed,
     // before our echo was read.
-    fake.after_next_write(|fake| fake.foreign_change("enabled.calculator", json!(true)));
+    fake.after_next_write(|fake| {
+        fake.foreign_change("enabled.app-torchsnap-calculator", json!(true))
+    });
 
-    rig.set_raw("enabled.calculator", json!(false), cx);
+    rig.set_raw("enabled.app-torchsnap-calculator", json!(false), cx);
     settle(cx);
 
-    assert_eq!(rig.raw("enabled.calculator", cx), Some(json!(true)));
-    assert_eq!(rig.changed(), ["enabled.calculator", "enabled.calculator"]);
+    assert_eq!(
+        rig.raw("enabled.app-torchsnap-calculator", cx),
+        Some(json!(true))
+    );
+    assert_eq!(
+        rig.changed(),
+        [
+            "enabled.app-torchsnap-calculator",
+            "enabled.app-torchsnap-calculator"
+        ]
+    );
 }
 
 /// Writes `ours` to "k" while another writer stores `foreign` between the
@@ -633,13 +651,17 @@ fn a_closing_window_writes_without_waiting_for_the_quiet_period(cx: &mut TestApp
     cx.update(registry::register::<Blank>);
     crate::shell::testing::open(OpenRequest::Settings { section: None }, cx)
         .expect("the window opens");
-    rig.set_raw("gadgets.calculator.history_enabled", json!(false), cx);
+    rig.set_raw(
+        "gadgets.app-torchsnap-calculator.history_enabled",
+        json!(false),
+        cx,
+    );
 
     cx.update(|cx| registry::force_close(WindowId::Settings, cx));
     cx.run_until_parked();
 
     assert_eq!(
-        fake.stored("gadgets.calculator.history_enabled"),
+        fake.stored("gadgets.app-torchsnap-calculator.history_enabled"),
         Some(json!(false))
     );
 }

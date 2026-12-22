@@ -26,8 +26,8 @@ struct Rig {
 
 fn rig(settings: &[(&'static str, serde_json::Value)], cx: &mut TestAppContext) -> Rig {
     let gadgets = FakeGadgets::new(vec![
-        native("clipboard-manager", "Clipboard"),
-        native("app-launcher", "App Launcher"),
+        native("app-torchsnap-clipboard-manager", "Clipboard"),
+        native("app-torchsnap-launcher", "App Launcher"),
     ]);
     let store: Arc<dyn SettingsPort> = FakeSettings::new(settings.iter().cloned());
     let port: Arc<dyn GadgetsPort> = gadgets.clone();
@@ -60,25 +60,31 @@ fn the_list_comes_from_the_port(cx: &mut TestAppContext) {
             .map(|gadget| gadget.id.clone())
             .collect::<Vec<_>>()
     });
-    assert_eq!(ids, ["clipboard-manager", "app-launcher"]);
+    assert_eq!(
+        ids,
+        ["app-torchsnap-clipboard-manager", "app-torchsnap-launcher"]
+    );
 }
 
 #[gpui::test]
 fn enabled_follows_the_settings_key_and_unset_means_on(cx: &mut TestAppContext) {
-    let rig = rig(&[("enabled.clipboard-manager", json!(false))], cx);
+    let rig = rig(
+        &[("enabled.app-torchsnap-clipboard-manager", json!(false))],
+        cx,
+    );
     let read = |rig: &Rig, cx: &mut TestAppContext| {
         cx.update(|cx| {
             let model = rig.model.read(cx);
             (
-                model.is_enabled(&gid("clipboard-manager"), cx),
-                model.is_enabled(&gid("app-launcher"), cx),
+                model.is_enabled(&gid("app-torchsnap-clipboard-manager"), cx),
+                model.is_enabled(&gid("app-torchsnap-launcher"), cx),
             )
         })
     };
     assert_eq!(read(&rig, cx), (false, true));
 
     rig.settings.update(cx, |settings, cx| {
-        settings.set_raw("enabled.clipboard-manager", json!(true), cx);
+        settings.set_raw("enabled.app-torchsnap-clipboard-manager", json!(true), cx);
     });
     cx.run_until_parked();
     assert_eq!(read(&rig, cx), (true, true));
@@ -99,11 +105,11 @@ fn other_settings_do_not_notify(cx: &mut TestAppContext) {
 fn a_failure_announced_by_the_host_shows(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.gadgets
-        .set_failures([("clipboard-manager", "the pasteboard is gone")]);
+        .set_failures([("app-torchsnap-clipboard-manager", "the pasteboard is gone")]);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure(&gid("clipboard-manager"))
+            .enable_failure(&gid("app-torchsnap-clipboard-manager"))
             .map(str::to_owned)),
         Some("the pasteboard is gone".to_owned())
     );
@@ -112,20 +118,28 @@ fn a_failure_announced_by_the_host_shows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn crashed_gadgets_are_named_by_the_list_and_follow_the_hosts_notes(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    rig.gadgets
-        .set_crashes([("clipboard-manager", "wasm trap"), ("ghost", "gone")]);
+    rig.gadgets.set_crashes([
+        ("app-torchsnap-clipboard-manager", "wasm trap"),
+        ("ghost", "gone"),
+    ]);
     cx.run_until_parked();
 
     rig.model.read_with(cx, |model, _| {
         assert_eq!(
             model.crashed_gadgets(),
             [
-                (gid("clipboard-manager"), "Clipboard".to_owned()),
+                (
+                    gid("app-torchsnap-clipboard-manager"),
+                    "Clipboard".to_owned()
+                ),
                 (gid("ghost"), "ghost".to_owned()),
             ]
         );
-        assert_eq!(model.crash(&gid("clipboard-manager")), Some("wasm trap"));
-        assert_eq!(model.crash(&gid("app-launcher")), None);
+        assert_eq!(
+            model.crash(&gid("app-torchsnap-clipboard-manager")),
+            Some("wasm trap")
+        );
+        assert_eq!(model.crash(&gid("app-torchsnap-launcher")), None);
     });
 
     rig.gadgets.set_crashes([]);
@@ -138,21 +152,21 @@ fn crashed_gadgets_are_named_by_the_list_and_follow_the_hosts_notes(cx: &mut Tes
 fn reported_problems_follow_the_hosts_notes(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.gadgets
-        .set_problems([("clipboard-manager", "token expired")]);
+        .set_problems([("app-torchsnap-clipboard-manager", "token expired")]);
     cx.run_until_parked();
 
     rig.model.read_with(cx, |model, _| {
         assert_eq!(
-            model.problem(&gid("clipboard-manager")),
+            model.problem(&gid("app-torchsnap-clipboard-manager")),
             Some("token expired")
         );
-        assert_eq!(model.problem(&gid("app-launcher")), None);
+        assert_eq!(model.problem(&gid("app-torchsnap-launcher")), None);
     });
 
     rig.gadgets.set_problems([]);
     cx.run_until_parked();
     rig.model.read_with(cx, |model, _| {
-        assert_eq!(model.problem(&gid("clipboard-manager")), None)
+        assert_eq!(model.problem(&gid("app-torchsnap-clipboard-manager")), None)
     });
 }
 
@@ -160,26 +174,34 @@ fn reported_problems_follow_the_hosts_notes(cx: &mut TestAppContext) {
 fn host_notes_follow_the_hosts_notes_in_kind_order(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.model.read_with(cx, |model, _| {
-        assert!(model.host_notes(&gid("clipboard-manager")).is_empty());
+        assert!(
+            model
+                .host_notes(&gid("app-torchsnap-clipboard-manager"))
+                .is_empty()
+        );
     });
 
     rig.gadgets.set_host_notes([(
-        "clipboard-manager",
+        "app-torchsnap-clipboard-manager",
         vec!["pictures are off", "a call ran long"],
     )]);
     cx.run_until_parked();
     rig.model.read_with(cx, |model, _| {
         assert_eq!(
-            model.host_notes(&gid("clipboard-manager")),
+            model.host_notes(&gid("app-torchsnap-clipboard-manager")),
             ["pictures are off", "a call ran long"]
         );
-        assert!(model.host_notes(&gid("app-launcher")).is_empty());
+        assert!(model.host_notes(&gid("app-torchsnap-launcher")).is_empty());
     });
 
     rig.gadgets.set_host_notes([]);
     cx.run_until_parked();
     rig.model.read_with(cx, |model, _| {
-        assert!(model.host_notes(&gid("clipboard-manager")).is_empty());
+        assert!(
+            model
+                .host_notes(&gid("app-torchsnap-clipboard-manager"))
+                .is_empty()
+        );
     });
 }
 
@@ -187,17 +209,17 @@ fn host_notes_follow_the_hosts_notes_in_kind_order(cx: &mut TestAppContext) {
 fn the_prefixes_of_a_gadget_are_what_the_host_says_it_claims(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.gadgets.set_prefixes(
-        "clipboard-manager",
-        &[("clip:", None), ("!", Some("bangs"))],
+        "app-torchsnap-clipboard-manager",
+        &[("clip:", None), ("!", Some("app-torchsnap-bangs"))],
     );
     cx.run_until_parked();
 
     rig.model.read_with(cx, |model, _| {
-        let claims = model.prefixes(&gid("clipboard-manager"));
+        let claims = model.prefixes(&gid("app-torchsnap-clipboard-manager"));
         assert_eq!(claims.len(), 2);
         assert_eq!(claims[1].prefix, "!");
-        assert_eq!(claims[1].lost_to, Some(gid("bangs")));
-        assert!(model.prefixes(&gid("app-launcher")).is_empty());
+        assert_eq!(claims[1].lost_to, Some(gid("app-torchsnap-bangs")));
+        assert!(model.prefixes(&gid("app-torchsnap-launcher")).is_empty());
     });
 }
 
@@ -236,13 +258,18 @@ fn the_crash_texts_name_the_gadget_and_send_the_cause_to_the_log() {
 #[gpui::test]
 fn failed_gadgets_are_named_by_the_list_and_fall_back_to_the_id(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    rig.gadgets
-        .set_failures([("clipboard-manager", "broken"), ("ghost", "gone")]);
+    rig.gadgets.set_failures([
+        ("app-torchsnap-clipboard-manager", "broken"),
+        ("ghost", "gone"),
+    ]);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model.failed_gadgets()),
         [
-            (gid("clipboard-manager"), "Clipboard".to_owned()),
+            (
+                gid("app-torchsnap-clipboard-manager"),
+                "Clipboard".to_owned()
+            ),
             (gid("ghost"), "ghost".to_owned()),
         ]
     );
@@ -292,22 +319,25 @@ fn a_skipped_gadget_reads_the_root_cause_not_the_loader_steps() {
 #[gpui::test]
 fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    rig.gadgets.set_failures([("clipboard-manager", "broken")]);
-    rig.gadgets.script_retry("clipboard-manager", Ok(()), None);
+    rig.gadgets
+        .set_failures([("app-torchsnap-clipboard-manager", "broken")]);
+    rig.gadgets
+        .script_retry("app-torchsnap-clipboard-manager", Ok(()), None);
     cx.run_until_parked();
 
     rig.model.update(cx, |model, cx| {
-        model.retry_enable(&gid("clipboard-manager"), cx)
+        model.retry_enable(&gid("app-torchsnap-clipboard-manager"), cx)
     });
     let retrying = |cx: &mut TestAppContext| {
-        rig.model
-            .read_with(cx, |model, _| model.is_retrying(&gid("clipboard-manager")))
+        rig.model.read_with(cx, |model, _| {
+            model.is_retrying(&gid("app-torchsnap-clipboard-manager"))
+        })
     };
     cx.run_until_parked();
     assert!(retrying(cx), "the host answered at once, the label stays");
     assert_eq!(
         rig.gadgets.calls().last().map(String::as_str),
-        Some("retry_enable clipboard-manager")
+        Some("retry_enable app-torchsnap-clipboard-manager")
     );
 
     cx.executor()
@@ -320,7 +350,7 @@ fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
     assert!(!retrying(cx));
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure(&gid("clipboard-manager"))
+            .enable_failure(&gid("app-torchsnap-clipboard-manager"))
             .map(str::to_owned)),
         None
     );
@@ -330,8 +360,8 @@ fn retrying_shows_for_at_least_600_ms(cx: &mut TestAppContext) {
 fn a_second_retry_while_one_runs_does_nothing(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.model.update(cx, |model, cx| {
-        model.retry_enable(&gid("app-launcher"), cx);
-        model.retry_enable(&gid("app-launcher"), cx);
+        model.retry_enable(&gid("app-torchsnap-launcher"), cx);
+        model.retry_enable(&gid("app-torchsnap-launcher"), cx);
     });
     cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
@@ -348,18 +378,18 @@ fn a_second_retry_while_one_runs_does_nothing(cx: &mut TestAppContext) {
 fn a_failed_retry_shows_the_hosts_reason(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.gadgets.script_retry(
-        "clipboard-manager",
+        "app-torchsnap-clipboard-manager",
         Err(PortError::new("enable failed")),
         Some("still broken"),
     );
     rig.model.update(cx, |model, cx| {
-        model.retry_enable(&gid("clipboard-manager"), cx)
+        model.retry_enable(&gid("app-torchsnap-clipboard-manager"), cx)
     });
     cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure(&gid("clipboard-manager"))
+            .enable_failure(&gid("app-torchsnap-clipboard-manager"))
             .map(str::to_owned)),
         Some("still broken".to_owned())
     );
@@ -389,13 +419,13 @@ fn a_failed_retry_without_a_host_reason_shows_the_error(cx: &mut TestAppContext)
 fn a_retry_whose_job_is_lost_shows_that_a_background_task_failed(cx: &mut TestAppContext) {
     let rig = rig_on(BlockingPool::FAILING, BlockingPool::TEST_EXECUTOR, cx);
     rig.model.update(cx, |model, cx| {
-        model.retry_enable(&gid("clipboard-manager"), cx)
+        model.retry_enable(&gid("app-torchsnap-clipboard-manager"), cx)
     });
     cx.executor().advance_clock(MIN_RETRY_DISPLAY_DURATION);
     cx.run_until_parked();
     assert_eq!(
         rig.model.read_with(cx, |model, _| model
-            .enable_failure(&gid("clipboard-manager"))
+            .enable_failure(&gid("app-torchsnap-clipboard-manager"))
             .map(str::to_owned)),
         Some("a background task failed".to_owned())
     );
@@ -411,15 +441,15 @@ async fn a_stats_call_reaches_the_gadget_and_returns_its_rows(cx: &mut TestAppCo
         },
     ]);
     rig.gadgets
-        .script_stats("app-launcher", "settings_stats", Ok(rows.clone()));
+        .script_stats("app-torchsnap-launcher", "settings_stats", Ok(rows.clone()));
     let task = rig.model.read_with(cx, |model, cx| {
-        model.stats(&gid("app-launcher"), "settings_stats", cx)
+        model.stats(&gid("app-torchsnap-launcher"), "settings_stats", cx)
     });
     cx.run_until_parked();
     assert_eq!(task.await, Ok(rows));
     assert_eq!(
         rig.gadgets.calls().last().map(String::as_str),
-        Some("stats app-launcher settings_stats")
+        Some("stats app-torchsnap-launcher settings_stats")
     );
 }
 
@@ -430,16 +460,19 @@ async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAp
         message: Some("no network".to_owned()),
         notice: None,
     };
-    rig.gadgets
-        .script_action("app-launcher", "settings_refresh", Ok(reply.clone()));
+    rig.gadgets.script_action(
+        "app-torchsnap-launcher",
+        "settings_refresh",
+        Ok(reply.clone()),
+    );
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action(&gid("app-launcher"), "settings_refresh", cx)
+        model.settings_action(&gid("app-torchsnap-launcher"), "settings_refresh", cx)
     });
     cx.run_until_parked();
     assert_eq!(task.await, Ok(reply));
     assert_eq!(
         rig.gadgets.calls().last().map(String::as_str),
-        Some("settings_action app-launcher settings_refresh")
+        Some("settings_action app-torchsnap-launcher settings_refresh")
     );
 }
 
@@ -447,10 +480,13 @@ async fn an_action_call_reaches_the_gadget_and_returns_its_reply(cx: &mut TestAp
 async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     let failure = PortError::caused_by("The gadget did not answer", SharedError::msg("no network"));
-    rig.gadgets
-        .script_action("app-launcher", "settings_refresh", Err(failure.clone()));
+    rig.gadgets.script_action(
+        "app-torchsnap-launcher",
+        "settings_refresh",
+        Err(failure.clone()),
+    );
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action(&gid("app-launcher"), "settings_refresh", cx)
+        model.settings_action(&gid("app-torchsnap-launcher"), "settings_refresh", cx)
     });
     assert_eq!(task.await, Err(failure));
 }
@@ -458,9 +494,11 @@ async fn a_gadget_error_comes_back_as_the_error(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    let _held = rig.gadgets.hold_action("app-launcher", "settings_refresh");
+    let _held = rig
+        .gadgets
+        .hold_action("app-torchsnap-launcher", "settings_refresh");
     let task = rig.model.read_with(cx, |model, cx| {
-        model.settings_action(&gid("app-launcher"), "settings_refresh", cx)
+        model.settings_action(&gid("app-torchsnap-launcher"), "settings_refresh", cx)
     });
     cx.executor()
         .advance_clock(MESSAGE_TIMEOUT - Duration::from_millis(1));
@@ -477,9 +515,11 @@ async fn a_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContex
 #[gpui::test]
 async fn a_stats_call_without_an_answer_fails_after_ten_seconds(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    let _held = rig.gadgets.hold_stats("app-launcher", "settings_stats");
+    let _held = rig
+        .gadgets
+        .hold_stats("app-torchsnap-launcher", "settings_stats");
     let task = rig.model.read_with(cx, |model, cx| {
-        model.stats(&gid("app-launcher"), "settings_stats", cx)
+        model.stats(&gid("app-torchsnap-launcher"), "settings_stats", cx)
     });
     cx.executor().advance_clock(MESSAGE_TIMEOUT);
     assert_eq!(
@@ -539,13 +579,17 @@ fn icon_image(rig: &Rig, id: &str, pixel_size: u32, cx: &mut TestAppContext) -> 
 #[gpui::test]
 fn an_icon_image_arrives_decoded_after_the_read_and_notifies(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    rig.gadgets.script_icon("clipboard-manager", png(64));
+    rig.gadgets
+        .script_icon("app-torchsnap-clipboard-manager", png(64));
 
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     cx.run_until_parked();
 
     assert_eq!(
-        icon_image(&rig, "clipboard-manager", 36, cx),
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
         Some((36, 36))
     );
     assert_eq!(rig.notified.get(), 1, "the view draws the image");
@@ -561,20 +605,21 @@ fn an_icon_image_arrives_decoded_after_the_read_and_notifies(cx: &mut TestAppCon
 #[gpui::test]
 fn each_pixel_size_is_decoded_on_its_own(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    rig.gadgets.script_icon("clipboard-manager", png(64));
-    icon_image(&rig, "clipboard-manager", 16, cx);
-    icon_image(&rig, "clipboard-manager", 40, cx);
+    rig.gadgets
+        .script_icon("app-torchsnap-clipboard-manager", png(64));
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 16, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 40, cx);
     cx.run_until_parked();
     // The second size waited for the first and is asked for again.
-    icon_image(&rig, "clipboard-manager", 40, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 40, cx);
     cx.run_until_parked();
 
     assert_eq!(
-        icon_image(&rig, "clipboard-manager", 16, cx),
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 16, cx),
         Some((16, 16))
     );
     assert_eq!(
-        icon_image(&rig, "clipboard-manager", 40, cx),
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 40, cx),
         Some((40, 40))
     );
 }
@@ -583,12 +628,18 @@ fn each_pixel_size_is_decoded_on_its_own(cx: &mut TestAppContext) {
 fn a_file_that_is_no_image_stays_without_a_picture_and_is_not_read_again(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
     rig.gadgets
-        .script_icon("clipboard-manager", b"not an image".to_vec());
-    icon_image(&rig, "clipboard-manager", 36, cx);
+        .script_icon("app-torchsnap-clipboard-manager", b"not an image".to_vec());
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx);
     cx.run_until_parked();
 
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     let reads = rig
         .gadgets
         .calls()
@@ -601,9 +652,9 @@ fn a_file_that_is_no_image_stays_without_a_picture_and_is_not_read_again(cx: &mu
 #[gpui::test]
 fn a_gadget_without_an_icon_file_stays_without_a_picture(cx: &mut TestAppContext) {
     let rig = rig(&[], cx);
-    icon_image(&rig, "app-launcher", 36, cx);
+    icon_image(&rig, "app-torchsnap-launcher", 36, cx);
     cx.run_until_parked();
-    assert_eq!(icon_image(&rig, "app-launcher", 36, cx), None);
+    assert_eq!(icon_image(&rig, "app-torchsnap-launcher", 36, cx), None);
 }
 
 // ---------------------------------------------------------
@@ -622,9 +673,9 @@ use crate::test_support::pools::PrivatePool;
 /// `decode_pool`.
 fn rig_on(pool: BlockingPool, decode_pool: BlockingPool, cx: &mut TestAppContext) -> Rig {
     let gadgets = FakeGadgets::new(vec![
-        native("clipboard-manager", "Clipboard"),
-        native("app-launcher", "App Launcher"),
-        native("bangs", "Bangs"),
+        native("app-torchsnap-clipboard-manager", "Clipboard"),
+        native("app-torchsnap-launcher", "App Launcher"),
+        native("app-torchsnap-bangs", "Bangs"),
     ]);
     let store: Arc<dyn SettingsPort> = FakeSettings::new([]);
     let port: Arc<dyn GadgetsPort> = gadgets.clone();
@@ -682,9 +733,13 @@ fn next_notification(
 async fn an_icon_read_runs_on_the_image_pool(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let rig = rig_on(BlockingPool::Core, BlockingPool::ImageDecode, cx);
-    rig.gadgets.script_icon("clipboard-manager", png(64));
+    rig.gadgets
+        .script_icon("app-torchsnap-clipboard-manager", png(64));
     let drawn = next_notification(&rig, cx);
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     within_ten_seconds(drawn, cx).await;
 
     assert_eq!(
@@ -700,7 +755,11 @@ async fn a_queued_icon_read_falls_back_at_the_deadline_and_is_asked_for_again(
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
-    for id in ["clipboard-manager", "app-launcher", "bangs"] {
+    for id in [
+        "app-torchsnap-clipboard-manager",
+        "app-torchsnap-launcher",
+        "app-torchsnap-bangs",
+    ] {
         rig.gadgets.script_icon(id, png(64));
     }
     let (gate, arrivals) = Gate::new();
@@ -710,11 +769,11 @@ async fn a_queued_icon_read_falls_back_at_the_deadline_and_is_asked_for_again(
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
     // Two gadgets hang both threads, the third waits in the queue.
-    for id in ["clipboard-manager", "app-launcher"] {
+    for id in ["app-torchsnap-clipboard-manager", "app-torchsnap-launcher"] {
         icon_image(&rig, id, 24, cx);
     }
     arrivals.wait(2);
-    icon_image(&rig, "bangs", 24, cx);
+    icon_image(&rig, "app-torchsnap-bangs", 24, cx);
 
     cx.executor().advance_clock(Duration::from_secs(3601));
     cx.run_until_parked();
@@ -726,7 +785,7 @@ async fn a_queued_icon_read_falls_back_at_the_deadline_and_is_asked_for_again(
             .filter(|call| call.starts_with("icon_image"))
             .count()
     };
-    assert_eq!(icon_image(&rig, "bangs", 24, cx), None);
+    assert_eq!(icon_image(&rig, "app-torchsnap-bangs", 24, cx), None);
     gate.open();
     private.wait_idle();
     // The pool is idle, so a queued read that
@@ -739,10 +798,10 @@ async fn a_queued_icon_read_falls_back_at_the_deadline_and_is_asked_for_again(
 
     assert!(rig.notified.get() > before, "the page is told to ask again");
     let arrived = next_notification(&rig, cx);
-    assert_eq!(icon_image(&rig, "bangs", 24, cx), None);
+    assert_eq!(icon_image(&rig, "app-torchsnap-bangs", 24, cx), None);
     within_ten_seconds(arrived, cx).await;
     assert_eq!(
-        icon_image(&rig, "bangs", 24, cx),
+        icon_image(&rig, "app-torchsnap-bangs", 24, cx),
         Some((24, 24)),
         "the new request found the pool free"
     );
@@ -763,12 +822,16 @@ async fn a_full_image_pool_is_asked_again_after_the_retry_delay(cx: &mut TestApp
         })
         .collect();
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
-    rig.gadgets.script_icon("clipboard-manager", png(64));
+    rig.gadgets
+        .script_icon("app-torchsnap-clipboard-manager", png(64));
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
 
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     cx.run_until_parked();
     assert!(
         rig.gadgets
@@ -785,10 +848,13 @@ async fn a_full_image_pool_is_asked_again_after_the_retry_delay(cx: &mut TestApp
     cx.executor().advance_clock(Duration::from_secs(601));
     cx.run_until_parked();
     let arrived = next_notification(&rig, cx);
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     within_ten_seconds(arrived, cx).await;
     assert_eq!(
-        icon_image(&rig, "clipboard-manager", 36, cx),
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
         Some((36, 36))
     );
 }
@@ -797,16 +863,19 @@ async fn a_full_image_pool_is_asked_again_after_the_retry_delay(cx: &mut TestApp
 async fn an_undecodable_icon_is_not_asked_for_again(cx: &mut TestAppContext) {
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, BlockingPool::TEST_EXECUTOR, cx);
     rig.gadgets
-        .script_icon("clipboard-manager", b"not a picture".to_vec());
+        .script_icon("app-torchsnap-clipboard-manager", b"not a picture".to_vec());
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
-    icon_image(&rig, "clipboard-manager", 36, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx);
     cx.run_until_parked();
 
     cx.executor().advance_clock(Duration::from_secs(7200));
     cx.run_until_parked();
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     cx.run_until_parked();
 
     let reads = rig
@@ -823,20 +892,24 @@ async fn a_decode_that_started_and_did_not_end_is_not_asked_for_again(cx: &mut T
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
-    rig.gadgets.script_icon("clipboard-manager", png(64));
+    rig.gadgets
+        .script_icon("app-torchsnap-clipboard-manager", png(64));
     let (gate, arrivals) = Gate::new();
     rig.gadgets.hold_icon_reads(gate.clone());
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
-    icon_image(&rig, "clipboard-manager", 36, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx);
     arrivals.wait(1);
 
     cx.executor().advance_clock(Duration::from_secs(3601));
     cx.run_until_parked();
     cx.executor().advance_clock(Duration::from_secs(601));
     cx.run_until_parked();
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     gate.open();
     // No job is left in the pool: a queued one that was not cancelled has run.
     private.wait_idle();
@@ -857,18 +930,25 @@ async fn a_decode_that_started_and_did_not_end_is_not_asked_for_again(cx: &mut T
 async fn a_panicked_icon_read_is_not_asked_for_again(cx: &mut TestAppContext) {
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, BlockingPool::Core, cx);
     cx.executor().allow_parking();
-    rig.gadgets.script_icon("clipboard-manager", png(64));
+    rig.gadgets
+        .script_icon("app-torchsnap-clipboard-manager", png(64));
     rig.gadgets.panic_on_icon_reads();
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
     let failed = next_notification(&rig, cx);
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     within_ten_seconds(failed, cx).await;
 
     cx.executor().advance_clock(Duration::from_secs(7200));
     cx.run_until_parked();
-    assert_eq!(icon_image(&rig, "clipboard-manager", 36, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 36, cx),
+        None
+    );
     cx.run_until_parked();
 
     let reads = rig
@@ -887,15 +967,16 @@ async fn two_sizes_of_one_icon_are_not_submitted_together_and_a_hang_marks_all_s
     cx.executor().allow_parking();
     let private = PrivatePool::new(2);
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
-    rig.gadgets.script_icon("clipboard-manager", png(64));
+    rig.gadgets
+        .script_icon("app-torchsnap-clipboard-manager", png(64));
     let (gate, arrivals) = Gate::new();
     rig.gadgets.hold_icon_reads(gate.clone());
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
 
-    icon_image(&rig, "clipboard-manager", 16, cx);
-    icon_image(&rig, "clipboard-manager", 20, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 16, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 20, cx);
 
     assert_eq!(
         private.pool().pending(),
@@ -905,7 +986,10 @@ async fn two_sizes_of_one_icon_are_not_submitted_together_and_a_hang_marks_all_s
     arrivals.wait(1);
     cx.executor().advance_clock(Duration::from_secs(3601));
     cx.run_until_parked();
-    assert_eq!(icon_image(&rig, "clipboard-manager", 20, cx), None);
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-clipboard-manager", 20, cx),
+        None
+    );
     assert_eq!(
         private.pool().pending(),
         1,
@@ -933,24 +1017,24 @@ async fn an_icon_queued_behind_a_hung_decode_loads_once_the_hung_ones_deadline_p
     cx.executor().allow_parking();
     let (private, clock) = PrivatePool::on_manual_clock(1);
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
-    for id in ["clipboard-manager", "app-launcher"] {
+    for id in ["app-torchsnap-clipboard-manager", "app-torchsnap-launcher"] {
         rig.gadgets.script_icon(id, png(64));
     }
     let (hang, hung_arrivals) = Gate::new();
     rig.gadgets
-        .hold_icon_reads_of("clipboard-manager", hang.clone());
+        .hold_icon_reads_of("app-torchsnap-clipboard-manager", hang.clone());
     let (waiting, waiting_arrivals) = Gate::new();
     rig.gadgets
-        .hold_icon_reads_of("app-launcher", waiting.clone());
+        .hold_icon_reads_of("app-torchsnap-launcher", waiting.clone());
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(10), Duration::from_secs(600));
     });
-    icon_image(&rig, "clipboard-manager", 24, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 24, cx);
     hung_arrivals.wait(1);
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
-    icon_image(&rig, "app-launcher", 24, cx);
+    icon_image(&rig, "app-torchsnap-launcher", 24, cx);
 
     clock.advance(HUNG_THRESHOLD + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));
@@ -960,7 +1044,10 @@ async fn an_icon_queued_behind_a_hung_decode_loads_once_the_hung_ones_deadline_p
     let drawn = next_notification(&rig, cx);
     waiting.open();
     within_ten_seconds(drawn, cx).await;
-    assert_eq!(icon_image(&rig, "app-launcher", 24, cx), Some((24, 24)));
+    assert_eq!(
+        icon_image(&rig, "app-torchsnap-launcher", 24, cx),
+        Some((24, 24))
+    );
     hang.open();
     private.wait_idle();
 }
@@ -975,16 +1062,16 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
     cx.executor().allow_parking();
     let (private, clock) = PrivatePool::on_manual_clock(1);
     let rig = rig_on(BlockingPool::TEST_EXECUTOR, private.blocking(), cx);
-    for id in ["clipboard-manager", "app-launcher"] {
+    for id in ["app-torchsnap-clipboard-manager", "app-torchsnap-launcher"] {
         rig.gadgets.script_icon(id, png(64));
     }
     let (hang, hung_arrivals) = Gate::new();
     rig.gadgets
-        .hold_icon_reads_of("clipboard-manager", hang.clone());
+        .hold_icon_reads_of("app-torchsnap-clipboard-manager", hang.clone());
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(3600), Duration::from_secs(600));
     });
-    icon_image(&rig, "clipboard-manager", 24, cx);
+    icon_image(&rig, "app-torchsnap-clipboard-manager", 24, cx);
     hung_arrivals.wait(1);
     let (next, next_arrivals) = Gate::new();
     next.open();
@@ -997,7 +1084,7 @@ async fn an_icon_that_waited_past_its_deadline_hands_on_the_turn_of_a_hung_decod
     rig.model.update(cx, |model, _| {
         model.set_icon_timing(Duration::from_secs(10), Duration::from_secs(600));
     });
-    icon_image(&rig, "app-launcher", 24, cx);
+    icon_image(&rig, "app-torchsnap-launcher", 24, cx);
 
     clock.advance(HUNG_THRESHOLD + Duration::from_secs(1));
     cx.executor().advance_clock(Duration::from_secs(11));

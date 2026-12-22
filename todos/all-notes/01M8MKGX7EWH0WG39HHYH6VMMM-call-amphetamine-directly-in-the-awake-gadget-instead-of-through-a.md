@@ -12,8 +12,8 @@ The awake gadget reaches its only keep-awake mechanism, Amphetamine, through a t
 
 ## Finding
 
-- `gadgets/awake/src/backend/mod.rs` (151 lines): `KeepAwakeBackend` (line 96) with `status`, `start`, `stop`, `entry_icon`; `BackendFuture`, "boxed so the trait stays usable as `dyn`" (line 40); `select_backend() -> Option<Rc<dyn KeepAwakeBackend>>` (line 132); `SessionRequest`, which "mirrors the launcher-parsed `query::StartRequest` but lives at the backend boundary so the query grammar and the backends stay independent". The module doc names the intended others: "a future native `caffeinate`, an `IOKit` assertion, a Windows power request".
-- `gadgets/awake/src/backend/amphetamine.rs:181`: the one implementation, a unit struct.
+- `gadgets/app-torchsnap-awake/src/backend/mod.rs` (151 lines): `KeepAwakeBackend` (line 96) with `status`, `start`, `stop`, `entry_icon`; `BackendFuture`, "boxed so the trait stays usable as `dyn`" (line 40); `select_backend() -> Option<Rc<dyn KeepAwakeBackend>>` (line 132); `SessionRequest`, which "mirrors the launcher-parsed `query::StartRequest` but lives at the backend boundary so the query grammar and the backends stay independent". The module doc names the intended others: "a future native `caffeinate`, an `IOKit` assertion, a Windows power request".
+- `gadgets/app-torchsnap-awake/src/backend/amphetamine.rs:181`: the one implementation, a unit struct.
 - The trait census of 2026-11-29 finds no test implementation; the tests drive the gadget through the SDK's fake host commands (they import the Amphetamine scripts from the backend module).
 - The neutral types are not neutral: `SessionKind::External` is documented as "a session Amphetamine started and manages on its own".
 
@@ -29,7 +29,7 @@ What would be lost: nothing a user sees. A second backend later needs the bounda
 
 ## Effort and risk
 
-Small. `gadgets/awake/src/` only; its tests keep driving the gadget through the fake host.
+Small. `gadgets/app-torchsnap-awake/src/` only; its tests keep driving the gadget through the fake host.
 
 ## To assess
 

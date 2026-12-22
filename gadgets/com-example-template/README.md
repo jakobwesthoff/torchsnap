@@ -1,4 +1,4 @@
-# template
+# com-example-template
 
 The starting point for a new gadget. It is a working gadget that shows
 the parts of the authoring API in one file: a `Gadget` impl, a catalog

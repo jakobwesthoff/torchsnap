@@ -68,7 +68,7 @@ fn register_builtin_gadgets_on(
     let mut outcomes = Vec::new();
     outcomes.push((
         torchsnap_builtin_gadgets::commands::gadget_id(),
-        "builtin-commands",
+        "app-torchsnap-builtin-commands",
         host.register_with_caps::<torchsnap_builtin_gadgets::commands::BuiltInCommandsGadget, _>(
             torchsnap_builtin_gadgets::commands::gadget_id(),
             vec![],
@@ -80,7 +80,7 @@ fn register_builtin_gadgets_on(
     ));
     outcomes.push((
         torchsnap_builtin_gadgets::system_commands::gadget_id(),
-        "system-commands",
+        "app-torchsnap-system-commands",
         host.register_with_caps::<torchsnap_builtin_gadgets::system_commands::SystemCommandsGadget, _>(
             torchsnap_builtin_gadgets::system_commands::gadget_id(),
             torchsnap_builtin_gadgets::system_commands::SystemCommandsGadget::cap_requests(),

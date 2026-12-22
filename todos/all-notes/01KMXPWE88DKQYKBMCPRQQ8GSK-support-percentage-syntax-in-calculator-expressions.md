@@ -10,11 +10,11 @@ Users expect percentage expressions in the calculator gadget to work, for exampl
 
 ## Problem
 
-Users expect `100*5%` to evaluate as `100 * 0.05 = 5`, and `200 + 15%` possibly as `200 + (200 * 0.15) = 230`. `evalexpr` 11.3.1 (pinned in `gadgets/calculator/Cargo.toml`, the last MIT release) reads `%` as binary modulo with the precedence of `*` and `/` (its README's operator table), so `10 % 3` is `1` today behind `=`, and `100*5%` fails to parse.
+Users expect `100*5%` to evaluate as `100 * 0.05 = 5`, and `200 + 15%` possibly as `200 + (200 * 0.15) = 230`. `evalexpr` 11.3.1 (pinned in `gadgets/app-torchsnap-calculator/Cargo.toml`, the last MIT release) reads `%` as binary modulo with the precedence of `*` and `/` (its README's operator table), so `10 % 3` is `1` today behind `=`, and `100*5%` fails to parse.
 
 ## Approach
 
-Expand percentages before `evaluate` (`gadgets/calculator/src/lib.rs`) passes the expression to `evalexpr`, next to the existing `preprocess_math_functions`. A `%` counts as a percent sign when no operand follows it (end of input, a closing parenthesis or an operator); otherwise it stays modulo.
+Expand percentages before `evaluate` (`gadgets/app-torchsnap-calculator/src/lib.rs`) passes the expression to `evalexpr`, next to the existing `preprocess_math_functions`. A `%` counts as a percent sign when no operand follows it (end of input, a closing parenthesis or an operator); otherwise it stays modulo.
 
 - Simple form: `N%` becomes `(N/100)`.
 - "Add N percent" form: `X + N%` becomes `X + X * (N/100)`, and `X - N%` likewise.

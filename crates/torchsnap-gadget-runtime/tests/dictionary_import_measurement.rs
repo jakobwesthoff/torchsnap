@@ -56,7 +56,7 @@ fn repository_root() -> PathBuf {
 
 /// The built gadget with its manifest and migrations, copied into `into`.
 fn built_dictionary(into: &Path) -> Arc<dyn GadgetSource + Send + Sync> {
-    let directory = repository_root().join("gadgets/dictionary");
+    let directory = repository_root().join("gadgets/app-torchsnap-dictionary");
     let manifest =
         std::fs::read_to_string(directory.join("manifest.toml")).expect("the manifest reads");
     let wasm_name = Manifest::parse(&manifest)
@@ -160,7 +160,7 @@ fn provision(
             CapRequest::Settings => {
                 caps.settings = Some(Arc::new(GadgetSettings::new(
                     Arc::clone(store),
-                    &torchsnap_gadget_manifest::test_support::gid("dictionary"),
+                    &torchsnap_gadget_manifest::test_support::gid("app-torchsnap-dictionary"),
                 )));
             }
             // The other interfaces the gadget does not call.
@@ -233,7 +233,7 @@ impl Typing {
         let session = sessions
             .open(
                 OpenView {
-                    view: "dictionary".to_owned(),
+                    view: "app-torchsnap-dictionary".to_owned(),
                     surface: Default::default(),
                     argument: None,
                     query: String::new(),
@@ -512,7 +512,10 @@ fn measure_a_full_import_of_the_real_word_list() {
     let file = std::env::var("TORCHSNAP_DING_FILE").expect("TORCHSNAP_DING_FILE names the file");
     let _runtime = torchsnap_base::runtime::handle().enter();
     let data = tempfile::tempdir().expect("a data directory is made");
-    let gadget_data = data.path().join("gadget-home").join("dictionary");
+    let gadget_data = data
+        .path()
+        .join("gadget-home")
+        .join("app-torchsnap-dictionary");
     let panel = Arc::new(RecordingHost::rooted_at(data.path()));
     // Each import of the measurement is one choice of the user.
     panel

@@ -349,7 +349,7 @@ the app's main thread does not answer within two seconds.
 ```bash
 echo '{"jsonrpc":"2.0","id":1,"method":"snapshot"}' | socat - UNIX-CONNECT:"$SOCK"
 # → {"jsonrpc":"2.0","id":1,"result":{"query":"fire","searching":false,
-#    "results":[{"source":"app-launcher","id":"/Applications/Firefox.app","title":"Firefox","subtitle":"/Applications/Firefox.app"}],
+#    "results":[{"source":"app-torchsnap-launcher","id":"/Applications/Firefox.app","title":"Firefox","subtitle":"/Applications/Firefox.app"}],
 #    "selected_index":0,"inline_view":null,"inline_view_selected":false,"gadget_view":null,
 #    "content_visible":true,"input_focused":true}}
 ```

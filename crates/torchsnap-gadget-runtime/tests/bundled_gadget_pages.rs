@@ -32,7 +32,7 @@ fn items(page: &SettingsPage) -> Vec<&Item> {
 
 #[test]
 fn the_calculator_page_has_the_controls_of_its_react_panel() {
-    let page = page_of("calculator");
+    let page = page_of("app-torchsnap-calculator");
     let items = items(&page);
 
     let toggles: Vec<&str> = items
@@ -75,7 +75,7 @@ fn the_calculator_page_has_the_controls_of_its_react_panel() {
 
 #[test]
 fn the_bangs_page_has_the_controls_of_its_react_panel() {
-    let page = page_of("bangs");
+    let page = page_of("app-torchsnap-bangs");
     let items = items(&page);
 
     assert!(items.iter().any(|item| matches!(

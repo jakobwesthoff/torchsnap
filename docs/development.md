@@ -168,7 +168,7 @@ question:
 | One integration test file of `crates/*/tests/` | `just test-target crash_hook` | `cargo test --workspace --test crash_hook` |
 | The tests of every crate your change reaches | `just test-affected torchsnap-ui` | `cargo nextest run --workspace -E 'rdeps(torchsnap-ui)'` |
 | The same tests many times | `tools/test-repeat 10 torchsnap-base paths::tests::platform_recognizes_own_variables` | `cargo test --no-run`, then the test executable once per run |
-| The tests of one gadget | `just test-gadget calculator` | `cargo test` of `gadgets/calculator/` on the host target |
+| The tests of one gadget | `just test-gadget app-torchsnap-calculator` | `cargo test` of `gadgets/app-torchsnap-calculator/` on the host target |
 | Only the screenshot tests | `just test-visual` | the visual tests against the tracked references |
 
 Why it pays off: most of the time goes into linking.
@@ -1224,15 +1224,16 @@ downloads its bang data, which the next section explains.
 The bangs gadget turns a shortcut such as `!g` or `!yt` in your search
 into a search on the matching site. It keeps its list of these bangs in
 its database. The first time you turn it on, it fills the database from
-`gadgets/bangs/assets/bang.json`, and then refreshes it from DuckDuckGo.
+`gadgets/app-torchsnap-bangs/assets/bang.json`, and then refreshes it from DuckDuckGo.
 
 The file isn't tracked in git. `just asset-bang-data` downloads it from
 DuckDuckGo, and `just install` runs that recipe for you. The recipe
 replaces an existing file only when the download is a valid list of
 bangs, so an error page can't overwrite a good file.
 
-`just bundle-gadget bangs` downloads the file only when it's missing. An
-old file stays until you run `just asset-bang-data` again.
+`just bundle-gadget app-torchsnap-bangs` downloads the file only when
+it's missing. An old file stays until you run `just asset-bang-data`
+again.
 `tools/verify-bundle` fails a bundle whose bangs gadget lacks the file.
 
 ## Control channel tests

@@ -44,7 +44,9 @@ fn search_streams_catalog_then_slow_source_then_done() {
     };
     assert_eq!(source, "catalog");
     assert!(entries.iter().any(|entry| entry.id == "quit"));
-    assert!(matches!(&messages[1], SearchMessage::Results { source, .. } if source == "bangs"));
+    assert!(
+        matches!(&messages[1], SearchMessage::Results { source, .. } if source == "app-torchsnap-bangs")
+    );
     assert_eq!(messages[2], SearchMessage::Done);
 }
 
@@ -171,7 +173,7 @@ fn url_encoding_escapes_reserved_bytes() {
 
 fn calc_request() -> OpenViewRequest {
     OpenViewRequest {
-        gadget: gid("calculator"),
+        gadget: gid("app-torchsnap-calculator"),
         view: "calc".into(),
         argument: None,
         query: String::new(),
@@ -185,12 +187,12 @@ fn calc_request() -> OpenViewRequest {
 fn a_scripted_prefix_routes_to_its_view_and_the_longest_prefix_wins() {
     let backend = MockLauncher::new(Fake::new().platform());
     assert_eq!(backend.route("=2"), Route::Plain);
-    backend.route_to_view("=", "calculator", "calc");
-    backend.route_to_view("==", "calculator", "entry");
+    backend.route_to_view("=", "app-torchsnap-calculator", "calc");
+    backend.route_to_view("==", "app-torchsnap-calculator", "entry");
     assert_eq!(
         backend.route("=2"),
         Route::View {
-            gadget: gid("calculator"),
+            gadget: gid("app-torchsnap-calculator"),
             view: "calc".into(),
             prefix: "=".into()
         }

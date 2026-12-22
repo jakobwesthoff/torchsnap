@@ -14,7 +14,7 @@ fn the_answer_is_the_hosts_snapshot_in_wire_shape() {
         query: "fire".into(),
         searching: true,
         results: vec![SnapshotEntry {
-            source: gid("app-launcher"),
+            source: gid("app-torchsnap-launcher"),
             id: "/Applications/Firefox.app".into(),
             title: "Firefox".into(),
             subtitle: None,
@@ -39,7 +39,7 @@ fn the_answer_is_the_hosts_snapshot_in_wire_shape() {
             "query": "fire",
             "searching": true,
             "results": [{
-                "source": "app-launcher",
+                "source": "app-torchsnap-launcher",
                 "id": "/Applications/Firefox.app",
                 "title": "Firefox",
                 "subtitle": null,

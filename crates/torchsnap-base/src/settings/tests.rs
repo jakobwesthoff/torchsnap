@@ -19,19 +19,22 @@ fn store() -> (tempfile::TempDir, Arc<dyn SettingsStore>) {
 #[test]
 fn init_fills_missing_keys_and_keeps_stored_values() {
     let (_dir, store) = store();
-    store.set("gadgets.clipboard-manager.retention_days", json!(7));
+    store.set(
+        "gadgets.app-torchsnap-clipboard-manager.retention_days",
+        json!(7),
+    );
 
-    SettingsInit::from_store(&store, "gadgets.clipboard-manager.")
+    SettingsInit::from_store(&store, "gadgets.app-torchsnap-clipboard-manager.")
         .ensure("retention_days", 30)
         .ensure("track_images", true)
-        .apply(&store, "gadgets.clipboard-manager.");
+        .apply(&store, "gadgets.app-torchsnap-clipboard-manager.");
 
     assert_eq!(
-        store.get("gadgets.clipboard-manager.retention_days"),
+        store.get("gadgets.app-torchsnap-clipboard-manager.retention_days"),
         Some(json!(7))
     );
     assert_eq!(
-        store.get("gadgets.clipboard-manager.track_images"),
+        store.get("gadgets.app-torchsnap-clipboard-manager.track_images"),
         Some(json!(true))
     );
 }
@@ -63,9 +66,9 @@ fn apply_saves_the_file() {
 #[test]
 fn gadget_settings_read_only_their_own_namespace() {
     let (_dir, store) = store();
-    store.set("gadgets.calculator.precision", json!(4));
+    store.set("gadgets.app-torchsnap-calculator.precision", json!(4));
     store.set("precision", json!(9));
-    let settings = GadgetSettings::new(Arc::clone(&store), &gid("calculator"));
+    let settings = GadgetSettings::new(Arc::clone(&store), &gid("app-torchsnap-calculator"));
 
     assert_eq!(settings.get::<u32>("precision"), Some(4));
     assert_eq!(settings.get_raw("precision"), Some("4".to_string()));
@@ -76,8 +79,8 @@ fn gadget_settings_read_only_their_own_namespace() {
 #[test]
 fn gadget_settings_ignore_a_value_of_the_wrong_type() {
     let (_dir, store) = store();
-    store.set("gadgets.calculator.precision", json!("four"));
-    let settings = GadgetSettings::new(store, &gid("calculator"));
+    store.set("gadgets.app-torchsnap-calculator.precision", json!("four"));
+    let settings = GadgetSettings::new(store, &gid("app-torchsnap-calculator"));
 
     assert_eq!(settings.get::<u32>("precision"), None);
 }

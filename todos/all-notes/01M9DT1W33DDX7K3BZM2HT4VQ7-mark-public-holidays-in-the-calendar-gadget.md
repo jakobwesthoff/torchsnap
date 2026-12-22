@@ -9,7 +9,7 @@ tags: [ux, dependencies]
 ---
 # Mark public holidays in the calendar gadget
 
-Phase 2 of the calendar gadget (`gadgets/calendar/`): mark public
+Phase 2 of the calendar gadget (`gadgets/app-torchsnap-calendar/`): mark public
 holidays in the month grid, for Germany per Bundesland at least, perhaps
 for other countries. On 2026-12-09 two research passes collected where
 such data comes from and which sources could be used. Jakob read the

@@ -566,7 +566,7 @@ fn an_application_is_found_with_its_icon() {
     });
 
     let safari = result_titled(&snapshot, "Safari").expect("the result exists");
-    assert_eq!(safari["source"], "app-launcher", "{safari}");
+    assert_eq!(safari["source"], "app-torchsnap-launcher", "{safari}");
     assert!(
         safari["actions"]
             .as_array()
@@ -598,7 +598,7 @@ fn a_settings_pane_is_found_and_ready_to_open() {
         .position(|entry| entry["title"] == "Displays")
         .expect("the result exists");
     let pane = &snapshot["results"][index];
-    assert_eq!(pane["source"], "system-preferences", "{pane}");
+    assert_eq!(pane["source"], "app-torchsnap-system-preferences", "{pane}");
     assert_eq!(pane["actions"], json!(["primary"]), "{pane}");
     assert!(pane["icon"].is_string(), "{pane}");
     assert!(

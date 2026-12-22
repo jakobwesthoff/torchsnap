@@ -10,8 +10,8 @@ use torchsnap_gadget_manifest::test_support::gid;
 
 fn state_with(collector: &Collector) -> GadgetState {
     GadgetState {
-        gadget_id: gid("hello-world"),
-        console: collector.log().for_gadget("hello-world"),
+        gadget_id: gid("app-torchsnap-hello-world"),
+        console: collector.log().for_gadget("app-torchsnap-hello-world"),
         current_op: Some(17),
         ..GadgetState::default_for_test()
     }
@@ -52,7 +52,7 @@ fn a_guest_log_call_stores_a_guest_record_with_the_gadget_the_op_and_typed_field
     let record = held.last().expect("record");
     assert_eq!(record.origin, Origin::Guest);
     assert_eq!(record.level, Level::Warn);
-    assert_eq!(record.gadget.as_deref(), Some("hello-world"));
+    assert_eq!(record.gadget.as_deref(), Some("app-torchsnap-hello-world"));
     assert_eq!(record.op, Some(17));
     assert_eq!(record.message, "Fetch failed");
     assert_eq!(record.duration, Some(Duration::from_micros(2_500)));

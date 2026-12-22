@@ -105,7 +105,7 @@ pub(super) const GADGET_CLIPBOARD_MANAGER: ViewScene = ViewScene {
     name: "gadget-clipboard-manager",
     query: "",
     opening: Opening::Shortcut {
-        gadget: "clipboard-manager",
+        gadget: "app-torchsnap-clipboard-manager",
         view: "history",
     },
     setup: clipboard_setup,
@@ -170,7 +170,7 @@ fn short_clipboard_setup() -> Result<Setup, String> {
 pub(super) fn calculator_setup() -> Result<Setup, String> {
     Ok(Setup {
         native: Native::None,
-        wasm: vec![WasmGadget::bundled("calculator", Edge::Host)?],
+        wasm: vec![WasmGadget::bundled("app-torchsnap-calculator", Edge::Host)?],
         ..Setup::native()
     })
 }
@@ -178,7 +178,10 @@ pub(super) fn calculator_setup() -> Result<Setup, String> {
 pub(super) fn emoji_picker_setup() -> Result<Setup, String> {
     Ok(Setup {
         native: Native::None,
-        wasm: vec![WasmGadget::bundled("emoji-picker", Edge::Host)?],
+        wasm: vec![WasmGadget::bundled(
+            "app-torchsnap-emoji-picker",
+            Edge::Host,
+        )?],
         ..Setup::native()
     })
 }
@@ -186,7 +189,7 @@ pub(super) fn emoji_picker_setup() -> Result<Setup, String> {
 pub(super) fn calendar_setup() -> Result<Setup, String> {
     Ok(Setup {
         native: Native::None,
-        wasm: vec![WasmGadget::bundled("calendar", Edge::Host)?],
+        wasm: vec![WasmGadget::bundled("app-torchsnap-calendar", Edge::Host)?],
         ..Setup::native()
     })
 }
@@ -249,7 +252,7 @@ fn seed_calculator_history(gadgets: &NativeLauncher) -> Result<(), String> {
             .map_err(|error| format!("copy the result of {expression}: {error}"))?;
     }
 
-    let calculator = WasmGadget::bundled("calculator", Edge::Host)?;
+    let calculator = WasmGadget::bundled("app-torchsnap-calculator", Edge::Host)?;
     let database = calculator
         .database(gadgets.workspace())
         .map_err(|error| format!("{error:#}"))?;

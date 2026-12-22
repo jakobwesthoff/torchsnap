@@ -8,7 +8,7 @@ tags: [linux]
 ---
 # Add a keep-awake backend for the Awake gadget on Linux
 
-The Awake gadget starts and stops a session that keeps the system from sleeping, through a pluggable backend. The only backend drives Amphetamine on macOS (`gadgets/awake/src/backend/`). The first Linux release hides the gadget. This todo is the backend that brings it back on Linux. Decided 2026-12-10, Jakob: it becomes its own todo.
+The Awake gadget starts and stops a session that keeps the system from sleeping, through a pluggable backend. The only backend drives Amphetamine on macOS (`gadgets/app-torchsnap-awake/src/backend/`). The first Linux release hides the gadget. This todo is the backend that brings it back on Linux. Decided 2026-12-10, Jakob: it becomes its own todo.
 
 ## Options
 

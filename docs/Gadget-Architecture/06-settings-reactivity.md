@@ -308,7 +308,7 @@ fn update(&mut self, event: GadgetEvent<Command>) -> Cmd<Command> {
 
 The calculator instead keeps each setting in a field of its state and
 reads the new value from `value` (`apply_setting` in
-`gadgets/calculator/src/lib.rs`). A change whose value is not JSON is
+`gadgets/app-torchsnap-calculator/src/lib.rs`). A change whose value is not JSON is
 dropped with a warn record before it reaches `update`. The `Cmd` of a
 setting change honours `rerun_query`, `report_problem` and
 `clear_problem` only.

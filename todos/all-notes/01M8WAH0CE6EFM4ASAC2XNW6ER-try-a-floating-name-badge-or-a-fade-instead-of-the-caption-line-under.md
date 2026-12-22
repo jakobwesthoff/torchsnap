@@ -9,7 +9,7 @@ tags: [ux, rendering, gpui-rewrite]
 ---
 # Try a floating name badge or a fade instead of the caption line under the emoji grid
 
-The emoji picker (`gadgets/emoji-picker/src/lib.rs`) names the selected emoji in a 28 pt caption line under its grid (`:seal:  seal`, the query's letters marked). On 2026-12-02 Jakob was bothered by the grid's cut-off last row right above that line. Asqr rounds 162 and 163 showed mocks of many fixes; he chose "fit rows, square" (whole rows fill the grid's height, cells stay square, the extra height becomes row spacing), built as a renderer rule for every grid. He asked for this todo to keep the variants he did not dismiss, "for future possible iterations, should we want to change it again".
+The emoji picker (`gadgets/app-torchsnap-emoji-picker/src/lib.rs`) names the selected emoji in a 28 pt caption line under its grid (`:seal:  seal`, the query's letters marked). On 2026-12-02 Jakob was bothered by the grid's cut-off last row right above that line. Asqr rounds 162 and 163 showed mocks of many fixes; he chose "fit rows, square" (whole rows fill the grid's height, cells stay square, the extra height becomes row spacing), built as a renderer rule for every grid. He asked for this todo to keep the variants he did not dismiss, "for future possible iterations, should we want to change it again".
 
 ## The variants kept
 

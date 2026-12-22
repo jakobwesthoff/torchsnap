@@ -44,7 +44,7 @@ crates/torchsnap-gadget-runtime/tests/fixtures/*/target/
 
 # DuckDuckGo bang database — downloaded at build time by `just asset-bang-data`,
 # ships inside the .torchsnap archive. Not checked in.
-gadgets/bangs/assets/bang.json
+gadgets/app-torchsnap-bangs/assets/bang.json
 
 # Python bytecode caches of the scripts under `tools/`.
 __pycache__/

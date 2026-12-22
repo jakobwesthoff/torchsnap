@@ -377,18 +377,18 @@ WIT differences worth noting:
 
 ## Sample gadget shapes
 
-- `gadgets/template/`: the one gadget with a search prefix (`tpl:`,
+- `gadgets/com-example-template/`: the one gadget with a search prefix (`tpl:`,
   `Gadget::PREFIXES`), a catalog entry and a settings page.
-- `gadgets/bangs/`: query gadget without a prefix. It detects
+- `gadgets/app-torchsnap-bangs/`: query gadget without a prefix. It detects
   `!`-prefixed bang tokens anywhere in the query text.
-- `gadgets/calculator/`: no search prefix. A math expression typed
+- `gadgets/app-torchsnap-calculator/`: no search prefix. A math expression typed
   without a prefix that evaluates is answered with an inline view of its
   value, and anything else with nothing. `=` is the prefix of its
   calculator view, which lists the history.
-- `gadgets/emoji-picker/`: no search prefix and no catalog entries. `:`
+- `gadgets/app-torchsnap-emoji-picker/`: no search prefix and no catalog entries. `:`
   is the prefix of its picker view, which uses `frecency::top-items` for
   an empty-query browse mode.
-- `gadgets/hello-world/`: one catalog entry (`"greet"`), a query that
+- `gadgets/app-torchsnap-hello-world/`: one catalog entry (`"greet"`), a query that
   ranks 50 000 generated petnames without a prefix, and an echo view
   behind `!`.
 

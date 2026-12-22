@@ -42,7 +42,10 @@ const ZEROTIER_TOKEN: &str = "made-up-token-for-the-docs";
 /// Awake, with Amphetamine running and no session.
 pub(super) fn awake() -> Result<Setup, String> {
     Ok(Setup {
-        wasm: vec![WasmGadget::bundled("awake", Edge::Amphetamine)?],
+        wasm: vec![WasmGadget::bundled(
+            "app-torchsnap-awake",
+            Edge::Amphetamine,
+        )?],
         ..Setup::native()
     })
 }
@@ -51,7 +54,7 @@ pub(super) fn awake() -> Result<Setup, String> {
 /// the gadget's own icon, and which may download nothing.
 pub(super) fn bangs() -> Result<Setup, String> {
     Ok(Setup {
-        wasm: vec![WasmGadget::bundled("bangs", Edge::NoNetwork)?],
+        wasm: vec![WasmGadget::bundled("app-torchsnap-bangs", Edge::NoNetwork)?],
         site: Some(Arc::new(
             Site::serve(Vec::new()).map_err(|error| format!("{error:#}"))?,
         )),
@@ -68,7 +71,7 @@ pub(super) fn open_url() -> Result<Setup, String> {
     }])
     .map_err(|error| format!("{error:#}"))?;
     Ok(Setup {
-        wasm: vec![WasmGadget::bundled("open-url", Edge::Host)?],
+        wasm: vec![WasmGadget::bundled("app-torchsnap-open-url", Edge::Host)?],
         site: Some(Arc::new(site)),
         ..Setup::native()
     })
@@ -82,8 +85,11 @@ pub(super) fn zerotier() -> Result<Setup, String> {
         port: daemon.port(),
     };
     Ok(Setup {
-        wasm: vec![WasmGadget::packed("zerotier", edge)?],
-        settings: vec![("gadgets.zerotier.manual_token", json!(ZEROTIER_TOKEN))],
+        wasm: vec![WasmGadget::packed("app-torchsnap-zerotier", edge)?],
+        settings: vec![(
+            "gadgets.app-torchsnap-zerotier.manual_token",
+            json!(ZEROTIER_TOKEN),
+        )],
         services: vec![Box::new(daemon)],
         ..Setup::native()
     })
@@ -99,19 +105,21 @@ pub(super) fn zerotier() -> Result<Setup, String> {
 
 /// Awake answers once its probe of Amphetamine is in.
 pub(super) fn awake_is_done(rows: &[&SourcedEntry]) -> bool {
-    rows.iter()
-        .any(|row| row.source.as_str() == "awake" && row.title == "Keep Mac awake for 4 hours")
+    rows.iter().any(|row| {
+        row.source.as_str() == "app-torchsnap-awake" && row.title == "Keep Mac awake for 4 hours"
+    })
 }
 
 pub(super) fn bangs_is_done(rows: &[&SourcedEntry]) -> bool {
-    rows.iter().any(|row| row.source.as_str() == "bangs")
+    rows.iter()
+        .any(|row| row.source.as_str() == "app-torchsnap-bangs")
 }
 
 /// The calculator answers a query it evaluates with an inline view titled
 /// with the result.
 pub(super) fn calculator_is_done(answer: &[SearchMessage]) -> bool {
     answer.iter().any(|message| match message {
-        SearchMessage::Inline(Some(inline)) => inline.owner.as_str() == "calculator",
+        SearchMessage::Inline(Some(inline)) => inline.owner.as_str() == "app-torchsnap-calculator",
         _ => false,
     })
 }
@@ -119,13 +127,13 @@ pub(super) fn calculator_is_done(answer: &[SearchMessage]) -> bool {
 /// Open URL shows the page's title once the metadata service has it.
 pub(super) fn open_url_is_done(rows: &[&SourcedEntry]) -> bool {
     rows.iter()
-        .any(|row| row.source.as_str() == "open-url" && row.title == TORCHSNAP_TITLE)
+        .any(|row| row.source.as_str() == "app-torchsnap-open-url" && row.title == TORCHSNAP_TITLE)
 }
 
 /// ZeroTier lists the network as connected once the daemon answered.
 pub(super) fn zerotier_is_done(rows: &[&SourcedEntry]) -> bool {
     rows.iter().any(|row| {
-        row.source.as_str() == "zerotier"
+        row.source.as_str() == "app-torchsnap-zerotier"
             && row
                 .subtitle
                 .as_deref()

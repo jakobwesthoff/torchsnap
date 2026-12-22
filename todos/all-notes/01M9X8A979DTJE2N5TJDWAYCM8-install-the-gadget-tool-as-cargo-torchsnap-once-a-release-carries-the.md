@@ -13,7 +13,7 @@ The gadget tool's package is `cargo-torchsnap` in `tools/cargo-torchsnap/` since
 ## Places
 
 - `tools/cargo-torchsnap/README.md`, the install step.
-- `gadgets/template/README.md`, the install step.
+- `gadgets/com-example-template/README.md`, the install step.
 - `docs/api/gadget-development.md`, the install command.
 
 `CHANGELOG.md` names the old package in the entry of its release and stays.

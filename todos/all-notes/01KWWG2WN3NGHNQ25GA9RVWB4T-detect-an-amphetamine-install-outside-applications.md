@@ -10,15 +10,15 @@ tags: [macos]
 
 The awake gadget's Amphetamine availability probe checks the fixed
 path `/Applications/Amphetamine.app/Contents/Info.plist`, granted via
-the gadget's filesystem permission (`gadgets/awake/manifest.toml`) and
-read in `select_backend` (`gadgets/awake/src/backend/mod.rs`, which
+the gadget's filesystem permission (`gadgets/app-torchsnap-awake/manifest.toml`) and
+read in `select_backend` (`gadgets/app-torchsnap-awake/src/backend/mod.rs`, which
 already carries a `TODO` noting this). An Amphetamine install outside
 `/Applications` (`~/Applications` or a custom location) is not
 detected, so the backend never activates for it and the gadget stays
 silent.
 
 The AppleScript control channel the backend drives
-(`gadgets/awake/src/backend/amphetamine.rs`) addresses Amphetamine by
+(`gadgets/app-torchsnap-awake/src/backend/amphetamine.rs`) addresses Amphetamine by
 name (`tell application "Amphetamine" ...`) and is location-independent;
 only the availability probe is path-bound.
 
@@ -39,11 +39,11 @@ resolution path.
 
 ## References
 
-- `gadgets/awake/manifest.toml`: filesystem permission scoped to the
+- `gadgets/app-torchsnap-awake/manifest.toml`: filesystem permission scoped to the
   fixed probe path
-- `gadgets/awake/src/backend/mod.rs`: `select_backend`, existing
+- `gadgets/app-torchsnap-awake/src/backend/mod.rs`: `select_backend`, existing
   `TODO` on the probe
-- `gadgets/awake/src/backend/amphetamine.rs`: AppleScript control
+- `gadgets/app-torchsnap-awake/src/backend/amphetamine.rs`: AppleScript control
   channel, location-independent
 - `crates/torchsnap-platform/src/macos/application_lookup.rs`: existing
   bundle-id to path resolution, not exposed to gadgets as a query

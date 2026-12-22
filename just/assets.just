@@ -166,7 +166,7 @@ asset-timezone-data:
 # file via the `assets::read` host import as a fallback when
 # the gadget cannot fetch a fresh copy from DDG at runtime.
 # The file ships inside the `.torchsnap` archive produced by
-# `just bundle-gadget bangs`.
+# `just bundle-gadget app-torchsnap-bangs`.
 
 # The URL is overridable so the recipe tests can serve a response
 # without the network.
@@ -178,11 +178,11 @@ bang_url := env("TORCHSNAP_BANG_URL", "https://duckduckgo.com/bang.js")
 # overwrite a good fallback. The file sits in the gadget directory, which
 # `bundle-gadget` packs without a whitelist, so the trap removes it.
 
-# Download DuckDuckGo bang database into gadgets/bangs/assets/
+# Download DuckDuckGo bang database into gadgets/app-torchsnap-bangs/assets/
 asset-bang-data:
     #!/usr/bin/env bash
     set -euo pipefail
-    dst="gadgets/bangs/assets/bang.json"
+    dst="gadgets/app-torchsnap-bangs/assets/bang.json"
     mkdir -p "$(dirname "$dst")"
     tmp=$(mktemp "$dst.XXXXXX")
     trap 'rm -f "$tmp"' EXIT
@@ -195,16 +195,16 @@ asset-bang-data:
     mv "$tmp" "$dst"
     echo "Bang data: done ($(jq length "$dst") bangs)."
 
-# `bundle-gadget bangs` calls this, so a release never packs the gadget
-# without its fallback. An existing file is kept, also an old one:
-# `just asset-bang-data` refreshes it.
+# `bundle-gadget app-torchsnap-bangs` calls this, so a release never
+# packs the gadget without its fallback. An existing file is kept, also
+# an old one: `just asset-bang-data` refreshes it.
 
-# Download the bang database unless gadgets/bangs/assets/bang.json exists
+# Download the bang database unless gadgets/app-torchsnap-bangs/assets/bang.json exists
 [private]
 ensure-bang-data:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [ -s gadgets/bangs/assets/bang.json ]; then
+    if [ -s gadgets/app-torchsnap-bangs/assets/bang.json ]; then
         echo "Bang data: present."
     else
         "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . asset-bang-data

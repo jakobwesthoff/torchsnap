@@ -95,7 +95,7 @@ again before acting on one.
 - `gadget-sdk`: the SDK for gadget authors, Rust in `gadgets/gadget-sdk/`
   (which owns the WIT world in `gadgets/gadget-sdk/wit/`), the released
   API in `gadgets/released-api/` and the gadget template in
-  `gadgets/template/`
+  `gadgets/com-example-template/`
 - `backend`: Rust host code outside the gadget runtime: storage
   (`crates/torchsnap-storage`), settings and the console records
   (`settings` and `console` in `crates/torchsnap-base`), the control API

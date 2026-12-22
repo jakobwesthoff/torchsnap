@@ -28,8 +28,9 @@ use torchsnap_gadget_services::host_api::commands::types::{
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search};
 
 /// The id of the gadget, built once from a literal that follows the id rule.
-static ID: LazyLock<GadgetId> =
-    LazyLock::new(|| GadgetId::new("system-commands").expect("a literal that follows the id rule"));
+static ID: LazyLock<GadgetId> = LazyLock::new(|| {
+    GadgetId::new("app-torchsnap-system-commands").expect("a literal that follows the id rule")
+});
 
 /// The id the host registers the gadget under.
 pub fn gadget_id() -> &'static GadgetId {

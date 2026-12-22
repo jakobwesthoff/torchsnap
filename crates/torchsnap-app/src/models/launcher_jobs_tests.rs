@@ -127,7 +127,7 @@ async fn a_lost_inline_action_answers_with_the_failure_the_footer_shows(cx: &mut
     let outcome = cx
         .update(|cx| {
             lost_jobs().execute_inline(
-                &gid("calculator"),
+                &gid("app-torchsnap-calculator"),
                 "result",
                 1,
                 Slot::Primary,
@@ -153,7 +153,7 @@ async fn an_inline_action_runs_on_the_core_pool_and_answers_with_the_ports_outco
     let outcome = cx
         .update(|cx| {
             jobs.execute_inline(
-                &gid("calculator"),
+                &gid("app-torchsnap-calculator"),
                 "result",
                 1,
                 Slot::Primary,

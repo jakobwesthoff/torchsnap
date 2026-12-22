@@ -1,4 +1,4 @@
-# calculator
+# app-torchsnap-calculator
 
 Evaluates math expressions in the launcher and keeps a history.
 
@@ -26,4 +26,4 @@ rows older than the `retention_days` setting.
   of `Gadget::subscriptions`, which fires every 30 minutes.
 - Tests: `src/tests.rs`.
 - `docs/api/gadget-development.md` walks through this gadget under
-  "Worked example: the `calculator` gadget".
+  "Worked example: the Calculator gadget".

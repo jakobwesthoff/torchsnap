@@ -28,7 +28,7 @@ const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// The gadgets that list apps and panes, which draw an icon file for
 /// every row once they have started.
-const ICON_SOURCES: [&str; 2] = ["app-launcher", "system-preferences"];
+const ICON_SOURCES: [&str; 2] = ["app-torchsnap-launcher", "app-torchsnap-system-preferences"];
 
 /// The app's launcher over the built-in gadgets that run over a
 /// [`SystemFixture`], and what says when they are done starting.

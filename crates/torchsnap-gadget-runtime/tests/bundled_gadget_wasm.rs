@@ -156,15 +156,15 @@ fn skip_unbuilt(id: &str, required: bool) {
 
 #[test]
 #[should_panic(
-    expected = "calculator has no build: neither target/bundled-gadgets/calculator.torchsnap"
+    expected = "calculator has no build: neither target/bundled-gadgets/app-torchsnap-calculator.torchsnap"
 )]
 fn a_gadget_without_a_build_fails_when_builds_are_required() {
-    skip_unbuilt("calculator", true);
+    skip_unbuilt("app-torchsnap-calculator", true);
 }
 
 #[test]
 fn a_gadget_without_a_build_skips_when_builds_are_not_required() {
-    skip_unbuilt("calculator", false);
+    skip_unbuilt("app-torchsnap-calculator", false);
 }
 
 /// Runs `body` with the enabled gadget `id`, or skips as [`skip_unbuilt`] says.
@@ -475,9 +475,9 @@ fn section_titles(page: &SettingsPage) -> Vec<Option<&str>> {
 
 #[test]
 fn the_calculator_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("calculator"));
+        assert_eq!(page, declared_page("app-torchsnap-calculator"));
         assert_eq!(
             section_titles(&page),
             [None, None, Some("Retention"), Some("Statistics"), None]
@@ -487,7 +487,7 @@ fn the_calculator_component_carries_the_page_its_manifest_declares() {
 
 #[test]
 fn the_calculator_counts_no_history_entries_on_a_fresh_database() {
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         assert_eq!(
             stats_of(bridge),
             [("History entries".to_owned(), "0".to_owned())]
@@ -497,7 +497,7 @@ fn the_calculator_counts_no_history_entries_on_a_fresh_database() {
 
 #[test]
 fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         let reply = ask_action(bridge, "clear-history").expect("the clear answers");
         assert_eq!(reply, SettingsActionReply::default());
 
@@ -511,7 +511,7 @@ fn clearing_an_empty_calculator_history_answers_what_the_page_reads_as_done() {
 
 #[test]
 fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         let reply = ask_action(bridge, "refresh").expect("the call itself works");
         assert_eq!(
             reply.message.as_deref(),
@@ -523,7 +523,7 @@ fn the_calculator_answers_an_unknown_settings_action_with_an_error() {
 
 #[test]
 fn the_calculator_answers_an_unknown_statistics_item_with_an_error() {
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         let error = ask_stats(bridge, "settings_nope").expect_err("no such item");
         assert!(
             format!("{error:#}").contains("gadget has no statistics: settings_nope"),
@@ -538,9 +538,9 @@ fn the_calculator_answers_an_unknown_statistics_item_with_an_error() {
 
 #[test]
 fn the_bangs_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("bangs", |bridge| {
+    with_enabled_gadget("app-torchsnap-bangs", |bridge| {
         let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("bangs"));
+        assert_eq!(page, declared_page("app-torchsnap-bangs"));
         assert_eq!(section_titles(&page)[0], Some("Database"));
     });
 }
@@ -551,9 +551,9 @@ fn the_bangs_component_carries_the_page_its_manifest_declares() {
 
 #[test]
 fn the_dictionary_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("dictionary", |bridge| {
+    with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
         let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("dictionary"));
+        assert_eq!(page, declared_page("app-torchsnap-dictionary"));
         assert_eq!(
             section_titles(&page),
             [Some("Dictionary data"), Some("About the data")]
@@ -563,7 +563,7 @@ fn the_dictionary_component_carries_the_page_its_manifest_declares() {
 
 #[test]
 fn the_dictionary_opens_its_view_behind_dict_and_one_for_its_settings_page() {
-    with_enabled_gadget("dictionary", |bridge| {
+    with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
         let views = Gadget::views(bridge);
         let prefixes: Vec<Option<&str>> = views.iter().map(|view| view.prefix.as_deref()).collect();
         assert_eq!(prefixes, [Some("dict "), None]);
@@ -573,7 +573,7 @@ fn the_dictionary_opens_its_view_behind_dict_and_one_for_its_settings_page() {
 
 #[test]
 fn the_dictionary_answers_no_search() {
-    with_enabled_gadget("dictionary", |bridge| {
+    with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
         assert!(ErasedSearch::search(bridge, "haus", Some("dict ")).is_none());
         assert!(ErasedSearch::search(bridge, "haus", None).is_none());
     });
@@ -581,10 +581,10 @@ fn the_dictionary_answers_no_search() {
 
 #[test]
 fn the_dictionary_leaves_the_root_search_and_the_calculator_stays_in_it() {
-    with_enabled_gadget("dictionary", |bridge| {
+    with_enabled_gadget("app-torchsnap-dictionary", |bridge| {
         assert!(!Gadget::answers_root_query(bridge));
     });
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         assert!(Gadget::answers_root_query(bridge));
     });
 }
@@ -595,15 +595,15 @@ fn the_dictionary_leaves_the_root_search_and_the_calculator_stays_in_it() {
 
 #[test]
 fn the_calendar_component_carries_the_page_its_manifest_declares() {
-    with_enabled_gadget("calendar", |bridge| {
+    with_enabled_gadget("app-torchsnap-calendar", |bridge| {
         let page = Gadget::settings_page(bridge).expect("the bridge reports the page");
-        assert_eq!(page, declared_page("calendar"));
+        assert_eq!(page, declared_page("app-torchsnap-calendar"));
     });
 }
 
 #[test]
 fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
-    with_enabled_gadget("calendar", |bridge| {
+    with_enabled_gadget("app-torchsnap-calendar", |bridge| {
         let views = Gadget::views(bridge);
         let prefixes: Vec<Option<&str>> = views.iter().map(|view| view.prefix.as_deref()).collect();
         assert_eq!(prefixes, [Some("cal ")]);
@@ -615,7 +615,7 @@ fn the_calendar_opens_its_view_behind_cal_and_answers_no_search() {
 
 #[test]
 fn the_bangs_stats_answer_in_rows_of_label_and_value() {
-    with_enabled_gadget("bangs", |bridge| {
+    with_enabled_gadget("app-torchsnap-bangs", |bridge| {
         // The rows depend on whether the bundled list was imported at
         // enable, so only the shape and the labels the gadget may use
         // are fixed.
@@ -635,7 +635,7 @@ fn the_bangs_stats_answer_in_rows_of_label_and_value() {
 fn the_bangs_page_declares_the_refresh_action_without_running_it() {
     use torchsnap_base::settings::page::Item;
 
-    let page = declared_page("bangs");
+    let page = declared_page("app-torchsnap-bangs");
     let declared = page
         .sections
         .iter()
@@ -662,13 +662,13 @@ use torchsnap_gadget_services::host_api::gadget_contract::ErasedSearch;
 /// is that they answer none ([`the_dictionary_answers_no_search`],
 /// [`the_calendar_opens_its_view_behind_cal_and_answers_no_search`]).
 const SEARCH_PINNED: &[&str] = &[
-    "calculator",
-    "emoji-picker",
-    "bangs",
-    "open-url",
-    "awake",
-    "dictionary",
-    "calendar",
+    "app-torchsnap-calculator",
+    "app-torchsnap-emoji-picker",
+    "app-torchsnap-bangs",
+    "app-torchsnap-open-url",
+    "app-torchsnap-awake",
+    "app-torchsnap-dictionary",
+    "app-torchsnap-calendar",
 ];
 
 /// `gadgets/bundled.toml`: the ids of the bundled gadgets and the search
@@ -896,7 +896,7 @@ fn offered_inline(bridge: &WasmGadgetBridge, query: &str) -> Option<String> {
 
 #[test]
 fn the_calculator_answers_no_search_behind_equals_and_its_view_takes_it() {
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         assert_eq!(answered_rows(bridge, "", Some("=")), None);
         assert!(Gadget::search_prefixes(bridge).is_empty());
         let views: Vec<(String, Option<String>)> = Gadget::views(bridge)
@@ -915,7 +915,7 @@ fn the_calculator_answers_no_search_behind_equals_and_its_view_takes_it() {
 
 #[test]
 fn the_calculator_without_a_prefix_answers_an_inline_view_and_no_batch() {
-    with_enabled_gadget("calculator", |bridge| {
+    with_enabled_gadget("app-torchsnap-calculator", |bridge| {
         assert_eq!(answered_rows(bridge, "6*7", None), None);
         assert_eq!(offered_inline(bridge, "6*7").as_deref(), Some("42"));
         assert_eq!(offered_inline(bridge, "hello"), None);
@@ -924,10 +924,11 @@ fn the_calculator_without_a_prefix_answers_an_inline_view_and_no_batch() {
 
 #[test]
 fn the_calculator_view_lists_the_history_newest_first_with_its_actions() {
-    with_enabled_gadget_in("calculator", |bridge, data| {
-        let db =
-            rusqlite::Connection::open(data.join("gadget-home/calculator/sql/storage.sqlite3"))
-                .expect("the gadget's database opens");
+    with_enabled_gadget_in("app-torchsnap-calculator", |bridge, data| {
+        let db = rusqlite::Connection::open(
+            data.join("gadget-home/app-torchsnap-calculator/sql/storage.sqlite3"),
+        )
+        .expect("the gadget's database opens");
         for (id, expression, result, hash, at) in [
             (
                 "01H0000000000000000000000A",
@@ -987,7 +988,7 @@ fn seed_frecency(data: &Path, gadget: &str, uses: &[(&str, i64)]) {
 
 #[test]
 fn the_emoji_picker_answers_no_search_behind_the_colon_and_its_view_takes_it() {
-    with_enabled_gadget("emoji-picker", |bridge| {
+    with_enabled_gadget("app-torchsnap-emoji-picker", |bridge| {
         assert_eq!(answered_rows(bridge, "pizza", Some(":")), None);
         assert!(Gadget::search_prefixes(bridge).is_empty());
         let views: Vec<(String, Option<String>)> = Gadget::views(bridge)
@@ -1000,7 +1001,7 @@ fn the_emoji_picker_answers_no_search_behind_the_colon_and_its_view_takes_it() {
 
 #[test]
 fn the_emoji_picker_view_shows_pizza_first_in_a_grid() {
-    with_enabled_gadget("emoji-picker", |bridge| {
+    with_enabled_gadget("app-torchsnap-emoji-picker", |bridge| {
         let tree = first_view_tree(bridge, "picker", "pizza");
         let mut grids = Vec::new();
         tree.tree.walk(&mut |node| {
@@ -1025,12 +1026,12 @@ fn the_emoji_picker_view_shows_pizza_first_in_a_grid() {
 /// before it had a view stands under the bare emoji. Both count.
 #[test]
 fn the_emoji_picker_view_lists_the_recent_emoji_in_frecency_order() {
-    with_enabled_gadget_in("emoji-picker", |bridge, data| {
+    with_enabled_gadget_in("app-torchsnap-emoji-picker", |bridge, data| {
         // Every use is younger than four hours and weighs 100, so 🍕
         // scores 200 against 😀's 100.
         seed_frecency(
             data,
-            "emoji-picker",
+            "app-torchsnap-emoji-picker",
             &[
                 ("view:picker:🍕", 1_000),
                 ("view:picker:🍕", 2_000),
@@ -1058,7 +1059,7 @@ fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
     use torchsnap_gadget_services::host_api::views::{OpenView, ViewMessage};
     use torchsnap_ui_kit::Slot;
 
-    with_enabled_gadget_in("emoji-picker", |bridge, data| {
+    with_enabled_gadget_in("app-torchsnap-emoji-picker", |bridge, data| {
         let sessions = Gadget::view_sessions(bridge).expect("the picker has sessions");
         let (sink, mut messages) = tokio::sync::mpsc::unbounded_channel();
         let session = sessions
@@ -1124,8 +1125,8 @@ fn the_primary_action_of_an_emoji_cell_copies_the_emoji_and_dismisses() {
 fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() {
     use torchsnap_gadget_services::host_api::commands::types::Effect;
 
-    with_enabled_gadget("awake", |bridge| {
-        assert_eq!(answered_rows(bridge, "awake", None), None);
+    with_enabled_gadget("app-torchsnap-awake", |bridge| {
+        assert_eq!(answered_rows(bridge, "app-torchsnap-awake", None), None);
 
         // With a backend the same command would answer dismiss, cancel
         // and a run of the start script, so the one message tells the two
@@ -1163,7 +1164,7 @@ fn seed_site(data: &Path, domain: &str, title: Option<&str>, reachable: bool) {
 
 #[test]
 fn open_url_answers_a_known_site_with_its_title() {
-    with_enabled_gadget_in("open-url", |bridge, data| {
+    with_enabled_gadget_in("app-torchsnap-open-url", |bridge, data| {
         seed_site(data, "example.com", Some("Example Domain"), true);
 
         assert_eq!(
@@ -1177,7 +1178,7 @@ fn open_url_answers_a_known_site_with_its_title() {
 
 #[test]
 fn open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one() {
-    with_enabled_gadget_in("open-url", |bridge, data| {
+    with_enabled_gadget_in("app-torchsnap-open-url", |bridge, data| {
         seed_site(data, "example.org", None, false);
 
         assert_eq!(answered_rows(bridge, "example.org", None), None);
@@ -1199,8 +1200,10 @@ fn open_url_hides_an_unreachable_bare_domain_and_keeps_a_typed_one() {
 /// Adds a bang to bangs' own database, next to whatever the gadget
 /// imported when it enabled.
 fn seed_bang(data: &Path, trigger: &str, service: &str, template: &str, domain: &str) {
-    let db = rusqlite::Connection::open(data.join("gadget-home/bangs/sql/storage.sqlite3"))
-        .expect("the bangs database opens");
+    let db = rusqlite::Connection::open(
+        data.join("gadget-home/app-torchsnap-bangs/sql/storage.sqlite3"),
+    )
+    .expect("the bangs database opens");
     db.execute(
         "INSERT OR REPLACE INTO bangs (trigger, service_name, url_template, domain) \
          VALUES (?1, ?2, ?3, ?4)",
@@ -1211,7 +1214,7 @@ fn seed_bang(data: &Path, trigger: &str, service: &str, template: &str, domain: 
 
 #[test]
 fn bangs_answers_a_bang_from_its_database() {
-    with_enabled_gadget_in("bangs", |bridge, data| {
+    with_enabled_gadget_in("app-torchsnap-bangs", |bridge, data| {
         seed_bang(
             data,
             "tsfixture",
@@ -1237,16 +1240,16 @@ fn bangs_answers_from_the_bundled_bang_list() {
     // `bang.json` is downloaded by `just ensure-bang-data` and not kept in
     // the repository, so a checkout can have the component without it.
     if !repository_root()
-        .join("gadgets/bangs/assets/bang.json")
+        .join("gadgets/app-torchsnap-bangs/assets/bang.json")
         .is_file()
     {
         eprintln!(
-            "skipping bangs bundled list: gadgets/bangs/assets/bang.json is missing. \
+            "skipping bangs bundled list: gadgets/app-torchsnap-bangs/assets/bang.json is missing. \
              Run `just ensure-bang-data` to run this test."
         );
         return;
     }
-    with_enabled_gadget_in("bangs", |bridge, data| {
+    with_enabled_gadget_in("app-torchsnap-bangs", |bridge, data| {
         seed_site(data, "duckduckgo.com", None, false);
 
         let entries = answered_entries(bridge, "!ddg rust", None).expect("a batch");
@@ -1308,7 +1311,7 @@ mod awake_with_a_backend {
     /// How long the test waits for the gadget's background work.
     const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
-    /// The status script of `gadgets/awake/src/backend/amphetamine.rs`.
+    /// The status script of `gadgets/app-torchsnap-awake/src/backend/amphetamine.rs`.
     const STATUS_SCRIPT: &str = "\
 if application \"Amphetamine\" is running then\n\
 tell application \"Amphetamine\"\n\
@@ -1397,7 +1400,7 @@ end if";
                 xdg_config: data.join("xdg-config"),
                 xdg_data: data.join("xdg-data"),
             }),
-            gadget_data: data.join("gadget-home/awake"),
+            gadget_data: data.join("gadget-home/app-torchsnap-awake"),
             gadget_archive: PathBuf::new(),
         };
         let requests =
@@ -1466,7 +1469,7 @@ end if";
             }),
         );
         Gadget::set_effect_sink(&bridge, sink);
-        let prefix = "gadgets.awake.";
+        let prefix = "gadgets.app-torchsnap-awake.";
         Gadget::initialize_settings(&bridge, SettingsInit::from_store(store, prefix))
             .apply(store, prefix);
         Gadget::enable(&bridge).expect("the real component enables");
@@ -1475,8 +1478,8 @@ end if";
 
     #[test]
     fn awake_answers_its_status_row_once_the_probe_is_in_and_starts_a_session() {
-        let Some((source, _keep_alive)) = built_gadget("awake") else {
-            skip_unbuilt("awake", builds_required());
+        let Some((source, _keep_alive)) = built_gadget("app-torchsnap-awake") else {
+            skip_unbuilt("app-torchsnap-awake", builds_required());
             return;
         };
         let _runtime = torchsnap_base::runtime::handle().enter();
@@ -1510,7 +1513,7 @@ end if";
 
         // The first search has no status yet: it answers nothing and
         // starts the probe, whose answer asks for a new search.
-        assert_eq!(answered_rows(&bridge, "awake", None), None);
+        assert_eq!(answered_rows(&bridge, "app-torchsnap-awake", None), None);
         assert_eq!(
             calls
                 .recv_timeout(WAIT_TIMEOUT)
@@ -1521,12 +1524,12 @@ end if";
             applied
                 .recv_timeout(WAIT_TIMEOUT)
                 .expect("the probe's answer arrives"),
-            ("awake".to_owned(), vec![Effect::RerunQuery])
+            ("app-torchsnap-awake".to_owned(), vec![Effect::RerunQuery])
         );
 
         // The icon is `None` because the bridge dropped the app icon it
         // could not resolve without an icon cache; the warning shows which.
-        let entries = answered_entries(&bridge, "awake", None).expect("a batch");
+        let entries = answered_entries(&bridge, "app-torchsnap-awake", None).expect("a batch");
         assert_eq!(
             entries.iter().map(row_text).collect::<Vec<_>>(),
             vec![r#"awake:start | Keep Mac awake | Some("No active session · starts an infinite session") | None | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Start"), command: "{\"Start\":{\"minutes\":null,\"display_sleep_allowed\":false}}", destructive: false }), secondary: None, copy: None, reveal: None, delete: None, open_settings: None }"#.to_owned()]

@@ -92,7 +92,7 @@ fn a_seeded_clipboard_launcher_runs_the_clipboard_gadget_and_no_other_built_in_g
 
     assert!(
         rows.iter()
-            .all(|row| row.source.as_str() == "clipboard-manager")
+            .all(|row| row.source.as_str() == "app-torchsnap-clipboard-manager")
     );
     assert!(
         quit.is_empty(),
@@ -132,14 +132,14 @@ fn the_seeded_history_opens_in_the_clipboard_view_as_a_list_of_its_entries() {
     .expect("the launcher starts");
     let launcher = gadgets.launcher();
     gadgets
-        .wait_until_view_opens("clipboard-manager", "history")
+        .wait_until_view_opens("app-torchsnap-clipboard-manager", "history")
         .expect("the gadget starts");
     let (sender, receiver) = std::sync::mpsc::channel();
 
     let _session = launcher
         .open_view(
             OpenViewRequest {
-                gadget: crate::test_support::ids::gid("clipboard-manager"),
+                gadget: crate::test_support::ids::gid("app-torchsnap-clipboard-manager"),
                 view: "history".to_owned(),
                 argument: None,
                 query: String::new(),
@@ -172,7 +172,7 @@ fn the_seeded_history_opens_in_the_clipboard_view_as_a_list_of_its_entries() {
 
 #[test]
 fn a_wasm_gadget_registers_on_the_host_and_claims_its_prefix() {
-    let Some(calculator) = build_for_test("calculator", Edge::Host) else {
+    let Some(calculator) = build_for_test("app-torchsnap-calculator", Edge::Host) else {
         return;
     };
     let gadgets = BuiltinLauncher::start_with(
@@ -206,7 +206,7 @@ fn wait_for_view(launcher: &dyn LauncherPort, query: &str) {
 
 #[test]
 fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
-    let Some(open_url) = build_for_test("open-url", Edge::Host) else {
+    let Some(open_url) = build_for_test("app-torchsnap-open-url", Edge::Host) else {
         return;
     };
     let site = Site::serve(vec![Page {
@@ -235,7 +235,7 @@ fn the_metadata_service_of_a_launcher_reads_the_site_it_is_given() {
         .iter()
         .find(|row| row.title == "A Title From The Made-Up Site")
         .expect("the row carries the title of the page");
-    assert_eq!(row.source.as_str(), "open-url");
+    assert_eq!(row.source.as_str(), "app-torchsnap-open-url");
     assert!(
         matches!(row.icon, Some(torchsnap_ui_kit::Icon::AssetIcon(_))),
         "the row shows the favicon the site served: {:?}",

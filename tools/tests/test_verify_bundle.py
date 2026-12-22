@@ -162,7 +162,7 @@ class GadgetAssetsTest(VerifyCase):
     `assets/bang.json` when its live fetch fails."""
 
     def archive(self):
-        return self.app / "Contents/Resources/gadgets/bangs.torchsnap"
+        return self.app / "Contents/Resources/gadgets/app-torchsnap-bangs.torchsnap"
 
     def replace_archive(self, entries):
         self.assemble_ok()
@@ -173,7 +173,7 @@ class GadgetAssetsTest(VerifyCase):
         self.assemble_ok()
         result = self.verify()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("bangs.torchsnap holds assets/bang.json", result.stdout)
+        self.assertIn("app-torchsnap-bangs.torchsnap holds assets/bang.json", result.stdout)
 
     def test_an_archive_without_the_asset_fails_and_names_it(self):
         result = self.replace_archive({"manifest.toml": "[gadget]\n"})
@@ -182,12 +182,12 @@ class GadgetAssetsTest(VerifyCase):
     def test_a_missing_archive_fails_and_names_it(self):
         self.assemble_ok()
         self.archive().unlink()
-        self.assert_fails_naming(self.verify(), "bangs.torchsnap")
+        self.assert_fails_naming(self.verify(), "app-torchsnap-bangs.torchsnap")
 
     def test_a_file_that_is_no_zip_fails(self):
         self.assemble_ok()
         self.archive().write_bytes(b"not a zip")
-        self.assert_fails_naming(self.verify(), "bangs.torchsnap")
+        self.assert_fails_naming(self.verify(), "app-torchsnap-bangs.torchsnap")
 
     def test_an_error_page_instead_of_bang_data_fails(self):
         result = self.replace_archive({"assets/bang.json": "<html>503</html>"})

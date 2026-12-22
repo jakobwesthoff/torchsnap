@@ -29,7 +29,7 @@ the host uses.
    the tool.
 
    ```sh
-   just bundle-gadget calculator
+   just bundle-gadget app-torchsnap-calculator
    ```
 
 2. Outside this repository, install it and run it in a gadget directory.

@@ -15,7 +15,7 @@ section 9.
 
 ## 1. The gadget today
 
-The awake gadget (`gadgets/awake/`) is a WASM gadget. It has no keep-awake
+The awake gadget (`gadgets/app-torchsnap-awake/`) is a WASM gadget. It has no keep-awake
 logic of its own. Everything goes through Amphetamine:
 
 | Concern | How it works today |

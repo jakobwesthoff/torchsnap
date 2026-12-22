@@ -1214,7 +1214,8 @@ fn what_the_allowlist_leaves_out_is_refused() {
 
 #[test]
 fn the_bundled_gadget_icon_renders_like_the_trusted_path() {
-    let icon: &'static [u8] = include_bytes!("../../../gadgets/zerotier/assets/icon.svg");
+    let icon: &'static [u8] =
+        include_bytes!("../../../gadgets/app-torchsnap-zerotier/assets/icon.svg");
     for side in [24, 72] {
         let allowed = decode_square(ImageFormat::Svg, icon, side).expect("the icon is allowed");
         let trusted =

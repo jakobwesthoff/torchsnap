@@ -25,13 +25,13 @@ use crate::test_support::ids::gid;
 /// The gadgets that ship inside the app's bundle, as `gadgets/bundled.toml`
 /// lists them.
 pub const BUNDLED: [&str; 7] = [
-    "calculator",
-    "emoji-picker",
-    "bangs",
-    "open-url",
-    "awake",
-    "dictionary",
-    "calendar",
+    "app-torchsnap-calculator",
+    "app-torchsnap-emoji-picker",
+    "app-torchsnap-bangs",
+    "app-torchsnap-open-url",
+    "app-torchsnap-awake",
+    "app-torchsnap-dictionary",
+    "app-torchsnap-calendar",
 ];
 
 /// The manifest of the gadget `id` under `gadgets/`.

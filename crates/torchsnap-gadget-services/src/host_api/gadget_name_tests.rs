@@ -11,7 +11,7 @@ fn protected() -> Vec<ProtectedName> {
         ProtectedName::new(None, "Clipboard"),
         ProtectedName::new(None, "App Launcher"),
         ProtectedName::new(None, "System Settings"),
-        ProtectedName::new(Some(&gid("calculator")), "Calculator"),
+        ProtectedName::new(Some(&gid("app-torchsnap-calculator")), "Calculator"),
         ProtectedName::new(Some(&gid("weather")), "Weather & Time"),
     ]
 }
@@ -137,11 +137,11 @@ fn the_names_of_torchsnap_and_its_own_gadgets_do_not_look_alike() {
 fn a_gadget_does_not_collide_with_its_own_entry() {
     let list = protected();
     assert_eq!(
-        check_display_name("Calculator", &gid("calculator"), &list),
+        check_display_name("Calculator", &gid("app-torchsnap-calculator"), &list),
         Ok(())
     );
     assert_eq!(
-        check_display_name("CALCULATOR", &gid("calculator"), &list),
+        check_display_name("CALCULATOR", &gid("app-torchsnap-calculator"), &list),
         Ok(())
     );
     // Another id may not take it.

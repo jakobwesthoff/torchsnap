@@ -18,7 +18,7 @@ use torchsnap_gadget_manifest::GadgetId;
 // Constants
 // =========================================================
 
-pub const PLUGIN_ID: &str = "clipboard-manager";
+pub const PLUGIN_ID: &str = "app-torchsnap-clipboard-manager";
 
 /// The id of the gadget, built once from a literal that follows the id rule.
 pub static ID: LazyLock<GadgetId> =

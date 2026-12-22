@@ -204,7 +204,7 @@ pub(super) fn scored_entry(id: &str, score: u32) -> ScoredEntry {
 
 // ---- the catalog of a WASM gadget -----------------------
 
-/// hello-world's catalog entry, as a native gadget returns it.
+/// app-torchsnap-hello-world's catalog entry, as a native gadget returns it.
 fn greeting_entry() -> CatalogEntry {
     CatalogEntry {
         id: ItemId::new("greet"),
@@ -437,13 +437,17 @@ fn calc_ranks_calculator_above_an_app_that_names_it_as_a_keyword() {
     let hits = catalog_hits(
         vec![
             keyword_entry("a-rechner", "Rechner", &["Calculator"]),
-            keyword_entry("calculator", "Calculator", &["math", "arithmetic"]),
+            keyword_entry(
+                "app-torchsnap-calculator",
+                "Calculator",
+                &["math", "arithmetic"],
+            ),
         ],
         "calc",
     );
 
     let ids: Vec<&str> = hits.iter().map(|hit| hit.0.as_str()).collect();
-    assert_eq!(ids, ["calculator", "a-rechner"]);
+    assert_eq!(ids, ["app-torchsnap-calculator", "a-rechner"]);
 }
 
 #[test]

@@ -213,7 +213,7 @@ pub(super) const GADGET_SYSTEM_COMMANDS: RowsScene = RowsScene::native(
 // The rows of the WASM gadgets
 //
 // The gadgets are the builds `just stage-bundled-gadgets` stages, and
-// ZeroTier's, which `just bundle-gadget zerotier` packs. A scene whose
+// ZeroTier's, which `just bundle-gadget app-torchsnap-zerotier` packs. A scene whose
 // gadget has no build fails.
 // =========================================================
 

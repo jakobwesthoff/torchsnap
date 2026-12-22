@@ -52,10 +52,10 @@ use torchsnap_gadget_manifest::GadgetId;
 /// already have a value are left untouched.
 ///
 /// ```ignore
-/// SettingsInit::from_store(&store, "gadgets.clipboard-manager.")
+/// SettingsInit::from_store(&store, "gadgets.app-torchsnap-clipboard-manager.")
 ///     .ensure("polling_interval", 500)
 ///     .ensure("retention_days", 30)
-///     .apply(&store, "gadgets.clipboard-manager.");
+///     .apply(&store, "gadgets.app-torchsnap-clipboard-manager.");
 /// ```
 pub struct SettingsInit {
     entries: HashMap<String, Value>,
@@ -78,7 +78,7 @@ impl SettingsInit {
     ///
     /// The prefix is stripped from keys in the returned map, so
     /// callers work with short names (e.g., `"polling_interval"`
-    /// rather than `"gadgets.clipboard-manager.polling_interval"`).
+    /// rather than `"gadgets.app-torchsnap-clipboard-manager.polling_interval"`).
     pub fn from_store(store: &Arc<dyn SettingsStore>, prefix: &str) -> Self {
         let mut entries = HashMap::new();
         for (key, value) in store.entries() {

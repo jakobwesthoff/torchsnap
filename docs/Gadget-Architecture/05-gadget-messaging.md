@@ -135,7 +135,7 @@ message per settings action as well: of several, the first counts and
 the others are dropped with a warn record, and a blank one becomes "The
 settings action failed" (`one_failure` in `adapter.rs`).
 
-`gadgets/calculator/src/lib.rs` has both: a statistics block with the
+`gadgets/app-torchsnap-calculator/src/lib.rs` has both: a statistics block with the
 id `stats` and the "Clear history" action with the id `clear-history`.
 
 ## Native gadgets

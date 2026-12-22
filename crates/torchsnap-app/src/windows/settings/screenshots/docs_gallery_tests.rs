@@ -75,7 +75,7 @@ fn the_history_has_the_events_and_items_of_the_usage_table() {
         "the oldest event is on the last day"
     );
     assert_eq!(
-        stats.events_by_gadget.get(&gid("app-launcher")),
+        stats.events_by_gadget.get(&gid("app-torchsnap-launcher")),
         Some(&38),
         "the busiest gadget"
     );
@@ -109,7 +109,7 @@ fn an_open_permission_list_makes_the_gadgets_picture_taller() {
         ..DocsWindow::page("gadgets")
     });
     let open = picture_height(DocsWindow {
-        open_permissions: &["zerotier"],
+        open_permissions: &["app-torchsnap-zerotier"],
         width: GADGET_LIST_WIDTH,
         ..DocsWindow::page("gadgets")
     });
@@ -125,7 +125,7 @@ fn gadgets_that_install_on_restart_add_their_rows_and_the_restart_bar() {
     });
     let waiting = picture_height(DocsWindow {
         user_gadgets: &[],
-        on_restart: &["zerotier", "template"],
+        on_restart: &["app-torchsnap-zerotier", "com-example-template"],
         width: GADGET_LIST_WIDTH,
         ..DocsWindow::page("gadgets")
     });
@@ -202,13 +202,13 @@ site_windows! {
     };
     docs_gallery_site_settings_control_api: "settings-control-api" => DocsWindow::page("developer");
     docs_gallery_site_settings_gadgets: "settings-gadgets" => DocsWindow {
-        open_permissions: &["zerotier"],
+        open_permissions: &["app-torchsnap-zerotier"],
         width: GADGET_LIST_WIDTH,
         ..DocsWindow::page("gadgets")
     };
     docs_gallery_site_settings_gadgets_pending: "settings-gadgets-pending" => DocsWindow {
         user_gadgets: &[],
-        on_restart: &["zerotier", "template"],
+        on_restart: &["app-torchsnap-zerotier", "com-example-template"],
         width: GADGET_LIST_WIDTH,
         ..DocsWindow::page("gadgets")
     };
@@ -225,18 +225,18 @@ site_windows! {
     };
     docs_gallery_site_settings_calculator: "settings-calculator" => DocsWindow {
         gadget_stats: calculator_stats,
-        ..DocsWindow::page("calculator")
+        ..DocsWindow::page("app-torchsnap-calculator")
     };
     docs_gallery_site_settings_bangs: "settings-bangs" => DocsWindow {
         gadget_stats: bangs_stats,
-        ..DocsWindow::page("bangs")
+        ..DocsWindow::page("app-torchsnap-bangs")
     };
     docs_gallery_site_settings_clipboard: "settings-clipboard" => DocsWindow {
         gadget_stats: clipboard_stats,
-        ..DocsWindow::page("clipboard-manager")
+        ..DocsWindow::page("app-torchsnap-clipboard-manager")
     };
     docs_gallery_site_settings_dictionary: "settings-dictionary" => DocsWindow {
         settings_view: dictionary_installed,
-        ..DocsWindow::page("dictionary")
+        ..DocsWindow::page("app-torchsnap-dictionary")
     };
 }

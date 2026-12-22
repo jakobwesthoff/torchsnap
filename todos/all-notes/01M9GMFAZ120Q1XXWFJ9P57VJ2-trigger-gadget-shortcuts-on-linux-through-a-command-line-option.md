@@ -8,11 +8,11 @@ tags: [linux]
 ---
 # Trigger gadget shortcuts on Linux through a command-line option
 
-The first Linux release registers no global shortcut in the app: the user defines a keyboard shortcut in the desktop that runs `torchsnap`, and a second start toggles the launcher. Gadget shortcuts need the same path. Today the only gadget in the bundle that declares one is the built-in clipboard history ("Open Clipboard History", id `open-clipboard`, gadget `clipboard-manager`, default `CmdOrCtrl+Shift+V`, in `crates/torchsnap-builtin-gadgets/src/clipboard/mod.rs`); the WASM gadgets declare none. Decided with Jakob on 2026-12-10.
+The first Linux release registers no global shortcut in the app: the user defines a keyboard shortcut in the desktop that runs `torchsnap`, and a second start toggles the launcher. Gadget shortcuts need the same path. Today the only gadget in the bundle that declares one is the built-in clipboard history ("Open Clipboard History", id `open-clipboard`, gadget `app-torchsnap-clipboard-manager`, default `CmdOrCtrl+Shift+V`, in `crates/torchsnap-builtin-gadgets/src/clipboard/mod.rs`); the WASM gadgets declare none. Decided with Jakob on 2026-12-10.
 
 ## Proposal
 
-- The desktop shortcut runs `torchsnap --shortcut <gadget-id>/<shortcut-id>`, for example `torchsnap --shortcut clipboard-manager/open-clipboard`. Both ids exist already (the gadget id and `GadgetShortcut::id`), so no new names are needed.
+- The desktop shortcut runs `torchsnap --shortcut <gadget-id>/<shortcut-id>`, for example `torchsnap --shortcut app-torchsnap-clipboard-manager/open-clipboard`. Both ids exist already (the gadget id and `GadgetShortcut::id`), so no new names are needed.
 - The second start forwards its arguments through the single-instance socket as every start does. `route` in `crates/torchsnap-app/src/single_instance.rs` gets a fourth outcome next to toggle, `--show-launcher` and paths: `Shortcut { gadget, shortcut }`.
 - The app hands it to the gadget host, which takes the path of a key press: `dispatch_shortcut` with `ShortcutTarget::Gadget` in `crates/torchsnap-gadget-host/src/lib.rs` (`handle_shortcut_stamped` with the interaction stamp).
 - An unknown or inactive gadget or an unknown shortcut id writes one console line and does nothing else.

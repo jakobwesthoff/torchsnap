@@ -1,5 +1,5 @@
 [gadget]
-id = "template"
+id = "com-example-template"
 name = "Template Gadget"
 description = "Starting point for new Torchsnap gadgets"
 version = "0.1.0"

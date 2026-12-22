@@ -23,23 +23,23 @@ members = [
     "gadget-sdk",
     "gadget-sql",
     "gadget-manifest",
-    "awake",
-    "hello-world",
-    "calculator",
-    "dictionary",
-    "calendar",
-    "bangs",
-    "emoji-picker",
-    "open-url",
-    "template",
-    "zerotier",
+    "app-torchsnap-awake",
+    "app-torchsnap-hello-world",
+    "app-torchsnap-calculator",
+    "app-torchsnap-dictionary",
+    "app-torchsnap-calendar",
+    "app-torchsnap-bangs",
+    "app-torchsnap-emoji-picker",
+    "app-torchsnap-open-url",
+    "com-example-template",
+    "app-torchsnap-zerotier",
 ]
 resolver = "3"
 
 # =========================================================
 # Release profile (shared by every gadget)
 #
-# See `gadgets/hello-world/src/lib.rs` or the retired per-
+# See `gadgets/app-torchsnap-hello-world/src/lib.rs` or the retired per-
 # crate blocks for the trade-off rationale behind each
 # setting. The short version:
 #

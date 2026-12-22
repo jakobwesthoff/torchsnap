@@ -22,10 +22,10 @@ for this todo to do it "better" later.
 Read on 2026-11-20 (`6a1320a5`) and again on 2026-12-05:
 
 - awake: `Cmd::batch([Cmd::dismiss(), Cmd::cancel(PROBE_TASK), work])`
-  where `work` is a `Cmd::run` (`gadgets/awake/src/lib.rs`, test
+  where `work` is a `Cmd::run` (`gadgets/app-torchsnap-awake/src/lib.rs`, test
   `starting_a_session_dismisses_at_once_and_runs_the_script_in_a_task`).
   zerotier does the same for a membership change
-  (`gadgets/zerotier/src/lib.rs`, `change_membership`, with `Cmd::task` for the work).
+  (`gadgets/app-torchsnap-zerotier/src/lib.rs`, `change_membership`, with `Cmd::task` for the work).
 - A background call's `dismiss` and `show-message` reach the launcher
   through `crates/torchsnap-app/src/windows/launcher/gadget_effects.rs`
   (`apply`), only while the launcher is visible and only with the stamp

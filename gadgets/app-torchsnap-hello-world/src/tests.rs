@@ -10,7 +10,7 @@ use torchsnap_gadget_sdk::testing::{self, Fakes};
 type Tree = ui::Primitive<String>;
 
 fn started() -> testing::TestGadget<HelloWorld> {
-    testing::start::<HelloWorld>().expect("hello-world starts")
+    testing::start::<HelloWorld>().expect("app-torchsnap-hello-world starts")
 }
 
 fn encoded(message: &EchoMsg) -> String {

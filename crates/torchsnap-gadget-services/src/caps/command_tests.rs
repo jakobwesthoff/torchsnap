@@ -2111,7 +2111,7 @@ fn options(args: &[&str]) -> CommandOptions {
     }
 }
 
-/// The three scripts `gadgets/awake/src/backend/amphetamine.rs`
+/// The three scripts `gadgets/app-torchsnap-awake/src/backend/amphetamine.rs`
 /// sends, copied verbatim, so the host keeps accepting exactly
 /// what awake emits.
 const AWAKE_STATUS_SCRIPT: &str = "\
@@ -2132,7 +2132,7 @@ const AWAKE_START_SCRIPT: &str = "tell application \"Amphetamine\" to start new 
 #[test]
 fn awake_manifest_compiles_into_a_command_cap() {
     let manifest = torchsnap_gadget_manifest::Manifest::parse(include_str!(
-        "../../../../gadgets/awake/manifest.toml"
+        "../../../../gadgets/app-torchsnap-awake/manifest.toml"
     ))
     .expect("awake's manifest parses");
     let rules = manifest
@@ -2140,7 +2140,7 @@ fn awake_manifest_compiles_into_a_command_cap() {
         .expect("awake declares permissions")
         .command;
     let root = tempfile::TempDir::new().expect("tempdir");
-    let paths = gadget_paths(root.path(), "awake");
+    let paths = gadget_paths(root.path(), "app-torchsnap-awake");
 
     let cap = CommandCap::new(&rules, &paths, &own_dirs(root.path()), macos_profile())
         .expect("awake's command rules compile");
@@ -2167,7 +2167,7 @@ fn awake_manifest_compiles_into_a_command_cap() {
 #[tokio::test(flavor = "multi_thread")]
 async fn osascript_runs_by_name_in_the_command_environment() {
     let root = tempfile::TempDir::new().expect("tempdir");
-    let paths = gadget_paths(root.path(), "awake");
+    let paths = gadget_paths(root.path(), "app-torchsnap-awake");
     let rule = CommandPermissionDef {
         binary: "osascript".into(),
         argv: vec![
@@ -2203,13 +2203,13 @@ fn attaching_a_console_writes_the_load_time_notes_once_as_warn_records() {
     let collector = Collector::new(true);
     let mut cap = CommandCap::from_compiled_rules(vec![], PathBuf::from("/tmp/test"));
     cap.load_notes = vec!["Command rule 0: cwd is checked when a call uses it".into()];
-    let cap = cap.with_console(collector.log().for_gadget("zerotier"));
+    let cap = cap.with_console(collector.log().for_gadget("app-torchsnap-zerotier"));
     assert!(cap.load_notes.is_empty());
     let records: Vec<_> = collector.records().into_iter().skip(1).collect();
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].level, Level::Warn);
     assert_eq!(records[0].target, "gadget.cap.command");
-    assert_eq!(records[0].gadget.as_deref(), Some("zerotier"));
+    assert_eq!(records[0].gadget.as_deref(), Some("app-torchsnap-zerotier"));
 }
 
 // ─── What a gadget sees, and what the host keeps ─────────

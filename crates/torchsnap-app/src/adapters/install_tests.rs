@@ -133,7 +133,7 @@ fn a_refused_uninstall_carries_the_reason_as_detail() {
     let (install, _dir) = started();
 
     let error = install
-        .uninstall(&gid("clipboard-manager"))
+        .uninstall(&gid("app-torchsnap-clipboard-manager"))
         .expect_err("refused");
 
     assert_eq!(error.message, "The gadget was not uninstalled");

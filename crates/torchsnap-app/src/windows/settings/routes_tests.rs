@@ -18,8 +18,8 @@ use crate::shell::spec::OpenRequest;
 use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
 use crate::test_support::settings::{FakeSettings, settings_model};
 
-/// The app state over fakes, with `calculator` declaring a page of
-/// one switch and a stats block, and `bangs` declaring none.
+/// The app state over fakes, with `app-torchsnap-calculator` declaring a page of
+/// one switch and a stats block, and `app-torchsnap-bangs` declaring none.
 fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
     let page = SettingsPage {
         sections: vec![PageSection {
@@ -41,9 +41,9 @@ fn app(cx: &mut TestAppContext) -> (Arc<FakeSettings>, Arc<FakeGadgets>) {
     };
     let declaring = GadgetDescription {
         settings_page: Some(page),
-        ..native("calculator", "Calculator")
+        ..native("app-torchsnap-calculator", "Calculator")
     };
-    let fake = FakeGadgets::new(vec![declaring, native("bangs", "Bangs")]);
+    let fake = FakeGadgets::new(vec![declaring, native("app-torchsnap-bangs", "Bangs")]);
     let store = FakeSettings::new([]);
     cx.update(|cx| {
         let settings = settings_model(store.clone(), cx);
@@ -82,7 +82,7 @@ fn open_at(
 #[gpui::test]
 fn a_gadget_that_declares_a_page_shows_it(cx: &mut TestAppContext) {
     let (store, _) = app(cx);
-    let (_, mut cx) = open_at(cx, "calculator");
+    let (_, mut cx) = open_at(cx, "app-torchsnap-calculator");
     let bounds = cx
         .debug_bounds("control-0-0")
         .expect("the declared switch is drawn");
@@ -94,7 +94,7 @@ fn a_gadget_that_declares_a_page_shows_it(cx: &mut TestAppContext) {
         .advance_clock(crate::models::settings::QUIET_PERIOD);
     cx.run_until_parked();
     assert_eq!(
-        store.stored("gadgets.calculator.scientific"),
+        store.stored("gadgets.app-torchsnap-calculator.scientific"),
         Some(json!(true))
     );
 }
@@ -128,15 +128,15 @@ fn the_developer_page_opens_by_its_id(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_gadget_without_a_page_keeps_the_placeholder(cx: &mut TestAppContext) {
     app(cx);
-    let (_, mut cx) = open_at(cx, "bangs");
+    let (_, mut cx) = open_at(cx, "app-torchsnap-bangs");
     assert!(cx.debug_bounds("control-0-0").is_none());
 }
 
 #[gpui::test]
 fn leaving_the_page_cancels_what_it_started(cx: &mut TestAppContext) {
     let (_, gadgets) = app(cx);
-    let release = gadgets.hold_stats("calculator", "settings_stats");
-    let (handle, mut cx) = open_at(cx, "calculator");
+    let release = gadgets.hold_stats("app-torchsnap-calculator", "settings_stats");
+    let (handle, mut cx) = open_at(cx, "app-torchsnap-calculator");
     assert!(!release.is_canceled(), "the stats load waits");
 
     handle

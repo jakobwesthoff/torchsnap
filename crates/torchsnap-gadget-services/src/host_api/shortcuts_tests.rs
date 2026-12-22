@@ -29,7 +29,7 @@ fn valid_distinct_shortcuts_are_all_accepted_in_order() {
     let plan = plan_shortcuts(vec![
         launcher(Some("CommandOrControl+Shift+Space")),
         request(
-            "gadgets.clipboard-manager.shortcut.open-clipboard",
+            "gadgets.app-torchsnap-clipboard-manager.shortcut.open-clipboard",
             "Open Clipboard History",
             Some("Shift+Super+V"),
         ),
@@ -44,7 +44,7 @@ fn valid_distinct_shortcuts_are_all_accepted_in_order() {
         accepted_keys(&plan),
         vec![
             LAUNCHER_SETTINGS_KEY,
-            "gadgets.clipboard-manager.shortcut.open-clipboard",
+            "gadgets.app-torchsnap-clipboard-manager.shortcut.open-clipboard",
             "gadgets.notes.shortcut.new",
         ]
     );

@@ -44,10 +44,13 @@ fn the_highest_score_wins() {
 fn a_bundled_gadget_wins_a_tie_even_when_its_id_sorts_later() {
     let mut pool = InlinePool::default();
     pool.offer(&gid("aaa"), Some(offer("aaa", "k", 1_000)));
-    pool.offer(&gid("calculator"), Some(offer("calculator", "k", 1_000)));
+    pool.offer(
+        &gid("app-torchsnap-calculator"),
+        Some(offer("app-torchsnap-calculator", "k", 1_000)),
+    );
     assert_eq!(
-        winner_of(&pool, &["calculator"]),
-        Some("calculator".to_owned())
+        winner_of(&pool, &["app-torchsnap-calculator"]),
+        Some("app-torchsnap-calculator".to_owned())
     );
     assert_eq!(winner_of(&pool, &[]), Some("aaa".to_owned()));
 }
@@ -64,9 +67,15 @@ fn a_tie_among_gadgets_of_one_kind_goes_to_the_lower_id() {
 #[test]
 fn a_higher_score_beats_a_bundled_gadget() {
     let mut pool = InlinePool::default();
-    pool.offer(&gid("calculator"), Some(offer("calculator", "k", 500)));
+    pool.offer(
+        &gid("app-torchsnap-calculator"),
+        Some(offer("app-torchsnap-calculator", "k", 500)),
+    );
     pool.offer(&gid("other"), Some(offer("other", "k", 501)));
-    assert_eq!(winner_of(&pool, &["calculator"]), Some("other".to_owned()));
+    assert_eq!(
+        winner_of(&pool, &["app-torchsnap-calculator"]),
+        Some("other".to_owned())
+    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-# awake
+# app-torchsnap-awake
 
 Keeps the Mac awake from the launcher.
 

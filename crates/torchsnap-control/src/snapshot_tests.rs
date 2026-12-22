@@ -8,13 +8,13 @@ use torchsnap_gadget_manifest::test_support::gid;
 #[test]
 fn a_view_reports_its_title_in_camel_case() {
     let view = SnapshotView {
-        gadget_id: gid("calculator"),
+        gadget_id: gid("app-torchsnap-calculator"),
         view: "result".into(),
         title: Some("4".into()),
     };
     assert_eq!(
         serde_json::to_value(&view).expect("a view serializes"),
-        serde_json::json!({"gadget_id": "calculator", "view": "result", "title": "4"})
+        serde_json::json!({"gadget_id": "app-torchsnap-calculator", "view": "result", "title": "4"})
     );
 }
 
@@ -40,10 +40,10 @@ fn a_view_with_a_gadget_id_that_breaks_the_id_rule_is_refused() {
 #[test]
 fn an_entry_keeps_the_free_text_of_its_item_id() {
     let entry: SnapshotEntry = serde_json::from_value(serde_json::json!({
-        "source": "app-launcher", "id": "/Applications/My App.app", "title": "My App",
+        "source": "app-torchsnap-launcher", "id": "/Applications/My App.app", "title": "My App",
         "subtitle": null
     }))
     .expect("an entry deserializes");
-    assert_eq!(entry.source, gid("app-launcher"));
+    assert_eq!(entry.source, gid("app-torchsnap-launcher"));
     assert_eq!(entry.id, "/Applications/My App.app");
 }

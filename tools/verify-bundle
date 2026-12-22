@@ -250,7 +250,7 @@ def check_resources(resources, required_file):
 # =========================================================
 
 # The fields the bangs gadget deserializes without a default
-# (`BangEntry` in gadgets/bangs/src/lib.rs).
+# (`BangEntry` in gadgets/app-torchsnap-bangs/src/lib.rs).
 BANG_FIELDS = ("t", "s", "u", "d")
 
 

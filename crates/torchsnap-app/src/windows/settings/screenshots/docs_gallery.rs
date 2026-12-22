@@ -58,7 +58,7 @@ use crate::windows::settings::page_view::{StatLine, stats_tree};
 
 /// The gadgets a user installed in the pictures that show a finished
 /// install.
-const INSTALLED_BY_THE_USER: [&str; 1] = ["zerotier"];
+const INSTALLED_BY_THE_USER: [&str; 1] = ["app-torchsnap-zerotier"];
 
 // =========================================================
 // What the pages count
@@ -74,7 +74,7 @@ fn fact(label: &str, value: &str) -> StatLine {
 /// The rows the calculator's `stats` item answers with.
 pub(super) fn calculator_stats(gadgets: &FakeGadgets) {
     gadgets.script_stats(
-        "calculator",
+        "app-torchsnap-calculator",
         "stats",
         Ok(stats_tree(&[fact("History entries", "128")])),
     );
@@ -84,7 +84,7 @@ pub(super) fn calculator_stats(gadgets: &FakeGadgets) {
 /// was downloaded.
 pub(super) fn bangs_stats(gadgets: &FakeGadgets) {
     gadgets.script_stats(
-        "bangs",
+        "app-torchsnap-bangs",
         "stats",
         Ok(stats_tree(&[
             fact("Total bangs", "14,215"),
@@ -126,13 +126,13 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// The gadgets of the launcher's history in the Frecency picture, with the
 /// events each one has and the distinct items those events chose.
 const USAGE: [(&str, u32, u32); 7] = [
-    ("app-launcher", 38, 11),
-    ("calculator", 17, 8),
-    ("emoji-picker", 14, 6),
-    ("system-commands", 9, 4),
-    ("bangs", 6, 3),
-    ("system-preferences", 5, 3),
-    ("open-url", 3, 2),
+    ("app-torchsnap-launcher", 38, 11),
+    ("app-torchsnap-calculator", 17, 8),
+    ("app-torchsnap-emoji-picker", 14, 6),
+    ("app-torchsnap-system-commands", 9, 4),
+    ("app-torchsnap-bangs", 6, 3),
+    ("app-torchsnap-system-preferences", 5, 3),
+    ("app-torchsnap-open-url", 3, 2),
 ];
 
 /// The oldest event of the history, in days before [`NOW_MS`].
@@ -291,10 +291,10 @@ fn install_world(
         .chain((window.stored)());
     let settings = settings_model(FakeSettings::new(stored), cx);
     (window.gadget_stats)(&fake_gadgets);
-    let brand_icon =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/zerotier/assets/icon.svg");
+    let brand_icon = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../gadgets/app-torchsnap-zerotier/assets/icon.svg");
     fake_gadgets.script_icon(
-        "zerotier",
+        "app-torchsnap-zerotier",
         std::fs::read(brand_icon).expect("the ZeroTier icon reads"),
     );
     let gadgets = gadgets_model(fake_gadgets, settings.clone(), cx);

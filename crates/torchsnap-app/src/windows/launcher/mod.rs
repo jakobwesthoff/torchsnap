@@ -126,7 +126,7 @@ fn unplaced_window_height() -> f32 {
 
 /// The built-in entry that opens the console, as the core's commands
 /// gadget names it.
-const DEVELOPER_TOOLS_SOURCE: &str = "builtin-commands";
+const DEVELOPER_TOOLS_SOURCE: &str = "app-torchsnap-builtin-commands";
 const DEVELOPER_TOOLS_ID: &str = "devtools";
 
 /// The "Developer Tools" entry, which has no console to open while the dev

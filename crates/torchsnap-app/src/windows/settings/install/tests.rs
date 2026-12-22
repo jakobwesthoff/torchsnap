@@ -471,7 +471,7 @@ fn zerotier_request() -> InstallRequestView {
     let mut view = request("zerotier");
     view.state = RequestStateView::Ready {
         review: Box::new(build_review(
-            &crate::test_support::repository_gadgets::manifest_of("zerotier"),
+            &crate::test_support::repository_gadgets::manifest_of("app-torchsnap-zerotier"),
             Path::new("/d/zerotier.torchsnap"),
             None,
             &InstallDecision::Fresh,

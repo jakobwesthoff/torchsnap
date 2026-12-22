@@ -66,7 +66,7 @@ fn the_settings_recovery_stays_until_it_is_dismissed(cx: &mut TestAppContext) {
 #[gpui::test]
 fn dismissed_gadgets_are_kept(cx: &mut TestAppContext) {
     let session = session(cx);
-    let keys = vec!["clipboard-manager".to_owned()];
+    let keys = vec!["app-torchsnap-clipboard-manager".to_owned()];
 
     session.update(cx, |session, cx| {
         session.set_dismissed_gadgets(keys.clone(), cx)

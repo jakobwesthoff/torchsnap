@@ -103,7 +103,7 @@ fn parse_minimal_manifest() {
 fn parse_full_manifest() {
     let toml = r#"
             [gadget]
-            id = "clipboard-manager"
+            id = "app-torchsnap-clipboard-manager"
             name = "Clipboard Manager"
             description = "Clipboard history with search and paste"
             version = "2.3.1"
@@ -120,7 +120,7 @@ fn parse_full_manifest() {
         "#;
 
     let m = Manifest::parse(toml).expect("should parse");
-    assert_eq!(m.gadget.id.as_str(), "clipboard-manager");
+    assert_eq!(m.gadget.id.as_str(), "app-torchsnap-clipboard-manager");
     assert_eq!(m.gadget.version, "2.3.1");
 
     assert_eq!(
@@ -149,7 +149,7 @@ fn parse_full_manifest() {
 fn accept_valid_gadget_ids() {
     let valid = [
         "a",
-        "hello-world",
+        "app-torchsnap-hello-world",
         "my-gadget-2",
         "x1",
         "abc",
@@ -600,36 +600,36 @@ argv = [
 fn every_gadget_manifest_parses() {
     let manifests = [
         (
-            "awake",
-            include_str!("../../../../gadgets/awake/manifest.toml"),
+            "app-torchsnap-awake",
+            include_str!("../../../../gadgets/app-torchsnap-awake/manifest.toml"),
         ),
         (
-            "bangs",
-            include_str!("../../../../gadgets/bangs/manifest.toml"),
+            "app-torchsnap-bangs",
+            include_str!("../../../../gadgets/app-torchsnap-bangs/manifest.toml"),
         ),
         (
-            "calculator",
-            include_str!("../../../../gadgets/calculator/manifest.toml"),
+            "app-torchsnap-calculator",
+            include_str!("../../../../gadgets/app-torchsnap-calculator/manifest.toml"),
         ),
         (
-            "emoji-picker",
-            include_str!("../../../../gadgets/emoji-picker/manifest.toml"),
+            "app-torchsnap-emoji-picker",
+            include_str!("../../../../gadgets/app-torchsnap-emoji-picker/manifest.toml"),
         ),
         (
-            "hello-world",
-            include_str!("../../../../gadgets/hello-world/manifest.toml"),
+            "app-torchsnap-hello-world",
+            include_str!("../../../../gadgets/app-torchsnap-hello-world/manifest.toml"),
         ),
         (
-            "open-url",
-            include_str!("../../../../gadgets/open-url/manifest.toml"),
+            "app-torchsnap-open-url",
+            include_str!("../../../../gadgets/app-torchsnap-open-url/manifest.toml"),
         ),
         (
-            "template",
-            include_str!("../../../../gadgets/template/manifest.toml"),
+            "com-example-template",
+            include_str!("../../../../gadgets/com-example-template/manifest.toml"),
         ),
         (
-            "zerotier",
-            include_str!("../../../../gadgets/zerotier/manifest.toml"),
+            "app-torchsnap-zerotier",
+            include_str!("../../../../gadgets/app-torchsnap-zerotier/manifest.toml"),
         ),
         ("command rules", COMMAND_RULES_MANIFEST),
     ];
@@ -644,8 +644,10 @@ fn every_gadget_manifest_parses() {
 /// stored value of each kind and a block its gadget code answers.
 #[test]
 fn the_template_shows_a_settings_page() {
-    let manifest = Manifest::parse(include_str!("../../../../gadgets/template/manifest.toml"))
-        .expect("the template's manifest parses");
+    let manifest = Manifest::parse(include_str!(
+        "../../../../gadgets/com-example-template/manifest.toml"
+    ))
+    .expect("the template's manifest parses");
     let page = manifest
         .settings_page
         .expect("the template declares a settings page");

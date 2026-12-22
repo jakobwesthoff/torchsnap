@@ -27,7 +27,7 @@
 // Within one root, an archive and a sibling directory with
 // the same stem are one gadget, and only one of them loads.
 // In the System and User roots the archive wins, so
-// `calculator.torchsnap` shadows `calculator/`. In the Dev
+// `app-torchsnap-calculator.torchsnap` shadows `app-torchsnap-calculator/`. In the Dev
 // root the directory wins: it is the working copy that
 // `just build-gadget` writes, and an archive beside it is
 // whatever `just bundle-gadget` packed last. Collisions

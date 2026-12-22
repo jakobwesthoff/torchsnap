@@ -17,7 +17,7 @@ A gadget can be loaded from a `.torchsnap` archive or from a plain directory wit
 - `crates/torchsnap-gadget-host/src/gadget_loader.rs` picks the source "by directory-ness".
 - `crates/torchsnap-install/src/lib.rs` (module doc, uninstall step 2) removes "any archive installed since and the directory form".
 - Two open todos are about this reader alone: `01KWFZ4KKAQ7SPWNM2NCKET1G1-directorysource-reads-residual-check-then-read-race-and-per-read-root.md` (a race between the guard and the read, and a canonicalization per read) and `01KWFZ4KKAQ7SPWNM2NCKET1FY-system-gadget-root-shadows-dev-root-in-a-debug-binary-that-has-a.md`.
-- In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/calculator/` and `gadgets/calculator.torchsnap` (eight archives on 2026-11-29). Since 2026-12-15 the directory is the one that loads there.
+- In the repository's own `gadgets/` directory (the Dev root of a debug build), every gadget has both forms, for example `gadgets/app-torchsnap-calculator/` and `gadgets/calculator.torchsnap` (eight archives on 2026-11-29). Since 2026-12-15 the directory is the one that loads there.
 - Tests use the directory form widely: the fixture gadgets under `crates/torchsnap-gadget-runtime/tests/fixtures/` and `tests/bundled_gadget_wasm.rs` open directories.
 
 ## Why it is worth less than it costs

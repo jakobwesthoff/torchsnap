@@ -1,5 +1,5 @@
 [gadget]
-id = "open-url"
+id = "app-torchsnap-open-url"
 name = "Open URL"
 description = "Detect and open URLs typed in the search bar"
 version = "0.2.0"

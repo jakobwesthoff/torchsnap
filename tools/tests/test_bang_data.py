@@ -58,7 +58,7 @@ class BangDataTest(unittest.TestCase):
         self.addCleanup(self.server.close)
         self.work = pathlib.Path(tempfile.mkdtemp(prefix="bang-data-"))
         self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
-        self.assets = self.work / "gadgets/bangs/assets"
+        self.assets = self.work / "gadgets/app-torchsnap-bangs/assets"
         self.target = self.assets / "bang.json"
 
     def recipe(self, name):

@@ -29,20 +29,32 @@ fn manifest(id: &str, name: &str) -> Manifest {
 #[test]
 fn natives_and_wasm_gadgets_are_described_and_internal_ones_left_out() {
     let sources = HashMap::from([
-        (gid("clipboard-manager"), GadgetSourceKind::Builtin),
+        (
+            gid("app-torchsnap-clipboard-manager"),
+            GadgetSourceKind::Builtin,
+        ),
         (gid("commands"), GadgetSourceKind::Builtin),
-        (gid("calculator"), GadgetSourceKind::System),
+        (gid("app-torchsnap-calculator"), GadgetSourceKind::System),
     ]);
-    let manifests = HashMap::from([(gid("calculator"), manifest("calculator", "Calculator"))]);
+    let manifests = HashMap::from([(
+        gid("app-torchsnap-calculator"),
+        manifest("app-torchsnap-calculator", "Calculator"),
+    )]);
     let page = SettingsPage {
         sections: Vec::new(),
     };
-    let pages = HashMap::from([(gid("calculator"), page.clone())]);
+    let pages = HashMap::from([(gid("app-torchsnap-calculator"), page.clone())]);
 
     let described = describe(sources, &manifests, pages);
 
     let ids: Vec<&str> = described.iter().map(|gadget| gadget.id.as_str()).collect();
-    assert_eq!(ids, ["calculator", "clipboard-manager"]);
+    assert_eq!(
+        ids,
+        [
+            "app-torchsnap-calculator",
+            "app-torchsnap-clipboard-manager"
+        ]
+    );
     let calculator = &described[0];
     assert_eq!(calculator.version.as_deref(), Some("1.2.0"));
     assert_eq!(calculator.source, GadgetSourceKind::System);

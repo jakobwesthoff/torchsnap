@@ -12,7 +12,7 @@ A polish item from the post-migration validation review of 2026-04-08 (seven par
 
 ## Problem
 
-The error of `db.query(..)` is no longer swallowed: `read_history` in `gadgets/calculator/src/lib.rs` (around line 1166, which reads the history a page at a time; it was `query_history` when this todo was written) returns `Result<Vec<HistoryRow>, String>` and maps the error with `map_err`.
+The error of `db.query(..)` is no longer swallowed: `read_history` in `gadgets/app-torchsnap-calculator/src/lib.rs` (around line 1166, which reads the history a page at a time; it was `query_history` when this todo was written) returns `Result<Vec<HistoryRow>, String>` and maps the error with `map_err`.
 
 The remaining gap is a dropped row (checked again 2026-12-05). `HistoryRow::from_columns` (around line 1135) reads each column through `expect_text` (around line 1215), which returns `None` for a value that is not `SqlValue::Text`. The `filter_map` in `read_history` then drops that row with no record, and `load_history_row` returns `None` for it as it does for a missing row. The path is unreachable with the current schema.
 

@@ -171,7 +171,7 @@ fn no_gadget_depends_on_the_host_side_of_gadget_ui() {
         let violations = host_side_violations(&name, &read(&manifest));
         assert!(violations.is_empty(), "{violations:#?}");
     }
-    for expected in ["calculator", "gadget-sdk"] {
+    for expected in ["app-torchsnap-calculator", "gadget-sdk"] {
         assert!(
             checked.iter().any(|name| name == expected),
             "the test reads the manifest of {expected}: {checked:?}"
@@ -220,7 +220,7 @@ mod planted {
                 "[{table}]\ntorchsnap-gadget-ui-host = {{ path = \"../gadget-ui-host\" }}\n"
             );
             assert_eq!(
-                host_side_violations("calculator", &manifest).len(),
+                host_side_violations("app-torchsnap-calculator", &manifest).len(),
                 1,
                 "{table}"
             );
@@ -230,7 +230,7 @@ mod planted {
     #[test]
     fn a_gadget_without_the_host_side_passes() {
         let manifest = "[dependencies]\ntorchsnap-gadget-sdk = { path = \"../gadget-sdk\" }\n";
-        assert!(host_side_violations("calculator", manifest).is_empty());
+        assert!(host_side_violations("app-torchsnap-calculator", manifest).is_empty());
     }
 
     #[test]

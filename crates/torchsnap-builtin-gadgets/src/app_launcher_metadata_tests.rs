@@ -10,7 +10,7 @@ fn strings_are_the_ones_settings_lists() {
     assert_eq!(
         metadata(),
         GadgetMetadata {
-            id: "app-launcher",
+            id: "app-torchsnap-launcher",
             label: "App Launcher",
             description: "Search and launch installed applications",
             icon: "heroicons:magnifying-glass",

@@ -1,5 +1,5 @@
 [gadget]
-id = "hello-world"
+id = "app-torchsnap-hello-world"
 name = "Hello World"
 description = "Minimal test gadget for validating the WASM gadget pipeline"
 version = "0.1.0"

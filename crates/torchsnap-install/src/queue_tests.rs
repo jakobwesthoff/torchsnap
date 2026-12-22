@@ -212,7 +212,7 @@ fn the_same_file_is_queued_once_while_pending() {
 fn requests_keep_their_arrival_order() {
     let fixture = Fixture::started(RegisteredGadgets::default());
     let (_a, first) = archive_with_manifest("weather", "1.0.0", "");
-    let (_b, second) = archive_with_manifest("calendar", "1.0.0", "");
+    let (_b, second) = archive_with_manifest("app-torchsnap-calendar", "1.0.0", "");
 
     let first_id = fixture.submit(&first);
     let second_id = fixture.submit(&second);

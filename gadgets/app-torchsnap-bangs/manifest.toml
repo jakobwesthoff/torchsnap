@@ -1,5 +1,5 @@
 [gadget]
-id = "bangs"
+id = "app-torchsnap-bangs"
 name = "Bangs"
 description = "DuckDuckGo bang shortcuts for quick web searches"
 version = "0.2.0"

@@ -52,7 +52,7 @@ fn caps_in(dir: &std::path::Path) -> Arc<ProvisionedCaps> {
         icon_cache: None,
         settings: Some(Arc::new(GadgetSettings::new(
             store,
-            &gid("clipboard-manager"),
+            &gid("app-torchsnap-clipboard-manager"),
         ))),
         frecency: None,
         path_resolver: Some(Arc::new(PathResolverCap::new(Arc::new(paths)))),

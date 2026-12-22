@@ -81,5 +81,5 @@ target. They use the same fakes a gadget's tests use, so they cover the
 
 - [docs/api/gadget-development.md](../../docs/api/gadget-development.md)
   is the guide for gadget authors, with every host API.
-- [template/README.md](../template/README.md) starts a new gadget with
+- [com-example-template/README.md](../com-example-template/README.md) starts a new gadget with
   the SDK.

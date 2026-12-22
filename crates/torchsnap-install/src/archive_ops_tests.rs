@@ -226,19 +226,19 @@ fn startup_processing_leaves_other_gadgets_alone() {
     let (_root, paths) = temp_paths();
     std::fs::create_dir_all(&paths.gadgets_dir).expect("create gadgets dir");
     with_gadget_state(&paths, "weather");
-    with_gadget_state(&paths, "calendar");
+    with_gadget_state(&paths, "app-torchsnap-calendar");
     std::fs::write(paths.uninstall_marker(&gid("weather")), b"").expect("write marker");
-    let settings = MemorySettings::with_keys(&["enabled.calendar"]);
+    let settings = MemorySettings::with_keys(&["enabled.app-torchsnap-calendar"]);
 
     process_uninstall_markers(&paths, &settings).expect("processing should succeed");
 
     assert!(
         paths
-            .home(&gid("calendar"))
+            .home(&gid("app-torchsnap-calendar"))
             .join("storage.sqlite3")
             .exists()
     );
-    assert_eq!(settings.keys(), vec!["enabled.calendar"]);
+    assert_eq!(settings.keys(), vec!["enabled.app-torchsnap-calendar"]);
 }
 
 /// Marker names become paths under `gadget-home/`, so a name that

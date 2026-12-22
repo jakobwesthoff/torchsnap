@@ -46,7 +46,7 @@ use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, Search, Setti
 /// The id of the settings page's rescan button.
 /// The id of the gadget, built once from a literal that follows the id rule.
 static ID: LazyLock<GadgetId> = LazyLock::new(|| {
-    GadgetId::new("system-preferences").expect("a literal that follows the id rule")
+    GadgetId::new("app-torchsnap-system-preferences").expect("a literal that follows the id rule")
 });
 
 const RESCAN_ACTION: &str = "rescan";
@@ -200,7 +200,7 @@ pub fn gadget_id() -> &'static GadgetId {
 
 pub fn metadata() -> torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
     torchsnap_gadget_services::host_api::gadget_contract::GadgetMetadata {
-        id: "system-preferences",
+        id: "app-torchsnap-system-preferences",
         label: "System Settings",
         description: "Search and open the system's settings pages",
         icon: "heroicons:cog-8-tooth",

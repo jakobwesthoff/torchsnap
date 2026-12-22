@@ -215,7 +215,8 @@ fn the_no_network_edge_gives_the_gadget_an_http_capability_that_permits_nothing(
 /// them.
 fn awake_permissions() -> EdgePermissions {
     let text = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/awake/manifest.toml"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../gadgets/app-torchsnap-awake/manifest.toml"),
     )
     .expect("the awake manifest reads");
     let manifest = torchsnap_gadget_runtime::manifest::Manifest::parse(&text)
@@ -348,7 +349,8 @@ fn the_local_service_edge_needs_an_http_origin_in_the_manifest() {
 #[test]
 fn the_zerotier_manifest_grants_the_port_the_scene_reroutes() {
     let text = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/zerotier/manifest.toml"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../gadgets/app-torchsnap-zerotier/manifest.toml"),
     )
     .expect("the zerotier manifest reads");
 

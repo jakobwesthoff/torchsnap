@@ -38,7 +38,7 @@ by `wit-bindgen` and the SDK (with the model crate `gadget-ui`);
 added the SDK executor and the model crate to each of them). Above the
 floor it is mostly dependency choice, and the calculator alone is
 about 6x the floor. The emoji-picker embeds about 1 MB of
-emojibase JSON (`include_str!` in `gadgets/emoji-picker/src/lib.rs`),
+emojibase JSON (`include_str!` in `gadgets/app-torchsnap-emoji-picker/src/lib.rs`),
 so separate that data from code in its `cargo bloat` output.
 
 Cargo profile tweaks and `wasm-opt` get us a multiplier on whatever

@@ -39,7 +39,7 @@ README = (
 )
 
 NOTICES = (
-    "gadgets/emoji-picker/src/emojibase/\n"
+    "gadgets/app-torchsnap-emoji-picker/src/emojibase/\n"
     "  The emoji data and shortcodes are copies of the npm package\n"
     "  emojibase-data 18.0.0 (https://github.com/milesj/emojibase).\n"
     "  Copyright (c) 2017-2019 Miles Johnson\n"
@@ -121,7 +121,7 @@ class UpdateEmojibaseTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = pathlib.Path(tmp.name)
-        self.data = self.root / "gadgets/emoji-picker/src/emojibase"
+        self.data = self.root / "gadgets/app-torchsnap-emoji-picker/src/emojibase"
         for name, content in OLD_FILES.items():
             path = self.data / name
             path.parent.mkdir(parents=True, exist_ok=True)

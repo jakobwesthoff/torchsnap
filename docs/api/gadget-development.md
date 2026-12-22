@@ -56,7 +56,7 @@ API is described in
 - [Host APIs (WIT imports)](#host-apis-wit-imports)
 - [Storage layout on disk](#storage-layout-on-disk)
 - [Discovery, bundling, and distribution](#discovery-bundling-and-distribution)
-- [Worked example: the `calculator` gadget](#worked-example-the-calculator-gadget)
+- [Worked example: the Calculator gadget](#worked-example-the-calculator-gadget)
 
 ---
 
@@ -103,7 +103,7 @@ puts the component where the app finds it, and `cargo torchsnap bundle`
 
 ## Building a gadget from scratch
 
-The fastest path is to copy `gadgets/template/`. It is a working
+The fastest path is to copy `gadgets/com-example-template/`. It is a working
 starter with one `Gadget` impl: a catalog entry, results behind the
 `tpl:` prefix, actions, a task that waits for the user to stop typing,
 settings, a settings page with a statistics block, SQL storage, a
@@ -155,7 +155,7 @@ threads).
 A gadget outside this repository depends on the SDK by git, at the tag
 of the Torchsnap release it is built for, and keeps the release profile
 and the default target in its own `.cargo/config.toml`.
-`gadgets/template/` has that `.cargo/config.toml`, and its `Cargo.toml`
+`gadgets/com-example-template/` has that `.cargo/config.toml`, and its `Cargo.toml`
 names the git source for a copy outside the repository. Its README lists
 the steps.
 
@@ -281,7 +281,7 @@ does not see it.
 
 ### From the template to a running gadget
 
-1. Copy `gadgets/template/` to `gadgets/<your-id>/`.
+1. Copy `gadgets/com-example-template/` to `gadgets/<your-id>/`.
 2. In `manifest.toml`, set `[gadget] id`, `name`, `description` and
    `wasm` (the file the build copies the component to, such as
    `mygadget_gadget.wasm`). In `Cargo.toml`, set `package.name` (such
@@ -1409,7 +1409,7 @@ for the cell.
 The host draws nothing under a grid. A view that names the selected cell
 draws the line itself: it subscribes with `Sub::selection()`, keeps the
 key `Event::Selected` brings, and puts the line under the grid in its
-tree. The emoji picker (`gadgets/emoji-picker/`) shows the selected
+tree. The emoji picker (`gadgets/app-torchsnap-emoji-picker/`) shows the selected
 emoji's shortcode and name there, with the query's matches as the texts'
 `highlights`, and stands the grid in a `div` that grows into the room
 the line leaves, with a least height of 0, so the grid scrolls inside
@@ -4017,9 +4017,9 @@ revisiting.
 
 ---
 
-## Worked example: the `calculator` gadget
+## Worked example: the Calculator gadget
 
-`gadgets/calculator/` uses most of the gadget authoring API in one
+`gadgets/app-torchsnap-calculator/` uses most of the gadget authoring API in one
 place: an inline view answering a query, two views (one behind the prefix
 `=`), SQL persistence, a retention timer, a settings page with
 statistics and an action, and settings that change at run time.
@@ -4027,9 +4027,9 @@ statistics and an action, and settings that change at run time.
 ### Manifest
 
 ```toml
-# gadgets/calculator/manifest.toml (comments left out)
+# gadgets/app-torchsnap-calculator/manifest.toml (comments left out)
 [gadget]
-id = "calculator"
+id = "app-torchsnap-calculator"
 name = "Calculator"
 description = "Evaluate math expressions with history tracking"
 version = "0.1.0"
@@ -4103,7 +4103,7 @@ The gadget's value holds the three settings it reads on every call.
 keeps them current:
 
 ```rust
-// gadgets/calculator/src/lib.rs (excerpt)
+// gadgets/app-torchsnap-calculator/src/lib.rs (excerpt)
 
 struct CalculatorPlugin {
     heuristic_enabled: bool,
@@ -4275,15 +4275,15 @@ a bare `=` and an expression's error stand above the list, and
 rows carry `CalcMsg::Copy` with the same fields, which the view answers
 as the gadget answers `Command::Copy`.
 
-The full source is at `gadgets/calculator/src/lib.rs`; reading
+The full source is at `gadgets/app-torchsnap-calculator/src/lib.rs`; reading
 it end-to-end is the fastest way to see every piece in
 context.
 
 ---
 
-## Worked example: the `calendar` gadget
+## Worked example: the Calendar gadget
 
-`gadgets/calendar/` is a small view gadget: one view behind the prefix
+`gadgets/app-torchsnap-calendar/` is a small view gadget: one view behind the prefix
 `cal `, no permissions, no storage and no actions. It shows how a view
 reads the host's local date, turns the text after its prefix into its
 state and pages along with the query.
@@ -4291,9 +4291,9 @@ state and pages along with the query.
 ### Manifest
 
 ```toml
-# gadgets/calendar/manifest.toml (comments left out)
+# gadgets/app-torchsnap-calendar/manifest.toml (comments left out)
 [gadget]
-id = "calendar"
+id = "app-torchsnap-calendar"
 name = "Calendar"
 description = "A month calendar with ISO week numbers"
 version = "0.1.0"
@@ -4329,7 +4329,7 @@ answers each change of the query by showing the month it names, while
 today stays the day the view opened on:
 
 ```rust
-// gadgets/calendar/src/lib.rs (excerpt)
+// gadgets/app-torchsnap-calendar/src/lib.rs (excerpt)
 
 impl View for MonthView {
     const NAME: &'static str = "month";
@@ -4371,4 +4371,4 @@ functions over `NaiveDate`, and `iso_week()` and `ordinal()` give the
 week number and the day of the year. The tests set the host's clock with
 `Fakes::set_local_now` and check the tree of the opened view.
 
-The full source is at `gadgets/calendar/src/lib.rs`.
+The full source is at `gadgets/app-torchsnap-calendar/src/lib.rs`.

@@ -196,19 +196,31 @@ fn the_embedded_bundled_list_has_the_prefixes_of_the_bundled_gadgets() {
     let bundled = BundledGadgets::embedded();
 
     assert_eq!(
-        bundled.prefixes.get("calculator").map(Vec::as_slice),
+        bundled
+            .prefixes
+            .get("app-torchsnap-calculator")
+            .map(Vec::as_slice),
         Some(&["=".to_owned()][..])
     );
     assert_eq!(
-        bundled.prefixes.get("emoji-picker").map(Vec::as_slice),
+        bundled
+            .prefixes
+            .get("app-torchsnap-emoji-picker")
+            .map(Vec::as_slice),
         Some(&[":".to_owned()][..])
     );
     assert_eq!(
-        bundled.prefixes.get("dictionary").map(Vec::as_slice),
+        bundled
+            .prefixes
+            .get("app-torchsnap-dictionary")
+            .map(Vec::as_slice),
         Some(&["dict ".to_owned()][..])
     );
     assert_eq!(
-        bundled.prefixes.get("calendar").map(Vec::as_slice),
+        bundled
+            .prefixes
+            .get("app-torchsnap-calendar")
+            .map(Vec::as_slice),
         Some(&["cal ".to_owned()][..])
     );
     for id in bundled.prefixes.keys() {
@@ -246,10 +258,18 @@ fn a_user_gadget_is_checked_against_the_prefixes_of_every_bundled_gadget() {
 #[test]
 fn a_dev_gadget_listed_in_bundled_toml_is_bundled_and_an_unlisted_one_is_not() {
     let mut fixture = fixture();
-    let ctx = load_context(&mut fixture, &["calculator"]);
+    let ctx = load_context(&mut fixture, &["app-torchsnap-calculator"]);
 
-    let listed = prefix_context_for(&ctx, GadgetSourceKind::Dev, &gid("calculator"));
-    let unlisted = prefix_context_for(&ctx, GadgetSourceKind::Dev, &gid("hello-world"));
+    let listed = prefix_context_for(
+        &ctx,
+        GadgetSourceKind::Dev,
+        &gid("app-torchsnap-calculator"),
+    );
+    let unlisted = prefix_context_for(
+        &ctx,
+        GadgetSourceKind::Dev,
+        &gid("app-torchsnap-hello-world"),
+    );
 
     assert!(matches!(listed, PrefixContext::Bundled));
     assert!(matches!(unlisted, PrefixContext::Other(_)));
@@ -258,9 +278,13 @@ fn a_dev_gadget_listed_in_bundled_toml_is_bundled_and_an_unlisted_one_is_not() {
 #[test]
 fn a_user_gadget_that_takes_a_bundled_id_is_not_bundled() {
     let mut fixture = fixture();
-    let ctx = load_context(&mut fixture, &["calculator"]);
+    let ctx = load_context(&mut fixture, &["app-torchsnap-calculator"]);
 
-    let context = prefix_context_for(&ctx, GadgetSourceKind::User, &gid("calculator"));
+    let context = prefix_context_for(
+        &ctx,
+        GadgetSourceKind::User,
+        &gid("app-torchsnap-calculator"),
+    );
 
     assert!(matches!(context, PrefixContext::Other(_)));
 }
@@ -271,7 +295,11 @@ fn a_user_gadget_may_not_claim_a_prefix_under_a_bundled_one_while_the_bundled_ga
     let ctx = load_context(&mut fixture, &[]);
     // The calculator loads from the system root with a manifest that
     // names no prefix, and it never runs.
-    prefix_context_for(&ctx, GadgetSourceKind::System, &gid("calculator"));
+    prefix_context_for(
+        &ctx,
+        GadgetSourceKind::System,
+        &gid("app-torchsnap-calculator"),
+    );
 
     let PrefixContext::Other(bundled) =
         prefix_context_for(&ctx, GadgetSourceKind::User, &gid("mine"))
@@ -290,8 +318,14 @@ fn a_user_gadget_may_not_claim_a_prefix_under_a_bundled_one_while_the_bundled_ga
 #[test]
 fn the_bundled_ids_are_the_ones_of_the_embedded_list() {
     let ids = BundledGadgets::embedded().gadgets;
-    assert!(ids.iter().any(|id| id == "calculator"), "{ids:?}");
-    assert!(!ids.iter().any(|id| id == "hello-world"), "{ids:?}");
+    assert!(
+        ids.iter().any(|id| id == "app-torchsnap-calculator"),
+        "{ids:?}"
+    );
+    assert!(
+        !ids.iter().any(|id| id == "app-torchsnap-hello-world"),
+        "{ids:?}"
+    );
 }
 
 /// The list is read into gadget ids, so an id that breaks the id rule
@@ -323,11 +357,11 @@ fn the_native_gadgets_register_as_builtin() {
     assert_eq!(
         ids,
         [
-            "app-launcher",
-            "builtin-commands",
-            "clipboard-manager",
-            "system-commands",
-            "system-preferences",
+            "app-torchsnap-builtin-commands",
+            "app-torchsnap-clipboard-manager",
+            "app-torchsnap-launcher",
+            "app-torchsnap-system-commands",
+            "app-torchsnap-system-preferences",
         ]
     );
     assert!(
@@ -360,11 +394,14 @@ fn clipboard_is_registered_on_macos_and_left_out_on_linux() {
 
         let sources = fixture.host.gadget_sources();
         assert_eq!(
-            sources.contains_key("clipboard-manager"),
+            sources.contains_key("app-torchsnap-clipboard-manager"),
             registered,
             "{system:?}"
         );
-        assert!(sources.contains_key("builtin-commands"), "{system:?}");
+        assert!(
+            sources.contains_key("app-torchsnap-builtin-commands"),
+            "{system:?}"
+        );
         assert!(fixture.host.load_failures().is_empty(), "{system:?}");
         let skipped: Vec<_> = collector
             .records()
@@ -378,7 +415,7 @@ fn clipboard_is_registered_on_macos_and_left_out_on_linux() {
             assert_eq!(skipped[0].level, torchsnap_base::console::Level::Info);
             assert_eq!(
                 skipped[0].message,
-                "Skipped the built-in gadget clipboard-manager: it runs on macOS only"
+                "Skipped the built-in gadget app-torchsnap-clipboard-manager: it runs on macOS only"
             );
         }
     }
@@ -410,11 +447,11 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
 
     let sources = fixture.host.gadget_sources();
     assert!(
-        !sources.contains_key("clipboard-manager"),
+        !sources.contains_key("app-torchsnap-clipboard-manager"),
         "the failing registration left no gadget behind"
     );
     assert!(
-        sources.contains_key("builtin-commands"),
+        sources.contains_key("app-torchsnap-builtin-commands"),
         "the gadgets that need no directory still register"
     );
     let failures = fixture.host.load_failures();
@@ -474,11 +511,13 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
     );
     let message = &records[0].message;
     assert!(
-        message.starts_with("Could not register the built-in gadget clipboard-manager: "),
+        message.starts_with(
+            "Could not register the built-in gadget app-torchsnap-clipboard-manager: "
+        ),
         "{message}"
     );
     assert!(
-        message.contains("provision the capabilities of `clipboard-manager`: "),
+        message.contains("provision the capabilities of `app-torchsnap-clipboard-manager`: "),
         "{message}"
     );
     assert!(
@@ -517,7 +556,7 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
         .expect("the clipboard failure is recorded");
     let chain = failure.error.to_string();
     assert!(
-        chain.starts_with("provision the capabilities of `clipboard-manager`: "),
+        chain.starts_with("provision the capabilities of `app-torchsnap-clipboard-manager`: "),
         "{chain}"
     );
     assert!(
@@ -599,7 +638,10 @@ fn the_loader_hands_the_bundled_ids_to_the_host() {
     .expect("scan succeeds");
 
     let ids = fixture.host.bundled_dev_ids();
-    assert!(ids.iter().any(|id| id == "calculator"), "{ids:?}");
+    assert!(
+        ids.iter().any(|id| id == "app-torchsnap-calculator"),
+        "{ids:?}"
+    );
 }
 
 // ---- platforms ------------------------------------------

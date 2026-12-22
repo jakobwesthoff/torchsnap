@@ -1,5 +1,5 @@
 [gadget]
-id = "emoji-picker"
+id = "app-torchsnap-emoji-picker"
 name = "Emoji Picker"
 description = "Search and insert emojis by shortcode"
 version = "0.2.0"

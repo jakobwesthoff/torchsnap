@@ -380,7 +380,7 @@ fn at_launch_the_gadget_loaded_first_owns_a_shared_prefix_whichever_start_ends_f
 }
 
 /// A host with a user gadget that started first and a development
-/// gadget called `calculator` that started second, both claiming `=`,
+/// gadget called `app-torchsnap-calculator` that started second, both claiming `=`,
 /// with `listed` as the ids of `gadgets/bundled.toml`.
 fn host_where_a_user_gadget_started_before_the_calculator(listed: &[&str]) -> GadgetHost {
     let mut fixture = fixture();
@@ -389,7 +389,7 @@ fn host_where_a_user_gadget_started_before_the_calculator(listed: &[&str]) -> Ga
         GadgetSourceKind::User,
     );
     fixture.add_gadget_of_kind(
-        Arc::new(MockGadget::new("calculator").with_prefixes(&["="])),
+        Arc::new(MockGadget::new("app-torchsnap-calculator").with_prefixes(&["="])),
         GadgetSourceKind::Dev,
     );
     fixture.host.slots[0].start_order.store(1, Ordering::SeqCst);
@@ -402,17 +402,18 @@ fn host_where_a_user_gadget_started_before_the_calculator(listed: &[&str]) -> Ga
 
 #[test]
 fn a_listed_development_gadget_keeps_its_prefix_against_a_user_gadget_that_started_first() {
-    let host = host_where_a_user_gadget_started_before_the_calculator(&["calculator"]);
+    let host =
+        host_where_a_user_gadget_started_before_the_calculator(&["app-torchsnap-calculator"]);
 
     let (owner, _) = find_prefix_match(&host.slots, "=1").expect("someone owns it");
 
-    assert_eq!(owner.id(), "calculator");
+    assert_eq!(owner.id(), "app-torchsnap-calculator");
     assert_eq!(
         host.prefixes(&gid("early"))
             .into_iter()
             .map(|claim| (claim.prefix, claim.lost_to))
             .collect::<Vec<_>>(),
-        [("=".to_owned(), Some(gid("calculator")))]
+        [("=".to_owned(), Some(gid("app-torchsnap-calculator")))]
     );
 }
 
@@ -3063,7 +3064,10 @@ fn a_tie_goes_to_a_bundled_gadget_even_when_its_id_sorts_later() {
                 GadgetSourceKind::User,
             ),
             (
-                ScriptedGadget::new("calculator", vec![offering("calculator", "k", 1_000)]),
+                ScriptedGadget::new(
+                    "app-torchsnap-calculator",
+                    vec![offering("app-torchsnap-calculator", "k", 1_000)],
+                ),
                 GadgetSourceKind::System,
             ),
         ]
@@ -3072,21 +3076,24 @@ fn a_tie_goes_to_a_bundled_gadget_even_when_its_id_sorts_later() {
     let (_, lines) = search_messages(&host, "x");
     assert_eq!(
         only(&lines, "inline").last().map(String::as_str),
-        Some("inline calculator/k")
+        Some("inline app-torchsnap-calculator/k")
     );
 }
 
 #[test]
 fn a_user_gadget_with_the_id_of_a_bundled_one_is_not_bundled() {
     // A release-shaped host has no development ids: a user gadget
-    // called `calculator` is somebody else's.
+    // called `app-torchsnap-calculator` is somebody else's.
     let (host, _, _) = inline_host(vec![
         (
             ScriptedGadget::new("aaa", vec![offering("aaa", "k", 1_000)]),
             GadgetSourceKind::User,
         ),
         (
-            ScriptedGadget::new("calculator", vec![offering("calculator", "k", 1_000)]),
+            ScriptedGadget::new(
+                "app-torchsnap-calculator",
+                vec![offering("app-torchsnap-calculator", "k", 1_000)],
+            ),
             GadgetSourceKind::User,
         ),
     ]);
@@ -3106,7 +3113,10 @@ fn a_development_gadget_is_bundled_only_when_bundled_toml_lists_it() {
                 GadgetSourceKind::User,
             ),
             (
-                ScriptedGadget::new("calculator", vec![offering("calculator", "k", 1_000)]),
+                ScriptedGadget::new(
+                    "app-torchsnap-calculator",
+                    vec![offering("app-torchsnap-calculator", "k", 1_000)],
+                ),
                 GadgetSourceKind::Dev,
             ),
         ]);
@@ -3115,8 +3125,8 @@ fn a_development_gadget_is_bundled_only_when_bundled_toml_lists_it() {
         only(&lines, "inline").last().cloned()
     };
     assert_eq!(
-        build(&["calculator"]).as_deref(),
-        Some("inline calculator/k")
+        build(&["app-torchsnap-calculator"]).as_deref(),
+        Some("inline app-torchsnap-calculator/k")
     );
     assert_eq!(build(&[]).as_deref(), Some("inline aaa/k"));
 }

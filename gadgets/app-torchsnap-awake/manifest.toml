@@ -1,5 +1,5 @@
 [gadget]
-id = "awake"
+id = "app-torchsnap-awake"
 name = "Awake"
 description = "Keep the system awake. Currently macOS only, via Amphetamine."
 version = "0.2.0"

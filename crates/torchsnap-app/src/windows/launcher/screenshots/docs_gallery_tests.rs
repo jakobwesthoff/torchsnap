@@ -468,7 +468,7 @@ fn the_search_scene_finds_the_app_by_the_gadgets_own_ranking() {
     let first = found.first().expect("the query finds Ghostty");
     assert_eq!(first.title, "Ghostty");
     assert_eq!(first.subtitle.as_deref(), Some("/Applications/Ghostty.app"));
-    assert_eq!(first.source, gid("app-launcher"));
+    assert_eq!(first.source, gid("app-torchsnap-launcher"));
     assert_eq!(
         first.title_positions,
         [0, 1, 2, 3, 4],
@@ -614,7 +614,7 @@ fn an_answer_without_a_row_is_not_settled() {
 #[test]
 fn an_app_row_with_a_placeholder_icon_is_not_settled() {
     let answer = found(vec![row_with(
-        "app-launcher",
+        "app-torchsnap-launcher",
         Icon::HeroIcon("rocket-launch".into()),
     )]);
 
@@ -624,7 +624,7 @@ fn an_app_row_with_a_placeholder_icon_is_not_settled() {
 #[test]
 fn an_app_row_with_its_icon_file_is_settled() {
     let answer = found(vec![row_with(
-        "app-launcher",
+        "app-torchsnap-launcher",
         Icon::AssetIcon("/icons/a.webp".into()),
     )]);
 
@@ -634,7 +634,7 @@ fn an_app_row_with_its_icon_file_is_settled() {
 #[test]
 fn a_command_row_settles_with_its_hero_icon() {
     let answer = found(vec![row_with(
-        "builtin-commands",
+        "app-torchsnap-builtin-commands",
         Icon::HeroIcon("x-circle".into()),
     )]);
 
@@ -658,7 +658,10 @@ fn docs_gallery_stand_in_native_rows() {
 // =========================================================
 
 fn without_a_build() -> Result<crate::test_support::builtin_launcher::Setup, String> {
-    Err("bangs has no build: target/bundled-gadgets/bangs.torchsnap does not exist".into())
+    Err(
+        "bangs has no build: target/bundled-gadgets/app-torchsnap-bangs.torchsnap does not exist"
+            .into(),
+    )
 }
 
 #[test]
@@ -720,12 +723,16 @@ fn the_rows_of_an_answer_come_from_every_source_and_every_kind_of_batch() {
 #[test]
 fn awake_is_done_with_the_row_that_starts_the_session_it_was_asked_for() {
     let done = row_of_gadget(
-        "awake",
+        "app-torchsnap-awake",
         "Keep Mac awake for 4 hours",
         Some("Starts a new session"),
     );
-    let hint = row_of_gadget("awake", "Keep Mac awake", Some("No active session"));
-    let other = row_of_gadget("bangs", "Keep Mac awake for 4 hours", None);
+    let hint = row_of_gadget(
+        "app-torchsnap-awake",
+        "Keep Mac awake",
+        Some("No active session"),
+    );
+    let other = row_of_gadget("app-torchsnap-bangs", "Keep Mac awake for 4 hours", None);
 
     assert!(super::gadget_rows::awake_is_done(&[&done]));
     assert!(!super::gadget_rows::awake_is_done(&[&hint]));
@@ -736,12 +743,12 @@ fn awake_is_done_with_the_row_that_starts_the_session_it_was_asked_for() {
 #[test]
 fn open_url_is_done_once_the_row_carries_the_title_of_the_page() {
     let titled = row_of_gadget(
-        "open-url",
+        "app-torchsnap-open-url",
         super::gadget_rows::TORCHSNAP_TITLE,
         Some("Open https://torchsnap.app"),
     );
     let fallback = row_of_gadget(
-        "open-url",
+        "app-torchsnap-open-url",
         "torchsnap.app",
         Some("Open https://torchsnap.app"),
     );
@@ -753,12 +760,12 @@ fn open_url_is_done_once_the_row_carries_the_title_of_the_page() {
 #[test]
 fn zerotier_is_done_once_the_daemon_listed_the_network_as_connected() {
     let connected = row_of_gadget(
-        "zerotier",
+        "app-torchsnap-zerotier",
         "harbor-lab",
         Some("Connected \u{b7} 10.147.17.42/24"),
     );
     let remembered = row_of_gadget(
-        "zerotier",
+        "app-torchsnap-zerotier",
         "harbor-lab",
         Some("Stored \u{b7} 3f9a5c1e7b2d4086"),
     );
@@ -769,8 +776,8 @@ fn zerotier_is_done_once_the_daemon_listed_the_network_as_connected() {
 
 #[test]
 fn bangs_is_done_with_a_row_of_the_bangs_gadget() {
-    let bang = row_of_gadget("bangs", "Open 'torchsnap' in GitHub", None);
-    let command = row_of_gadget("builtin-commands", "Quit Torchsnap", None);
+    let bang = row_of_gadget("app-torchsnap-bangs", "Open 'torchsnap' in GitHub", None);
+    let command = row_of_gadget("app-torchsnap-builtin-commands", "Quit Torchsnap", None);
 
     assert!(super::gadget_rows::bangs_is_done(&[&command, &bang]));
     assert!(!super::gadget_rows::bangs_is_done(&[&command]));
@@ -871,14 +878,14 @@ fn the_picture_of_the_clipboard_image_is_a_png_of_the_size_the_detail_names() {
 #[test]
 fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
     let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
-        "calculator",
+        "app-torchsnap-calculator",
         crate::test_support::wasm_gadgets::Edge::Host,
     ) else {
         return;
     };
     let gadgets = views::start(&views::GADGET_CALCULATOR).expect("the scene's gadgets start");
     let calculator = crate::test_support::wasm_gadgets::WasmGadget::bundled(
-        "calculator",
+        "app-torchsnap-calculator",
         crate::test_support::wasm_gadgets::Edge::Host,
     )
     .expect("the build exists");
@@ -929,7 +936,7 @@ fn the_calculator_history_is_made_by_the_gadget_and_dated_back() {
 #[test]
 fn the_calendar_scene_opens_the_gadgets_month_behind_its_prefix() {
     let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
-        "calendar",
+        "app-torchsnap-calendar",
         crate::test_support::wasm_gadgets::Edge::Host,
     ) else {
         return;
@@ -1009,19 +1016,19 @@ fn each_website_picture_shows_the_snappy_and_query_of_the_picture_it_replaces() 
     let expected = [
         (
             &web::WEB_EMOJI_PICKER,
-            "emoji-picker",
+            "app-torchsnap-emoji-picker",
             ":part",
             "pirate-nsfw",
         ),
         (
             &web::WEB_CALCULATOR,
-            "calculator",
+            "app-torchsnap-calculator",
             "2^32 - 1",
             "round-shades-two-pills",
         ),
         (
             &web::WEB_BANGS,
-            "bangs",
+            "app-torchsnap-bangs",
             "pantine !crates",
             "battle-scarred-cyborg-2-nsfw",
         ),
@@ -1130,12 +1137,16 @@ fn a_pixel_drawn_over_another_mixes_by_its_coverage() {
 
 #[test]
 fn the_calculator_is_done_with_its_inline_view() {
+    let calculator = InlineView {
+        owner: gid("app-torchsnap-calculator"),
+        ..fixture_answer()
+    };
     let answer = vec![
-        SearchMessage::Inline(Some(Box::new(fixture_answer()))),
+        SearchMessage::Inline(Some(Box::new(calculator))),
         SearchMessage::Done,
     ];
     let other = InlineView {
-        owner: gid("dictionary"),
+        owner: gid("app-torchsnap-dictionary"),
         ..fixture_answer()
     };
 
@@ -1163,7 +1174,7 @@ fn an_answer_with_only_an_inline_view_is_settled() {
 #[test]
 fn the_calculator_picture_shows_the_calculators_own_result() {
     let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
-        "calculator",
+        "app-torchsnap-calculator",
         crate::test_support::wasm_gadgets::Edge::Host,
     ) else {
         return;
@@ -1191,7 +1202,7 @@ fn the_calculator_picture_shows_the_calculators_own_result() {
 #[test]
 fn the_bangs_picture_opens_crates_io_above_the_settings_panes_of_the_earlier_picture() {
     let Some(_) = crate::test_support::wasm_gadgets::build_for_test(
-        "bangs",
+        "app-torchsnap-bangs",
         crate::test_support::wasm_gadgets::Edge::NoNetwork,
     ) else {
         return;

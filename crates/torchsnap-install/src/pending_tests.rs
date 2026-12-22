@@ -179,13 +179,17 @@ fn uninstalling_a_reinstalled_registered_gadget_returns_to_uninstalled() {
 fn the_overview_reports_each_recorded_kind() {
     let mut pending = PendingChanges::default();
     pending.record_install(&gid("weather"), manifest("1.0.0"));
-    pending.record_replace(&gid("calendar"), Some("1.0.0"), manifest("1.1.0"));
-    pending.record_uninstall(&gid("zerotier"), true);
+    pending.record_replace(
+        &gid("app-torchsnap-calendar"),
+        Some("1.0.0"),
+        manifest("1.1.0"),
+    );
+    pending.record_uninstall(&gid("app-torchsnap-zerotier"), true);
 
     let overview = pending.overview();
 
     assert_eq!(overview.len(), 3);
     assert_eq!(overview["weather"], PendingKind::Installed);
-    assert_eq!(overview["calendar"], PendingKind::Replaced);
-    assert_eq!(overview["zerotier"], PendingKind::Uninstalled);
+    assert_eq!(overview["app-torchsnap-calendar"], PendingKind::Replaced);
+    assert_eq!(overview["app-torchsnap-zerotier"], PendingKind::Uninstalled);
 }

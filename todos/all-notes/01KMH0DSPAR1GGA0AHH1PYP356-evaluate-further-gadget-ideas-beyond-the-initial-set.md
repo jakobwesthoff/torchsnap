@@ -13,7 +13,7 @@ use.
 
 ## Gadget ideas to evaluate
 
-The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restart, shutdown, lock screen, empty trash; `crates/torchsnap-builtin-gadgets/src/system_commands/`) were on this list and are built. So are the dictionary gadget (`gadgets/dictionary`, German and English words from the Ding word list) and the calendar gadget (`gadgets/calendar`, a month view with ISO week numbers). A calculator gadget exists too, but it does no currency or unit conversion, so that idea stays. The calendar shows no events, so the events idea stays.
+The emoji picker (`gadgets/app-torchsnap-emoji-picker`) and the system commands (sleep, restart, shutdown, lock screen, empty trash; `crates/torchsnap-builtin-gadgets/src/system_commands/`) were on this list and are built. So are the dictionary gadget (`gadgets/app-torchsnap-dictionary`, German and English words from the Ding word list) and the calendar gadget (`gadgets/app-torchsnap-calendar`, a month view with ISO week numbers). A calculator gadget exists too, but it does no currency or unit conversion, so that idea stays. The calendar shows no events, so the events idea stays.
 
 - **File search**: Index and search files by name (like macOS
   Spotlight). Integration with `mdfind` on macOS, `locate`/`fd` on

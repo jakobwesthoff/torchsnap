@@ -219,7 +219,7 @@ launcher_scenario() {
 window_scenario settings-general settings '{"section":"general"}'
 window_scenario settings-gadgets settings '{"section":"gadgets"}'
 window_scenario settings-appearance settings '{"section":"appearance"}'
-window_scenario settings-app-launcher settings '{"section":"app-launcher"}'
+window_scenario settings-app-launcher settings '{"section":"app-torchsnap-launcher"}'
 EXTRA_SETTINGS='{"dev_console.enabled": true}' window_scenario console console
 window_scenario welcome welcome
 window_scenario update update

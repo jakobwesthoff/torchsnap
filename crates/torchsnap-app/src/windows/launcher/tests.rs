@@ -991,8 +991,8 @@ fn launcher_with_store<'a>(
 ) {
     use crate::test_support::gadgets::{FakeGadgets, gadgets_model, native};
     let fake = FakeGadgets::new(vec![
-        native("clipboard-manager", "Clipboard"),
-        native("app-launcher", "App Launcher"),
+        native("app-torchsnap-clipboard-manager", "Clipboard"),
+        native("app-torchsnap-launcher", "App Launcher"),
     ]);
     fake.set_failures(failures.iter().copied());
     fake.set_load_failures(load_failures);
@@ -1031,7 +1031,8 @@ fn notice(launcher: &Entity<Launcher>, cx: &mut VisualTestContext) -> Option<Str
 
 #[gpui::test]
 fn a_gadget_that_failed_to_start_is_named_in_a_notice_at_start(cx: &mut TestAppContext) {
-    let (launcher, _, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+    let (launcher, _, cx) =
+        launcher_with_failures(&[("app-torchsnap-clipboard-manager", "broken")], cx);
     assert_eq!(
         notice(&launcher, cx).as_deref(),
         Some("Clipboard failed to start")
@@ -1071,7 +1072,7 @@ fn skipped_gadgets_are_counted_alone_and_with_gadgets_that_failed_to_start(
     );
 
     let (launcher, _, cx) = launcher_with_problems(
-        &[("clipboard-manager", "broken")],
+        &[("app-torchsnap-clipboard-manager", "broken")],
         vec![load_failure("Weather", "a")],
         cx,
     );
@@ -1364,7 +1365,8 @@ fn settings_that_could_not_be_saved_are_named_in_a_notice(cx: &mut TestAppContex
 
 #[gpui::test]
 fn the_save_failure_comes_before_the_notice_of_failed_gadgets(cx: &mut TestAppContext) {
-    let (_, store, cx) = failing_launcher(None, &[("clipboard-manager", "broken")], cx);
+    let (_, store, cx) =
+        failing_launcher(None, &[("app-torchsnap-clipboard-manager", "broken")], cx);
     assert!(cx.debug_bounds("gadget-notice").is_some());
     store.fail_saves();
 
@@ -1502,7 +1504,7 @@ fn the_recovery_comes_before_a_gadget_notice_and_the_gadget_notice_follows_it(
 ) {
     let (launcher, _, cx) = launcher_with_recovery(
         Some(PathBuf::from(MOVED)),
-        &[("clipboard-manager", "broken")],
+        &[("app-torchsnap-clipboard-manager", "broken")],
         Vec::new(),
         cx,
     );
@@ -1549,8 +1551,13 @@ fn a_dismissed_gadget_notice_stays_dismissed_when_the_window_is_built_again(
 
 #[gpui::test]
 fn several_failed_gadgets_are_counted(cx: &mut TestAppContext) {
-    let (launcher, _, cx) =
-        launcher_with_failures(&[("clipboard-manager", "a"), ("app-launcher", "b")], cx);
+    let (launcher, _, cx) = launcher_with_failures(
+        &[
+            ("app-torchsnap-clipboard-manager", "a"),
+            ("app-torchsnap-launcher", "b"),
+        ],
+        cx,
+    );
     assert_eq!(
         notice(&launcher, cx).as_deref(),
         Some("2 gadgets failed to start")
@@ -1560,7 +1567,7 @@ fn several_failed_gadgets_are_counted(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_crashed_gadget_is_named_in_a_notice_until_it_is_turned_on_again(cx: &mut TestAppContext) {
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
-    fake.set_crashes([("app-launcher", "wasm trap")]);
+    fake.set_crashes([("app-torchsnap-launcher", "wasm trap")]);
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
@@ -1577,15 +1584,18 @@ fn a_crashed_gadget_is_named_in_a_notice_until_it_is_turned_on_again(cx: &mut Te
 fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut TestAppContext) {
     use crate::test_support::gadgets::load_failure;
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
-    fake.set_crashes([("app-launcher", "a"), ("clipboard-manager", "b")]);
+    fake.set_crashes([
+        ("app-torchsnap-launcher", "a"),
+        ("app-torchsnap-clipboard-manager", "b"),
+    ]);
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
         Some("2 gadgets crashed and were turned off")
     );
 
-    fake.set_crashes([("app-launcher", "a")]);
-    fake.set_failures([("clipboard-manager", "broken")]);
+    fake.set_crashes([("app-torchsnap-launcher", "a")]);
+    fake.set_failures([("app-torchsnap-clipboard-manager", "broken")]);
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
@@ -1605,7 +1615,7 @@ fn several_crashed_gadgets_are_counted_and_mixed_with_other_problems(cx: &mut Te
 #[gpui::test]
 fn a_dismissed_crash_notice_shows_again_when_the_gadget_crashes_anew(cx: &mut TestAppContext) {
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
-    fake.set_crashes([("app-launcher", "wasm trap")]);
+    fake.set_crashes([("app-torchsnap-launcher", "wasm trap")]);
     cx.run_until_parked();
     let dismiss = cx
         .debug_bounds("gadget-notice-dismiss")
@@ -1616,7 +1626,7 @@ fn a_dismissed_crash_notice_shows_again_when_the_gadget_crashes_anew(cx: &mut Te
     // Turned on again, then crashed again.
     fake.set_crashes([]);
     cx.run_until_parked();
-    fake.set_crashes([("app-launcher", "wasm trap")]);
+    fake.set_crashes([("app-torchsnap-launcher", "wasm trap")]);
     cx.run_until_parked();
 
     assert_eq!(
@@ -1627,14 +1637,14 @@ fn a_dismissed_crash_notice_shows_again_when_the_gadget_crashes_anew(cx: &mut Te
 
 #[gpui::test]
 fn dismissing_a_start_failure_does_not_hide_a_crash_of_the_same_gadget(cx: &mut TestAppContext) {
-    let (launcher, fake, cx) = launcher_with_failures(&[("app-launcher", "broken")], cx);
+    let (launcher, fake, cx) = launcher_with_failures(&[("app-torchsnap-launcher", "broken")], cx);
     let dismiss = cx
         .debug_bounds("gadget-notice-dismiss")
         .expect("the button is drawn");
     cx.simulate_click(dismiss.center(), gpui::Modifiers::none());
     assert_eq!(notice(&launcher, cx), None);
 
-    fake.set_crashes([("app-launcher", "wasm trap")]);
+    fake.set_crashes([("app-torchsnap-launcher", "wasm trap")]);
     cx.run_until_parked();
 
     assert_eq!(
@@ -1654,7 +1664,7 @@ fn without_failures_there_is_no_notice(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_failure_after_start_shows_and_its_fix_hides_the_notice(cx: &mut TestAppContext) {
     let (launcher, fake, cx) = launcher_with_failures(&[], cx);
-    fake.set_failures([("app-launcher", "broken")]);
+    fake.set_failures([("app-torchsnap-launcher", "broken")]);
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
@@ -1667,14 +1677,16 @@ fn a_failure_after_start_shows_and_its_fix_hides_the_notice(cx: &mut TestAppCont
 
 #[gpui::test]
 fn the_notice_sits_above_the_results(cx: &mut TestAppContext) {
-    let (launcher, _, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+    let (launcher, _, cx) =
+        launcher_with_failures(&[("app-torchsnap-clipboard-manager", "broken")], cx);
     type_query(&launcher, "one", cx);
     assert_height(drawn_card_height(cx), SEARCH + NOTICE + DIVIDER + ROW);
 }
 
 #[gpui::test]
 fn dismissing_hides_the_notice_until_another_gadget_fails(cx: &mut TestAppContext) {
-    let (launcher, fake, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+    let (launcher, fake, cx) =
+        launcher_with_failures(&[("app-torchsnap-clipboard-manager", "broken")], cx);
     let dismiss = cx
         .debug_bounds("gadget-notice-dismiss")
         .expect("the button is drawn");
@@ -1683,11 +1695,14 @@ fn dismissing_hides_the_notice_until_another_gadget_fails(cx: &mut TestAppContex
     assert_height(drawn_card_height(cx), SEARCH);
 
     // The same failure announced again stays dismissed.
-    fake.set_failures([("clipboard-manager", "still broken")]);
+    fake.set_failures([("app-torchsnap-clipboard-manager", "still broken")]);
     cx.run_until_parked();
     assert_eq!(notice(&launcher, cx), None);
 
-    fake.set_failures([("clipboard-manager", "broken"), ("app-launcher", "b")]);
+    fake.set_failures([
+        ("app-torchsnap-clipboard-manager", "broken"),
+        ("app-torchsnap-launcher", "b"),
+    ]);
     cx.run_until_parked();
     assert_eq!(
         notice(&launcher, cx).as_deref(),
@@ -1709,7 +1724,8 @@ fn the_button_opens_the_gadgets_settings_page(cx: &mut TestAppContext) {
             cx,
         );
     });
-    let (_launcher, _, cx) = launcher_with_failures(&[("clipboard-manager", "broken")], cx);
+    let (_launcher, _, cx) =
+        launcher_with_failures(&[("app-torchsnap-clipboard-manager", "broken")], cx);
     let open = cx
         .debug_bounds("gadget-notice-open")
         .expect("the button is drawn");
@@ -1981,7 +1997,7 @@ fn a_notice_after_placement_takes_its_room_from_the_rows(cx: &mut TestAppContext
             (launcher.full_page_card_height(), launcher.window_height())
         })
     };
-    fake.set_failures([("app-launcher", "broken")]);
+    fake.set_failures([("app-torchsnap-launcher", "broken")]);
     cx.run_until_parked();
     assert!(notice(&launcher, cx).is_some());
     let (card, window) = full_page(&launcher, cx);

@@ -54,7 +54,7 @@ pub use torchsnap_gadget_manifest::gadget_path::validate_gadget_path;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GadgetSourceKind {
     /// Native Rust gadget compiled directly into the host
-    /// binary (e.g. `clipboard`, `bangs`). Always present;
+    /// binary (e.g. `app-torchsnap-clipboard-manager`, `app-torchsnap-launcher`). Always present;
     /// not uninstallable.
     Builtin,
     /// WASM gadget shipped inside the application bundle

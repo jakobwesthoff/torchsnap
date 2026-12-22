@@ -8,7 +8,7 @@ use crate::test_support::ids::gid;
 
 fn gadgets() -> Vec<GadgetDescription> {
     vec![
-        native("calculator", "Calculator"),
+        native("app-torchsnap-calculator", "Calculator"),
         native("general", "Shadows a page"),
     ]
 }
@@ -31,8 +31,8 @@ fn the_developer_page_is_the_last_fixed_page() {
 #[test]
 fn a_listed_gadget_resolves_to_its_page() {
     assert_eq!(
-        Destination::resolve("calculator", &gadgets()),
-        Destination::Gadget(gid("calculator"))
+        Destination::resolve("app-torchsnap-calculator", &gadgets()),
+        Destination::Gadget(gid("app-torchsnap-calculator"))
     );
 }
 
@@ -66,8 +66,8 @@ fn fixed_pages_have_a_label_and_an_icon_and_gadget_pages_neither() {
         assert!(page.fixed_label().is_some(), "{page:?}");
         assert!(page.fixed_icon().is_some(), "{page:?}");
     }
-    let gadget = Destination::Gadget(gid("calculator"));
+    let gadget = Destination::Gadget(gid("app-torchsnap-calculator"));
     assert_eq!(gadget.fixed_label(), None);
     assert_eq!(gadget.fixed_icon(), None);
-    assert_eq!(gadget.id(), "calculator");
+    assert_eq!(gadget.id(), "app-torchsnap-calculator");
 }

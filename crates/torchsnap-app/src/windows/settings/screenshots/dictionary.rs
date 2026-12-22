@@ -3,9 +3,9 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The settings page of the dictionary gadget. The page is the one
-//! `gadgets/dictionary/manifest.toml` declares, and the status view is
+//! `gadgets/app-torchsnap-dictionary/manifest.toml` declares, and the status view is
 //! drawn from the kit's components the way `StatusView` of
-//! `gadgets/dictionary/src/ui/settings_view.rs` draws it: each function names
+//! `gadgets/app-torchsnap-dictionary/src/ui/settings_view.rs` draws it: each function names
 //! the gadget function it follows.
 
 use std::sync::Arc;
@@ -228,11 +228,11 @@ fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage 
     let resources_path = resources.path().to_owned();
     let mut described = fixture_gadgets();
     described.push(GadgetDescription {
-        settings_page: manifest_of("dictionary").settings_page,
+        settings_page: manifest_of("app-torchsnap-dictionary").settings_page,
         source: GadgetSourceKind::System,
         version: Some("0.1.0".to_owned()),
         description: "Look up German and English words in the Ding word list".to_owned(),
-        ..native("dictionary", "Dictionary")
+        ..native("app-torchsnap-dictionary", "Dictionary")
     });
     let gadgets = FakeGadgets::new(described);
     let script = gadgets.clone();
@@ -246,7 +246,14 @@ fn settings_dictionary(appearance: WindowAppearance, state: State) -> RgbaImage 
         },
         move |window: &mut Window, cx: &mut App| {
             let gadgets = crate::windows::settings::gadgets_model(cx);
-            cx.new(|cx| Settings::new(Some("dictionary".to_owned()), gadgets, window, cx))
+            cx.new(|cx| {
+                Settings::new(
+                    Some("app-torchsnap-dictionary".to_owned()),
+                    gadgets,
+                    window,
+                    cx,
+                )
+            })
         },
         move |cx: &mut HeadlessAppContext, _: &WindowHandle<Settings>| {
             cx.run_until_parked();

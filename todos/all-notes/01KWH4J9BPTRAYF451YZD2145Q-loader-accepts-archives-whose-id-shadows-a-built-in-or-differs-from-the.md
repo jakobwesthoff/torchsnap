@@ -18,7 +18,7 @@ The install pipeline (ADR 0018) rejects ids of built-in, bundled, and dev gadget
 
 ### Native built-in id shadowing
 
-Built-in gadgets register first, and `register_with_caps` (`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs`) pushes a slot without a duplicate check. `loaded_ids` in `load_wasm_gadgets` (`crates/torchsnap-gadget-host/src/gadget_loader.rs`) starts empty, so it only deduplicates WASM gadgets among themselves. An archive whose manifest id equals a native built-in id (for example `clipboard-manager`) therefore registers a second slot with that id.
+Built-in gadgets register first, and `register_with_caps` (`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs`) pushes a slot without a duplicate check. `loaded_ids` in `load_wasm_gadgets` (`crates/torchsnap-gadget-host/src/gadget_loader.rs`) starts empty, so it only deduplicates WASM gadgets among themselves. An archive whose manifest id equals a native built-in id (for example `app-torchsnap-clipboard-manager`) therefore registers a second slot with that id.
 
 `gadget_sources()` (`GadgetHost` in `crates/torchsnap-gadget-host/src/lib.rs`) collects slots into a `HashMap`, where the later user slot wins. `RegisteredGadgets::from_host` is built from that map, so the install and uninstall decisions see the id as a user gadget. Uninstall is allowed, and the next startup deletes `gadget-home/<built-in-id>/` and the settings keys of the built-in. Meanwhile, `find`-based routing returns the built-in (first slot), while queries iterate both slots.
 
@@ -36,4 +36,4 @@ Severity low. Every precondition is same-user write access to the app data direc
 2. For the user root, skip an archive whose file stem differs from its manifest id, with an error log. This restores the file-name-to-id mapping that uninstall relies on.
 3. Add the symlink-safety note (`remove_dir_all` removes a symlink itself rather than following it, std behaviour since Rust 1.58.1, verified with a probe) to the `remove_dir_all` call in `remove_user_gadget` (`crates/torchsnap-install/src/archive_ops.rs`) as well. `process_uninstall_markers` there carries it already.
 
-Tests in `crates/torchsnap-gadget-host/src/gadget_loader_tests.rs`: an archive in the user root whose manifest id is `clipboard-manager` is skipped with an error record and leaves one slot for that id; `old-id.torchsnap` holding id `new-id` is skipped.
+Tests in `crates/torchsnap-gadget-host/src/gadget_loader_tests.rs`: an archive in the user root whose manifest id is `app-torchsnap-clipboard-manager` is skipped with an error record and leaves one slot for that id; `old-id.torchsnap` holding id `new-id` is skipped.

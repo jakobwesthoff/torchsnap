@@ -129,7 +129,7 @@ pub struct Manifest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct GadgetMeta {
     /// Stable identifier. Lowercase alphanumeric and hyphens
-    /// only (e.g., `"clipboard-manager"`). Used as the key
+    /// only (e.g., `"app-torchsnap-clipboard-manager"`). Used as the key
     /// for settings namespaces, frecency storage
     /// and data directories.
     pub id: GadgetId,

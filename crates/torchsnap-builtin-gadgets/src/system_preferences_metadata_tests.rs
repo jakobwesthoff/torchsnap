@@ -10,7 +10,7 @@ fn strings_are_the_ones_settings_lists() {
     assert_eq!(
         metadata(),
         GadgetMetadata {
-            id: "system-preferences",
+            id: "app-torchsnap-system-preferences",
             label: "System Settings",
             description: "Search and open the system's settings pages",
             icon: "heroicons:cog-8-tooth",

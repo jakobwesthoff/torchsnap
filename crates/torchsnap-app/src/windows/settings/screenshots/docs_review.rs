@@ -21,7 +21,7 @@ use crate::test_support::install::request;
 use crate::test_support::repository_gadgets::manifest_of;
 
 /// Where the gadget file lies: the Downloads folder of a neutral user.
-const FILE: &str = "/Users/example/Downloads/zerotier.torchsnap";
+const FILE: &str = "/Users/example/Downloads/app-torchsnap-zerotier.torchsnap";
 
 /// The file the invented 0.3.0 reads in addition to the manifest's.
 const ADDED_FILE: &str = "${xdg-config}/ZeroTier/One/local.conf";
@@ -39,7 +39,7 @@ fn replace_once(source: &str, old: &str, new: &str) -> String {
 }
 
 fn ready(review: InstallReview) -> InstallRequestView {
-    let mut view = request("zerotier");
+    let mut view = request("app-torchsnap-zerotier");
     view.state = RequestStateView::Ready {
         review: Box::new(review),
     };
@@ -49,7 +49,7 @@ fn ready(review: InstallReview) -> InstallRequestView {
 /// The review of a gadget that is not installed yet.
 pub(super) fn fresh_install() -> InstallRequestView {
     ready(build_review(
-        &manifest_of("zerotier"),
+        &manifest_of("app-torchsnap-zerotier"),
         Path::new(FILE),
         None,
         &InstallDecision::Fresh,
@@ -59,9 +59,10 @@ pub(super) fn fresh_install() -> InstallRequestView {
 /// The review of version 0.3.0, which replaces the installed manifest's
 /// version.
 pub(super) fn replacing_install() -> InstallRequestView {
-    let installed = manifest_of("zerotier");
+    let installed = manifest_of("app-torchsnap-zerotier");
     let source = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gadgets/zerotier/manifest.toml"),
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../gadgets/app-torchsnap-zerotier/manifest.toml"),
     )
     .expect("the manifest reads");
     let source = replace_once(

@@ -66,7 +66,7 @@ bundle-gadget name:
 
     # The bangs archive ships its gitignored bang database as the offline
     # fallback; `tools/verify-bundle` fails a bundle without it.
-    if [ "{{ name }}" = "bangs" ]; then
+    if [ "{{ name }}" = "app-torchsnap-bangs" ]; then
         "{{ just_executable() }}" --justfile "{{ justfile() }}" --working-directory . ensure-bang-data
     fi
 

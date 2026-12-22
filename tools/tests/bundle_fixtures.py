@@ -122,7 +122,7 @@ def populate_source_tree(root, skip=(), manifest=MANIFEST, required_file=REQUIRE
             shutil.copytree(REPO / source, root / source)
             continue
         if source.endswith("*.torchsnap"):
-            write_gadget_archive(root / source.replace("*", "bangs"))
+            write_gadget_archive(root / source.replace("*", "app-torchsnap-bangs"))
             continue
         if "*" in source:
             # Name the matches after the required files that land in the

@@ -134,11 +134,11 @@ fn rig(page: HostPage, stored: &[(&'static str, Value)], cx: &mut TestAppContext
     // Twelve events of five items: eight of the calculator, four of bangs,
     // the oldest three days old.
     for (gadget, item, events) in [
-        ("calculator", "a", 3),
-        ("calculator", "b", 3),
-        ("calculator", "c", 2),
-        ("bangs", "a", 2),
-        ("bangs", "b", 2),
+        ("app-torchsnap-calculator", "a", 3),
+        ("app-torchsnap-calculator", "b", 3),
+        ("app-torchsnap-calculator", "c", 2),
+        ("app-torchsnap-bangs", "a", 2),
+        ("app-torchsnap-bangs", "b", 2),
     ] {
         for event in 0..events {
             stores.add_event(gadget, item, NOW - 3 * DAY_MS + event);
@@ -312,8 +312,8 @@ fn the_frecency_page_shows_the_counts_per_gadget_and_the_age_of_the_oldest(
         pairs(&[
             ("Total events", "12"),
             ("Unique items", "5"),
-            ("calculator", "8"),
-            ("bangs", "4"),
+            ("app-torchsnap-calculator", "8"),
+            ("app-torchsnap-bangs", "4"),
             ("Oldest event", "3 days ago"),
         ])
     );
@@ -369,8 +369,8 @@ fn refresh_reads_the_store_again(cx: &mut TestAppContext) {
         pairs(&[
             ("Total events", "13"),
             ("Unique items", "6"),
-            ("calculator", "8"),
-            ("bangs", "4"),
+            ("app-torchsnap-calculator", "8"),
+            ("app-torchsnap-bangs", "4"),
             ("clock", "1"),
             ("Oldest event", "3 days ago"),
         ])

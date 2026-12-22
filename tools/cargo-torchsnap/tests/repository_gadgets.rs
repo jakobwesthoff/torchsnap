@@ -43,5 +43,8 @@ fn every_gadget_manifest_of_the_repository_carries_the_current_api() {
         checked.push(manifest.gadget.id.as_str().to_owned());
     }
     // A listing that found nothing would pass the loop above.
-    assert!(checked.contains(&"hello-world".to_owned()), "{checked:?}");
+    assert!(
+        checked.contains(&"app-torchsnap-hello-world".to_owned()),
+        "{checked:?}"
+    );
 }

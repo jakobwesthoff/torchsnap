@@ -28,16 +28,19 @@ fn strips_the_enabled_key_and_the_gadget_prefix() {
 fn keeps_the_keys_of_gadgets_whose_id_extends_the_stripped_one() {
     let settings = MemorySettings::with_keys(&[
         "enabled.calc",
-        "enabled.calculator",
+        "enabled.app-torchsnap-calculator",
         "gadgets.calc.shortcut",
-        "gadgets.calculator.history",
+        "gadgets.app-torchsnap-calculator.history",
     ]);
 
     strip_gadget_settings(&settings, &gid("calc")).expect("strip should succeed");
 
     assert_eq!(
         settings.keys(),
-        vec!["enabled.calculator", "gadgets.calculator.history"]
+        vec![
+            "enabled.app-torchsnap-calculator",
+            "gadgets.app-torchsnap-calculator.history"
+        ]
     );
 }
 

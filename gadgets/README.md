@@ -14,8 +14,9 @@ crates, and the host uses some of them as well.
 
 The gadgets come first. `bundled.toml` lists the ones that ship with the
 app, such as the calculator or the emoji picker. A debug build also
-loads the others, such as hello-world, which exercises the whole gadget
-pipeline, or template, the starting point for a new gadget.
+loads the others, such as `app-torchsnap-hello-world`, which exercises
+the whole gadget pipeline, or `com-example-template`, the starting point
+for a new gadget. Each gadget's directory carries its id.
 
 Every gadget builds in a few libraries, through the SDK.
 `gadget-sdk` is what a gadget author works with. It brings in
@@ -45,7 +46,7 @@ debug build of the app loads it from there at its next start.
 
 ## Further reading
 
-- [template/README.md](template/README.md) walks through starting a new
+- [com-example-template/README.md](com-example-template/README.md) walks through starting a new
   gadget.
 - [docs/api/gadget-development.md](../docs/api/gadget-development.md) is
   the guide for gadget authors.

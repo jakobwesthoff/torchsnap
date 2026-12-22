@@ -762,7 +762,7 @@ fn emoji_cell(glyph: &str, name: &str) -> Tree {
 
 /// The emoji picker's line under its grid: the selected cell's shortcode,
 /// then its name muted, each one `base` line with the query's matches
-/// marked, as `gadgets/emoji-picker` draws it.
+/// marked, as `gadgets/app-torchsnap-emoji-picker` draws it.
 fn emoji_caption(
     shortcode: &str,
     shortcode_highlights: Vec<u32>,
@@ -2282,7 +2282,7 @@ fn launcher_view_grid_full_end() {
 }
 
 /// The scene's caption keeps the picker's sizes, which
-/// `gadgets/emoji-picker` tests on its own tree: `base` lines in a row
+/// `gadgets/app-torchsnap-emoji-picker` tests on its own tree: `base` lines in a row
 /// of 28 points.
 #[test]
 fn the_grid_scenes_caption_has_the_pickers_sizes() {

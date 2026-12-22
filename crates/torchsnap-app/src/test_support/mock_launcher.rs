@@ -170,7 +170,7 @@ fn apps() -> Vec<CatalogItem> {
         .map(|path| {
             let path_text = path.display().to_string();
             CatalogItem {
-                source: "app-launcher",
+                source: "app-torchsnap-launcher",
                 id: path_text.clone(),
                 title: path
                     .file_stem()
@@ -230,7 +230,7 @@ fn commands() -> Vec<CatalogItem> {
             ],
         ),
         CatalogItem {
-            source: "emoji-picker",
+            source: "app-torchsnap-emoji-picker",
             id: "fire".into(),
             title: "fire".into(),
             subtitle: Some("Emoji".into()),
@@ -309,7 +309,7 @@ fn search_catalog(catalog: &[CatalogItem], query: &str) -> Vec<SourcedEntry> {
 /// The slow source: one web search entry for every query.
 fn web_search_entry(query: &str) -> SourcedEntry {
     SourcedEntry {
-        source: gid("bangs"),
+        source: gid("app-torchsnap-bangs"),
         id: ItemId::new(format!("web:{query}")),
         title: format!("Search the web for \u{201c}{query}\u{201d}"),
         subtitle: Some("DuckDuckGo".into()),
@@ -358,7 +358,7 @@ impl LauncherPort for MockLauncher {
                     return;
                 }
                 sink(SearchMessage::Results {
-                    source: "bangs".into(),
+                    source: "app-torchsnap-bangs".into(),
                     entries: vec![web_search_entry(&query)],
                 });
                 sink(SearchMessage::Done);
@@ -387,12 +387,12 @@ impl LauncherPort for MockLauncher {
             .find(entry.gadget.as_str(), entry.item.as_str())
             .ok_or_else(|| SharedError::msg("the entry is no longer available"))?;
         match (item.source, item.id.as_str(), slot) {
-            ("app-launcher", path, Slot::Primary) => self.dismiss_after(
+            ("app-torchsnap-launcher", path, Slot::Primary) => self.dismiss_after(
                 self.platform
                     .opener
                     .open_path(Path::new(path), &OpenLimit::none()),
             ),
-            ("app-launcher", path, Slot::Secondary) => self.dismiss_after(
+            ("app-torchsnap-launcher", path, Slot::Secondary) => self.dismiss_after(
                 self.platform
                     .opener
                     .reveal_path(Path::new(path), &OpenLimit::none()),
@@ -423,7 +423,7 @@ impl LauncherPort for MockLauncher {
             ("torchsnap", "downloads", Slot::Delete) => {
                 Err(SharedError::msg("the mock backend does not delete folders"))
             }
-            ("emoji-picker", _, Slot::Primary) => {
+            ("app-torchsnap-emoji-picker", _, Slot::Primary) => {
                 self.dismiss_after(self.platform.clipboard.write_text("🔥"))
             }
             _ => Err(SharedError::msg(

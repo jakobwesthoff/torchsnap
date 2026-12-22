@@ -16,7 +16,7 @@ The host checks the system's emoji font, and the picker leaves out what the font
 ## Facts
 
 - Apple Color Emoji on macOS 27.0.1 has no glyph for 9 of the 17 entries of Emoji 17 and 18 in the data (checked against the font's cmap, 2026-12-14): U+1FAEB, U+1FAF9, U+1FAFA, U+1FACC, U+1FADD, U+1F6D9, U+1FA8B, U+1FA8C, U+1FA8D. Noto Color Emoji on Linux draws them.
-- The data carries an emoji version per entry (`gadgets/emoji-picker/src/emojibase/data.json`, field `version`). The newest entries: Emoji 15 (21), 15.1 (28), 16 (8), 17 (8), 18 (9).
+- The data carries an emoji version per entry (`gadgets/app-torchsnap-emoji-picker/src/emojibase/data.json`, field `version`). The newest entries: Emoji 15 (21), 15.1 (28), 16 (8), 17 (8), 18 (9).
 - The gadget is a WASM component; it cannot ask the system's fonts. What it learns about the font comes from the host.
 - The saluting face that looked cut off in the same picture is drawn correctly: that is how the Apple glyph looks. No work there.
 

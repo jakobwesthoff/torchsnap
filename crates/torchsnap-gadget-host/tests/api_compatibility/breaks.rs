@@ -346,7 +346,7 @@ mod tests {
             &[
                 finding("R2", "torchsnap:gadget/search/search"),
                 finding("R5", "torchsnap:gadget/world/gadget/export/search"),
-                finding("M4", "manifests/gadgets/hello-world.toml"),
+                finding("M4", "manifests/gadgets/app-torchsnap-hello-world.toml"),
             ],
         );
         assert_eq!(found, Vec::<String>::new());

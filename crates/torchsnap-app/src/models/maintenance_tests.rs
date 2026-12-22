@@ -65,7 +65,10 @@ fn usage(oldest: Option<i64>) -> FrecencyUsage {
     FrecencyUsage {
         total_events: 12,
         unique_items: 5,
-        by_gadget: vec![(gid("calculator"), 8), (gid("bangs"), 4)],
+        by_gadget: vec![
+            (gid("app-torchsnap-calculator"), 8),
+            (gid("app-torchsnap-bangs"), 4),
+        ],
         oldest_event_unix_ms: oldest,
     }
 }
@@ -85,8 +88,8 @@ fn frecency_rows_list_the_totals_the_gadgets_and_the_oldest_event() {
         [
             ("Total events", "12"),
             ("Unique items", "5"),
-            ("calculator", "8"),
-            ("bangs", "4"),
+            ("app-torchsnap-calculator", "8"),
+            ("app-torchsnap-bangs", "4"),
             ("Oldest event", "3 days ago"),
         ]
     );
@@ -132,7 +135,7 @@ async fn a_job_the_pool_lost_fails_with_its_sentence_and_the_background_task_tex
     cx: &mut TestAppContext,
 ) {
     let stores = MaintenanceStores::new();
-    stores.add_event("calculator", "x", days_ago(1));
+    stores.add_event("app-torchsnap-calculator", "x", days_ago(1));
     let model = MaintenanceModel::with_pool(
         stores.frecency.clone(),
         stores.metadata.clone(),
@@ -167,9 +170,9 @@ async fn frecency_stats_list_the_busiest_gadget_first_and_age_the_oldest_event(
 ) {
     let stores = MaintenanceStores::new();
     for (gadget, item, age) in [
-        ("bangs", "a", 45),
-        ("calculator", "x", 3),
-        ("calculator", "y", 2),
+        ("app-torchsnap-bangs", "a", 45),
+        ("app-torchsnap-calculator", "x", 3),
+        ("app-torchsnap-calculator", "y", 2),
     ] {
         stores.add_event(gadget, item, days_ago(age));
     }
@@ -185,8 +188,8 @@ async fn frecency_stats_list_the_busiest_gadget_first_and_age_the_oldest_event(
         [
             ("Total events", "3"),
             ("Unique items", "3"),
-            ("calculator", "2"),
-            ("bangs", "1"),
+            ("app-torchsnap-calculator", "2"),
+            ("app-torchsnap-bangs", "1"),
             ("Oldest event", "1 month ago"),
         ]
     );
@@ -229,7 +232,7 @@ async fn a_broken_frecency_store_fails_the_stats_with_a_sentence_and_its_cause(
 #[gpui::test]
 async fn clearing_empties_the_frecency_store_and_the_next_stats_show_it(cx: &mut TestAppContext) {
     let stores = MaintenanceStores::new();
-    stores.add_event("calculator", "x", days_ago(1));
+    stores.add_event("app-torchsnap-calculator", "x", days_ago(1));
     let model = model(&stores);
 
     cx.update(|cx| model.clear_frecency(cx))

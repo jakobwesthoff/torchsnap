@@ -1,4 +1,4 @@
-# emoji-picker
+# app-torchsnap-emoji-picker
 
 Search and insert emojis by shortcode.
 

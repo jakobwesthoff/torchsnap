@@ -1,4 +1,4 @@
-# bangs
+# app-torchsnap-bangs
 
 DuckDuckGo bang shortcuts for quick web searches.
 

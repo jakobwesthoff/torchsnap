@@ -76,9 +76,9 @@ fn a_gadget_keeps_its_compiled_code_in_the_app_cache_directory() {
     assert_eq!(
         compile_cache_dir(
             app_cache_dir,
-            &torchsnap_gadget_manifest::test_support::gid("calculator")
+            &torchsnap_gadget_manifest::test_support::gid("app-torchsnap-calculator")
         ),
-        Path::new("/home/ada/.cache/app.torchsnap/compile-cache/calculator")
+        Path::new("/home/ada/.cache/app.torchsnap/compile-cache/app-torchsnap-calculator")
     );
 }
 

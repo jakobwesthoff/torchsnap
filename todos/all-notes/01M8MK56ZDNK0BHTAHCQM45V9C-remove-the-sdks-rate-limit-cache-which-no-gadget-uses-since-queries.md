@@ -13,7 +13,7 @@ tags: [gpui-rewrite, review-finding, review-2026-11-29, simplification, api-desi
 ## Finding
 
 - `gadgets/gadget-sdk/src/cache.rs` (105 lines) with `cache_tests.rs`: its module doc explains itself by "the launcher invokes a gadget's `query()` synchronously on every keystroke. Repeating an expensive fetch on each call is wasteful".
-- Users among the gadgets (`rg 'RateLimitCache|cache::' gadgets/<each gadget>`): only `gadgets/zerotier/src/lib.rs:37`, which imports the constant `DEFAULT_TTL` and compares an age against it (line 104). Nobody uses the type.
+- Users among the gadgets (`rg 'RateLimitCache|cache::' gadgets/<each gadget>`): only `gadgets/app-torchsnap-zerotier/src/lib.rs:37`, which imports the constant `DEFAULT_TTL` and compares an age against it (line 104). Nobody uses the type.
 - `docs/api/gadget-development.md:2816` documents the module as part of the SDK.
 - The same old wording survives in `gadgets/gadget-sdk/src/website_metadata.rs:164` ("per-keystroke `query()`, where a network round-trip is unacceptable").
 
@@ -44,4 +44,4 @@ Found by Fable in the review of 2026-11-29 (simplification).
 
 ## Found in the check of 2026-11-29 (verify batch 02)
 
-`gadgets/zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places, and ADR 0022 and `docs/research/native-keep-awake.md` name the type too.
+`gadgets/app-torchsnap-zerotier/src/tests.rs` uses `DEFAULT_TTL` in 6 places, and ADR 0022 and `docs/research/native-keep-awake.md` name the type too.

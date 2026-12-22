@@ -165,7 +165,7 @@ fn core_inline(serial: u64, content: Primitive<String>) -> core_types::SearchMes
     core_types::SearchMessage::Inline(Some(core_types::InlineView {
         serial,
         offer: Arc::new(core_types::InlineOffer {
-            owner: gid("calculator"),
+            owner: gid("app-torchsnap-calculator"),
             key: "result".into(),
             title: "4".into(),
             score: 1000,
@@ -192,7 +192,7 @@ fn an_inline_of_the_core_reaches_the_launcher_with_its_address_and_actions() {
 
     assert_eq!(
         (view.owner.as_str(), view.key.as_str(), view.serial),
-        ("calculator", "result", 7)
+        ("app-torchsnap-calculator", "result", 7)
     );
     assert_eq!((view.title.as_str(), view.score), ("4", 1000));
     assert!(view.refreshed);
@@ -236,13 +236,13 @@ fn an_inline_of_the_core_carries_its_package_pictures_and_parsed_markdown() {
 #[test]
 fn a_note_of_the_core_reaches_the_launcher_with_its_gadget() {
     let message = core_types::SearchMessage::Note {
-        gadget: gid("calculator"),
+        gadget: gid("app-torchsnap-calculator"),
         text: "an inline view needs a title".into(),
     };
     assert_eq!(
         convert_message(message),
         Some(SearchMessage::Note {
-            gadget: gid("calculator"),
+            gadget: gid("app-torchsnap-calculator"),
             text: "an inline view needs a title".into(),
         })
     );
@@ -1062,7 +1062,7 @@ fn an_entry_the_host_does_not_know_keeps_the_launcher_open() {
 fn a_file_below_the_root_is_below_it() {
     let root = Path::new("/cache/icons");
     assert!(is_below(
-        Path::new("/cache/icons/app-launcher/ab/abcdef.webp"),
+        Path::new("/cache/icons/app-torchsnap-launcher/ab/abcdef.webp"),
         root
     ));
 }
@@ -1100,7 +1100,7 @@ fn only_an_asset_icon_below_the_cache_root_is_a_host_icon() {
     let (launcher, dir) = launcher_after_a_search();
     let root = dir.path().join("icons");
     let below = Icon::AssetIcon(
-        root.join("app-launcher/ab/abcdef.webp")
+        root.join("app-torchsnap-launcher/ab/abcdef.webp")
             .display()
             .to_string(),
     );
@@ -1129,7 +1129,7 @@ fn stamp() -> torchsnap_builtin_gadgets::UserStamp {
 #[test]
 fn an_open_request_reaches_the_host_with_every_field() {
     let open = core_open(OpenViewRequest {
-        gadget: gid("calculator"),
+        gadget: gid("app-torchsnap-calculator"),
         view: "calc".into(),
         argument: Some("h1".into()),
         query: "2+".into(),

@@ -1,4 +1,4 @@
-# open-url
+# app-torchsnap-open-url
 
 Detects a URL typed in the search bar and opens it in the default
 browser.

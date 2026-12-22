@@ -1,5 +1,5 @@
 [gadget]
-id = "calculator"
+id = "app-torchsnap-calculator"
 name = "Calculator"
 description = "Evaluate math expressions with history tracking"
 version = "0.2.0"

@@ -26,7 +26,7 @@ fn file_search() -> Tree {
     let files = [
         (
             "config.toml",
-            "gadgets/template",
+            "gadgets/com-example-template",
             "1 KB",
             12,
             "document-text",

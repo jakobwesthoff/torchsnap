@@ -7,12 +7,12 @@ use torchsnap_gadget_manifest::test_support::gid;
 
 #[test]
 fn only_bundled_kinds_and_listed_development_gadgets_ship_with_the_app() {
-    let listed = [gid("calculator")];
+    let listed = [gid("app-torchsnap-calculator")];
     assert!(GadgetSourceKind::Builtin.ships_with_app(&gid("clipboard"), &[]));
-    assert!(GadgetSourceKind::System.ships_with_app(&gid("calculator"), &[]));
-    assert!(GadgetSourceKind::Dev.ships_with_app(&gid("calculator"), &listed));
+    assert!(GadgetSourceKind::System.ships_with_app(&gid("app-torchsnap-calculator"), &[]));
+    assert!(GadgetSourceKind::Dev.ships_with_app(&gid("app-torchsnap-calculator"), &listed));
     assert!(!GadgetSourceKind::Dev.ships_with_app(&gid("weather"), &listed));
-    assert!(!GadgetSourceKind::User.ships_with_app(&gid("calculator"), &listed));
+    assert!(!GadgetSourceKind::User.ships_with_app(&gid("app-torchsnap-calculator"), &listed));
 }
 
 /// Helper: create a temporary gadget directory with a

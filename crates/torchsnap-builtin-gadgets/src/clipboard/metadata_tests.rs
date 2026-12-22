@@ -11,7 +11,7 @@ fn strings_are_the_ones_settings_lists() {
     assert_eq!(
         metadata(),
         GadgetMetadata {
-            id: "clipboard-manager",
+            id: "app-torchsnap-clipboard-manager",
             label: "Clipboard",
             description: "Clipboard history with search and paste",
             icon: "heroicons:clipboard-document-list",

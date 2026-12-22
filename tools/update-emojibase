@@ -11,7 +11,7 @@
 # version whose licence is not MIT, downloads the tarball and checks it
 # against the sha512 integrity of the metadata. It then copies the
 # three JSON files the picker embeds and the package's `LICENSE` into
-# `gadgets/emoji-picker/src/emojibase/` and writes the version into the
+# `gadgets/app-torchsnap-emoji-picker/src/emojibase/` and writes the version into the
 # README there and into `THIRD-PARTY-NOTICES`.
 #
 # Everything is checked before the first file is written, so a refused
@@ -38,7 +38,7 @@ import urllib.request
 
 PACKAGE = "emojibase-data"
 DEFAULT_REGISTRY = "https://registry.npmjs.org"
-DATA_DIR = "gadgets/emoji-picker/src/emojibase"
+DATA_DIR = "gadgets/app-torchsnap-emoji-picker/src/emojibase"
 NOTICES = "THIRD-PARTY-NOTICES"
 
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")

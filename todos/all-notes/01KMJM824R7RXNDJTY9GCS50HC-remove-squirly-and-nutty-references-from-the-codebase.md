@@ -12,7 +12,7 @@ Comments and documentation used to name squirly and nutty as the origin of porte
 
 - `crates/torchsnap-gadget-services/src/network/website_metadata/html_fields.rs`, module comment: "Adapted from the squirly project's `html_fields.rs`." Decide whether the provenance line stays (an attribution of the project's own earlier code) or goes.
 
-The `nutty` match in `gadgets/emoji-picker/src/emojibase/data.json` is emoji data, not a reference.
+The `nutty` match in `gadgets/app-torchsnap-emoji-picker/src/emojibase/data.json` is emoji data, not a reference.
 
 ## Done when
 

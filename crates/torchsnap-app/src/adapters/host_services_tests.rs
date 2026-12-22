@@ -333,7 +333,7 @@ fn a_gadget_hotkey_that_writes_the_clipboard_never_reaches_the_main_thread(
     let (services, _events) = services(&fake, main_thread);
     let host: Arc<dyn HostServices> = services.clone();
     let registration = ShortcutRegistration {
-        settings_key: "gadgets.clipboard-manager.shortcut.open-clipboard".into(),
+        settings_key: "gadgets.app-torchsnap-clipboard-manager.shortcut.open-clipboard".into(),
         shortcut: "Alt+KeyV".parse::<HotKey>().expect("parses"),
         on_press: Arc::new(move || {
             torchsnap_base::best_effort::discard(
@@ -626,7 +626,7 @@ fn show_settings_opens_the_settings_window_on_the_main_thread(cx: &mut TestAppCo
     let (services, _events) = services(&fake, main_thread);
 
     services.show_settings(None);
-    services.show_settings(Some(&gid("calculator")));
+    services.show_settings(Some(&gid("app-torchsnap-calculator")));
     assert!(opened.borrow().is_empty(), "the call only posts");
     assert_eq!(cx.update(|cx| recorder.run_pending(cx)), 2);
 
@@ -635,7 +635,7 @@ fn show_settings_opens_the_settings_window_on_the_main_thread(cx: &mut TestAppCo
         [
             OpenRequest::Settings { section: None },
             OpenRequest::Settings {
-                section: Some("calculator".into())
+                section: Some("app-torchsnap-calculator".into())
             },
         ]
     );
@@ -648,7 +648,7 @@ fn a_shortcuts_view_is_shown_from_the_main_thread(cx: &mut TestAppContext) {
     let (services, _events) = services(&fake, main_thread);
 
     services.show_launcher_with_gadget_view(
-        &gid("calculator"),
+        &gid("app-torchsnap-calculator"),
         torchsnap_gadget_services::host_api::commands::types::ViewRequest::named("calc").query("2"),
     );
 

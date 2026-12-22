@@ -1,4 +1,4 @@
-# zerotier
+# app-torchsnap-zerotier
 
 Manages ZeroTier networks from the launcher.
 

@@ -28,7 +28,7 @@ pub const LABEL: &str = "Commands";
 
 /// The id of the gadget, built once from a literal that follows the id rule.
 static ID: LazyLock<GadgetId> = LazyLock::new(|| {
-    GadgetId::new("builtin-commands").expect("a literal that follows the id rule")
+    GadgetId::new("app-torchsnap-builtin-commands").expect("a literal that follows the id rule")
 });
 
 pub struct BuiltInCommandsGadget;

@@ -78,14 +78,14 @@ fn scan_skips_unrelated_files() {
 #[test]
 fn archive_wins_over_sibling_directory_with_same_stem() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    touch(&tmp.path().join("calculator.torchsnap"));
-    make_dir_gadget(tmp.path(), "calculator");
+    touch(&tmp.path().join("app-torchsnap-calculator.torchsnap"));
+    make_dir_gadget(tmp.path(), "app-torchsnap-calculator");
 
     let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::User);
     assert_eq!(entries.len(), 1);
     assert_eq!(
         entries[0].file_name().and_then(|n| n.to_str()),
-        Some("calculator.torchsnap")
+        Some("app-torchsnap-calculator.torchsnap")
     );
 }
 
@@ -93,14 +93,14 @@ fn archive_wins_over_sibling_directory_with_same_stem() {
 #[test]
 fn archive_wins_over_sibling_directory_in_the_system_root() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    touch(&tmp.path().join("calculator.torchsnap"));
-    make_dir_gadget(tmp.path(), "calculator");
+    touch(&tmp.path().join("app-torchsnap-calculator.torchsnap"));
+    make_dir_gadget(tmp.path(), "app-torchsnap-calculator");
 
     let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::System);
     assert_eq!(entries.len(), 1);
     assert_eq!(
         entries[0].file_name().and_then(|n| n.to_str()),
-        Some("calculator.torchsnap")
+        Some("app-torchsnap-calculator.torchsnap")
     );
 }
 
@@ -110,14 +110,14 @@ fn archive_wins_over_sibling_directory_in_the_system_root() {
 #[test]
 fn directory_wins_over_sibling_archive_in_the_dev_root() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    touch(&tmp.path().join("calculator.torchsnap"));
-    make_dir_gadget(tmp.path(), "calculator");
+    touch(&tmp.path().join("app-torchsnap-calculator.torchsnap"));
+    make_dir_gadget(tmp.path(), "app-torchsnap-calculator");
 
     let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::Dev);
     assert_eq!(entries.len(), 1);
     assert_eq!(
         entries[0].file_name().and_then(|n| n.to_str()),
-        Some("calculator")
+        Some("app-torchsnap-calculator")
     );
 }
 
@@ -142,14 +142,14 @@ fn dev_root_keeps_an_archive_without_a_sibling_directory() {
 #[test]
 fn dev_root_keeps_an_archive_beside_a_directory_without_manifest() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    touch(&tmp.path().join("calculator.torchsnap"));
-    std::fs::create_dir_all(tmp.path().join("calculator")).expect("mkdir");
+    touch(&tmp.path().join("app-torchsnap-calculator.torchsnap"));
+    std::fs::create_dir_all(tmp.path().join("app-torchsnap-calculator")).expect("mkdir");
 
     let entries = scan_gadget_entries(tmp.path(), GadgetSourceKind::Dev);
     assert_eq!(entries.len(), 1);
     assert_eq!(
         entries[0].file_name().and_then(|n| n.to_str()),
-        Some("calculator.torchsnap")
+        Some("app-torchsnap-calculator.torchsnap")
     );
 }
 

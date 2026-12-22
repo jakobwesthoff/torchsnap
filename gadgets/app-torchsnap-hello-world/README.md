@@ -1,4 +1,4 @@
-# hello-world
+# app-torchsnap-hello-world
 
 A minimal gadget that tests the whole WASM gadget pipeline: catalog,
 query and view.

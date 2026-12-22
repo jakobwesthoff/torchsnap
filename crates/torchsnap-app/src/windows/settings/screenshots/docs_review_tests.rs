@@ -29,13 +29,13 @@ fn the_fresh_review_is_the_repository_s_zerotier_from_a_neutral_folder() {
     assert_eq!(review.gadget.name, "ZeroTier");
     assert_eq!(
         review.gadget.version,
-        manifest_of("zerotier").gadget.version,
+        manifest_of("app-torchsnap-zerotier").gadget.version,
         "the version is the manifest's"
     );
     assert_eq!(review.action, ReviewAction::Install);
     assert_eq!(
         review.source_path,
-        "/Users/example/Downloads/zerotier.torchsnap"
+        "/Users/example/Downloads/app-torchsnap-zerotier.torchsnap"
     );
     assert!(!review.permissions.is_empty());
 }
@@ -60,7 +60,7 @@ fn the_replacing_review_upgrades_zerotier_from_the_manifest_s_version_to_0_3_0()
     assert_eq!(
         review.action,
         ReviewAction::Replace {
-            previous_version: manifest_of("zerotier").gadget.version,
+            previous_version: manifest_of("app-torchsnap-zerotier").gadget.version,
             relation: VersionRelation::Upgrade,
         }
     );

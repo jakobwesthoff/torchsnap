@@ -10,7 +10,7 @@ When the ZeroTier daemon stops after the zerotier gadget has validated its token
 
 ## Problem
 
-All in `gadgets/zerotier/src/lib.rs`:
+All in `gadgets/app-torchsnap-zerotier/src/lib.rs`:
 
 - `auth_retry_due` returns `false` once `auth_state` is `AuthState::Validated`, so the token is never checked again.
 - A failed poll lands in `store_poll` through `Command::Polled(Err(..))`. It stores the `Err` in `NetworkList::latest` and asks for `refresh_search` once, but leaves `auth_state` at `Validated`.

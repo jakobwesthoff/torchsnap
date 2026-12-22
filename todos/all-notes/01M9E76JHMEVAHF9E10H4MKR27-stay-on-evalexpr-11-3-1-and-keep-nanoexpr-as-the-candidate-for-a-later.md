@@ -8,7 +8,7 @@ tags: [dependencies]
 ---
 # Stay on evalexpr 11.3.1 and keep nanoexpr as the candidate for a later switch
 
-The calculator gadget (`gadgets/calculator`) evaluates expressions with `evalexpr = { version = "=11.3.1", default-features = false }`. evalexpr 12.0.0 to 14.0.0 are AGPL-3.0-only; 11.3.1 and 11.3.0 are MIT, and there is no MIT release above 11.3.1. ADR 0036 and `tools/tests/test_evalexpr_pin.py` record and enforce the pin. This todo parks the matter after the research of 2026-12-09, so the findings survive. The essentials are below.
+The calculator gadget (`gadgets/app-torchsnap-calculator`) evaluates expressions with `evalexpr = { version = "=11.3.1", default-features = false }`. evalexpr 12.0.0 to 14.0.0 are AGPL-3.0-only; 11.3.1 and 11.3.0 are MIT, and there is no MIT release above 11.3.1. ADR 0036 and `tools/tests/test_evalexpr_pin.py` record and enforce the pin. This todo parks the matter after the research of 2026-12-09, so the findings survive. The essentials are below.
 
 ## Decisions
 
@@ -20,7 +20,7 @@ The best replacement is `nanoexpr` 0.2.1 (MIT; its one optional dependency `libm
 
 It covers `+ - * / ^`, unary minus precedence (`-2^2` is `-4`), comparisons, `&&`, `||`, `!`, `1e3`, `.5`, our function names and variadic `min` and `max`, and `log(x, base)` in the same argument order. Our 109-line corpus run and every existing gadget test expression passed in a prototype with glue.
 
-### Glue a switch needs (about 40 lines, plus 60 lines rewritten in `evaluate()` in `gadgets/calculator/src/lib.rs`)
+### Glue a switch needs (about 40 lines, plus 60 lines rewritten in `evaluate()` in `gadgets/app-torchsnap-calculator/src/lib.rs`)
 
 - Hex literals: a regex turns `0xff` into `255`.
 - Assignment: nanoexpr has none, so the gadget splits on `;`, treats `name = expr` as a variable and passes variables as a context slice (about 15 lines). Only the test `intra_expression_variables` relies on it.
@@ -56,7 +56,7 @@ Percent mode is `.percent_sign(PercentSign::Percentage)`, implicit multiplicatio
 
 ### Files a switch touches
 
-`gadgets/calculator/Cargo.toml` (use `cargo add`), `src/lib.rs`, `src/tests.rs`, the README and CHANGELOG of the gadget, `gadgets/Cargo.lock`, ADR 0036 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
+`gadgets/app-torchsnap-calculator/Cargo.toml` (use `cargo add`), `src/lib.rs`, `src/tests.rs`, the README and CHANGELOG of the gadget, `gadgets/Cargo.lock`, ADR 0036 (amend or supersede, and the licence check for nanoexpr), `tools/tests/test_evalexpr_pin.py` (retarget or drop; the todo "Keep the checks of the cargo workspaces in one place and drop the ones a build already makes" plans to move this rule to the architecture crate) and the todo "Audit and slim heavy gadget dependencies", which calls evalexpr "a last resort". Effort: about one day.
 
 ## Alternatives that fell out
 

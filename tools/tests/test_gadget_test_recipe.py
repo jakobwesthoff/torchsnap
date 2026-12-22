@@ -48,17 +48,17 @@ class TestGadgetRecipeTest(unittest.TestCase):
             return process, calls
 
     def test_the_recipe_runs_one_gadget_on_the_host_triple(self):
-        process, calls = self.run_with_stub_cargo("template")
+        process, calls = self.run_with_stub_cargo("com-example-template")
         self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertEqual(calls, [[str(REPO / "gadgets"), "test", "--manifest-path", "template/Cargo.toml",
+        self.assertEqual(calls, [[str(REPO / "gadgets"), "test", "--manifest-path", "com-example-template/Cargo.toml",
                                   "--target", host_triple()]])
 
     def test_further_arguments_reach_cargo_whole(self):
-        process, calls = self.run_with_stub_cargo("calculator", "the inline", "--", "--nocapture")
+        process, calls = self.run_with_stub_cargo("app-torchsnap-calculator", "the inline", "--", "--nocapture")
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertEqual(calls[0][-3:], ["the inline", "--", "--nocapture"])
         self.assertEqual(calls[0][1:3], ["test", "--manifest-path"])
-        self.assertEqual(calls[0][3], "calculator/Cargo.toml")
+        self.assertEqual(calls[0][3], "app-torchsnap-calculator/Cargo.toml")
 
     def test_an_unknown_crate_stops_before_cargo(self):
         process, calls = self.run_with_stub_cargo("nope")

@@ -200,7 +200,7 @@ test-visual-update:
 # source.
 
 # Render the docs gallery's pictures, light and dark, into TORCHSNAP_DOCS_GALLERY_DIR
-docs-gallery: stage-bundled-gadgets (bundle-gadget "zerotier")
+docs-gallery: stage-bundled-gadgets (bundle-gadget "app-torchsnap-zerotier")
     tools/nextest run -p torchsnap-app --run-ignored only -E 'test(docs_gallery)'
 
 # Render only the website's gadget pictures into TORCHSNAP_DOCS_GALLERY_DIR/web-gadgets/

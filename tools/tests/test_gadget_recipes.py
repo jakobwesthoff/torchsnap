@@ -20,7 +20,7 @@ import unittest
 from test_bang_data import BANG, Server
 
 REPO = pathlib.Path(__file__).resolve().parent.parent.parent
-BANG_DATA = "gadgets/bangs/assets/bang.json"
+BANG_DATA = "gadgets/app-torchsnap-bangs/assets/bang.json"
 
 
 class GadgetRecipesTest(unittest.TestCase):
@@ -131,18 +131,18 @@ class BangDataTest(GadgetRecipesTest):
                 self.skipTest(f"{tool} is not installed")
         self.server = Server()
         self.addCleanup(self.server.close)
-        self.gadget("bangs")
+        self.gadget("app-torchsnap-bangs")
         self.bang_data = self.root / BANG_DATA
 
     def run_recipe(self, recipe):
-        return self.just(recipe, "bangs", env={"TORCHSNAP_BANG_URL": self.server.url})
+        return self.just(recipe, "app-torchsnap-bangs", env={"TORCHSNAP_BANG_URL": self.server.url})
 
     def test_bundling_the_bangs_gadget_downloads_missing_bang_data_first(self):
         result = self.run_recipe("bundle-gadget")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(self.bang_data.read_text()), [BANG])
         self.assertEqual([state for _, state in self.recorded()], ["present"])
-        self.assertEqual(self.tool_calls(), ["bundle gadgets/bangs"])
+        self.assertEqual(self.tool_calls(), ["bundle gadgets/app-torchsnap-bangs"])
 
     def test_bundling_the_bangs_gadget_keeps_existing_bang_data(self):
         self.bang_data.parent.mkdir(parents=True)
@@ -162,7 +162,7 @@ class BangDataTest(GadgetRecipesTest):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.server.requests, 0)
         self.assertFalse(self.bang_data.exists())
-        self.assertEqual(self.tool_calls(), ["build gadgets/bangs"])
+        self.assertEqual(self.tool_calls(), ["build gadgets/app-torchsnap-bangs"])
 
 
 if __name__ == "__main__":

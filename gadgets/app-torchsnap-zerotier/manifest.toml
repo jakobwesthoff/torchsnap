@@ -1,5 +1,5 @@
 [gadget]
-id = "zerotier"
+id = "app-torchsnap-zerotier"
 name = "ZeroTier"
 description = "Manage ZeroTier networks from the launcher."
 version = "0.2.0"

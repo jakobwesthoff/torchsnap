@@ -8,7 +8,7 @@ every gadget.
 
 | Call | What the guest publishes |
 |---|---|
-| `enable` | one entry, the same as hello-world's `Say Hello` |
+| `enable` | one entry, the same as app-torchsnap-hello-world's `Say Hello` |
 | `search("replace")` | one entry with the key `replaced` |
 | `search("clear")` | an empty `ts.results` tree |
 | `search("refuse")` | a tree whose root is `ts.inline` |

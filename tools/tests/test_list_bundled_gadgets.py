@@ -70,7 +70,7 @@ class ListBundledGadgetsTest(unittest.TestCase):
         result = self.run_tool(REPO / "gadgets/bundled.toml")
         self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stderr, "")
-        self.assertIn("calculator", result.stdout.split())
+        self.assertIn("app-torchsnap-calculator", result.stdout.split())
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 [gadget]
-id = "calendar"
+id = "app-torchsnap-calendar"
 name = "Calendar"
 description = "A month calendar with ISO week numbers"
 version = "0.1.0"

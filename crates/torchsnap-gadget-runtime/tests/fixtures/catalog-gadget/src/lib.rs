@@ -10,7 +10,7 @@
 // bindings, not through the SDK: the host is tested against what any
 // component can send.
 //
-// - `enable` publishes one entry, the same as hello-world's.
+// - `enable` publishes one entry, the same as app-torchsnap-hello-world's.
 // - `search` with the query `replace`, `clear`, `refuse`, `flood` or
 //   `trap` publishes another list, an empty one, a tree with the wrong
 //   root, 100 lists in a row (the last one with the entry `flood-99`),
@@ -49,7 +49,7 @@ fn item(key: &str, title: &str, rest: &str) -> String {
     format!(r#"{{"item":{{"key":"{key}","title":"{title}"{rest}}}}}"#)
 }
 
-/// hello-world's catalog entry, as its SDK encodes it.
+/// app-torchsnap-hello-world's catalog entry, as its SDK encodes it.
 fn greeting() -> Tree {
     results(vec![item(
         "greet",

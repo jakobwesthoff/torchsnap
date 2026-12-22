@@ -7,7 +7,7 @@ use serde_json::json;
 use torchsnap_base::settings::SettingsInit;
 
 /// A gadget the user installed.
-const THE_USER: [&str; 1] = ["zerotier"];
+const THE_USER: [&str; 1] = ["app-torchsnap-zerotier"];
 
 fn named(gadgets: &[GadgetDescription], name: &str) -> GadgetDescription {
     gadgets
@@ -54,7 +54,12 @@ fn each_gadget_has_the_source_and_version_of_its_kind() {
     assert_eq!(calculator.source, GadgetSourceKind::System);
     assert_eq!(
         calculator.version.as_deref(),
-        Some(manifest_of("calculator").gadget.version.as_str())
+        Some(
+            manifest_of("app-torchsnap-calculator")
+                .gadget
+                .version
+                .as_str()
+        )
     );
 
     let zerotier = named(&listed, "ZeroTier");
@@ -76,7 +81,7 @@ fn the_pages_are_the_declared_ones() {
 
     assert_eq!(
         named(&listed, "Calculator").settings_page,
-        manifest_of("calculator").settings_page
+        manifest_of("app-torchsnap-calculator").settings_page
     );
     assert_eq!(
         named(&listed, "Clipboard").settings_page,
@@ -116,42 +121,47 @@ fn the_gadgets_start_with_the_defaults_their_manifests_and_the_clipboard_declare
     let defaults: HashMap<&str, Value> = first_start_settings(&THE_USER).into_iter().collect();
 
     assert_eq!(
-        defaults.get("gadgets.calculator.retention_days"),
+        defaults.get("gadgets.app-torchsnap-calculator.retention_days"),
         Some(&json!(30)),
         "from the calculator's [settings]"
     );
     assert_eq!(
-        defaults.get("gadgets.clipboard-manager.retention_days"),
+        defaults.get("gadgets.app-torchsnap-clipboard-manager.retention_days"),
         Some(&json!(30))
     );
     assert_eq!(
-        defaults.get("gadgets.clipboard-manager.bring_to_front_on_paste"),
+        defaults.get("gadgets.app-torchsnap-clipboard-manager.bring_to_front_on_paste"),
         Some(&json!(true))
     );
     assert!(
         first_start_settings(&[])
             .iter()
-            .all(|(key, _)| !key.starts_with("gadgets.zerotier.")),
+            .all(|(key, _)| !key.starts_with("gadgets.app-torchsnap-zerotier.")),
         "a gadget that is not installed has none"
     );
 }
 
 #[test]
 fn a_change_that_installs_on_restart_has_the_manifests_name_and_version() {
-    let change = installs_on_restart("hello-world");
+    let change = installs_on_restart("app-torchsnap-hello-world");
 
     assert_eq!(change.kind, PendingKind::Installed);
     assert_eq!(change.name, "Hello World");
     assert_eq!(
         change.version.as_deref(),
-        Some(manifest_of("hello-world").gadget.version.as_str())
+        Some(
+            manifest_of("app-torchsnap-hello-world")
+                .gadget
+                .version
+                .as_str()
+        )
     );
     assert_eq!(change.previous_version, None);
 }
 
 #[test]
 fn the_template_gadget_installs_on_restart_with_its_description() {
-    let change = installs_on_restart("template");
+    let change = installs_on_restart("com-example-template");
 
     assert_eq!(change.name, "Template Gadget");
     assert_eq!(
