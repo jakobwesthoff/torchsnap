@@ -185,3 +185,36 @@ fn a_change_without_a_readable_format_is_not_delivered() {
         None
     );
 }
+
+fn stopped() -> Result<Vec<u8>, ReadFailure> {
+    Err(ReadFailure::Stopped)
+}
+
+/// A hint read that ends the capture must not count as a failed hint
+/// read: a concealed change would be delivered for a clipboard that was
+/// replaced already.
+#[test]
+fn a_superseded_hint_read_ends_the_capture_without_a_change() {
+    let mut owner = ScriptedOwner::new(&[
+        ("x-kde-passwordManagerHint", superseded),
+        ("text/plain", hello),
+    ]);
+    assert!(matches!(
+        owner.capture(&["text/plain", "x-kde-passwordManagerHint"]),
+        Err(CaptureEnd::Superseded)
+    ));
+    assert_eq!(owner.asked, ["x-kde-passwordManagerHint"]);
+}
+
+#[test]
+fn a_stopped_hint_read_ends_the_capture_without_a_change() {
+    let mut owner = ScriptedOwner::new(&[
+        ("x-kde-passwordManagerHint", stopped),
+        ("text/plain", hello),
+    ]);
+    assert!(matches!(
+        owner.capture(&["text/plain", "x-kde-passwordManagerHint"]),
+        Err(CaptureEnd::Stopped)
+    ));
+    assert_eq!(owner.asked, ["x-kde-passwordManagerHint"]);
+}

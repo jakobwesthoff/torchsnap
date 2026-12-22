@@ -32,7 +32,13 @@ fn the_hint_value_secret_conceals() {
 #[test]
 fn other_hint_values_do_not_conceal() {
     assert!(!hint_conceals(&Ok(b"public".to_vec())));
-    assert!(!hint_conceals(&Ok(Vec::new())));
+}
+
+/// An empty answer is how a data-control source, or an X11 owner that
+/// writes nothing, fails to serve a type: the hint could not be read.
+#[test]
+fn an_empty_hint_conceals() {
+    assert!(hint_conceals(&Ok(Vec::new())));
 }
 
 #[test]
