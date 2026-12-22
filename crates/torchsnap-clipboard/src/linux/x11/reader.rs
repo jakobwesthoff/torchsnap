@@ -164,6 +164,10 @@ impl Conversion<'_> {
                         limit: limits.max_bytes,
                     });
                 }
+                // The announcement is the owner's first answer, after what
+                // may have been a long encode: the first chunk gets a full
+                // idle wait.
+                budget.on_chunk(0, Instant::now())?;
                 incr = true;
                 continue;
             }
