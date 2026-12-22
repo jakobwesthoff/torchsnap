@@ -12,11 +12,6 @@
 # - Every step runs even when an earlier one fails, so one run shows all
 #   problems; the overall status is the worst of them. `just fullcycle`
 #   stops at the first failure.
-# - `check-workspace` (`cargo check --workspace --all-targets`, plain and
-#   with the visual-tests features) is left out: `lint-workspace-clippy`
-#   runs clippy with the same targets and features, and clippy compiles
-#   everything `cargo check` does. Running both makes each rebuild the
-#   workspace crates' metadata after the other.
 #
 # Until 2026-11-25 the gates ran their own steps and then all of
 # `just fullcycle`, which repeated lint, the workspace tests, the gadget

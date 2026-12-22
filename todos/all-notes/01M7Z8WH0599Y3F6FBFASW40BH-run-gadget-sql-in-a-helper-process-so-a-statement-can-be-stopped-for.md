@@ -50,7 +50,7 @@ the kind's `Identity`, `Supervisor<H>` with start, call with a deadline,
 (found next to the app's executable, or the test binary re-executed with
 `Program::test_binary`), and the packaging through one row of
 `packaging/helpers.toml`: `just start`, `just bundle`, `just bundle-smoke`,
-`tools/bundle-app`, `just sign-bundle`, `tools/verify-bundle` and the
+`tools/bundle-app`, `just signed-bundle`, `tools/verify-bundle` and the
 update rehearsal read the table (`docs/development.md`, "Adding a helper
 kind"). For SQL that means:
 
