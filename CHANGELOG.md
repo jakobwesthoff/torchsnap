@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Control API answers `window.open` of the developer console while
+  the console is off with error `-1` instead of `-3`, the same code
+  `view.trace` answers while View trace is off.
+
 - For gadget authors: `cargo torchsnap build` builds the gadget's
   component and stamps its manifest without packing an archive.
   `cargo torchsnap bundle` builds the gadget and packs it into

@@ -640,7 +640,7 @@ fn the_console_refuses_to_open_while_it_is_disabled() {
 
     let error = app.call_error("window.open", json!({"id": "console"}));
 
-    assert_eq!(error["code"], -3, "{error}");
+    assert_eq!(error["code"], -1, "{error}");
     let windows = app.call("windows", Value::Null);
     let console = window_entry(&windows, "devtools");
     assert_eq!(console["open"], false, "{windows}");

@@ -226,11 +226,13 @@ fn shell_error(error: &ShellError) -> ControlError {
     let message = Chain(error).to_string();
     match error {
         ShellError::OpenFailed { .. }
-        | ShellError::Unavailable { .. }
         | ShellError::Gone { .. }
         | ShellError::NotShown { .. }
         | ShellError::ScreenshotNotWritten { .. } => ControlError::Internal { message },
-        ShellError::NotRegistered(_)
+        // A window whose setting is off answers like any call that needs
+        // a setting turned on, such as `view.trace`.
+        ShellError::Unavailable { .. }
+        | ShellError::NotRegistered(_)
         | ShellError::WrongRequest(_)
         | ShellError::NotOpen(_)
         | ShellError::NoRenderer => ControlError::InvalidState { message },

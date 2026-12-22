@@ -734,3 +734,59 @@ fn view_trace_answers_the_recorded_steps_while_it_is_on(cx: &mut TestAppContext)
 
     assert_eq!(answer.expect("the trace is on").events.len(), 1);
 }
+
+// =========================================================
+// A window that is off
+// =========================================================
+
+/// A console that its setting keeps from opening.
+struct SwitchedOff;
+
+impl Render for SwitchedOff {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+impl WindowSpec for SwitchedOff {
+    const ID: WindowId = WindowId::Console;
+    const PRESENTATION: Presentation = Presentation::Activate;
+    type Params = ();
+
+    fn params(request: OpenRequest) -> Option<()> {
+        matches!(request, OpenRequest::Console).then_some(())
+    }
+    fn unavailable(_: &App) -> Option<String> {
+        Some("the developer console is off".to_owned())
+    }
+    fn options(_: &(), _: &App) -> WindowOptions {
+        WindowOptions::default()
+    }
+    fn build(_: (), _: &mut Window, _: &mut Context<Self>) -> Self {
+        Self
+    }
+    fn reopen(&mut self, _: (), _: &mut Window, _: &mut Context<Self>) {}
+    fn snapshot(&self, _: &App) -> Value {
+        Value::Null
+    }
+}
+
+/// A setting that is off answers `-1` on every method, as `view.trace`
+/// does while its switch is off.
+#[gpui::test]
+fn opening_a_window_whose_setting_is_off_is_a_state_error(cx: &mut TestAppContext) {
+    let mut rig = rig(cx);
+    cx.update(registry::register::<SwitchedOff>);
+
+    let error = serve(&mut rig, cx, |control| {
+        control.window_open("console", None).expect_err("off")
+    });
+
+    assert_eq!(error.code(), -1);
+    assert!(
+        error.message().ends_with("the developer console is off"),
+        "{}",
+        error.message()
+    );
+    assert!(cx.windows().is_empty());
+}

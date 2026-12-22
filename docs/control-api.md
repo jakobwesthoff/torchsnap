@@ -448,7 +448,9 @@ Open a window, or bring it forward when it is open.
 **Response:** `{"ok": true}`, once the window is shown, for every
 window. An unknown `id`, a window this build does not have, or a
 `section` that is not a string answers `-1`, and so does a window that
-was closed before it existed. A window that GPUI could not create, or a
+was closed before it existed. `devtools` answers `-1` while the
+developer console is off, with a message that ends in `the developer
+console is off`. A window that GPUI could not create, or a
 launcher whose native show was refused, answers `-3`. After 2 seconds
 without the window shown the answer is `-4`, and the window may still
 open. Opening `main` shows the launcher and counts in
@@ -652,7 +654,7 @@ These are returned by individual handlers.
 
 | Code | Meaning |
 |------|---------|
-| `-1` | Invalid state: a precondition is not met (for example, the launcher window is not registered yet), a setting the call needs is off (View trace for `view.trace`) or a required parameter is missing or invalid |
+| `-1` | Invalid state: a precondition is not met (for example, the launcher window is not registered yet), a setting the call needs is off (View trace for `view.trace`, the developer console for opening `devtools`) or a required parameter is missing or invalid |
 | `-3` | Internal error: an unexpected failure in the handler, such as the app shutting down or a window that GPUI could not open |
 | `-4` | Unanswered: the app's main thread did not answer within two seconds; a retry can succeed |
 
