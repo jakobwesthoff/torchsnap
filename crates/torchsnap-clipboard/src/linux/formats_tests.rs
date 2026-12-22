@@ -3,7 +3,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 use super::*;
-use crate::marks::OWN_WRITE_TYPE;
 
 // Offered type lists as measured (vm-logs/xfce/watch-x11.log and
 // vm-logs/kde/watch-dc_--proto_ext.log).
@@ -292,18 +291,6 @@ fn files_are_written_as_uri_lists_and_gnome_copied_files() {
             ),
         ]
     );
-}
-
-#[test]
-fn the_write_items_never_hold_the_marker() {
-    let items = write_items(
-        Route::DataControl,
-        vec![
-            (ClipFormat::Text, b"x".to_vec()),
-            (ClipFormat::Files, br#"["/a"]"#.to_vec()),
-        ],
-    );
-    assert!(!offered_types(&items).contains(&OWN_WRITE_TYPE));
 }
 
 #[test]

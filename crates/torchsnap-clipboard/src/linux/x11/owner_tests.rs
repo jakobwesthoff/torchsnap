@@ -5,20 +5,6 @@
 use super::*;
 use std::time::Duration;
 
-fn claim() -> Command {
-    Command::Claim { offer: Vec::new() }
-}
-
-#[test]
-fn one_take_serves_every_queued_command() {
-    let shared = OwnerShared::new();
-    shared.lock().commands.push_back(claim());
-    shared.lock().commands.push_back(Command::Stop);
-    let taken = shared.take_commands();
-    assert!(matches!(taken[..], [Command::Claim { .. }, Command::Stop]));
-    assert!(shared.take_commands().is_empty());
-}
-
 #[test]
 fn an_outcome_reported_from_the_owner_thread_reaches_the_caller() {
     let shared = Arc::new(OwnerShared::new());

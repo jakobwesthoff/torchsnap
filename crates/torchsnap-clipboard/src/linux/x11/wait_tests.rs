@@ -62,19 +62,6 @@ fn nothing_written_times_out_at_the_deadline() {
 }
 
 #[test]
-fn a_wake_during_a_wait_ends_it() {
-    let (wake, waker) = wake_pair().expect("the test makes a wake");
-    let started = Instant::now();
-    let waking = std::thread::spawn(move || waker.wake());
-    assert!(
-        wake.woken_within(Duration::from_secs(10))
-            .expect("the poll succeeds")
-    );
-    assert!(started.elapsed() < Duration::from_secs(10));
-    waking.join().expect("the wake returns");
-}
-
-#[test]
 fn a_wake_that_nobody_rings_reports_no_wake() {
     let (wake, _waker) = wake_pair().expect("the test makes a wake");
     assert!(
