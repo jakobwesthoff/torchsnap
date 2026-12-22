@@ -219,7 +219,8 @@ Record decisions in `docs/adr/`:
   section committed and pushed, `release-build`, the maintainer tries
   the DMG, `release-publish`, torchsnap-docs and torchsnap-web `main`
   fast-forwarded to `next` and pushed (not for a pre-release), then check
-  `https://torchsnap.app/updates/latest.json`.
+  `https://torchsnap.app/updates/latest.json`, then merge the cask bump
+  in `jakobwesthoff/homebrew-tap` (not for a pre-release).
 - Docs and website changes for unreleased work go to the `next` branch
   of torchsnap-docs or torchsnap-web, never their `main`
   (torchsnap-docs ADR 0003, torchsnap-web ADR 0007).

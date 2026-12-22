@@ -193,6 +193,11 @@ emphasis, strong text, code and links. It drops raw HTML and images, and
 a link keeps its target only when that is an `http` or `https` URL. A
 test in `torchsnap-ui` checks that every dated section parses.
 
+Write the section of a stable version against the last stable version,
+with the changes its betas already listed, because the feed leaves the
+beta sections out. Those stay below it in the CHANGELOG. Keep each section
+under 32 KiB, as the update window cuts longer notes.
+
 ### The real-archive check
 
 Before it builds anything, `release-build` runs
