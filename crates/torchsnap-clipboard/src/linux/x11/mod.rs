@@ -86,25 +86,29 @@ impl Clipboard for X11Clipboard {
     fn hand_off(&self, limit: Duration) {
         let deadline = Instant::now() + limit;
         let owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
-        let live_owner = owner.as_ref().filter(|owner| owner.is_alive());
-        let step = match look_at_owners(live_owner.map(OwnerThread::window)) {
+        // Without a live owner thread there is nothing to hand off, and a
+        // connection would start Xwayland for it.
+        let Some(thread) = owner.as_ref().filter(|owner| owner.is_alive()) else {
+            return;
+        };
+        let step = match look_at_owners(thread.window()) {
             Ok(step) => step,
             Err(error) => {
                 log::warn!("look for the clipboard manager: {error}");
                 return;
             }
         };
-        let thread = match (step, live_owner) {
-            (HandOffStep::HandOff, Some(thread)) => thread,
-            (HandOffStep::NoManager, _) => {
+        match step {
+            HandOffStep::HandOff => {}
+            HandOffStep::NoManager => {
                 log::debug!("no hand-off: no clipboard manager runs");
                 return;
             }
-            _ => {
-                log::debug!("no hand-off: the clipboard has no owner, or not the owner thread's");
+            HandOffStep::NotOurs => {
+                log::debug!("no hand-off: the clipboard is not the owner thread's");
                 return;
             }
-        };
+        }
         match thread.send(Command::HandOff, deadline) {
             Ok(()) => log::debug!("the hand-off to the clipboard manager ended"),
             Err(error) => log::warn!("hand the clipboard to the clipboard manager: {error}"),
@@ -151,14 +155,14 @@ fn running_owner(owner: &mut Option<OwnerThread>) -> Result<&OwnerThread, Clipbo
 
 /// What the owners of `CLIPBOARD` and `CLIPBOARD_MANAGER` leave to do, on
 /// a connection of its own that closes on return.
-fn look_at_owners(own_window: Option<Window>) -> Result<HandOffStep, ClipboardError> {
+fn look_at_owners(own_window: Window) -> Result<HandOffStep, ClipboardError> {
     let (connection, _) = x11rb::connect(None).map_err(ClipboardError::X11Connect)?;
     find_hand_off_step(&connection, own_window).map_err(ClipboardError::X11)
 }
 
 fn find_hand_off_step(
     connection: &RustConnection,
-    own_window: Option<Window>,
+    own_window: Window,
 ) -> Result<HandOffStep, ReplyOrIdError> {
     let atoms = ProtocolAtoms::new(connection)?.reply()?;
     let clipboard_owner = connection

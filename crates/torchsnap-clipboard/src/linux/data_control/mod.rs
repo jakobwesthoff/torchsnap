@@ -64,10 +64,10 @@ impl Clipboard for DataControlClipboard {
             .name("clipboard-data-control-watch".to_owned())
             .spawn(move || watch_loop(watcher, &thread_delivery))
             .map_err(ClipboardError::ThreadStart)?;
-        Ok(WatchHandle::new(
-            delivery,
-            Box::new(move || cancel.cancel()),
-        ))
+        Ok(WatchHandle::new(move || {
+            cancel.cancel();
+            delivery.stop();
+        }))
     }
 
     fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> Result<(), ClipboardError> {

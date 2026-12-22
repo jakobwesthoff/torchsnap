@@ -4,9 +4,6 @@
 
 //! The handle that keeps a watch running.
 
-use crate::delivery::Delivery;
-use std::sync::Arc;
-
 /// Stops its watch when dropped. Once `drop` returns, the callback is
 /// never called again; drop blocks until a callback that runs at that
 /// moment returns. Never drop it while holding a lock the callback takes,
@@ -14,19 +11,17 @@ use std::sync::Arc;
 ///
 /// Drop does not join the watch thread, which may sit in a read for up
 /// to 12 s; that thread ends on its own and its results go nowhere.
+#[must_use = "dropping the handle ends the watch"]
 pub struct WatchHandle {
-    delivery: Arc<Delivery>,
-    /// Stops the backend: the watcher's `CancelHandle` (data-control), a
-    /// byte on the wake socket (X11), the flag and condvar of the poll
-    /// loop (macOS).
     stop: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl WatchHandle {
-    pub(crate) fn new(delivery: Arc<Delivery>, stop: Box<dyn FnOnce() + Send>) -> Self {
+    /// A handle whose drop calls `stop`. A fake clipboard makes its own
+    /// with it.
+    pub fn new(stop: impl FnOnce() + Send + 'static) -> Self {
         WatchHandle {
-            delivery,
-            stop: Some(stop),
+            stop: Some(Box::new(stop)),
         }
     }
 }
@@ -36,7 +31,6 @@ impl Drop for WatchHandle {
         if let Some(stop) = self.stop.take() {
             stop();
         }
-        self.delivery.stop();
     }
 }
 
@@ -47,3 +41,7 @@ impl std::fmt::Debug for WatchHandle {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+#[path = "watch_handle_tests.rs"]
+mod tests;

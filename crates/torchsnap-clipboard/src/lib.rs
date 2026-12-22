@@ -17,7 +17,6 @@ mod linux;
 mod macos;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod marks;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod watch_handle;
 
 pub use error::ClipboardError;
@@ -25,7 +24,6 @@ pub use error::ClipboardError;
 pub use linux::{DataControlClipboard, X11Clipboard};
 #[cfg(target_os = "macos")]
 pub use macos::MacClipboard;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use watch_handle::WatchHandle;
 
 use std::path::PathBuf;

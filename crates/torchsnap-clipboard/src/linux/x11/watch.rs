@@ -43,7 +43,10 @@ pub(crate) fn start(on_change: OnChange) -> Result<WatchHandle, ClipboardError> 
         .name("clipboard-x11-watch".to_owned())
         .spawn(move || watch_loop(session, &wake, &thread_delivery))
         .map_err(ClipboardError::ThreadStart)?;
-    Ok(WatchHandle::new(delivery, Box::new(move || waker.wake())))
+    Ok(WatchHandle::new(move || {
+        waker.wake();
+        delivery.stop();
+    }))
 }
 
 fn watch_loop(mut session: WatchSession, wake: &Wake, delivery: &Delivery) {

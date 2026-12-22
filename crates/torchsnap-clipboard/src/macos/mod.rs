@@ -49,7 +49,10 @@ impl Clipboard for MacClipboard {
             .name("clipboard-mac-watch".to_owned())
             .spawn(move || watch_loop(start_count, &thread_stop, &thread_delivery))
             .map_err(ClipboardError::ThreadStart)?;
-        Ok(WatchHandle::new(delivery, Box::new(move || stop.stop())))
+        Ok(WatchHandle::new(move || {
+            stop.stop();
+            delivery.stop();
+        }))
     }
 
     /// An image whose bytes do not decode is left out; clipboard-rs
@@ -60,8 +63,11 @@ impl Clipboard for MacClipboard {
     }
 }
 
-/// The pasteboard entries of a write: the contents that convert, then
-/// the marks. `NothingToWrite` when no content is left, so marks alone
+/// The pasteboard entries of a write: the contents that convert, the
+/// marks, and files last. clipboard-rs puts files on the pasteboard as
+/// soon as it reaches them and everything else in one item at the end, so
+/// a slow image between the two would leave files without their marks for
+/// a poll to find. `NothingToWrite` when no content is left, so marks alone
 /// never replace what the pasteboard holds.
 fn pasteboard_contents(
     contents: Vec<ClipContent>,
@@ -81,6 +87,7 @@ fn pasteboard_contents(
             .into_iter()
             .map(|mark| ClipboardContent::Other(mark.to_owned(), Vec::new())),
     );
+    written.sort_by_key(|entry| matches!(entry, ClipboardContent::Files(_)));
     Ok(written)
 }
 

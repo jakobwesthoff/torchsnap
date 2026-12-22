@@ -139,16 +139,16 @@ pub(crate) enum HandOffStep {
     HandOff,
 }
 
-/// `own_window` is the window of a live owner thread, if one runs.
+/// `own_window` is the window of the live owner thread.
 pub(crate) fn hand_off_step(
     manager: Window,
     clipboard_owner: Window,
-    own_window: Option<Window>,
+    own_window: Window,
 ) -> HandOffStep {
     if manager == NONE {
         return HandOffStep::NoManager;
     }
-    if clipboard_owner == NONE || own_window != Some(clipboard_owner) {
+    if clipboard_owner != own_window {
         return HandOffStep::NotOurs;
     }
     HandOffStep::HandOff

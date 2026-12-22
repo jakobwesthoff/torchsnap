@@ -62,3 +62,23 @@ fn the_marks_follow_the_content() {
             if mark == "app.torchsnap.clipboard-self-write" && data.is_empty()
     ));
 }
+
+#[test]
+fn files_come_after_the_marks() {
+    let written = pasteboard_contents(
+        vec![
+            ClipContent::Files(vec![PathBuf::from("/a")]),
+            ClipContent::Text("a".to_owned()),
+        ],
+        &own_write(),
+    )
+    .expect("both are written");
+    assert!(matches!(
+        &written[..],
+        [
+            ClipboardContent::Text(_),
+            ClipboardContent::Other(..),
+            ClipboardContent::Files(_)
+        ]
+    ));
+}
