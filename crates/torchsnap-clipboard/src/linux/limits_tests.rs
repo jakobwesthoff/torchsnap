@@ -86,3 +86,14 @@ fn one_byte_past_the_limit_is_too_large() {
         Err(ReadFailure::TooLarge { limit: 100 })
     ));
 }
+
+#[test]
+fn the_bytes_left_shrink_with_each_chunk() {
+    let start = Instant::now();
+    let mut budget = ReadBudget::start(&LIMITS, start);
+    assert_eq!(budget.remaining_bytes(), 100);
+    budget.on_chunk(60, start).expect("60 bytes fit into 100");
+    assert_eq!(budget.remaining_bytes(), 40);
+    budget.on_chunk(40, start).expect("100 bytes fit into 100");
+    assert_eq!(budget.remaining_bytes(), 0);
+}

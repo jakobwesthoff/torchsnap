@@ -20,7 +20,7 @@ mod watch_handle;
 
 pub use error::ClipboardError;
 #[cfg(target_os = "linux")]
-pub use linux::DataControlClipboard;
+pub use linux::{DataControlClipboard, X11Clipboard};
 #[cfg(target_os = "linux")]
 pub use watch_handle::WatchHandle;
 

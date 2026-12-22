@@ -49,6 +49,16 @@ pub(crate) enum ReadFailure {
     TimedOut,
     #[error("the answer is larger than {limit} bytes")]
     TooLarge { limit: usize },
+    /// A newer change arrived (X11): the whole capture is dropped.
+    #[error("a newer clipboard change replaced it")]
+    Superseded,
+    /// The watch is stopping (X11): the capture ends without delivery
+    /// and the thread ends.
+    #[error("the watch is stopping")]
+    Stopped,
+    /// The X connection broke (X11): the watch reconnects.
+    #[error("the X connection broke")]
+    XConnection(#[source] x11rb::errors::ConnectionError),
     /// The pipe broke (data-control).
     #[error("the pipe broke")]
     Pipe(#[source] std::io::Error),
@@ -83,6 +93,11 @@ impl ReadBudget {
             .checked_duration_since(now)
             .filter(|left| !left.is_zero())
             .ok_or(ReadFailure::TimedOut)
+    }
+
+    /// How many more bytes the read may take.
+    pub(crate) fn remaining_bytes(&self) -> usize {
+        self.limits.max_bytes.saturating_sub(self.received)
     }
 
     /// Counts a chunk of `bytes` and restarts the idle wait.

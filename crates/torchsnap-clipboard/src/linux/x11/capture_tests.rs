@@ -1,0 +1,187 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+use super::*;
+use crate::ClipFormat;
+use std::collections::HashMap;
+
+/// What a scripted owner answers for one type.
+type Answer = fn() -> Result<Vec<u8>, ReadFailure>;
+
+/// A conversion that answers each type from `answers` and refuses every
+/// other one, and records the types it was asked for.
+struct ScriptedOwner {
+    answers: HashMap<&'static str, Answer>,
+    asked: Vec<&'static str>,
+}
+
+impl ScriptedOwner {
+    fn new(answers: &[(&'static str, Answer)]) -> Self {
+        ScriptedOwner {
+            answers: answers.iter().copied().collect(),
+            asked: Vec::new(),
+        }
+    }
+
+    fn capture(&mut self, offered: &[&str]) -> Result<Option<ClipboardChange>, CaptureEnd> {
+        capture_offer(offered, |mime, _limits| {
+            self.asked.push(mime);
+            match self.answers.get(mime) {
+                Some(answer) => answer(),
+                None => Err(ReadFailure::Refused),
+            }
+        })
+    }
+}
+
+fn hello() -> Result<Vec<u8>, ReadFailure> {
+    Ok(b"hello".to_vec())
+}
+
+fn bold() -> Result<Vec<u8>, ReadFailure> {
+    Ok(b"<b>hello</b>".to_vec())
+}
+
+fn refused() -> Result<Vec<u8>, ReadFailure> {
+    Err(ReadFailure::Refused)
+}
+
+fn timed_out() -> Result<Vec<u8>, ReadFailure> {
+    Err(ReadFailure::TimedOut)
+}
+
+fn superseded() -> Result<Vec<u8>, ReadFailure> {
+    Err(ReadFailure::Superseded)
+}
+
+fn secret() -> Result<Vec<u8>, ReadFailure> {
+    Ok(b"secret".to_vec())
+}
+
+/// Mousepad's targets (vm-logs/xfce/watch-x11.log:14).
+const MOUSEPAD: &[&str] = &["UTF8_STRING", "text/plain;charset=utf-8", "text/plain"];
+
+fn plain(formats: Vec<(ClipFormat, Vec<u8>)>) -> Option<ClipboardChange> {
+    Some(ClipboardChange {
+        formats,
+        origin: ContentOrigin::default(),
+    })
+}
+
+#[test]
+fn mousepad_text_is_read_from_its_first_type() {
+    let mut owner = ScriptedOwner::new(&[("text/plain;charset=utf-8", hello)]);
+    assert_eq!(
+        owner.capture(MOUSEPAD).expect("the capture ends normally"),
+        plain(vec![(ClipFormat::Text, b"hello".to_vec())])
+    );
+    assert_eq!(owner.asked, ["text/plain;charset=utf-8"]);
+}
+
+#[test]
+fn firefox_text_gives_text_and_html() {
+    let mut owner = ScriptedOwner::new(&[("text/plain;charset=utf-8", hello), ("text/html", bold)]);
+    assert_eq!(
+        owner
+            .capture(&["text/html", "UTF8_STRING", "text/plain;charset=utf-8"])
+            .expect("the capture ends normally"),
+        plain(vec![
+            (ClipFormat::Text, b"hello".to_vec()),
+            (ClipFormat::Html, b"<b>hello</b>".to_vec()),
+        ])
+    );
+}
+
+/// GPUI lists `text/plain;charset=utf-8` and refuses it
+/// (vm-results-libs.md, Q6).
+#[test]
+fn a_refused_first_type_falls_back_to_the_next_of_its_row() {
+    let mut owner = ScriptedOwner::new(&[
+        ("text/plain;charset=utf-8", refused),
+        ("UTF8_STRING", hello),
+    ]);
+    assert_eq!(
+        owner.capture(MOUSEPAD).expect("the capture ends normally"),
+        plain(vec![(ClipFormat::Text, b"hello".to_vec())])
+    );
+    assert_eq!(owner.asked, ["text/plain;charset=utf-8", "UTF8_STRING"]);
+}
+
+#[test]
+fn an_image_that_times_out_keeps_the_text() {
+    let mut owner = ScriptedOwner::new(&[
+        ("text/plain;charset=utf-8", hello),
+        ("image/png", timed_out),
+    ]);
+    assert_eq!(
+        owner
+            .capture(&["text/plain;charset=utf-8", "image/png"])
+            .expect("the capture ends normally"),
+        plain(vec![(ClipFormat::Text, b"hello".to_vec())])
+    );
+}
+
+#[test]
+fn a_newer_owner_change_ends_the_capture_without_a_change() {
+    let mut owner = ScriptedOwner::new(&[
+        ("text/plain;charset=utf-8", hello),
+        ("text/html", superseded),
+    ]);
+    assert!(matches!(
+        owner.capture(&["text/plain;charset=utf-8", "text/html"]),
+        Err(CaptureEnd::Superseded)
+    ));
+}
+
+#[test]
+fn the_marker_wins_over_the_hint_and_nothing_is_read() {
+    let mut owner = ScriptedOwner::new(&[("x-kde-passwordManagerHint", secret)]);
+    let change = owner
+        .capture(&[
+            "text/plain",
+            "x-kde-passwordManagerHint",
+            "app.torchsnap.clipboard-self-write",
+        ])
+        .expect("the capture ends normally")
+        .expect("an own write is delivered");
+    assert!(change.origin.own_write);
+    assert!(!change.origin.concealed);
+    assert!(change.formats.is_empty());
+    assert!(owner.asked.is_empty());
+}
+
+#[test]
+fn a_secret_hint_conceals_and_reads_no_content() {
+    let mut owner =
+        ScriptedOwner::new(&[("x-kde-passwordManagerHint", secret), ("text/plain", hello)]);
+    let change = owner
+        .capture(&["text/plain", "x-kde-passwordManagerHint"])
+        .expect("the capture ends normally")
+        .expect("a concealed change is delivered");
+    assert!(change.origin.concealed);
+    assert!(change.formats.is_empty());
+    assert_eq!(owner.asked, ["x-kde-passwordManagerHint"]);
+}
+
+#[test]
+fn a_hint_that_cannot_be_read_conceals() {
+    let mut owner = ScriptedOwner::new(&[("text/plain", hello)]);
+    let change = owner
+        .capture(&["text/plain", "x-kde-passwordManagerHint"])
+        .expect("the capture ends normally")
+        .expect("a concealed change is delivered");
+    assert!(change.origin.concealed);
+    assert!(change.formats.is_empty());
+}
+
+#[test]
+fn a_change_without_a_readable_format_is_not_delivered() {
+    let mut owner = ScriptedOwner::new(&[]);
+    assert_eq!(
+        owner
+            .capture(&["text/plain", "image/png"])
+            .expect("the capture ends normally"),
+        None
+    );
+}

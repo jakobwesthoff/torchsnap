@@ -11,7 +11,7 @@
 //! clipboard_check <route> write [--text T | --text-file FILE] [--html FILE] [--rtf FILE]
 //!                               [--png FILE] [--files PATH...] [--hold S]
 //! clipboard_check <route> write-text TEXT [--hold S]
-//!     route: data-control
+//!     route: data-control or x11 (watch only)
 //! ```
 //!
 //! `write` offers the own-write marker, as the crate's `write` does. A
@@ -43,6 +43,7 @@ mod check {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
     use torchsnap_clipboard::{
         ClipFormat, ClipboardChange, ClipboardError, DataControlClipboard, OnChange, WatchHandle,
+        X11Clipboard,
     };
 
     // =====================================================================
@@ -51,12 +52,14 @@ mod check {
 
     enum Clipboard {
         DataControl(DataControlClipboard),
+        X11(X11Clipboard),
     }
 
     impl Clipboard {
         fn open(route: &str) -> Result<Self, Box<dyn Error>> {
             match route {
                 "data-control" => Ok(Clipboard::DataControl(DataControlClipboard::connect()?)),
+                "x11" => Ok(Clipboard::X11(X11Clipboard::new())),
                 other => Err(format!("unknown route {other}").into()),
             }
         }
@@ -64,21 +67,27 @@ mod check {
         fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
             match self {
                 Clipboard::DataControl(clipboard) => clipboard.watch(on_change),
+                Clipboard::X11(clipboard) => clipboard.watch(on_change),
             }
         }
 
-        fn write(&self, items: Items) -> Result<(), ClipboardError> {
+        fn write(&self, items: Items) -> Result<(), Box<dyn Error>> {
             match self {
-                Clipboard::DataControl(clipboard) => clipboard.write(items),
+                Clipboard::DataControl(clipboard) => Ok(clipboard.write(items)?),
+                Clipboard::X11(_) => Err(X11_WRITE_MISSING.into()),
             }
         }
 
-        fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
+        fn write_text(&self, text: &str) -> Result<(), Box<dyn Error>> {
             match self {
-                Clipboard::DataControl(clipboard) => clipboard.write_text(text),
+                Clipboard::DataControl(clipboard) => Ok(clipboard.write_text(text)?),
+                Clipboard::X11(_) => Err(X11_WRITE_MISSING.into()),
             }
         }
     }
+
+    // TODO: the X11 route writes once the crate's X11 owner exists.
+    const X11_WRITE_MISSING: &str = "the x11 route only watches";
 
     pub(super) fn main() -> ExitCode {
         log::set_logger(&STDERR_LOG).expect("the logger is set once, here");

@@ -25,6 +25,9 @@ called again. Every failure is a `ClipboardError`.
 - `DataControlClipboard` (Linux): Wayland compositors with
   ext-data-control or wlr-data-control version 2 or later, over
   wl-clipboard-rs. `connect` fails where the compositor has neither.
+- `X11Clipboard` (Linux): the `CLIPBOARD` selection of an X server,
+  Xwayland's included, over x11rb. It watches only; `watch` fails
+  without the XFixes extension.
 
 No constructor reads an environment variable; the libraries connect
 through the environment themselves. On a target other than macOS and
@@ -47,5 +50,6 @@ Linux the crate holds the types only.
 
 The Linux code is in `src/linux/`: `formats.rs` holds the table of
 which Linux types each format is read from and written as,
-`data_control.rs` the backend. `examples/clipboard_check.rs` is the test
-program for the Linux VMs; its doc comment lists its commands.
+`data_control.rs` and `x11/` the backends. `examples/clipboard_check.rs`
+is the test program for the Linux VMs; its doc comment lists its
+commands.

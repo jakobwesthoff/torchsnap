@@ -42,4 +42,7 @@ fn a_hint_that_cannot_be_read_conceals() {
     assert!(hint_conceals(&Err(ReadFailure::Pipe(
         std::io::Error::from(std::io::ErrorKind::BrokenPipe)
     ))));
+    assert!(hint_conceals(&Err(ReadFailure::XConnection(
+        x11rb::errors::ConnectionError::UnknownError
+    ))));
 }
