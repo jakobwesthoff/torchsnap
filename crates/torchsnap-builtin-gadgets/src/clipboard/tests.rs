@@ -140,14 +140,15 @@ fn a_copy_is_recorded_while_the_gadget_is_enabled_and_only_then() {
 }
 
 /// The end of the watch waits for the running callback, so `disable()` may
-/// hold no lock the callback takes.
+/// hold no lock the callback takes. Nothing joins the two threads: with a
+/// deadlock they never end, and the test fails at its time limit.
 #[test]
 fn disable_during_a_change_waits_for_it_and_does_not_deadlock() {
     use std::sync::mpsc::channel;
     let limit = Duration::from_secs(10);
     let dir = tempfile::tempdir().expect("tempdir");
     let clipboard = Arc::new(FakeClipboard::default());
-    let gadget = gadget_over(dir.path(), &clipboard);
+    let gadget = Arc::new(gadget_over(dir.path(), &clipboard));
     let (entered, change_is_running) = channel();
     let (open_gate, gate) = channel::<()>();
     let (disabled, is_disabled) = channel();
@@ -160,22 +161,20 @@ fn disable_during_a_change_waits_for_it_and_does_not_deadlock() {
     gadget.enable().expect("enables");
     let state = gadget.state().expect("enabled");
 
-    std::thread::scope(|scope| {
-        scope.spawn(|| clipboard.copy_text("copied"));
-        change_is_running
-            .recv_timeout(limit)
-            .expect("the change runs");
-        scope.spawn(|| {
-            gadget.disable();
-            disabled.send(()).expect("the test listens");
-        });
-        assert!(
-            is_disabled.recv_timeout(Duration::from_millis(50)).is_err(),
-            "disable returned during the change"
-        );
-        open_gate.send(()).expect("the change waits");
-        is_disabled.recv_timeout(limit).expect("disable returns");
+    std::thread::spawn(move || clipboard.copy_text("copied"));
+    change_is_running
+        .recv_timeout(limit)
+        .expect("the change runs");
+    std::thread::spawn(move || {
+        gadget.disable();
+        disabled.send(()).expect("the test listens");
     });
+    assert!(
+        is_disabled.recv_timeout(Duration::from_millis(50)).is_err(),
+        "disable returned during the change"
+    );
+    open_gate.send(()).expect("the change waits");
+    is_disabled.recv_timeout(limit).expect("disable returns");
 
     assert_eq!(state.search_history(None).expect("reads").len(), 1);
 }
