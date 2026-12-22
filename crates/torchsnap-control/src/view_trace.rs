@@ -144,8 +144,11 @@ impl Ring {
             query: detail.query.map(|mut query| {
                 // Cut on a character boundary, so a multi-byte character
                 // is kept whole or not at all.
+                // `truncate` keeps the allocation, so the rest is given
+                // back with `shrink_to_fit`.
                 if let Some((end, _)) = query.char_indices().nth(QUERY_LIMIT) {
                     query.truncate(end);
+                    query.shrink_to_fit();
                 }
                 query
             }),

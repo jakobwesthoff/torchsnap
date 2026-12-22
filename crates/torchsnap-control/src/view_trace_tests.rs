@@ -173,6 +173,30 @@ fn a_long_query_is_kept_only_up_to_its_first_256_characters() {
 }
 
 #[test]
+fn a_cut_query_gives_back_the_memory_of_the_rest() {
+    // The cut exists to bound the ring's memory, so the kept text must not
+    // hold on to the allocation of the whole paste.
+    let mut ring = Ring::new(4);
+    ring.push(
+        0,
+        Step::TextChanged,
+        Detail {
+            query: Some("x".repeat(100_000)),
+            ..Detail::default()
+        },
+    );
+
+    // `read` hands out clones, which are allocated to their length, so
+    // the check looks at the ring's own copy.
+    let kept = ring.events[0]
+        .query
+        .as_ref()
+        .expect("the step keeps its query");
+
+    assert!(kept.capacity() < 1_000, "capacity {}", kept.capacity());
+}
+
+#[test]
 fn a_query_within_the_limit_is_kept_whole() {
     let mut ring = Ring::new(4);
     ring.push(
