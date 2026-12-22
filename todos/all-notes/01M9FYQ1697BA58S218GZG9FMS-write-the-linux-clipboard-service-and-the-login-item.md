@@ -6,7 +6,7 @@ origin: discussion
 ---
 # Write the Linux clipboard service and the login item
 
-Three platform services are missing on Linux and are not on the must-have list of the first release: `Clipboard` (`write_text`), `ClipboardOrigin` (the marks of the content on the clipboard, such as concealed content and Torchsnap's own paste) and `LoginItem`. All three answer `PlatformError::Unsupported` today (`crates/torchsnap-platform/src/unsupported/`). Found in the survey of 2026-12-10 (`docs/linux-port/release-gap.md`).
+Three platform services are missing on Linux and are not on the must-have list of the first release: `Clipboard` (`write_text`), `ClipboardOrigin` (the marks of the content on the clipboard, such as concealed content and Torchsnap's own paste) and `LoginItem`. All three answer `PlatformError::Unsupported` today (`crates/torchsnap-platform/src/unsupported/`). Found in the survey of 2026-12-10.
 
 ## Goal
 

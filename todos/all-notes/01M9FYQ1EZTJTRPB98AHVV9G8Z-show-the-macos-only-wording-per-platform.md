@@ -8,7 +8,7 @@ tags: [linux, ux]
 ---
 # Show the macOS-only wording per platform
 
-Several texts name macOS concepts that Linux does not have. Found in the survey of 2026-12-10 (`docs/linux-port/release-gap.md`, section 2). The todo on the Finder labels decides how those labels read; this todo carries out the same for the rest.
+Several texts name macOS concepts that Linux does not have. Found in the survey of 2026-12-10. The todo on the Finder labels decides how those labels read; this todo carries out the same for the rest.
 
 ## Decisions
 

@@ -7,7 +7,7 @@ tags: [linux]
 ---
 # Ship a first Linux release
 
-Torchsnap runs on macOS only. On Linux the app compiles and its tests pass (since 2026-11-25), but every platform service answers `PlatformError::Unsupported`. This plan coordinates the work for a first Linux release for a first beta tester. `docs/linux-port/release-gap.md` holds the survey of what is missing, with sizes.
+Torchsnap runs on macOS only. On Linux the app compiles and its tests pass (since 2026-11-25), but every platform service answers `PlatformError::Unsupported`. This plan coordinates the work for a first Linux release for a first beta tester.
 
 ## Goal
 
