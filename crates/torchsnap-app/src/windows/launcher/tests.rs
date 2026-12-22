@@ -2948,6 +2948,49 @@ fn a_refresh_replaces_the_rows_of_its_source_and_keeps_the_others(cx: &mut TestA
 }
 
 #[gpui::test]
+fn a_refresh_keeps_the_gadgets_order_of_equal_scores_and_the_moved_selection(
+    cx: &mut TestAppContext,
+) {
+    let port = Arc::new(HeldSearches::default());
+    let (launcher, vcx) = launcher_with_rows(&port, cx);
+    let unscored = |titles: &[&str]| -> Vec<SourcedEntry> {
+        titles
+            .iter()
+            .map(|title| SourcedEntry {
+                score: 0,
+                ..entry(0, title, &[Slot::Primary])
+            })
+            .collect()
+    };
+    send(
+        &port,
+        SearchMessage::Results {
+            source: "test".into(),
+            entries: unscored(&["zeta", "alpha", "mu"]),
+        },
+        vcx,
+    );
+    vcx.simulate_keystrokes("down");
+
+    send(
+        &port,
+        SearchMessage::Refreshed {
+            source: "test".into(),
+            entries: unscored(&["new", "zeta", "alpha", "mu"]),
+        },
+        vcx,
+    );
+
+    assert_eq!(row_titles(&launcher, vcx), ["new", "zeta", "alpha", "mu"]);
+    launcher.read_with(vcx, |launcher, _| {
+        assert_eq!(
+            launcher.selected_entry().map(|entry| entry.title.as_str()),
+            Some("alpha")
+        );
+    });
+}
+
+#[gpui::test]
 fn an_action_right_after_the_selected_row_changed_is_ignored_and_says_why(cx: &mut TestAppContext) {
     let port = Arc::new(HeldSearches::default());
     let (launcher, vcx) = launcher_with_rows(&port, cx);

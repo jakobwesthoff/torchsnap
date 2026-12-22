@@ -2418,6 +2418,33 @@ fn a_prefix_still_reaches_a_gadget_that_left_the_root_search() {
 }
 
 #[test]
+fn behind_a_prefix_rows_of_equal_score_keep_the_gadgets_order_with_their_frecency_bonus() {
+    let mut fixture = fixture();
+    let gadget = Arc::new(
+        MockGadget::new("notes")
+            .with_prefixes(&["n "])
+            .with_search_response(GadgetResponse::Results(vec![
+                scored_entry("zeta", 0),
+                scored_entry("alpha", 0),
+                scored_entry("yak", 0),
+                scored_entry("beta", 0),
+            ])),
+    );
+    fixture.add_gadget(Arc::clone(&gadget) as Arc<dyn Gadget>);
+    let context = fixture.context();
+    fixture.host.initialize_and_start(context);
+    fixture.host.slots[0].running.store(true, Ordering::SeqCst);
+    // One use each, moments ago, gives both the same bonus.
+    fixture.host.frecency.record(&address("notes", "yak"));
+    fixture.host.frecency.record(&address("notes", "beta"));
+
+    let (sink, received, _arrived) = collecting_sink();
+    torchsnap_base::runtime::block_on(fixture.host.search("n milk", sink));
+
+    assert_eq!(titles(&received), ["results yak,beta,zeta,alpha", "done"]);
+}
+
+#[test]
 fn a_gadget_that_left_the_root_search_does_not_hold_back_the_others() {
     let mut fixture = fixture();
     let quiet = Arc::new(

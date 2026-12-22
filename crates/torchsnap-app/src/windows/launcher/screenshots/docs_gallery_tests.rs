@@ -446,6 +446,19 @@ fn rows_of(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
         .collect()
 }
 
+/// The rows of a backend's search in the order the launcher lists them.
+fn listed(backend: &rows::RowsBackend) -> Vec<SourcedEntry> {
+    let mut set = crate::windows::launcher::results::ResultSet::default();
+    for message in search_messages(backend) {
+        if let SearchMessage::Results { source, entries }
+        | SearchMessage::Refreshed { source, entries } = message
+        {
+            set.apply_batch(source, entries);
+        }
+    }
+    set.entries().to_vec()
+}
+
 #[test]
 fn the_search_scene_finds_the_app_by_the_gadgets_own_ranking() {
     let backend = stand_in_backend(&rows::SEARCH);
@@ -1187,9 +1200,7 @@ fn the_bangs_picture_opens_crates_io_above_the_settings_panes_of_the_earlier_pic
         panic!("the bangs picture shows the launcher's rows");
     };
 
-    let mut found = rows_of(&rows::stand_in_backend(scene));
-    // In the order the launcher lists them.
-    found.sort_by(crate::windows::launcher::results::compare_entries);
+    let found = listed(&rows::stand_in_backend(scene));
 
     let titles: Vec<&str> = found.iter().map(|row| row.title.as_str()).collect();
     assert_eq!(

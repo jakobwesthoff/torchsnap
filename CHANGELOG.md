@@ -33,6 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   further on.
 - The app icon no longer shows thin dark lines where two colours of the
   owl meet, on macOS and Linux and in the gadget document icon.
+- For gadget authors: behind a search prefix, the launcher lists rows of
+  equal score in the order the gadget answered with, also after a
+  refresh. It sorted them by entry id. A selection the user moved stays
+  on its row when a refresh puts rows above it.
 
 ## [0.18.0-beta.2] - 2026-12-11
 

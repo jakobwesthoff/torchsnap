@@ -565,9 +565,9 @@ pub struct SourcedEntry {
 Gadgets never set `source`. The host attaches it via
 `SourcedEntry::new(source, scored)`, preventing one gadget from
 spoofing another gadget's id. Sort order is `score DESC, source ASC, id ASC` via
-`cmp_sort_key`; `compare_entries` in
-`crates/torchsnap-app/src/windows/launcher/results.rs` sorts the same
-way.
+`cmp_sort_key`. The launcher sorts the merged batches by `score DESC,
+source ASC, batch number ASC, index in the batch ASC` (see
+[03-search-pipeline.md](03-search-pipeline.md#sort-comparator)).
 
 ### `ResultSource`
 

@@ -33,25 +33,95 @@ fn filled(count: usize) -> Vec<SourcedEntry> {
 }
 
 #[test]
-fn sorts_by_score_then_source_then_id() {
+fn sorts_by_score_then_gadget_then_arrival() {
     let mut set = ResultSet::default();
+    // The catalog batch in the host's order: score, gadget id, entry id.
     set.apply_batch(
         "catalog".into(),
         vec![
-            entry("b", "x", 5),
-            entry("a", "y", 5),
-            entry("a", "b", 5),
             entry("z", "z", 9),
+            entry("a", "b", 5),
+            entry("a", "y", 5),
+            entry("b", "x", 5),
         ],
     );
-    assert_eq!(ids(&set), ["z", "b", "y", "x"]);
+    set.apply_batch("b".into(), vec![entry("b", "c", 9), entry("b", "a", 5)]);
+    assert_eq!(ids(&set), ["c", "z", "b", "y", "x", "a"]);
 }
 
 #[test]
-fn code_point_order_puts_uppercase_first() {
+fn gadget_ids_compare_in_code_point_order() {
     let mut set = ResultSet::default();
-    set.apply_batch("s".into(), vec![entry("s", "a", 1), entry("s", "B", 1)]);
-    assert_eq!(ids(&set), ["B", "a"]);
+    set.apply_batch("ab".into(), vec![entry("ab", "one", 1)]);
+    set.apply_batch("a-z".into(), vec![entry("a-z", "two", 1)]);
+    assert_eq!(ids(&set), ["two", "one"]);
+}
+
+#[test]
+fn rows_of_equal_score_and_gadget_compare_by_batch_then_by_index() {
+    let zeta = entry("g", "zeta", 0);
+    let alpha = entry("g", "alpha", 0);
+    fn placed(entry: &SourcedEntry, batch: u64, index: usize) -> PlacedEntry<'_> {
+        PlacedEntry {
+            entry,
+            batch,
+            index,
+        }
+    }
+
+    let earlier_batch = placed(&zeta, 0, 5);
+    let later_batch = placed(&alpha, 1, 0);
+    assert_eq!(
+        compare_entries(&earlier_batch, &later_batch),
+        Ordering::Less
+    );
+    assert_eq!(
+        compare_entries(&later_batch, &earlier_batch),
+        Ordering::Greater
+    );
+
+    let first = placed(&zeta, 2, 0);
+    let second = placed(&alpha, 2, 1);
+    assert_eq!(compare_entries(&first, &second), Ordering::Less);
+    assert_eq!(compare_entries(&second, &first), Ordering::Greater);
+    assert_eq!(compare_entries(&first, &first), Ordering::Equal);
+}
+
+#[test]
+fn one_sources_rows_of_equal_score_keep_the_order_they_came_in() {
+    let mut set = ResultSet::default();
+    set.apply_batch(
+        "s".into(),
+        vec![entry("s", "zeta", 0), entry("s", "alpha", 0)],
+    );
+    assert_eq!(ids(&set), ["zeta", "alpha"]);
+}
+
+#[test]
+fn a_gadgets_later_batch_follows_its_earlier_one_at_equal_score() {
+    let mut set = ResultSet::default();
+    set.apply_batch("catalog".into(), vec![entry("apps", "zeta", 5)]);
+    set.apply_batch("apps".into(), vec![entry("apps", "alpha", 5)]);
+    assert_eq!(ids(&set), ["zeta", "alpha"]);
+}
+
+#[test]
+fn a_replaced_batch_keeps_its_place_among_equal_scores() {
+    let mut set = ResultSet::default();
+    set.apply_batch("one".into(), vec![entry("g", "x", 0)]);
+    set.apply_batch("two".into(), vec![entry("g", "a", 0)]);
+    set.apply_batch("one".into(), vec![entry("g", "y", 0)]);
+    assert_eq!(ids(&set), ["y", "a"]);
+}
+
+#[test]
+fn a_batch_that_comes_back_after_its_eviction_goes_last_among_equal_scores() {
+    let mut set = ResultSet::default();
+    set.apply_batch("one".into(), vec![entry("g", "x", 0)]);
+    set.apply_batch("two".into(), vec![entry("g", "a", 0)]);
+    set.apply_batch("one".into(), Vec::new());
+    set.apply_batch("one".into(), vec![entry("g", "y", 0)]);
+    assert_eq!(ids(&set), ["a", "y"]);
 }
 
 #[test]
@@ -301,6 +371,51 @@ fn a_moved_selection_stays_on_its_entry_after_a_late_batch() {
     list.keep_entry_after_merge(Some(&previous), set.entries());
     assert_eq!(set.entries()[list.selected()].id, previous.id);
     assert_eq!(list.selected(), 2);
+}
+
+#[test]
+fn a_moved_selection_follows_its_row_when_a_refresh_puts_a_row_above_it() {
+    let mut set = ResultSet::default();
+    set.apply_batch(
+        "s".into(),
+        vec![
+            entry("g", "zeta", 0),
+            entry("g", "alpha", 0),
+            entry("g", "mu", 0),
+        ],
+    );
+    let mut list = ListState::default();
+    list.move_by(1, set.len());
+    let previous = set.entries()[1].clone();
+
+    set.apply_batch(
+        "s".into(),
+        vec![
+            entry("g", "new", 0),
+            entry("g", "zeta", 0),
+            entry("g", "alpha", 0),
+            entry("g", "mu", 0),
+        ],
+    );
+    list.keep_entry_after_merge(Some(&previous), set.entries());
+    assert_eq!(ids(&set), ["new", "zeta", "alpha", "mu"]);
+    assert_eq!(set.entries()[list.selected()].id, "alpha");
+}
+
+#[test]
+fn a_moved_selection_follows_its_row_when_a_refresh_changes_its_score() {
+    let mut set = ResultSet::default();
+    set.apply_batch("catalog".into(), filled(3));
+    let mut list = ListState::default();
+    list.move_by(2, set.len());
+    let previous = set.entries()[2].clone();
+
+    let mut refreshed = filled(3);
+    refreshed[2].score = 1001;
+    set.apply_batch("catalog".into(), refreshed);
+    list.keep_entry_after_merge(Some(&previous), set.entries());
+    assert_eq!(ids(&set), ["02", "00", "01"]);
+    assert_eq!(set.entries()[list.selected()].id, "02");
 }
 
 #[test]

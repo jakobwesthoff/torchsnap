@@ -34,7 +34,8 @@ launcher's own `InlineView`), `Note` the port's `Note`,
 The launcher keeps one batch per source. A new batch replaces the batch
 of its source, and an empty batch removes the source
 (`ResultSet::apply_batch`, `windows/launcher/results.rs`). All batches
-are merged and sorted with `compare_entries`.
+are merged and sorted with `compare_entries` (see
+[Sort comparator](#sort-comparator)).
 
 `GadgetHost::execute(entry, slot, stamp, services)` runs the
 action in `slot` of an entry. Its doc requires callers to invoke it
@@ -249,16 +250,32 @@ its footer says "Changed, press again".
 
 ## Sort comparator
 
-The key `(score DESC, source ASC, id ASC)` is implemented in:
+The host sorts each batch before it sends it:
 
-- Rust catalog phase: `cmp_sort_key`.
-- Rust fan-out phase: `cmp_sort_key`.
-- Rust prefix phase uses score-DESC only, not the full key; see the
-  comment in the prefix path for the reason.
-- `SourcedEntry::cmp_sort_key`: `commands/types.rs`.
-- The launcher: `compare_entries` in
-  `crates/torchsnap-app/src/windows/launcher/results.rs` sorts the
-  merged batches with the same key.
+- Catalog phase and fan-out phase: `(score DESC, source ASC, id ASC)`,
+  `SourcedEntry::cmp_sort_key` in `commands/types.rs`.
+- Prefix phase: score DESC only, with a stable sort, so rows of equal
+  score keep the order the gadget answered in. The frecency bonus is
+  part of the score before the sort.
+
+When a batch arrives, the launcher (`ResultSet::apply_batch`,
+`crates/torchsnap-app/src/windows/launcher/results.rs`) gives it a batch
+number, counting up per search, and each row its index in the batch. A
+batch that replaces its source, such as a `Refreshed` one, keeps the
+number of the batch it replaces; a source that was removed by an empty
+batch and sends rows again gets a new number. `compare_entries` sorts
+the merged rows by `(score DESC, source ASC, batch number ASC, index
+ASC)`. No two rows share a batch number and an index, so the order is
+total, and rows of equal score and gadget keep the host's order.
+
+Without a prefix this gives the host's order, with one difference: a
+catalog row and a query row of the same gadget with equal scores go by
+batch, not by entry id, so the catalog row comes first. Behind a prefix
+the gadget's order of equal-score rows reaches the screen.
+
+The selection the user moved stays on its row across a batch:
+`ListState::keep_entry_after_merge` finds the row again by its gadget
+and id.
 
 ## EntryStore: search-to-execute handoff
 
