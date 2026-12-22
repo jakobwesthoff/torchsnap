@@ -45,7 +45,7 @@
 //   retention timer that trims the gadget's own log table
 // - Tests on the host target with the SDK's `testing` feature:
 //   see the `tests` module at the bottom; `just test-gadget
-//   template` runs them
+//   com-example-template` runs them
 //
 // - Work that takes time as a task: `Cmd::task` runs a future,
 //   delivers its output to `update()` as a message and the
