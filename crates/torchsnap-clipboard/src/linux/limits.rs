@@ -7,8 +7,12 @@
 use std::time::{Duration, Instant};
 
 /// How long a read may wait for the next chunk. Each chunk restarts it,
-/// as Chromium does, so a large image read slowly still arrives.
-pub(crate) const READ_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+/// as Chromium does, so a large image read slowly still arrives. Firefox
+/// sends nothing until its PNG is encoded: 1.5 to 1.7 s for a 26 MB
+/// image on Debian KDE (vm-results-crate.md, "Noise image timing"),
+/// about 4 s at the 64 MiB limit, so the first chunk gets 10 s. The X11
+/// owner gives a requestor the same wait between two `INCR` chunks.
+pub(crate) const READ_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The longest one format's read may take, below Mutter's 15 s cap on a
 /// transfer.
 pub(crate) const READ_TOTAL_TIMEOUT: Duration = Duration::from_secs(12);
