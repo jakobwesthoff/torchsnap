@@ -60,9 +60,6 @@ clash never has to stay.
   others.
 - What happens to the reservation in `gadgets/bundled.toml` once the user's
   choice overrides it: whether it still holds for gadgets' own proposals.
-- What `matched_prefix` carries behind a user's prefix. One direction
-  raised: give the gadget both, the default it proposed and the prefix the
-  user set, in a type of their own, so a gadget can use either. Not decided.
 - Whether the tie rule still matters once the user can resolve a clash
   (see the relation below).
 
@@ -78,6 +75,21 @@ clash never has to stay.
   too.
 - 2026-12-17, Jakob: whether a view proposes several prefixes is decided
   later; `View::PREFIX` stays one for now.
+- 2026-12-17, Jakob: `matched_prefix` carries both prefixes, in a type of
+  its own that comes with the user-set prefixes:
+
+  ```rust
+  pub struct MatchedPrefix {
+      /// The prefix as the user typed it, as set in Settings.
+      pub typed: String,
+      /// The gadget's own proposal it stands for, one of
+      /// `Gadget::PREFIXES`; equal to `typed` while the user kept it.
+      pub proposed: String,
+  }
+  ```
+
+  `QueryRequest::matched_prefix` becomes `Option<MatchedPrefix>`. The WIT
+  record carries two fields instead of one, a change of the gadget API.
 
 ## Relations
 
