@@ -12,6 +12,8 @@ Amends [26. Version the gadget API in lockstep, declare it in the manifest and e
 
 Amends [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
+Amends [66. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0066-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md)
+
 Amends [69. Name the systems a gadget runs on in a platforms key of the manifest and cut the gadget API at 0.16](0069-name-the-systems-a-gadget-runs-on-in-a-platforms-key-of-the-manifest-and-cut-the-gadget-api-at-0-16.md)
 
 ## Context
@@ -69,6 +71,16 @@ twice, and it does not check a path against the gadget's file permissions.
 The SDK keeps `clipboard::write_text` for a plain text without marks.
 Gadgets still cannot read the clipboard. The new function takes both
 packages from 0.16 to 0.17.
+
+**The history's shortcut on Linux.** The app registers no global shortcut on
+Linux, so a keyboard shortcut of the desktop runs
+`torchsnap --trigger <gadget id>/<shortcut id>`. The option works for the
+shortcuts of every gadget. `route` (ADR 66) gets a fourth outcome for it:
+paths win over `--trigger`, and `--trigger` wins over `--show-launcher`. The
+running app does what a press of the gadget's shortcut does. A first start
+does so too, unless the welcome opened. A name that no active gadget has
+writes one console line and does nothing else. The gadget's page in Settings
+shows the command in place of the recorder.
 
 **The hand-off** runs once, while the app quits, for one second at most.
 

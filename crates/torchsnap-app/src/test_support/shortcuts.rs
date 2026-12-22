@@ -25,6 +25,8 @@ struct State {
     reads: usize,
     /// How many times `reregister` was called.
     reregisters: usize,
+    /// The gadget and the shortcut of each `trigger` call.
+    triggered: Vec<(String, String)>,
     after_next_read: Option<Hook>,
     subscribers: Vec<mpsc::UnboundedSender<()>>,
 }
@@ -102,6 +104,11 @@ impl FakeShortcuts {
         self.lock().reregisters
     }
 
+    /// The gadget and the shortcut of each trigger, in order.
+    pub fn triggered(&self) -> Vec<(String, String)> {
+        self.lock().triggered.clone()
+    }
+
     /// How many subscribers still listen.
     pub fn listening(&self) -> usize {
         self.lock()
@@ -133,6 +140,10 @@ impl ShortcutsPort for FakeShortcuts {
 
     fn reregister(&self) {
         self.lock().reregisters += 1;
+    }
+
+    fn trigger(&self, gadget: String, shortcut: String) {
+        self.lock().triggered.push((gadget, shortcut));
     }
 }
 

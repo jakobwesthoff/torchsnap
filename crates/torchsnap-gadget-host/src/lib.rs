@@ -2000,6 +2000,46 @@ impl GadgetHost {
         requests
     }
 
+    /// Does what a press of the shortcut `shortcut_id` of `gadget_id`
+    /// does, for a user who triggers it by name instead of by a registered
+    /// key. The names come from the user: one that no active gadget has
+    /// writes a console line and nothing else happens.
+    pub fn trigger_shortcut(
+        &self,
+        services: &dyn HostServices,
+        gadget_id: &str,
+        shortcut_id: &str,
+    ) {
+        let declaring = self
+            .slots
+            .iter()
+            .filter(|slot| slot.is_active() && slot.gadget.id().as_str() == gadget_id)
+            .find(|slot| {
+                let declared = slot.gadget.shortcuts();
+                declared.iter().any(|shortcut| shortcut.id == shortcut_id)
+            });
+        let Some(slot) = declaring else {
+            torchsnap_base::record!(
+                self.console,
+                Warn,
+                "shortcuts.trigger";
+                "Nothing to trigger: no active gadget \"{gadget_id}\" has a shortcut \"{shortcut_id}\""
+            );
+            return;
+        };
+        dispatch_shortcut(
+            services,
+            &self.problem_notes,
+            &self.refresh,
+            &self.console,
+            &ShortcutTarget::Gadget {
+                gadget_id: slot.gadget.id().clone(),
+                shortcut_id: shortcut_id.to_owned(),
+                owner: Arc::clone(&slot.gadget),
+            },
+        );
+    }
+
     /// The combo stored under `settings_key`, if it holds a string.
     fn stored_combo(&self, settings_key: &str) -> Option<String> {
         self.store

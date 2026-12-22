@@ -8,6 +8,8 @@ Accepted
 
 Amends [32. Drive the GPUI app over the control channel in an isolated test instance](0032-drive-the-gpui-app-over-the-control-channel-in-an-isolated-test-instance.md)
 
+Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
+
 ## Context
 
 The single instance guard ran on macOS only. On Linux a second start ran a second app.

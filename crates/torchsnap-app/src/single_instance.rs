@@ -9,11 +9,12 @@
 //! A second launch hands its argv and working directory to the first and
 //! exits 0. With paths the first instance passes them on as files to
 //! install (architecture section 5.6, step 2 and 18). With
-//! `--show-launcher` it shows the launcher. A plain second launch toggles
-//! the launcher, as the launcher shortcut does.
+//! `--show-launcher` it shows the launcher, and with `--trigger` it does
+//! what a gadget's shortcut does. A plain second launch toggles the
+//! launcher, as the launcher shortcut does.
 //!
-//! A first start puts its paths into the install queue as well, and shows
-//! the launcher for `--show-launcher` once the welcome is out of the way.
+//! A first start puts its paths into the install queue as well, and does
+//! what `--show-launcher` and `--trigger` ask for unless the welcome opened.
 //! A plain first start shows nothing: the login item, the relaunch after
 //! an update and "Restart now" all start the app that way.
 
@@ -29,12 +30,25 @@ use crate::shell::registry;
 /// The flag that asks for the launcher.
 const SHOW_LAUNCHER: &str = "--show-launcher";
 
+/// The option that triggers a gadget's shortcut. The argument after it
+/// names the shortcut as `<gadget id>/<shortcut id>`.
+const TRIGGER: &str = "--trigger";
+
+/// The command that triggers the shortcut `shortcut` of `gadget`, for a
+/// shortcut of the desktop to run.
+pub fn trigger_command(gadget: &str, shortcut: &str) -> String {
+    format!("torchsnap {TRIGGER} {gadget}/{shortcut}")
+}
+
 /// What a launch asks of the app.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LaunchAction {
     /// Archive paths to install, absolute. Paths win over a flag.
     Open(Vec<PathBuf>),
-    /// `--show-launcher`, without paths.
+    /// `--trigger`, without paths. Neither id is checked: the gadget host
+    /// knows which exist.
+    Trigger { gadget: String, shortcut: String },
+    /// `--show-launcher`, with neither of the above.
     ShowLauncher,
     /// Neither paths nor a flag the app knows.
     Toggle,
@@ -42,19 +56,32 @@ pub enum LaunchAction {
 
 /// Reads argv as the system hands it to the app. The arguments that are
 /// not flags are paths, relative ones to `cwd` because the first instance
-/// runs elsewhere. Flags the app does not know are ignored.
+/// runs elsewhere. Flags the app does not know are ignored. A `--trigger`
+/// without a complete value names a shortcut no gadget has, so it is
+/// reported like any other unknown one.
 pub fn route(launch: &ForwardedLaunch) -> LaunchAction {
     let mut paths = Vec::new();
+    let mut trigger = None;
     let mut show_launcher = false;
-    for arg in &launch.args {
+    let mut args = launch.args.iter();
+    while let Some(arg) = args.next() {
         if arg == SHOW_LAUNCHER {
             show_launcher = true;
+        } else if arg == TRIGGER {
+            let named = args.next().map(String::as_str).unwrap_or_default();
+            let (gadget, shortcut) = named.split_once('/').unwrap_or((named, ""));
+            trigger = Some(LaunchAction::Trigger {
+                gadget: gadget.to_owned(),
+                shortcut: shortcut.to_owned(),
+            });
         } else if !arg.is_empty() && !arg.starts_with('-') {
             paths.push(launch.cwd.join(Path::new(arg)));
         }
     }
     if !paths.is_empty() {
         LaunchAction::Open(paths)
+    } else if let Some(trigger) = trigger {
+        trigger
     } else if show_launcher {
         LaunchAction::ShowLauncher
     } else {
@@ -73,14 +100,17 @@ pub fn deliver(action: LaunchAction, cx: &mut App) {
 fn deliver_to(action: LaunchAction, intake: &OpenIntake, cx: &mut App) {
     match action {
         LaunchAction::Open(paths) => intake.push(paths),
+        LaunchAction::Trigger { gadget, shortcut } => {
+            crate::shortcuts::trigger(gadget, shortcut, cx);
+        }
         LaunchAction::ShowLauncher => registry::show_launcher_when_ready(cx),
         LaunchAction::Toggle => crate::welcome::toggle_launcher(cx),
     }
 }
 
-/// Does what this process's own command line asks of the launcher, in the
-/// start step after the welcome (step 21). Its paths reached the install
-/// queue in step 18.
+/// Does what this process's own command line asks for, in the start step
+/// after the welcome (step 21). Its paths reached the install queue in
+/// step 18.
 pub fn start(cx: &mut App) {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
     let launch = ForwardedLaunch {
@@ -90,11 +120,18 @@ pub fn start(cx: &mut App) {
     start_with(route(&launch), cx);
 }
 
-/// A first start shows the launcher only when asked to, and not over the
-/// welcome, which opened in the step before.
+/// A first start shows the launcher or triggers a shortcut only when asked
+/// to, and not over the welcome, which opened in the step before.
 fn start_with(action: LaunchAction, cx: &mut App) {
-    if action == LaunchAction::ShowLauncher && !crate::welcome::is_pending(cx) {
-        registry::show_launcher_when_ready(cx);
+    if crate::welcome::is_pending(cx) {
+        return;
+    }
+    match action {
+        LaunchAction::ShowLauncher => registry::show_launcher_when_ready(cx),
+        LaunchAction::Trigger { gadget, shortcut } => {
+            crate::shortcuts::trigger(gadget, shortcut, cx);
+        }
+        LaunchAction::Open(_) | LaunchAction::Toggle => {}
     }
 }
 

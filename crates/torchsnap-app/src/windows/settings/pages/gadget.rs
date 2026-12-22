@@ -9,9 +9,9 @@
 //! shell, which draws it above every gadget page, so this page does not
 //! draw one. A gadget that declares no page ends after the switch.
 //!
-//! Where the app registers no global shortcut (`Features`), the declared
-//! page shows without its `shortcut` items, since a recorded shortcut
-//! would never fire there.
+//! Where the app registers no global shortcut (`Features`), a `shortcut`
+//! item shows the command that triggers it, for a shortcut of the desktop,
+//! in place of the recorder.
 
 use std::rc::Rc;
 use torchsnap_ui::text::label::ScaleStyled;
@@ -22,11 +22,12 @@ use gpui::{
     ParentElement as _, SharedString, Styled as _, Window, div,
 };
 use serde_json::json;
-use torchsnap_base::settings::page::{Item, SettingsPage as DeclaredPage};
+use torchsnap_base::settings::page::{Item, SHORTCUT_KEY_PREFIX, SettingsPage as DeclaredPage};
 use torchsnap_builtin_gadgets::PrefixClaim;
 use torchsnap_gadget_runtime::manifest::GadgetId;
 use torchsnap_platform::MainThreadPlatform;
 use torchsnap_ui::a11y_text;
+use torchsnap_ui::controls::copy_button::CopyButton;
 use torchsnap_ui::controls::shortcut_recorder::KeySource;
 use torchsnap_ui::controls::switch::Switch;
 use torchsnap_ui::layout::row::Row;
@@ -37,9 +38,10 @@ use torchsnap_ui::theme;
 use crate::app_state::{self, AppState};
 use crate::install;
 use crate::models::gadgets::{GadgetsModel, prefix_conflict_text};
-use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec};
+use crate::shared::shortcut_section::{ShortcutSection, ShortcutSpec, desktop_command};
 use crate::shell::key_source::PlatformKeySource;
 use crate::shortcuts;
+use crate::single_instance;
 use crate::windows::settings::Settings;
 use crate::windows::settings::page_frame::SettingsPage;
 use crate::windows::settings::page_view::{PageSource, PageView, ShortcutRenderer};
@@ -113,7 +115,7 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
         if global_shortcut {
             page
         } else {
-            without_shortcuts(page)
+            with_trigger_commands(id, page)
         }
     });
     if let Some(page) = declared {
@@ -125,8 +127,13 @@ pub fn render(id: &GadgetId, window: &mut Window, cx: &mut Context<Settings>) ->
                 models.settings.clone(),
                 models.gadgets.clone(),
             ));
+            let shortcuts = if global_shortcut {
+                shortcut_renderer(gadget.clone(), cx)
+            } else {
+                command_renderer(gadget.clone())
+            };
             PageView::new(gadget.to_string(), page, source, window, cx)
-                .with_shortcut_renderer(shortcut_renderer(gadget, cx))
+                .with_shortcut_renderer(shortcuts)
         });
         column = column.child(view);
     }
@@ -266,16 +273,49 @@ fn prefix_row(
 // Shortcut items
 // =========================================================
 
-/// `page` without its `shortcut` items, and without the sections that
-/// leaves empty, which would draw as empty cards.
-fn without_shortcuts(mut page: DeclaredPage) -> DeclaredPage {
-    for section in &mut page.sections {
-        section
-            .items
-            .retain(|item| !matches!(item, Item::Shortcut { .. }));
+/// `page` with the instruction to bind the trigger command below each
+/// `shortcut` item, after what the gadget says about it.
+fn with_trigger_commands(gadget: &GadgetId, mut page: DeclaredPage) -> DeclaredPage {
+    for item in page
+        .sections
+        .iter_mut()
+        .flat_map(|section| &mut section.items)
+    {
+        if let Item::Shortcut {
+            key, description, ..
+        } = item
+        {
+            let instruction = desktop_command(&trigger_command_of(gadget, key));
+            *description = Some(match description.take() {
+                Some(own) => format!("{own}\n{instruction}"),
+                None => instruction,
+            });
+        }
     }
-    page.sections.retain(|section| !section.items.is_empty());
     page
+}
+
+/// The command that triggers the shortcut whose combo is stored under
+/// `key`.
+fn trigger_command_of(gadget: &GadgetId, key: &str) -> String {
+    let shortcut = key.strip_prefix(SHORTCUT_KEY_PREFIX).unwrap_or(key);
+    single_instance::trigger_command(gadget.as_str(), shortcut)
+}
+
+/// Draws a `shortcut` item as a button that copies its trigger command.
+fn command_renderer(gadget: GadgetId) -> ShortcutRenderer {
+    Rc::new(move |item: &Item, _: &mut Window, _: &mut App| {
+        let Item::Shortcut { key, .. } = item else {
+            return div().into_any_element();
+        };
+        CopyButton::new(
+            SharedString::from(format!("gadget-trigger-{gadget}-{key}")),
+            trigger_command_of(&gadget, key),
+            "Copy command",
+            "Copied",
+        )
+        .into_any_element()
+    })
 }
 
 fn shortcut_spec(gadget: &GadgetId, item: &Item) -> Option<ShortcutSpec> {

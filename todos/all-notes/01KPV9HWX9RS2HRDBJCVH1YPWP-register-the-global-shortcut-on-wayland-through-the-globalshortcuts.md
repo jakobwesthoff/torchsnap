@@ -33,7 +33,10 @@ backend exists.
 
 Until this lands, the global shortcut is a keyboard shortcut the user
 defines in the desktop that runs the executable; a second start toggles
-the launcher (ADR 66). Gadget shortcuts do nothing on Linux until then.
+the launcher (ADR 66). For a gadget's shortcut it runs
+`torchsnap --trigger <gadget id>/<shortcut id>` (ADR 75). The gadget's page
+in Settings shows that command in place of the recorder. The shortcuts the
+portal registers replace these commands.
 
 ## Decision
 

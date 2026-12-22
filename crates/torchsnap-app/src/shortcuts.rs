@@ -22,6 +22,15 @@ pub fn init(port: Arc<dyn ShortcutsPort>, cx: &mut App) {
     cx.set_global(Shortcuts(model));
 }
 
+/// Does what the shortcut `shortcut` of `gadget` does, for a launch with
+/// `--trigger`. Does nothing when core did not start, as then no gadget
+/// runs.
+pub fn trigger(gadget: String, shortcut: String, cx: &mut App) {
+    if let Some(shortcuts) = cx.try_global::<Shortcuts>() {
+        shortcuts.0.read(cx).port().trigger(gadget, shortcut);
+    }
+}
+
 /// The shortcuts model. Panics before start step 13, when no window that
 /// shows a shortcut can exist yet.
 pub fn model(cx: &App) -> Entity<ShortcutsModel> {

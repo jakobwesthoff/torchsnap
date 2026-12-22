@@ -437,7 +437,7 @@ pub fn start(
     };
     let launcher: Arc<dyn LauncherPort> = Arc::new(CoreLauncher::new(
         Arc::clone(&host),
-        services,
+        Arc::clone(&services),
         metadata_service.favicon_store(),
         icon_cache,
         Arc::clone(&source_registry),
@@ -471,7 +471,7 @@ pub fn start(
         host_events.clone(),
     ));
     let shortcuts: Arc<dyn ShortcutsPort> =
-        Arc::new(CoreShortcuts::new(Arc::clone(&host), host_events));
+        Arc::new(CoreShortcuts::new(Arc::clone(&host), services, host_events));
     let shutdown = CoreShutdown {
         host,
         metadata: metadata_service,

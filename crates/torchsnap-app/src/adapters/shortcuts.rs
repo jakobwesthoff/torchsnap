@@ -12,7 +12,7 @@ use futures::StreamExt as _;
 use futures::stream::BoxStream;
 use tokio::sync::broadcast;
 use torchsnap_gadget_host::GadgetHost;
-use torchsnap_gadget_services::host_api::host::HostEvent;
+use torchsnap_gadget_services::host_api::host::{HostEvent, HostServices};
 use torchsnap_gadget_services::host_api::shortcuts::ShortcutProblem;
 
 use crate::bridge::pump::{self, Broadcast};
@@ -20,13 +20,22 @@ use crate::ports::shortcuts::ShortcutsPort;
 
 pub struct CoreShortcuts {
     host: Arc<GadgetHost>,
+    services: Arc<dyn HostServices>,
     /// The host's events, as `HostServices::emit` sends them.
     events: broadcast::Sender<HostEvent>,
 }
 
 impl CoreShortcuts {
-    pub fn new(host: Arc<GadgetHost>, events: broadcast::Sender<HostEvent>) -> Self {
-        Self { host, events }
+    pub fn new(
+        host: Arc<GadgetHost>,
+        services: Arc<dyn HostServices>,
+        events: broadcast::Sender<HostEvent>,
+    ) -> Self {
+        Self {
+            host,
+            services,
+            events,
+        }
     }
 }
 
@@ -50,6 +59,15 @@ impl ShortcutsPort for CoreShortcuts {
 
     fn reregister(&self) {
         self.host.notify_shortcut_change();
+    }
+
+    /// The gadget runs on core's blocking pool, as for a pressed hotkey.
+    fn trigger(&self, gadget: String, shortcut: String) {
+        let host = Arc::clone(&self.host);
+        let services = Arc::clone(&self.services);
+        torchsnap_base::runtime::spawn_blocking(move || {
+            host.trigger_shortcut(&*services, &gadget, &shortcut);
+        });
     }
 }
 

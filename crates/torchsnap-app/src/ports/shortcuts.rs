@@ -2,8 +2,9 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! `ShortcutsPort`, the shortcuts model's way into core's record of why
-//! global shortcuts are not registered.
+//! `ShortcutsPort`, the way into core's record of why global shortcuts are
+//! not registered, and to the gadgets' shortcuts for a launch that triggers
+//! one.
 
 use std::collections::BTreeMap;
 
@@ -26,4 +27,8 @@ pub trait ShortcutsPort: Send + Sync + 'static {
     /// Asks the host to register the shortcuts again and judge them anew.
     /// The outcome arrives through `changes`.
     fn reregister(&self);
+
+    /// Does what a press of the shortcut `shortcut` of `gadget` does,
+    /// without waiting for it. A name no running gadget has is only logged.
+    fn trigger(&self, gadget: String, shortcut: String);
 }

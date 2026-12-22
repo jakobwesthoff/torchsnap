@@ -191,7 +191,7 @@ fn a_shortcut_without_a_problem_shows_no_sentence(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn without_a_global_shortcut_the_page_has_no_shortcut_item(cx: &mut TestAppContext) {
+fn without_a_global_shortcut_the_page_copies_the_command_that_triggers_it(cx: &mut TestAppContext) {
     let problem = ShortcutProblem::TakenBy {
         label: "Launcher".to_owned(),
     };
@@ -199,88 +199,63 @@ fn without_a_global_shortcut_the_page_has_no_shortcut_item(cx: &mut TestAppConte
         global_shortcut: false,
         ..Features::ALL
     };
-    let (store, _) = app_on(features, &[(SHORTCUT_KEY, problem)], cx);
+    app_on(features, &[(SHORTCUT_KEY, problem)], cx);
     let mut cx = open_at(cx, "calculator");
     assert!(
         cx.debug_bounds("gadget-shortcut-calculator-shortcut.open-problem-slot")
-            .is_none()
+            .is_none(),
+        "no recorder, so no problem of one"
     );
-    // The switch is the page's only item left.
-    assert!(cx.debug_bounds("control-0-1").is_none());
-    let toggle = cx.debug_bounds("control-0-0").expect("the declared switch");
-    cx.simulate_click(toggle.center(), Modifiers::none());
-    settle(&mut cx);
+
+    let copy = cx.debug_bounds("copy-idle").expect("the copy button");
+    cx.simulate_click(copy.center(), Modifiers::none());
+
     assert_eq!(
-        store.stored("gadgets.calculator.scientific"),
-        Some(json!(true))
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some("torchsnap --trigger calculator/open".to_owned())
     );
 }
 
-fn shortcut_item(key: &str) -> Item {
-    Item::Shortcut {
-        key: key.to_owned(),
-        label: key.to_owned(),
-        description: None,
-    }
-}
-
-fn toggle_item(key: &str) -> Item {
-    Item::Toggle {
-        key: key.to_owned(),
-        label: key.to_owned(),
-        description: None,
-        enabled_when: Vec::new(),
-    }
+#[gpui::test]
+fn with_a_global_shortcut_the_page_shows_no_command(cx: &mut TestAppContext) {
+    app(&[], cx);
+    let mut cx = open_at(cx, "calculator");
+    assert!(cx.debug_bounds("copy-idle").is_none());
 }
 
 #[test]
-fn without_shortcuts_drops_the_shortcut_items_and_keeps_the_rest_in_order() {
+fn the_instruction_follows_what_the_gadget_says_about_its_shortcut() {
+    let shortcut = |description: Option<&str>| Item::Shortcut {
+        key: "shortcut.open".to_owned(),
+        label: "Open".to_owned(),
+        description: description.map(str::to_owned),
+    };
+    let toggle = Item::Toggle {
+        key: "scientific".to_owned(),
+        label: "Scientific mode".to_owned(),
+        description: None,
+        enabled_when: Vec::new(),
+    };
     let page = SettingsPage {
         sections: vec![PageSection {
             title: Some("Keys".to_owned()),
-            items: vec![
-                toggle_item("first"),
-                shortcut_item("open"),
-                toggle_item("second"),
-            ],
+            items: vec![shortcut(None), shortcut(Some("Shows it.")), toggle.clone()],
         }],
     };
-    let shown = without_shortcuts(page);
+
+    let shown = with_trigger_commands(&gid("calculator"), page);
+
+    let instruction = "Add a custom shortcut in your desktop's keyboard settings \
+                       that runs this command: torchsnap --trigger calculator/open";
     assert_eq!(
         shown.sections,
         vec![PageSection {
             title: Some("Keys".to_owned()),
-            items: vec![toggle_item("first"), toggle_item("second")],
-        }]
-    );
-}
-
-/// A section left without items would draw an empty card, with its title
-/// above when it has one.
-#[test]
-fn without_shortcuts_drops_a_section_that_held_only_shortcuts() {
-    let page = SettingsPage {
-        sections: vec![
-            PageSection {
-                title: None,
-                items: vec![shortcut_item("open")],
-            },
-            PageSection {
-                title: Some("Keys".to_owned()),
-                items: vec![shortcut_item("close"), shortcut_item("paste")],
-            },
-            PageSection {
-                title: None,
-                items: vec![toggle_item("scientific")],
-            },
-        ],
-    };
-    let shown = without_shortcuts(page);
-    assert_eq!(
-        shown.sections,
-        vec![PageSection {
-            title: None,
-            items: vec![toggle_item("scientific")],
+            items: vec![
+                shortcut(Some(instruction)),
+                shortcut(Some(&format!("Shows it.\n{instruction}"))),
+                toggle,
+            ],
         }]
     );
 }

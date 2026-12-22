@@ -529,6 +529,11 @@ shortcuts the system holds. Shortcuts that didn't change since the last
 answered round keep their state, and changed ones show the failure. The
 reactor then tries once more.
 
+On Linux the app registers no shortcuts. There a keyboard shortcut of the
+desktop runs `torchsnap --trigger <gadget id>/<shortcut id>`, and
+`GadgetHost::trigger_shortcut` does what a key press does: it looks for the
+shortcut among the active gadgets and hands it to `dispatch_shortcut`.
+
 ## Settings page calls
 
 A gadget's settings page can show rows the gadget computes, the `stats`

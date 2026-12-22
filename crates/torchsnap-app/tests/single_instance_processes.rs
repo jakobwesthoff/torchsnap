@@ -50,6 +50,9 @@ fn helper_primary() {
     }
     assert_eq!(single_instance::guard(), None, "the first start is primary");
     attach(|launch| match single_instance::route(&launch) {
+        LaunchAction::Trigger { gadget, shortcut } => {
+            println!("action: trigger {gadget} {shortcut}");
+        }
         LaunchAction::ShowLauncher => println!("action: show-launcher"),
         LaunchAction::Toggle => println!("action: toggle"),
         LaunchAction::Open(paths) => println!("action: open {paths:?}"),
@@ -205,6 +208,15 @@ fn a_second_start_forwards_to_the_first_and_exits_zero() {
     assert_eq!(
         next_line_with(&mut output, "action:"),
         "action: show-launcher"
+    );
+
+    let with_a_trigger = helper("secondary", &profile.0, "--trigger calculator/open")
+        .output()
+        .expect("the secondary runs");
+    assert_eq!(with_a_trigger.status.code(), Some(0));
+    assert_eq!(
+        next_line_with(&mut output, "action:"),
+        "action: trigger calculator open"
     );
 
     primary.kill().expect("the primary ends");

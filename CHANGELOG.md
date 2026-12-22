@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on Wayland. What a password manager such as KeePassXC marks as secret
   stays out. Turn the Clipboard gadget off in Settings if you don't want
   a history.
+- On Linux, a keyboard shortcut of the desktop can trigger a gadget's
+  shortcut: `torchsnap --trigger <gadget id>/<shortcut id>`, such as
+  `torchsnap --trigger app-torchsnap-clipboard-manager/open-clipboard`
+  for the clipboard history. The gadget's page in Settings shows the
+  command and copies it.
 - On Linux, content copied from Torchsnap stays available after
   Torchsnap quits, where the desktop has a clipboard manager that takes
   it over.

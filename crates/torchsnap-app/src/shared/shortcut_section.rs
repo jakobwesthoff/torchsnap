@@ -38,6 +38,16 @@ use crate::models::shortcuts::ShortcutsModel;
 pub const DESKTOP_SHORTCUT: &str = "Add a custom shortcut in your desktop's keyboard settings \
     that runs torchsnap. The shortcut opens the launcher, and pressing it again closes it.";
 
+/// How to give a gadget's shortcut a key where the app registers no global
+/// shortcut: a shortcut of the desktop runs `command`. The gadget's page
+/// shows it in place of the recorder.
+pub fn desktop_command(command: &str) -> String {
+    format!(
+        "Add a custom shortcut in your desktop's keyboard settings that runs this command: \
+         {command}"
+    )
+}
+
 /// The wording of every shortcut recorder: what a recording asks for and
 /// how the recorder names itself to a screen reader.
 pub fn recorder_text() -> RecorderText {

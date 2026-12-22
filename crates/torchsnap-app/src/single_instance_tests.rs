@@ -9,6 +9,7 @@ use torchsnap_platform::fake::Fake;
 
 use super::*;
 use crate::shell::registry::{self, LauncherControl};
+use crate::test_support::shortcuts::FakeShortcuts;
 
 fn launch(args: &[&str]) -> ForwardedLaunch {
     ForwardedLaunch {
@@ -60,6 +61,64 @@ fn the_show_launcher_flag_shows_the_launcher() {
 fn paths_win_over_the_show_launcher_flag() {
     assert_eq!(
         route(&launch(&["--show-launcher", "a.tgz"])),
+        LaunchAction::Open(vec![PathBuf::from("/work/dir/a.tgz")])
+    );
+}
+
+fn trigger(gadget: &str, shortcut: &str) -> LaunchAction {
+    LaunchAction::Trigger {
+        gadget: gadget.to_owned(),
+        shortcut: shortcut.to_owned(),
+    }
+}
+
+#[test]
+fn the_trigger_option_names_a_gadget_and_its_shortcut() {
+    assert_eq!(
+        route(&launch(&[
+            "--trigger",
+            "app-torchsnap-clipboard-manager/open-clipboard"
+        ])),
+        trigger("app-torchsnap-clipboard-manager", "open-clipboard")
+    );
+}
+
+#[test]
+fn the_command_settings_show_triggers_the_shortcut_it_was_made_for() {
+    let command = trigger_command("calculator", "open");
+    let (program, args) = command.split_once(' ').expect("the command has arguments");
+
+    assert_eq!(program, "torchsnap");
+    assert_eq!(
+        route(&launch(&args.split(' ').collect::<Vec<_>>())),
+        trigger("calculator", "open")
+    );
+}
+
+/// The gadget host reports each of these as an unknown shortcut.
+#[test]
+fn an_incomplete_trigger_does_not_toggle_the_launcher() {
+    for (args, expected) in [
+        (vec!["--trigger"], trigger("", "")),
+        (vec!["--trigger", "calculator"], trigger("calculator", "")),
+        (vec!["--trigger", "a/b/c"], trigger("a", "b/c")),
+    ] {
+        assert_eq!(route(&launch(&args)), expected, "{args:?}");
+    }
+}
+
+#[test]
+fn a_trigger_wins_over_the_show_launcher_flag_and_paths_win_over_a_trigger() {
+    assert_eq!(
+        route(&launch(&[
+            "--show-launcher",
+            "--trigger",
+            "calculator/open"
+        ])),
+        trigger("calculator", "open")
+    );
+    assert_eq!(
+        route(&launch(&["--trigger", "calculator/open", "a.tgz"])),
         LaunchAction::Open(vec![PathBuf::from("/work/dir/a.tgz")])
     );
 }
@@ -123,6 +182,52 @@ fn a_forwarded_show_launcher_flag_shows_the_launcher(cx: &mut TestAppContext) {
     cx.update(|cx| deliver_to(LaunchAction::ShowLauncher, &OpenIntake::default(), cx));
     cx.update(|cx| deliver_to(LaunchAction::ShowLauncher, &OpenIntake::default(), cx));
     assert_eq!((SHOWN.get(), TOGGLED.get()), (2, 0));
+}
+
+/// The shortcuts model over a fake that keeps the triggers.
+fn provide_shortcuts(cx: &mut TestAppContext) -> std::sync::Arc<FakeShortcuts> {
+    let shortcuts = FakeShortcuts::new([]);
+    let port = shortcuts.clone();
+    cx.update(|cx| crate::shortcuts::init(port, cx));
+    shortcuts
+}
+
+#[gpui::test]
+fn a_forwarded_trigger_reaches_the_gadgets_and_leaves_the_launcher_alone(cx: &mut TestAppContext) {
+    app_with_counting_launcher(false, cx);
+    let shortcuts = provide_shortcuts(cx);
+
+    cx.update(|cx| deliver_to(trigger("calculator", "open"), &OpenIntake::default(), cx));
+
+    assert_eq!(
+        shortcuts.triggered(),
+        [("calculator".to_owned(), "open".to_owned())]
+    );
+    assert_eq!((SHOWN.get(), TOGGLED.get()), (0, 0));
+}
+
+/// The app of a failed start shows its alert without the models.
+#[gpui::test]
+fn a_trigger_before_core_started_does_nothing(cx: &mut TestAppContext) {
+    app_with_counting_launcher(false, cx);
+    cx.update(|cx| deliver_to(trigger("calculator", "open"), &OpenIntake::default(), cx));
+    assert_eq!((SHOWN.get(), TOGGLED.get()), (0, 0));
+}
+
+#[gpui::test]
+fn a_first_start_triggers_the_shortcut_unless_the_welcome_opened(cx: &mut TestAppContext) {
+    for (welcome_pending, expected) in [(false, 1), (true, 0)] {
+        app_with_counting_launcher(welcome_pending, cx);
+        let shortcuts = provide_shortcuts(cx);
+
+        cx.update(|cx| start_with(trigger("calculator", "open"), cx));
+
+        assert_eq!(
+            shortcuts.triggered().len(),
+            expected,
+            "welcome pending: {welcome_pending}"
+        );
+    }
 }
 
 #[gpui::test]

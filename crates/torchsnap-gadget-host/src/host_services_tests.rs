@@ -4281,6 +4281,71 @@ fn a_gadget_shortcut_without_effects_leaves_the_launcher_alone() {
     assert_eq!(records.len(), 0, "{records:#?}");
 }
 
+/// A host with one [`ShortcutGadget`], whose shortcut opens a view, and
+/// the console of that host.
+fn fixture_with_a_shortcut() -> (Fixture, Collector) {
+    let mut fixture = fixture();
+    fixture.add_gadget(Arc::new(ShortcutGadget {
+        id: gid("things"),
+        on_press: Mutex::new(Some(outcome_of(vec![open_view("main")]))),
+    }));
+    let collector = Collector::new(true);
+    fixture.host.set_console(collector.log());
+    (fixture, collector)
+}
+
+fn trigger_lines(collector: &Collector) -> Vec<Arc<torchsnap_base::console::Record>> {
+    let mut records = collector.records();
+    records.retain(|record| record.target == "shortcuts.trigger");
+    records
+}
+
+#[test]
+fn a_shortcut_triggered_by_name_does_what_its_key_press_does() {
+    let (fixture, collector) = fixture_with_a_shortcut();
+
+    fixture
+        .host
+        .trigger_shortcut(&*fixture.services(), "things", "open");
+
+    assert_eq!(
+        fixture.services.calls(),
+        ["show_view things main None None"]
+    );
+    assert!(trigger_lines(&collector).is_empty());
+}
+
+#[test]
+fn a_name_no_active_gadget_has_is_reported_once_and_does_nothing() {
+    let unknown = |gadget: &str, shortcut: &str, active: bool| {
+        let (fixture, collector) = fixture_with_a_shortcut();
+        fixture.host.slots[0]
+            .enabled
+            .store(active, Ordering::Relaxed);
+        fixture
+            .host
+            .trigger_shortcut(&*fixture.services(), gadget, shortcut);
+        assert!(fixture.services.calls().is_empty());
+        let records = trigger_lines(&collector);
+        assert_eq!(records.len(), 1, "{records:#?}");
+        assert_eq!(records[0].level, torchsnap_base::console::Level::Warn);
+        records[0].message.clone()
+    };
+
+    assert_eq!(
+        unknown("others", "open", true),
+        r#"Nothing to trigger: no active gadget "others" has a shortcut "open""#
+    );
+    assert_eq!(
+        unknown("things", "close", true),
+        r#"Nothing to trigger: no active gadget "things" has a shortcut "close""#
+    );
+    assert_eq!(
+        unknown("things", "open", false),
+        r#"Nothing to trigger: no active gadget "things" has a shortcut "open""#
+    );
+}
+
 #[test]
 fn a_gadget_shortcut_carries_out_the_host_effect_its_outcome_asks_for() {
     for (outcome, effect) in [
