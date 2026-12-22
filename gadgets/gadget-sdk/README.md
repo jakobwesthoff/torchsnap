@@ -1,67 +1,85 @@
 # torchsnap-gadget-sdk
 
-What a gadget crate depends on. It owns the `wit_bindgen::generate!` call
-for the gadget world, so each gadget does not rebuild the same bindings,
-and it wraps the host services in plain Rust modules.
+This crate is a library that makes writing a gadget in Rust much
+easier. With it, a gadget implements one trait, calls the host's
+services through ordinary Rust functions, and tests itself without the
+app. The SDK also holds the contract between gadgets and Torchsnap, the
+WIT files that say which calls exist in each direction. Strictly, a
+gadget could do without the SDK and implement that contract itself.
+You'll end up here when you change what a gadget can ask Torchsnap to
+do, or how a gadget is written.
 
-## How it works
+## How it fits together
 
-A gadget is a `cdylib` that builds to a WASM component. It implements the
-`Gadget` trait on the type that holds its state: `start` builds the value,
-the SDK keeps it while the host has the gadget enabled and hands it to
-every call, and `stop` takes it back. `define_gadget!` then exports the
-component's interfaces by forwarding each call to that value.
+The contract lives in `wit/`. `wit/torchsnap-gadget.wit` describes the
+gadget's side: what Torchsnap calls in a gadget, such as a search or an
+event, and what a gadget sends back. `wit/deps/host/host.wit` describes
+the host's side: the services a gadget may call, such as the clipboard,
+HTTP or its database. The SDK generates the Rust bindings for both once,
+so a gadget doesn't build them again.
 
-The host services are modules: `settings`, `sql_storage`, `clipboard`,
-`opener`, `http`, `command`, `filesystem`, `frecency`, `time`,
-`website_metadata`, `logging` and more. `use
-torchsnap_gadget_sdk::prelude::*;` brings in all of them with the traits
-and types a gadget needs. A service works only when `manifest.toml` grants
-its permission.
+A gadget never sees those bindings. It implements the `Gadget` trait on
+the type that holds its state, and `define_gadget!` connects that type
+to the contract. `start` creates the state, the SDK keeps it while the
+gadget is enabled and passes it to every call, and `stop` takes it back.
+The answers a gadget gives, its rows and views, are types from
+`torchsnap-gadget-ui`, which the SDK re-exports.
 
-The SDK builds against `wasm32-wasip2`, which `gadgets/.cargo/config.toml`
-sets as the default target.
+To call the host, a gadget uses the SDK's service modules, such as
+`clipboard`, `http` or `sql_storage`. Each one wraps the generated calls
+of one service in plain Rust functions, so the gadget doesn't touch the
+bindings here either. Most services answer only when the gadget's
+manifest grants their permission.
+`use torchsnap_gadget_sdk::prelude::*;` brings the trait, the service
+modules and the rest of what a gadget usually needs into scope.
 
-## Getting started
+Some of these calls take time, such as an HTTP request or a pause with
+`time::sleep`. A gadget has one thread and no timers of its own, so it
+can't wait for them where it is. These calls are `async` functions
+instead, and a gadget awaits them inside a task (`Cmd::task`). The SDK's
+small executor runs the task and polls it again whenever the host
+reports that a request it waits on has finished.
 
-1. Copy `gadgets/template/` to any directory. It shows each part below
-   working, and its README lists the setup: the SDK as a git dependency
-   at a Torchsnap release tag, the `wasm32-wasip2` target and the
-   packaging tool.
+The `testing` feature replaces the host with fakes. A gadget turns it on
+in its `[dev-dependencies]`, and its tests then run on your own machine.
+The fakes read the gadget's manifest with the host's own parser and
+check its SQL and its UI with the host's own rules, so a test fails
+where the app would refuse.
 
-2. Implement `Gadget` and export it.
+## Making a change
 
-   ```rust
-   use torchsnap_gadget_sdk::prelude::*;
+> [!IMPORTANT]
+> Every change to the WIT files changes the gadget API, and the version
+> in both packages has to go up with it. `just test` compares the
+> contract with the last release, and
+> [released-api/README.md](../released-api/README.md#changing-the-gadget-api)
+> explains what counts as a break.
 
-   impl Gadget for TemplatePlugin {
-       type Msg = Command;
-       const PREFIXES: &'static [&'static str] = &["tpl:"];
+To add a host service, or a call to one, start in
+`wit/deps/host/host.wit`. Then give it a module in `src/` that wraps the
+generated call, and a fake in `src/testing/host.rs` so gadget tests can
+use it. The host's side lives in
+`crates/torchsnap-gadget-runtime/src/runtime/host/`, mostly one file
+per service. A service that needs a permission also needs it in the
+manifest rules of `gadget-manifest`.
 
-       fn start(_ctx: StartContext) -> Result<(Self, Cmd<Command>), String> {
-           Ok((TemplatePlugin { settled: None }, Cmd::none()))
-       }
-   }
+To change what a gadget implements, look at `src/gadget.rs` for the
+`Gadget` trait and at `define_gadget!` in `src/lib.rs`, which forwards
+every call of the contract to it.
 
-   define_gadget!(TemplatePlugin);
-   ```
+To change how tasks run, look at `src/executor.rs`. Its module comment
+explains the two rules that keep it sound.
 
-3. Test on the host target. The `testing` feature answers every host
-   service from native fakes, and reads your `manifest.toml` with the
-   host's own parser. Turn it on in the gadget's `[dev-dependencies]`.
+## Tests
 
-   ```toml
-   torchsnap-gadget-sdk = { git = "https://github.com/jakobwesthoff/torchsnap", tag = "v0.17.0", features = ["testing"] }
-   ```
+`just test-gadget gadget-sdk` runs the SDK's own tests on your machine's
+target. They use the same fakes a gadget's tests use, so they cover the
+`testing` feature as well. The tests sit next to the modules, in
+`*_tests.rs` files.
 
-   ```rust
-   let gadget = testing::start::<TemplatePlugin>().expect("the template starts");
-   assert!(testing::query(&gadget, "hello").0.is_nothing());
-   ```
+## Further reading
 
-## Where to look next
-
-- `src/lib.rs`: the exports, the prelude and `define_gadget!`.
-- `src/testing/`: the fakes and the driver (`start`, `query`, `update`,
-  `stats`, `tick`).
-- `docs/api/gadget-development.md`: the guide, with every host API.
+- [docs/api/gadget-development.md](../../docs/api/gadget-development.md)
+  is the guide for gadget authors, with every host API.
+- [template/README.md](../template/README.md) starts a new gadget with
+  the SDK.

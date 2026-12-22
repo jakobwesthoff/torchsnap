@@ -1,97 +1,93 @@
 # The released gadget API
 
-This directory holds the gadget API as the last release shipped it. Every
-`just test` compares the live contract with it
-(`crates/torchsnap-gadget-host/tests/api_compatibility`), so a change that breaks
-a gadget built for the release is refused, or accepted on purpose in
-`accepted-breaks.toml`. Before 1.0 a new minor is a hard cut, which needs
-no entries (see "A new minor before 1.0").
+This directory holds the gadget API as the last release shipped it: the
+WIT files, the manifest schema, and the manifests of every gadget and
+test fixture at that time. Users keep gadgets installed across updates,
+so a gadget built for one release should keep loading in the next. The
+copy here is what lets the tests notice when a change would stop that.
+You'll end up here when `just test` refuses a change to the gadget API.
 
-| Path | What it holds |
-|---|---|
-| `wit/` | a copy of `gadgets/gadget-sdk/wit/`, both packages |
-| `manifest-schema.json` | a copy of `gadgets/gadget-manifest/manifest-schema.json` |
-| `manifests/` | a corpus: the manifest of every gadget and every test fixture, and `all-keys.toml` |
-| `accepted-breaks.toml` | the breaks made on purpose |
+## How it fits together
 
-The copy is the seed until the first release from this branch ships: the
-contract at version 0.10.0, as the commit that added this directory had it.
-`just api-snapshot` replaces `wit/`, `manifest-schema.json` and `manifests/`
-with the live ones. It leaves this README and the list alone, and refuses when
-the live contract breaks the copy without an entry in the list.
+Every `just test` compares the live contract with this copy, in
+`crates/torchsnap-gadget-host/tests/api_compatibility`. A change that an
+old gadget would notice is a break, and the test fails on it. A break
+you make on purpose goes into `accepted-breaks.toml` with its reason.
+
+Before 1.0 the rules are looser. At 0.x, Torchsnap only loads a gadget
+built for its own minor version, so a new minor already refuses every
+gadget of the previous one. A new minor before 1.0 is therefore a clean
+cut, and the check asks for no entries across it. An entry left over
+against the release before the cut fails, so remove it.
+
+The copy changes only with a release. The release commit runs
+`just api-snapshot`, which copies the live contract here, and
+`release-build` refuses to build when the copy and the live contract
+differ.
+
+## What counts as a break
+
+When the check fails, it lists each break it found as a finding: the
+rule the change breaks and the path of the item, such as
+`R3 torchsnap:host/clipboard/clipboard-error`. The rules are these:
+
+- `R1`: an interface is gone.
+- `R2`: a function is gone or has another signature.
+- `R3`: a named type is gone or has another shape. A type is compared
+  with the interface that defines it.
+- `R4`: an interface that gadgets export gained a function. The host
+  looks up every function of such an interface when it loads a gadget,
+  so a gadget built before the function stops loading. Grow an export
+  with a new interface instead.
+- `R5`: the world lost an import or an export.
+- `R6`: the versions.
+  - `R6a`: the two WIT packages carry different versions.
+  - `R6b`: the live version is below the released one.
+  - `R6c`: the contract changed, and the version stayed the same.
+  - `R6 major`: the live version has another major, such as 1.0 after
+    0.x.
+- `M1` to `M4`: the manifest schema may only grow in ways an old
+  manifest doesn't notice, and every manifest in the corpus still
+  parses.
 
 ## Changing the gadget API
 
-### What counts as a break
+> [!IMPORTANT]
+> Every change to the WIT files or the manifest schema needs a higher
+> `major.minor` in both WIT packages, even an addition. The check
+> enforces this as rule `R6`.
 
-The check names a finding as `<rule> <path>`, for example
-`R3 torchsnap:host/clipboard/clipboard-error`.
+If your change only adds something, raise the minor version and you're
+done.
 
-- `R1` an interface is gone. `R2` a function is gone or has another
-  signature. `R3` a named type is gone or has another shape. A type is
-  compared with the interface that defines it, so a `use` that points at
-  another interface's type of the same name is a change.
-- `R4` an interface the world exports has a function the release lacks. The
-  host looks up every function of an exported interface when it loads a
-  gadget, so a gadget built before the function stops loading. Growth
-  of an export is a new export interface.
-- `R5` the world lost an import or an export.
-- `R6` the versions: both WIT packages carry one `major.minor`, the live
-  one is not below the released one, and any change of the WIT or the
-  manifest schema comes with a higher `major.minor`. A
-  new major is the finding `R6 major`.
-- `M1` to `M4` the manifest schema may only grow in ways an old manifest
-  does not notice, and every manifest of the corpus still parses with the
-  current parser.
+If it breaks something and the copy is at 0.x, raise the minor version.
+The check then treats it as a clean cut and asks for no entries. The
+step to 1.0 is the one exception. Its finding `R6 major` needs an
+entry, which declares the new major version on purpose.
 
-An addition that passes the check still needs a higher minor.
-
-### A new minor before 1.0
-
-At 0.x the runtime matches an import of a package only to the same minor,
-so every new minor refuses all gadgets of the previous one. Before 1.0 a
-new minor is therefore a hard cut: when the released copy is at 0.x and the
-live contract at another `major.minor`, the check asks for no entries.
-
-- `R1` to `R5` and `M1` to `M4` are not reported across the cut.
-- The version rules (`R6`) still hold, and `R6 major`, the declaration of
-  1.0, still takes its entry.
-- An entry against the release the cut leaves fails, `R6 major` aside:
-  remove it.
-
-Structural breaks need entries within one minor, for a patch release, and
-from 1.0 on.
-
-### The list of accepted breaks
-
-One entry per item:
+If it breaks something within one minor version, for a patch release,
+add one entry per finding to `accepted-breaks.toml`:
 
 ```toml
 [[break]]
-released = "0.12.0"                              # the release the break is made against
+released = "0.16.0"                              # the release the break is made against
 finding = "R2 torchsnap:gadget/query/answer"     # one item, as the check names it
 reason = "why the break is worth it"
 ```
 
-- An entry accepts the finding with the same rule whose path is the entry's
-  or starts with the entry's path and a `/`.
-- It names the item its rule reports on, at least: the interface for `R1`
-  and `R4`, the function for `R2`, the named type for `R3`, the world item
-  for `R5`, the key path for `M1` to `M3` and
-  the manifest file for `M4`. A package or an interface cannot be accepted
-  wholesale.
-- An entry for the released version that accepts no finding is stale and
-  fails.
-- A version rule is met by a bump and cannot be accepted. `R6 major` can,
-  against a release before 1.0 (the declaration of 1.0).
-- An entry against a release from 1.0 on fails: from there a break is a new
-  major, which first changes this guard.
-- Entries against older versions stay as history.
+An entry covers the finding it names and everything below that path.
+It has to name at least the item its rule reports on, so a whole package
+or interface can't be accepted at once. An entry that accepts nothing is
+stale, and the check fails on it. Entries against older releases stay as
+history.
 
-### The release
+From 1.0 on, a break means a new major version. The check refuses
+entries against a 1.x release, so that step starts with changing the
+check itself.
 
-The release commit runs `just api-snapshot` and commits the result with the
-version bump. `release-build` refuses a copy that differs from the live
-contract, and checks the live contract against the copy the previous tag
-shipped. A tag from before this directory existed has none, so the check
-reads the copy of the commit that added this directory instead.
+## Further reading
+
+- `crates/torchsnap-gadget-host/tests/api_compatibility` holds the check
+  and its rules in code.
+- "Making a release" in [docs/releasing.md](../../docs/releasing.md#making-a-release)
+  lists the snapshot among the steps of a release.
