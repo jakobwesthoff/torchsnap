@@ -35,6 +35,6 @@ fn no_outcome_by_the_deadline_times_out() {
     let shared = OwnerShared::new();
     assert!(matches!(
         shared.wait_for_outcome(Instant::now() + Duration::from_millis(20)),
-        Err(ClipboardError::TimedOut)
+        Err(ClipboardError::X11OwnerTimedOut)
     ));
 }

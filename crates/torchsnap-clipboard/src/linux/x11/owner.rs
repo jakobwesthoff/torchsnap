@@ -176,7 +176,7 @@ impl OwnerShared {
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(ClipboardError::TimedOut);
+                return Err(ClipboardError::X11OwnerTimedOut);
             }
             state = self
                 .changed

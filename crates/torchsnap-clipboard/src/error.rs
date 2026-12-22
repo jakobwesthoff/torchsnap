@@ -12,8 +12,6 @@ pub enum ClipboardError {
     NothingToWrite,
     #[error("start a clipboard thread")]
     ThreadStart(#[source] std::io::Error),
-    #[error("the X11 clipboard owner thread did not finish in time")]
-    TimedOut,
 
     #[cfg(target_os = "linux")]
     #[error("connect to the X server")]
@@ -27,6 +25,9 @@ pub enum ClipboardError {
     #[cfg(target_os = "linux")]
     #[error("the X11 clipboard owner thread ended")]
     X11OwnerEnded,
+    #[cfg(target_os = "linux")]
+    #[error("the X11 clipboard owner thread did not finish in time")]
+    X11OwnerTimedOut,
     #[cfg(target_os = "linux")]
     #[error("the compositor offers no data-control clipboard")]
     DataControlUnavailable(#[source] wl_clipboard_rs::paste::Error),
