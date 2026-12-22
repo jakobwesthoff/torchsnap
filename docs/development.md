@@ -268,70 +268,55 @@ might want that didn't come up above:
 
 ## The crates
 
-The root workspace has 17 members: 15 crates under `crates/` and two
-tools, `tools/cargo-torchsnap` and `tools/sign-update`. They depend on six
-crates of `gadgets/`, a second workspace with its own lockfile. The
-fixture crates in `crates/torchsnap-gadget-runtime/tests/fixtures` are
-standalone wasm crates, each with a `[workspace]` of its own. ADR 0033
-sets the split and its layering.
+The app is one Cargo workspace at the repository root. Its members are
+the crates under `crates/` and two tools, `tools/cargo-torchsnap` and
+`tools/sign-update`. They also depend on a few crates in `gadgets/`, the
+second workspace, which the host and the gadgets share. This section
+shows how the crates fit together and which rules keep them apart.
 
 ### What depends on what
 
-![The crates of the root workspace in bands by role, with the crates of gadgets/ they depend on](development/crates.svg)
+![The crates of the root workspace in layers, with the crates of gadgets/ they depend on](development/crates.svg)
 
-An arrow points from a crate to a crate it depends on. The bands group
-the crates by role: the app, the gadget host, the foundation, the crates
-of `gadgets/` that host and gadgets share, and the tools. The picture
-counts normal dependencies only, resolved for `aarch64-apple-darwin`, as
-the architecture test does. An arrow that a longer path implies is left
-out: the app depends on `torchsnap-base` directly, but the picture draws
-no arrow from `app` to `base`, since `app` reaches it through
-`gadget-host`. `CORE_FAMILY_LAYERS` (below) lists the direct dependencies
-each crate of the host logic may have.
+The picture shows the crates in layers by role: the app on top, the
+gadget host below it, the foundation under that, the crates of
+`gadgets/` that host and gadgets share, and the tools beside them. An
+arrow points from a crate to one it depends on. Arrows that a longer
+path already implies are left out, so the picture draws no arrow from
+the app to `torchsnap-base`, which the app reaches through
+`torchsnap-gadget-host`. Only normal dependencies count, as in the
+architecture test below.
 
 `just docs-crate-pictures` redraws the picture from `cargo metadata`. It
-needs Graphviz (`dot`). Run it after a crate or a dependency between
-crates changed and commit what it writes to `docs/development/`. A new
-member of the root workspace needs a band and a line in `CRATES` of
-`tools/draw-crates`; `just test-tools` fails until it has them. Graphviz
-places each crate in its band below the crates it depends on. The SVG
-embeds the Inter subsets of `docs/development/fonts/` (SIL Open Font
-License, `Inter-OFL.txt` there), so it shows the same text without Inter
-installed.
+needs Graphviz (`dot`). Run it after you add a crate or change a
+dependency between crates, and commit what it writes to
+`docs/development/`. A new member of the root workspace needs a layer
+and a line in `CRATES` of `tools/draw-crates`, and `just test-tools`
+fails until it has them. The SVG carries its own subset of Inter
+(`docs/development/fonts/`), so it shows the same text on a machine
+without the font.
 
 ### What each crate holds
 
-| Crate | Holds | A crate of its own because |
-|-------|-------|----------------------------|
-| `torchsnap-base` | Error chains, best-effort helpers, panic marks, paths, app directories, bounded file reads, text search, the runtime handle. `console`: the dev console and log file records, `Log`, `record!`, the collector. `settings`: the store behind `settings.json`, the typed keys, the change notifier. `helper`: helper processes, their protocol and their supervisor. | It is the bottom layer of the host logic and depends on no other crate of it, so every crate above can use it, the leaves too. |
-| `torchsnap-storage` | Sharded file storage, SQLite storage and the guarded database of a gadget (`GuestDatabase`). | It is the layer above `base`. It and `gadget-sql` are the only crates that link `rusqlite`. |
-| `torchsnap-gadget-services` | What the host gives a gadget. `host_api`: the contract with the gadgets (the `Gadget` trait, commands, views, host services, frecency, status notes). `images`: decode pool, icon cache, application icons. `network`: the guarded HTTP client, website metadata. `gadget_source`: a gadget's files and path safety. `caps`: the capabilities a gadget can be granted. | It is the layer above `storage` that the WASM runtime and the built-in gadgets both take, and `install` too. |
-| `torchsnap-gadget-runtime` | The runtime of WASM gadgets: the wasmtime host, the host imports, lanes, the bridge, and the fixtures its tests load. | It runs the gadgets on wasmtime. Only `gadget-host` and the app depend on it, and `builtin-gadgets` in its tests. |
-| `torchsnap-helper-compile` | The compile helper: the helper kind that compiles a gadget component, the wasmtime configuration the app and the helper share, and the `torchsnap-helper-compile` binary. | The helper binary links only what compiling needs: `base` and wasmtime, no GPUI. The architecture test holds every `torchsnap-helper-*` crate to its row in `CORE_FAMILY_LAYERS`. |
-| `torchsnap-builtin-gadgets` | The gadgets compiled into the app (commands, system commands, app launcher, system preferences, clipboard manager) and the platform traits they take. | It sits beside the runtime, and neither depends on the other. The app implements its platform traits over `torchsnap-platform`. |
-| `torchsnap-gadget-host` | Registration, lifecycle, settings dispatch, shortcuts, search routing and actions of all gadgets, and `gadget_loader`, which registers the built-in gadgets and loads the WASM gadgets. | It is the top layer, the one crate of the host logic that depends on both kinds of gadget. |
-| `torchsnap-updates` | The updater (feed, download, signature check, extraction, state machine) and the welcome state. | It is a leaf: no crate of the host logic depends on it, and it depends on `base` alone. |
-| `torchsnap-control` | The control server: JSON-RPC over a Unix socket that drives a running app. | It is a leaf that depends on `base` and `gadget-manifest`. |
-| `torchsnap-install` | Gadget installation: the queue, staging, the permission review, replace and uninstall. | It is a leaf that depends on `base`, `gadget-manifest` and `gadget-services`. |
-| `torchsnap-platform` | One trait per operating system service, the macOS implementation, a recording fake and an `Unsupported` implementation. | It is the only crate that links `objc2`, and no crate of the host logic may depend on it. |
-| `torchsnap-markdown` | The Markdown subset parsed into blocks. No UI toolkit. | The ui crate and the host logic both use it, so it depends on neither. Of the product it uses only `torchsnap-link`. |
-| `torchsnap-ui` | GPUI components, the theme, text editing and the Markdown view. | It knows no product: of the `torchsnap-*` crates it may use only `link`, `markdown` and `ui-kit`. |
-| `torchsnap-app` | The windows, their models, the ports and the adapters over the host logic, the main-thread bridge, the mascot selection and the `torchsnap` binary. | It is the program, and the only crate that sees the host logic, `platform` and `ui` together. |
-| `torchsnap-test-support` | Test helpers: a capturing logger, a read-only directory guard, the compile-cache directories of the gadget bridge tests. | It depends on no other `torchsnap-*` crate, so every crate can take it as a dev-dependency, and only dev-dependencies name it. |
-| `torchsnap-architecture` | The architecture rules, as one integration test. | It reads the workspace as files and as `cargo metadata` output and depends on no crate of it. |
-| `cargo-torchsnap` | `cargo torchsnap build` and `cargo torchsnap bundle` for gadget authors. | It is a program of its own. Of the product it uses only `gadget-manifest`, to check a manifest with the host's rules. |
-| `torchsnap-sign-update` | Signs the update archive of a release. | It is a program of its own, for releases, and depends on no other `torchsnap-*` crate. |
-| `torchsnap-ui-kit` (`gadgets/ui-kit`) | The layout primitives of gadget UI, the `Ui` trait and the components host and gadgets share, without GPUI. | Every gadget builds it for `wasm32-wasip2` through the SDK, and the host links it. It depends on no other `torchsnap-*` crate. |
-| `torchsnap-link` (`gadgets/link`) | The rule a link target must pass before the host shows or opens it. | Every gadget compiles it through `gadget-ui`, and `markdown` takes it too. |
-| `torchsnap-gadget-ui` (`gadgets/gadget-ui`) | The model of gadget UI: commands, effects, result rows. | The host and every gadget share it. |
-| `torchsnap-gadget-ui-host` (`gadgets/gadget-ui-host`) | The host's side of gadget UI: the validator of an untrusted tree. | No gadget may depend on it (ADR 0050). Only the SDK's `testing` feature names it. |
-| `torchsnap-gadget-sql` (`gadgets/gadget-sql`) | What a gadget's SQL may use: allowlists, function replacements, limits, the size bound. | The host and the SDK's SQL fake share it. |
-| `torchsnap-gadget-manifest` (`gadgets/gadget-manifest`) | The schema and the checks of a gadget's `manifest.toml`. | The host, the SDK's test harness and the author tool share it. |
+Every crate has a README next to its `Cargo.toml`. It opens with a short
+introduction to what the crate is for. Then it explains how the crate
+works and where to start a change. We describe each crate only there, so
+there's one place to keep up to date.
+
+The picture above names every crate, and its directory holds the README.
+Start with [`crates/torchsnap-app/`](../crates/torchsnap-app/README.md)
+for the program itself, or with
+[`crates/torchsnap-gadget-host/`](../crates/torchsnap-gadget-host/README.md)
+for how the gadgets are run. The tools of the workspace have a README
+too, such as [`tools/cargo-torchsnap/`](../tools/cargo-torchsnap/README.md).
+[gadgets/README.md](../gadgets/README.md) introduces the crates of
+`gadgets/` that the host shares with the gadgets.
 
 ### One search through the crates
 
-One keystroke in the launcher, through a WASM gadget that reads its
-database. Solid arrows are calls, dashed ones answers.
+The crates are easiest to see at work. Here is one keystroke in the
+launcher, answered by a WASM gadget that reads its database. Solid
+arrows are calls, dashed ones answers.
 
 ```mermaid
 sequenceDiagram
@@ -367,308 +352,187 @@ sequenceDiagram
     App->>App: convert_message, apply_message
 ```
 
-The numbers are the diagram's. A path is below the `src/` of the crate
-that runs the step.
+A gadget's "caps" are its capabilities: the host services its manifest
+grants it, such as its database or HTTP to certain sites. The table
+names where each numbered step happens. A path is below the `src/` of
+the crate that runs the step.
 
 | Step | Where |
 |------|-------|
 | 1 | `start` in the app's `adapters/core.rs` calls `register_builtin_gadgets` and `load_wasm_gadgets` in `gadget_loader.rs` of `torchsnap-gadget-host`. |
-| 2 | `register_with_caps` and `build_provisioned_caps` in `lib.rs` build a `caps::ProvisionedCaps`. |
+| 2 | `register_with_caps` and `build_provisioned_caps` in `lib.rs` build the gadget's capabilities. |
 | 3 | `gadget_loader.rs` creates the `WasmGadgetBridge`, which implements `Gadget`. |
 | 4 | `open_database` in `bridge.rs` calls `SqlStorageCap::open_cut_by`. |
 | 5 | `GuestDatabase::open` in `guest_sql/mod.rs` runs the migrations and keeps the connection on a worker thread. |
 | 6 | `start_search` in `windows/launcher/mod.rs`. |
-| 7 | `CoreLauncher::search` in `adapters/launcher.rs` spawns the search on `torchsnap-base`'s runtime. |
-| 8 | `GadgetHost::search` in `lib.rs`, one `spawn_blocking` per gadget. The entry store drops the answers of an older search. |
+| 7 | `CoreLauncher::search` in `adapters/launcher.rs` starts the search on the runtime of `torchsnap-base`. |
+| 8 | `GadgetHost::search` in `lib.rs` asks every gadget on a blocking thread of its own and drops the answers of an older search. |
 | 9 | `search_ordered` belongs to `ErasedSearch`, the supertrait of `Gadget`, in `host_api/gadget_contract.rs` of `torchsnap-gadget-services`. |
 | 10 | `WasmGadgetInstance::search` in `runtime/instance.rs`, on wasmtime. |
 | 11 | The `sql-storage` host import in `runtime/host/sql.rs` of `torchsnap-gadget-runtime`. |
-| 12 | `GuestDatabase::query` in `guest_sql/mod.rs`, on the worker, under the rules of `torchsnap-gadget-sql`. The runtime holds the `GuestDatabase` itself, so a query does not pass through `torchsnap-gadget-services`. |
-| 15 | The gadget builds the tree with `torchsnap-gadget-ui` and `torchsnap-ui-kit` through the SDK. |
-| 16 | `convert_answer` in `ui_tree.rs` calls `validate_results_with` of `torchsnap-gadget-ui-host`. |
+| 12 | `GuestDatabase::query` in `guest_sql/mod.rs`, on the worker, under the rules of `torchsnap-gadget-sql`. |
+| 15 | The gadget builds the rows with `torchsnap-gadget-ui` and `torchsnap-ui-kit` through the SDK. |
+| 16 | `convert_answer` in `ui_tree.rs` checks them with `validate_results_with` of `torchsnap-gadget-ui-host`. |
 | 18 | `ResultSink` is in `host_api/sinks.rs` of `torchsnap-gadget-services`. |
 | 19 | `convert_message` in `adapters/launcher.rs`, `apply_message` in `windows/launcher/mod.rs`. |
 
-The SQL import uses the database the bridge opened when the gadget was
-turned on. The HTTP, filesystem, opener and settings imports call the
-gadget's capabilities in `torchsnap-gadget-services` instead:
-the files in `runtime/host/` take them from the instance's `caps`. A
-built-in gadget implements `Search` of `host_api/gadget_contract.rs`, and
-the host calls it through the same `search_ordered`, with no runtime in
-between.
-
-### The crates' READMEs
-
-Each crate has a README for a first look: what it is, how it works and
-where to start. Gadget authors find one in each gadget directory too.
-
-- [`torchsnap-app`](../crates/torchsnap-app/README.md)
-- [`torchsnap-ui`](../crates/torchsnap-ui/README.md)
-- [`torchsnap-platform`](../crates/torchsnap-platform/README.md)
-- [`torchsnap-markdown`](../crates/torchsnap-markdown/README.md)
-- [`torchsnap-test-support`](../crates/torchsnap-test-support/README.md)
-- [`torchsnap-updates`](../crates/torchsnap-updates/README.md)
-- [`torchsnap-control`](../crates/torchsnap-control/README.md)
-- [`torchsnap-base`](../crates/torchsnap-base/README.md)
-- [`torchsnap-storage`](../crates/torchsnap-storage/README.md)
-- [`torchsnap-gadget-services`](../crates/torchsnap-gadget-services/README.md)
-- [`torchsnap-gadget-runtime`](../crates/torchsnap-gadget-runtime/README.md)
-- [`torchsnap-helper-compile`](../crates/torchsnap-helper-compile/README.md)
-- [`torchsnap-builtin-gadgets`](../crates/torchsnap-builtin-gadgets/README.md)
-- [`torchsnap-gadget-host`](../crates/torchsnap-gadget-host/README.md)
-- [`torchsnap-install`](../crates/torchsnap-install/README.md)
-- [`torchsnap-architecture`](../crates/torchsnap-architecture/README.md)
-- [`torchsnap-ui-kit`](../gadgets/ui-kit/README.md)
-- [`torchsnap-link`](../gadgets/link/README.md)
-- [`torchsnap-gadget-ui`](../gadgets/gadget-ui/README.md)
-- [`torchsnap-gadget-ui-host`](../gadgets/gadget-ui-host/README.md)
-- [`torchsnap-gadget-sdk`](../gadgets/gadget-sdk/README.md)
-- [`torchsnap-gadget-manifest`](../gadgets/gadget-manifest/README.md)
-- [`torchsnap-gadget-sql`](../gadgets/gadget-sql/README.md)
-- [`cargo-torchsnap`](../tools/cargo-torchsnap/README.md)
-- [`torchsnap-sign-update`](../tools/sign-update/README.md)
+The runtime holds the gadget's database itself, so a query goes
+straight to `torchsnap-storage`. The other imports, such as HTTP, the
+filesystem or settings, go through the gadget's capabilities in
+`torchsnap-gadget-services`. A built-in gadget implements `Search` of
+`host_api/gadget_contract.rs`, and the host calls it through the same
+`search_ordered`, with no runtime in between.
 
 ### The architecture rules
 
-`crates/torchsnap-architecture/` fails when a rule below is
-broken. Each rule is a function over a parsed file (`syn`) or plain data
-with a planted violation in the same module, so you can see what it
-matches. The calls that only named places may make are clippy lints
-instead (`clippy.toml` of the crate).
+The layers above only hold if nobody adds a dependency across them. The
+architecture test in `crates/torchsnap-architecture/` makes sure of
+that, and of a few rules about the source code too. `just test` runs it,
+and `cargo test -p torchsnap-architecture` runs it alone. Each rule is a
+function over a parsed file or over plain data, and next to it a test
+plants a violation, so you can see what the rule matches.
 
-Dependencies, from `cargo metadata` for `aarch64-apple-darwin` (add a
-target to `SHIPPED_TARGETS` when another one ships). Only normal
-dependencies count, not dev-dependencies and build-dependencies.
+The dependency rules read the resolved graph from `cargo metadata` for
+the targets in `SHIPPED_TARGETS`. Only normal dependencies count, not
+dev-dependencies or build-dependencies. "The host logic" in the table is
+every crate from `torchsnap-base` up to `torchsnap-gadget-host`, with
+`updates`, `control` and `install`.
 
-| Crate | Must not depend on, even transitively | Must not depend on directly |
+| Crate | Must not depend on, even through another crate | Must not depend on directly |
 |-------|---------------------------------------|-----------------------------|
-| every crate of the core family | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
+| each crate of the host logic | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
 | `torchsnap-platform` | `gpui*`, `torchsnap-gadget-host`, `torchsnap-ui`, `torchsnap-app` | |
-| `torchsnap-markdown` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` | |
-| `torchsnap-link` | `gpui*`, every `torchsnap-*` crate | |
 | `torchsnap-ui` | every `torchsnap-*` crate but `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | | `objc2*` |
-| `torchsnap-ui-kit` | `gpui*`, every `torchsnap-*` crate | |
-| `torchsnap-gadget-ui` | `gpui*`, every `torchsnap-*` crate but `torchsnap-link` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-ui-host` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-sql` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-ui`, `torchsnap-link` and `torchsnap-ui-kit` | |
-| `torchsnap-gadget-manifest` | `gpui*`, every `torchsnap-*` crate | |
-| `cargo-torchsnap` | `gpui*`, every `torchsnap-*` crate but `torchsnap-gadget-manifest` | |
+| the small crates, such as `torchsnap-markdown`, `torchsnap-gadget-ui` or `cargo-torchsnap` | `gpui*`, every `torchsnap-*` crate but the few their `*_MAY_USE` list names | |
 
-So `torchsnap-app` is the only crate that sees core, platform and ui
-together, and calls into the operating system go through
-`torchsnap-platform`. GPUI itself depends on `objc2`, which is why the
-ban is on direct dependencies only.
+So `torchsnap-app` is the only crate that sees the host logic, the
+platform and the UI together, and calls into the operating system go
+through `torchsnap-platform`. GPUI itself depends on `objc2`, which is
+why that ban is on direct dependencies only.
 
-The crates of the core family depend directly only on the crates of their row
-in `CORE_FAMILY_LAYERS` (`crates/torchsnap-architecture/tests/architecture/dependencies.rs`), which is the
-layering of ADR 0033: `base` at the bottom, `torchsnap-gadget-host` on top, and
-`updates`, `control` and `install` as leaves. A new dependency between them
-fails the test until its row names it. The test has no rules between the
-modules of one crate, such as `console` and `settings` of `torchsnap-base`.
+Inside the host logic, each crate may depend directly only on the crates
+its row in `CORE_FAMILY_LAYERS` names
+(`tests/architecture/dependencies.rs`). A new dependency between them
+fails until you add it to the row. A new `torchsnap-*` crate is banned
+for the small crates until you add it to the `*_MAY_USE` list of the one
+that should use it, in the same file.
 
-The ui crate bans `torchsnap-*` and may use only the crates of its
-`may_use` list, `UI_MAY_USE` in `tests/architecture/dependencies.rs`:
-`torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit`. The
-Markdown crate, the model crate, the host's side of gadget UI, the SQL
-rules and the author tool have a `*_MAY_USE` list of their own. A new
-`torchsnap-*` crate is banned for all six without an edit to their
-rules. To let one of them use it, add it to that crate's list. Every
-name in a `may_use` list must be a crate of the workspace, so a list
-cannot keep the name of a crate that is gone.
+The test checks more than dependencies. A few examples:
 
-Other rules the test checks:
+- No gadget depends on `torchsnap-gadget-ui-host`. Only the SDK names it,
+  behind its `testing` feature.
+- A window module under `torchsnap-app/src/windows/<name>/` names no
+  other window, no adapter and not the bridge.
+- `torchsnap-ui` doesn't use product words such as Torchsnap, gadget or
+  launcher outside a few files, such as its theme, so its components
+  take their strings as parameters.
+- The app and the ui crate size things with the theme's tokens, such as
+  `Metrics::space` or a `Metrics.text_*` size, not with raw numbers. A
+  ceiling on the raw gaps and paddings that are left may only go down.
+- Every Rust file of the crates starts with the MPL header, and no
+  source prints with `println!` or `dbg!`. Output goes through the `log`
+  crate.
 
-- No gadget depends on `torchsnap-gadget-ui-host` (ADR 0050). The graph
-  above holds no gadget, so `tests/architecture/manifests.rs` reads the
-  `Cargo.toml` of every crate in `gadgets/`. Only `gadget-sdk` may name it,
-  as an optional dependency that its `testing` feature alone turns on.
-- No normal dependency and no `default` feature of any crate enables
-  GPUI's `test-support` or the `window-screenshot` feature, and only the
-  `test-control` recipe in `just/` names `window-screenshot`.
-- A window module under `torchsnap-app/src/windows/<name>/` does not name
-  another window, `crate::adapters` or `crate::bridge`. Files under
-  `src/shared/` name none of `crate::windows`, `crate::adapters` and
-  `crate::bridge`. `windows/mod.rs` re-exports nothing, because the check
-  reads the segments a path is written with and a re-export would hide a
-  path from it.
-- Outside `test_support/`, `theme/`, `lib.rs`, `assets.rs` and
-  the test module of each file, `torchsnap-ui` names none of the words
-  Torchsnap, gadget, launcher, React and Tailwind, except in the names of
-  the crates it may use (`torchsnap_markdown`). Components take their
-  strings as parameters and know no product.
-- Files under `torchsnap-app/src/shared/` name `crate::ports` or
-  `crate::models` only if they are on the list in `tests/architecture/imports.rs`,
-  each entry with its reason. The list may only shrink. Sources under
-  `src/ports/` name neither `torchsnap_ui` nor `gpui`.
-- The app's windows and shared components hold no literal
-  `text_size(px(<number>))`, and neither they nor the ui components hold a
-  `rounded(px(<number>))`: a corner names a step (`metrics.radius_md`).
-  `torchsnap-ui` and `torchsnap-app` keep no constant whose name is or ends
-  in `RADIUS`, `HEIGHT` or `SIZE` and that holds a number, except those
-  listed with their reason in `ALLOWED_SIZE_CONSTANTS`; a control's height
-  is a `Metrics.control_*` token and an icon's side a `Metrics.icon_*`
-  token. The `px(<number>)` gaps, paddings and margins of the two crates
-  have a ceiling of 117 that may only go down, so new code takes
-  `Metrics::space`. All of it is in `tests/architecture/sizes.rs`. Text takes its size and line height from the type
-  scale, the nine `Metrics.text_*` tokens: `Label` draws one string at a
-  `TextSize` in a wire `Color`, and `.text_scale(size, &metrics)` sets a size
-  on a container. `torchsnap-ui` has a ceiling of its own for the glyph
-  sizes of icons.
-- The layout engine sizes everything drawn inside a window (ADR 0049). Four
-  source rules in `tests/architecture/geometry.rs` ban a `room` name, a
-  sum of `*HEIGHT` constants, arithmetic in a size call and a measured
-  value written back into one. What stays is on the list
-  in that file, each entry with its reason; the list may only shrink. The
-  accepted numbers are the list excerpt and the launcher window's size.
-- Only `src/shell/registry.rs` calls `.remove_window()`. Clippy's
-  `disallowed-methods` in `crates/torchsnap-app/clippy.toml` enforces it,
-  and the registry's call carries the `#[expect]`. The same list keeps
-  `UserActivation::from_user_input` to the launcher's key and click
-  handlers.
-- No source of `torchsnap-platform`, `torchsnap-ui` or `torchsnap-app`
-  contains `orderOut`.
-- Every `.rs` file of the five crates starts with the MPL header, after
-  a shebang line if there is one.
-- No file under `src/` of the five crates prints with `println!`,
-  `eprintln!`, `print!`, `eprint!` or `dbg!`, except `src/single_instance.rs`
-  of the app, which runs before the logger exists. Use the `log` crate.
+Some rules are clippy lints instead, because only one place may make a
+certain call. Only `src/shell/registry.rs` of the app calls
+`.remove_window()`, for example, which `crates/torchsnap-app/clippy.toml`
+enforces.
 
 ## Lints
 
-`just lint-workspace` runs `cargo clippy --workspace --all-targets -- -D
-warnings`, then `cargo clippy --workspace --release -- -D warnings`, then
-a scan for colour literals, then the test-support check, then
-`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
---document-private-items`.
+`just lint-workspace` runs everything a change has to pass besides the
+tests. In order, it runs:
 
-- The first pass lints the screenshot tests too, which are ordinary
-  test code. A pass over `--package torchsnap-app --package torchsnap-ui`
-  would resolve the features of those two packages alone and build much
-  of the dependency graph once more; on a Linux machine with four cores
-  that second pass took 60 s, so the passes stay workspace-wide.
-- The release pass is there for code under `#[cfg(debug_assertions)]`
-  or `#[cfg(not(debug_assertions))]` and the imports only one of them
-  uses. Three places in the workspace have such code (2026-11-25:
-  `torchsnap-gadget-services/src/gadget_source/discovery.rs`,
-  `torchsnap-platform/src/resources.rs` and its tests). It also
-  lints the libraries without the test features, which the first pass
-  turns on. It checks the whole dependency graph in the release profile,
-  the first time on a machine cold (153 s on that Linux machine). A gate
-  that picks its steps by the diff may leave it out when no changed
-  file names `debug_assertions`, as long as it runs once per round.
+1. `cargo clippy --workspace --all-targets -- -D warnings`.
+2. The same clippy in the release profile, without the test targets.
+   This catches code under `cfg(debug_assertions)` and imports only one
+   of the two profiles uses.
+3. A scan for colour literals.
+4. A check of the test-support features.
+5. `cargo doc` over the workspace with private items and
+   `-D warnings`.
+
+Both clippy passes stay workspace-wide. A pass over a single package
+resolves its features alone and rebuilds much of the graph a second
+time.
+
+Some lints are stricter in some crates, and it helps to know them before
+you write code there:
 
 - `torchsnap-platform`, `torchsnap-ui` and `torchsnap-app` each have a
-  `clippy.toml` next to their manifest. Clippy reads it for that crate
-  when run from the root. The crates of the core family and
-  `torchsnap-markdown` have none.
-- All three disallow `std::process::Command::{status, output, spawn}`,
-  `std::thread::sleep`, `std::sync::mpsc::Receiver::{recv, recv_timeout}`,
-  `tokio::time::sleep` and the macros `println!`, `eprintln!` and `dbg!`.
-  The app also disallows `torchsnap_base::runtime::block_on` and the
-  core handle types (`GadgetHost`, `FileSettingsStore`,
-  `SettingsNotifier`, `FrecencyStore`, `IconCache`,
-  `WebsiteMetadataService`, `FaviconStore`). Only
-  `adapters/` names them, through one `#![expect]` in `adapters/mod.rs`.
-- `unwrap_used` is denied in platform, markdown, ui and app
-  (`[lints.clippy]` in their manifests). Use `expect()` with the reason
-  it cannot fail.
+  `clippy.toml` that bans calls that block a thread, such as
+  `std::thread::sleep`, `std::process::Command::output` or
+  `Receiver::recv`. The app also bans the handle types of the host
+  logic outside `adapters/`.
+- `unwrap_used` is denied in platform, markdown, ui and app. Use
+  `expect()` with the reason it cannot fail.
 - `let_underscore_must_use`, `map_err_ignore` and `unused_result_ok` are
-  denied in all five crates, tests included. A result nobody needs goes
-  through `torchsnap_base::best_effort::discard` (with the reason),
-  `best_effort::remove_file` or `remove_dir_all` (leftovers), or
-  `torchsnap_ui::released::ignore_released` (an update of a view that may
-  be gone). The lints do not see an `Option` dropped with `.ok()`; a
-  reviewer checks those. Errors follow ADR 0041: thiserror types at crate
-  boundaries, `anyhow` with a `.context()` before every `?` inside.
+  denied in every crate under `crates/`, tests included. A result that
+  nobody needs goes through `torchsnap_base::best_effort::discard`, with
+  the reason. The lints don't see an `Option` dropped with `.ok()`, so a
+  reviewer looks for those.
 - A justified exception is an `#[expect(lint, reason = "...")]`, never an
   `#[allow]`.
-- The colour scan fails on `rgb(`, `rgba(`, `hsl(`, `hsla(` and on struct
-  literals of `Hsla` and `Rgba` in the app, ui and platform crates, except
-  under `crates/torchsnap-ui/src/theme/` and in the app's
-  `src/tokens.rs`, which holds the few colours only the app uses (the
-  console's log levels and gadget dots). Colours come from the theme,
-  tests included.
-- The rustdoc step fails on any rustdoc warning, such as a broken or
-  redundant doc link or text in angle brackets that rustdoc reads as an
-  HTML tag (write it in backticks). It checks the docs of every item,
-  private ones included. The five crates allow
-  `rustdoc::private_intra_doc_links` (`[lints.rustdoc]` in their
-  manifests), so a public item's docs may link a private item. A doc link
-  to an item that exists only under `cfg(test)` does not resolve; name it
-  in backticks without a link. `just lint-gadgets` runs the same step
-  over the gadget workspace (`just lint-gadgets-docs`), on the host
-  triple like its clippy run. The gadget crates keep the private-link
-  lint, since gadget authors read the SDK's public docs.
+
+The colour scan fails on `rgb(`, `hsla(` and the like, and on struct
+literals of `Hsla` and `Rgba`, in the app, ui and platform crates.
+Colours come from the theme, also in tests. The exceptions are the
+theme itself under `crates/torchsnap-ui/src/theme/` and the app's
+`src/tokens.rs`, which holds the few colours only the app uses.
+
+The rustdoc step fails on any warning, such as a broken doc link or
+text in angle brackets that rustdoc reads as an HTML tag. Write such
+text in backticks. A public item's docs may link a private one, since
+the step documents private items too. A doc link to an item that exists
+only under `cfg(test)` doesn't resolve, so name it in backticks without
+a link. `just lint-gadgets` runs the same steps over the gadgets
+workspace.
 
 ## Errors
 
-ADR 0041 sets the structure. These points belong to it.
+ADR 0041 sets how errors are built: `thiserror` types at crate
+boundaries, and `anyhow` with a `.context()` before every `?` inside a
+crate. A few rules come on top, mostly about where the chain of causes
+shows up.
 
-- The texts a user or a gadget reads keep their wording: the system
-  commands footer, the install review, the WIT errors a gadget receives
-  and the launcher footer. A context step goes into logs and copied
-  details, never into those texts.
-- `could not start <tool>` (`macos/bundle.rs`, for codesign and diskutil),
-  `could not start open` (`macos/opener.rs`) and `could not create`,
-  `could not write` and `could not remove` (`macos/login_item.rs`) keep
-  the wording users saw before the refactor. They are not a violation of
-  the imperative-context rule.
-- The launcher footer shows the trap reason of a gadget that crashes
-  during an action, in one line: ``call the gadget's update(): wasm trap:
-  wasm `unreachable` instruction executed``. The wasm backtrace is the
-  `trap` field of the call's record, in the console and in the log file.
-  The `trapping-execute-gadget`
-  fixture pins both.
-- Settings shows only the OS reason for a shortcut the system refused. The
-  chain goes to logs and copied details.
-- A `PortError` holds the sentence for the user and the cause as a
-  `SharedError`. `PortError::detail()` renders the chain when a view draws
-  it or a log line is written, and a bridge failure converts into the cause
-  with `From<BridgeError> for SharedError`.
-- A capability call that fails for a gadget writes a warn record to the
-  developer console, as that gadget, with the whole chain. The WIT error
-  the gadget receives keeps its short text.
-- No test covers the best-effort logs of the platform crate (the kill and
-  wait of a timed-out child, unregistering hotkeys, the single instance
-  drop), since each needs an OS failure. The spawn failures of `codesign`
-  and `diskutil` are tested through `run_tool` with a program that does
-  not exist, since the three callers hard-code `/usr/bin/codesign` and
-  `/usr/sbin/diskutil`.
+- The texts a user or a gadget reads keep their short wording: the
+  footer of the system commands, the install review, the WIT errors a
+  gadget receives and the launcher footer. The chain goes into logs and
+  into copied details, never into those texts.
+- The launcher footer shows the trap of a gadget that crashes during an
+  action in one line. The wasm backtrace goes into the `trap` field of
+  the call's record, in the console and in the log file.
+- A `PortError` holds the sentence for the user and the cause.
+  `PortError::detail()` renders the chain where a view draws it or a log
+  line is written.
+- A capability call that fails for a gadget writes a warning with the
+  whole chain to the developer console, as that gadget. The WIT error the
+  gadget receives keeps its short text.
 
 ### Names of error types
 
-The suffix says what the type is for. The variants inside follow one
-vocabulary, so a match reads the same in every crate.
+The suffix of an error type says what it is for, and the variants inside
+use one set of words, so a match reads the same in every crate.
 
-- `Error` is what an operation returns in `Err`, with `thiserror`:
-  `FilesystemCapError`, `BridgeError`, `HttpCapError`, and also a broken
-  rule that a check returns, such as `DisplayNameError`. The twin of an
-  SDK error in `torchsnap-gadget-services`'s `caps` carries `Cap` (`FilesystemCapError` next
-  to the SDK's `FsError`), so an import cannot pick the wrong one.
-  `HostError` is no twin and has no `Cap`.
-- `Problem` names what a check found wrong in a value that was written
-  down, such as a manifest page (`PageProblem`), a search prefix
-  (`PrefixProblem`), a shortcut (`ShortcutProblem`) or the install
-  location (`LocationProblem`).
-- `Refusal` names a party that declined a request under its policy: the
-  SVG policy (`Refusal` in `torchsnap-ui`), the gadget UI validator
-  (`gadget_ui_host::Refusal`), the HTTP grant, the request table
-  (`StartRefusal`). `OpenRefused` and `LinkRefused` say the same for a
-  view session.
-- `Failure` is a classified failure kept as data and not returned through
-  `?`: the kinds the file log tells once (`file_log::Failure`), what a
-  statement reports to a gadget (`SqlFailure`), a gadget the loader
-  skipped (`LoadFailure`), the audit record of a command
-  (`host::command::Failure`).
-- `Outcome` is what a finished piece of work holds or how it ended,
-  successful or not (`requests::Outcome`, `InstallOutcome`,
-  `CheckOutcome`, `StoreOutcome`). Where a value came from is an
-  `Origin` (the compile cache's).
-- `Reason` is a closed set of causes for a state that is not an error
-  (`EndReason` of a view session).
+- `Error` is what an operation returns in `Err`, such as `BridgeError`
+  or `HttpCapError`. A check that finds a broken rule returns one too,
+  such as `DisplayNameError`. A host type that mirrors an SDK error
+  carries `Cap` in its name (`FilesystemCapError` next to the SDK's
+  `FsError`), so an import can't pick the wrong one.
+- `Problem` names what a check found wrong in a value someone wrote down,
+  such as a search prefix (`PrefixProblem`) or a shortcut
+  (`ShortcutProblem`).
+- `Refusal` names a party that declined a request under its policy, such
+  as the gadget UI check (`gadget_ui_host::Refusal`).
+- `Failure` is a failure kept as data and not returned through `?`, such
+  as a gadget the loader skipped (`LoadFailure`).
+- `Outcome` is how a finished piece of work ended, successful or not,
+  such as `InstallOutcome`. Where a value came from is an `Origin`.
+- `Reason` is a closed set of causes for a state that is no error, such
+  as `EndReason` of a view session.
 
-Variants use these words for limits and denials:
+For limits and denials, variants use these words:
 
 | Word | Means | Carries |
 | --- | --- | --- |
@@ -678,993 +542,758 @@ Variants use these words for limits and denials:
 | `Denied` | a rule does not allow it | nothing, or the text of the rule |
 | `TimedOut` | a deadline passed | nothing |
 
-A variant that names its subject (`TooManyNodes`, `ActionTooLarge`,
-`TooManyRequests`) stays where one enum holds several limits of the same
-kind. The variants that mirror the WIT keep the WIT's names (`Denied`,
-`TimedOut`, `OutputTooLarge`, and `TooLarge` with the limit).
+Where one enum holds several limits of the same kind, a variant names its
+subject (`TooManyNodes`, `ActionTooLarge`). Variants that mirror the WIT
+keep the WIT's names.
 
 ## The log file
 
-ADR 0040 set what reaches `torchsnap.log`. Code that
-writes records follows these points.
+What reaches the log file, `torchsnap.log`, follows a few rules
+(ADR 0040). They matter whenever you write a log record.
 
-- The level `off` of `log_file.level` (ADR 0040) writes nothing: the
-  collector's `file_level()` and the logger's chosen level are `None`, and
-  `Collector::wants` and the `log` macros take no record for the file.
-  Ask `wants` or `enabled` before you format, as before; do not read the
-  setting yourself.
+The host writes every `warn` and `error` record of the host and of the
+gadgets to the file, also while the developer console is off. Write
+through `Log::write`, `record!` or an `Operation`, or through the `log`
+crate, which reaches the file by the same rules. Don't read the log
+setting yourself: ask the collector's `wants` or the logger's `enabled`
+before you format. With the level `off`, no record reaches the file.
 
-- Core builds a `FileRecord` for every `warn` and `error` record of the
-  host and of gadgets and hands it to the app's file mirror, also with
-  the console off. Write through `Log::write`, `record!` or an
-  `Operation`; the `log` crate reaches the file too, through the same
-  text rule.
-- Every variable part of a line goes through `console::file_text`, which
-  escapes control characters and cuts to a cap. It leaves URLs as they are
-  (ADR 0040). A new place that writes to the file takes its text from
-  there.
-- A record's fields and duration reach the file as the console shows
-  them (`console::file_fields`). Every value is written as it is, the
-  value of `query`, `command` and `argv` too (ADR 0040). Keys are cleaned
-  to `[A-Za-z0-9_.-]` and a record shows every field.
-- A host import that starts a request goes through
-  `GadgetState::start_request`. It notes the id, and the record of the
-  guest call that started it is put into the thread `request:<id>`. So
-  are the update call that takes the completion and the audit record of a
-  command, which `Work::with_id` builds from the id the table mints.
-- The records of a view session are in the thread `session:<id>`
-  (`views::session_thread`): the `gadget.ui.open`, `gadget.ui.update` and
-  `gadget.ui.close` operations, which `Instance::ui_*` start with the
-  thread, and the warnings and refusals `take_view` and `take_images` write
-  about the session's tree and images, for guest and native views alike.
-  An update that takes completions is in the session's thread and in each
-  request's.
-- The install queue puts every record of a request into `install:<id>`
-  (`InstallRequestId::thread`): the queueing in `add_request`, the staging
-  and the review in `process`, the result and its failure in `confirm`, the staging failure in
-  `process`, and the warning of `decide`. The update machine and the feed backend put theirs into
-  `update:<version>` (`backend::update_thread`): the check that found a
-  version, the download, the swap, the restart and the failures. Both
-  crates only use the `log` crate, so they write
-  `log::info!(thread = key.as_str(); "...")`. A record with no id or no
-  version to name (an ignored input, a check that found nothing or failed)
-  has no thread. `BundleSwap::install` and `BundleInstaller::install` take
-  the thread key as a parameter, so the records of the swap in the
-  platform crate carry it.
-- A trap is exactly one call, so its records get that call's operation, not
-  a thread. `GuestCallFailed::op` holds the id of the operation the call ran
-  under, `quarantine` writes the `gadget.crash` record under it and hands
-  it to the `CrashHook`, which writes the warning about a switch that could
-  not be saved under it too. The operation chip and the `O` key then find
-  the failed call and its crash records together. A call that started while
-  the console was off has no id, and its crash records have none.
-- The records a guest call causes after it ended carry its operation. The
-  `Instance::update_traced`, `ui_open_traced` and `ui_update_traced` calls
-  hand out the id (`Traced::op`), `LaneTarget::update` passes it on as
-  `Called::op`, and `settle` and `settle_late` write the task record, the
-  failure warning, the effect drops and the late-answer record under it. A
-  caller that waited gets it in `GuestUpdate::op` and in
-  `NativeOutcome::op`, so `apply_effects` of the host writes its drops under
-  it too. `outcome_of` takes the id as a parameter. `SessionOutcome::op`
-  carries the id of a view call to `LaneTarget::honour_view_effects`, which
-  writes the host's records about the effects a view asks of the gadget as a
-  whole under it. A call started while the console was off and a search's
-  effect drops have no operation.
-- A timer tick is in the thread `timer:<key>` (`lane::timer_thread`):
-  `Instance::update_traced` adds the thread of each such event to the
-  `gadget.update` operation, as it adds `request:<id>` for a completion. The
-  warning about a tick the gadget could not take is in the thread too. A view's own timers (`UiEvent::Tick`) set no thread, as their keys
-  belong to the session. Setting or stopping a timer writes no record.
-- The open of a gadget's database is the operation `gadget.database`
-  (`WasmGadgetBridge::open_database`), which the guest's `enable` does not
-  cover. The `gadget.cap.sql` notes about its migrations carry it.
-- The lane tells its target a warning about one session with
-  `LaneTarget::warn_session`, which `GuestTarget` and `NativeUiTarget` write
-  in `session:<id>`. These are the warnings of `subscribe`, the held footer
-  lines (`HeldLines`, also those named when the gadget goes off), the drops
-  of a view call's effects and `native.warnings`. A warning about the lane
-  as a whole (a notify that dropped messages for several sessions, a
-  runaway of wakes) goes through `warn` and is in no thread.
-- A record can be in threads (ADR 0037): the records of one thing across
-  calls, such as a request or an install, where an operation is one call.
-  Code that knows the console writes through `Log::with_thread(key)` or
-  `Operation::with_thread(key)` with a `ThreadKey` of a `ThreadKind`. A
-  producer that needs a thread of a new kind adds a variant to
-  `ThreadKind`. Crates that only use the `log` crate write
-  `log::warn!(thread = "install:abc"; "...")`, and the console's bridge
-  lifts the value (several keys with commas, or the key repeated) into the
-  record. The file line shows them as one field,
-  `thread=request:12,session:3`. A gadget's records cannot set threads.
-- A gadget's lines and the host records of its capability calls
-  (`gadget.cap.*` targets) are limited to 600 lines and 320 KiB per 60 s
-  and gadget, counted apart for the two classes, with 200 bytes charged
-  for every line besides its text, and their messages are cut to 1 KiB.
-  Other host records are cut to 4 KiB and not limited. Give a record that
-  a gadget can provoke at will a `gadget.cap.` target.
-- A test that needs the mirror calls `Collector::set_file_mirror` on its
-  own collector; the app's tests leak a `Logger` and call `mirror_into`.
+Every variable part of a line goes through `console::file_text`, which
+escapes control characters and cuts the text to a cap. A record's fields
+reach the file as the console shows them (`console::file_fields`). A new
+place that writes to the file takes its text from these two functions.
 
-## Helper processes
+An operation is one call, with its records. A thread groups the records
+of one thing that spans several calls, such as a gadget's request, an
+open view, an install or an update (ADR 0037). The file line shows them
+as one field, `thread=request:12,session:3`. To put a record in a thread,
+write through `Log::with_thread(key)` or `Operation::with_thread(key)`
+with a `ThreadKey`. A crate that only uses the `log` crate writes
+`log::info!(thread = key.as_str(); "...")`. A new kind of thread is a
+new variant of `ThreadKind`. A gadget's own records can't set threads.
 
-Work that should not run in the app's process runs in a helper process
-(ADR 63). The generic part is `torchsnap_base::helper`; its module docs
-describe the wire format and the supervisor. The compile helper,
-`torchsnap-helper-compile`, compiles gadget components, one process per
-compile.
+A gadget must not be able to push the host's own records out of the
+file. So the host limits two kinds of lines for each gadget:
 
-The app finds each helper next to its own executable
-(`Program::bundled`). A debug run therefore needs the helpers in
-`target/<profile>/`, built in the same cargo call as the app: the compile
-helper's identity is the engine hash, which covers wasmtime's cargo
-features, and cargo unifies features only within one call. `just start`
-builds that way, and the headless example's docs show the command for
-it. A plain `cargo run -p torchsnap-app` builds no helper, and every
-gadget that needs a compile fails its start with the reinstall text.
+- the lines the gadget writes itself;
+- the host's records about the gadget's capability calls, such as an
+  HTTP request it made. The gadget can cause those as often as it likes.
 
-`torchsnap --check-helpers` is a hidden mode of the app. It compiles a
-small component in the compile helper, maps the result and calls it,
-then exits with 0, or with 1 and the reason. `tools/verify-bundle
---check-helpers` runs it in a bundle.
+Each kind may take 600 lines and 320 KiB per minute and gadget, and its
+messages are cut to 1 KiB. All other host records are cut to 4 KiB and
+have no limit.
 
-### Adding a helper kind
+The host tells a record about a capability call by two things: the
+record is written for a gadget (`Log::for_gadget`), and its target
+starts with `gadget.cap.`, such as `gadget.cap.http`. So when you add a
+host record that a gadget's call can trigger, write it for that gadget
+and give it a target under `gadget.cap.`. Otherwise the limit doesn't
+apply, and the gadget could fill the file with it.
 
-1. Create the crate `crates/torchsnap-helper-<name>` with a library that
-   implements `Helper` (`NAME = "<name>"`, `PROTOCOL`, `Identity`,
-   `Request`, `Answer`) and `Serve`, and a `src/main.rs` that calls
-   `torchsnap_base::helper::serve::<YourKind>(server)`. Large bytes go
-   as the payload next to a request or an answer rather than into its
-   fields: `Serve::handle` takes and returns them, and
-   `Supervisor::call` streams them from a reader and into a writer.
-2. Add its row to `packaging/helpers.toml`: `name`, `package`
-   (`torchsnap-helper-<name>`) and the code signing `identifier`.
-   `tools/list-helpers` checks the row, and the recipes, `tools/bundle-app`,
-   `just signed-bundle`, `tools/verify-bundle` and the update rehearsal read
-   the table. `tools/tests/test_list_helpers.py` fails for a helper crate
-   with a `main.rs` that the table does not list.
-3. Add the crate to the architecture rules (`CORE_FAMILY_LAYERS` in
-   `crates/torchsnap-architecture/`), to `tools/draw-crates` and to the
-   crate table above.
-4. The app finds it with `Program::bundled::<YourKind>()` and starts it
-   with `Supervisor::<YourKind>::start`, which waits for the helper's
-   `Hello`. Tests start the test binary itself as the helper, behind the
-   `test-support` feature: `Program::test_binary(<test path>, env)` runs
-   one test whose body calls `serve_test_entry`.
-
-`TORCHSNAP_HELPER_TEST_ENTRY` is set by `Program::test_binary` for the
-test that serves as the helper; it is not for you to set.
-
-## Environment variables
-
-| Variable | Effect |
-|----------|--------|
-| `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascot export and the bundled gadgets from, by default the one it was built from. A release build has no checkout fallback. |
-| `TORCHSNAP_RESOURCE_DIR` | A directory laid out like the resource directory of an install (`Contents/Resources` on macOS, `share/torchsnap` on Linux), read before the install's own. For a binary that runs outside an install. |
-| `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: the tests of `torchsnap-gadget-runtime` and the app that load the built gadgets fail for a gadget without a build instead of skipping it. `just test` and `just coverage` set it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
-| `TORCHSNAP_BANG_URL` | Read by `just asset-bang-data`: the URL it downloads the bang database from, instead of `https://duckduckgo.com/bang.js`. The recipe tests point it at a local server. |
-| `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
-| `TORCHSNAP_GPUI_QUERY` | The text that is put into the search input after that first show. Read only together with `TORCHSNAP_GPUI_SHOW`. |
-| `TORCHSNAP_PROFILE_DIR` | An absolute path. Settings, data, cache and logs of the instance live below it. See [Test instances](control-api.md#test-instances). |
-| `TORCHSNAP_TEST_INSTANCE` | Turns the control API on without a setting and registers no global shortcut. Refused without `TORCHSNAP_PROFILE_DIR`. |
-| `TORCHSNAP_UPDATE_FEED` | An https URL the updater reads instead of the release feed. |
-| `TORCHSNAP_UPDATE_INTERVAL` | Seconds between two automatic update checks, instead of 24 hours. |
-| `TORCHSNAP_UPDATE_PUBKEY` | Only in a build with the `test-update-trust` feature: the public key the updater trusts instead of the release key. A feed on `http://127.0.0.1` is accepted in that build as well. |
-| `TORCHSNAP_UPDATE_REFERENCES` | Any value. The visual tests store what they render as the new references instead of comparing. `just test-visual-update` sets it. |
-| `TORCHSNAP_DOCS_GALLERY_DIR` | The directory `just docs-gallery` writes its pictures to. Default `target/docs-gallery/`. Give an absolute path: the tests run in `crates/torchsnap-app/`. |
-
-`TORCHSNAP_GIT_HASH` is not for you to set: `crates/torchsnap-app/build.rs`
-writes it at build time from `git rev-parse --short HEAD`, and `info.git_hash`
-of the control API reports it.
-
-Some tests read variables too: `TORCHSNAP_REAL_UPDATE_ARCHIVE` (a real
-release archive for ignored tests of the updater's verification and extraction;
-`just release-real-archive-tests` downloads the 0.16.0 archive and runs them),
-`TORCHSNAP_SI_ROLE` and `TORCHSNAP_SI_ARGS` (child processes of the
-single-instance tests), `TORCHSNAP_CRASH_TEST_DIR` and
-`TORCHSNAP_CRASH_TEST_MODE` (the crash hook test) and
-`TORCHSNAP_CONSOLE_NOTE_DIR` (the console crash note test). The release
-recipes' variables are in `docs/releasing.md`, "Releasing".
-
-## Adding a dependency
-
-1. Check the licence for the exact version that lands, together with
-   the crates it pulls in: `cargo metadata --format-version 1` has a
-   `license` field per package. AGENTS.md, "Dependencies", lists which
-   licences are acceptable and what needs a decision first.
-2. Add it to the crate that uses it with `cargo add -p <crate>`. The
-   GPUI crates are the exception: they pin each other to one exact
-   version, so they live once in `[workspace.dependencies]` of the root
-   `Cargo.toml`, all at that version.
-3. Commit the root `Cargo.lock` with the dependency.
-4. Run `cargo test -p torchsnap-architecture`. A dependency
-   against the table above fails there.
-
-## Adding a runtime file
-
-A file the app reads at run time from `Contents/Resources` needs entries
-in three places:
-
-1. `packaging/macos/resources.manifest`: a `<source> <destination>` line.
-   `tools/bundle-app` copies the source into the bundle, and a source
-   that does not exist fails the assembly.
-2. `packaging/macos/required-resources.txt` and `REQUIRED_RESOURCES` in
-   `crates/torchsnap-platform/src/resource_name.rs`, when the code looks
-   the file up. The two lists must be equal, and a unit test compares
-   them. `tools/verify-bundle` checks each listed path against a built
-   bundle. A directory ends in a slash and must hold at least one file.
-3. `ResourceName` in the same Rust file, for a new directory the app
-   resolves by name. It has the place in the bundle (`bundle_path`) and
-   in a checkout (`checkout_path`), and a test checks that every name has
-   a manifest destination and a required path.
-
-The mascot set is the exception to the one-file-per-line rule: the
-bundle holds it as the single file `mascots.pack` (ADR 27). `just
-stage-mascot-pack` builds it from `assets/mascot/` with
-`tools/build-mascot-pack` into `target/mascot/mascots.pack`, and `just
-bundle` and `just bundle-smoke` run that recipe first. The pack holds
-the `snappy-*.webp` images, `mascots.json`, `mascot-groups.json` and
-`timezone-coordinates.json`, all stored uncompressed.
-`tools/verify-bundle` fails when an image `mascots.json` implies is
-missing or one it does not list is present. A debug build outside a
-bundle reads `assets/mascot/` directly, so changing a mascot file needs
-no pack build there.
-
-## Licences of the Rust crates
-
-`just bundle` and `just bundle-smoke` run `just stage-rust-licences`
-before their builds, as part of the resources they depend on. It fetches
-the crates of every platform first, since cargo-about runs offline, then calls `tools/generate-licences`, which runs
-cargo-about for the app crate and the `gadgets/` workspace and writes
-`target/licences/rust-crates.txt`, shipped as
-`licenses/Rust-crates.txt` (ADR 42). `just install` installs the pinned
-cargo-about, as does `just install-cargo-about` alone; the version is in
-`packaging/licences/cargo-about-version`. The allow-list is
-`packaging/licences/about.toml`. A crate whose licence is not on it fails
-the run. Adding a licence needs the maintainer's decision (AGENTS.md,
-"Dependencies"). A new crate in the workspaces declares its `license`.
-
-`just stage-acknowledgements` runs after it. `tools/compose-acknowledgements`
-joins `THIRD-PARTY-NOTICES`, the Inter, Geist Mono and Heroicons
-licences and the crate licences into `target/acknowledgements/ACKNOWLEDGEMENTS.txt`, shipped
-as `ACKNOWLEDGEMENTS.txt` in `Contents/Resources`. The "Acknowledgements"
-row in the About section of Settings, General has an "Open" button that
-opens that file in the default viewer. The separate files stay in the
-bundle unchanged. Outside a bundle a debug build opens the checkout's
-`THIRD-PARTY-NOTICES`; a release binary outside a bundle leaves the About
-section out.
-
-## Bundle and release files
-
-`packaging/macos/` holds what `tools/bundle-app` and `tools/verify-bundle`
-read:
-
-- `Info.plist.in` is the template of the bundle's `Info.plist`.
-  `tools/bundle-app` replaces `@VERSION@` (the short and the build
-  version) and `@MIN_MACOS@` (the content of `min-macos`). The template
-  also registers `.torchsnap` archives as a type Torchsnap owns, names the
-  app icon in `Assets.car` and sets `LSUIElement`. A new key goes into the
-  template, and `tools/verify-bundle` checks the keys it knows.
-- `path-allowlist.txt` lists literal path prefixes. `tools/verify-bundle
-  --check-paths` fails on every path below the home directory or the
-  checkout in the release binary's strings, except a path that starts
-  with one of the entries. The file has no entries now. `just bundle`
-  builds with `--remap-path-prefix` for both directories, outside the
-  home directory.
-- `resources.manifest` also copies `crates/torchsnap-ui/assets/fonts/LICENSE.txt`
-  to `licenses/Inter-OFL.txt` and `GeistMono-OFL.txt` from the same
-  directory to `licenses/GeistMono-OFL.txt`. The fonts embedded in the
-  binary are under the SIL Open Font License 1.1, which asks for its text
-  to travel with them, and `required-resources.txt` lists both files.
-
-`.github/workflows/ci.yml` runs `just fullcycle` on every push to `main`,
-on pull requests and on demand, on a `macos-latest` runner. It runs only
-while the repository is public. The workflow has read access to the
-contents and no secrets, since releases are built on a maintainer's Mac.
-A newer push to the same branch cancels a running check.
+In a test that needs the file's records, call `Collector::set_file_mirror`
+on the test's own collector.
 
 ## Platform services
 
-Every operating system service is a trait in
-`crates/torchsnap-platform/src/lib.rs`. `Platform` holds the `Send +
-Sync` services (`Opener`, `Clipboard`, `LoginItem`, `SystemAppearance`,
-`Resources`, `SingleInstance`, `BundleInstaller`, `AppDiscovery`,
-`AppLauncher`, `SystemSettings`, `Icons`, `SystemInfo`).
-`MainThreadPlatform` holds the ones that must stay on the main thread
-(`Screens`, `OverlayWindow`, `AppActivation`, `AuxiliaryWindow`,
-`Hotkeys`, `Tray`, `KeyCapture`, `Alerts`). `MainThreadPlatform::install`
-makes them the calling thread's, and `MainThreadPlatform::current`
-returns them. Events
-that start in the operating system (hotkey presses, tray events,
-forwarded launches) leave through `PlatformSinks`, which is given once at
-construction.
+The app never calls the operating system directly. Every service it
+needs, such as opening a URL or registering a global shortcut, is a trait
+in `crates/torchsnap-platform/src/lib.rs`, with one implementation per
+system. That keeps the rest of the code the same on every system and
+lets tests swap in a fake.
 
-A new service is a trait plus three implementations, one file each:
+`Platform` holds the services any thread may call, such as `Opener`,
+`Clipboard` or `Trash`. `MainThreadPlatform` holds the ones that must
+stay on the main thread, such as `Hotkeys`, `Tray` or `OverlayWindow`.
+Events that start in the operating system, such as a hotkey press or a
+forwarded launch, leave through the `PlatformSinks` the platform is
+built with.
+
+A new service is a trait plus an implementation per system, one file
+each:
 
 - `macos/<service>.rs`, compiled on macOS only.
+- `linux/<service>.rs`, compiled on Linux only. A new service gets its
+  Linux implementation right away, and `linux::build` in `linux/mod.rs`
+  puts it in place.
 - `unsupported/<service>.rs`, which answers every call with
-  `PlatformError::Unsupported` and a query as a system without the
+  `PlatformError::Unsupported`, and a query as a system without the
   service would.
-- `fake/<service>.rs`, an implementation on the shared `Fake`.
+- `fake/<service>.rs`, for tests.
 
-`linux::build` in `linux/mod.rs` builds the Linux `Platform` and
-`MainThreadPlatform` from the services Linux has and takes the rest from
-the unsupported ones (ADR 68). A service whose code
-is the same on both systems lives once at the crate root and gets what
-differs as a value: `resources.rs` is the `Resources` of both, and each
-system's `platform()` passes its `InstallLayout` (`Contents/MacOS` with
-`Contents/Resources`, `bin/` with `share/torchsnap/`, ADR 65). A shared
-implementation that needs Unix calls lives in `unix/<service>.rs`,
-compiled on both: the single instance guard, whose only per-system code
-is how it reads the user id of a connecting process (`getpeereid` on
-macOS, `SO_PEERCRED` on Linux).
+A service whose code is the same on every system lives once at the
+crate root and gets what differs as a value. `resources.rs` is one, with
+each system's install layout passed in. A shared implementation that
+needs Unix calls lives in `unix/`, such as the guard against a second
+instance of the app.
 
-`Platform::features` (`Features`) says which features the platform has:
-the Dock, the login item, global shortcuts the app registers itself, and
-the system actions of the system commands gadget (the session, dark
-mode, the trash, the screen saver and the disc drive). The UI builds a
-row, runs a start step or lists a launcher entry for a feature only where
-it exists, so a missing one never shows as an `Unsupported` error. macOS has
-`Features::ALL`, `Platform::unsupported()` has `Features::NONE`, and a
-platform that builds on `unsupported()` names the features it
-implements. The fake has every feature until a test changes
-`FakeState::features`. A field is added only when a row, a start step
-or a launcher entry reads it.
+Some features exist on one system and not on another, such as the Dock
+or a login item. `Platform::features` says which ones the platform has.
+The UI builds a row, a start step or a launcher entry only for a feature
+that exists, so a missing feature never shows up as an error. Add a
+field only when a row, a start step or a launcher entry reads it.
+
+macOS has every feature (`Features::ALL`). On Linux, `linux::build`
+starts from `Platform::unsupported()` and puts in each service that has
+a Linux implementation, such as the opener, the tray or the launcher
+window. It turns on none of the features yet. So on Linux, for example,
+the launcher offers none of the system commands, such as locking the
+screen or emptying the trash.
+
+The app compiles for macOS and Linux. Its code branches on
+`cfg(target_os = "macos")` and `cfg(target_os = "linux")`, with no
+branch for other systems (ADR 65). The crates of the host logic and
+`torchsnap-platform` also compile on Windows, and a CI job checks that.
+So a dependency or an import that only exists on Unix shows up early.
 
 Tests build a `Fake`, take `platform()` or `main_thread()` from it and
 hand those to the code under test. `Fake::state()` scripts what the
-services answer (`FakeState` has a field per service) and `Fake::calls()`
-lists what the code did, one `Trait::method args` string per call.
-`Fake::fail("Trait::method")` makes that operation fail.
-
-A fake gets tests only for the rules it copies from the real service: the
-hotkey pause, replace and resume semantics, the whole-path-component match
-of a mount point, a tray item's relabel and hide. That it records a call,
-returns the error or answer a test chose or refuses as `Unsupported` is not
-tested in the fake's own module. The tests of the code that uses the fake
-read the same records and fail with a name that says what broke. The same
-holds for the other test doubles (`torchsnap-app/src/test_support/`,
-`torchsnap-control/src/host_testing_tests.rs`).
-
-The app calls the operating system only through these traits. A direct
-`objc2` dependency of `torchsnap-app` or `torchsnap-ui` fails the
-architecture test.
-
-The app branches for exactly macOS (`cfg(target_os = "macos")`) and Linux
-(`cfg(target_os = "linux")`), with no placeholder for other systems: it
-is not compiled for them. The library crates compile on every target CI
-checks, Windows included, through `cfg(unix)` and
-`cfg(target_os = "linux")` gating and `Platform::unsupported()`, without
-code written ahead for Windows. Windows gets its own branch when it is
-supported (ADR 65).
+services answer, `Fake::calls()` lists what the code did, one
+`Trait::method args` string per call, and `Fake::fail("Trait::method")`
+makes an operation fail. The fake has tests of its own only for the
+rules it copies from a real service, such as how hotkeys pause and
+resume. The tests of the code that uses the fake cover the rest.
 
 ### Linux desktops
 
-Linux services differ between desktops, and the code that chooses
-between them is in one place (ADR 68). `LinuxSession`
-(`linux/session.rs`) holds what the desktop session offers the process,
-built once at start; the app fills `display` from GPUI's
-`compositor_name()`. `linux::build` is the only place that chooses a
-Linux implementation. Each implementation that depends on the session
-has `fn from_session(&LinuxSession) -> Option<Self>`, which returns
-`Some` when the session has what it needs.
+On Linux, a service can work differently from one desktop to the next.
+To keep that from spreading through the code, one function chooses:
+`linux::build` in `linux/mod.rs` is the only place that picks a Linux
+implementation (ADR 68). It reads what the desktop session offers from
+a `LinuxSession` (`linux/session.rs`), built once at start. Each
+implementation that depends on the session has
+`fn from_session(&LinuxSession) -> Option<Self>`, which returns `Some`
+when the session has what it needs.
 
 A Linux service meets a difference between desktops in one of three
-ways, named in the service's module doc:
+ways, and its module doc names which one:
 
-1. **Value.** Only data differs (a theme name, a path). `linux::build`
-   computes it once from the session and one implementation takes it.
-   Several sources are a list walked by `find_map`.
-2. **Split.** The behaviour differs. One implementation per mechanism,
-   each with `from_session`. `linux::build` takes the first that returns
-   `Some`, in a fixed order: the freedesktop or portal standard, then
-   desktop-specific ways, then the unsupported one.
-3. **Chain.** A fallback that is only known at call time. The method
-   tries its steps in order, each step its own function, at most two
-   steps in one method. A step runs only if the one before cannot have
-   had the effect.
+1. **Value.** Only data differs, such as a theme name or a path.
+   `linux::build` works it out once from the session, and one
+   implementation takes it.
+2. **Split.** The behaviour differs. There is one implementation per
+   mechanism, each with `from_session`, and `linux::build` takes the
+   first that returns `Some`: the freedesktop or portal standard first,
+   then the ways of single desktops, then the unsupported one.
+3. **Chain.** A fallback that is only known when the call runs. The
+   method tries its steps in order, each step a function of its own, at
+   most two steps in one method. A step runs only if the one before
+   can't have had the effect.
 
-Never:
+A few things never happen in this code:
 
 - a branch on `XDG_CURRENT_DESKTOP` or a desktop name, except where a
   specification defines its use, and in logs;
-- a read of the desktop session's environment outside
-  `linux/session.rs`;
+- a read of the session's environment outside `linux/session.rs`;
 - a check of what the session offers outside a `from_session`;
 - a `Features` field set from the session;
-- a trait whose implementations copy a method that does not differ
+- a trait whose implementations copy a method that doesn't differ
   between them.
 
-Looked at again before it lands: a chain that would get a third step or
-reach a second method; an implementation that would copy a sibling's
-method unchanged; a value that would need code instead of data. A commit
-that adds a desktop's way names which of the three it is.
+We look again before it lands when a chain would get a third step, an
+implementation would copy a sibling's method unchanged, or a value would
+need code instead of data. A commit that adds a desktop's way names
+which of the three it is.
 
 | Service | Way | Implementations |
 |---|---|---|
 | `OverlayWindow` | split | `X11Overlay` (X11), `DialogOverlay` (Wayland), `Unsupported` |
+| `Opener` | chain, when it reveals a file | `XdgOpener` |
 
 ### The launcher window
 
-The launcher opens through `OverlayWindow`, which lives in the platform
-crate and knows nothing of GPUI. `creation()` says how the window opens
-(`OverlayCreation::Popup` or `Dialog`), and `place` answers with
-`Placed`: `Done` when the platform moved and sized the window itself,
-`ResizeTo` when the app must size it through GPUI.
-`crates/torchsnap-app/src/shell/overlay.rs` is the one translation of
-both into GPUI. `MacPanelOverlay` opens a pop-up and places it through
-AppKit. `DialogOverlay` (Wayland) opens a dialog without a parent, which
-Mutter centres, and leaves the size to the app; its work area is the
-window's display without GNOME's top bar. `X11Overlay` opens the same
-kind of dialog and moves it to the frame with x11rb (ADR 68); its work
-area is the monitor under the pointer cut by `_NET_WORKAREA`. On Wayland
-GPUI learns the window's display only after the window is shown. Until then the fit takes the
-tallest display GPUI knows, and the registry places a dialog again when
-the work area of its display turns out lower
-(`refit_when_the_display_shrinks` in `shell/registry.rs`).
+The launcher isn't an ordinary window. It has no frame and no title bar,
+it comes up over your other windows when you press its shortcut, and it
+takes the keyboard at once. On macOS it does that without making
+Torchsnap the active app, so the app you came from stays active. Each
+system has its own way to get such a window, so the launcher goes
+through a service of its own, `OverlayWindow`.
 
-## Searchable lists
+The service knows nothing of GPUI. `creation()` says what kind of window
+to open, a pop-up or a dialog. `place` says whether the platform already
+moved and sized the window, or whether the app has to size it through
+GPUI. `crates/torchsnap-app/src/shell/overlay.rs` is the one place that
+turns both answers into GPUI calls.
 
-A list that is filtered by typed text implements `Searchable` from
-`torchsnap_base::search` on its item type. It only hands out the parts to
-search as `Haystack`s, and a value that costs something to write as text
-(a number, a duration) as a `LazyText` that says through `may_contain`
-which needles it can hold. `CaselessNeedle::matches` does the rest. The list
-also holds a `Narrowing`, reports each change of the filters to it, and
-calls `refilter` to catch up, so that an extended text checks only the rows
-already shown. The console's `Record` and `View` are the example.
+On macOS, the launcher is a pop-up that AppKit places. On Wayland, it's
+a dialog without a parent, which the desktop places, and the app only
+sizes it. GNOME, for example, centres it. On X11, it's the same kind of
+dialog, and the app moves it to the monitor under the pointer (ADR 68).
+
+On Wayland, GPUI learns which display the window is on only once the
+window is shown. So the registry fits the window again when its display
+turns out smaller (`refit_when_the_display_shrinks` in
+`shell/registry.rs`).
 
 ## Threads, ports and adapters
 
-GPUI state lives on the main thread and is not `Send`. Core runs on its
-own tokio runtime and calls the app from its threads. Two crossings
-connect them, both in `torchsnap-app/src/bridge/`:
+The app's code runs in two places, and much of `torchsnap-app` is about
+getting from one to the other. This section explains the two places,
+the ways between them and the pattern the windows use to reach the host
+logic.
 
-- `MainThread` (`bridge/main_thread.rs`) takes a closure from any thread
-  and runs it on the GPUI foreground. `post` does not wait. `ask` waits
-  for an answer for two seconds, fails at once when called on the thread
-  that created the queue (the GPUI foreground, or a test's own thread for
-  `recording()`), and fails with `ShuttingDown` after the app began
-  quitting. Call `ask` from the blocking pool or a plain thread, never
-  from an async task: the wait parks an executor thread. After a
-  `Timeout` the closure may still have run.
-  `MainThread::recording()` gives tests a queue they drain with
-  `run_pending` or `run_next`.
-- Models reach core through `bridge::call` (`call`, `call_blocking`),
-  which runs a future or a blocking job on core's runtime and returns a
-  GPUI `Task`. Dropping the task aborts a future. Decoding a picture that
-  a gadget or a website supplied goes through `call_image_decode`, onto
-  `ImagePool::shared()`: three threads that no gadget call uses, at most 64
-  jobs, and a job beyond that answers `BridgeError::PoolFull`. A gadget has
-  two decodes in flight at once and a website one. Core's streams come
-  back through `bridge::pump` (`pump`, `broadcast_stream`,
-  `watch_stream`). A broadcast that lagged arrives as
-  `Broadcast::Lagged(n)`.
+The first place is GPUI's main thread. Every window and every model
+lives there. A model is the state behind a window, such as the list of
+gadgets that Settings shows. GPUI's state isn't `Send`, so no other
+thread may touch it.
 
-Each model reaches core through one trait in `src/ports/` that takes and
-returns plain data and core data types, never a GPUI type. The adapters in
-`src/adapters/` implement the ports over core's handles, and `src/test_support/`
-has fakes of the ports for model and window tests (behind the
-`test-support` feature). The maintenance model and the welcome window have
-no port: they hold core's frecency store, website metadata service and
-`WelcomeState`, and `test_support::maintenance::MaintenanceStores` builds the
-stores over a temporary directory. Windows never name an adapter or the
-bridge, as the architecture test requires.
+The second place is the tokio runtime of the host logic
+(`torchsnap_base::runtime`). The gadgets, the updater and the installer
+do their work there, as async tasks or as jobs on a pool for blocking
+work. The main thread must never wait for that work, or every window
+would freeze while it runs.
 
-A model runs a port call that returns `Result<_, PortError>` through
-`BlockingPool::run_port`, which turns a job that did not finish into a
-`PortError` with the sentence it is given.
+So every call between the two places crosses threads. The app has one
+crossing for each direction, both in `src/bridge/`.
 
-Production types carry no test-only variant, field, counter or hook. A
-test steers a production path through a seam that the app also uses, or
-reads a result the path already returns:
+### From a model to the host logic
 
-- `BlockingPool` is `Core`, `ImageDecode` or `Runner(&dyn JobRunner)`.
-  Only tests implement `JobRunner`, in `test_support::pools`:
-  `BlockingPool::TEST_EXECUTOR` runs a job on GPUI's executor, `FAILING`
-  loses it, `DEFERRED` keeps it until `run_deferred_jobs`, and a
-  `PrivatePool` is an image pool of the test's own. `Counting` wraps a
-  runner and counts the jobs asked of it. A runner that returns
-  `Dispatch::Inline` lets the awaited task run the job itself, because
-  GPUI's `Task` cannot be mapped and a second task adds an executor turn
-  that a test stepping the executor by hand would see.
-- The platform start step installs what windows and models read:
-  `platform::install_app_services` sets `AppState`, the `AppPool` that
-  `OpenerJobs::new` and `LoginItemModel::new` run their calls on, and the
-  `Surface` through which `present::activate_app` and the menu code call
-  GPUI. The readers (`AppPool::of`, `Surface::of`) panic when nothing is
-  installed. A test installs `test_support::app::on_test_executor` or
-  `on_core`, or a `test_support::surface::Recorder` that counts
-  activations and keeps the Dock menus that GPUI's test platform drops.
-- `OverlayWindow::handle_of` and `AuxiliaryWindow::handle_of` give the
-  raw handle of a window. The fake platform returns a stand-in for the
-  windows of GPUI's test platform, which have none.
-- `LogFile::with_parts` takes a `Renamer` and a `CompressionWatcher`, so a
-  test can fail a rename or hold the writer inside a compression. The
-  static logger sets the `log` level only after `log::init` installed the
-  setter.
-- `VirtualList::count_built_rows` wraps the row builder and counts the
-  rows the list asks for.
+A model starts work in the host logic with `bridge::call`, which takes a
+future, or with `call_blocking`, which takes a blocking job. The work
+runs on the host logic's runtime. The model gets a GPUI `Task` back and
+awaits the result on the main thread. Dropping the task aborts a future,
+so a model that goes away takes its work with it.
 
-The crates below the app follow the same rule, with these seams:
+Some results arrive over time, such as each change of the settings. A
+model follows such a stream with `bridge::pump`, which hands every item
+to the model on the main thread.
 
-- `WasmGadgetBridge` tells a `StartProbe` where a start has got to: before
-  the instance exists, before the database opens, while the component is
-  instantiated, after the guest's `start` and after the last guest call of
-  the start, and when a search has registered its order. The app runs with
-  `Unobserved`; a test installs a probe through `with_start_probe` before the
-  bridge's first start, as `TestProbe` in `bridge_tests.rs` does.
-- Where a test must place an event between two steps of production code,
-  the code takes the step as a parameter that production fills with a no-op:
-  `Waiting::wait_with` (the moment before a caller abandons a call),
-  `Watching::finish_with` (before the end of a slow call takes the call's
-  lock). `EpochTicker::start_joinable` returns the ticker's thread, which
-  `start` detaches.
-- `GuestDatabase::open_with` takes the worker's `WorkerSeams`: the
-  `LockWait` that waits one step for a lock, and the `SchemaLook` that runs
-  after a statement of the guest. `FilesystemCap::below_root` swaps the
-  `DiskLocation` of a cap for one below a test root. The migration time limit
-  of a gadget's database is `ProvisioningContext::migration_limit`.
-- A test sees that a markdown node was not parsed again by the identical
-  `Arc` that `MarkdownIntake::take` returns.
+Pictures that a gadget or a website supplies are decoded off the main
+thread as well, through `call_image_decode`. They run on a pool of their
+own that no gadget call uses. When that pool is full, it refuses the job
+with `BridgeError::PoolFull` instead of letting it wait.
 
-`src/shell/registry.rs` opens, focuses and closes the windows. A window
-implements `WindowSpec` (`src/shell/spec.rs`) and registers with the
-registry. Every close goes through `registry::close`, which asks the
-window's `may_close`: the drawn close button, and the system's close
-(the close button the system draws, Alt+F4, the window menu's Close),
-which the registry refuses to GPUI and carries out on a later turn. An auxiliary
-window takes its options from `shell::chrome::auxiliary_options` and draws
-its frame with `shell::chrome::window_chrome` (ADR 67): the
-`WindowChrome` of `torchsnap-ui` asks GPUI per window whether the system
-or the app draws the frame, and draws the title bar, and where the app
-draws the frame, the window buttons, the resize border, the rounded
-corners and the shadow. A new window is created on a later turn: `registry::open`
-returns once the request is taken, and `registry::open_then` calls back
-once the window is shown or the open failed. A second request for a
-window that is still being created creates no second window; the latest
-one is applied once the window exists, and a close in the meantime
-drops the pending open. `src/shell/testing.rs` holds the checks every
-window's tests share: its key bindings have handlers, a closed window
-leaves nothing behind, and Tab walks the controls in order. Tests open a
-window through its `testing::open`, which opens and runs the executor
-until it is parked.
+### From the host logic to the UI
+
+Sometimes the host logic needs the UI, such as when it asks the app to
+open a window. The platform also reports events from threads of its own,
+such as a hotkey press. Both go through `MainThread`
+(`bridge/main_thread.rs`), which takes a closure from any thread and runs
+it on the main thread.
+
+- `post` queues the closure and returns at once.
+- `ask` waits up to two seconds for the closure's answer. Once the app
+  has begun to quit, it fails at once with `ShuttingDown`.
+- After a `TimedOut`, you don't know whether the closure ran.
+
+`ask` blocks the thread that calls it. So call it from the blocking pool
+or from a plain thread. Never call it from an async task, where the wait
+would hold a thread of the runtime.
+
+### Ports and adapters
+
+Most models don't name the host logic at all. Each one reaches it
+through a trait of its own in `src/ports/`, its port. A port takes and
+returns plain data, never a GPUI type. The adapters in `src/adapters/`
+implement the ports over the host logic. In tests, a model gets a fake
+port from `src/test_support/` instead. Windows never name an adapter or
+the bridge, and the architecture test makes sure of it.
+
+The maintenance model and the Welcome window's model are the
+exceptions. They hold the stores of the host logic they show and have no
+port.
+
+A model runs a port call through `BlockingPool::run_port`. A job that
+didn't finish, because it panicked or the runtime shut down, comes back
+as a `PortError` with the sentence the model gave.
+
+### Test seams instead of test-only code
+
+Production code carries no test-only variant, field or hook. A test
+steers a production path through a seam the app uses as well, or it
+reads a result the path already returns.
+
+`BlockingPool` is the main example. The app runs it on the host logic's
+pool or on the image pool. A test hands in a `JobRunner` of its own from
+`test_support::pools`, which can run a job on GPUI's executor, lose it
+or hold it back. The crates below the app follow the same rule, such as
+`WasmGadgetBridge` with its `StartProbe`, which a test installs to see
+how far a start has got.
+
+## Opening and closing windows
+
+All windows of the app open and close through one registry,
+`src/shell/registry.rs`. A window implements `WindowSpec`
+(`src/shell/spec.rs`) and registers with it.
+
+- A new window is created on a later turn. `registry::open` returns once
+  the request is taken, and `registry::open_then` calls back once the
+  window is shown or the open failed. A second request for a window
+  that is still being created doesn't create a second one.
+- Every close goes through `registry::close`, which asks the window's
+  `may_close`. That holds for the close button the app draws and for the
+  system's ways to close a window, such as Alt+F4.
+
+The auxiliary windows, such as Settings or the console, draw a title bar
+of their own in Torchsnap's look, on every system (ADR 67). We do that
+for two reasons. First, the windows look the same everywhere. Second,
+some desktops draw no frame around a window at all. GNOME, for example,
+doesn't offer the Wayland protocol through which a window asks the
+desktop for a frame. Without a bar of its own, a window there couldn't
+be moved or closed with the mouse. So on Linux, the app asks every
+desktop to leave the frame to it.
+
+`shell::chrome::window_chrome` gives a window its bar, a `WindowChrome`
+of `torchsnap-ui`. `WindowChrome` asks GPUI who draws the frame of that
+window. Where the system draws it, as macOS always does, the bar has no
+buttons of its own, and the system's buttons sit in it. Where the app
+draws it, the bar adds close, minimize and maximize buttons, and
+dragging the bar moves the window.
+
+`src/shell/testing.rs` holds the checks that every window's tests share:
+its key bindings have handlers, a closed window leaves nothing behind,
+and Tab walks the controls in order. A test opens a window through its
+`testing::open`, which opens it and runs the executor until nothing is
+left to do.
+
+## Searchable lists
+
+The developer console filters its records as you type. The matching
+behind it lives in `torchsnap_base::search`, so that other lists can use
+it too.
+
+The item type implements `Searchable`, which only hands out the parts to
+search. The text the user typed, the needle, becomes a
+`CaselessNeedle`, and its `matches` looks for it in those parts. A value that costs something to
+turn into text, such as a number or a duration, comes as a `LazyText`.
+Its `may_contain` says whether the needle can occur in it at all, so the
+search writes the value out only when it has to.
+
+The list also keeps a `Narrowing` and tells it about every change of the
+filters. While you type on, the new text still contains the old one, and
+the list checks only the rows it already shows. The console's `Record`
+and `View` in `torchsnap-base` are the example to follow.
+
+> [!IMPORTANT]
+> If you build a list that filters as the user types, use this module
+> instead of matching text yourself. It's built for speed: the needle is
+> lower-cased once, an ASCII needle takes a byte search, and searching an
+> item allocates nothing, which
+> `crates/torchsnap-base/tests/search_allocations.rs` checks.
+> When the search has to get faster, that work goes here, and every list
+> that uses it gains.
+
+## Accessibility
+
+We aim for best effort (ADR 0038). These are the rules the code follows
+today, and new UI code follows them too.
+
+- GPUI reports an element to the screen reader only when it has an id
+  and a role. `Accessible` (`crates/torchsnap-ui/src/a11y.rs`) carries
+  the role and the rest, such as a label, a value or the disabled state,
+  and `apply` sets them on an element. Use `Accessible::new(role)` for a
+  control that a visible text names, and `Accessible::labelled(role,
+  label)` for one without such a text.
+- A control that repeats on a page, such as Uninstall, takes
+  `Button::aria_label` with the thing it acts on. `Button::icon` requires
+  the label.
+- States that several controls share have one spelling, a trait of
+  `torchsnap_ui::prelude`: `Disableable::disabled`,
+  `Selectable::selected` and `Sizable::small`.
+- A plain string child is drawn as text the screen reader doesn't see.
+  `a11y_text` (`crates/torchsnap-ui/src/a11y_text.rs`) makes a text the
+  screen reader reads (`text`), a heading with its level (`heading`) or
+  an alert (`alert`).
+- These helpers derive the id of each text from the id of its owner, so
+  give each string of one owner its own `part`. GPUI's own `text!` macro
+  derives the id from the source location instead, so a function that
+  several owners share would give them all the same id.
+- A modal sets `modal` on its `Accessible` and traps focus with
+  `FocusTrap`.
+
+## Helper processes
+
+Some work shouldn't run in the app's own process, such as compiling a
+gadget's component. It runs in a helper process (ADR 63). The generic
+part is `torchsnap_base::helper`, whose module docs describe the wire
+format and the supervisor. The one helper today,
+`torchsnap-helper-compile`, compiles one component per process.
+
+The app finds each helper next to its own executable. So a debug run
+needs the helpers in `target/<profile>/`, built in the same cargo call as
+the app, and `just start` builds them that way. A plain
+`cargo run -p torchsnap-app` builds no helper, and every gadget that
+needs a compile then fails to start.
+
+`torchsnap --check-helpers` is a hidden mode of the app that compiles a
+small component in the compile helper, then exits with 0, or with 1 and
+the reason. `tools/verify-bundle --check-helpers` runs it in a bundle.
+
+> [!IMPORTANT]
+> Consider a helper process for work that can take a lot of memory,
+> crash or hang. In a helper, the memory goes away with the process, and
+> a crash or a hang ends only the helper. Compiling a gadget is the case
+> we have: without the helper, the compiler's memory would stay in the
+> app until it quits. Running a gadget's SQL is the next candidate, so
+> that a statement that runs too long can be stopped.
+
+### Adding a new helper
+
+1. Create the crate `crates/torchsnap-helper-<name>` with a library that
+   implements `Helper` and `Serve`, and a `src/main.rs` that calls
+   `torchsnap_base::helper::serve`. Send large bytes as the payload next
+   to a request or an answer rather than in its fields.
+2. Add its row to `packaging/helpers.toml`: `name`, `package` and the
+   code signing `identifier`. The bundle recipes and tools read that
+   table, and `just test-tools` fails for a helper crate with a
+   `main.rs` that the table doesn't list.
+3. Give the crate its row in `CORE_FAMILY_LAYERS` of the architecture
+   test, its entry in `CRATES` of `tests/architecture/workspace.rs` and
+   its line in `tools/draw-crates`. Give it a README like every other
+   crate.
+4. Start the helper where the app needs it. This is how the runtime uses
+   the compile helper (`runtime/compiler.rs` of
+   `torchsnap-gadget-runtime`), shortened:
+
+   ```rust
+   let program = Program::bundled::<Compile>()
+       .context("find the compile helper next to the app")?;
+   let mut helper = Supervisor::<Compile>::start(
+       &program,
+       &engine_hash,
+       Limits::new(MAX_FRAME, MAX_ANSWER),
+       None,
+   )
+   .context("start the compile helper")?;
+   helper
+       .call(&(), Payload::new(wasm, length), &mut cwasm, deadline)
+       .context("compile the component in the helper")?;
+   helper.close(CLOSE_WAIT);
+   ```
+
+   In tests, the test binary itself serves as the helper:
+   `Program::test_binary(<test path>, env)` runs one test whose body
+   calls `serve_test_entry`.
+
+## Environment variables
+
+A few environment variables change how the app or the recipes behave.
+Most are for development and tests.
+
+| Variable | Effect |
+|----------|--------|
+| `TORCHSNAP_REPO_ROOT` | Debug builds only. The checkout the app reads the mascots and the bundled gadgets from, by default the one it was built from. |
+| `TORCHSNAP_RESOURCE_DIR` | A directory laid out like the resource directory of an install, read before the install's own. For a binary that runs outside an install. |
+| `TORCHSNAP_REQUIRE_GADGET_BUILDS` | `1`: tests that load the built gadgets fail for a gadget without a build instead of skipping it. See [Gadget builds in the tests](#gadget-builds-in-the-tests). |
+| `TORCHSNAP_BANG_URL` | The URL `just asset-bang-data` downloads the bang database from. |
+| `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
+| `TORCHSNAP_GPUI_QUERY` | The text put into the search field after that first show. Only read together with `TORCHSNAP_GPUI_SHOW`. |
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. Settings, data, cache and logs of the instance live below it. See [Test instances](control-api.md#test-instances). |
+| `TORCHSNAP_TEST_INSTANCE` | Turns the control API on without a setting and registers no global shortcut. Refused without `TORCHSNAP_PROFILE_DIR`. |
+| `TORCHSNAP_UPDATE_FEED` | An https URL the updater reads instead of the release feed. |
+| `TORCHSNAP_UPDATE_INTERVAL` | Seconds between two automatic update checks, instead of 24 hours. |
+| `TORCHSNAP_UPDATE_PUBKEY` | Only in a build with the `test-update-trust` feature: the public key the updater trusts instead of the release key. |
+| `TORCHSNAP_UPDATE_REFERENCES` | Any value. The visual tests store what they render as the new references. `just test-visual-update` sets it. |
+| `TORCHSNAP_DOCS_GALLERY_DIR` | The directory `just docs-gallery` writes to, by default `target/docs-gallery/`. Give an absolute path. |
+
+Some tests read variables of their own, such as
+`TORCHSNAP_REAL_UPDATE_ARCHIVE` for the ignored tests that check a real
+release archive, which `just release-real-archive-tests` sets up. The
+variables of the release recipes are in [releasing.md](releasing.md).
+
+## Adding a dependency
+
+A new dependency is quick to add, but its licence needs a look first.
+
+1. Check the licence of the exact version that lands, and of every crate
+   it pulls in. `cargo metadata --format-version 1` has a `license` field
+   per package. "Dependencies" in `AGENTS.md` lists which licences are
+   fine and which need a decision first.
+2. Add it to the crate that uses it with `cargo add -p <crate>`. The GPUI
+   crates are the exception: they pin each other to one exact version,
+   so they live once in `[workspace.dependencies]` of the root
+   `Cargo.toml`.
+3. Commit the root `Cargo.lock` with it.
+4. Run `cargo test -p torchsnap-architecture`, which fails for a
+   dependency that breaks a rule above.
+
+## Adding a runtime file
+
+A file the app reads at run time, such as a font or a licence text,
+ships in the resource directory of the install: `Contents/Resources` in
+the macOS bundle, `share/torchsnap/` on Linux. It needs a line in a few
+lists:
+
+1. A `<source> <destination>` line in `packaging/macos/resources.manifest`
+   and in `packaging/linux/resources.manifest`. `tools/bundle-app` copies
+   the source into the bundle, and a source that doesn't exist fails the
+   assembly. `just test-tools` checks that the shared files of the macOS
+   list ship on Linux too.
+2. If the code looks the file up, its path in
+   `packaging/macos/required-resources.txt` and
+   `packaging/linux/required-files.txt`, and in `REQUIRED_RESOURCES` of
+   `crates/torchsnap-platform/src/resource_name.rs`. A unit test compares
+   the macOS list with `REQUIRED_RESOURCES`, and `tools/verify-bundle`
+   checks each listed path in a built bundle.
+3. A new directory the app resolves by name gets a `ResourceName` in the
+   same Rust file.
+
+The mascots are the exception to one file per line. A bundle holds them
+as the single file `mascots.pack` (ADR 27), which `just stage-mascot-pack`
+builds from `assets/mascot/`, and `just bundle` runs that first. A debug
+build outside a bundle reads `assets/mascot/` directly, so a changed
+mascot file needs no pack build there.
+
+## Licences of the Rust crates
+
+Every bundle ships the licences of the Rust crates it contains.
+`just stage-rust-licences` writes them: it fetches the crates of both
+workspaces, then runs cargo-about through `tools/generate-licences`
+(ADR 42). `just bundle` runs it before its build. `just install`
+installs the cargo-about version pinned in
+`packaging/licences/cargo-about-version`.
+
+The licences we accept are in `packaging/licences/about.toml`. A crate
+whose licence isn't on that list fails the run, and adding a licence
+needs a decision first ("Dependencies" in `AGENTS.md`). A new crate in
+either workspace declares its `license` in its manifest.
+
+`just stage-acknowledgements` then joins the third-party notices, the
+licences of the fonts and icons and the crate licences into one
+`ACKNOWLEDGEMENTS.txt`, which Settings opens from its About section.
+
+## Bundle and release files
+
+`packaging/macos/` holds what `tools/bundle-app` and
+`tools/verify-bundle` read for the macOS bundle:
+
+- `Info.plist.in` is the template of the bundle's `Info.plist`.
+  `tools/bundle-app` fills in the version and the minimum macOS version.
+  A new key goes into the template.
+- `path-allowlist.txt` lists path prefixes that may appear in the release
+  binary. `tools/verify-bundle --check-paths` fails on any other path
+  below the home directory or the checkout.
+
+`packaging/linux/` holds the Linux counterparts, such as the desktop
+entry and the icons.
+
+`.github/workflows/ci.yml` runs `just fullcycle` on a macOS runner for
+every push to `main` and every pull request, and a second job checks
+that the crates without a UI toolkit compile on Linux and Windows. It
+runs only while the repository is public, and it needs no secrets,
+since releases are built on a maintainer's machine.
 
 ## Visual tests
 
-A story is one state of one component, a `Story` in a `STORIES` slice of
-a module under `crates/torchsnap-ui/tests/visual/stories/`, listed in
-`SOURCES` in `stories/mod.rs` (its module documentation has the steps).
-The harness that renders a story is `tests/visual/harness.rs`. The
-library holds no stories.
+The visual tests compare what a component or a window draws with a
+picture we keep in the repository. They catch the changes a unit test
+doesn't see, such as a padding that moved.
 
-`just test` runs them with every other test. They render every story in
-light and dark and the screenshot tests of the windows of
-`torchsnap-app` (`windows/*/screenshots.rs`), and compare each image with
-the PNG tracked in the crate's `tests/references/`. A
-story `Button` / `primary` has the references `button-primary-light.png`
-and `button-primary-dark.png`. The comparison is pixel-exact unless a call
-gives a `Tolerance`, and a different image size always fails. A failed run
-lists each changed image and writes `<name>.diff.png` next to the
-rendered image in `target/screenshots/`, with the differing pixels in red.
+There are two kinds:
 
-A window's screenshot test builds its scene with `Scene::new(size,
-appearance, setup, build, drive)` and `capture`, and compares both
-appearances with `check_both(name, |appearance| image)` from
-`crate::test_support::screenshots`, which reads `<name>-light.png` and
-`<name>-dark.png` from `tests/references/`. It renders and compares both
-appearances before it fails and names every image that differs.
+- A story is one state of one component of `torchsnap-ui`. Each story
+  is a `Story` in a module under
+  `crates/torchsnap-ui/tests/visual/stories/`, listed in `SOURCES` of
+  `stories/mod.rs`. The module docs there have the steps to add one.
+- The windows of `torchsnap-app` have screenshot tests, in
+  `windows/*/screenshots.rs`.
 
-On macOS the renderer is GPUI's Metal one, drawing into an off-screen
-texture, so the machine needs Metal. No window opens and a locked screen
-does not matter. On Linux the harness draws emoji with
-`assets/fonts/TorchsnapEmoji.ttf`, the font file a Linux install ships, and
-panics when the checkout lacks it.
+Both render each picture in light and dark and compare it with a PNG in
+the crate's `tests/references/`. A story `Button` / `primary` has the
+references `button-primary-light.png` and `button-primary-dark.png`.
+Linux draws glyphs a little differently from macOS, so its references
+live apart, in `tests/references/linux/`.
 
-`just test-visual` runs only these tests. They are in no cargo feature,
-so `cargo test --workspace` runs them as well. In nextest they form the
-test group `screenshots` of `.config/nextest.toml`, which lets two run at
-a time: a story run peaks at about 2.9 GB, and each test is a process of
-its own. The profile `without-screenshots` of the same file leaves them
-out. CI selects it with `NEXTEST_PROFILE` while it is open whether the
-references hold on GitHub's macOS runner (todos
-`01M7MPMVC996MQC4XAK63K65WZ` and `01M7MPP9AJ3SEHZ2WE4M3T4RNR`).
+Two things set these tests apart from other UI tests:
 
-GPUI's test platform answers that the system never hides idle scrollbars,
-so a window that follows the system draws its bars always, with a strip. A
-test that needs the other answer holds a
-`torchsnap_ui::test_support::scrollbars::SystemScrollbars::hiding(true)`
-for its length. A bar set to `ScrollbarVisibility::OnHover`, as the
-launcher's are, shows nothing at rest in either case, so the launcher's
-references draw none.
+- **They draw with the real renderer into an off-screen texture.** The
+  glyphs and pixels are the ones the app would show. On macOS that's
+  Metal, on Linux a Vulkan driver through wgpu.
+- **No window opens.** Nothing appears on the screen, on macOS or on
+  Linux. On Linux the tests don't even need a display server.
 
-A test that reads the quads of a frame takes them from
-`torchsnap_ui::test_support::quads::painted_quads(window)`, not from
-`Window::painted_quads`. GPUI hands the scene several quads for one painted
-quad that has a border or rounded corners (a square interior and up to four
-strips under their own masks), and drops a quad whose colours are all
-transparent. The helper joins the pieces again; `paints_border` tells a
-border from the rectangles GPUI draws for a border without rounded
-corners.
+On Linux, the tests draw emoji with `assets/fonts/TorchsnapEmoji.ttf`,
+the emoji font that a Linux install ships.
 
-After you change a component, run `just test-visual-update`, look at the
-changed PNGs and commit them with the change. The recipe also deletes
-story references of this platform that no story produces any more. The
-references of the app crate's windows have no such check, so remove those
-of a deleted window test by hand. The recipe skips the app crate's
-tests that plant a changed pixel, since an update would store the planted
-pixel as the reference.
+The comparison is exact to the pixel unless a test gives a `Tolerance`,
+and a different size always fails. A failed run names each changed
+picture. It also writes `<name>.diff.png` next to the rendered picture
+in `target/screenshots/`, with the differing pixels in red.
+
+`just test` runs the visual tests with everything else, and
+`just test-visual` runs only them. After you change a component, run
+`just test-visual-update`, look at the changed PNGs and commit them with
+the change. The recipe also deletes
+the references of stories that no longer exist. Window references have
+no such check, so remove those of a deleted window test by hand.
+
+A few helpers in `torchsnap_ui::test_support` are worth knowing:
+
+- GPUI's test platform says that the system never hides idle
+  scrollbars. A test that needs the other answer holds a
+  `scrollbars::SystemScrollbars::hiding(true)` while it runs.
+- A test that reads the painted quads of a frame takes them from
+  `quads::painted_quads(window)`, which joins the pieces GPUI splits a
+  rounded or bordered quad into.
+
+> [!NOTE]
+> CI leaves the visual tests out for now, through the nextest profile
+> `without-screenshots`, until it is clear whether the references hold
+> on GitHub's macOS runner.
 
 ## The docs gallery
 
-The UI kit reference of the docs site shows each building block in a
-picture of the launcher with a view that uses it. There is one picture
-per block, grouped as the reference's pages are (layout, text,
-collections, controls, facts) and named `<group>-<block>`, for example
-`collections-list-with-detail` or `controls-dialog`. `just docs-gallery`
-renders them with the renderer of the visual tests, in light and dark, and
-writes `<name>-light.png` and `<name>-dark.png` into
-`TORCHSNAP_DOCS_GALLERY_DIR` (default `target/docs-gallery/`). A picture
-shows the launcher as it appears on screen: the default Snappy standing on
-the card, the search field above and the footer below. The window's margin
-is cut off and everything outside the card and the figure is transparent.
+The docs site and the website show pictures of the app. We don't take
+them by hand: `just docs-gallery` renders them with the renderer of the
+visual tests, in light and dark, into `TORCHSNAP_DOCS_GALLERY_DIR`
+(default `target/docs-gallery/`). The gallery compares nothing, so a
+changed scene fails no test, and its tests are ignored, so `just test`
+leaves them out.
 
-The gallery compares nothing and has no references, so a change of a
-scene's text fails no test. Its tests are `#[ignore]`d, which keeps them
-out of `just test` and `just test-visual`; the recipe runs them with
-`--run-ignored only`. The mechanism is in
+The pictures of the UI kit reference show each building block in the
+launcher, named `<group>-<block>`, such as `controls-dialog`. Their
+scenes live in
 `crates/torchsnap-app/src/windows/launcher/screenshots/docs_gallery.rs`
-and the scenes of each group in the folder of the same name. They build
-their trees with the kit's public builders, as a gadget author would, so a
-scene's code can stand as the example on the page. Every scene also passes
-the host's check of a gadget view: the tree is encoded to the JSON a gadget
-sends and checked with `from_wire(.., Root::View, &Caps::HOST)`, as the
-gadget runtime does, and only the checked tree is rendered. A refusal
-fails the scene's test with the refusal text, so each picture shows what a
-gadget can send. The small helpers at
-the top of `docs_gallery.rs` (`glyph`, `row`, `cell`, `stacked`) only
-shorten the primitives' struct literals and are not kit API. To add a
-picture, add a `GalleryScene`, a line in `gallery_tests!` and nothing
-else. A scene that shows placeholders calls `.loading()`, which takes the
-picture after the wait the host holds them back for. The docs use pictures
-rendered on macOS, since Linux draws other glyphs and emoji.
+and the folder of the same name. A scene builds its view with the kit's
+public builders, as a gadget author would, so its code can stand as the
+example on the page. Every scene also goes through the host's check of a
+gadget view before it is drawn, so a picture shows only what a gadget can
+send. To add a picture, add a `GalleryScene` and a line in
+`gallery_tests!`.
 
-The group `primitives` (`docs_gallery/primitives.rs`) shows the primitives
-that no kit component stands for, named `primitives-<name>`. A scene can
-also send pictures with the view (`with_images`, keyed as an `image` node
-names them), press keys before the picture (`pressing`, for the focus ring
-of a tab group) and put the pointer down on a place of the card
-(`pointer`). `decode_budget` lowers the pixels a gadget's pictures may take
-in a second, so a later picture waits for its turn and its `image` shows
-the placeholder of a picture on its way. The pictures cannot show motion:
-`animate` is drawn as the still frame the host draws under Reduce Motion.
+The screenshots of the docs site go into the `site/` folder of the
+gallery directory, under the names the site uses, so one copy of that
+folder fills the site's `src/assets/screenshots/`. They show the app's
+real behaviour:
 
-The pictures of the docs site's app screenshots go into the `site/` folder
-of the gallery directory, under the file names the site uses
-(`site/launcher-light.png`, `site/mascot-cosplay-dark.png`), so one copy of
-that folder fills the site's `src/assets/screenshots/`. They come from the
-second kind of scene, `RowsScene` in `docs_gallery/rows.rs`: the plain
-launcher with a query typed, result rows from a fixture backend, an icon
-table that maps the rows' asset icon paths to picture bytes, the selected
-row and a figure on the card. A `FigureSpec` names the figure's variant and
-mode: `FigureSpec::DEFAULT` is the plain Snappy in the centre, and the
-sidekick mode shows the half size figure mirrored on the right edge, with
-its pixels mirrored too so that the crop above the card follows the figure.
-A scene is a `RowsScene` const and a line in `site_tests!`.
+- Launcher pictures with result rows are a `RowsScene` and a line in
+  `site_tests!`. The rows come from the real gadgets on a real gadget
+  host. Only what leaves the process is replaced, such as a website the
+  Open URL gadget asks or the system clipboard.
+- Settings pictures are a `DocsWindow` and a line in `site_windows!`, in
+  `windows/settings/screenshots/`. The gadgets, their permissions and
+  their settings pages come from the repository's manifests.
+- The Update, Welcome and console windows have their gallery scenes next
+  to their own screenshot tests.
 
-The rows of a native gadget (`search`, `gadget-app-launcher`,
-`gadget-system-preferences`, `gadget-builtin-commands`,
-`gadget-system-commands`) are not written into the scene. `Rows::Native`
-runs the app's `CoreLauncher` over a real `GadgetHost` that holds the
-built-in gadgets, registered as the app registers them, on a recording
-fake platform (`test_support/builtin_launcher.rs`, driven by
-`docs_gallery/native_rows.rs`). The scene lists the apps
-and settings panes of a made-up system (`SystemFixture` in
-`docs_gallery/system_fixture.rs`), so ranking, match highlights, titles,
-subtitles and the files of the icons are what the gadgets produce. The
-search runs once, before the window opens, and the window replays its
-messages.
+Pictures with the icons of real apps and settings panes need macOS,
+which draws those icons. Elsewhere such a scene writes nothing and says
+why in `skipped/<name>.txt` of the gallery directory. The docs use the
+pictures rendered on macOS.
 
-The icons of the listed apps and panes are the ones macOS draws, and a
-pane's bundle is found among the system's own by its id. A listed app that
-is not installed, a pane the Mac lacks (the failure lists the ids it has)
-or an icon the system cannot draw fails the scene with a message that names
-it, so no picture shows a generic icon in place of the real one. Other
-systems cannot draw these icons: a scene that needs them, or the System
-Commands gadget, which lists commands on macOS only, writes nothing there.
-It says why in `skipped/<name>.txt` in the gallery directory.
-`docs_gallery_stand_in_native_rows` renders the layout of the icon scenes
-with a stand-in icon into `stand-in/` of the gallery directory, to check
-them away from a Mac; those pictures never belong on the site.
+`just docs-gallery-web` renders only the gadget pictures of the website,
+from `docs_gallery/web.rs`, into `web-gadgets/` of the gallery
+directory.
 
-The rows and views of the gadgets built as WASM, and of the clipboard
-history, come from the same launcher and host. `Rows::Gadgets` runs a
-`Setup` (`test_support/builtin_launcher.rs`) that adds the built components
-to the host, and `docs_gallery/views.rs` opens a gadget's view in the
-window itself: it types the view's prefix, or asks for the view of a gadget
-without a prefix as a shortcut does, and waits until the gadget's tree has
-arrived and stays the same. The gadgets are registered with
-`GadgetHost::register_with_caps`
-(`test_support/wasm_gadgets.rs`), so the host provisions each gadget's
-capabilities from its manifest, as it does in the app. Only what reaches out
-of the process is replaced, by the gadget's `Edge`:
-
-| Picture | Gadget | What stands in |
-|---|---|---|
-| `gadget-calculator` | Calculator | Nothing. Its history is written by the gadget's own copy action, run through `execute_inline`, and each record is dated back with one `UPDATE`, since the gadget stamps a record with the moment it writes it. |
-| `gadget-emoji-picker` | Emoji Picker | Nothing. |
-| `gadget-calendar` | Calendar | Nothing. The gadget reads the host's clock, so the picture shows the month of the day it is rendered on. |
-| `gadget-clipboard-manager` | Clipboard (built in) | `ClipboardGadget::seeded` (feature `test-support` of `torchsnap-builtin-gadgets`): the gadget watches the system clipboard through clipboard-rs, which has no seam, so a seeded gadget writes its history through the store's own `store_entry`, dates it back and watches nothing. Otherwise the clipboard of the machine that renders would end up in the picture. |
-| `gadget-open-url` | Open URL | The website metadata service, pointed at a made-up site (`Site` in `test_support/local_services.rs`) that serves torchsnap.app's title and icon. The icon is a copy of the website's `favicon-32.png` (`test_support/fixtures/`). |
-| `gadget-bangs` | Bangs | An HTTP capability that permits no origin, so it downloads nothing, and a site without pages, so the row keeps the gadget's own icon and no third-party favicon. |
-| `gadget-awake` | Awake | `Edge::Amphetamine`: Amphetamine's bundle below a made-up filesystem root and an `osascript` that answers "running, no session". Awake looks for a backend on macOS only, so the scene is skipped elsewhere (`skipped/gadget-awake.txt`); the icon of Amphetamine comes from the Mac's application lookup. |
-| `gadget-zerotier` | ZeroTier | `ZeroTierService`, a server on a free port that answers `/status` and `/network` with one made-up network. `Edge::LocalService` gives the gadget an HTTP capability built from its manifest that sends requests for the granted `localhost:9993` to that port, so the scene renders while a real ZeroTier holds 9993. The gadget gets a made-up token through its `manual_token` setting. |
-
-The `view-height-*` pictures are no docs pictures and land in the gallery
-directory itself. They show the card's height under ADR 0049: the Emoji
-Picker with a few matches (`emoji-few`), the Calculator with one answer
-(`calculator-fresh`), the clipboard history of three entries, which asks
-for the whole area (`clipboard-short`), and the Calculator's view before
-its first tree, under its one placeholder row (`placeholder`).
-
-The Dictionary's launcher picture needs imported data, which no scene
-installs. `gadget-dictionary` is a `GalleryScene` over the tree that the
-launcher screenshot tests draw for `dict laufen`
-(`screenshots/dictionary.rs`, which mirrors the gadget's view). It runs no
-gadget and lands in the gallery directory itself.
-
-The gadget pictures of the website's landing page come from
-`docs_gallery/web.rs`. A `WebScene` is a rows or view scene of the kinds
-above with the figure the website chose for the gadget:
-
-| Picture | Query | Figure |
-|---|---|---|
-| `emoji-picker` | `:part` | `pirate-nsfw` |
-| `calculator` | `2^32 - 1` | `round-shades-two-pills` |
-| `bangs` | `pantine !crates` | `battle-scarred-cyborg-2-nsfw` |
-
-They go to `web-gadgets/light/<name>.png` and `web-gadgets/dark/<name>.png`
-in the gallery directory, the layout of the website's
-`web/src/assets/gadgets/`. Unlike the docs' pictures they keep the card's
-shadow on a transparent margin, framed as the pictures of the Tauri app
-were: the figure's head at the top edge, 52 points beside the card and 68
-below it, so a picture is 1568 pixels wide. The shadow fades out over the
-last 16 points of the margin. The renderer draws the window over opaque
-black, which hides the shadow, so `web.rs` draws an empty `Card` of the
-launcher card's place and size twice more, over black and over white, and
-takes the colour and coverage of the border and the shadows from the
-difference of the two. Bangs lists five System Settings panes below the
-bang (`WEB_BANGS_SYSTEM`), so its picture needs macOS like the other
-scenes with pane icons; `docs_gallery_stand_in_web_bangs` renders its
-layout with stand-in icons into `stand-in/web-gadgets/`. `just
-docs-gallery-web` renders only the website's pictures.
-
-`just docs-gallery` stages the bundled gadgets (`just stage-bundled-gadgets`)
-and packs ZeroTier (`just bundle-gadget zerotier`) first. A scene whose
-gadget has no build fails and names the command; it never skips, since a
-picture made without the gadget would show an older one. The tests that run
-a built gadget (`build_for_test`) skip it in a checkout that built none, as
-the gadget runtime's tests do, and fail under
-`TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, which `just test` sets after the build.
-A picture's times (`2 min ago`) are relative to the moment it is rendered and
-stay within the half hour that lists as minutes, so the time of day does not
-change them.
-
-The same recipe renders the window samples of the docs
-(`window-welcome-*`), each in two framings: `plain`, the window as the
-renderer draws it with the corners of a macOS window, and `framed`, with
-the edge lines, the shadow and the three window buttons macOS draws round
-it. The drawing is in `crates/torchsnap-app/src/test_support/docs_window.rs`,
-outside the renderer, and its numbers are measured from two screenshots of
-a real macOS window (the file's documentation names them). The frame has no
-bar of its own: every window opens with a transparent title bar and draws
-its own (ADR 67). A window's own `screenshots.rs` holds its sample as an ignored
-`docs_gallery_window_*` test that gives `write_window_samples` the window's
-picture and the place of its buttons.
-
-The Settings pictures of the docs site (`site/settings-*.png`) are the whole
-Settings window in the framed variant only, light and dark
-(`write_framed_samples`). They live in
-`windows/settings/screenshots/docs_gallery.rs`: a `DocsWindow` names the
-section, the window's width, the gadgets that were installed and those that
-install on restart, the permission lists that show open, the settings the
-user changed, the statistics the gadgets answer, what a gadget's own settings view draws
-(`settings_view`, used for the dictionary's status view, scripted by
-`dictionary.rs` of the visual tests) and what the host's history and cache
-hold. A scene is a `DocsWindow` and a line in `site_windows!` in
-`docs_gallery_tests.rs`.
-
-- The window is as tall as its page. `fit` draws it at a height, reads how
-  many points the page overflows by from the last frame and draws it again
-  that much taller, so no picture shows a window that scrolls.
-- The gadgets come from `gadgets/*/manifest.toml` and the native gadgets'
-  metadata through `adapters::gadgets::describe`, the function the app lists
-  its gadgets with: names, versions, permissions, settings pages and their
-  defaults are the repository's. The permission lines name the paths of the
-  system that renders, so the Gadgets picture belongs on a Mac.
-- The statistics of the host's pages are real: `usage_history` fills a
-  frecency store and a website metadata cache with invented usage, and the
-  maintenance model reads them. The statistics of the gadgets are scripted
-  with `FakeGadgets::script_stats`. The clipboard's block comes from
-  `torchsnap_builtin_gadgets::clipboard::statistics_block`, the function the
-  gadget builds its answer with, and its page from `declared_settings_page`.
-- A permission list opens through `StartOpenPermissions`, a test-only global
-  the Gadgets page reads when a row first draws, since an offscreen window
-  has no pointer and the headless context cannot look up an element's
-  bounds.
-- `install-review` and `install-review-replace` are the same window with the
-  install review over the dimmed Gadgets page (`DocsWindow::review`). The
-  review is ZeroTier's own manifest through `build_review`
-  (`screenshots/docs_review.rs`); the replacement edits that manifest into an
-  invented 0.2.0 that reads one more file, `${xdg-config}/ZeroTier/One/local.conf`,
-  which the review marks New. The review's body takes the height the window
-  leaves the modal and scrolls only when that is not enough, so a picture of
-  the window's height shows every permission as the app draws it.
-  The path lines name the system that renders, so these pictures belong on a
-  Mac too.
-
-The pictures of the Update window (`update-available`, `update-failed`), the
-Welcome window (`welcome-start`, `welcome-startup-updates`, `welcome-done`)
-and the developer console (`devtools-console`) are written by
-`docs_gallery_site_*` tests next to the windows' own screenshot tests, in
-`windows/{update,welcome,console}/screenshots/docs_gallery.rs`. They use
-fixtures of their own (an offer from 0.17.0 to 0.18.0 whose notes hold no
-link, a console session with invented records), so no reference changes.
-Welcome's last page needs the mascot pack in the scene's resource directory
-(`Variant::WithMascot`).
+`just docs-gallery` stages the bundled gadgets and bundles ZeroTier
+first. A scene whose gadget has no build fails and names the command. It
+never skips, since a picture without the gadget would show an older one.
 
 ## Test executables and kache
 
-`just test-target`, `just test-unit` and `tools/test-repeat` build only the
-test executable a run needs, and `just test-affected` runs only the
-crates a change reaches; [Testing efficiently](#testing-efficiently)
-has the measurements.
+If you use [kache](https://crates.io/crates/kache) (see
+[A build cache: kache](#a-build-cache-kache)), `.kache.toml` keeps it
+from storing test executables
+(`cache.cache_executables = false`). A test executable of a crate you
+just changed never gets a cache hit, so storing it is only writes. After
+a change to one file, `cargo test --workspace --no-run` wrote 3.04 GB in
+58 s with executables stored and 0.62 GB in 33 s without. The catch is
+that tests can't rely on a dSYM next to the executable, so a test that
+checks a frame of its own crate's code accepts it without file and line
+(`tests/crash_hook.rs`).
 
-`just test-workspace` and `just test-affected` run the tests under
-cargo-nextest through `tools/nextest` (ADR 0051). nextest starts each
-test as a process of its own, so a test cannot rely on state another
-test of the same executable left behind, and a lock that keeps two tests
-apart works only inside one process. `tools/nextest` leaves kache's test
-runner out when the target runner variable of the host names it, since
-kache's scheduler then paces every test process; any other runner stays.
-
-`.kache.toml` sets `cache.cache_executables = false`, so kache, the rustc
-wrapper, does not store linked test executables or run `dsymutil` on
-them. A test executable of a crate that just changed never gets a cache
-hit, so storing it is a pure write: after a one-file change,
-`cargo test --workspace --no-run` wrote 3.04 GB in 58 s with executables
-cached and 0.62 GB in 33 s without. Tests therefore cannot rely on a
-dSYM next to the executable. A frame of a test crate's own code can show
-its symbol without file and line, so a test that checks such a frame
-accepts the symbol form too (`tests/crash_hook.rs`).
+`tools/nextest` also leaves kache's test runner out, when the target
+runner of the host names it. kache's runner paces every test process
+through its own scheduler, which made the workspace's tests about four
+times slower. Any other runner stays.
 
 ## Gadget builds in the tests
 
-`torchsnap-gadget-runtime`'s interface gate
-(`every_built_workspace_gadget_loads_on_the_hosts_track` in
-`src/interface_gate_tests.rs`) and
-`crates/torchsnap-gadget-runtime/tests/bundled_gadget_wasm.rs` load the gadgets as
-`gadgets/target/wasm32-wasip2/release/` and `target/bundled-gadgets/`
-hold them. `just test` (through `just test-workspace`) runs
-`just build-gadgets` and `just stage-bundled-gadgets` first, so they
-never meet a build from before a WIT change, and sets
-`TORCHSNAP_REQUIRE_GADGET_BUILDS=1`, so a gadget without a build fails
-them. When no gadget changed, the step takes a few seconds. The first
-run needs the network to download `bang.json` (see
-[Bang data](#bang-data)); later runs work offline.
+Some tests load the real gadgets of the repository, just as a build
+leaves them. The interface check of `torchsnap-gadget-runtime` is one,
+and the app's tests that run real gadgets are others. Such a test only
+means something against a current build. A gadget built before a change
+of the gadget interface (the WIT) would test old code.
 
-A plain `cargo test` builds no gadget. Without the variable, each of
-these tests passes with a note on stderr for a gadget that has no build
-(`-- --show-output` shows it). The test of the downloaded bang list
-skips without `bang.json` also with the variable set.
+`just test` takes care of that. Before the tests run, it builds the
+gadgets with `just build-gadgets` and stages the ones that ship with the
+app with `just stage-bundled-gadgets`. When no gadget changed, this
+takes a few seconds.
+
+`just test` also sets `TORCHSNAP_REQUIRE_GADGET_BUILDS=1`. With it, a
+test fails when a gadget has no build. So a build step that left nothing
+behind can't pass as a run that simply loaded no gadget.
+
+A plain `cargo test` builds no gadget and doesn't set the variable. The
+tests then skip each gadget without a build and leave a note on stderr.
+
+The first `just test` needs the network. Staging the bangs gadget
+downloads its bang data, which the next section explains.
 
 ## Bang data
 
-The bangs gadget reads `gadgets/bangs/assets/bang.json` as its offline
-fallback. The file is gitignored. `just asset-bang-data` downloads it
-(`just install` runs it) and replaces an existing file only when the
-download is a non-empty list of bangs with the `t`, `s`, `u` and `d`
-strings the gadget reads. `just bundle-gadget bangs` downloads it only
-when it is missing, so a stale file stays until `just asset-bang-data`
-refreshes it. `tools/verify-bundle` opens the archives named in
-`packaging/macos/required-gadget-assets.txt` and fails a bundle whose
-`bangs.torchsnap` lacks the file or holds other data.
+The bangs gadget turns a shortcut such as `!g` or `!yt` in your search
+into a search on the matching site. It keeps its list of these bangs in
+its database. The first time you turn it on, it fills the database from
+`gadgets/bangs/assets/bang.json`, and then refreshes it from DuckDuckGo.
+
+The file isn't tracked in git. `just asset-bang-data` downloads it from
+DuckDuckGo, and `just install` runs that recipe for you. The recipe
+replaces an existing file only when the download is a valid list of
+bangs, so an error page can't overwrite a good file.
+
+`just bundle-gadget bangs` downloads the file only when it's missing. An
+old file stays until you run `just asset-bang-data` again.
+`tools/verify-bundle` fails a bundle whose bangs gadget lacks the file.
 
 ## Control channel tests
 
-`just test-control` runs `crates/torchsnap-app/tests/control.rs` against
-the built binary on a throw-away profile (see
-[Test instances](control-api.md#test-instances)). The binary is built with
-`window-screenshot`, so `window.screenshot` works. The tests start real
-GPUI processes and open a launcher panel and status items on the screen,
-so the recipe runs under `tools/with-lock`, which holds a lock on
-`torchsnap-test-control.flock` in the per-user temporary directory
-(`getconf DARWIN_USER_TEMP_DIR`), and a second run waits for the first
-(up to 900 seconds). The kernel frees the lock when the run ends or is
-killed, so there is no stale lock to clean up. The test processes inherit
-the lock, so a process that outlives the run keeps it until it ends. The tests carry
-`#[ignore]`, so `cargo test --workspace` does not run them. Run the recipe in the logged-in GUI
-session, such as the Terminal app: over ssh GPUI renders every window as a
-fully transparent image, so `a_window_screenshot_writes_a_png` fails with "the
-screenshot has no opaque pixel".
+The control channel lets a test drive a running app from outside, such
+as showing the launcher, opening a window or taking a screenshot of one.
+The tests in `crates/torchsnap-app/tests/control.rs` use it against the
+built app, on a throw-away profile (see
+[Test instances](control-api.md#test-instances)).
 
-To drive a running build by hand, start it with
-`TORCHSNAP_PROFILE_DIR` and `TORCHSNAP_TEST_INSTANCE` set and talk to the
-socket that `info.socket_path` reports.
+These tests are ignored, so `cargo test --workspace` and `just test`
+leave them out. `just test-control` runs them. We recommend a run when
+you change something they cover, such as showing the launcher or the
+control API itself.
+
+The tests start real app processes, and those open windows on your
+screen. So only one run can go at a time. The recipe holds a lock, and a
+second run waits for the first. The lock goes away when a run ends or is
+killed, so there's nothing to clean up.
+
+> [!IMPORTANT]
+> On macOS, run `just test-control` in the logged-in session, such as in
+> the Terminal app. Over ssh, GPUI renders every window fully
+> transparent, and the screenshot test fails with "the screenshot has no
+> opaque pixel".
+
+You can also drive a running build by hand. Start it with
+`TORCHSNAP_PROFILE_DIR` and `TORCHSNAP_TEST_INSTANCE` set. Then talk to
+the socket that `info.socket_path` reports.
 
 ## Profiling with Instruments
 
-The bundle that `just bundle` builds is ad-hoc signed by the linker and
-carries no entitlements. Time Profiler attaches to a process signed like
-this, but Allocations does not: attached or launched, it stops with
-"Failed to attach to target process". Allocations needs a target signed with
-`com.apple.security.get-task-allow`. Sign a copy of the bundle with it:
+On macOS, you profile Torchsnap with Instruments, attached to the
+bundle that `just bundle` builds.
+
+Time Profiler works with that bundle as it is. Allocations doesn't, and
+stops with "Failed to attach to target process". It needs an app signed
+with the entitlement `com.apple.security.get-task-allow`, which the
+bundle doesn't have. So sign a copy of the bundle with it:
 
     /usr/libexec/PlistBuddy -c 'Add :com.apple.security.get-task-allow bool true' /tmp/get-task-allow.plist
     ditto target/bundle/Torchsnap.app /tmp/Torchsnap-profile.app
     codesign -s - -f --entitlements /tmp/get-task-allow.plist /tmp/Torchsnap-profile.app/Contents/MacOS/torchsnap
 
-Leave out `--options runtime`: under the hardened runtime, gadget code
-also needs the entitlements of `packaging/macos/Entitlements.plist`
-(ADR 0017). The copy is a snapshot, so sign it again after each `just
-bundle`.
+Leave out `--options runtime` when you sign. Under the hardened runtime,
+gadget code would also need the entitlements in
+`packaging/macos/Entitlements.plist`. The copy doesn't change with later
+builds, so sign it again after each `just bundle`.
 
-Start the copy as a test instance (see [Test
-instances](control-api.md#test-instances)) and attach Instruments to its
-pid; the process list also shows a Torchsnap in use, so pick by pid.
-Drive the instance over its control socket while Instruments records.
+To record, start the copy as a test instance (see
+[Test instances](control-api.md#test-instances)). Attach Instruments to
+its process by its pid. If you also have your everyday Torchsnap
+running, the process list shows both, and the pid tells them apart.
+While Instruments records, drive the instance over its control socket.
 
-Instruments asks for an administrator password on the screen
-(authorization right `com.apple.dt.instruments.process.analysis`) the
-first time a process records. Instruments.app keeps the authorization
-while it runs, so later recordings from the same app do not ask again;
-each `xcrun xctrace record` is a new process and asks again. Over ssh the
-dialog cannot appear, and `xctrace` fails with authorization error
--60007. Instruments.app also needs Xcode's system components: when it
-shows "Install Required", click Install; `xcodebuild
--checkFirstLaunchStatus` exits 0 once they are in place.
+> [!NOTE]
+> Instruments asks for an administrator password the first time a
+> process records. Instruments.app keeps the permission while it runs.
+> Each `xcrun xctrace record` is a new process and asks again. Over ssh
+> the password dialog can't appear, so `xctrace` fails with
+> authorization error -60007.
 
-A timing race can vanish under Allocations with "Record reference
-counts". The settings window's layer that stays alive after a close
-(todo
-`01M965Z8C9DBWMFZ3NVVR0F3T8-a-closed-settings-window-sometimes-keeps-its-metal-layer-and-up-to-52.md`)
-stayed alive at the first close of a copy signed as above, but not once
-in 66 closes of the same copy under the recorder.
-
-## Accessibility
-
-The goal is best effort (ADR 0038). The rules below are what the code
-does today.
-
-- GPUI reports an element to the screen reader only when it has an id and
-  a role. `Accessible` (`crates/torchsnap-ui/src/a11y.rs`) carries the
-  role, a label, a value, a description, a position in a set, the modal,
-  hidden and disabled flags, the selected and toggled states and a
-  placeholder, and `apply` sets them on an element.
-  `Accessible::new(role)` is for a control that a visible text names.
-  `Accessible::labelled(role, label)` is for one that has no such text,
-  and a control that repeats on a page, such as Uninstall, takes
-  `Button::aria_label` with the thing it acts on. `Button::icon` requires
-  the label.
-- The states that several controls share have one spelling, a trait of
-  `torchsnap_ui::prelude` that a caller imports with
-  `use torchsnap_ui::prelude::*;`: `Disableable::disabled`,
-  `Selectable::selected` and `Sizable::small` (`ButtonSize`). A control
-  has no inherent method of that name. A control that holds an
-  `Accessible` keeps its disabled state in it, and `interactive`
-  (`controls/interaction.rs`) reads it from there to drop focus and
-  handlers and to flag the node disabled. `Icon::size` takes a pixel side
-  and is not part of `Sizable`.
-- A string child is drawn as text that the screen reader does not see.
-  `a11y_text` (`crates/torchsnap-ui/src/a11y_text.rs`) makes a text node
-  with an id (`text`), a heading with its level (`heading`,
-  `heading_node`) or an alert (`alert`).
-- Text ids are keyed by owner. The helpers take the owner's id and derive
-  the id of each text from it, so every owner gets its own ids. GPUI's own
-  `text!` macro derives the id from the source location, and a function
-  that several owners share would give all of them the same id: the second
-  node panics in a debug build and is dropped from the tree in a release
-  build. Give each string of one owner its own `part`.
-- A modal sets `modal` on its `Accessible`, as GPUI has no setter for
-  it, and traps focus with `FocusTrap`.
-- The window buttons a drawn title bar shows (`Button::window_control`)
-  are no tab stops, an exception to the rule that every interactive
-  component is one (ADR 67). They keep their role and their labels.
+A timing problem can disappear while Allocations records. So a clean
+recording doesn't prove that a race is gone.

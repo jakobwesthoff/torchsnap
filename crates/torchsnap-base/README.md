@@ -91,8 +91,8 @@ fixed offset from a hash of its owner and name. So jobs with the same
 interval don't run together, and a machine that slept through a run does it
 at the first slot after it wakes.
 
-To add a kind of helper process, follow "Adding a helper kind" in
-[docs/development.md](../../docs/development.md#adding-a-helper-kind).
+To add a kind of helper process, follow "Adding a new helper" in
+[docs/development.md](../../docs/development.md#adding-a-new-helper).
 
 ## Tests
 
