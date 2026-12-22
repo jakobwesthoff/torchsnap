@@ -60,6 +60,57 @@ async fn a_started_server_answers_json_rpc_over_its_socket_and_stop_removes_it()
     assert!(!socket.exists());
 }
 
+/// Reads what the server sends next on `reader`, or `None` once it closed
+/// the connection.
+async fn next_line(reader: &mut BufReader<tokio::net::unix::OwnedReadHalf>) -> Option<String> {
+    let mut line = String::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), reader.read_line(&mut line))
+        .await
+        .expect("the server answers or closes the connection");
+    // A closed connection reads as its end, or as a reset when bytes the
+    // server never read were still on it.
+    read.is_ok_and(|bytes| bytes > 0).then_some(line)
+}
+
+/// Turning the switch off ends the connections it opened too, so a client
+/// that is already connected cannot go on sending commands.
+#[tokio::test]
+async fn stop_disconnects_a_connected_client() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let socket = dir.path().join("control.sock");
+    let host = Arc::new(MockControlHost::default());
+    *host.socket.lock().expect("not poisoned") = Some(socket.clone());
+    let as_host: Arc<dyn ControlHost> = host.clone();
+    let mut registry = HandlerRegistry::new();
+    handlers::register_all(&mut registry);
+    let mut server = ControlServer::new(Arc::new(registry));
+    server.start(&as_host).expect("server starts");
+    let stream = tokio::net::UnixStream::connect(&socket)
+        .await
+        .expect("server is listening");
+    let (reader, mut writer) = stream.into_split();
+    let mut reader = BufReader::new(reader);
+    let request = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"status\"}\n";
+    writer.write_all(request).await.expect("request is sent");
+    assert!(
+        next_line(&mut reader).await.is_some(),
+        "the client is served"
+    );
+
+    server.stop();
+    torchsnap_base::best_effort::discard(
+        writer.write_all(request).await,
+        "the server may have closed the connection already",
+    );
+
+    assert_eq!(next_line(&mut reader).await, None);
+    assert_eq!(
+        host.calls(),
+        vec!["status"],
+        "no command ran after the stop"
+    );
+}
+
 #[tokio::test]
 async fn the_reactor_opens_the_socket_when_the_setting_turns_on_and_closes_it_when_off() {
     let dir = tempfile::tempdir().expect("temp dir");

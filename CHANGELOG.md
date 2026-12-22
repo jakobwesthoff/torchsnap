@@ -75,6 +75,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on its row when a refresh puts rows above it.
 - On Linux, copying from a gadget works, such as an emoji or a result of
   the calculator. It failed with an error before.
+- Turning off the Control API disconnects the clients that are connected.
+  A connected client could go on sending commands before.
 
 ## [0.18.0-beta.2] - 2026-12-11
 

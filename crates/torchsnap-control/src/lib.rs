@@ -217,8 +217,9 @@ async fn serve(
                         }
                         let registry = Arc::clone(&service.registry);
                         let host = Arc::clone(&service.host);
+                        let shutdown = shutdown_rx.clone();
                         tokio::spawn(async move {
-                            handle_connection(stream, registry, host).await;
+                            handle_connection(stream, registry, host, shutdown).await;
                         });
                     }
                     Err(e) => {
@@ -313,17 +314,29 @@ where
 /// Handle a single client connection. Reads newline-delimited
 /// JSON-RPC requests, dispatches to the handler registry, and
 /// writes newline-delimited JSON-RPC responses.
+///
+/// A shutdown ends the connection between two requests: a request that
+/// already runs still gets its response.
 #[cfg(unix)]
 async fn handle_connection(
     stream: tokio::net::UnixStream,
     registry: Arc<HandlerRegistry>,
     host: Arc<dyn ControlHost>,
+    mut shutdown_rx: tokio_watch::Receiver<bool>,
 ) {
     let (reader, mut writer) = stream.into_split();
     let mut reader = tokio::io::BufReader::new(reader);
 
     loop {
-        match read_request_line(&mut reader).await {
+        let request = tokio::select! {
+            // A request that arrives together with the shutdown must not
+            // run, so the shutdown is looked at first.
+            biased;
+            // The wait also ends, with an error, once the server is dropped.
+            _ = shutdown_rx.wait_for(|stopped| *stopped) => break,
+            request = read_request_line(&mut reader) => request,
+        };
+        match request {
             Ok(RequestLine::Eof) => break, // client disconnected
             Ok(RequestLine::TooLong { .. }) => {
                 // The request has no readable id, so the error goes out
