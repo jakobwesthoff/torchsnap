@@ -4,7 +4,7 @@ version = "0.0.0"
 edition = "2024"
 license = "MPL-2.0"
 publish = false
-description = "Torchsnap's operating system services behind traits, with a macOS implementation, recording fakes and an unsupported fallback"
+description = "Torchsnap's operating system services behind traits, with macOS and Linux implementations, recording fakes and an unsupported fallback"
 
 [features]
 # The relaunch after an update hands the update rehearsal's variables to

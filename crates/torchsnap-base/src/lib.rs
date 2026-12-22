@@ -4,8 +4,8 @@
 
 //! The foundation every other Torchsnap host crate builds on: error
 //! chains, best-effort helpers, panic recovery, path resolution, unicode
-//! helpers, the app directories, bounded file reads, the copy of a picked
-//! file, text search, the clock, the recurring-work service, the handle
+//! helpers, the app directories, bounded file reads, text search, the
+//! clock, the recurring-work service, the handle
 //! of the async runtime, the records of the dev console (`console`), the
 //! settings store (`settings`) and the helper processes (`helper`).
 //!

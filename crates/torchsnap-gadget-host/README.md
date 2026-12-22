@@ -30,7 +30,8 @@ it. The `enabled.<id>` setting turns a gadget on and off.
 
 `GadgetHost::search` answers one query. Behind a prefix that a gadget
 claims, that gadget answers alone or shows its view. Without a prefix,
-every active gadget is asked, and their entries stream back through a
+the active gadgets are asked, except those whose manifest turns the
+search without a prefix off. Their entries stream back through a
 `ResultSink` as each gadget finishes. `execute` runs the action the user
 picked on the gadget that owns it.
 

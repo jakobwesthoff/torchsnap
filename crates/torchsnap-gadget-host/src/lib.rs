@@ -1547,7 +1547,7 @@ impl GadgetHost {
     /// and spawn the shortcut reactor.
     ///
     /// Must be called exactly once after all gadgets are registered
-    /// and before `app.manage()` stores the host.
+    /// and before the host goes into its `Arc`.
     pub fn initialize_and_start(&mut self, ctx: ProvisioningContext) {
         // -------------------------------------------------------
         // Phase 1: Initialize gadget settings defaults (synchronous)

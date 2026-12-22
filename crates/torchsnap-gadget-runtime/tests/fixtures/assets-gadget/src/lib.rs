@@ -5,8 +5,8 @@
 // =========================================================
 // Assets Test Gadget
 //
-// Test-only WASM gadget used by the Rust test suite in
-// `7181e771:src-tauri/src/wasm/runtime.rs`. Exercises the `assets`
+// Test-only WASM gadget used by the tests of
+// `torchsnap-gadget-runtime`. Exercises the `assets`
 // host interface through probes (actions of the form
 // `<method>\n<payload>`) so tests get a clean `Result<String, String>` oracle to assert
 // against without coupling the lifecycle exports to

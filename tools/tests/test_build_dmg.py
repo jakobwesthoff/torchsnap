@@ -28,8 +28,8 @@ TOOL = ROOT / "tools" / "build-dmg"
 SETTINGS = ROOT / "packaging" / "macos" / "dmg-settings.py"
 BACKGROUND = ROOT / "assets" / "dmg-background" / "dmg-background.tiff"
 
-# The window of the DMG Tauri's bundler made, from `bundle.macOS.dmg` in
-# `src-tauri/tauri.conf.json` and `assets/dmg-background/README.md`: a
+# The window of the DMG, from `window_rect` and `icon_locations` in
+# `packaging/macos/dmg-settings.py` and `assets/dmg-background/README.md`: a
 # 640 x 500 window whose content, 640 x 468 below Finder's title bar, the
 # background fills, with the two icons centred at these points.
 WINDOW_SIZE = (640, 500)

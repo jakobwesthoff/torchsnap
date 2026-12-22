@@ -5,8 +5,8 @@
 // =========================================================
 // Opener/HTTP Test Gadget
 //
-// Test-only WASM gadget used by the Rust test suite in
-// `7181e771:src-tauri/src/wasm/runtime.rs`. Exercises the `opener`
+// Test-only WASM gadget used by the tests of
+// `torchsnap-gadget-runtime`. Exercises the `opener`
 // and `http` host interfaces through probes (actions of the form
 // `<method>\n<payload>`) so tests get a clean `Result<String, String>`
 // oracle to assert against without coupling lifecycle to

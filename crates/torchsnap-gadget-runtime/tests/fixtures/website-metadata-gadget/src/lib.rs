@@ -5,8 +5,8 @@
 // =========================================================
 // Website-metadata Test Gadget
 //
-// Test-only WASM gadget used by the Rust integration suite in
-// `7181e771:src-tauri/src/wasm/runtime.rs`. Exercises the
+// Test-only WASM gadget used by the tests of
+// `torchsnap-gadget-runtime`. Exercises the
 // `website-metadata::lookup` host import through probes (actions
 // of the form `<method>\n<payload>`) so tests get a clean
 // `Result<String, String>` oracle to assert against.

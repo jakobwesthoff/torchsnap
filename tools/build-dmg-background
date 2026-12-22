@@ -18,8 +18,8 @@
 #
 # The window is 640 × 500 points; Finder's title bar takes the top 32, so
 # the content, and the picture, is 640 × 468. The icons stand at
-# x 150 and 490, centred at y 250 (`bundle.macOS.dmg` in
-# `src-tauri/tauri.conf.json`); Finder writes their labels in black
+# x 150 and 490, centred at y 250 (`icon_locations` in
+# `packaging/macos/dmg-settings.py`); Finder writes their labels in black
 # 84 points below that, on the snow.
 #
 # The model draws on a 3:2 canvas (1536 × 1024). The scene was widened

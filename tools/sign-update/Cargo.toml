@@ -1,7 +1,7 @@
 [package]
 name = "torchsnap-sign-update"
 version = "0.0.0"
-description = "Signs the update archive of a Torchsnap release the way `tauri signer sign` does"
+description = "Signs the update archive of a Torchsnap release in the format installed releases verify"
 authors = ["Jakob Westhoff <jakob@westhoffswelt.de> (https://westhoffswelt.de)"]
 edition = "2024"
 license = "MPL-2.0"

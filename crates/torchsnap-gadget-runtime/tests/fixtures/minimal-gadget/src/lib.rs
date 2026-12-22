@@ -5,8 +5,8 @@
 // =========================================================
 // Minimal Test Gadget
 //
-// Test-only WASM gadget used by the Rust test suite in
-// `7181e771:src-tauri/src/wasm/{runtime,bridge}.rs`. Implements every
+// Test-only WASM gadget used by the tests of
+// `torchsnap-gadget-runtime` and `torchsnap-gadget-host`. Implements every
 // guest export of the shared WIT world with a no-op body so
 // the bridge / runtime can instantiate it and exercise its
 // lifecycle without running any meaningful guest logic.
