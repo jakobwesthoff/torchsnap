@@ -97,3 +97,8 @@ history starts empty once.
   keeps Xwayland running.
 - A password manager that does not mark its copies is recorded, on Linux as
   on macOS.
+- A marked password can come back without its mark, and the history then
+  records it. Clipman on XFCE restores it after the password manager clears
+  the clipboard, and Clipman also keeps it in a file of its own. GNOME
+  offers it again when the password manager is killed while it holds the
+  password. Torchsnap does not detect either case.

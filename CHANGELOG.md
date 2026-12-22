@@ -18,9 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instance (`TORCHSNAP_TEST_INSTANCE`) turns it on.
 - The clipboard history runs on Linux and is on by default, as on macOS.
   It records text, HTML, RTF, files and images from every app, on X11 and
-  on Wayland. What a password manager such as KeePassXC marks as secret
-  stays out. Turn the Clipboard gadget off in Settings if you don't want
-  a history.
+  on Wayland. A copy that a password manager such as KeePassXC marks as
+  secret stays out. Clipman on XFCE can bring such a password back without
+  the mark, and so can GNOME when the password manager crashes; the
+  history then records it. Turn the Clipboard gadget off in Settings if
+  you don't want a history.
 - On Linux, a keyboard shortcut of the desktop can trigger a gadget's
   shortcut: `torchsnap --trigger <gadget id>/<shortcut id>`, such as
   `torchsnap --trigger app-torchsnap-clipboard-manager/open-clipboard`
