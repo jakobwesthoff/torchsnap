@@ -55,22 +55,33 @@ impl Clipboard for MacClipboard {
     /// An image whose bytes do not decode is left out; clipboard-rs
     /// leaves out files that no longer exist.
     fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> Result<(), ClipboardError> {
-        if contents.is_empty() {
-            return Err(ClipboardError::NothingToWrite);
-        }
-        let mut written: Vec<ClipboardContent> = contents
-            .into_iter()
-            .filter_map(pasteboard_content)
-            .collect();
-        // A mark is a type without data, as the nspasteboard.org
-        // conventions have it.
-        written.extend(
-            marks::mark_types(marks)
-                .into_iter()
-                .map(|mark| ClipboardContent::Other(mark.to_owned(), Vec::new())),
-        );
+        let written = pasteboard_contents(contents, marks)?;
         context()?.set(written).map_err(ClipboardError::Pasteboard)
     }
+}
+
+/// The pasteboard entries of a write: the contents that convert, then
+/// the marks. `NothingToWrite` when no content is left, so marks alone
+/// never replace what the pasteboard holds.
+fn pasteboard_contents(
+    contents: Vec<ClipContent>,
+    marks: &WriteMarks,
+) -> Result<Vec<ClipboardContent>, ClipboardError> {
+    let mut written: Vec<ClipboardContent> = contents
+        .into_iter()
+        .filter_map(pasteboard_content)
+        .collect();
+    if written.is_empty() {
+        return Err(ClipboardError::NothingToWrite);
+    }
+    // A mark is a type without data, as the nspasteboard.org
+    // conventions have it.
+    written.extend(
+        marks::mark_types(marks)
+            .into_iter()
+            .map(|mark| ClipboardContent::Other(mark.to_owned(), Vec::new())),
+    );
+    Ok(written)
 }
 
 /// A context per call: it holds the general pasteboard and nothing else.
@@ -216,3 +227,7 @@ fn read_contents() -> Vec<ClipContent> {
     }
     contents
 }
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
