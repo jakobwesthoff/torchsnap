@@ -471,7 +471,8 @@ impl Owner {
     /// or one after the selection was lost, is refused.
     fn request(&mut self, request: SelectionRequestEvent) -> Result<(), ConnectionError> {
         // Old clients send no property and expect the target's name.
-        let property = if request.property == x11rb::NONE {
+        let without_property = request.property == x11rb::NONE;
+        let property = if without_property {
             request.target
         } else {
             request.property
@@ -482,6 +483,8 @@ impl Owner {
             .is_some_and(|stored| is_current(request.time, stored.time));
         let converted = request.selection == self.atoms.CLIPBOARD
             && current
+            // `MULTIPLE` names its pairs in the property, so it needs one.
+            && !(without_property && request.target == self.atoms.MULTIPLE)
             && self.convert(request.requestor, request.target, property)?;
         self.connection.send_event(
             false,
@@ -599,7 +602,7 @@ impl Owner {
     /// large pair included, and writes the list back with the refused
     /// pairs set to `None`.
     fn multiple(&mut self, requestor: Window, property: Atom) -> Result<bool, ConnectionError> {
-        if self.stored.is_none() || property == x11rb::NONE {
+        if self.stored.is_none() {
             return Ok(false);
         }
         // The list goes back in one request, so a longer one is refused.
