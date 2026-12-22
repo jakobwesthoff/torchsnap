@@ -10,9 +10,12 @@
 // =========================================================
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
+use anyhow::{Context as _, Result};
 use torchsnap_gadget_manifest::GadgetId;
+use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 
 // =========================================================
 // Constants
@@ -28,14 +31,12 @@ pub static ID: LazyLock<GadgetId> =
 // Database Migration
 // =========================================================
 
-/// Single migration that creates the clipboard schema including
-/// FTS5 for full-text search and triggers to keep the index in
-/// sync with the display table.
-///
-/// Content is stored as raw bytes per format, either inline (as a
-/// BLOB) or in FileStorage (via file_key). Format names are our own
-/// identifiers: "text", "html", "rtf", "files", "image".
-pub const MIGRATION_001: &str = "
+/// The migrations of the clipboard database, in the order they run.
+pub const MIGRATIONS: &[&str] = &[MIGRATION_001, MIGRATION_002];
+
+/// The first schema. A fresh profile runs it too, before
+/// [`MIGRATION_002`] replaces its tables.
+const MIGRATION_001: &str = "
 CREATE TABLE clipboard_entries (
     id           TEXT PRIMARY KEY,
     captured_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
@@ -79,6 +80,90 @@ CREATE TRIGGER clipboard_fts_delete AFTER DELETE ON clipboard_display BEGIN
 END;
 ";
 
+/// The tables of the history: an entry with what its row shows, its
+/// content per format, and the full-text index over the display text.
+const MIGRATION_002: &str = "
+-- Drops the history's tables and creates nearly the same ones, so the
+-- history starts empty once. File lists change their encoding from JSON
+-- to NUL-separated bytes, and old entries are not converted. The
+-- full-text index moves to the key seq, which VACUUM cannot renumber as
+-- it can a rowid without a column of its own. primary_format,
+-- display_text and source_app are columns of the entry. The files of the
+-- old entries go with the sweep that follows when the history opens.
+DROP TABLE clipboard_fts;
+DROP TABLE clipboard_display;
+DROP TABLE clipboard_content;
+DROP TABLE clipboard_entries;
+
+CREATE TABLE clipboard_entries (
+    seq            INTEGER PRIMARY KEY,
+    id             TEXT NOT NULL UNIQUE,
+    captured_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    content_hash   TEXT NOT NULL UNIQUE,
+    primary_format TEXT NOT NULL
+        CHECK (primary_format IN ('text', 'html', 'rtf', 'files', 'image')),
+    -- What the entry shows as text, capped at MAX_DISPLAY_TEXT_CHARS.
+    display_text   TEXT NOT NULL DEFAULT '',
+    -- The app the content was copied from, where the system names it.
+    source_app     TEXT
+);
+
+CREATE INDEX idx_entries_captured_at ON clipboard_entries(captured_at DESC);
+
+-- The bytes of one format: inline in data, or in FileStorage under
+-- file_key for an image and for content over MAX_INLINE_STORAGE_BYTES.
+CREATE TABLE clipboard_content (
+    entry_id TEXT NOT NULL REFERENCES clipboard_entries(id) ON DELETE CASCADE,
+    format   TEXT NOT NULL
+        CHECK (format IN ('text', 'html', 'rtf', 'files', 'image')),
+    data     BLOB,
+    file_key TEXT,
+    CHECK ((data IS NULL) <> (file_key IS NULL)),
+    PRIMARY KEY (entry_id, format)
+);
+
+CREATE VIRTUAL TABLE clipboard_fts USING fts5(
+    display_text, content='clipboard_entries', content_rowid='seq'
+);
+
+-- An entry's display_text never changes, so the index follows inserts and
+-- deletes only.
+CREATE TRIGGER clipboard_fts_insert AFTER INSERT ON clipboard_entries BEGIN
+    INSERT INTO clipboard_fts(rowid, display_text)
+        VALUES (new.seq, new.display_text);
+END;
+
+CREATE TRIGGER clipboard_fts_delete AFTER DELETE ON clipboard_entries BEGIN
+    INSERT INTO clipboard_fts(clipboard_fts, rowid, display_text)
+        VALUES ('delete', old.seq, old.display_text);
+END;
+";
+
+/// The name the database stores `format` under.
+pub fn stored_name(format: ClipFormat) -> &'static str {
+    match format {
+        ClipFormat::Text => "text",
+        ClipFormat::Html => "html",
+        ClipFormat::Rtf => "rtf",
+        ClipFormat::Files => "files",
+        ClipFormat::Image => "image",
+    }
+}
+
+/// The format the database stores under `name`.
+pub fn stored_format(name: &str) -> Result<ClipFormat> {
+    [
+        ClipFormat::Text,
+        ClipFormat::Html,
+        ClipFormat::Rtf,
+        ClipFormat::Files,
+        ClipFormat::Image,
+    ]
+    .into_iter()
+    .find(|format| stored_name(*format) == name)
+    .with_context(|| format!("look up the clipboard format {name:?}"))
+}
+
 // =========================================================
 // Entry Types
 // =========================================================
@@ -102,9 +187,8 @@ pub struct ClipboardListEntry {
     pub captured_at: String,
     /// Display text truncated to [`MAX_LIST_DISPLAY_CHARS`] characters.
     pub display_text: String,
-    /// Highest-priority format for this entry, used to determine
-    /// the list icon (e.g. image vs text vs files).
-    pub primary_format: String,
+    /// The format that decides the row's icon.
+    pub primary_format: ClipFormat,
     /// What the entry's text holds when it shows nothing; `None` for a
     /// text that shows something and for an entry without text.
     pub blank: Option<BlankText>,
@@ -155,15 +239,15 @@ impl BlankText {
     }
 }
 
-/// How a format's content is stored for the detail:
-/// - `String`: inline text content, ready to display
-/// - `Json`: inline structured data (e.g. file paths as a parsed array)
-/// - `Asset`: binary or large content in FileStorage, by its file path
-#[derive(Debug, Clone)]
+/// A format's content for the detail.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FormatData {
-    String { data: String },
-    Json { document: serde_json::Value },
-    Asset { path: String },
+    /// Text or markup, stored inline.
+    Text(String),
+    /// The copied files' paths, stored inline.
+    Files(Vec<PathBuf>),
+    /// An image or large content, by the path of its stored file.
+    Asset(PathBuf),
 }
 
 /// Full entry returned by `load_full_entry` when the user selects an
@@ -174,12 +258,9 @@ pub struct ClipboardHistoryEntry {
     pub captured_at: String,
     /// Full display text (up to [`MAX_DISPLAY_TEXT_CHARS`]).
     pub display_text: String,
-    /// Entry type derived from format priority
-    /// (e.g. "text", "files", "image").
-    pub primary_format: String,
-    /// All stored formats keyed by name, each with its content
-    /// delivered as string, json, or asset reference.
-    pub formats: HashMap<String, FormatData>,
+    /// The format that decides what the detail shows.
+    pub primary_format: ClipFormat,
+    pub formats: HashMap<ClipFormat, FormatData>,
 }
 
 /// Statistics about the clipboard history, for the settings page.
@@ -187,8 +268,8 @@ pub struct ClipboardHistoryEntry {
 pub struct ClipboardStats {
     /// Total number of entries in the history.
     pub total_entries: u64,
-    /// Number of entries per primary format (e.g., "text": 42).
-    pub entries_by_format: HashMap<String, u64>,
+    /// Number of entries per primary format.
+    pub entries_by_format: HashMap<ClipFormat, u64>,
     /// Total storage size in bytes (inline blobs + file storage).
     pub total_size_bytes: u64,
 }

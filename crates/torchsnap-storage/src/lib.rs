@@ -21,8 +21,7 @@ pub use guest_sql::{
     BatchError, DatabaseLimits, GivenUpChange, GivenUpWorkers, GuestDatabase, GuestSqlError,
     MAX_GADGET_MEMORY_BYTES, SqlMemoryBound, TransactionId, TransactionMode,
 };
-// TODO(re-export): add `SqlRow` here when callers outside this module need direct row access.
 pub use sql_storage::RowTooLarge;
 #[cfg(any(test, feature = "test-support"))]
 pub use sql_storage::raw_connection;
-pub use sql_storage::{SqlStorage, SqlTransaction, SqlValue, StatementBounds};
+pub use sql_storage::{SqlRow, SqlStorage, SqlTransaction, SqlValue, StatementBounds};

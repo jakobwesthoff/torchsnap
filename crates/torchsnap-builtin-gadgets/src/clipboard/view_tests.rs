@@ -17,9 +17,10 @@ use torchsnap_ui_kit::tokens::{Color, Family};
 use torchsnap_ui_kit::{Icon, Primitive};
 
 use super::*;
-use crate::clipboard::formats::CapturedFormat;
+use crate::clipboard::formats::Capture;
 use crate::clipboard::preview::{Deadline, Decode, Previews, read_preview};
 use crate::clipboard::schema::ID;
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_gadget_services::host_api::views::{
     ErasedUi, HostView, NativeReply, OpenView, SessionId, UiEvent,
 };
@@ -73,6 +74,10 @@ struct Rig {
     book: Arc<PreviewBook>,
     pool: &'static ImagePool,
     _dir: tempfile::TempDir,
+}
+
+fn files(paths: &[impl AsRef<std::path::Path>]) -> ClipContent {
+    ClipContent::Files(paths.iter().map(|path| path.as_ref().into()).collect())
 }
 
 /// A pool of one thread of the test's own, so a held job cannot reach
@@ -133,18 +138,16 @@ fn rig_on(decode: Decode, deadline: Deadline, platform: Arc<dyn ClipboardOrigin>
 }
 
 impl Rig {
-    /// Store an entry of `formats` with its display text, captured at the
+    /// Store an entry of `contents` with its display text, captured at the
     /// pinned `captured_at` so the order does not depend on timing.
-    fn store(&self, id: &str, display_text: &str, formats: &[(&str, &[u8])], captured_at: &str) {
-        let formats: Vec<CapturedFormat> = formats
-            .iter()
-            .map(|(format, data)| CapturedFormat {
-                format: (*format).to_owned(),
-                data: data.to_vec(),
-            })
-            .collect();
+    fn store(&self, id: &str, display_text: &str, contents: &[ClipContent], captured_at: &str) {
+        let capture = Capture {
+            contents: contents.to_vec(),
+            display_text: display_text.to_owned(),
+            source_app: None,
+        };
         self.state
-            .store_entry(id, display_text, &formats)
+            .store_entry(id, &capture)
             .expect("store a test entry");
         self.state
             .sql
@@ -156,7 +159,7 @@ impl Rig {
     }
 
     fn store_text(&self, id: &str, text: &str, captured_at: &str) {
-        self.store(id, text, &[("text", text.as_bytes())], captured_at);
+        self.store(id, text, &[ClipContent::Text(text.to_owned())], captured_at);
     }
 
     fn open(&self, query: &str) -> NativeReply {
@@ -612,29 +615,34 @@ fn a_history_row_is_compact_with_its_copy_time_under_its_title() {
 #[test]
 fn each_format_has_its_icon() {
     let rig = rig();
-    rig.store("text", "t", &[("text", b"t")], "2026-11-01T10:00:05.000Z");
+    rig.store(
+        "text",
+        "t",
+        &[ClipContent::Text("t".to_owned())],
+        "2026-11-01T10:00:05.000Z",
+    );
     rig.store(
         "image",
         "Image (1×1)",
-        &[("image", b"png")],
+        &[ClipContent::Image(b"png".to_vec())],
         "2026-11-01T10:00:04.000Z",
     );
     rig.store(
         "files",
         "a.txt",
-        &[("files", br#"["/tmp/a.txt"]"#)],
+        &[files(&["/tmp/a.txt"])],
         "2026-11-01T10:00:03.000Z",
     );
     rig.store(
         "html",
         "",
-        &[("html", b"<b>x</b>")],
+        &[ClipContent::Html("<b>x</b>".to_owned())],
         "2026-11-01T10:00:02.000Z",
     );
     rig.store(
         "rtf",
         "",
-        &[("rtf", b"{\\rtf1 x}")],
+        &[ClipContent::Rtf("{\\rtf1 x}".to_owned())],
         "2026-11-01T10:00:01.000Z",
     );
 
@@ -698,7 +706,7 @@ fn a_failed_search_says_so_with_its_error() {
     let rig = rig();
     rig.state
         .sql
-        .execute("DROP TABLE clipboard_display", &[])
+        .execute("DROP TABLE clipboard_entries", &[])
         .expect("drop the table");
 
     let (title, description, icon) = empty_state(&valid(&rig.open("")));
@@ -832,13 +840,13 @@ fn a_files_entry_lists_its_files_by_name_and_folder() {
     rig.store(
         "one",
         "a.txt",
-        &[("files", br#"["/tmp/x/a.txt"]"#)],
+        &[files(&["/tmp/x/a.txt"])],
         "2026-11-01T10:00:00.000Z",
     );
     rig.store(
         "two",
         "2 files: a.txt, b.txt",
-        &[("files", br#"["/tmp/x/a.txt","/tmp/y/b.txt"]"#)],
+        &[files(&["/tmp/x/a.txt", "/tmp/y/b.txt"])],
         "2026-11-01T10:00:01.000Z",
     );
     rig.open("");
@@ -870,11 +878,10 @@ fn a_files_entry_lists_its_files_by_name_and_folder() {
 fn a_files_entry_lists_at_most_64_files_and_counts_the_rest() {
     let rig = rig();
     let paths: Vec<String> = (0..70).map(|n| format!("/tmp/f{n}.txt")).collect();
-    let json = serde_json::to_vec(&paths).expect("encodes");
     rig.store(
         "many",
         "70 files",
-        &[("files", &json)],
+        &[files(&paths)],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -895,11 +902,10 @@ fn a_files_entry_lists_at_most_64_files_and_counts_the_rest() {
     );
 
     let paths: Vec<String> = (0..65).map(|n| format!("/tmp/f{n}.txt")).collect();
-    let json = serde_json::to_vec(&paths).expect("encodes");
     rig.store(
         "one-more",
         "65 files",
-        &[("files", &json)],
+        &[files(&paths)],
         "2026-11-01T10:00:01.000Z",
     );
     let (_, lines) = detail(&valid(&rig.select("one-more"))).expect("a detail");
@@ -915,13 +921,13 @@ fn a_markup_only_entry_shows_its_markup_as_code() {
     rig.store(
         "html",
         "",
-        &[("html", b"<b>bold</b>")],
+        &[ClipContent::Html("<b>bold</b>".to_owned())],
         "2026-11-01T10:00:00.000Z",
     );
     rig.store(
         "rtf",
         "",
-        &[("rtf", b"{\\rtf1 plain}")],
+        &[ClipContent::Rtf("{\\rtf1 plain}".to_owned())],
         "2026-11-01T10:00:01.000Z",
     );
     assert_eq!(
@@ -945,7 +951,7 @@ fn long_markup_is_cut_to_the_block_text_the_host_takes() {
     rig.store(
         "html",
         "",
-        &[("html", markup.as_bytes())],
+        &[ClipContent::Html(markup)],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1014,7 +1020,7 @@ fn an_image_entry_shows_its_preview_once_the_pool_made_it() {
     rig.store(
         "img",
         "Image (800×450)",
-        &[("image", &png(800, 450))],
+        &[ClipContent::Image(png(800, 450))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1053,7 +1059,7 @@ fn an_image_takes_the_full_width_at_its_own_aspect_and_shows_whole() {
     rig.store(
         "img",
         "Image (800×450)",
-        &[("image", &png(800, 450))],
+        &[ClipContent::Image(png(800, 450))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1085,7 +1091,7 @@ fn a_tall_image_past_the_narrowest_aspect_a_box_takes_fits_whole_into_it() {
     rig.store(
         "img",
         "Image (40×400)",
-        &[("image", &png(40, 400))],
+        &[ClipContent::Image(png(40, 400))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1110,7 +1116,7 @@ fn an_image_selected_again_shows_its_preview_without_a_second_decode() {
     rig.store(
         "img",
         "Image (30×20)",
-        &[("image", &png(30, 20))],
+        &[ClipContent::Image(png(30, 20))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.store_text("text", "apple", "2026-11-01T11:00:00.000Z");
@@ -1133,7 +1139,7 @@ fn a_preview_reaches_only_the_session_that_waits_for_it() {
     rig.store(
         "img",
         "Image (30×20)",
-        &[("image", &png(30, 20))],
+        &[ClipContent::Image(png(30, 20))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.store_text("text", "apple", "2026-11-01T11:00:00.000Z");
@@ -1172,7 +1178,7 @@ fn moving_on_or_closing_gives_up_the_preview_a_detail_waited_for() {
     rig.store(
         "img",
         "Image (30×20)",
-        &[("image", &png(30, 20))],
+        &[ClipContent::Image(png(30, 20))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.store_text("text", "apple", "2026-11-01T11:00:00.000Z");
@@ -1201,7 +1207,7 @@ fn an_image_that_cannot_be_decoded_has_no_preview() {
     rig.store(
         "img",
         "Image (3×2)",
-        &[("image", b"not a picture")],
+        &[ClipContent::Image(b"not a picture".to_vec())],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1236,13 +1242,13 @@ fn previews_past_the_deadline_end_without_a_picture_and_a_queued_one_too() {
     rig.store(
         "first",
         "Image (30×20)",
-        &[("image", &png(30, 20))],
+        &[ClipContent::Image(png(30, 20))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.store(
         "second",
         "Image (20×30)",
-        &[("image", &png(20, 30))],
+        &[ClipContent::Image(png(20, 30))],
         "2026-11-01T11:00:00.000Z",
     );
     rig.open("");
@@ -1290,7 +1296,7 @@ fn an_image_the_pool_refuses_has_no_preview_at_once() {
     rig.store(
         "img",
         "Image (30×20)",
-        &[("image", &png(30, 20))],
+        &[ClipContent::Image(png(30, 20))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1325,7 +1331,7 @@ fn a_files_entry_shows_its_finder_icon_as_its_preview() {
     rig.store(
         "file",
         "a.txt",
-        &[("files", br#"["/tmp/x/a.txt"]"#), ("image", &png(32, 32))],
+        &[files(&["/tmp/x/a.txt"]), ClipContent::Image(png(32, 32))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1354,7 +1360,7 @@ fn removing_an_entry_forgets_its_preview() {
     rig.store(
         "img",
         "Image (30×20)",
-        &[("image", &png(30, 20))],
+        &[ClipContent::Image(png(30, 20))],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1410,32 +1416,6 @@ fn the_book_keeps_the_last_four_previews() {
 
     book.forget_all();
     assert!(!book.has_ready("f"));
-}
-
-#[test]
-fn a_files_entry_whose_list_is_no_json_shows_no_files() {
-    let rig = rig();
-    rig.store(
-        "odd",
-        "files",
-        &[("files", b"not a json list")],
-        "2026-11-01T10:00:00.000Z",
-    );
-    rig.open("");
-
-    let (_, lines) = detail(&valid(&rig.select("odd"))).expect("a detail");
-
-    assert!(lines.contains(&"text 0 files".to_owned()), "{lines:?}");
-}
-
-#[test]
-fn a_format_without_a_name_of_its_own_is_labelled_by_its_capitalised_id() {
-    assert_eq!(format_label("text"), "Text");
-    assert_eq!(format_label("rtf"), "Rich Text");
-    assert_eq!(format_label("pdf"), "Pdf");
-    assert_eq!(format_label("x"), "X");
-    assert_eq!(format_label("ßtatus"), "SStatus");
-    assert_eq!(format_label(""), "");
 }
 
 // ----- the titles ---------------------------------------------------------------
@@ -1611,7 +1591,7 @@ fn paste_of_an_entry_without_contents_writes_nothing_and_dismisses() {
     rig.store(
         "broken",
         "Image (1x1)",
-        &[("image", b"not a picture")],
+        &[ClipContent::Image(b"not a picture".to_vec())],
         "2026-11-01T10:00:00.000Z",
     );
     rig.open("");
@@ -1804,7 +1784,7 @@ fn the_history_builds_rows_only_for_the_excerpt_the_host_is_sent() {
             id: format!("entry-{index}"),
             captured_at: "2026-11-28T10:00:00+01:00".into(),
             display_text: format!("copied text {index}"),
-            primary_format: "text/plain".into(),
+            primary_format: ClipFormat::Text,
             blank: None,
         })
         .collect();

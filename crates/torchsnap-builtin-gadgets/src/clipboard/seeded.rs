@@ -15,21 +15,18 @@
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_storage::SqlValue;
 
-use super::formats::CapturedFormat;
+use super::formats::Capture;
 use super::storage::SharedState;
 use super::{ClipboardGadget, ClipboardOrigin, ProvisionedCaps};
 
 /// One entry of a seeded history.
 pub struct SeededEntry {
-    /// The text the row shows, as the watcher derives it from the
-    /// captured formats.
+    /// The text the row shows.
     pub display_text: String,
-    /// The formats the entry holds, by the names the history stores them
-    /// under (`text`, `html`, `rtf`, `files`, `image`), as bytes. An image
-    /// is PNG.
-    pub formats: Vec<(String, Vec<u8>)>,
+    pub contents: Vec<ClipContent>,
     /// How long before the gadget enables the entry was copied.
     pub minutes_ago: u32,
 }
@@ -57,16 +54,13 @@ impl ClipboardGadget {
 pub(super) fn plant(state: &SharedState, entries: &[SeededEntry]) -> Result<()> {
     for entry in entries {
         let id = ulid::Ulid::generate().to_string().to_lowercase();
-        let formats: Vec<CapturedFormat> = entry
-            .formats
-            .iter()
-            .map(|(format, data)| CapturedFormat {
-                format: format.clone(),
-                data: data.clone(),
-            })
-            .collect();
+        let capture = Capture {
+            contents: entry.contents.clone(),
+            display_text: entry.display_text.clone(),
+            source_app: None,
+        };
         state
-            .store_entry(&id, &entry.display_text, &formats)
+            .store_entry(&id, &capture)
             .with_context(|| format!("store the seeded entry {:?}", entry.display_text))?;
         state
             .sql

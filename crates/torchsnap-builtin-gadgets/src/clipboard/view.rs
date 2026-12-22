@@ -20,7 +20,6 @@
 // =========================================================
 
 use std::collections::{HashMap, VecDeque};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
@@ -33,9 +32,10 @@ use torchsnap_gadget_ui::{Cmd, Event, OpenRequest, Sub, View};
 use torchsnap_ui_kit::{Action, Actions, Icon};
 
 use crate::ports::clipboard::ClipboardOrigin;
+use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 use torchsnap_gadget_services::host_api::views::ViewHost;
 
-use super::formats::captured_to_clipboard_contents;
+use super::formats::clipboard_rs_contents;
 use super::preview::{Preview, PreviewJob, Previews};
 use super::schema::{
     ClipboardHistoryEntry, ClipboardListEntry, FormatData, MAX_DISPLAY_TEXT_CHARS,
@@ -209,7 +209,7 @@ impl ClipboardViews {
     /// one the pool decodes while the detail waits. An entry without an
     /// image has none.
     fn preview(&self, entry: &ClipboardHistoryEntry) -> PreviewState {
-        let Some(FormatData::Asset { path }) = entry.formats.get("image") else {
+        let Some(FormatData::Asset(path)) = entry.formats.get(&ClipFormat::Image) else {
             return PreviewState::None;
         };
         if let Some(preview) = self.book.ready(&entry.id) {
@@ -219,7 +219,7 @@ impl ClipboardViews {
         let book = Arc::clone(&self.book);
         let host = self.host.clone();
         let id = entry.id.clone();
-        let job = self.previews.start(PathBuf::from(path), move |preview| {
+        let job = self.previews.start(path.clone(), move |preview| {
             if let Some(preview) = &preview {
                 book.keep(&id, preview.clone());
             }
@@ -248,12 +248,12 @@ impl ClipboardViews {
     /// dedup would never bump the entry.
     fn paste(&self, id: &str) -> Result<()> {
         let state = self.state()?;
-        let captured = state.load_captured_formats(id)?;
+        let stored = state.load_contents(id)?;
         if self.bring_to_front.load(Ordering::Relaxed) {
             state.touch_entry(id).context("touch pasted entry")?;
             self.changed();
         }
-        let mut contents = captured_to_clipboard_contents(&captured);
+        let mut contents = clipboard_rs_contents(&stored);
         if contents.is_empty() {
             return Ok(());
         }
@@ -317,7 +317,8 @@ impl Detail {
     /// the pane shows the detail placeholder. A files entry has its icon to
     /// show meanwhile, and so does not wait.
     fn awaits_image(&self) -> bool {
-        self.entry.primary_format == "image" && matches!(self.preview, PreviewState::Pending(_))
+        self.entry.primary_format == ClipFormat::Image
+            && matches!(self.preview, PreviewState::Pending(_))
     }
 }
 
@@ -531,7 +532,7 @@ fn history_row(entry: &ClipboardListEntry) -> ui::Primitive<HistoryMsg> {
     // RTF without text of its own by its format.
     let title = match (&entry.blank, entry.display_text.is_empty()) {
         (Some(blank), _) => blank.title(),
-        (None, true) => format_label(&entry.primary_format),
+        (None, true) => format_label(entry.primary_format).to_owned(),
         (None, false) => entry.display_text.clone(),
     };
     let actions = Actions::new()
@@ -542,7 +543,7 @@ fn history_row(entry: &ClipboardListEntry) -> ui::Primitive<HistoryMsg> {
             HistoryMsg::Delete(entry.id.clone()),
         ));
     ui::list_entry(ui::ListEntry {
-        icon: Some(format_icon(&entry.primary_format)),
+        icon: Some(format_icon(entry.primary_format)),
         subtitle: unix_seconds(&entry.captured_at)
             .map(|unix_seconds| ui::Subtitle::Time { unix_seconds }),
         size: ui::EntrySize::Compact,
@@ -559,13 +560,13 @@ fn history_row(entry: &ClipboardListEntry) -> ui::Primitive<HistoryMsg> {
 /// top.
 fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
     let entry = &detail.entry;
-    let content = match entry.primary_format.as_str() {
-        "image" => vec![image_body(entry, &detail.preview)],
-        "files" => files_body(entry, &detail.preview),
+    let content = match entry.primary_format {
+        ClipFormat::Image => vec![image_body(entry, &detail.preview)],
+        ClipFormat::Files => files_body(entry, &detail.preview),
         _ if !entry.display_text.is_empty() => vec![text_body(&entry.display_text)],
         // HTML or RTF without text of its own shows its markup.
-        format => vec![match entry.formats.get(format) {
-            Some(FormatData::String { data }) => text_body(&markup_text(data)),
+        format => vec![match entry.formats.get(&format) {
+            Some(FormatData::Text(markup)) => text_body(&markup_text(markup)),
             _ => muted("No preview"),
         }],
     };
@@ -575,12 +576,12 @@ fn detail_tree(detail: &Detail) -> ui::Primitive<HistoryMsg> {
     };
     let mut facts = vec![fact(
         "Type",
-        FactValue::Text(ui::Line::sanitized(&format_label(&entry.primary_format))),
+        FactValue::Text(ui::Line::sanitized(format_label(entry.primary_format))),
     )];
     if let Some(unix_seconds) = unix_seconds(&entry.captured_at) {
         facts.push(fact("Copied", FactValue::Time { unix_seconds }));
     }
-    if entry.primary_format == "image"
+    if entry.primary_format == ClipFormat::Image
         && let PreviewState::Ready(preview) = &detail.preview
     {
         let size = format!("{} × {}", preview.width, preview.height);
@@ -719,17 +720,14 @@ fn files_body(
     entry: &ClipboardHistoryEntry,
     preview: &PreviewState,
 ) -> Vec<ui::Primitive<HistoryMsg>> {
-    let paths: Vec<String> = match entry.formats.get("files") {
-        Some(FormatData::Json { document }) => {
-            serde_json::from_value(document.clone()).unwrap_or_default()
-        }
-        _ => Vec::new(),
+    let paths = match entry.formats.get(&ClipFormat::Files) {
+        Some(FormatData::Files(paths)) => paths.as_slice(),
+        _ => &[],
     };
     let facts = paths
         .iter()
         .take(MAX_FILE_FACTS)
         .map(|path| {
-            let path = Path::new(path);
             let name = path
                 .file_name()
                 .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy());
@@ -773,31 +771,24 @@ fn count(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
-fn format_icon(format: &str) -> Icon {
+fn format_icon(format: ClipFormat) -> Icon {
     let name = match format {
-        "image" => "photo",
-        "files" => "folder",
-        "html" => "code-bracket",
-        "rtf" => "document",
-        _ => "document-text",
+        ClipFormat::Text => "document-text",
+        ClipFormat::Html => "code-bracket",
+        ClipFormat::Rtf => "document",
+        ClipFormat::Files => "folder",
+        ClipFormat::Image => "photo",
     };
     Icon::HeroIcon(name.into())
 }
 
-fn format_label(format: &str) -> String {
+fn format_label(format: ClipFormat) -> &'static str {
     match format {
-        "text" => "Text".to_owned(),
-        "image" => "Image".to_owned(),
-        "files" => "Files".to_owned(),
-        "html" => "HTML".to_owned(),
-        "rtf" => "Rich Text".to_owned(),
-        other => {
-            let mut chars = other.chars();
-            chars
-                .next()
-                .map(|first| first.to_uppercase().chain(chars).collect())
-                .unwrap_or_default()
-        }
+        ClipFormat::Text => "Text",
+        ClipFormat::Html => "HTML",
+        ClipFormat::Rtf => "Rich Text",
+        ClipFormat::Files => "Files",
+        ClipFormat::Image => "Image",
     }
 }
 

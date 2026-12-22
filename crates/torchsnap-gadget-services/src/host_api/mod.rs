@@ -9,6 +9,7 @@
 //! ranks entries and the notes about gadget problems that the settings UI
 //! shows (`gadget_status`).
 
+pub mod clipboard;
 pub mod commands;
 pub mod entry_store;
 pub mod frecency;

@@ -5,9 +5,9 @@
 use std::sync::atomic::AtomicBool;
 
 use super::*;
-use crate::clipboard::formats::CapturedFormat;
-use crate::clipboard::schema::MIGRATION_001;
+use crate::clipboard::schema::MIGRATIONS;
 use crate::clipboard::view::ClipboardViews;
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 use torchsnap_gadget_services::host_api::views::ErasedUi;
 use torchsnap_storage::{FileStorage, SqlStorage};
 
@@ -29,7 +29,7 @@ impl ClipboardOrigin for QuietClipboard {
 
 fn state(dir: &std::path::Path) -> SharedState {
     SharedState {
-        sql: SqlStorage::open(dir.join("clipboard.sqlite3"), &[MIGRATION_001])
+        sql: SqlStorage::open(dir.join("clipboard.sqlite3"), MIGRATIONS)
             .expect("open the test database"),
         files: FileStorage::new(dir.join("files")),
     }
@@ -53,14 +53,8 @@ fn views() -> (Arc<ViewHost<HistoryView>>, Arc<Mutex<Vec<String>>>) {
     (views, notified)
 }
 
-fn capture(text: &str) -> formats::CaptureResult {
-    formats::CaptureResult {
-        formats: vec![CapturedFormat {
-            format: "text".into(),
-            data: text.as_bytes().to_vec(),
-        }],
-        display_text: text.into(),
-    }
+fn capture(text: &str) -> formats::Capture {
+    formats::Capture::new(vec![ClipContent::Text(text.to_owned())], None)
 }
 
 #[test]

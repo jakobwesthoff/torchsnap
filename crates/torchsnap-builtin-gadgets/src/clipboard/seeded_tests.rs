@@ -7,6 +7,7 @@ use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_base::settings::{Durability, FileSettingsStore, GadgetSettings, SettingsStore};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::PathResolverCap;
+use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 use torchsnap_gadget_services::host_api::gadget_contract::Gadget as _;
 
 struct QuietClipboard;
@@ -62,7 +63,7 @@ fn caps_in(dir: &std::path::Path) -> Arc<ProvisionedCaps> {
 fn text_entry(text: &str, minutes_ago: u32) -> SeededEntry {
     SeededEntry {
         display_text: text.to_owned(),
-        formats: vec![("text".to_owned(), text.as_bytes().to_vec())],
+        contents: vec![ClipContent::Text(text.to_owned())],
         minutes_ago,
     }
 }
@@ -141,9 +142,9 @@ fn a_seeded_entry_keeps_every_format_it_names() {
         QuietClipboard,
         vec![SeededEntry {
             display_text: "let total = 1;".to_owned(),
-            formats: vec![
-                ("text".to_owned(), b"let total = 1;".to_vec()),
-                ("html".to_owned(), b"<code>let total = 1;</code>".to_vec()),
+            contents: vec![
+                ClipContent::Text("let total = 1;".to_owned()),
+                ClipContent::Html("<code>let total = 1;</code>".to_owned()),
             ],
             minutes_ago: 3,
         }],
@@ -157,10 +158,9 @@ fn a_seeded_entry_keeps_every_format_it_names() {
         .expect("loads")
         .expect("the entry exists");
 
-    assert_eq!(entry.primary_format, "html");
-    let mut formats: Vec<&str> = entry.formats.keys().map(String::as_str).collect();
-    formats.sort_unstable();
-    assert_eq!(formats, ["html", "text"]);
+    assert_eq!(entry.primary_format, ClipFormat::Html);
+    assert_eq!(entry.formats.len(), 2);
+    assert!(entry.formats.contains_key(&ClipFormat::Text));
 }
 
 #[test]

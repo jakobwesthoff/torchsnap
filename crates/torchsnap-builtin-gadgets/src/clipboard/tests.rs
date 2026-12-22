@@ -6,6 +6,7 @@ use super::*;
 use torchsnap_base::paths::{GadgetPaths, PlatformPaths};
 use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::PathResolverCap;
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 
 struct QuietClipboard;
 
@@ -55,6 +56,10 @@ fn gadget_with_data_dir(data_dir: &std::path::Path) -> ClipboardGadget {
 
 fn opened_state(data_dir: &std::path::Path) -> Arc<SharedState> {
     Arc::new(SharedState::open(data_dir).expect("a fresh temp dir holds a database"))
+}
+
+fn text_capture(text: &str) -> formats::Capture {
+    formats::Capture::new(vec![ClipContent::Text(text.to_owned())], None)
 }
 
 /// The gadget with `state` as if `enable()` had opened it, and the
@@ -218,14 +223,7 @@ fn clearing_the_history_empties_it_and_reloads_the_open_views() {
     let (gadget, notified) = enabled(dir.path());
     let state = gadget.state().expect("enabled");
     state
-        .store_entry(
-            "e1",
-            "apple",
-            &[formats::CapturedFormat {
-                format: "text".into(),
-                data: b"apple".to_vec(),
-            }],
-        )
+        .store_entry("e1", &text_capture("apple"))
         .expect("store an entry");
 
     gadget.previews.keep("e1", a_preview());
@@ -346,13 +344,7 @@ fn the_shortcut_opens_a_history_that_follows_new_copies() {
     };
     assert!(next_keys().is_empty(), "the history starts empty");
 
-    let capture = formats::CaptureResult {
-        formats: vec![formats::CapturedFormat {
-            format: "text".into(),
-            data: b"copied".to_vec(),
-        }],
-        display_text: "copied".into(),
-    };
+    let capture = text_capture("copied");
     watcher::store_capture(&gadget.state().expect("enabled"), &capture, &gadget.views)
         .expect("stores");
 
@@ -415,14 +407,7 @@ use torchsnap_storage::SqlValue;
 /// Stores a text entry that was copied `days_ago` days ago.
 fn store_entry_from(state: &SharedState, id: &str, days_ago: u32) {
     state
-        .store_entry(
-            id,
-            id,
-            &[formats::CapturedFormat {
-                format: "text".to_owned(),
-                data: id.as_bytes().to_vec(),
-            }],
-        )
+        .store_entry(id, &text_capture(id))
         .expect("stores the entry");
     state
         .sql

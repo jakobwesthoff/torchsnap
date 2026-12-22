@@ -37,6 +37,7 @@ torchsnap-gadget-ui-host = { path = "../../gadgets/gadget-ui-host" }
 torchsnap-gadget-runtime = { path = "../torchsnap-gadget-runtime", features = ["test-support"] }
 torchsnap-gadget-services = { path = "../torchsnap-gadget-services", features = ["test-support"] }
 torchsnap-base = { path = "../torchsnap-base", features = ["test-support"] }
+torchsnap-storage = { path = "../torchsnap-storage", features = ["test-support"] }
 torchsnap-test-support = { path = "../torchsnap-test-support" }
 flate2 = "1.1.11"
 tempfile = "3.27.0"

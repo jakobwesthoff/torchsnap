@@ -146,8 +146,8 @@ impl Clipboard for FakeClipboard {
     }
 }
 
-fn format_names(result: &CaptureResult) -> Vec<&str> {
-    result.formats.iter().map(|f| f.format.as_str()).collect()
+fn formats(result: &Capture) -> Vec<ClipFormat> {
+    result.contents.iter().map(ClipContent::format).collect()
 }
 
 // -----------------------------------------------------
@@ -160,7 +160,10 @@ fn display_text_describes_the_captured_text_when_the_clipboard_changes_after_cap
 
     let result = extract_all_formats(&clipboard);
 
-    assert_eq!(result.formats[0].data, b"first copy");
+    assert_eq!(
+        result.contents,
+        [ClipContent::Text("first copy".to_owned())]
+    );
     assert_eq!(result.display_text, "first copy");
 }
 
@@ -195,7 +198,7 @@ fn files_take_precedence_over_text() {
 
     let result = extract_all_formats(&clipboard);
 
-    assert_eq!(format_names(&result), ["text", "files"]);
+    assert_eq!(formats(&result), [ClipFormat::Text, ClipFormat::Files]);
     assert_eq!(result.display_text, "report.pdf");
 }
 
@@ -214,7 +217,7 @@ fn an_image_shows_its_size() {
 
     let result = extract_all_formats(&clipboard);
 
-    assert_eq!(format_names(&result), ["image"]);
+    assert_eq!(formats(&result), [ClipFormat::Image]);
     assert_eq!(result.display_text, "Image (3×2)");
 }
 
@@ -233,7 +236,7 @@ fn text_takes_precedence_over_an_image() {
 fn an_empty_clipboard_captures_nothing() {
     let result = extract_all_formats(&FakeClipboard::default());
 
-    assert!(result.formats.is_empty());
+    assert!(result.contents.is_empty());
     assert_eq!(result.display_text, "");
 }
 
@@ -245,7 +248,7 @@ fn long_text_is_cut_to_the_display_maximum() {
     let result = extract_all_formats(&clipboard);
 
     assert_eq!(result.display_text.chars().count(), MAX_DISPLAY_TEXT_CHARS);
-    assert_eq!(result.formats[0].data.len(), MAX_DISPLAY_TEXT_CHARS + 10);
+    assert_eq!(result.contents, [ClipContent::Text(long)]);
 }
 
 #[test]
@@ -256,7 +259,7 @@ fn empty_text_is_skipped_and_the_image_is_shown() {
 
     let result = extract_all_formats(&clipboard);
 
-    assert_eq!(format_names(&result), ["image"]);
+    assert_eq!(formats(&result), [ClipFormat::Image]);
     assert_eq!(result.display_text, "Image (3×2)");
 }
 
@@ -266,6 +269,32 @@ fn an_empty_image_is_not_captured() {
 
     let result = extract_all_formats(&clipboard);
 
-    assert!(result.formats.is_empty());
+    assert!(result.contents.is_empty());
     assert_eq!(result.display_text, "");
+}
+
+#[test]
+fn an_image_without_a_readable_header_shows_no_size() {
+    let capture = Capture::new(vec![ClipContent::Image(b"not a picture".to_vec())], None);
+
+    assert_eq!(capture.display_text, "Image");
+}
+
+#[test]
+fn the_primary_format_is_files_then_image_then_markup_then_text() {
+    let text = || ClipContent::Text("text".to_owned());
+    let html = || ClipContent::Html("<b>text</b>".to_owned());
+    let rtf = || ClipContent::Rtf("{\\rtf1 text}".to_owned());
+    let files = || ClipContent::Files(vec!["/tmp/a.png".into()]);
+    let image = || ClipContent::Image(b"png".to_vec());
+
+    for (contents, expected) in [
+        (vec![text()], ClipFormat::Text),
+        (vec![text(), rtf()], ClipFormat::Rtf),
+        (vec![text(), html(), rtf()], ClipFormat::Html),
+        (vec![text(), html(), image()], ClipFormat::Image),
+        (vec![text(), files(), image()], ClipFormat::Files),
+    ] {
+        assert_eq!(Capture::new(contents, None).primary_format(), expected);
+    }
 }

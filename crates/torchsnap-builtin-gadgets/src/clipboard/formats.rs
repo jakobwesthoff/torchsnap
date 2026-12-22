@@ -5,26 +5,23 @@
 // =========================================================
 // Clipboard Format Handling
 //
-// Extracts and converts clipboard content across all known
-// formats. Each format is read via its typed clipboard-rs
-// getter and serialized to raw bytes for uniform storage.
-// On conversion back, the format name maps to the corresponding
-// `ClipboardContent` variant.
-//
-// Supported formats:
-//   text   — plain text (UTF-8 bytes)
-//   html   — HTML markup (UTF-8 bytes)
-//   rtf    — Rich Text Format (UTF-8 bytes)
-//   files  — file paths, JSON-encoded (UTF-8 bytes)
-//   image  — PNG-encoded pixel data (binary)
-//
-// The storage layer treats all content as opaque bytes — it
-// only needs the format name for the restore mapping and the
-// file extension decision (PNG for images, .bin otherwise).
+// A capture is one clipboard change as the history stores it:
+// its contents and the text its row shows. The history stores
+// each content as bytes:
+//   text, html, rtf  - UTF-8
+//   files            - the raw bytes of the paths, separated by
+//                      NUL, which no path contains
+//   image            - PNG
 // =========================================================
+
+use std::borrow::Cow;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
 
 use clipboard_rs::common::RustImage;
 use clipboard_rs::{Clipboard, ContentFormat};
+use image::{ImageFormat, ImageReader};
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipFormat};
 
 use super::schema::MAX_DISPLAY_TEXT_CHARS;
 
@@ -32,24 +29,108 @@ use super::schema::MAX_DISPLAY_TEXT_CHARS;
 // Captured Content
 // =========================================================
 
-/// A single format captured from the clipboard, serialized to
-/// raw bytes for uniform storage.
-pub struct CapturedFormat {
-    /// Our format identifier: "text", "html", "rtf", "files",
-    /// or "image".
-    pub format: String,
-    /// Serialized content. Text-like formats are UTF-8 bytes,
-    /// images are PNG-encoded.
-    pub data: Vec<u8>,
+/// One clipboard change as the history stores it.
+pub struct Capture {
+    /// Each format at most once.
+    pub contents: Vec<ClipContent>,
+    /// What the entry shows as text, capped at
+    /// [`MAX_DISPLAY_TEXT_CHARS`].
+    pub display_text: String,
+    /// The app the content was copied from, where the system names it.
+    pub source_app: Option<String>,
 }
 
-/// Result of capturing all clipboard formats.
-pub struct CaptureResult {
-    /// All formats that were successfully read.
-    pub formats: Vec<CapturedFormat>,
-    /// Human-readable display text derived from the most
-    /// representative format. Capped at [`MAX_DISPLAY_TEXT_CHARS`].
-    pub display_text: String,
+impl Capture {
+    pub fn new(contents: Vec<ClipContent>, source_app: Option<String>) -> Self {
+        Self {
+            display_text: display_text(&contents),
+            contents,
+            source_app,
+        }
+    }
+
+    /// The format that stands for the entry in the list, the detail and
+    /// the statistics. Files come first, as a file manager also offers
+    /// their paths as text and their icon as an image. Plain text comes
+    /// last, as most copies carry it beside something richer.
+    pub fn primary_format(&self) -> ClipFormat {
+        [
+            ClipFormat::Files,
+            ClipFormat::Image,
+            ClipFormat::Html,
+            ClipFormat::Rtf,
+        ]
+        .into_iter()
+        .find(|format| {
+            self.contents
+                .iter()
+                .any(|content| content.format() == *format)
+        })
+        .unwrap_or(ClipFormat::Text)
+    }
+}
+
+// =========================================================
+// Stored bytes
+// =========================================================
+
+/// The bytes the history stores for `content`.
+pub fn stored_bytes(content: &ClipContent) -> Cow<'_, [u8]> {
+    match content {
+        ClipContent::Text(text) | ClipContent::Html(text) | ClipContent::Rtf(text) => {
+            Cow::Borrowed(text.as_bytes())
+        }
+        ClipContent::Files(paths) => Cow::Owned(
+            paths
+                .iter()
+                .map(|path| path_bytes(path))
+                .collect::<Vec<_>>()
+                .join(&0),
+        ),
+        ClipContent::Image(png) => Cow::Borrowed(png),
+    }
+}
+
+/// The content [`stored_bytes`] made `bytes` from.
+pub fn content_from_stored(format: ClipFormat, bytes: Vec<u8>) -> ClipContent {
+    match format {
+        ClipFormat::Text => ClipContent::Text(stored_text(&bytes)),
+        ClipFormat::Html => ClipContent::Html(stored_text(&bytes)),
+        ClipFormat::Rtf => ClipContent::Rtf(stored_text(&bytes)),
+        ClipFormat::Files => ClipContent::Files(stored_paths(&bytes)),
+        ClipFormat::Image => ClipContent::Image(bytes),
+    }
+}
+
+pub fn stored_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+pub fn stored_paths(bytes: &[u8]) -> Vec<PathBuf> {
+    bytes.split(|byte| *byte == 0).map(path_from).collect()
+}
+
+#[cfg(unix)]
+fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
+    use std::os::unix::ffi::OsStrExt as _;
+    Cow::Borrowed(path.as_os_str().as_bytes())
+}
+
+#[cfg(unix)]
+fn path_from(bytes: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt as _;
+    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
+}
+
+// The crate has to compile on Windows, where no clipboard backend exists.
+#[cfg(not(unix))]
+fn path_bytes(path: &Path) -> Cow<'_, [u8]> {
+    Cow::Owned(path.to_string_lossy().into_owned().into_bytes())
+}
+
+#[cfg(not(unix))]
+fn path_from(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(stored_text(bytes))
 }
 
 // =========================================================
@@ -67,155 +148,73 @@ const KNOWN_FORMATS: &[ContentFormat] = &[
 ];
 
 /// Read all available formats from the clipboard.
-///
-/// Captures every known format that is present, then derives
-/// a human-readable display string from what was captured.
-pub fn extract_all_formats(clipboard: &impl Clipboard) -> CaptureResult {
-    let mut formats = Vec::new();
-    let mut image_size = None;
-
-    for content_format in KNOWN_FORMATS {
-        if !clipboard.has(content_format.clone()) {
-            continue;
-        }
-
-        if let Some(captured) = read_format(clipboard, content_format, &mut image_size) {
-            formats.push(captured);
-        }
-    }
-
-    let display_text = display_text(&formats, image_size);
-
-    CaptureResult {
-        formats,
-        display_text,
-    }
+pub fn extract_all_formats(clipboard: &impl Clipboard) -> Capture {
+    let contents = KNOWN_FORMATS
+        .iter()
+        .filter(|format| clipboard.has((*format).clone()))
+        .filter_map(|format| read_format(clipboard, format))
+        .collect();
+    Capture::new(contents, None)
 }
 
-/// Read a single format from the clipboard, returning
-/// serialized bytes ready for storage. A captured image also
-/// leaves its size in `image_size`, so the display text needs
-/// no second read of a possibly multi-megabyte image.
-fn read_format(
-    clipboard: &impl Clipboard,
-    content_format: &ContentFormat,
-    image_size: &mut Option<(u32, u32)>,
-) -> Option<CapturedFormat> {
+/// Read a single format from the clipboard; `None` for one that is empty
+/// or cannot be read.
+fn read_format(clipboard: &impl Clipboard, content_format: &ContentFormat) -> Option<ClipContent> {
+    let filled = |text: String| (!text.is_empty()).then_some(text);
     match content_format {
-        ContentFormat::Text => {
-            let text = clipboard.get_text().ok()?;
-            if text.is_empty() {
-                return None;
-            }
-            Some(CapturedFormat {
-                format: "text".into(),
-                data: text.into_bytes(),
-            })
-        }
-
-        ContentFormat::Html => {
-            let html = clipboard.get_html().ok()?;
-            if html.is_empty() {
-                return None;
-            }
-            Some(CapturedFormat {
-                format: "html".into(),
-                data: html.into_bytes(),
-            })
-        }
-
-        ContentFormat::Rtf => {
-            let rtf = clipboard.get_rich_text().ok()?;
-            if rtf.is_empty() {
-                return None;
-            }
-            Some(CapturedFormat {
-                format: "rtf".into(),
-                data: rtf.into_bytes(),
-            })
-        }
-
+        ContentFormat::Text => filled(clipboard.get_text().ok()?).map(ClipContent::Text),
+        ContentFormat::Html => filled(clipboard.get_html().ok()?).map(ClipContent::Html),
+        ContentFormat::Rtf => filled(clipboard.get_rich_text().ok()?).map(ClipContent::Rtf),
         ContentFormat::Files => {
             let files = clipboard.get_files().ok()?;
-            if files.is_empty() {
-                return None;
-            }
-            let json = serde_json::to_string(&files).ok()?;
-            Some(CapturedFormat {
-                format: "files".into(),
-                data: json.into_bytes(),
-            })
+            (!files.is_empty())
+                .then(|| ClipContent::Files(files.into_iter().map(PathBuf::from).collect()))
         }
-
         ContentFormat::Image => {
             let image = clipboard.get_image().ok()?;
             if image.is_empty() {
                 return None;
             }
-            let png_buf = image.to_png().ok()?;
-            let data = png_buf.get_bytes().to_vec();
-            *image_size = Some(image.get_size());
-            Some(CapturedFormat {
-                format: "image".into(),
-                data,
-            })
+            Some(ClipContent::Image(
+                image.to_png().ok()?.get_bytes().to_vec(),
+            ))
         }
-
-        // Intentionally not capturing unknown formats — see
-        // module-level comment for rationale.
         ContentFormat::Other(_) => None,
     }
 }
 
 // =========================================================
-// Display Text Derivation
+// Display text
 //
-// Display text is derived from the formats this capture stored,
-// never from a further pasteboard read, so it only shows
-// content the entry contains. The pasteboard can change at any
-// moment; a second read could pick up the next copy, and the
-// FTS index built from display text would then find the entry
-// by text it does not hold.
+// The display text comes from the contents of the capture, so
+// the full-text index finds an entry only by text it holds.
 // =========================================================
 
-/// Derive a human-readable display string from captured formats.
-///
-/// Priority: files, then text, then image dimensions. Files take
-/// precedence over text because when files are copied, macOS
-/// also provides the paths as plain text, and the structured
-/// file display is more useful. HTML and RTF don't produce
-/// display text (they're markup, not readable content).
-fn display_text(formats: &[CapturedFormat], image_size: Option<(u32, u32)>) -> String {
-    let captured = |name: &str| formats.iter().find(|f| f.format == name);
+/// The text the entry of `contents` shows: the names of copied files,
+/// else the text, else the size of an image. Files come before text, as a
+/// file manager also offers their paths as text. Markup alone has none.
+fn display_text(contents: &[ClipContent]) -> String {
+    let find = |format| contents.iter().find(|content| content.format() == format);
 
-    // Files: structured display with filenames and count.
-    if let Some(files) = captured("files")
-        && let Ok(paths) = serde_json::from_slice::<Vec<String>>(&files.data)
-    {
-        return truncate_display_text(&file_paths_to_display_text(&paths));
+    if let Some(ClipContent::Files(paths)) = find(ClipFormat::Files) {
+        return truncate_display_text(&file_paths_to_display_text(paths));
     }
-
-    // Plain text: the most common and broadly useful display.
-    // Captured text is never empty, `read_format` skips it.
-    if let Some(text) = captured("text") {
-        return truncate_display_text(&String::from_utf8_lossy(&text.data));
+    if let Some(ClipContent::Text(text)) = find(ClipFormat::Text) {
+        return truncate_display_text(text);
     }
-
-    // Image: show dimensions as a summary.
-    if let Some((w, h)) = image_size {
-        return format!("Image ({w}×{h})");
+    if let Some(ClipContent::Image(png)) = find(ClipFormat::Image) {
+        let size = ImageReader::with_format(Cursor::new(png), ImageFormat::Png).into_dimensions();
+        return match size {
+            Ok((width, height)) => format!("Image ({width}×{height})"),
+            Err(_) => "Image".to_owned(),
+        };
     }
-
     String::new()
 }
 
 /// Cap display text at [`MAX_DISPLAY_TEXT_CHARS`].
-fn truncate_display_text(s: &str) -> String {
-    if s.chars().count() > MAX_DISPLAY_TEXT_CHARS {
-        s.chars().take(MAX_DISPLAY_TEXT_CHARS).collect()
-    } else {
-        s.to_string()
-    }
+fn truncate_display_text(text: &str) -> String {
+    text.chars().take(MAX_DISPLAY_TEXT_CHARS).collect()
 }
 
 // =========================================================
@@ -227,21 +226,18 @@ fn truncate_display_text(s: &str) -> String {
 /// Uses filenames (not full paths) to keep the display compact.
 /// Single files show just the name, multiple files show the
 /// count followed by the names.
-fn file_paths_to_display_text(paths: &[String]) -> String {
-    use std::path::Path;
-
-    let names: Vec<&str> = paths
+fn file_paths_to_display_text(paths: &[PathBuf]) -> String {
+    let names: Vec<Cow<'_, str>> = paths
         .iter()
-        .map(|p| {
-            Path::new(p)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(p)
+        .map(|path| {
+            path.file_name()
+                .unwrap_or(path.as_os_str())
+                .to_string_lossy()
         })
         .collect();
 
-    if names.len() == 1 {
-        names[0].to_string()
+    if let [name] = &names[..] {
+        name.to_string()
     } else {
         format!("{} files: {}", names.len(), names.join(", "))
     }
@@ -251,45 +247,28 @@ fn file_paths_to_display_text(paths: &[String]) -> String {
 // Clipboard Content Conversion
 // =========================================================
 
-/// Convert captured formats back to clipboard-writable contents.
-///
-/// Maps each format name back to the corresponding
-/// `ClipboardContent` variant. Unknown format names are
-/// silently skipped.
-pub fn captured_to_clipboard_contents(
-    formats: &[CapturedFormat],
-) -> Vec<clipboard_rs::ClipboardContent> {
-    formats
+/// `contents` as clipboard-rs writes them. An image that is no PNG and a
+/// path that is not UTF-8 are left out.
+pub fn clipboard_rs_contents(contents: &[ClipContent]) -> Vec<clipboard_rs::ClipboardContent> {
+    contents
         .iter()
-        .filter_map(captured_to_clipboard_content)
+        .filter_map(|content| {
+            Some(match content {
+                ClipContent::Text(text) => clipboard_rs::ClipboardContent::Text(text.clone()),
+                ClipContent::Html(html) => clipboard_rs::ClipboardContent::Html(html.clone()),
+                ClipContent::Rtf(rtf) => clipboard_rs::ClipboardContent::Rtf(rtf.clone()),
+                ClipContent::Files(paths) => clipboard_rs::ClipboardContent::Files(
+                    paths
+                        .iter()
+                        .filter_map(|path| path.to_str().map(str::to_owned))
+                        .collect(),
+                ),
+                ClipContent::Image(png) => clipboard_rs::ClipboardContent::Image(
+                    clipboard_rs::RustImageData::from_bytes(png).ok()?,
+                ),
+            })
+        })
         .collect()
-}
-
-fn captured_to_clipboard_content(cf: &CapturedFormat) -> Option<clipboard_rs::ClipboardContent> {
-    match cf.format.as_str() {
-        "text" => {
-            let text = String::from_utf8(cf.data.clone()).ok()?;
-            Some(clipboard_rs::ClipboardContent::Text(text))
-        }
-        "html" => {
-            let html = String::from_utf8(cf.data.clone()).ok()?;
-            Some(clipboard_rs::ClipboardContent::Html(html))
-        }
-        "rtf" => {
-            let rtf = String::from_utf8(cf.data.clone()).ok()?;
-            Some(clipboard_rs::ClipboardContent::Rtf(rtf))
-        }
-        "files" => {
-            let json = String::from_utf8(cf.data.clone()).ok()?;
-            let paths: Vec<String> = serde_json::from_str(&json).ok()?;
-            Some(clipboard_rs::ClipboardContent::Files(paths))
-        }
-        "image" => {
-            let img = clipboard_rs::RustImageData::from_bytes(&cf.data).ok()?;
-            Some(clipboard_rs::ClipboardContent::Image(img))
-        }
-        _ => None,
-    }
 }
 
 // =========================================================

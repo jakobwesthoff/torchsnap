@@ -5,10 +5,11 @@
 //! The clipboard manager's settings page (ADR 15) and the rows its
 //! statistics block shows.
 
-use super::schema::ClipboardStats;
+use super::schema::{ClipboardStats, stored_name};
 use torchsnap_base::settings::page::{
     ActionStyle, Item, SHORTCUT_KEY_PREFIX, Section, SettingsPage, ValueFormat,
 };
+use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 use torchsnap_ui_kit::Primitive;
 use torchsnap_ui_kit::components::{self, Fact, FactValue, Facts, STATS_TEXT_SIZE};
 use torchsnap_ui_kit::text::Line;
@@ -100,15 +101,12 @@ pub(super) fn stats_block(facts: Vec<Fact>) -> Primitive<String> {
 /// the gadget answers its `stats` item with.
 pub fn statistics_block(
     total_entries: u64,
-    entries_by_format: &[(&str, u64)],
+    entries_by_format: &[(ClipFormat, u64)],
     total_size_bytes: u64,
 ) -> Primitive<String> {
     stats_block(stats_facts(&ClipboardStats {
         total_entries,
-        entries_by_format: entries_by_format
-            .iter()
-            .map(|(format, count)| ((*format).to_owned(), *count))
-            .collect(),
+        entries_by_format: entries_by_format.iter().copied().collect(),
         total_size_bytes,
     }))
 }
@@ -117,10 +115,12 @@ pub fn statistics_block(
 /// most to the least used, then the storage. Formats with the same
 /// count are ordered by name so the block does not reshuffle.
 pub(super) fn stats_facts(stats: &ClipboardStats) -> Vec<Fact> {
-    let mut formats: Vec<(&String, &u64)> = stats.entries_by_format.iter().collect();
-    formats.sort_by(|(name_a, count_a), (name_b, count_b)| {
-        count_b.cmp(count_a).then_with(|| name_a.cmp(name_b))
-    });
+    let mut formats: Vec<(ClipFormat, u64)> = stats
+        .entries_by_format
+        .iter()
+        .map(|(format, count)| (*format, *count))
+        .collect();
+    formats.sort_by_key(|(format, count)| (std::cmp::Reverse(*count), stored_name(*format)));
 
     let row = |label: String, value: String| Fact {
         label: Line::sanitized(&label),
@@ -133,7 +133,7 @@ pub(super) fn stats_facts(stats: &ClipboardStats) -> Vec<Fact> {
     rows.extend(
         formats
             .into_iter()
-            .map(|(format, count)| row(format_label(format), count.to_string())),
+            .map(|(format, count)| row(format_label(format).to_owned(), count.to_string())),
     );
     rows.push(row(
         "Storage used".to_owned(),
@@ -142,20 +142,13 @@ pub(super) fn stats_facts(stats: &ClipboardStats) -> Vec<Fact> {
     rows
 }
 
-fn format_label(format: &str) -> String {
+fn format_label(format: ClipFormat) -> &'static str {
     match format {
-        "text" => "Text".to_owned(),
-        "image" => "Images".to_owned(),
-        "files" => "Files".to_owned(),
-        "html" => "HTML".to_owned(),
-        "rtf" => "Rich Text".to_owned(),
-        other => {
-            let mut chars = other.chars();
-            chars
-                .next()
-                .map(|first| first.to_uppercase().chain(chars).collect())
-                .unwrap_or_default()
-        }
+        ClipFormat::Text => "Text",
+        ClipFormat::Html => "HTML",
+        ClipFormat::Rtf => "Rich Text",
+        ClipFormat::Files => "Files",
+        ClipFormat::Image => "Images",
     }
 }
 

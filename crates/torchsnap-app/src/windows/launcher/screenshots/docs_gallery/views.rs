@@ -23,6 +23,7 @@ use crate::test_support::builtin_launcher::{Native, Setup};
 use crate::test_support::screenshots::write_site;
 use crate::test_support::wasm_gadgets::{Edge, WasmGadget};
 use torchsnap_builtin_gadgets::clipboard::SeededEntry;
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 
 /// How the picture's view opens.
 pub(super) enum Opening {
@@ -283,7 +284,7 @@ pub(super) fn clipboard_history() -> Vec<SeededEntry> {
     let code = "fn total(prices: &[f64]) -> f64 {\n    prices.iter().sum()\n}";
     let text_entry = |text: &str, minutes_ago: u32| SeededEntry {
         display_text: text.to_owned(),
-        formats: vec![("text".to_owned(), text.as_bytes().to_vec())],
+        contents: vec![ClipContent::Text(text.to_owned())],
         minutes_ago,
     };
     let headline = "Strike a key, light the way.";
@@ -294,18 +295,15 @@ pub(super) fn clipboard_history() -> Vec<SeededEntry> {
         text_entry("#F26B1D", 9),
         SeededEntry {
             display_text: String::new(),
-            formats: vec![("image".to_owned(), sunrise_png())],
+            contents: vec![ClipContent::Image(sunrise_png())],
             minutes_ago: 14,
         },
         // A line copied from a web page carries its markup beside the text.
         SeededEntry {
             display_text: headline.to_owned(),
-            formats: vec![
-                ("text".to_owned(), headline.as_bytes().to_vec()),
-                (
-                    "html".to_owned(),
-                    format!("<h1>{headline}</h1>").into_bytes(),
-                ),
+            contents: vec![
+                ClipContent::Text(headline.to_owned()),
+                ClipContent::Html(format!("<h1>{headline}</h1>")),
             ],
             minutes_ago: 22,
         },

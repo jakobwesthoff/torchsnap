@@ -5,6 +5,7 @@
 use std::time::{Duration, Instant};
 
 use torchsnap_builtin_gadgets::clipboard::SeededEntry;
+use torchsnap_gadget_services::host_api::clipboard::ClipContent;
 
 use super::*;
 use crate::ports::launcher::{
@@ -65,7 +66,7 @@ fn rows_until(
 fn text_entry(text: &str, minutes_ago: u32) -> SeededEntry {
     SeededEntry {
         display_text: text.to_owned(),
-        formats: vec![("text".to_owned(), text.as_bytes().to_vec())],
+        contents: vec![ClipContent::Text(text.to_owned())],
         minutes_ago,
     }
 }

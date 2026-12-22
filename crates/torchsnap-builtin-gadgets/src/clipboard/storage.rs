@@ -9,10 +9,9 @@
 // Provides query, store, delete and retention methods used by the
 // history view, the settings page and the watcher thread.
 //
-// All clipboard content is stored format-agnostically as raw
-// bytes. Small content (<=MAX_INLINE_STORAGE_BYTES) is stored
-// inline as a BLOB in the clipboard_content table. Large or
-// always-binary formats are stored in FileStorage with a
+// The bytes of each format (see `formats`) are stored inline as
+// a BLOB in the clipboard_content table. An image, and content
+// over MAX_INLINE_STORAGE_BYTES, goes to FileStorage with a
 // file_key reference in the table.
 //
 // The watcher, the retention thread and the history view change
@@ -25,17 +24,18 @@
 // state is opened.
 // =========================================================
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use torchsnap_storage::{FileStorage, SqlStorage, SqlTransaction, SqlValue, StorageKey};
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, ClipFormat};
+use torchsnap_storage::{FileStorage, SqlRow, SqlStorage, SqlTransaction, SqlValue, StorageKey};
 
-use super::formats::CapturedFormat;
+use super::formats::{Capture, content_from_stored, stored_bytes, stored_paths, stored_text};
 use super::schema::{
     BlankText, ClipboardHistoryEntry, ClipboardListEntry, ClipboardStats, FormatData,
-    MAX_INLINE_STORAGE_BYTES, MAX_LIST_DISPLAY_CHARS, MIGRATION_001,
+    MAX_INLINE_STORAGE_BYTES, MAX_LIST_DISPLAY_CHARS, MIGRATIONS, stored_format, stored_name,
 };
 use super::search::build_fts_query;
 
@@ -49,18 +49,19 @@ pub struct SharedState {
 }
 
 /// A file-stored format of an entry, as `clipboard_content` lists it:
-/// the format name and the raw FileStorage key.
-type FileRow = (String, String);
+/// the format and the raw FileStorage key.
+type FileRow = (ClipFormat, String);
+
+/// A row of `clipboard_content`: the format, then its bytes or the raw
+/// FileStorage key of its file.
+type ContentRow = (ClipFormat, Option<Vec<u8>>, Option<String>);
 
 impl SharedState {
     /// Open the database and file storage under the gadget's data
     /// directory and remove files a failed operation left behind.
     pub fn open(data_dir: &Path) -> Result<Self> {
-        let sql = SqlStorage::open(
-            data_dir.join("sql").join("clipboard.sqlite3"),
-            &[MIGRATION_001],
-        )
-        .context("open clipboard database")?;
+        let sql = SqlStorage::open(data_dir.join("sql").join("clipboard.sqlite3"), MIGRATIONS)
+            .context("open clipboard database")?;
         let state = Self {
             sql,
             files: FileStorage::new(data_dir.join("files")),
@@ -122,228 +123,152 @@ impl SharedState {
     /// A search term that contains no alphanumeric characters filters
     /// nothing and yields the full history; see [`build_fts_query`].
     pub fn search_history(&self, search: Option<&str>) -> Result<Vec<ClipboardListEntry>> {
-        // Each entry needs its primary_format derived from clipboard_content.
-        // We use GROUP_CONCAT in SQL to collect format names per entry, then
-        // pick the highest-priority format in Rust. This keeps the SQL simple
-        // and avoids duplicating priority logic in CASE expressions.
-        //
-        // Display text comes from clipboard_display (1:1 PK join) and is
-        // truncated to MAX_LIST_DISPLAY_CHARS for the list view.
-        //
-        // Performance note: if this join becomes a bottleneck with very
-        // large histories, we could denormalize primary_format into a
-        // column on clipboard_entries and set it at capture time.
-        //
         // A search term only narrows the result set; it never reorders
         // it. Both branches sort by captured_at so the entry the user
-        // wants — almost always the one copied most recently — stays at
+        // wants, almost always the one copied most recently, stays at
         // the top whether or not they have typed anything. Ordering the
         // filtered branch by FTS5 relevance instead would scatter recent
         // entries among older ones that happen to score higher.
-        let entries: Vec<(String, String, String, Option<String>)> =
-            match search.and_then(build_fts_query) {
-                Some(fts_query) => self
-                    .sql
-                    .query_map(
-                        "SELECT e.id, e.captured_at,
-                        COALESCE(d.display_text, ''),
-                        GROUP_CONCAT(c.format)
+        match search.and_then(build_fts_query) {
+            Some(fts_query) => self
+                .sql
+                .query_map(
+                    "SELECT e.id, e.captured_at, e.display_text, e.primary_format
                  FROM clipboard_entries e
-                 JOIN clipboard_display d ON d.entry_id = e.id
-                 JOIN clipboard_fts f ON f.rowid = d.rowid
-                 LEFT JOIN clipboard_content c ON c.entry_id = e.id
+                 JOIN clipboard_fts f ON f.rowid = e.seq
                  WHERE clipboard_fts MATCH ?1
-                 GROUP BY e.id
                  ORDER BY e.captured_at DESC",
-                        &[SqlValue::from(fts_query)],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-                    )
-                    .context("select the history entries matching the search")?,
-                None => self
-                    .sql
-                    .query_map(
-                        "SELECT e.id, e.captured_at,
-                        COALESCE(d.display_text, ''),
-                        GROUP_CONCAT(c.format)
-                 FROM clipboard_entries e
-                 LEFT JOIN clipboard_display d ON d.entry_id = e.id
-                 LEFT JOIN clipboard_content c ON c.entry_id = e.id
-                 GROUP BY e.id
-                 ORDER BY e.captured_at DESC",
-                        &[],
-                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-                    )
-                    .context("select the history entries")?,
-            };
-
-        let result = entries
-            .into_iter()
-            .map(|(id, captured_at, display_text, formats_csv)| {
-                let primary_format = primary_format_from_csv(formats_csv.as_deref());
-                let line = list_text(&display_text);
-                // Only a text whose row would show nothing is checked
-                // whole for being blank.
-                let blank = if line.is_empty() {
-                    BlankText::of(&display_text)
-                } else {
-                    None
-                };
-                ClipboardListEntry {
-                    id,
-                    captured_at,
-                    display_text: line,
-                    primary_format: primary_format.to_owned(),
-                    blank,
-                }
-            })
-            .collect();
-
-        Ok(result)
+                    &[SqlValue::from(fts_query)],
+                    list_entry,
+                )
+                .context("select the history entries matching the search"),
+            None => self
+                .sql
+                .query_map(
+                    "SELECT id, captured_at, display_text, primary_format
+                 FROM clipboard_entries
+                 ORDER BY captured_at DESC",
+                    &[],
+                    list_entry,
+                )
+                .context("select the history entries"),
+        }
     }
 
     /// Load the full detail for a single clipboard entry, including
-    /// all format data and the derived primary format.
+    /// all format data.
     pub fn load_full_entry(&self, id: &str) -> Result<Option<ClipboardHistoryEntry>> {
-        let entry: Option<(String, String, String)> = self
+        let entry = self
             .sql
             .query_map(
-                "SELECT e.id, e.captured_at,
-                        COALESCE(d.display_text, '')
-                 FROM clipboard_entries e
-                 LEFT JOIN clipboard_display d ON d.entry_id = e.id
-                 WHERE e.id = ?1",
+                "SELECT id, captured_at, display_text, primary_format
+                 FROM clipboard_entries
+                 WHERE id = ?1",
                 &[SqlValue::from(id)],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| {
+                    Ok(ClipboardHistoryEntry {
+                        id: row.get(0)?,
+                        captured_at: row.get(1)?,
+                        display_text: row.get(2)?,
+                        primary_format: stored_format(&row.get::<String>(3)?)?,
+                        formats: HashMap::new(),
+                    })
+                },
             )
             .context("load the clipboard entry")?
             .into_iter()
             .next();
-
-        let Some((id, captured_at, display_text)) = entry else {
+        let Some(mut entry) = entry else {
             return Ok(None);
         };
 
-        // Load all content rows: format name, inline data, file_key.
-        let content_rows: Vec<(String, Option<Vec<u8>>, Option<String>)> = self
-            .sql
-            .query_map(
-                "SELECT format, data, file_key FROM clipboard_content
-                 WHERE entry_id = ?1",
-                &[SqlValue::from(id.as_str())],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap_or_else(|error| {
-                log::warn!("clipboard: load the formats of entry {id}: {error:#}");
-                Vec::new()
-            });
-
-        // Build the format name list for primary_format derivation.
-        let format_names_csv: String = content_rows
-            .iter()
-            .map(|(f, _, _)| f.as_str())
-            .collect::<Vec<_>>()
-            .join(",");
-
-        let primary_format = primary_format_from_csv(Some(&format_names_csv)).to_owned();
-
-        // Build the formats map with typed FormatData for each entry.
-        let mut formats = std::collections::HashMap::new();
-        for (format, inline_data, file_key) in &content_rows {
-            let format_data = if let Some(raw_key) = file_key {
-                // Content stored in FileStorage → asset reference.
-                let key = StorageKey::from_raw(raw_key.clone());
-                let ext = file_ext_for_format(format);
-                let path = self.files.resolve(&key, ext);
-                FormatData::Asset {
-                    path: path.to_string_lossy().into_owned(),
-                }
-            } else if let Some(blob) = inline_data {
-                // Inline content — choose string vs json based on format.
-                inline_blob_to_format_data(format, blob)
+        let content_rows = self.content_rows(id).unwrap_or_else(|error| {
+            log::warn!("clipboard: load the formats of entry {id}: {error:#}");
+            Vec::new()
+        });
+        for (format, inline_data, file_key) in content_rows {
+            let data = if let Some(raw_key) = file_key {
+                let key = StorageKey::from_raw(raw_key);
+                FormatData::Asset(self.files.resolve(&key, file_extension(format)))
             } else {
-                continue;
+                let bytes = inline_data.unwrap_or_default();
+                match format {
+                    ClipFormat::Files => FormatData::Files(stored_paths(&bytes)),
+                    _ => FormatData::Text(stored_text(&bytes)),
+                }
             };
-
-            formats.insert(format.clone(), format_data);
+            entry.formats.insert(format, data);
         }
-
-        Ok(Some(ClipboardHistoryEntry {
-            id,
-            captured_at,
-            display_text,
-            primary_format,
-            formats,
-        }))
+        Ok(Some(entry))
     }
 
-    /// Load all raw format data for a single entry, ready for
-    /// paste-back via `ClipboardContent::Other`.
-    pub fn load_captured_formats(&self, id: &str) -> Result<Vec<CapturedFormat>> {
-        let rows: Vec<(String, Option<Vec<u8>>, Option<String>)> = self
-            .sql
-            .query_map(
-                "SELECT format, data, file_key FROM clipboard_content
-                 WHERE entry_id = ?1",
-                &[SqlValue::from(id)],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
+    /// Load the contents of an entry, for a paste. A format whose file is
+    /// gone is left out.
+    pub fn load_contents(&self, id: &str) -> Result<Vec<ClipContent>> {
+        let rows = self
+            .content_rows(id)
             .context("query clipboard content for paste")?;
 
-        let mut formats = Vec::with_capacity(rows.len());
-
+        let mut contents = Vec::with_capacity(rows.len());
         for (format, inline_data, file_key) in rows {
-            let data = if let Some(blob) = inline_data {
-                blob
-            } else if let Some(ref raw_key) = file_key {
+            let bytes = if let Some(raw_key) = file_key {
                 let key = StorageKey::from_raw(raw_key.clone());
-                match self.files.load(&key, file_ext_for_format(&format)) {
+                match self.files.load(&key, file_extension(format)) {
                     Ok(Some(bytes)) => bytes,
                     Ok(None) => {
                         log::warn!(
                             "clipboard: file missing for entry {id}, \
-                             format {format}, key {raw_key}"
+                             format {format:?}, key {raw_key}"
                         );
                         continue;
                     }
                     Err(e) => {
                         log::warn!(
                             "clipboard: load file for entry {id}, \
-                             format {format}: {e:#}"
+                             format {format:?}: {e:#}"
                         );
                         continue;
                     }
                 }
             } else {
-                // Row has neither inline data nor file_key — skip.
-                continue;
+                inline_data.unwrap_or_default()
             };
-
-            formats.push(CapturedFormat { format, data });
+            contents.push(content_from_stored(format, bytes));
         }
-
-        Ok(formats)
+        Ok(contents)
     }
 
-    /// Store a new clipboard entry with its captured formats, or
-    /// deduplicate if an identical entry already exists.
+    fn content_rows(&self, id: &str) -> Result<Vec<ContentRow>> {
+        self.sql.query_map(
+            "SELECT format, data, file_key FROM clipboard_content
+             WHERE entry_id = ?1",
+            &[SqlValue::from(id)],
+            |row| {
+                Ok((
+                    stored_format(&row.get::<String>(0)?)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                ))
+            },
+        )
+    }
+
+    /// Store `capture` as a new clipboard entry, or deduplicate if an
+    /// identical entry already exists.
     ///
     /// Computes a blake3 hash over all format names and data (in
     /// sorted order for determinism). If an existing entry has the
     /// same hash, its `captured_at` timestamp is updated to now
-    /// (moving it to the top of the history) and no new data is
-    /// stored. Returns `true` if a new entry was created, `false`
-    /// if an existing entry was bumped.
+    /// (moving it to the top of the history), its `source_app` to the
+    /// app of this copy, and no new data is stored. Returns `true` if
+    /// a new entry was created, `false` if an existing entry was bumped.
     ///
     /// Either the whole entry is stored or nothing is: a failed file
     /// write or statement rolls the rows back and deletes the files
     /// this call already wrote.
-    pub fn store_entry(
-        &self,
-        id: &str,
-        display_text: &str,
-        formats: &[CapturedFormat],
-    ) -> Result<bool> {
-        let content_hash = compute_content_hash(formats);
+    pub fn store_entry(&self, id: &str, capture: &Capture) -> Result<bool> {
+        let content_hash = compute_content_hash(&capture.contents);
+        let source_app = SqlValue::from(capture.source_app.clone());
         let mut written: Vec<(StorageKey, &'static str)> = Vec::new();
 
         let stored = self.sql.transaction(|tx| {
@@ -359,65 +284,61 @@ impl SharedState {
                 .next();
 
             if let Some(existing_id) = existing {
-                // Bump the existing entry's timestamp to now.
                 tx.execute(
                     "UPDATE clipboard_entries
-                     SET captured_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                     SET captured_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                         source_app = ?2
                      WHERE id = ?1",
-                    &[SqlValue::from(existing_id.as_str())],
+                    &[SqlValue::from(existing_id), source_app],
                 )
                 .context("bump the timestamp of the existing entry")?;
                 return Ok(false);
             }
 
             tx.execute(
-                "INSERT INTO clipboard_entries (id, content_hash) VALUES (?1, ?2)",
-                &[SqlValue::from(id), SqlValue::from(content_hash.as_str())],
+                "INSERT INTO clipboard_entries
+                     (id, content_hash, primary_format, display_text, source_app)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                &[
+                    SqlValue::from(id),
+                    SqlValue::from(content_hash.as_str()),
+                    SqlValue::from(stored_name(capture.primary_format())),
+                    SqlValue::from(capture.display_text.as_str()),
+                    source_app,
+                ],
             )
             .context("insert the entry")?;
 
-            tx.execute(
-                "INSERT INTO clipboard_display (entry_id, display_text) VALUES (?1, ?2)",
-                &[SqlValue::from(id), SqlValue::from(display_text)],
-            )
-            .context("insert the display text")?;
-
-            for fmt in formats {
-                let use_file_storage =
-                    fmt.format == "image" || fmt.data.len() > MAX_INLINE_STORAGE_BYTES;
-
-                if use_file_storage {
-                    // Store in FileStorage. The key is derived from
-                    // "{id}-{format}" so each format gets its own file.
-                    let ext = file_ext_for_format(&fmt.format);
-                    let key = StorageKey::new(&format!("{id}-{}", fmt.format));
+            for content in &capture.contents {
+                let format = content.format();
+                let name = stored_name(format);
+                let bytes = stored_bytes(content);
+                let in_a_file =
+                    format == ClipFormat::Image || bytes.len() > MAX_INLINE_STORAGE_BYTES;
+                let (data, file_key) = if in_a_file {
+                    // The key is derived from "{id}-{format}" so each
+                    // format gets its own file.
+                    let extension = file_extension(format);
+                    let key = StorageKey::new(&format!("{id}-{name}"));
                     self.files
-                        .store(&key, &fmt.data, ext)
+                        .store(&key, &bytes, extension)
                         .context("store file content")?;
-                    written.push((key.clone(), ext));
-
-                    tx.execute(
-                        "INSERT INTO clipboard_content (entry_id, format, data, file_key)
-                         VALUES (?1, ?2, NULL, ?3)",
-                        &[
-                            SqlValue::from(id),
-                            SqlValue::from(fmt.format.as_str()),
-                            SqlValue::from(key.to_string()),
-                        ],
-                    )
-                    .with_context(|| format!("insert the content of the {} format", fmt.format))?;
+                    written.push((key.clone(), extension));
+                    (None, Some(key.to_string()))
                 } else {
-                    tx.execute(
-                        "INSERT INTO clipboard_content (entry_id, format, data, file_key)
-                         VALUES (?1, ?2, ?3, NULL)",
-                        &[
-                            SqlValue::from(id),
-                            SqlValue::from(fmt.format.as_str()),
-                            SqlValue::from(fmt.data.clone()),
-                        ],
-                    )
-                    .with_context(|| format!("insert the content of the {} format", fmt.format))?;
-                }
+                    (Some(bytes.into_owned()), None)
+                };
+                tx.execute(
+                    "INSERT INTO clipboard_content (entry_id, format, data, file_key)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    &[
+                        SqlValue::from(id),
+                        SqlValue::from(name),
+                        SqlValue::from(data),
+                        SqlValue::from(file_key),
+                    ],
+                )
+                .with_context(|| format!("insert the content of the {name} format"))?;
             }
 
             Ok(true)
@@ -512,37 +433,22 @@ impl SharedState {
     /// Returns total entry count, per-format counts, and total
     /// storage size (inline blobs + file storage on disk).
     pub fn stats(&self) -> Result<ClipboardStats> {
-        // Total entries.
-        let total_entries: i64 = self
-            .sql
-            .query_map("SELECT COUNT(*) FROM clipboard_entries", &[], |row| {
-                row.get(0)
-            })
-            .context("count the entries")?
-            .into_iter()
-            .next()
-            .unwrap_or(0);
-
-        // Count per primary format. We use the same format-priority
-        // logic as the list view: GROUP_CONCAT formats per entry,
-        // then pick the primary one in Rust.
-        let rows: Vec<Option<String>> = self
+        let entries_by_format: HashMap<ClipFormat, u64> = self
             .sql
             .query_map(
-                "SELECT GROUP_CONCAT(c.format)
-             FROM clipboard_entries e
-             LEFT JOIN clipboard_content c ON c.entry_id = e.id
-             GROUP BY e.id",
+                "SELECT primary_format, COUNT(*) FROM clipboard_entries
+                 GROUP BY primary_format",
                 &[],
-                |row| row.get(0),
+                |row| {
+                    Ok((
+                        stored_format(&row.get::<String>(0)?)?,
+                        row.get::<i64>(1)? as u64,
+                    ))
+                },
             )
-            .context("count the entries per format")?;
-
-        let mut entries_by_format = std::collections::HashMap::new();
-        for formats_csv in &rows {
-            let fmt = primary_format_from_csv(formats_csv.as_deref());
-            *entries_by_format.entry(fmt.to_owned()).or_insert(0u64) += 1;
-        }
+            .context("count the entries per format")?
+            .into_iter()
+            .collect();
 
         // Total inline blob size.
         let inline_size: i64 = self
@@ -561,7 +467,7 @@ impl SharedState {
         let file_size: u64 = self.files.entries().map(|(_, _, meta)| meta.size).sum();
 
         Ok(ClipboardStats {
-            total_entries: total_entries as u64,
+            total_entries: entries_by_format.values().sum(),
             entries_by_format,
             total_size_bytes: inline_size as u64 + file_size,
         })
@@ -615,7 +521,7 @@ impl SharedState {
     fn delete_files(&self, files: &[FileRow]) {
         for (format, raw_key) in files {
             let key = StorageKey::from_raw(raw_key.clone());
-            if let Err(e) = self.files.delete(&key, file_ext_for_format(format)) {
+            if let Err(e) = self.files.delete(&key, file_extension(*format)) {
                 log::warn!("clipboard: remove file of a deleted entry: {e:#}");
             }
         }
@@ -625,74 +531,67 @@ impl SharedState {
 /// Collect the `(format, file_key)` rows a query selects, before the
 /// cascade of a delete removes them.
 fn file_rows(tx: &SqlTransaction<'_>, sql: &str, params: &[SqlValue]) -> Result<Vec<FileRow>> {
-    tx.query_map(sql, params, |row| Ok((row.get(0)?, row.get(1)?)))
+    tx.query_map(sql, params, |row| {
+        Ok((stored_format(&row.get::<String>(0)?)?, row.get(1)?))
+    })
 }
 
 // =========================================================
 // Helpers
 // =========================================================
 
-/// Compute a deterministic blake3 hash over all captured format data.
+/// A row of `id, captured_at, display_text, primary_format` as the list
+/// shows it.
+fn list_entry(row: &SqlRow) -> Result<ClipboardListEntry> {
+    let display_text: String = row.get(2)?;
+    let line = list_text(&display_text);
+    // Only a text whose row would show nothing is checked whole for being
+    // blank.
+    let blank = if line.is_empty() {
+        BlankText::of(&display_text)
+    } else {
+        None
+    };
+    Ok(ClipboardListEntry {
+        id: row.get(0)?,
+        captured_at: row.get(1)?,
+        display_text: line,
+        primary_format: stored_format(&row.get::<String>(3)?)?,
+        blank,
+    })
+}
+
+/// Compute a deterministic blake3 hash over all contents.
 ///
 /// Formats are sorted by name before hashing so the result is
 /// independent of capture order. Each format contributes its name
-/// (as UTF-8) followed by its raw data bytes, with a length prefix
+/// (as UTF-8) followed by its stored bytes, with a length prefix
 /// to prevent ambiguous concatenation.
-fn compute_content_hash(formats: &[CapturedFormat]) -> String {
-    let mut sorted: Vec<&CapturedFormat> = formats.iter().collect();
-    sorted.sort_by(|a, b| a.format.cmp(&b.format));
+fn compute_content_hash(contents: &[ClipContent]) -> String {
+    let mut sorted: Vec<(&str, &ClipContent)> = contents
+        .iter()
+        .map(|content| (stored_name(content.format()), content))
+        .collect();
+    sorted.sort_by_key(|(name, _)| *name);
 
     let mut hasher = blake3::Hasher::new();
-    for fmt in &sorted {
-        let name_bytes = fmt.format.as_bytes();
-        hasher.update(&(name_bytes.len() as u32).to_le_bytes());
-        hasher.update(name_bytes);
-        hasher.update(&(fmt.data.len() as u64).to_le_bytes());
-        hasher.update(&fmt.data);
+    for (name, content) in sorted {
+        let bytes = stored_bytes(content);
+        hasher.update(&(name.len() as u32).to_le_bytes());
+        hasher.update(name.as_bytes());
+        hasher.update(&(bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
     }
 
     hasher.finalize().to_hex().to_string()
 }
 
-/// Convert inline BLOB data to the appropriate `FormatData` variant.
-///
-/// "files" is stored as JSON-encoded paths → `Json` with parsed value.
-/// All other inline formats are UTF-8 text → `String`.
-fn inline_blob_to_format_data(format: &str, blob: &[u8]) -> FormatData {
-    if format == "files"
-        && let Ok(text) = std::str::from_utf8(blob)
-        && let Ok(value) = serde_json::from_str::<serde_json::Value>(text)
-    {
-        return FormatData::Json { document: value };
-    }
-
-    // All other inline formats are UTF-8 text.
-    let data = String::from_utf8_lossy(blob).into_owned();
-    FormatData::String { data }
-}
-
-/// File extension used for FileStorage: `png` for images, `bin` for
-/// everything else.
-fn file_ext_for_format(format: &str) -> &'static str {
+/// The extension of a format's file in FileStorage.
+fn file_extension(format: ClipFormat) -> &'static str {
     match format {
-        "image" => "png",
+        ClipFormat::Image => "png",
         _ => "bin",
     }
-}
-
-/// Pick the highest-priority format from a comma-separated list
-/// returned by SQLite's `GROUP_CONCAT(format)`.
-/// Priority: image > files > text. Returns "text" as default.
-fn primary_format_from_csv(csv: Option<&str>) -> &'static str {
-    const PRIORITY: &[&str] = &["files", "image", "html", "rtf", "text"];
-
-    let Some(csv) = csv else { return "text" };
-    for &fmt in PRIORITY {
-        if csv.split(',').any(|f| f == fmt) {
-            return fmt;
-        }
-    }
-    "text"
 }
 
 /// The text a row shows: one line from the first visible character, with

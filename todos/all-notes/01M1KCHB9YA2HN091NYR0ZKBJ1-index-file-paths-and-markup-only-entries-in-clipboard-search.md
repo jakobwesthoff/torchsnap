@@ -28,14 +28,14 @@ how the query is *built*; this todo is about what the index *contains*.
 
 ## Problem
 
-`clipboard_display.display_text` serves two consumers with opposite
+`clipboard_entries.display_text` serves two consumers with opposite
 requirements, and the searchable one loses:
 
 - The launcher list row, which truncates to `MAX_LIST_DISPLAY_CHARS = 40`
   (`MAX_LIST_DISPLAY_CHARS` in `crates/torchsnap-builtin-gadgets/src/clipboard/schema.rs`) and wants
   something short and human-readable.
 - `clipboard_fts`, an external-content FTS5 table whose only content
-  source is `clipboard_display` (the `clipboard_fts` definition in `MIGRATION_001`, `schema.rs`), which
+  source is `clipboard_entries` (the `clipboard_fts` definition in `MIGRATION_002`, `schema.rs`), which
   wants the complete text.
 
 `display_text` (`crates/torchsnap-builtin-gadgets/src/clipboard/formats.rs`; it derives the
@@ -62,10 +62,9 @@ snapshot taken 2026-09-03):
 Searching `Downloads` returns 0 hits despite one entry being a file
 from `~/Downloads`.
 
-The data is not lost. Full paths are stored as a JSON array in
-`clipboard_content` under the `files` format (written by `store_entry`
-in `storage.rs`; read back on paste by
-`captured_to_clipboard_contents` in `formats.rs`). Only
+The data is not lost. Full paths are stored NUL-separated in
+`clipboard_content` under the `files` format (`stored_bytes` and
+`stored_paths` in `formats.rs`). Only
 the index never sees them, so this is fixable by backfill without
 re-capturing.
 
@@ -78,9 +77,8 @@ door making these searchable.
 ### 2. HTML/RTF-only entries index nothing
 
 `display_text` returns `String::new()` when there is no files,
-text, or image content (`formats.rs`). The doc comment notes
-HTML and RTF "don't produce display text (they're markup, not readable
-content)". Such an entry gets an empty FTS document and can never match
+text, or image content (`formats.rs`), so markup alone has no display
+text. Such an entry gets an empty FTS document and can never match
 any query. In practice most rich-text copies also carry a `text`
 flavour, so this is the rarest of the three; it was not observed on the
 live 400-entry history and is a correctness gap rather than a measured
@@ -109,7 +107,7 @@ Split the two jobs. Keep `display_text` exactly as it is for rendering
 and give the index its own column:
 
 ```sql
-ALTER TABLE clipboard_display ADD COLUMN index_text TEXT NOT NULL DEFAULT '';
+ALTER TABLE clipboard_entries ADD COLUMN index_text TEXT NOT NULL DEFAULT '';
 -- clipboard_fts is rebuilt over (display_text, index_text), or over
 -- index_text alone if display_text adds nothing the other lacks.
 ```
@@ -142,7 +140,7 @@ Open questions to settle before implementing:
 
 Existing rows must be rebuilt, and the data needed is already present:
 
-- files: parse the JSON array from `clipboard_content` where
+- files: split the NUL-separated paths from `clipboard_content` where
   `format = 'files'`.
 - html/rtf: re-derive from the stored bytes.
 - text: copy `display_text`.
@@ -156,11 +154,11 @@ bounds growth.
 
 ### Trigger caveat
 
-`clipboard_display` has INSERT and DELETE triggers only
+`clipboard_entries` has INSERT and DELETE triggers for the index only
 (the `clipboard_fts_insert` and `clipboard_fts_delete` triggers in `schema.rs`); there is no UPDATE trigger. This is currently safe
-because display rows are only ever inserted and the dedupe path bumps
-`captured_at` on `clipboard_entries` without touching display text
-(`store_entry` and `touch_entry` in `storage.rs`). **If the backfill UPDATEs `clipboard_display`
+because the dedupe path changes `captured_at` and `source_app` of an
+entry and never its display text
+(`store_entry` and `touch_entry` in `storage.rs`). **If the backfill UPDATEs `clipboard_entries`
 in place, the FTS index will silently go stale.** Either add an UPDATE
 trigger as part of the migration or rebuild the FTS table explicitly
 after the backfill. This is the single easiest thing to get wrong here.
@@ -197,14 +195,14 @@ Migration tests:
   html-only, and text entries; migrate; assert all become searchable by
   their new terms. This is the test that catches a backfill that
   forgets to rebuild the index.
-- Assert the FTS row count matches `clipboard_display` after migration.
+- Assert the FTS row count matches `clipboard_entries` after migration.
 - Assert a delete after migration still cascades correctly.
 
 ## Documentation
 
 - `CHANGELOG.md` entry.
 - If the `index_text` split is adopted, note it in the schema doc
-  comment (the header comment of `MIGRATION_001` in `schema.rs`), which currently describes
-  `clipboard_display` only as "derived human-readable display text".
+  comment (`MIGRATION_002` in `schema.rs`), which describes `display_text`
+  only as what the entry shows as text.
 - ADR only if the two-column-vs-one-column question is decided in a way
   worth recording; a straightforward split does not warrant one.

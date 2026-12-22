@@ -24,7 +24,7 @@ result is visible in the app. Code checked at base `58eff3b4` on
 ## Problem
 
 `clipboard_fts` uses FTS5's default `unicode61` tokenizer
-(the `clipboard_fts` definition in `MIGRATION_001`, `crates/torchsnap-builtin-gadgets/src/clipboard/schema.rs`, no
+(the `clipboard_fts` definition in `MIGRATION_002`, `crates/torchsnap-builtin-gadgets/src/clipboard/schema.rs`, no
 `tokenize=` argument). It indexes whole tokens,
 so a query matches only at a token *prefix*. Searching `board` does not
 find `ClipboardManager`; `clip` does.
@@ -97,7 +97,7 @@ caveat in the index coverage todo).
 
 **B. Trigram with a prefix fallback.** Single trigram index; for terms
 under three characters, fall back to a `LIKE 'term%'` scan over
-`clipboard_display`. Simpler to keep consistent. The fallback scan is
+`clipboard_entries`. Simpler to keep consistent. The fallback scan is
 acceptable only because the corpus is small and bounded by retention:
 at 400 rows it is trivial, and it runs only for the first two
 keystrokes.
@@ -141,7 +141,7 @@ Migration tests:
 
 - Pre-migration database with known content; migrate; assert previously
   prefix-matchable terms still match and infix terms now match too.
-- FTS row count matches `clipboard_display` after the rebuild.
+- FTS row count matches `clipboard_entries` after the rebuild.
 
 Performance check (not a unit test): time a search over a synthetic
 history an order of magnitude larger than the live one, to confirm the
@@ -152,7 +152,7 @@ short-query fallback in option B does not become the bottleneck.
 - `CHANGELOG.md` entry.
 - Update the `search.rs` module header, which currently explains
   escaping for a prefix tokenizer.
-- Update the schema doc comment (the header comment of `MIGRATION_001` in `schema.rs`) with the
+- Update the schema doc comment (the header comment of `MIGRATION_002` in `schema.rs`) with the
   tokenizer choice and the `remove_diacritics` setting.
 - An ADR is warranted here if option A is chosen, since a dual index is
   a structural commitment; option B does not need one.

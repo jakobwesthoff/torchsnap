@@ -69,7 +69,7 @@ impl WatcherHandler {
         let result = formats::extract_all_formats(&self.clipboard);
 
         // Nothing captured — skip.
-        if result.formats.is_empty() {
+        if result.contents.is_empty() {
             return Ok(());
         }
 
@@ -81,12 +81,12 @@ impl WatcherHandler {
 /// same content to the top, and tell the open histories either way.
 pub(super) fn store_capture(
     state: &SharedState,
-    capture: &formats::CaptureResult,
+    capture: &formats::Capture,
     views: &ViewHost<HistoryView>,
 ) -> Result<()> {
     let id = ulid::Ulid::generate().to_string().to_lowercase();
     state
-        .store_entry(&id, &capture.display_text, &capture.formats)
+        .store_entry(&id, capture)
         .context("store the captured clipboard entry")?;
     views.notify_all(&HistoryMsg::HistoryChanged);
 

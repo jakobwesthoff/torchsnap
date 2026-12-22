@@ -395,6 +395,8 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         "torchsnap-gadget-services",
         &[
             "torchsnap-base",
+            // The types of a clipboard change, never a backend.
+            "torchsnap-clipboard",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-sql",
             "torchsnap-gadget-ui",

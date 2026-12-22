@@ -6,6 +6,7 @@
 //! refuses fails the scene instead of becoming a picture.
 
 use super::*;
+use torchsnap_gadget_services::host_api::clipboard::ClipFormat;
 
 /// A scene whose view is `tree`, opened by the prefix `bad `.
 fn scene_of(tree: fn() -> Tree) -> GalleryScene {
@@ -832,18 +833,8 @@ fn the_calculator_histories_ages_grow_along_the_order_the_view_ranks_them_in() {
 }
 
 #[test]
-fn the_clipboard_history_holds_the_formats_the_history_stores_and_is_newest_first() {
+fn the_clipboard_history_is_newest_first() {
     let history = views::clipboard_history();
-
-    for entry in &history {
-        for (format, bytes) in &entry.formats {
-            assert!(
-                ["text", "html", "image"].contains(&format.as_str()),
-                "{format}"
-            );
-            assert!(!bytes.is_empty());
-        }
-    }
     let ages: Vec<u32> = history.iter().map(|entry| entry.minutes_ago).collect();
     assert!(ages.windows(2).all(|pair| pair[0] < pair[1]), "{ages:?}");
 }
@@ -859,7 +850,8 @@ fn the_clipboard_picture_holds_an_image_a_link_a_colour_and_a_snippet_of_code() 
     assert!(
         history
             .iter()
-            .any(|entry| entry.formats.iter().any(|(format, _)| format == "image"))
+            .flat_map(|entry| &entry.contents)
+            .any(|content| content.format() == ClipFormat::Image)
     );
     assert!(texts.contains(&"https://torchsnap.app"));
     assert!(texts.contains(&"#F26B1D"));
