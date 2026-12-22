@@ -139,10 +139,10 @@ What remains:
 - The View trace switch on the Developer page of Settings (2026-12-17,
   built and tested on Linux only). Record the macOS references
   `crates/torchsnap-app/tests/references/settings-developer-{light,dark}.png`
-  with `just test-visual-update`; they gain the third switch, greyed
-  while the Control API is off. Run `just test-control`: its
-  `the_console_refuses_to_open_while_it_is_disabled` now expects the
-  error code `-1`.
+  with `just test-visual-update`; they gain the Control API section with
+  the View trace switch, greyed while the Control API is off. Run
+  `just test-control`: its `the_console_refuses_to_open_while_it_is_disabled`
+  now expects the error code `-1`.
 
 ## Done when
 

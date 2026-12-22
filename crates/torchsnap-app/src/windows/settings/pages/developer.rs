@@ -127,6 +127,10 @@ const LEVEL_DESCRIPTION: &str = "Records at this level and above are written to 
     Dependencies stay at warnings and errors at most. A more verbose level fills the files faster. \
     Off writes nothing, and an existing file stays.";
 
+/// The line under the View trace switch.
+const VIEW_TRACE_DESCRIPTION: &str =
+    "Records the steps of each keystroke in a gadget view for view.trace.";
+
 /// What the path line says in a build that writes no file.
 const NO_FILE: &str = "Debug builds log to stderr and write no file.";
 
@@ -252,14 +256,13 @@ impl Render for Developer {
             .child(path_line);
 
         // =====================================================
-        // Tools
+        // Control API
         // =====================================================
 
         let control_api = settings.read(cx).get::<ControlChannelEnabled>();
         let view_trace = settings.read(cx).get::<ControlChannelViewTrace>();
-        let console = settings.read(cx).get::<DevConsoleEnabled>();
-        let tools = Section::new("developer-tools")
-            .title("Tools")
+        let control = Section::new("developer-control")
+            .title("Control API")
             .child(self.flag_row(
                 "developer-control-api",
                 "Control API",
@@ -275,8 +278,17 @@ impl Render for Developer {
                     view_trace,
                     |settings, enabled, cx| settings.set::<ControlChannelViewTrace>(enabled, cx),
                 )
+                .description(VIEW_TRACE_DESCRIPTION)
                 .disabled(!control_api),
-            )
+            );
+
+        // =====================================================
+        // Tools
+        // =====================================================
+
+        let console = settings.read(cx).get::<DevConsoleEnabled>();
+        let tools = Section::new("developer-tools")
+            .title("Tools")
             .child(self.flag_row(
                 "developer-dev-console",
                 "Developer console",
@@ -286,6 +298,7 @@ impl Render for Developer {
 
         SettingsPage::new("page-title-Developer", "Developer")
             .child(log)
+            .child(control)
             .child(tools)
     }
 }
