@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The gadgets of Torchsnap have new ids that start with
+  `app-torchsnap-`: `calculator` is now `app-torchsnap-calculator`, and
+  the same goes for the other bundled gadgets, the gadgets built into
+  the app and the gadgets of the repository. The application launcher is
+  `app-torchsnap-launcher`. The first start of this version moves each
+  gadget's settings, data and usage history to its new id. A gadget you
+  install may not use one of the old ids.
+- ZeroTier is now `app-torchsnap-zerotier`, and its settings and data
+  stay with the old `zerotier` gadget. Uninstall the old ZeroTier gadget
+  in Settings first, as the new one may not take its name while it is
+  installed. Then build the new one with
+  `just bundle-gadget app-torchsnap-zerotier`, install it and set it up
+  again.
+- For gadget authors: the template gadget is
+  `gadgets/com-example-template/`, with the id `com-example-template`.
+
 - The Control API answers `window.open` of the developer console while
   the console is off with error `-1` instead of `-3`, the same code
   `view.trace` answers while View trace is off.

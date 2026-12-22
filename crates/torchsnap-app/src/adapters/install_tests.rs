@@ -390,6 +390,45 @@ fn the_start_finishes_last_sessions_uninstalls_and_sweeps_what_it_left() {
 }
 
 #[test]
+fn the_start_moves_the_state_of_a_renamed_gadget_to_its_new_id() {
+    let left = leftovers();
+    let paths = InstallPaths::new(&left.data, &left.cache);
+    std::fs::create_dir_all(paths.home(&gid("calculator"))).expect("state tree");
+    left.store
+        .set("enabled.calculator", serde_json::json!(false));
+
+    run_startup(&left.data, &left.cache, left.store.as_ref());
+
+    assert!(paths.home(&gid("app-torchsnap-calculator")).exists());
+    assert!(!paths.home(&gid("calculator")).exists());
+    assert_eq!(
+        left.store.get("enabled.app-torchsnap-calculator"),
+        Some(serde_json::json!(false))
+    );
+    assert_eq!(left.store.get("enabled.calculator"), None);
+}
+
+/// A gadget of the user under an old id that the last session
+/// uninstalled loses its state at this start. None of it arrives under
+/// the new id.
+#[test]
+fn an_uninstall_under_an_old_id_deletes_the_state_before_the_move() {
+    let left = leftovers();
+    let paths = InstallPaths::new(&left.data, &left.cache);
+    std::fs::write(paths.uninstall_marker(&gid("hello-world")), b"").expect("marker");
+    std::fs::create_dir_all(paths.home(&gid("hello-world"))).expect("state tree");
+    left.store
+        .set("enabled.hello-world", serde_json::json!(true));
+
+    run_startup(&left.data, &left.cache, left.store.as_ref());
+
+    assert!(!paths.home(&gid("hello-world")).exists());
+    assert!(!paths.home(&gid("app-torchsnap-hello-world")).exists());
+    assert_eq!(left.store.get("enabled.hello-world"), None);
+    assert_eq!(left.store.get("enabled.app-torchsnap-hello-world"), None);
+}
+
+#[test]
 fn the_reopen_marker_is_taken_once() {
     let left = leftovers();
     let paths = InstallPaths::new(&left.data, &left.cache);

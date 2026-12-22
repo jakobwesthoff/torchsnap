@@ -371,6 +371,33 @@ fn the_native_gadgets_register_as_builtin() {
     );
 }
 
+/// Every gadget that ships with Torchsnap, native or bundled, carries
+/// the new id of the rename, so the start moves its old state to it.
+#[test]
+fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
+    use torchsnap_base::renamed_gadgets::RENAMED_GADGETS;
+
+    let mut fixture = fixture();
+    register_builtin_gadgets_on(
+        &mut fixture.host,
+        Some(GadgetPlatform::Macos),
+        &fixture.context,
+        NoApps,
+        NoPanes,
+        NoSystem,
+        Arc::new(NoSystem),
+    );
+    let mut ids: Vec<GadgetId> = fixture.host.gadget_sources().keys().cloned().collect();
+    ids.extend(bundled_gadget_ids());
+
+    for id in ids {
+        assert!(
+            RENAMED_GADGETS.iter().any(|(_, new)| *new == id.as_str()),
+            "{id} is no new id of the rename"
+        );
+    }
+}
+
 #[test]
 fn clipboard_is_registered_on_macos_and_left_out_on_linux() {
     for (system, registered) in [
@@ -1124,6 +1151,27 @@ fn a_bundled_copy_that_fails_to_load_keeps_its_name_from_a_user_gadget() {
     );
     assert!(
         refused.reason().contains("Minimal Test Gadget"),
+        "{}",
+        refused.reason()
+    );
+}
+
+/// The start moves what a profile keeps under an old id to the new id,
+/// so a user gadget under an old id would hand its state to Torchsnap's
+/// gadget.
+#[test]
+fn a_user_gadget_under_the_old_id_of_a_renamed_gadget_is_refused() {
+    let mut fixture = fixture();
+    let resources = fixture.dir.path().join("resources");
+    install_minimal(&resources, "minimal-gadget");
+    install_user_gadget_under_id(&fixture, "hello-world", "hello-world");
+
+    load_with_minimal_gadget_bundled(&mut fixture, &quiet_console()).expect("scan succeeds");
+
+    assert_eq!(fixture.host.gadget_sources().get("hello-world"), None);
+    let refused = failure_at(&fixture, "hello-world").expect("the user gadget is refused");
+    assert!(
+        refused.reason().contains("app-torchsnap-hello-world"),
         "{}",
         refused.reason()
     );

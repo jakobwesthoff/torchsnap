@@ -48,8 +48,9 @@
 //! 3. Record the uninstall in `PendingChanges`.
 //!
 //! The start order calls `process_uninstall_markers` before settings and
-//! gadget initialisation, then `take_reopen_marker` and
-//! `StagingArea::sweep`.
+//! gadget initialisation, then `move_renamed_gadgets`, which moves the
+//! state of the gadgets whose id changed (`renamed_gadgets`), then
+//! `take_reopen_marker` and `StagingArea::sweep`.
 
 pub mod archive_ops;
 pub mod arrival;
@@ -61,6 +62,7 @@ pub mod permission_groups;
 pub mod provenance;
 pub mod queue;
 pub mod registered;
+pub mod renamed_gadgets;
 pub mod review;
 pub mod staging;
 pub mod store;
@@ -73,6 +75,7 @@ pub use paths::InstallPaths;
 pub use pending::PendingChanges;
 pub use queue::{InstallQueue, InstallRequestId, InstallRequestView, QueueContext};
 pub use registered::RegisteredGadgets;
+pub use renamed_gadgets::move_renamed_gadgets;
 pub use staging::StagingArea;
 pub use submission::{
     Submission, process_in_background, submit_command_line, submit_inputs, submit_picked,

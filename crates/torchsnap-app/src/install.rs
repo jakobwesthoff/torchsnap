@@ -3,9 +3,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The install model and the start-up steps of gadget installation:
-//! finishing last session's uninstalls (step 12), handing archives that
-//! arrived through `OpenIntake` to the queue (step 18) and reopening
-//! Settings after "Restart now" (step 19).
+//! finishing last session's uninstalls and moving the state of the
+//! renamed gadgets (step 12), handing archives that arrived through
+//! `OpenIntake` to the queue (step 18) and reopening Settings after
+//! "Restart now" (step 19).
 
 use std::path::PathBuf;
 use std::sync::Arc;

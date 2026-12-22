@@ -291,6 +291,24 @@ fn load_wasm_gadgets_with(
                 ));
                 continue;
             }
+            // The start moves what a profile keeps under an old id to the
+            // new id, so a user gadget under an old id would hand its
+            // state to Torchsnap's gadget.
+            if source_kind
+                == torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::User
+                && let Some(new_id) = torchsnap_base::renamed_gadgets::renamed_to(id.as_str())
+            {
+                let error = anyhow::anyhow!(
+                    "the id `{id}` is reserved: it is the old id of the gadget `{new_id}` that ships with Torchsnap"
+                );
+                log_loader_error(console, &path, source_kind, &error);
+                ctx.host.record_load_failure(load_failure(
+                    display_name.to_owned(),
+                    Some(&path),
+                    error,
+                ));
+                continue;
+            }
             if let Err(error) = torchsnap_gadget_services::host_api::gadget_name::check_display_name(
                 display_name,
                 id,

@@ -411,6 +411,18 @@ fn a_bundled_id_is_refused_whatever_happened_to_it_in_this_session() {
     }
 }
 
+/// The start would move the state of a gadget under an old id to the
+/// renamed gadget, so the old ids stay out of reach.
+#[test]
+fn the_old_id_of_a_renamed_gadget_is_refused_and_the_reason_names_its_new_id() {
+    let decision = decide_install(None, None, &named("hello-world", "Greeter"), &[]);
+
+    let InstallDecision::Reject { reason, .. } = decision else {
+        panic!("an old id installs: {decision:?}");
+    };
+    assert!(reason.contains("app-torchsnap-hello-world"), "{reason}");
+}
+
 #[test]
 fn an_id_that_is_not_bundled_installs_although_others_are() {
     let bundled = [gid("calculator")];

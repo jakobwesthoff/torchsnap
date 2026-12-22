@@ -18,7 +18,8 @@ use torchsnap_install::provenance::{Provenance, ProvenanceSource};
 use torchsnap_install::{
     GadgetInstaller, InstallOrigin, InstallPaths, InstallQueue, InstallRequestId,
     InstallRequestView, PendingGadget, QueueContext, RegisteredGadgets, StagingArea,
-    process_in_background, process_uninstall_markers, submit_inputs, take_reopen_marker,
+    move_renamed_gadgets, process_in_background, process_uninstall_markers, submit_inputs,
+    take_reopen_marker,
 };
 
 use torchsnap_platform::Downloads;
@@ -113,8 +114,10 @@ pub struct Startup {
 }
 
 /// The install steps that run before the gadget host starts (start
-/// step 12): finishes the uninstalls of the last session, takes the
-/// reopen marker and clears the staging directory. Nothing runs yet that could hold what these remove.
+/// step 12): finishes the uninstalls of the last session, moves the state
+/// of the renamed gadgets to their new ids, takes the reopen marker and
+/// clears the staging directory. Nothing runs yet that could hold what
+/// these remove or move.
 ///
 /// A step that fails is logged and the next one still runs: a gadget
 /// directory that cannot be read must not keep Settings from reopening.
@@ -132,6 +135,17 @@ pub fn run_startup(
         }
         Ok(_) => {}
         Err(error) => log::warn!("failed to finish an uninstall: {error:#}"),
+    }
+    match move_renamed_gadgets(&paths, settings) {
+        Ok(moved) if !moved.is_empty() => {
+            let moved: Vec<&str> = moved.iter().map(GadgetId::as_str).collect();
+            log::info!(
+                "moved the state of the renamed gadgets {}",
+                moved.join(", ")
+            );
+        }
+        Ok(_) => {}
+        Err(error) => log::warn!("failed to move the state of a renamed gadget: {error:#}"),
     }
     let reopen_settings = take_reopen_marker(&paths).unwrap_or_else(|error| {
         log::warn!("failed to take the reopen marker: {error:#}");

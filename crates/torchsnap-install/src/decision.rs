@@ -11,6 +11,7 @@
 
 use super::pending::{PendingChange, PendingChanges};
 use super::registered::{RegisteredGadgets, Registration};
+use torchsnap_base::renamed_gadgets::renamed_to;
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, Manifest, in_words, runs_on};
 use torchsnap_gadget_services::host_api::gadget_name::{
     ProtectedName, check_display_name, fixed_protected_names,
@@ -150,6 +151,18 @@ pub fn decide_install(
         return InstallDecision::Reject {
             reason: format!(
                 "The id `{gadget_id}` is reserved for the gadget of that id that ships with Torchsnap. Change the id before installing."
+            ),
+            detail: None,
+        };
+    }
+
+    // The start moves what a profile keeps under an old id to the new
+    // id, so a gadget under an old id would hand its state to
+    // Torchsnap's gadget.
+    if let Some(new_id) = renamed_to(gadget_id.as_str()) {
+        return InstallDecision::Reject {
+            reason: format!(
+                "The id `{gadget_id}` is reserved: it is the old id of the gadget `{new_id}` that ships with Torchsnap. Change the id before installing."
             ),
             detail: None,
         };

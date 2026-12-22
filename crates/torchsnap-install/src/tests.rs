@@ -638,9 +638,9 @@ fn the_pending_overview_names_each_gadget_and_its_versions() {
     ]);
     let mut pending = PendingChanges::default();
     let (_a, weather_v2) = archive_with_manifest("weather", "2.0.0", "");
-    let (_b, calendar) = archive_with_manifest("calendar", "1.0.0", "");
+    let (_b, agenda) = archive_with_manifest("agenda", "1.0.0", "");
     install(&paths, &registry, &mut pending, &weather_v2).expect("replace");
-    install(&paths, &registry, &mut pending, &calendar).expect("fresh install");
+    install(&paths, &registry, &mut pending, &agenda).expect("fresh install");
     uninstall(&paths, &registry, &mut pending, &gid("zerotier")).expect("uninstall");
 
     let overview = pending_overview(&pending, &registry);
@@ -650,11 +650,11 @@ fn the_pending_overview_names_each_gadget_and_its_versions() {
     assert_eq!(weather.version.as_deref(), Some("2.0.0"));
     assert_eq!(weather.previous_version.as_deref(), Some("1.0.0"));
 
-    let calendar = &overview["calendar"];
-    assert_eq!(calendar.kind, pending::PendingKind::Installed);
-    assert_eq!(calendar.name, "Gadget calendar");
-    assert_eq!(calendar.version.as_deref(), Some("1.0.0"));
-    assert_eq!(calendar.previous_version, None);
+    let agenda = &overview["agenda"];
+    assert_eq!(agenda.kind, pending::PendingKind::Installed);
+    assert_eq!(agenda.name, "Gadget agenda");
+    assert_eq!(agenda.version.as_deref(), Some("1.0.0"));
+    assert_eq!(agenda.previous_version, None);
 
     let zerotier = &overview["zerotier"];
     assert_eq!(zerotier.kind, pending::PendingKind::Uninstalled);
