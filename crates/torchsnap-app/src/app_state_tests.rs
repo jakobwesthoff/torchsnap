@@ -41,6 +41,7 @@ fn rig(cx: &mut TestAppContext) -> Rig {
     let (main_thread, _recorder) = MainThread::recording();
     let shutdowns = Rc::new(Cell::new(0));
     let counter = shutdowns.clone();
+    let platform = fake.clone();
     cx.update(|cx| {
         cx.set_global(main_thread.clone());
         let mut state = AppState::new(fake.platform());
@@ -51,6 +52,8 @@ fn rig(cx: &mut TestAppContext) -> Rig {
             )]
             std::thread::sleep(Duration::from_millis(300));
             counter.set(counter.get() + 1);
+            // A gadget may still copy while it shuts down.
+            assert!(!platform.calls().contains(&"Clipboard::hand_off".to_owned()));
         }));
         let settings =
             cx.new(|cx| SettingsModel::with_pool(settings_port, BlockingPool::TEST_EXECUTOR, cx));
@@ -129,19 +132,22 @@ fn quit_saves_again_what_an_earlier_failed_save_left(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_shutdown_runs_once_however_often_quit_comes(cx: &mut TestAppContext) {
+fn the_shutdown_hands_everything_over_once_however_often_quit_comes(cx: &mut TestAppContext) {
     let rig = rig(cx);
     cx.update(quit);
     cx.update(shutdown);
     cx.quit();
     assert_eq!(rig.shutdowns.get(), 1);
-    let releases = rig
+    let hand_over: Vec<String> = rig
         .fake
         .calls()
-        .iter()
-        .filter(|call| *call == "SingleInstance::release")
-        .count();
-    assert_eq!(releases, 1);
+        .into_iter()
+        .filter(|call| ["Clipboard::hand_off", "SingleInstance::release"].contains(&call.as_str()))
+        .collect();
+    assert_eq!(
+        hand_over,
+        ["Clipboard::hand_off", "SingleInstance::release"]
+    );
 }
 
 #[gpui::test]

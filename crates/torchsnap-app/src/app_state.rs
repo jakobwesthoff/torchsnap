@@ -15,6 +15,8 @@
 //! tray stops answering before the wait begins, so the user sees the app
 //! gone and not one that hangs.
 
+use std::time::Duration;
+
 use gpui::{App, Entity, Global};
 use torchsnap_base::error::Chain;
 use torchsnap_platform::Platform;
@@ -78,6 +80,10 @@ pub fn install_quit_hook(cx: &mut App) {
     .detach();
 }
 
+/// How long the quit waits for a clipboard manager to take the content. In
+/// the Linux test VMs it took 2 to 11 ms for a text and 309 ms for 20 MB.
+const CLIPBOARD_HAND_OFF_LIMIT: Duration = Duration::from_secs(1);
+
 /// Ends the process after the shutdown.
 pub fn quit(cx: &mut App) {
     shutdown(cx);
@@ -85,8 +91,9 @@ pub fn quit(cx: &mut App) {
 }
 
 /// Hides every window, deactivates the tray, stops the app's side of every
-/// crossing, writes what the settings model still holds, shuts core down and
-/// gives the single-instance endpoint up. Runs once; later calls do nothing.
+/// crossing, writes what the settings model still holds, shuts core down,
+/// hands the clipboard over and gives the single-instance endpoint up. Runs
+/// once; later calls do nothing.
 pub fn shutdown(cx: &mut App) {
     // Before anything else, so a host call from a gadget that is shutting
     // down fails at once instead of waiting for a main thread that is
@@ -118,7 +125,9 @@ pub fn shutdown(cx: &mut App) {
     if let Some(on_quit) = on_quit {
         on_quit();
     }
-    if let Err(error) = cx.global::<AppState>().platform.single_instance.release() {
+    let platform = &cx.global::<AppState>().platform;
+    platform.clipboard.hand_off(CLIPBOARD_HAND_OFF_LIMIT);
+    if let Err(error) = platform.single_instance.release() {
         log::warn!(
             "the single-instance endpoint stays behind: {}",
             Chain(&error)
