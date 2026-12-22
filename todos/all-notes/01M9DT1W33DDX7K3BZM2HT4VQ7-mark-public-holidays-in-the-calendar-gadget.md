@@ -52,7 +52,7 @@ Code licence / data licence, checked for the exact version on
 | Nager.Date | network API | repo MIT, the package needs a sponsor key, API terms not read | over 200 countries, subdivisions, English names | active | 0 |
 
 CC-BY-SA and ODbL are share-alike: what we derive from them would carry
-the same licence, which needs Jakob's decision per CLAUDE.md. Both add
+the same licence, which needs Jakob's decision per AGENTS.md. Both add
 nothing that Python `holidays` or Jollyday lack under MIT or Apache.
 
 ## Ways to cover more than Germany

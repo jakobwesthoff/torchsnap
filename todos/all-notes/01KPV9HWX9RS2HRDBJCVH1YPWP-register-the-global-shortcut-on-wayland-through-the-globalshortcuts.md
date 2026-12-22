@@ -62,7 +62,7 @@ with a safe async API over `zbus`. `Cargo.lock` already holds `ashpd`
 0.14.3 through GPUI's Linux platform crate, which builds it without the
 `global_shortcuts` feature, so the sketch's version has to follow the
 locked one and the licence check covers only the added feature and the
-crates it pulls in (CLAUDE.md, "Dependencies"). `Hotkeys` is a
+crates it pulls in (AGENTS.md, "Dependencies"). `Hotkeys` is a
 main-thread trait while `ashpd` is async, so the module has to bridge the two.
 
 ### Platform module

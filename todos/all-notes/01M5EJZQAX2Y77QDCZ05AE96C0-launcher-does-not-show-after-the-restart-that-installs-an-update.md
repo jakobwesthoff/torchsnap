@@ -22,4 +22,4 @@ After an in-app update, Torchsnap restarts into the new version and is meant to 
 
 ## Suggested next step
 
-Run the two-hop rehearsal against the local feed (`tools/update-rehearsal`, with `TORCHSNAP_UPDATE_FEED` and `open --env`, as the project CLAUDE.md describes) and log the marker write and take, the show and any dismiss with its source, then decide the fix.
+Run the two-hop rehearsal against the local feed (`tools/update-rehearsal`, with `TORCHSNAP_UPDATE_FEED` and `open --env`, as the project AGENTS.md describes) and log the marker write and take, the show and any dismiss with its source, then decide the fix.

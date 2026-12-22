@@ -24,7 +24,7 @@ The cost is small, about 45 duplicated lines, but the two copies already differ 
 
 Move `torchsnap-platform/tests/harness/mod.rs` into `torchsnap-test-support` (for example `torchsnap_test_support::harness::Args`) and let `trap_handler_signals.rs` use it with one test name.
 
-Alternative: the `libtest-mimic` crate (MIT or Apache-2.0; check the licence of the version that lands, per `CLAUDE.md`), which implements libtest's command line and output. It runs the tests on threads unless `--test-threads=1` is passed, and `trap_handler_signals` depends on no extra thread existing in the process, so it would have to force one thread; whether libtest-mimic then runs the test on the main thread needs checking before choosing it. The panel tests need the main thread for AppKit, the same question.
+Alternative: the `libtest-mimic` crate (MIT or Apache-2.0; check the licence of the version that lands, per `AGENTS.md`), which implements libtest's command line and output. It runs the tests on threads unless `--test-threads=1` is passed, and `trap_handler_signals` depends on no extra thread existing in the process, so it would have to force one thread; whether libtest-mimic then runs the test on the main thread needs checking before choosing it. The panel tests need the main thread for AppKit, the same question.
 
 What would break: nothing on Linux, where all three are empty `main`s. On macOS the three executables must still list and run under nextest.
 

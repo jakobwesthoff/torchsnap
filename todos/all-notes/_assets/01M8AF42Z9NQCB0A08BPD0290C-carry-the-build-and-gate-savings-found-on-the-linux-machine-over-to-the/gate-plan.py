@@ -77,7 +77,7 @@ head = sys.argv[3] if len(sys.argv) > 3 else "HEAD"
 
 GADGETS = "gadgets"
 DOC_ONLY_DIRS = ("docs/", "todos/")
-DOC_ONLY_ROOT_FILES = {"LICENSE", "THIRD-PARTY-NOTICES", "CLAUDE.md"}
+DOC_ONLY_ROOT_FILES = {"LICENSE", "THIRD-PARTY-NOTICES", "AGENTS.md"}
 BUILD_FILES = {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "Justfile"}
 BUILD_DIRS = (".cargo/", "just/")
 BUNDLE_INPUT_DIRS = ("assets/", "packaging/")

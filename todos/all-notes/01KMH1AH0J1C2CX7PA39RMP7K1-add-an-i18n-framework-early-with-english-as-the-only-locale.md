@@ -32,7 +32,7 @@ labels in `crates/torchsnap-platform` and error messages in
 - **Simple key-value map**: roll our own minimal system with typed key
   lookups. No dependency, no pluralization or formatting built in.
 - Whichever is chosen, check the licence of the exact version and of its
-  dependencies first (CLAUDE.md, "Dependencies").
+  dependencies first (AGENTS.md, "Dependencies").
 
 ## Gadget i18n
 

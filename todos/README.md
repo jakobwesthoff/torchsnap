@@ -206,7 +206,7 @@ ntropy --vault "$VAULT" search -n -P '<ULID>'     # print one todo
 ## Working on a todo
 
 Bug fixes are test-first: a regression test that fails, then the fix
-(see `CLAUDE.md`, "Tests and quality gates").
+(see `AGENTS.md`, "Tests and quality gates").
 
 ## Closing a todo
 

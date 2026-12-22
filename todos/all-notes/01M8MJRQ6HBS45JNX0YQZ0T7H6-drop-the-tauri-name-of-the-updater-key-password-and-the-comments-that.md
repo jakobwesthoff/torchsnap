@@ -16,7 +16,7 @@ The second variable name:
 
 - `just/release.just:43` (comment) and `:266-267` (the check accepts either name).
 - `tools/sign-update/src/main.rs:24` lists both names; `tools/sign-update/README.md:16`.
-- `README.md:382` and `:489`, `CLAUDE.md:222`.
+- `README.md:382` and `:489`, `AGENTS.md:222`.
 - Tests that pin the fallback: `tools/sign-update/tests/sign.rs` (five tests set or remove the Tauri name, one checks which name wins when both are set), `tools/tests/test_release_recipe.py` and `tools/tests/test_cutover_recipes.py`.
 
 Comments that describe the Tauri build as if it were present:
@@ -46,7 +46,7 @@ Small. The release recipe tests must be adjusted with it. Do it outside the wind
 ## Lead's pre-assessment (2026-11-30)
 
 - Verdict: do. Effort: small. Outside a release window.
-- The check found what the todo misses: the fallback is a recorded decision (ADR 0024 line 159: the password comes from `TORCHSNAP_UPDATER_KEY_PASSWORD`, then `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, "so `release.env` stays as it is"; ADR 0025 names it too). So it needs an amending ADR and Jakob renaming the variable in his `release.env` on the Mac first. CLAUDE.md names the old variable in the never-print rule and needs the same edit.
+- The check found what the todo misses: the fallback is a recorded decision (ADR 0024 line 159: the password comes from `TORCHSNAP_UPDATER_KEY_PASSWORD`, then `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, "so `release.env` stays as it is"; ADR 0025 names it too). So it needs an amending ADR and Jakob renaming the variable in his `release.env` on the Mac first. AGENTS.md names the old variable in the never-print rule and needs the same edit.
 
 Found by Fable in the review of 2026-11-29 (simplification).
 

@@ -68,7 +68,7 @@ Percent mode is `.percent_sign(PercentSign::Percentage)`, implicit multiplicatio
 
 ## Fallbacks
 
-- Vendor evalexpr 11.3.1 as a workspace member such as `gadgets/evalexpr-mit/`: 4,941 lines, MIT (Copyright 2019 Sebastian Schmidt), no dependencies with default features off, builds for wasip2 today. Behaviour stays identical, effort about half a day, and we own every bug. Keep its `LICENSE` and the MIT header on every file. `CLAUDE.md` demands an MPL-2.0 header on every source file, so the rule needs an explicit exemption for vendored third-party code. The pin test and ADR 0036 change to "the vendored `LICENSE` is MIT". nanoexpr can be vendored the same way (4.2k lines) if its maintainer goes quiet.
+- Vendor evalexpr 11.3.1 as a workspace member such as `gadgets/evalexpr-mit/`: 4,941 lines, MIT (Copyright 2019 Sebastian Schmidt), no dependencies with default features off, builds for wasip2 today. Behaviour stays identical, effort about half a day, and we own every bug. Keep its `LICENSE` and the MIT header on every file. `AGENTS.md` demands an MPL-2.0 header on every source file, so the rule needs an explicit exemption for vendored third-party code. The pin test and ADR 0036 change to "the vendored `LICENSE` is MIT". nanoexpr can be vendored the same way (4.2k lines) if its maintainer goes quiet.
 - Our own parser: a tokenizer, a Pratt parser and an f64 tree walk, about 400 to 500 lines plus 300 lines of tests, about two days. It gives exact control of error texts and semantics (including `200 + 15%` as `230`) and no dependency, but we own every bug. The right answer only if the nanoexpr glue grows beyond the estimate.
 
 ## Not checked

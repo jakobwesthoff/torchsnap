@@ -2,7 +2,7 @@
 # bundle (ADR 0042). `tools/generate-licences` fails when a crate in the
 # shipped dependency graph offers no licence from this list.
 #
-# The list follows the licence rule of CLAUDE.md: permissive licences
+# The list follows the licence rule of AGENTS.md: permissive licences
 # that allow shipping the app under MPL-2.0. A crate with an
 # `MIT OR GPL-3.0` expression passes through its MIT option. A licence
 # that is not listed here needs the maintainer's decision before it is

@@ -12,7 +12,7 @@ tags: [ci, linux]
 ## Scope
 
 - A Linux job that builds `torchsnap-ui` and `torchsnap-app`, which `portable` does not check today. A full build also catches linker errors `check` misses. It needs the system packages GPUI's Linux backends use, which the build guide of torchsnap-docs (`start/building-from-source.mdx`) and `packaging/linux/Containerfile` list.
-- Release builds on tag push producing platform bundles attached to a GitHub Release. macOS releases are built, signed and published from a developer machine on purpose (CLAUDE.md, "Releases and signing"). ADR 90 fixed the Linux path to the same model: `just release-build` builds the AppImage and the tarball in the container, signs the AppImage and writes one feed with the macOS release. Jakob would build Linux releases in CI, since no notarization is needed (2026-12-10); that would change ADR 90 and is the open question here.
+- Release builds on tag push producing platform bundles attached to a GitHub Release. macOS releases are built, signed and published from a developer machine on purpose (AGENTS.md, "Releases and signing"). ADR 90 fixed the Linux path to the same model: `just release-build` builds the AppImage and the tarball in the container, signs the AppImage and writes one feed with the macOS release. Jakob would build Linux releases in CI, since no notarization is needed (2026-12-10); that would change ADR 90 and is the open question here.
 
 ## Decisions
 
@@ -21,4 +21,4 @@ tags: [ci, linux]
 ## Done when
 
 - The workflow builds the full app on `ubuntu-latest`.
-- A tag push builds the Linux release bundle in a way that keeps the signing model of CLAUDE.md, or the idea is dropped with the reason.
+- A tag push builds the Linux release bundle in a way that keeps the signing model of AGENTS.md, or the idea is dropped with the reason.

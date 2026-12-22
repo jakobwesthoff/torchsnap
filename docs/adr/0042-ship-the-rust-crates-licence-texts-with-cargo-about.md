@@ -43,7 +43,7 @@ LGPL-2.1-or-later` crate, which is usable under its MIT option.
   offers no licence from the list fails the generation and with it the
   bundle, as does a crate without any licence information (`--fail`).
   Adding a licence to the list is the maintainer's decision, as for a new
-  dependency in `CLAUDE.md`. Dev dependencies are left out, build
+  dependency in `AGENTS.md`. Dev dependencies are left out, build
   dependencies stay in.
 - The pin is a version file, not a lockfile entry: the tool checks
   `cargo about --version` against it and fails with `just

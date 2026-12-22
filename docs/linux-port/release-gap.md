@@ -95,11 +95,11 @@ macOS-only text a Linux user sees:
 
 ## 3. Packaging and release
 
-What macOS does today (sources in `CLAUDE.md`, `just/`, `tools/`, `packaging/macos/`):
+What macOS does today (sources in `AGENTS.md`, `just/`, `tools/`, `packaging/macos/`):
 
 - `just bundle` assembles `Torchsnap.app` from `packaging/macos/resources.manifest`, with `[macos]` recipes (`just/bundle.just`). The manifest lists icons, bundled gadget archives from `gadgets/bundled.toml` (seven ids), `mascots.pack`, font and icon licences, `Rust-crates.txt`, `THIRD-PARTY-NOTICES`, `ACKNOWLEDGEMENTS.txt` (`packaging/macos/required-resources.txt`).
 - The compile helper (`torchsnap-helper-compile`, `packaging/helpers.toml`) must lie next to the executable (`torchsnap-base/src/helper/program.rs:49,91`).
-- `sign-bundle`, `notarize-app`, DMG build, and `release-build` and `release-publish` are `[macos]` (`just/release.just:126,443`). Releases are local, never from CI (ADR 0024, `CLAUDE.md`).
+- `sign-bundle`, `notarize-app`, DMG build, and `release-build` and `release-publish` are `[macos]` (`just/release.just:126,443`). Releases are local, never from CI (ADR 0024, `AGENTS.md`).
 - The update feed `release.json` has one platform `darwin-aarch64` (`tools/release-feed:43`); the client tries `darwin-<arch>-app`, then `darwin-<arch>` (`torchsnap-updates/src/feed.rs:16,242`). Archives are signed with `torchsnap-sign-update` (a Rust workspace member, so it is portable) and the pinned key is `packaging/updater/pubkey.txt`.
 - `tools/verify-bundle` and `tools/bundle-app` build Mach-O stubs in their tests (todo 01M7H1W2BGH7N08DN985Q25S4Y, "Switched off on Linux").
 - CI: `fullcycle` on `macos-latest` and a `portable` job that only `cargo check`s ten crates on `ubuntu-latest` and `windows-latest` (`.github/workflows/ci.yml`). `torchsnap-ui` and `torchsnap-app` are not built on Linux in CI.
@@ -113,7 +113,7 @@ What a Linux release needs:
 5. Signing: macOS signing and notarisation do not apply. The update archive signature does. A package signature (deb, rpm, AppImage) would be new.
 6. Update feed: add a `linux-x86_64` platform entry, a Linux archive name in `tools/release-feed`, and a notify-only path (the client is done, ADR 86; the `linux-x86_64` entry and the archive name in `tools/release-feed` are in ADR 90; a Linux `BundleInstaller` stays open in 01KMH1AH0J1C2CX7PA39RMP7K0).
 7. Gadget API snapshot (`just api-snapshot`) and `release-check-version` are platform independent.
-8. Architectures: macOS ships arm64 only (CLAUDE.md). Linux ships x86_64 first (section 6). The 2026-10 testbed used Raspberry Pi OS arm64 (todo 01M7H1W2BGH7N08DN985Q25S4Y).
+8. Architectures: macOS ships arm64 only (AGENTS.md). Linux ships x86_64 first (section 6). The 2026-10 testbed used Raspberry Pi OS arm64 (todo 01M7H1W2BGH7N08DN985Q25S4Y).
 
 Format facts from the todos (the first release ships an AppImage and a tarball, section 6): only an AppImage can be replaced in place by an own updater; deb, rpm and Flatpak are updated by their package managers (todo 01KMH1AH0J1C2CX7PA39RMP7K0). deb and rpm register the file type system-wide, AppImage needs runtime registration (todos 01M399736658AFGK6XV4AB68WR/WS). Snap and Flatpak block the single-instance endpoint unless the manifest declares it (todo WR).
 
@@ -136,7 +136,7 @@ The verdicts below were applied on 2026-12-10, adjusted to the decisions of sect
 | 01KPV9HWX9RS2HRDBJCVH1YPWP GlobalShortcuts portal | Update | Design holds. Fix "the app does not build there yet"; note GPUI already depends on `ashpd` 0.13 without `global_shortcuts` (`gpui_platform_linux/Cargo.toml:91-100`), so the licence check is only for the added feature; `Hotkeys` is a main-thread trait while `ashpd` is async. Keep `impact: high`. Re-verify the "GNOME 46+" claim before building |
 | 01KPV8Y2MB5HT7SP63DGEY3NHG Wayland clipboards | Update | Still accurate for `clipboard-rs` 0.3.5. State that the platform `Clipboard` service (write, `has_type`) is separate and also missing. Drop the build dependency wording. Should have, not must have |
 | 01KMH1AH0J1C2CX7PA39RMP7K0 In-app updates Linux and Windows | Update | Trigger "Linux and Windows releases exist" is about to fire. Split Linux from Windows. Record the first-release decision (notify-only or AppImage self-update), the feed key and `BundleInstaller` work |
-| 01KMH1WKMSRENPK98DBKHCQ3CC CI | Update | Says "17 portable crates" while `ci.yml` and `check-portable` list ten (`ci.yml:97`). Linux system packages are now known from the working build, so the "settles" clause can go. Add a Linux job for `torchsnap-ui` and `torchsnap-app`. Keep the tag-push part as a decision (CLAUDE.md says no CI releases) |
+| 01KMH1WKMSRENPK98DBKHCQ3CC CI | Update | Says "17 portable crates" while `ci.yml` and `check-portable` list ten (`ci.yml:97`). Linux system packages are now known from the working build, so the "settles" clause can go. Add a Linux job for `torchsnap-ui` and `torchsnap-app`. Keep the tag-push part as a decision (AGENTS.md says no CI releases) |
 | 01M5Q6BWVG919KRWNQXR2T033N System commands | Update | Remove "GPUI app does not build on Linux yet" and the Depends-on. Add GNOME first, KDE/XFCE as step 2. Stays `needs-discussion` for the command list |
 | 01M5Q6BWT7QFZP9T6ZYMS7VBYF Settings panes | Update | Same cleanup of the build dependency. The seam and the icon trait problem are accurate (checked in `lib.rs:338-352`) |
 | 01KWH4J9BPTRAYF451YZD2145V Control socket location | Update | Still accurate. Now a release item: drop `impact: low`, add the single-instance socket and `$XDG_RUNTIME_DIR` as one decision, and the `docs/control-api.md` path |

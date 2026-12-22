@@ -57,7 +57,7 @@ The harness (232 lines, an ignored test `shared::gadget_view::appcheck::measure_
   - patine wraps at a width in terminal columns and styles with the 8 ANSI palette colours, while a view wraps proportional Inter text by pixel width and uses the app's colour tokens. Using it in GPUI needs an API level above the terminal lines, such as a block or styled-run model that GPUI wraps itself, added to patine.
   - The part processing would go into patine too: parse once and lay out or render only a range of blocks (the ones near the viewport), so the view can virtualise as the code component does.
   - The security rules of `crates/torchsnap-markdown` must hold (gadget content and the unsigned release-note feed are untrusted): raw HTML and images dropped, links only to `http` and `https`, bounded nesting depth for blocks and emphasis, control characters harmless.
-  - `syntect` and `two-face` add binary size and dependencies; the licence check of CLAUDE.md applies to patine's exact version and everything it pulls in.
+  - `syntect` and `two-face` add binary size and dependencies; the licence check of AGENTS.md applies to patine's exact version and everything it pulls in.
   - Whether patine replaces `torchsnap-markdown` everywhere (release notes, gadget views, clipboard) or only in views.
 
 Before choosing, measure the renderer's first, scroll and hover frames, and check whether keeping the laid-out blocks between frames already removes the repeat cost.

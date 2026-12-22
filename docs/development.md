@@ -868,7 +868,7 @@ recipes' variables are in `docs/releasing.md`, "Releasing".
 
 1. Check the licence for the exact version that lands, together with
    the crates it pulls in: `cargo metadata --format-version 1` has a
-   `license` field per package. CLAUDE.md, "Dependencies", lists which
+   `license` field per package. AGENTS.md, "Dependencies", lists which
    licences are acceptable and what needs a decision first.
 2. Add it to the crate that uses it with `cargo add -p <crate>`. The
    GPUI crates are the exception: they pin each other to one exact
@@ -919,7 +919,7 @@ cargo-about for the app crate and the `gadgets/` workspace and writes
 cargo-about, as does `just install-cargo-about` alone; the version is in
 `packaging/licences/cargo-about-version`. The allow-list is
 `packaging/licences/about.toml`. A crate whose licence is not on it fails
-the run. Adding a licence needs the maintainer's decision (CLAUDE.md,
+the run. Adding a licence needs the maintainer's decision (AGENTS.md,
 "Dependencies"). A new crate in the workspaces declares its `license`.
 
 `just stage-acknowledgements` runs after it. `tools/compose-acknowledgements`
