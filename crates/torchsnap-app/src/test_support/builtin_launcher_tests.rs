@@ -134,7 +134,7 @@ fn a_copy_joins_the_seeded_history_in_the_clipboard_view() {
     assert_eq!(listed_in_the_history(&gadgets), [2]);
 
     fake.copy(torchsnap_platform::ClipboardChange {
-        contents: vec![ClipContent::Text("copied".to_owned())],
+        contents: vec![torchsnap_platform::ClipContent::Text("copied".to_owned())],
         origin: torchsnap_platform::ContentOrigin::default(),
     });
 

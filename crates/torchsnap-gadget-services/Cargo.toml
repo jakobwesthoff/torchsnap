@@ -49,7 +49,6 @@ unicode-security = "0.1.3"
 unicode-segmentation = "1.13"
 url = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
-torchsnap-clipboard = { version = "0.0.0", path = "../torchsnap-clipboard" }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.186"

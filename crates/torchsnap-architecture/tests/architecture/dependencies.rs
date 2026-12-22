@@ -115,6 +115,7 @@ struct CrateRule {
 /// the crates that sit above the family (ADR 33).
 const CORE_FAMILY_BANS: &[&str] = &[
     "gpui*",
+    "torchsnap-clipboard",
     "torchsnap-platform",
     "torchsnap-ui",
     "torchsnap-app",
@@ -395,8 +396,6 @@ const CORE_FAMILY_LAYERS: &[(&str, &[&str])] = &[
         "torchsnap-gadget-services",
         &[
             "torchsnap-base",
-            // The types of a clipboard change, never a backend.
-            "torchsnap-clipboard",
             "torchsnap-gadget-manifest",
             "torchsnap-gadget-sql",
             "torchsnap-gadget-ui",
@@ -702,6 +701,20 @@ mod planted {
         assert_eq!(
             dependency_violations(&graph, CRATE_RULES),
             ["torchsnap-gadget-services depends directly on objc2-app-kit (banned: objc2*)"]
+        );
+    }
+
+    #[test]
+    fn a_core_family_crate_reaching_the_clipboard_backends_is_caught() {
+        let graph = graph(&[
+            ("torchsnap-gadget-services", "helper"),
+            ("helper", "torchsnap-clipboard"),
+        ]);
+        assert_eq!(
+            dependency_violations(&graph, CRATE_RULES),
+            [
+                "torchsnap-gadget-services depends on torchsnap-clipboard (banned: torchsnap-clipboard)"
+            ]
         );
     }
 

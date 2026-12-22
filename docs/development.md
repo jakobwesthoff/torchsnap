@@ -400,7 +400,7 @@ every crate from `torchsnap-base` up to `torchsnap-gadget-host`, with
 
 | Crate | Must not depend on, even through another crate | Must not depend on directly |
 |-------|---------------------------------------|-----------------------------|
-| each crate of the host logic | `gpui*`, `torchsnap-platform`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
+| each crate of the host logic | `gpui*`, `torchsnap-platform`, `torchsnap-clipboard`, `torchsnap-ui`, `torchsnap-app` | `objc2*`, except `torchsnap-gadget-runtime`, `torchsnap-builtin-gadgets` and `torchsnap-gadget-host` |
 | `torchsnap-platform` | `gpui*`, `torchsnap-gadget-host`, `torchsnap-ui`, `torchsnap-app` | |
 | `torchsnap-ui` | every `torchsnap-*` crate but `torchsnap-link`, `torchsnap-markdown` and `torchsnap-ui-kit` | `objc2*` |
 | `torchsnap-app` | | `objc2*` |

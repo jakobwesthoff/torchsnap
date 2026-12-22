@@ -25,9 +25,9 @@ content, on macOS only. The history therefore did not run on Linux
 
 ADR 74 puts the clipboard code of macOS and Linux into the crate
 `torchsnap-clipboard`, with one trait for watching, writing and the
-hand-off to a clipboard manager. The crates of the core family may not
-depend on `torchsnap-platform` (ADR 33), but the history needs the crate's
-types.
+hand-off to a clipboard manager. The history and the capability of the
+gadgets hand clipboard content around in the core family, whose crates may
+not depend on `torchsnap-platform` (ADR 33).
 
 ## Decision
 
@@ -42,10 +42,12 @@ through Xwayland. A session with neither has no clipboard service: a
 gadget's copy fails with an error, and the history does not start and says
 why in Settings.
 
-**The types.** `torchsnap-gadget-services` depends on `torchsnap-clipboard`
-and re-exports its types in `host_api::clipboard`. The other crates of the
-core family take them from there and name no backend. ADR 33 allows the
-core family no such dependency; this one is added to its table.
+**The types.** The core family has clipboard types of its own, in
+`host_api::clipboard` of `torchsnap-gadget-services`. The app converts
+between them and the types of `torchsnap-clipboard` in
+`adapters/clipboard.rs`. Of the marks of a change, core has `own_write`,
+`concealed` and the source app. No crate of the core family may depend on
+`torchsnap-clipboard`, as none may depend on `torchsnap-platform`.
 
 **The history runs on macOS and Linux**, on by default on both. It takes the
 clipboard through its port `SystemClipboard`, which replaces the port

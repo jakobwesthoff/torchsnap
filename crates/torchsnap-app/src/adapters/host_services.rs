@@ -30,15 +30,16 @@ use gpui::PathPromptOptions;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use torchsnap_base::app_dirs::{AppDirs, OwnDir};
+use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 use torchsnap_gadget_services::host_api::host::OpenLimit as HostOpenLimit;
 use torchsnap_gadget_services::host_api::host::{
     HostError, HostEvent, HostServices, PickedPath, ShortcutRegistration,
 };
 use torchsnap_platform::{
-    ClipContent, HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
-    WriteMarks,
+    HotkeyBinding, HotkeyId, MainThreadPlatform, OpenLimit, Platform, PlatformError,
 };
 
+use super::clipboard;
 use crate::bridge::main_thread::MainThread;
 use crate::interaction::InteractionCounter;
 use crate::shell::registry;
@@ -205,9 +206,7 @@ impl HostServices for GpuiHostServices {
         contents: Vec<ClipContent>,
         marks: &WriteMarks,
     ) -> Result<(), HostError> {
-        self.platform
-            .clipboard
-            .write(contents, marks)
+        clipboard::write(self.platform.clipboard.as_ref(), contents, marks)
             .map_err(|error| HostError::Clipboard(error.into()))
     }
 

@@ -3,38 +3,23 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The platform's answers to the questions core asks of the system, other
-//! than the discoveries: the clipboard of the clipboard history, where
-//! an application lives and what its icon looks like, and which system
-//! actions exist and running them. Core defines the traits
-//! (`SystemClipboard`, `AppLookup`, `SystemActions`) and this module
-//! implements them over the services of `torchsnap-platform`.
+//! than the discoveries and the clipboard: where an application lives and
+//! what its icon looks like, and which system actions exist and running
+//! them. Core defines the traits (`AppLookup`, `SystemActions`) and this
+//! module implements them over the services of `torchsnap-platform`.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use image::DynamicImage;
-use torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard;
 use torchsnap_builtin_gadgets::ports::system_actions::{SystemAction, SystemActions};
 use torchsnap_gadget_services::images::icons::AppLookup;
 use torchsnap_platform::{
-    ApplicationLookup, ClipContent, Clipboard, DarkMode, DiscDrive, Features, Icons, OnChange,
-    Platform, ScreenSaver, Trash, UserSession, WatchHandle, WriteMarks,
+    ApplicationLookup, DarkMode, DiscDrive, Features, Icons, Platform, ScreenSaver, Trash,
+    UserSession,
 };
 
 use super::discovery::file_icon;
-
-/// The system clipboard of the clipboard gadget.
-pub struct PlatformClipboard(pub Arc<dyn Clipboard>);
-
-impl SystemClipboard for PlatformClipboard {
-    fn watch(&self, on_change: OnChange) -> anyhow::Result<WatchHandle> {
-        Ok(self.0.watch(on_change)?)
-    }
-
-    fn write(&self, contents: Vec<ClipContent>, marks: &WriteMarks) -> anyhow::Result<()> {
-        Ok(self.0.write(contents, marks)?)
-    }
-}
 
 /// The application lookup of core's icon cache: LaunchServices for the
 /// location, the icon Finder draws for the picture.

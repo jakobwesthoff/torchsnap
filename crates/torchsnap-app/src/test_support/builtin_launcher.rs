@@ -37,10 +37,11 @@ use torchsnap_platform::Platform;
 
 use super::local_services::Site;
 use super::wasm_gadgets::{self, WasmGadget};
+use crate::adapters::clipboard::PlatformClipboard;
 use crate::adapters::discovery::{PlatformApps, PlatformPanes};
 use crate::adapters::host_services::{GpuiHostServices, HotkeyHandlers};
 use crate::adapters::launcher::CoreLauncher;
-use crate::adapters::system::{PlatformAppLookup, PlatformClipboard, PlatformSystemActions};
+use crate::adapters::system::{PlatformAppLookup, PlatformSystemActions};
 use crate::bridge::main_thread::{MainThread, Recorder};
 
 /// How long [`BuiltinLauncher::wait_until_view_opens`] waits.

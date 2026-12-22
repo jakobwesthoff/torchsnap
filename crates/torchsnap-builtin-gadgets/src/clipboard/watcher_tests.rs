@@ -88,7 +88,7 @@ fn change(text: &str, origin: ContentOrigin) -> ClipboardChange {
 }
 
 #[test]
-fn own_and_concealed_changes_leave_no_entry_and_the_other_marks_do() {
+fn own_and_concealed_changes_leave_no_entry_and_an_unmarked_one_does() {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = state(dir.path());
     let (views, notified) = views();
@@ -109,25 +109,8 @@ fn own_and_concealed_changes_leave_no_entry_and_the_other_marks_do() {
     assert!(state.search_history(None).expect("reads").is_empty());
     assert!(notified.lock().expect("not poisoned").is_empty());
 
-    for (text, origin) in [
-        (
-            "transient",
-            ContentOrigin {
-                transient: true,
-                ..unmarked()
-            },
-        ),
-        (
-            "auto-generated",
-            ContentOrigin {
-                auto_generated: true,
-                ..unmarked()
-            },
-        ),
-    ] {
-        record_change(change(text, origin), &state, &views);
-    }
-    assert_eq!(state.search_history(None).expect("reads").len(), 2);
+    record_change(change("kept", unmarked()), &state, &views);
+    assert_eq!(state.search_history(None).expect("reads").len(), 1);
 }
 
 #[test]

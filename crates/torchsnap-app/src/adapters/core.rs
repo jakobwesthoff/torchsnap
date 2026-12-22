@@ -37,6 +37,7 @@ use torchsnap_install::RegisteredGadgets;
 use torchsnap_platform::{Platform, ResourceName, Resources};
 use torchsnap_updates::welcome::{SEEN_REVISION_KEY, WELCOME_REVISION, WelcomeState};
 
+use super::clipboard::PlatformClipboard;
 use super::console::{ConsoleHandle, CoreConsole, EarlyConsole};
 use super::control_host::{self, GpuiControl};
 use super::discovery::{PlatformApps, PlatformPanes};
@@ -46,7 +47,7 @@ use super::install::{CoreInstall, PlatformProvenance};
 use super::launcher::CoreLauncher;
 use super::settings::CoreSettings;
 use super::shortcuts::CoreShortcuts;
-use super::system::{PlatformAppLookup, PlatformClipboard, PlatformSystemActions};
+use super::system::{PlatformAppLookup, PlatformSystemActions};
 use crate::app_state::Shutdown;
 use crate::bridge::main_thread::MainThread;
 use crate::ports::console::ConsolePort;
