@@ -176,9 +176,10 @@ impl Conversion<'_> {
                     limit: limits.max_bytes,
                 });
             }
-            if target == self.atoms.TARGETS
-                && (reply.type_ != Atom::from(AtomEnum::ATOM) || reply.format != 32)
-            {
+            // The type of a `TARGETS` answer is not checked: the atoms
+            // need 32-bit values, and an atom the capture does not know
+            // is dropped there.
+            if target == self.atoms.TARGETS && reply.format != 32 {
                 return Err(ReadFailure::Refused);
             }
             if incr && reply.value.is_empty() {
