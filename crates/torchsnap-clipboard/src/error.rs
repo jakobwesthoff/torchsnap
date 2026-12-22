@@ -12,7 +12,7 @@ pub enum ClipboardError {
     NothingToWrite,
     #[error("start a clipboard thread")]
     ThreadStart(#[source] std::io::Error),
-    #[error("the clipboard owner did not take the content in time")]
+    #[error("the X11 clipboard owner thread did not finish in time")]
     TimedOut,
 
     #[cfg(target_os = "linux")]

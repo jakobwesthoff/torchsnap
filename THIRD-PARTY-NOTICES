@@ -173,8 +173,9 @@ crates/torchsnap-clipboard/src/linux/x11/capture.rs
 
 crates/torchsnap-clipboard/src/linux/x11/owner.rs and protocol.rs
   The X11 clipboard owner (the claim, TARGETS, TIMESTAMP, MULTIPLE,
-  INCR) is ported from src/platform/x11.rs of rclipboard 0.0.1
-  (https://github.com/github/rclipboard), changed for Torchsnap.
+  INCR, the SAVE_TARGETS hand-off) is ported from src/platform/x11.rs
+  of rclipboard 0.0.1 (https://github.com/github/rclipboard), changed
+  for Torchsnap.
   Copyright GitHub, Inc.
   Licensed under the MIT License, whose text follows.
 

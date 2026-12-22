@@ -5,10 +5,10 @@ disallowed-methods = [
     { path = "std::process::Command::status", reason = "blocks the calling thread; platform code names its exception with #[expect]" },
     { path = "std::process::Command::output", reason = "blocks the calling thread; platform code names its exception with #[expect]" },
     { path = "std::process::Command::spawn", reason = "process starts belong in the platform crate, each with #[expect]" },
-    { path = "std::thread::sleep", reason = "blocks a thread; use a GPUI or tokio timer" },
-    { path = "std::sync::mpsc::Receiver::recv", reason = "blocks a thread; MainThread::ask is the one exception" },
-    { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "blocks a thread; MainThread::ask is the one exception" },
-    { path = "tokio::time::sleep", reason = "timers run on GPUI's executor so tests can advance them" },
+    { path = "std::thread::sleep", reason = "blocks a thread; wait through wait.rs or a condvar with a timeout" },
+    { path = "std::sync::mpsc::Receiver::recv", reason = "blocks a thread; wait through wait.rs or a condvar with a timeout" },
+    { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "blocks a thread; wait through wait.rs or a condvar with a timeout" },
+    { path = "tokio::time::sleep", reason = "the crate has no async runtime; wait through wait.rs or a condvar with a timeout" },
 ]
 
 disallowed-macros = [

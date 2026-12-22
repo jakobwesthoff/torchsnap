@@ -77,6 +77,7 @@ impl Wake {
         let deadline = Instant::now() + timeout;
         let fd = self.socket.as_fd();
         loop {
+            // One descriptor, passed as both.
             let readable = poll_readable(fd, fd, Some(deadline))?;
             if readable.second {
                 return Ok(true);

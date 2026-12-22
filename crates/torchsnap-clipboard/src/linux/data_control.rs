@@ -30,7 +30,7 @@ use wl_clipboard_rs::watch::{ClipboardEvent, ClipboardType, Offer, Watcher};
 /// Each watch and each write opens a Wayland connection of its own.
 #[derive(Debug)]
 pub struct DataControlClipboard {
-    _connected: (),
+    _private: (),
 }
 
 impl DataControlClipboard {
@@ -41,7 +41,7 @@ impl DataControlClipboard {
         let probe = Watcher::new(ClipboardType::Regular, Seat::Unspecified)
             .map_err(ClipboardError::DataControlUnavailable)?;
         drop(probe);
-        Ok(DataControlClipboard { _connected: () })
+        Ok(DataControlClipboard { _private: () })
     }
 
     /// Calls `on_change` for every change after this call; the clipboard

@@ -51,7 +51,8 @@ pub struct X11Clipboard {
 
 impl X11Clipboard {
     /// No connection yet: the watch connects on `watch`, the owner on the
-    /// first `write`, `write_text` or `hand_off`.
+    /// first `write` or `write_text`, or on a `hand_off` that takes the
+    /// clipboard over from GPUI's window.
     pub fn new() -> Self {
         X11Clipboard {
             owner: Mutex::new(None),
@@ -101,9 +102,9 @@ impl X11Clipboard {
             .filter(|owner| owner.is_alive())
             .map(OwnerThread::window);
         match look_at_owners(own_window, deadline) {
-            Ok(Found::Nothing) => return,
-            Ok(Found::HandOff) => {}
-            Ok(Found::TakeOver(offer)) => {
+            Ok(HandOffWork::Nothing) => return,
+            Ok(HandOffWork::HandOff) => {}
+            Ok(HandOffWork::TakeOver(offer)) => {
                 let taken = running_owner(&mut owner)
                     .and_then(|thread| thread.send(Command::Claim { offer }, deadline));
                 if let Err(error) = taken {
@@ -172,7 +173,7 @@ fn running_owner(owner: &mut Option<OwnerThread>) -> Result<&OwnerThread, Clipbo
 // =========================================================================
 
 /// What the owners of `CLIPBOARD` and `CLIPBOARD_MANAGER` leave to do.
-enum Found {
+enum HandOffWork {
     Nothing,
     HandOff,
     /// GPUI's window holds the clipboard; this is its content, to claim.
@@ -181,17 +182,20 @@ enum Found {
 
 /// Looks at the owners, and reads GPUI's content for a takeover, on a
 /// connection of its own that only reads and closes on return.
-fn look_at_owners(own_window: Option<Window>, deadline: Instant) -> Result<Found, ClipboardError> {
+fn look_at_owners(
+    own_window: Option<Window>,
+    deadline: Instant,
+) -> Result<HandOffWork, ClipboardError> {
     let (connection, screen) = x11rb::connect(None).map_err(ClipboardError::X11Connect)?;
-    look_on(&connection, screen, own_window, deadline).map_err(ClipboardError::X11)
+    find_hand_off_work(&connection, screen, own_window, deadline).map_err(ClipboardError::X11)
 }
 
-fn look_on(
+fn find_hand_off_work(
     connection: &RustConnection,
     screen: usize,
     own_window: Option<Window>,
     deadline: Instant,
-) -> Result<Found, ReplyOrIdError> {
+) -> Result<HandOffWork, ReplyOrIdError> {
     let atoms = ProtocolAtoms::new(connection)?.reply()?;
     let clipboard_owner = connection
         .get_selection_owner(atoms.CLIPBOARD)?
@@ -211,13 +215,13 @@ fn look_on(
     match step {
         HandOffStep::NoManager => {
             log::debug!("no hand-off: no clipboard manager runs");
-            return Ok(Found::Nothing);
+            return Ok(HandOffWork::Nothing);
         }
         HandOffStep::NotOurs => {
             log::debug!("no hand-off: the clipboard has no owner, or one outside this process");
-            return Ok(Found::Nothing);
+            return Ok(HandOffWork::Nothing);
         }
-        HandOffStep::HandOff => return Ok(Found::HandOff),
+        HandOffStep::HandOff => return Ok(HandOffWork::HandOff),
         HandOffStep::TakeOver => {}
     }
 
@@ -237,18 +241,17 @@ fn look_on(
     let mut pending = None;
     match capture_change(&conversion, &types, &mut pending) {
         // The take-over is a user's copy, so it gets no marker.
-        Ok(Some(change)) if !change.formats.is_empty() => Ok(Found::TakeOver(offer(write_items(
-            Route::X11,
-            change.formats,
-        )))),
+        Ok(Some(change)) if !change.formats.is_empty() => Ok(HandOffWork::TakeOver(offer(
+            write_items(Route::X11, change.formats),
+        ))),
         Ok(_) => {
             log::debug!("GPUI's clipboard holds nothing to take over");
-            Ok(Found::Nothing)
+            Ok(HandOffWork::Nothing)
         }
         Err(CaptureEnd::Broken(error)) => Err(error.into()),
         Err(end) => {
             log::debug!("the takeover read ended early: {end:?}");
-            Ok(Found::Nothing)
+            Ok(HandOffWork::Nothing)
         }
     }
 }

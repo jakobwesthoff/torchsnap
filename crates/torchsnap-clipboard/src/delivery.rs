@@ -39,8 +39,8 @@ impl Delivery {
     /// that ends after a newer change was delivered cannot become the
     /// newest entry of the history.
     pub(crate) fn deliver(&self, sequence: u64, change: ClipboardChange) {
-        // A callback that panicked poisons the lock; the next change
-        // still goes to it.
+        // A callback that panicked on a data-control reader thread poisons
+        // the lock; the next change still goes to it.
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let state = &mut *state;
         let Some(on_change) = state.on_change.as_mut() else {
