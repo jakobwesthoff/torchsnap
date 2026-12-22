@@ -10,6 +10,8 @@ Amends [51. Run the workspace tests under cargo-nextest and keep the workspace w
 
 Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md)
 
+Amended by [73. Draw the Linux screenshot references with lavapipe and compare them in CI](0073-draw-the-linux-screenshot-references-with-lavapipe-and-compare-them-in-ci.md)
+
 ## Context
 
 The screenshot tests of `torchsnap-ui` and `torchsnap-app` sat behind a `visual-tests` cargo feature of each crate. The feature turned on nothing the tests did not already have. It kept the tests out of `just fullcycle`, and a full check built the test executable of both crates a second time and ran `check` and `clippy` a third time with the feature. On 2026-11-29 a theme change altered 19 window references and no gate noticed.

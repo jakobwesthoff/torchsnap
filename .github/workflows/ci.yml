@@ -4,8 +4,9 @@ name: CI
 # and on pull requests. It ends in `just bundle-smoke`, which assembles
 # an unsigned debug bundle and checks it. Releases are built, signed and
 # published from a developer machine, so this workflow needs no secrets.
-# `portable` also checks that the crates without a UI toolkit compile on
-# Linux and Windows.
+# `visual` compares the UI's screenshots with their references on Linux.
+# `portable` checks that the crates without a UI toolkit compile on Linux
+# and Windows.
 
 on:
   push:
@@ -69,11 +70,52 @@ jobs:
       # texts (ADR 0042).
       - run: just install
 
-      # The screenshot tests wait here until it is known whether the
-      # references hold on this runner (`.config/nextest.toml`).
+      # The macOS references do not hold here: the runner's macOS draws
+      # the edges of glyphs differently from the Mac that made them.
+      # `visual` compares the Linux ones (ADR 73).
       - run: just fullcycle
         env:
           NEXTEST_PROFILE: without-screenshots
+
+  # The screenshot tests against `tests/references/linux/`. The runner has
+  # no GPU and the references come from lavapipe, Mesa's software Vulkan
+  # driver, so the pixels are the same here as on a developer's machine.
+  visual:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just,cargo-nextest
+
+      # The welcome scenes build the mascot pack with a Python tool that
+      # needs `tomllib`.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # The `-dev` packages are those of `packaging/linux/Containerfile`.
+      # `mesa-vulkan-drivers` holds lavapipe.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libfontconfig-dev libwayland-dev libxcb1-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libvulkan1 mesa-vulkan-drivers
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: just test-visual
+
+      # The whole folder, as a changed size or a missing reference fails
+      # without a `.diff.png`.
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: target/screenshots/
 
   # The crates of the core family and `torchsnap-platform` must compile off macOS, so a
   # macOS-only dependency or an unguarded `std::os::unix` import fails

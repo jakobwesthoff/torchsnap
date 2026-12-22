@@ -3,8 +3,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # Checks of `tools/nextest`, which runs `cargo nextest` without kache's
-# test runner. A stub `cargo` first on PATH records the runner variable
-# of the host triple and its arguments, so nothing builds.
+# test runner and, on Linux, with the software renderer. A stub `cargo`
+# first on PATH records the runner variable of the host triple, its
+# arguments or its environment, so nothing builds.
 
 import os
 import pathlib
@@ -60,6 +61,40 @@ class NextestToolTest(unittest.TestCase):
         runner, arguments = self.run_tool(None, "run", "-E", "rdeps(torchsnap-ui)")
         self.assertIsNone(runner)
         self.assertEqual(arguments, ["nextest", "run", "-E", "rdeps(torchsnap-ui)"])
+
+    def renderer_variables(self, host, **preset):
+        """`VK_LOADER_DRIVERS_SELECT` and `LIBGL_ALWAYS_SOFTWARE` as the
+        stub `cargo` sees them, on a machine whose rustc names `host`."""
+        names = ("VK_LOADER_DRIVERS_SELECT", "LIBGL_ALWAYS_SOFTWARE")
+        with tempfile.TemporaryDirectory() as directory:
+            log = pathlib.Path(directory) / "environment.log"
+            stubs = {
+                "rustc": f"#!/bin/sh\necho 'host: {host}'\n",
+                "cargo": f'#!/bin/sh\nenv > "{log}"\n',
+            }
+            for name, text in stubs.items():
+                stub = pathlib.Path(directory) / name
+                stub.write_text(text)
+                stub.chmod(0o755)
+            env = {key: value for key, value in os.environ.items() if key not in names}
+            env |= preset | {"PATH": f"{directory}:{os.environ['PATH']}"}
+            process = subprocess.run([str(TOOL), "run"], cwd=REPO, env=env,
+                                     capture_output=True, text=True)
+            self.assertEqual(process.returncode, 0, process.stderr)
+            seen = dict(line.split("=", 1) for line in log.read_text().splitlines() if "=" in line)
+        return tuple(seen.get(name) for name in names)
+
+    def test_linux_draws_with_the_software_renderer(self):
+        self.assertEqual(self.renderer_variables("x86_64-unknown-linux-gnu"), ("*lvp*", "1"))
+
+    def test_macos_keeps_its_renderer(self):
+        self.assertEqual(self.renderer_variables("aarch64-apple-darwin"), (None, None))
+
+    def test_a_chosen_renderer_stays_on_linux(self):
+        seen = self.renderer_variables("x86_64-unknown-linux-gnu",
+                                       VK_LOADER_DRIVERS_SELECT="*intel*",
+                                       LIBGL_ALWAYS_SOFTWARE="0")
+        self.assertEqual(seen, ("*intel*", "0"))
 
 
 if __name__ == "__main__":

@@ -15,9 +15,8 @@ filter = 'binary(visual) | test(screenshots) | test(under_a_parent)'
 test-group = 'screenshots'
 
 # The profile for a machine that cannot hold the references: it leaves
-# the screenshot tests out. CI uses it while it is open whether the
-# references hold on GitHub's macOS runner (todos
-# 01M7MPMVC996MQC4XAK63K65WZ and 01M7MPP9AJ3SEHZ2WE4M3T4RNR).
+# the screenshot tests out. CI uses it on macOS, where the runner draws
+# glyph edges differently from the Mac that made the references (ADR 73).
 # `tools/nextest run --profile without-screenshots ...`
 [profile.without-screenshots]
 default-filter = 'not (binary(visual) | test(screenshots) | test(under_a_parent))'

@@ -12,8 +12,9 @@
 //! renderer plugged in, so glyphs and pixels are the real ones. On macOS
 //! these are the macOS text system and `MetalHeadlessRenderer`; on Linux
 //! `CosmicTextSystem` and `WgpuHeadlessRenderer`, which needs a Vulkan
-//! driver. `TestAppContext` cannot be used for this, since its text system
-//! is a fake with made-up glyph metrics.
+//! driver. `tools/nextest` picks lavapipe, Mesa's software driver, whose
+//! pixels do not depend on the machine. `TestAppContext` cannot be used for
+//! this, since its text system is a fake with made-up glyph metrics.
 //!
 //! References live in a directory the calling crate names, usually its
 //! `tests/references/<name>.png`, and are tracked. Linux rasterises glyphs
@@ -34,9 +35,9 @@ use crate::theme;
 
 /// How far a rendering may drift from its reference.
 ///
-/// The renderer is deterministic on one machine, but glyph antialiasing
-/// differs between macOS versions and GPUs, so a reference made on one
-/// machine can need a little slack on another.
+/// The renderer is deterministic on one machine, but on macOS glyph
+/// antialiasing differs between system versions and GPUs, so a reference
+/// made on one Mac can need a little slack on another.
 #[derive(Debug, Clone, Copy)]
 pub struct Tolerance {
     /// The largest allowed difference in one colour channel (0 to 255) for

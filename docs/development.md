@@ -1260,11 +1260,18 @@ references `button-primary-light.png` and `button-primary-dark.png`.
 Linux draws glyphs a little differently from macOS, so its references
 live apart, in `tests/references/linux/`.
 
+On Linux the tests always draw with lavapipe, Mesa's software Vulkan
+driver, whatever GPU your machine has. GPUs round colours a little
+differently, while lavapipe draws the same pixels everywhere. Install it
+with your distribution's Mesa Vulkan package, `mesa-vulkan-drivers` on
+Fedora, Debian and Ubuntu. `tools/nextest` selects it, so run the tests
+through the `just` recipes.
+
 Two things set these tests apart from other UI tests:
 
 - **They draw with the real renderer into an off-screen texture.** The
   glyphs and pixels are the ones the app would show. On macOS that's
-  Metal, on Linux a Vulkan driver through wgpu.
+  Metal, on Linux lavapipe through wgpu.
 - **No window opens.** Nothing appears on the screen, on macOS or on
   Linux. On Linux the tests don't even need a display server.
 
@@ -1293,9 +1300,11 @@ A few helpers in `torchsnap_ui::test_support` are worth knowing:
   rounded or bordered quad into.
 
 > [!NOTE]
-> CI leaves the visual tests out for now, through the nextest profile
-> `without-screenshots`, until it is clear whether the references hold
-> on GitHub's macOS runner.
+> CI compares the Linux references only, in the job `visual`. A failed
+> run has the rendered pictures and their differences as the artifact
+> `screenshots`. GitHub's macOS runner draws glyph edges differently from
+> the Mac that made the macOS references, so run `just test-visual` on a
+> Mac for those.
 
 ## The docs gallery
 

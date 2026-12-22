@@ -15,6 +15,14 @@
 # for another target, stays. Without kache the variable is not set and
 # nothing changes.
 #
+# On Linux the screenshot tests draw with lavapipe, Mesa's software Vulkan
+# driver. GPUs round colours differently by a step or two, while lavapipe
+# draws the same pixels on every machine, so the references under
+# `tests/references/linux/` hold everywhere, GitHub's runners included.
+# The first variable limits the Vulkan loader to lavapipe, the second
+# keeps wgpu from preferring a GPU it finds through OpenGL. A value that
+# is already set stays.
+#
 # Usage:
 #   tools/nextest <arguments of cargo nextest>...
 set -euo pipefail
@@ -24,5 +32,10 @@ variable="CARGO_TARGET_$(tr 'a-z-' 'A-Z_' <<<"$host")_RUNNER"
 case "${!variable-}" in
     *"kache test-runner"*) unset "$variable" ;;
 esac
+
+if [[ "$host" == *-linux-* ]]; then
+    export VK_LOADER_DRIVERS_SELECT="${VK_LOADER_DRIVERS_SELECT-*lvp*}"
+    export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE-1}"
+fi
 
 exec cargo nextest "$@"
