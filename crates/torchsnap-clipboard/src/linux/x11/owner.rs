@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The `CLIPBOARD` owner: claims the selection and serves its requests,
-//! with `INCR` also inside `MULTIPLE`.
+//! with `INCR` also inside `MULTIPLE`, and the `SAVE_TARGETS` hand-off.
 //!
 //! Ported from rclipboard 0.0.1 `src/platform/x11.rs` (GitHub, Inc.,
 //! MIT, see `THIRD-PARTY-NOTICES`) and changed for Torchsnap: commands
@@ -18,7 +18,8 @@ use crate::ClipboardError;
 use crate::linux::limits::READ_IDLE_TIMEOUT;
 use crate::linux::x11::atoms::ProtocolAtoms;
 use crate::linux::x11::protocol::{
-    MetaTargets, chunk_at, incr_threshold, is_current, multiple_answers, targets_answer,
+    MetaTargets, chunk_at, incr_threshold, is_current, multiple_answers, save_targets_property,
+    targets_answer,
 };
 use crate::linux::x11::wait::{Wake, Waker, Woken, wait, wake_pair};
 use std::collections::VecDeque;
@@ -42,6 +43,7 @@ pub(crate) type Offer = Vec<(String, Arc<[u8]>)>;
 
 pub(crate) enum Command {
     Claim { offer: Offer },
+    HandOff,
     Stop,
 }
 
@@ -52,6 +54,8 @@ pub(crate) enum Command {
 /// The owner thread as its callers see it. Dropping it stops the thread
 /// and joins it.
 pub(crate) struct OwnerThread {
+    /// The window that owns the selection, as other clients see it.
+    window: Window,
     shared: Arc<OwnerShared>,
     waker: Waker,
     thread: Option<JoinHandle<()>>,
@@ -63,6 +67,7 @@ impl OwnerThread {
     pub(crate) fn start() -> Result<Self, ClipboardError> {
         let (connection, screen) = x11rb::connect(None).map_err(ClipboardError::X11Connect)?;
         let owner = Owner::set_up(connection, screen).map_err(ClipboardError::X11)?;
+        let window = owner.window;
         // A socket pair fails only when the process is out of descriptors.
         let (wake, waker) = wake_pair().map_err(ClipboardError::ThreadStart)?;
         let shared = Arc::new(OwnerShared::new());
@@ -72,10 +77,15 @@ impl OwnerThread {
             .spawn(move || owner.run(&wake, &thread_shared))
             .map_err(ClipboardError::ThreadStart)?;
         Ok(OwnerThread {
+            window,
             shared,
             waker,
             thread: Some(thread),
         })
+    }
+
+    pub(crate) fn window(&self) -> Window {
+        self.window
     }
 
     pub(crate) fn is_alive(&self) -> bool {
@@ -208,6 +218,8 @@ struct Owner {
     /// A claim that waits for a server time.
     pending_claim: Option<Vec<(Atom, Arc<[u8]>)>>,
     transfers: Vec<Transfer>,
+    /// A `SAVE_TARGETS` request waits for the manager's answer.
+    hand_off_waiting: bool,
 }
 
 impl Owner {
@@ -249,6 +261,7 @@ impl Owner {
             stored: None,
             pending_claim: None,
             transfers: Vec::new(),
+            hand_off_waiting: false,
         })
     }
 
@@ -269,6 +282,7 @@ impl Owner {
             for command in shared.take_commands() {
                 match command {
                     Command::Claim { offer } => self.ask_claim_time(offer, shared)?,
+                    Command::HandOff => self.start_hand_off(shared)?,
                     Command::Stop => return Ok(()),
                 }
             }
@@ -356,6 +370,48 @@ impl Owner {
     }
 
     // ---------------------------------------------------------------------
+    // Hand-off
+    // ---------------------------------------------------------------------
+
+    /// Asks the clipboard manager to save the content (ICCCM
+    /// `SAVE_TARGETS`): the targets to save go into a property of the
+    /// owner window, and the manager's requests are served as usual until
+    /// its `SelectionNotify` reports the end. Nothing stored, or a
+    /// selection another client owns by now, is done at once.
+    fn start_hand_off(&mut self, shared: &OwnerShared) -> Result<(), ConnectionError> {
+        let Some(stored) = &self.stored else {
+            shared.report(Ok(()));
+            return Ok(());
+        };
+        let owner = checked(
+            self.connection
+                .get_selection_owner(self.atoms.CLIPBOARD)?
+                .reply(),
+        )?;
+        if !owner.is_ok_and(|owner| owner.owner == self.window) {
+            shared.report(Ok(()));
+            return Ok(());
+        }
+        let content_targets: Vec<Atom> = stored.targets.iter().map(|&(atom, _)| atom).collect();
+        self.connection.change_property32(
+            PropMode::REPLACE,
+            self.window,
+            self.atoms.TORCHSNAP_SELECTION,
+            AtomEnum::ATOM,
+            &save_targets_property(&self.meta, &content_targets),
+        )?;
+        self.connection.convert_selection(
+            self.window,
+            self.atoms.CLIPBOARD_MANAGER,
+            self.atoms.SAVE_TARGETS,
+            self.atoms.TORCHSNAP_SELECTION,
+            stored.time,
+        )?;
+        self.hand_off_waiting = true;
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------------
     // Events
     // ---------------------------------------------------------------------
 
@@ -383,6 +439,17 @@ impl Owner {
             }
             Event::PropertyNotify(notify) if notify.state == Property::DELETE => {
                 self.next_chunk(notify.window, notify.atom)?;
+            }
+            Event::SelectionNotify(notify)
+                if self.hand_off_waiting
+                    && notify.requestor == self.window
+                    && notify.selection == self.atoms.CLIPBOARD_MANAGER =>
+            {
+                self.hand_off_waiting = false;
+                if notify.property == x11rb::NONE {
+                    log::warn!("the clipboard manager did not save the clipboard");
+                }
+                shared.report(Ok(()));
             }
             // The requestor is gone; its transfers cannot finish.
             Event::Error(error) => self

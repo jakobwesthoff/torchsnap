@@ -97,3 +97,31 @@ fn the_bytes_left_shrink_with_each_chunk() {
     budget.on_chunk(40, start).expect("100 bytes fit into 100");
     assert_eq!(budget.remaining_bytes(), 0);
 }
+
+#[test]
+fn limits_capped_by_a_near_deadline_end_there() {
+    let now = Instant::now();
+    let capped = LIMITS.capped_at(now + seconds(2), now);
+    assert_eq!(capped.idle, seconds(2));
+    assert_eq!(capped.total, seconds(2));
+    assert_eq!(capped.max_bytes, 100);
+}
+
+#[test]
+fn limits_capped_by_a_far_deadline_stay() {
+    let now = Instant::now();
+    let capped = LIMITS.capped_at(now + seconds(60), now);
+    assert_eq!(capped.idle, seconds(5));
+    assert_eq!(capped.total, seconds(12));
+}
+
+#[test]
+fn limits_capped_by_a_passed_deadline_time_out_at_once() {
+    let now = Instant::now();
+    let capped = LIMITS.capped_at(now, now + seconds(1));
+    let budget = ReadBudget::start(&capped, now + seconds(1));
+    assert!(matches!(
+        budget.next_wait(now + seconds(1)),
+        Err(ReadFailure::TimedOut)
+    ));
+}

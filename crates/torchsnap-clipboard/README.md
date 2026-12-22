@@ -29,7 +29,9 @@ called again. Every failure is a `ClipboardError`.
   Xwayland's included, over x11rb. `watch` fails without the XFixes
   extension. A write starts a thread that owns the selection and
   serves the content until another client takes it or the
-  `X11Clipboard` is dropped.
+  `X11Clipboard` is dropped. `hand_off` gives the content to the
+  clipboard manager before the process quits, also the content that
+  GPUI's own window holds.
 
 No constructor reads an environment variable; the libraries connect
 through the environment themselves. On a target other than macOS and

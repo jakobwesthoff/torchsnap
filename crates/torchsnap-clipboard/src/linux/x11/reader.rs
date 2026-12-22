@@ -41,6 +41,9 @@ pub(crate) struct Conversion<'a> {
     /// `selection_timestamp`, so an owner that refuses requests older
     /// than its claim answers them.
     pub(crate) time: Timestamp,
+    /// When every read must end, whatever its limits allow: the quit
+    /// of a hand-off. The watch has none.
+    pub(crate) deadline: Option<Instant>,
 }
 
 impl Conversion<'_> {
@@ -61,8 +64,12 @@ impl Conversion<'_> {
         if pending.is_some() {
             return Err(ReadFailure::Superseded);
         }
+        let limits = match self.deadline {
+            Some(deadline) => limits.capped_at(deadline, Instant::now()),
+            None => *limits,
+        };
         let window = self.requestor_window().map_err(read_failure)?;
-        let answer = self.transfer(window, target, limits, pending);
+        let answer = self.transfer(window, target, &limits, pending);
         match self.connection.destroy_window(window) {
             Ok(cookie) => cookie.ignore_error(),
             Err(error) => log::debug!("destroy a requestor window: {error}"),

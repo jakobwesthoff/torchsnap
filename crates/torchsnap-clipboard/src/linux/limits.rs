@@ -23,6 +23,18 @@ pub(crate) struct ReadLimits {
     pub(crate) max_bytes: usize,
 }
 
+impl ReadLimits {
+    /// These limits, with both waits ending at `deadline` at the latest.
+    pub(crate) fn capped_at(&self, deadline: Instant, now: Instant) -> ReadLimits {
+        let left = deadline.saturating_duration_since(now);
+        ReadLimits {
+            idle: self.idle.min(left),
+            total: self.total.min(left),
+            max_bytes: self.max_bytes,
+        }
+    }
+}
+
 pub(crate) const FORMAT_READ_LIMITS: ReadLimits = ReadLimits {
     idle: READ_IDLE_TIMEOUT,
     total: READ_TOTAL_TIMEOUT,

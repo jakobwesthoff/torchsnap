@@ -173,6 +173,7 @@ impl WatchSession {
                     root: self.root,
                     wake,
                     time: change.selection_timestamp,
+                    deadline: None,
                 };
                 match capture_change(&conversion, &self.types, &mut pending) {
                     Ok(Some(captured)) => delivery.deliver(*sequence, captured),

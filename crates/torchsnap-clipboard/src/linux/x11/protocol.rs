@@ -7,7 +7,8 @@
 
 use crate::linux::limits::ReadFailure;
 use std::ops::Range;
-use x11rb::protocol::xproto::{Atom, Timestamp};
+use x11rb::protocol::res::{ClientIdMask, ClientIdValue};
+use x11rb::protocol::xproto::{Atom, Timestamp, Window};
 use x11rb::{CURRENT_TIME, NONE};
 
 /// The atoms of a `TARGETS` answer, a list of 32-bit values in the
@@ -104,6 +105,68 @@ pub(crate) fn multiple_answers(
         })
         .collect();
     Some(answers)
+}
+
+/// The targets the clipboard manager is asked to save: the content
+/// targets, without the ones the owner serves itself. xfsettingsd saves
+/// nothing for an empty list.
+pub(crate) fn save_targets_property(meta: &MetaTargets, content_targets: &[Atom]) -> Vec<Atom> {
+    let served = [
+        meta.targets,
+        meta.timestamp,
+        meta.multiple,
+        meta.save_targets,
+    ];
+    content_targets
+        .iter()
+        .copied()
+        .filter(|target| !served.contains(target))
+        .collect()
+}
+
+// =========================================================================
+// The hand-off at quit
+// =========================================================================
+
+/// What `hand_off` does, from the owners it found.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HandOffStep {
+    /// No clipboard manager, or the clipboard is another process's.
+    Nothing,
+    /// The owner thread holds the clipboard: hand it to the manager.
+    HandOff,
+    /// Another window of this process holds it, GPUI's: take its content
+    /// over first, then hand it off.
+    TakeOver,
+}
+
+/// `owner_pid` asks the X server for the process of a window's client;
+/// it runs only for a clipboard owner that is not the owner thread's.
+pub(crate) fn hand_off_step(
+    manager: Window,
+    clipboard_owner: Window,
+    own_window: Option<Window>,
+    owner_pid: impl FnOnce(Window) -> Option<u32>,
+    this_pid: u32,
+) -> HandOffStep {
+    if manager == NONE || clipboard_owner == NONE {
+        return HandOffStep::Nothing;
+    }
+    if own_window == Some(clipboard_owner) {
+        return HandOffStep::HandOff;
+    }
+    if owner_pid(clipboard_owner) == Some(this_pid) {
+        HandOffStep::TakeOver
+    } else {
+        HandOffStep::Nothing
+    }
+}
+
+/// The process id in an X-Resource `QueryClientIds` answer.
+pub(crate) fn pid_from(ids: &[ClientIdValue]) -> Option<u32> {
+    ids.iter()
+        .find(|id| id.spec.mask.contains(ClientIdMask::LOCAL_CLIENT_PID))
+        .and_then(|id| id.value.first().copied())
 }
 
 #[cfg(test)]

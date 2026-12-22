@@ -4,7 +4,7 @@
 
 //! The X11 clipboard: XFixes for the owner changes, conversions of the
 //! `CLIPBOARD` selection for the content, and an owner thread that holds
-//! what Torchsnap writes.
+//! what Torchsnap writes and hands it to the clipboard manager at quit.
 //!
 //! Each thread owns its connection and nothing shares one, so no thread
 //! reads another's events. The X server sends a connection its events and
@@ -23,12 +23,21 @@ use crate::linux::formats::{Route, write_items};
 use crate::marks::OWN_WRITE_TYPE;
 use crate::watch_handle::WatchHandle;
 use crate::{ClipFormat, ClipboardError, OnChange};
+use atoms::{ProtocolAtoms, TypeAtoms};
+use capture::{CaptureEnd, capture_change};
 use owner::{Command, Offer, OwnerThread};
+use protocol::{HandOffStep, hand_off_step, pid_from};
+use reader::Conversion;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use wait::wake_pair;
+use x11rb::connection::{Connection, RequestConnection};
+use x11rb::errors::ReplyOrIdError;
+use x11rb::protocol::res::{self, ClientIdMask, ClientIdSpec, ConnectionExt as _};
+use x11rb::protocol::xproto::{ConnectionExt as _, Window};
+use x11rb::rust_connection::RustConnection;
 
 /// How long a write waits for the owner thread to claim the clipboard.
-/// The claim needs two round trips to the X server.
 const CLAIM_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The `CLIPBOARD` selection of the X server the environment names, also
@@ -42,7 +51,7 @@ pub struct X11Clipboard {
 
 impl X11Clipboard {
     /// No connection yet: the watch connects on `watch`, the owner on the
-    /// first `write` or `write_text`.
+    /// first `write`, `write_text` or `hand_off`.
     pub fn new() -> Self {
         X11Clipboard {
             owner: Mutex::new(None),
@@ -79,17 +88,43 @@ impl X11Clipboard {
         self.claim(offer(offered))
     }
 
+    /// Hands this process's clipboard content to the clipboard manager
+    /// before the process quits, all within `limit`. Content that another
+    /// window of this process holds, GPUI's, is taken over first, so the
+    /// manager gets it too. Without a manager nothing happens. A failure
+    /// is logged: the quit goes on regardless.
+    pub fn hand_off(&self, limit: Duration) {
+        let deadline = Instant::now() + limit;
+        let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
+        let own_window = owner
+            .as_ref()
+            .filter(|owner| owner.is_alive())
+            .map(OwnerThread::window);
+        match look_at_owners(own_window, deadline) {
+            Ok(Found::Nothing) => return,
+            Ok(Found::HandOff) => {}
+            Ok(Found::TakeOver(offer)) => {
+                if let Err(error) = claim(&mut owner, offer, deadline) {
+                    log::warn!("take the clipboard over from GPUI's window: {error}");
+                    return;
+                }
+            }
+            Err(error) => {
+                log::warn!("look for the clipboard manager: {error}");
+                return;
+            }
+        }
+        let Some(thread) = owner.as_ref() else {
+            return;
+        };
+        if let Err(error) = thread.send(Command::HandOff, deadline) {
+            log::warn!("hand the clipboard to the clipboard manager: {error}");
+        }
+    }
+
     fn claim(&self, offer: Offer) -> Result<(), ClipboardError> {
         let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
-        if !owner.as_ref().is_some_and(OwnerThread::is_alive) {
-            // Dropping an ended owner joins its thread.
-            *owner = None;
-            *owner = Some(OwnerThread::start()?);
-        }
-        owner
-            .as_ref()
-            .expect("an owner was started above when none was alive")
-            .send(Command::Claim { offer }, Instant::now() + CLAIM_TIMEOUT)
+        claim(&mut owner, offer, Instant::now() + CLAIM_TIMEOUT)
     }
 }
 
@@ -112,4 +147,136 @@ fn offer(offered: Vec<(String, Vec<u8>)>) -> Offer {
         .into_iter()
         .map(|(name, bytes)| (name, Arc::from(bytes)))
         .collect()
+}
+
+/// Claims `offer` through the owner thread, which starts when none is
+/// alive. The caller holds the lock of `X11Clipboard::owner`.
+fn claim(
+    owner: &mut Option<OwnerThread>,
+    offer: Offer,
+    deadline: Instant,
+) -> Result<(), ClipboardError> {
+    if !owner.as_ref().is_some_and(OwnerThread::is_alive) {
+        // Dropping an ended owner joins its thread.
+        *owner = None;
+        *owner = Some(OwnerThread::start()?);
+    }
+    owner
+        .as_ref()
+        .expect("an owner was started above when none was alive")
+        .send(Command::Claim { offer }, deadline)
+}
+
+// =========================================================================
+// The takeover at quit
+// =========================================================================
+
+/// What the owners of `CLIPBOARD` and `CLIPBOARD_MANAGER` leave to do.
+enum Found {
+    Nothing,
+    HandOff,
+    /// GPUI's window holds the clipboard; this is its content, to claim.
+    TakeOver(Offer),
+}
+
+/// Looks at the owners, and reads GPUI's content for a takeover, on a
+/// connection of its own that only reads and closes on return.
+fn look_at_owners(own_window: Option<Window>, deadline: Instant) -> Result<Found, ClipboardError> {
+    let (connection, screen) = x11rb::connect(None).map_err(ClipboardError::X11Connect)?;
+    look_on(&connection, screen, own_window, deadline).map_err(ClipboardError::X11)
+}
+
+fn look_on(
+    connection: &RustConnection,
+    screen: usize,
+    own_window: Option<Window>,
+    deadline: Instant,
+) -> Result<Found, ReplyOrIdError> {
+    let atoms = ProtocolAtoms::new(connection)?.reply()?;
+    let clipboard_owner = connection
+        .get_selection_owner(atoms.CLIPBOARD)?
+        .reply()?
+        .owner;
+    let manager = connection
+        .get_selection_owner(atoms.CLIPBOARD_MANAGER)?
+        .reply()?
+        .owner;
+    let step = hand_off_step(
+        manager,
+        clipboard_owner,
+        own_window,
+        |window| client_pid(connection, window),
+        std::process::id(),
+    );
+    match step {
+        HandOffStep::Nothing => {
+            log::debug!("no clipboard manager, or the clipboard is not Torchsnap's to hand off");
+            return Ok(Found::Nothing);
+        }
+        HandOffStep::HandOff => return Ok(Found::HandOff),
+        HandOffStep::TakeOver => {}
+    }
+
+    // GPUI's window answers a conversion stamped `CurrentTime`. Nobody
+    // rings this wake; the reads end at the deadline.
+    let types = TypeAtoms::intern(connection)?;
+    let (wake, _waker) =
+        wake_pair().map_err(|error| ReplyOrIdError::ConnectionError(error.into()))?;
+    let conversion = Conversion {
+        connection,
+        atoms: &atoms,
+        root: connection.setup().roots[screen].root,
+        wake: &wake,
+        time: x11rb::CURRENT_TIME,
+        deadline: Some(deadline),
+    };
+    let mut pending = None;
+    match capture_change(&conversion, &types, &mut pending) {
+        // The take-over is a user's copy, so it gets no marker.
+        Ok(Some(change)) if !change.formats.is_empty() => Ok(Found::TakeOver(offer(write_items(
+            Route::X11,
+            change.formats,
+        )))),
+        Ok(_) => {
+            log::debug!("GPUI's clipboard holds nothing to take over");
+            Ok(Found::Nothing)
+        }
+        Err(CaptureEnd::Broken(error)) => Err(error.into()),
+        Err(end) => {
+            log::debug!("the takeover read ended early: {end:?}");
+            Ok(Found::Nothing)
+        }
+    }
+}
+
+/// The process of the client that created `window`, through X-Resource.
+/// `None` when the server lacks the extension or cannot tell, as the
+/// takeover then cannot know the window is GPUI's.
+fn client_pid(connection: &RustConnection, window: Window) -> Option<u32> {
+    match connection.extension_information(res::X11_EXTENSION_NAME) {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            log::debug!("the X server has no X-Resource extension, so no takeover");
+            return None;
+        }
+        Err(error) => {
+            log::debug!("ask the X server for X-Resource: {error}");
+            return None;
+        }
+    }
+    let spec = ClientIdSpec {
+        client: window,
+        mask: ClientIdMask::LOCAL_CLIENT_PID,
+    };
+    let reply = match connection.res_query_client_ids(&[spec]) {
+        Ok(cookie) => cookie.reply(),
+        Err(error) => Err(error.into()),
+    };
+    match reply {
+        Ok(reply) => pid_from(&reply.ids),
+        Err(error) => {
+            log::debug!("ask the X server for the clipboard owner's process: {error}");
+            None
+        }
+    }
 }

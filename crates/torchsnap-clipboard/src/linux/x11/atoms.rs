@@ -21,6 +21,7 @@ use x11rb::rust_connection::RustConnection;
 x11rb::atom_manager! {
     pub(crate) ProtocolAtoms: ProtocolAtomsCookie {
         CLIPBOARD,
+        CLIPBOARD_MANAGER,
         TARGETS,
         INCR,
         TIMESTAMP,

@@ -9,14 +9,18 @@
 //! ```text
 //! clipboard_check <route> watch [--seconds N]
 //! clipboard_check <route> write [--text T | --text-file FILE] [--html FILE] [--rtf FILE]
-//!                               [--png FILE] [--files PATH...] [--hold S]
-//! clipboard_check <route> write-text TEXT [--hold S]
+//!                               [--png FILE] [--files PATH...] [--hold S] [--hand-off S]
+//! clipboard_check <route> write-text TEXT [--hold S] [--hand-off S]
+//! clipboard_check x11 take-over-check TEXT --hand-off S
 //!     route: data-control or x11
 //! ```
 //!
 //! `write` offers the own-write marker, as the crate's `write` does. A
 //! write is served by this process, so `--hold` keeps it alive for that
-//! many seconds. The crate's log lines go to standard error, debug
+//! many seconds; `--hand-off` then hands it to the clipboard manager
+//! within that many seconds (x11). `take-over-check` writes `TEXT`
+//! through a second `X11Clipboard`, standing in for GPUI's window, and
+//! hands off through the first, which takes it over. The crate's log lines go to standard error, debug
 //! included.
 
 #![expect(
@@ -84,6 +88,17 @@ mod check {
                 Clipboard::X11(clipboard) => clipboard.write_text(text),
             }
         }
+
+        fn hand_off(&self, seconds: u64) -> Result<(), Box<dyn Error>> {
+            match self {
+                Clipboard::DataControl(_) => Err("only the x11 route hands off".into()),
+                Clipboard::X11(clipboard) => {
+                    clipboard.hand_off(Duration::from_secs(seconds));
+                    println!("{} handed off", timestamp());
+                    Ok(())
+                }
+            }
+        }
     }
 
     pub(super) fn main() -> ExitCode {
@@ -130,6 +145,9 @@ mod check {
                 clipboard.write(options.items()?)?;
                 println!("{} written", timestamp());
                 hold(options.hold);
+                if let Some(seconds) = options.hand_off {
+                    clipboard.hand_off(seconds)?;
+                }
             }
             "write-text" => {
                 let text = options
@@ -139,6 +157,23 @@ mod check {
                 clipboard.write_text(text)?;
                 println!("{} written", timestamp());
                 hold(options.hold);
+                if let Some(seconds) = options.hand_off {
+                    clipboard.hand_off(seconds)?;
+                }
+            }
+            "take-over-check" => {
+                let text = options
+                    .free
+                    .first()
+                    .ok_or("take-over-check needs the text as its argument")?;
+                let seconds = options
+                    .hand_off
+                    .ok_or("take-over-check needs --hand-off S")?;
+                // Another owner window of this process, as GPUI's is.
+                let stand_in = X11Clipboard::new();
+                stand_in.write_text(text)?;
+                println!("{} written by the stand-in", timestamp());
+                clipboard.hand_off(seconds)?;
             }
             other => return Err(format!("unknown command {other}").into()),
         }
@@ -156,6 +191,7 @@ mod check {
     struct Options {
         seconds: Option<u64>,
         hold: u64,
+        hand_off: Option<u64>,
         text: Option<String>,
         text_file: Option<PathBuf>,
         html: Option<PathBuf>,
@@ -181,6 +217,7 @@ mod check {
                 match argument.as_str() {
                     "--seconds" => options.seconds = Some(value()?.parse()?),
                     "--hold" => options.hold = value()?.parse()?,
+                    "--hand-off" => options.hand_off = Some(value()?.parse()?),
                     "--text" => options.text = Some(value()?),
                     "--text-file" => options.text_file = Some(value()?.into()),
                     "--html" => options.html = Some(value()?.into()),
