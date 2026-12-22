@@ -5,7 +5,7 @@
 //! Radii, spacing, control heights and font sizes with fixed line
 //! heights.
 //!
-//! The values are Tailwind's steps, which the React UI uses. Every text
+//! The values follow Tailwind's steps. Every text
 //! size comes with its line height, because the test platform's fake text
 //! system measures text differently from the real one: components take
 //! heights from here, never from measured text.
@@ -74,8 +74,8 @@ pub struct Metrics {
     pub icon_xl: Pixels,
 
     // Heights of controls that sit in a row: Tailwind's `h-6`, `h-7`
-    // and `h-8`. `control_md` is the height of the React buttons
-    // (`py-1.5` around 16 px of `text-xs`).
+    // and `h-8`. `control_md` is `py-1.5` around 16 px of
+    // `text-xs`.
     pub control_sm: Pixels,
     pub control_md: Pixels,
     pub control_lg: Pixels,

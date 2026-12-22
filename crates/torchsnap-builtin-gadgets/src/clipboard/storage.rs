@@ -671,9 +671,8 @@ fn inline_blob_to_format_data(format: &str, blob: &[u8]) -> FormatData {
     FormatData::String { data }
 }
 
-/// File extension used for FileStorage. Images are stored as
-/// PNG so Tauri's asset protocol can serve them with the correct
-/// content type. Everything else uses a generic extension.
+/// File extension used for FileStorage: `png` for images, `bin` for
+/// everything else.
 fn file_ext_for_format(format: &str) -> &'static str {
     match format {
         "image" => "png",

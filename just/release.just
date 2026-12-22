@@ -53,9 +53,8 @@ WEBSITE_REPO := "jakobwesthoff/torchsnap-web"
 # Signing identity, notarization key and updater key live outside the
 # repository, in the file that `tools/with-release-env` reads. The file
 # sets APPLE_SIGNING_IDENTITY, APPLE_API_ISSUER, APPLE_API_KEY,
-# APPLE_API_KEY_PATH, TORCHSNAP_UPDATER_KEY_PATH and the updater key's
-# password as TORCHSNAP_UPDATER_KEY_PASSWORD or, in older files,
-# TAURI_SIGNING_PRIVATE_KEY_PASSWORD.
+# APPLE_API_KEY_PATH, TORCHSNAP_UPDATER_KEY_PATH and
+# TORCHSNAP_UPDATER_KEY_PASSWORD, the updater key's password.
 
 # Check that the app crate and its Cargo.lock entry carry the given release version
 release-check-version version:
@@ -221,8 +220,8 @@ release-check-credentials-linux:
 
     [ -n "${TORCHSNAP_UPDATER_KEY_PATH:-}" ] \
         || fail "TORCHSNAP_UPDATER_KEY_PATH is set neither in the release file nor in the environment (see docs/releasing.md, 'Releasing')"
-    [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
-        || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set"
+    [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-}" ] \
+        || fail "TORCHSNAP_UPDATER_KEY_PASSWORD is not set"
     [ -f "$TORCHSNAP_UPDATER_KEY_PATH" ] || fail "updater key $TORCHSNAP_UPDATER_KEY_PATH not found"
 
 # The container signs the AppImage, so the release file and the updater
@@ -443,8 +442,8 @@ release-check-credentials:
     for var in APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH TORCHSNAP_UPDATER_KEY_PATH; do
         [ -n "${!var:-}" ] || fail "$var is set neither in the release file nor in the environment (see docs/releasing.md, 'Releasing')"
     done
-    [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}}" ] \
-        || fail "neither TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD is set"
+    [ -n "${TORCHSNAP_UPDATER_KEY_PASSWORD:-}" ] \
+        || fail "TORCHSNAP_UPDATER_KEY_PASSWORD is not set"
     [ "$APPLE_SIGNING_IDENTITY" != "-" ] || fail "a release needs a Developer ID, not ad-hoc signing"
     grep -qF "\"$APPLE_SIGNING_IDENTITY\"" < <(security find-identity -v -p codesigning) \
         || fail "signing identity '$APPLE_SIGNING_IDENTITY' is not in the keychain"

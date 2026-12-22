@@ -13,7 +13,7 @@ own output with the verifier crate the updater uses before it writes
 anything.
 
 The key password comes from the environment only, from
-`TORCHSNAP_UPDATER_KEY_PASSWORD` or `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+`TORCHSNAP_UPDATER_KEY_PASSWORD`.
 A flag would show in the process list. No error carries key text or the
 password.
 

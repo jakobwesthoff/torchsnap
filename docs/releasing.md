@@ -136,9 +136,7 @@ too; see [The Linux files](#the-linux-files).
   TORCHSNAP_UPDATER_KEY_PASSWORD="<updater key password>"
   ```
 
-  The password may also be named `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
-  the name of earlier `release.env` files. `tools/with-release-env`
-  loads the file for the steps that need credentials only, and the key
+  `tools/with-release-env` loads the file for the steps that need credentials only, and the key
   travels as a path. A variable that is already set in the shell wins
   over the file. Without a file, the signing recipes sign ad hoc.
 
@@ -275,8 +273,8 @@ cargo run --release -p torchsnap-sign-update -- \
 ```
 
 The tool writes `Torchsnap.app.tar.gz.sig`, the feed's `signature`. It
-reads the key's password from `TORCHSNAP_UPDATER_KEY_PASSWORD`, else from
-`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and never from an argument. Before
+reads the key's password from `TORCHSNAP_UPDATER_KEY_PASSWORD` and never
+from an argument. Before
 it writes the file it checks its own output against the public key and
 the version. It also takes the key file the Tauri signer wrote.
 

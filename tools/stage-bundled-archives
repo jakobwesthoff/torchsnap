@@ -4,15 +4,14 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #
-# Stage the bundled gadget archives in the directory `tauri.conf.json`
-# bundles (`target/bundled-gadgets/`), touching only what changed.
+# Stage the bundled gadget archives in `target/bundled-gadgets/`, the
+# directory the bundle is built from, touching only what changed.
 #
 # The stage ends up holding exactly the given archives. A staged copy
 # whose content equals the new archive stays as it is, file and
 # timestamp; every other archive is copied over it. The host build
-# script and tauri-build watch the stage, and cargo compares
-# timestamps, so an untouched stage lets cargo skip recompiling the
-# app (ADR 31).
+# script watches the stage, and cargo compares timestamps, so an
+# untouched stage lets cargo skip recompiling the app (ADR 31).
 #
 # Content means the entry names and each entry's decompressed bytes.
 # The archives are not byte-reproducible: `zip` stores every entry's

@@ -41,7 +41,7 @@ macro_rules! setting_key {
 }
 
 setting_key!(
-    /// The launcher's global shortcut, a Tauri accelerator.
+    /// The launcher's global shortcut, as an accelerator string.
     GlobalShortcut,
     "global_shortcut",
     String,

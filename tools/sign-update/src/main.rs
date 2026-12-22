@@ -17,12 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::Parser;
 use torchsnap_sign_update::{Request, generate_test_key, sign_update};
 
-/// Checked in this order. The Tauri name stays valid so `release.env`
-/// keeps working unchanged.
-const PASSWORD_VARIABLES: [&str; 2] = [
-    "TORCHSNAP_UPDATER_KEY_PASSWORD",
-    "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
-];
+const PASSWORD_VARIABLE: &str = "TORCHSNAP_UPDATER_KEY_PASSWORD";
 
 #[derive(Parser)]
 #[command(about = "Sign an update archive the way `tauri signer sign` does")]
@@ -73,10 +68,7 @@ fn main() -> ExitCode {
 
     // An unset password means a key made without one. The tool must
     // never fall back to asking on a terminal, so it passes "" instead.
-    let password = PASSWORD_VARIABLES
-        .iter()
-        .find_map(|name| std::env::var(name).ok())
-        .unwrap_or_default();
+    let password = std::env::var(PASSWORD_VARIABLE).unwrap_or_default();
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("the system clock is after 1970")

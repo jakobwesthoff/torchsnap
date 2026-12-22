@@ -230,8 +230,8 @@ Record decisions in `docs/adr/`:
 - Run `release-build` with the sandbox disabled; notarization and code
   signing timestamps need Apple's servers.
 - Never print or read the updater key or its password
-  (`TORCHSNAP_UPDATER_KEY_PATH`, `TORCHSNAP_UPDATER_KEY_PASSWORD` or
-  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` in `release.env`);
+  (`TORCHSNAP_UPDATER_KEY_PATH` and `TORCHSNAP_UPDATER_KEY_PASSWORD` in
+  `release.env`);
   `release-build` loads the file through `tools/with-release-env` for the
   steps that need it and passes the key by path.
 - Everyday builds make no update archive. `tools/update-rehearsal` tries

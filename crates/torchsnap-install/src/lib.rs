@@ -4,9 +4,7 @@
 
 //! Installing, replacing and uninstalling user gadgets.
 //!
-//! Ported from `src-tauri/src/gadget_install` at 5ed501e9 with the
-//! Tauri state, commands and events replaced by plain structs and
-//! `watch` channels. Every install arrives through the install queue
+//! Every install arrives through the install queue
 //! (`queue.rs`), which stages the archive, offers a review and installs
 //! on confirmation, whatever the entry point (settings picker or drop
 //! zone, Finder, command line). All operations return

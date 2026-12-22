@@ -358,8 +358,7 @@ fn an_unencrypted_throwaway_key_in_raw_minisign_text_works_too() {
 fn tool() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_torchsnap-sign-update"));
     // Nothing from the developer's shell may leak a real password into a test.
-    cmd.env_remove("TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
-        .env_remove("TORCHSNAP_UPDATER_KEY_PASSWORD");
+    cmd.env_remove("TORCHSNAP_UPDATER_KEY_PASSWORD");
     cmd
 }
 
@@ -378,7 +377,7 @@ fn the_command_line_signs_with_the_password_from_the_environment() {
     let mut cmd = tool();
     cli_args(&mut cmd, &ws, &fixture("throwaway-tauri.key"), "0.17.0");
     let out = cmd
-        .env("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", PASSWORD)
+        .env("TORCHSNAP_UPDATER_KEY_PASSWORD", PASSWORD)
         .output()
         .unwrap();
     assert!(
@@ -395,20 +394,16 @@ fn the_command_line_signs_with_the_password_from_the_environment() {
 }
 
 #[test]
-fn the_torchsnap_password_variable_wins_over_the_tauri_one() {
+fn the_tauri_password_variable_is_ignored() {
     let ws = Workspace::new();
     let mut cmd = tool();
     cli_args(&mut cmd, &ws, &fixture("throwaway-tauri.key"), "0.17.0");
     let out = cmd
-        .env("TORCHSNAP_UPDATER_KEY_PASSWORD", PASSWORD)
-        .env("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", "stale-other-value")
+        .env("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", PASSWORD)
         .output()
         .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    assert!(!out.status.success());
+    assert!(!ws.sig_path().exists());
 }
 
 #[test]
@@ -432,7 +427,7 @@ fn the_error_for_a_wrong_password_leaks_neither_password_nor_key_text() {
     let mut cmd = tool();
     cli_args(&mut cmd, &ws, &key, "0.17.0");
     let out = cmd
-        .env("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", secret)
+        .env("TORCHSNAP_UPDATER_KEY_PASSWORD", secret)
         .output()
         .unwrap();
 
@@ -466,7 +461,7 @@ fn the_command_line_needs_a_version() {
         .arg(&ws.archive)
         .arg("--pubkey-file")
         .arg(fixture("throwaway-tauri.key.pub"))
-        .env("TAURI_SIGNING_PRIVATE_KEY_PASSWORD", PASSWORD)
+        .env("TORCHSNAP_UPDATER_KEY_PASSWORD", PASSWORD)
         .output()
         .unwrap();
     assert!(!out.status.success());

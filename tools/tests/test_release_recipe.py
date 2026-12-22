@@ -66,7 +66,7 @@ import 'just/macos.just'
 
 fullcycle:
     #!/usr/bin/env bash
-    echo "fullcycle api_key=${APPLE_API_KEY:-unset} password=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-unset}" >> "$STUB_LOG"
+    echo "fullcycle api_key=${APPLE_API_KEY:-unset} password=${TORCHSNAP_UPDATER_KEY_PASSWORD:-unset}" >> "$STUB_LOG"
 
 bundle:
     #!/usr/bin/env bash
@@ -182,7 +182,7 @@ case "$1" in
         printf '{"packages":[{"name":"torchsnap-app","version":"%s"}]}' "$STUB_APP_VERSION"
         ;;
     run)
-        echo "cargo-run password=${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:+set} key_in_env=${KEY_MARKER:-no}" >> "$STUB_LOG"
+        echo "cargo-run password=${TORCHSNAP_UPDATER_KEY_PASSWORD:+set} key_in_env=${KEY_MARKER:-no}" >> "$STUB_LOG"
         [ -z "${STUB_SIGN_FAIL:-}" ] || exit 1
         while [ $# -gt 0 ]; do
             case "$1" in
@@ -392,7 +392,7 @@ class ReleaseCase(unittest.TestCase):
             "APPLE_API_KEY": "KEYID",
             "APPLE_API_KEY_PATH": str(self.api_key_path),
             "TORCHSNAP_UPDATER_KEY_PATH": str(self.key_path),
-            "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": PASSWORD,
+            "TORCHSNAP_UPDATER_KEY_PASSWORD": PASSWORD,
             "KEY_MARKER": "leaked",
         }
         values.update(override)
@@ -937,11 +937,15 @@ class BuildCredentialsTest(ReleaseCase):
                 self.write_env_file(drop=(var,))
                 self.assert_build_fails(self.build(), f"{var} is set neither in the release file nor")
 
-    def test_a_missing_password_fails_and_either_variable_name_works(self):
-        self.write_env_file(drop=("TAURI_SIGNING_PRIVATE_KEY_PASSWORD",))
-        self.assert_build_fails(self.build(), "TORCHSNAP_UPDATER_KEY_PASSWORD nor TAURI_SIGNING_PRIVATE_KEY_PASSWORD")
-        self.write_env_file(drop=("TAURI_SIGNING_PRIVATE_KEY_PASSWORD",), TORCHSNAP_UPDATER_KEY_PASSWORD=PASSWORD)
-        self.assertEqual(self.build().returncode, 0)
+    def test_a_missing_password_fails(self):
+        self.write_env_file(drop=("TORCHSNAP_UPDATER_KEY_PASSWORD",))
+        self.assert_build_fails(self.build(), "TORCHSNAP_UPDATER_KEY_PASSWORD is not set")
+
+    def test_the_tauri_password_name_does_not_count(self):
+        self.write_env_file(
+            drop=("TORCHSNAP_UPDATER_KEY_PASSWORD",), TAURI_SIGNING_PRIVATE_KEY_PASSWORD=PASSWORD
+        )
+        self.assert_build_fails(self.build(), "TORCHSNAP_UPDATER_KEY_PASSWORD is not set")
 
     def test_ad_hoc_signing_is_refused(self):
         self.write_env_file(APPLE_SIGNING_IDENTITY="-")

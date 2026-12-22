@@ -34,15 +34,12 @@ fn normalize_path(path: &Path) -> PathBuf {
 //
 // Single lexical validator for every user-supplied path
 // inside a gadget — manifest-referenced files (wasm, icon,
-// migrations, frontend bundles/CSS) and every argument to
-// `read_file()`.
+// migrations) and every argument to `read_file()`.
 //
-// A manifest that says `launcher-bundle = "../../.ssh/id_rsa"`
-// would otherwise get the host to read an arbitrary file and
-// hand the bytes back as a "frontend bundle". The host would
-// gladly serve that to the webview via the gadget protocol.
-// The WIT sandbox does not cover this path because the read
-// happens host-side before anything reaches the guest.
+// A manifest that names `../../.ssh/id_rsa` as a file would
+// otherwise get the host to read an arbitrary file. The WIT
+// sandbox does not cover this path because the read happens
+// host-side before anything reaches the guest.
 //
 // Applied at two layers:
 //
