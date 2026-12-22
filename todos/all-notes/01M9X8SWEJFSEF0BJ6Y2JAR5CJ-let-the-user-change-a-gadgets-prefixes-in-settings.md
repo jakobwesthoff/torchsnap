@@ -52,22 +52,17 @@ clash never has to stay.
 
 ## Open questions
 
-- Several proposals for a view: `View::PREFIX` holds one; does a view get a
-  list like `Gadget::PREFIXES`?
 - What the user may do: replace a prefix, add one, remove one, remove all.
 - Where the user's prefixes are stored: a host-owned settings key outside
   `gadgets.<id>.*`, which belongs to the gadget, and how it survives a
   gadget update that changes its defaults.
-- Which rules a user's prefix follows: the shape rules of `check_shape`, and
-  may the user give a third-party gadget a bundled prefix, or one under it,
-  which `check_against_bundled` refuses for the gadget's own proposals?
-- What happens to the reservation in `gadgets/bundled.toml` when the user
-  moves a bundled gadget's prefix.
-- A clash after a user's change: refuse it in Settings and name the owner, or
-  accept it and keep a tie rule with the conflict shown as today.
-- What `matched_prefix` carries behind a user's prefix: the typed prefix, or
-  the default it replaced, so a gadget that branches on which of its prefixes
-  matched keeps working.
+- Which shape rules a user's prefix follows: those of `check_shape`, or
+  others.
+- What happens to the reservation in `gadgets/bundled.toml` once the user's
+  choice overrides it: whether it still holds for gadgets' own proposals.
+- What `matched_prefix` carries behind a user's prefix. One direction
+  raised: give the gadget both, the default it proposed and the prefix the
+  user set, in a type of their own, so a gadget can use either. Not decided.
 - Whether the tie rule still matters once the user can resolve a clash
   (see the relation below).
 
@@ -76,6 +71,13 @@ clash never has to stay.
 - 2026-12-15, Jakob: gadgets propose default prefixes, possibly several,
   which get registered; the user can always change a gadget's prefix in
   Settings, so the user resolves collisions.
+- 2026-12-17, Jakob: a user's prefix that clashes with another gadget's is
+  refused in Settings, naming the gadget that owns it.
+- 2026-12-17, Jakob: the user's choice goes before the reservation of the
+  bundled prefixes, and the user can change the bundled gadgets' prefixes
+  too.
+- 2026-12-17, Jakob: whether a view proposes several prefixes is decided
+  later; `View::PREFIX` stays one for now.
 
 ## Relations
 
