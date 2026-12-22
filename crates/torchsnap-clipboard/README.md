@@ -61,6 +61,6 @@ Linux the crate holds the types only.
 
 The Linux code is in `src/linux/`: `formats.rs` holds the table of
 which Linux types each format is read from and written as,
-`data_control.rs` and `x11/` the backends. `examples/clipboard_check.rs`
+`data_control/` and `x11/` the backends. `examples/clipboard_check.rs`
 is the test program for the Linux VMs; its doc comment lists its
 commands.

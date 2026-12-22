@@ -284,5 +284,5 @@ fn change_from_reads(
 }
 
 #[cfg(test)]
-#[path = "data_control_tests.rs"]
+#[path = "tests.rs"]
 mod tests;
