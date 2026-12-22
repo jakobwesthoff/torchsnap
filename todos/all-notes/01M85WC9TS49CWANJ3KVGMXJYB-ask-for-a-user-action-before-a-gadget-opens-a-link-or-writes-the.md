@@ -11,7 +11,7 @@ tags: [security, capabilities, gpui-rewrite, api-design]
 A gadget with `[permissions.opener] schemes = ["https"]` and a 50 ms timer
 can open 20 browser tabs a second, or overwrite the clipboard 20 times a
 second, with nobody pressing a key (API review OA8, J10). This item makes
-`open-url`, `open-path`, `reveal-path` and `clipboard.write-text` need a
+`open-url`, `open-path`, `reveal-path` and `clipboard.write` need a
 recent user action. It must land before the gadget API is declared 1.0.
 
 ## Decisions
@@ -33,7 +33,7 @@ recent user action. It must land before the gadget API is declared 1.0.
 
 - Host, `crates/torchsnap-gadget-runtime/src/runtime/host/opener.rs`
   (`open_url`, `open_path`, `reveal_path`) and `crates/torchsnap-gadget-runtime/src/runtime/host/clipboard.rs`
-  (`write_text`): refuse with `permission-denied("needs a user action")`
+  (`write`): refuse with `permission-denied("needs a user action")`
   and a warn record unless the running call carries a user stamp no older
   than the activation window. Inherited stamps count from the key press.
 - One constant for the window (30 s), next to the stamp's lifetime.

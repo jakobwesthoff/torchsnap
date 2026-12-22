@@ -12,7 +12,7 @@
 // filters the grid by shortcode, name and tag; shortcode hits
 // rank above name and tag hits.
 // Enter copies the emoji to the clipboard through the
-// `clipboard::write-text` host import.
+// `clipboard::write` host import.
 //
 // Data is a copy of the `emojibase-data` npm package in
 // `src/emojibase/` (its README names the version), embedded at

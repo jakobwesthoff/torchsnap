@@ -58,7 +58,18 @@ fn clipboard_writes_are_recorded_in_order() {
     clipboard::write_text("one").expect("the fake takes the write");
     clipboard::write_text("two").expect("the fake takes the write");
     assert_eq!(fakes.clipboard_text().as_deref(), Some("two"));
-    assert_eq!(fakes.clipboard_writes(), ["one", "two"]);
+    let written: Vec<_> = fakes
+        .clipboard_writes()
+        .into_iter()
+        .map(|write| write.contents)
+        .collect();
+    assert_eq!(
+        written,
+        [
+            [clipboard::ClipContent::Text("one".into())],
+            [clipboard::ClipContent::Text("two".into())],
+        ]
+    );
 }
 
 #[test]

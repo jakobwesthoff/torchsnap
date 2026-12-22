@@ -116,7 +116,7 @@ fn version_of(resolve: &Resolve) -> Option<String> {
 }
 
 /// The versions of the gadget package on both sides, such as `0.10.0`
-/// released and `0.16.0` live.
+/// released and `0.17.0` live.
 #[derive(Debug)]
 struct Versions {
     released: String,
@@ -264,6 +264,7 @@ mod tests {
                 "R2 torchsnap:gadget/gadget-events/describe",
                 "R2 torchsnap:gadget/gadget-events/stats",
                 "R2 torchsnap:gadget/gadget-events/update",
+                "R2 torchsnap:host/clipboard/write-text",
                 "R2 torchsnap:host/filesystem/file-exists",
                 "R2 torchsnap:host/filesystem/read-file",
                 "R2 torchsnap:host/frecency/top-items",

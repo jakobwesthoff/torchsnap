@@ -10,8 +10,8 @@ the gadget's own, which ends at the first `(@producers` of the text:
     # in the first core module, after the export of `cabi_realloc`:
     #   (start $spin_forever)
     # and after its last function, before its first `(data`:
-    #   (func $spin_forever (type 11) (loop $again (br $again)))
-    # where type 11 is the module's `(func)` type
+    #   (func $spin_forever (type 12) (loop $again (br $again)))
+    # where type 12 is the module's `(func)` type
     wasm-tools parse minimal.wat -o loop_at_start.wasm
 
 The function goes last in the module so existing function indices stay as

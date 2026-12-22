@@ -24,9 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Linux, content copied from Torchsnap stays available after
   Torchsnap quits, where the desktop has a clipboard manager that takes
   it over.
+- For gadget authors: `clipboard::write` puts several formats of one copy
+  on the clipboard: text, HTML, RTF, files and a PNG image. Its marks
+  `own_write` and `concealed` keep the copy out of the clipboard history.
+  `clipboard::write_text` works as before.
 
 ### Changed
 
+- For gadget authors: the gadget API is at 0.17. A gadget built for 0.16
+  does not load: set `api = "0.17"` and build it again with
+  `cargo torchsnap build`.
+- For gadget authors: `Fakes::clipboard_writes` of the SDK's `testing`
+  module returns the writes with their formats and marks, not only texts.
 - The gadgets of Torchsnap have new ids that start with
   `app-torchsnap-`: `calculator` is now `app-torchsnap-calculator`, and
   the same goes for the other bundled gadgets, the gadgets built into

@@ -2,13 +2,26 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-use bindings::torchsnap::host::clipboard::{ClipboardError as Wit, Host};
-
 use super::super::test_support::{OP, edit_caps, failures, state_with_console};
 use super::*;
+use crate::bindings::torchsnap::host::clipboard::{ClipboardError as Wit, Host};
 use torchsnap_base::console::Collector;
+use torchsnap_base::console::testing::quiet_console;
+use torchsnap_gadget_manifest::test_support::gid;
 use torchsnap_gadget_services::caps::ClipboardCap;
 use torchsnap_gadget_services::host_api::host::HostError;
+
+const BOUNDS_GADGET_WASM: &[u8] =
+    include_bytes!("../../../tests/fixtures/bounds-gadget/bounds_gadget.wasm");
+
+const NO_MARKS: wit::WriteMarks = wit::WriteMarks {
+    own_write: false,
+    concealed: false,
+};
+
+fn a_text() -> Vec<wit::ClipContent> {
+    vec![wit::ClipContent::Text("text".into())]
+}
 
 fn state_whose_clipboard_fails(collector: &Collector) -> GadgetState {
     let mut state = state_with_console(collector);
@@ -28,7 +41,7 @@ fn a_failed_write_reaches_the_gadget_as_before_and_the_host_keeps_the_chain() {
     let mut state = state_whose_clipboard_fails(&collector);
 
     let error = state
-        .write_text("text".into())
+        .write(a_text(), NO_MARKS)
         .expect_err("the backend fails");
 
     let Wit::Other(message) = error else {
@@ -39,7 +52,7 @@ fn a_failed_write_reaches_the_gadget_as_before_and_the_host_keeps_the_chain() {
     assert_eq!(records.len(), 1);
     assert_eq!(
         records[0].message,
-        "write_text failed: clipboard backend failure: write to the clipboard: pasteboard busy"
+        "write failed: clipboard backend failure: write to the clipboard: pasteboard busy"
     );
     assert_eq!(records[0].gadget.as_deref(), Some("test-gadget"));
     assert_eq!(records[0].op, Some(OP));
@@ -55,7 +68,7 @@ fn a_write_that_succeeds_leaves_no_failure_record() {
         }))));
     });
 
-    state.write_text("text".into()).expect("the write works");
+    state.write(a_text(), NO_MARKS).expect("the write works");
 
     assert!(failures(&collector, "gadget.cap.clipboard").is_empty());
 }
@@ -66,7 +79,7 @@ fn a_failed_write_with_the_console_off_writes_nothing() {
     let mut state = state_whose_clipboard_fails(&collector);
 
     state
-        .write_text("text".into())
+        .write(a_text(), NO_MARKS)
         .expect_err("the backend fails");
 
     assert_eq!(collector.len(), 0);
@@ -81,4 +94,79 @@ fn a_clipboard_backend_failure_reaches_the_guest_as_other_with_its_guest_message
 
     assert!(matches!(Wit::from(error), Wit::Other(text) if text == message));
     assert_eq!(message, "write to clipboard: pasteboard busy");
+}
+
+/// The `clip-write` probe of the fixture writes every format, with its
+/// payload as the path of the file.
+#[test]
+fn a_guest_writes_every_format_with_both_marks_and_reads_the_refusal() {
+    let (written, writes) = std::sync::mpsc::channel();
+    let written = std::sync::Mutex::new(written);
+    let mut state = GadgetState::default_for_test();
+    edit_caps(&mut state, |caps| {
+        caps.clipboard = Some(std::sync::Arc::new(ClipboardCap::new(Box::new(
+            move |contents, marks| {
+                written
+                    .lock()
+                    .expect("not poisoned")
+                    .send((contents, marks.clone()))
+                    .expect("the test reads the writes");
+                Ok(())
+            },
+        ))));
+    });
+    let runtime = crate::runtime::WasmRuntime::with_limits(
+        crate::runtime::Compiler::InProcess,
+        crate::runtime::limits::GuestLimits::default(),
+    )
+    .expect("runtime construction succeeds");
+    let component = runtime.compile_shared(BOUNDS_GADGET_WASM);
+    let instance = runtime
+        .instantiate(
+            &gid("bounds-gadget"),
+            &component,
+            &quiet_console(),
+            state.caps().clone(),
+        )
+        .expect("instantiate the bounds fixture");
+
+    let refusal = instance
+        .probe("clip-write", "a.txt")
+        .expect("the update call succeeds")
+        .expect_err("a relative path is refused");
+    assert_eq!(refusal, "the path \"a.txt\" is not absolute");
+
+    instance
+        .probe("clip-write", "/a.txt")
+        .expect("the update call succeeds")
+        .expect("the host takes the write");
+    let expected = vec![
+        ClipContent::Text("bold".into()),
+        ClipContent::Html("<b>bold</b>".into()),
+        ClipContent::Rtf(r"{\rtf1 \b bold}".into()),
+        ClipContent::Files(vec!["/a.txt".into()]),
+        ClipContent::Image(b"\x89PNG\r\n\x1a\n".to_vec()),
+    ];
+    let marks = WriteMarks {
+        own_write: true,
+        concealed: true,
+    };
+    assert_eq!(writes.try_recv(), Ok((expected, marks)));
+    assert!(writes.try_recv().is_err(), "the refused write went nowhere");
+}
+
+#[test]
+fn each_mark_arrives_as_its_own() {
+    let own_write = wit::WriteMarks {
+        own_write: true,
+        ..NO_MARKS
+    };
+    assert_eq!(
+        WriteMarks::from(own_write),
+        WriteMarks {
+            own_write: true,
+            concealed: false,
+        }
+    );
+    assert_eq!(WriteMarks::from(NO_MARKS), WriteMarks::default());
 }

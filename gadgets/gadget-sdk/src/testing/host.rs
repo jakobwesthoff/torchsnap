@@ -196,19 +196,23 @@ pub mod logging {
 pub mod clipboard {
     pub use crate::torchsnap::host::clipboard::*;
 
-    use super::{not_faked, state};
+    use super::not_faked;
+    use super::state::{self, ClipboardWrite};
 
-    pub fn write_text(text: &str) -> Result<(), ClipboardError> {
+    pub fn write(contents: &[ClipContent], marks: WriteMarks) -> Result<(), ClipboardError> {
         state::with(|s| {
             if s.permissions.as_ref().is_some_and(|p| !p.clipboard) {
                 return Err(ClipboardError::Other(super::not_enabled("clipboard")));
             }
             if s.clipboard_fails {
                 return Err(ClipboardError::Other(not_faked(
-                    "clipboard.write-text (the test switched it to fail)",
+                    "clipboard.write (the test switched it to fail)",
                 )));
             }
-            s.clipboard.push(text.to_owned());
+            s.clipboard.push(ClipboardWrite {
+                contents: contents.iter().cloned().map(Into::into).collect(),
+                marks: marks.into(),
+            });
             Ok(())
         })
     }

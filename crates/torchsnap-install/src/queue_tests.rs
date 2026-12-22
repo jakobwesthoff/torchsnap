@@ -380,7 +380,7 @@ fn a_name_that_looks_like_an_installed_gadget_is_rejected_in_the_review() {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.16"
+            api = "0.17"
         "#;
     let (_src, archive) = write_archive(manifest, &[("gadget.wasm", b"fake wasm")]);
 
@@ -414,7 +414,7 @@ fn a_gadget_for_another_system_is_rejected_in_the_review() {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.16"
+            api = "0.17"
             platforms = ["{other}"]
         "#
     );
@@ -479,7 +479,7 @@ fn an_archive_without_its_component_fails_with_the_read_error() {
             version = "1.0.0"
             wasm = "gadget.wasm"
             icon = "heroicons:beaker"
-            api = "0.16"
+            api = "0.17"
             "#,
         &[],
     );

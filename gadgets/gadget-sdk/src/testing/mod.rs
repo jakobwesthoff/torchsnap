@@ -38,6 +38,7 @@ use std::path::Path;
 
 use torchsnap_gadget_ui::wire::TreeJson;
 
+use crate::clipboard::ClipContent;
 use crate::command::{CommandError, CommandResult};
 use crate::filesystem::PickError;
 use crate::http::{HttpError, HttpResponse, Request as HttpRequest};
@@ -76,7 +77,7 @@ pub use driver::*;
 pub use jobs::run_job;
 pub use session::{TestSession, open};
 use state::Held;
-pub use state::{ChosenFile, LogRecord, Opened, StartedRequest};
+pub use state::{ChosenFile, ClipboardWrite, LogRecord, Opened, StartedRequest};
 pub use torchsnap_gadget_ui_host::model::{Caps, validate_results};
 pub use torchsnap_gadget_ui_host::{FromWire, Root, index};
 
@@ -116,13 +117,23 @@ impl Fakes {
 
     // ---- clipboard ----------------------------------------
 
-    /// The last text written to the clipboard.
+    /// The text of the last write to the clipboard, or `None` if that
+    /// write had none.
     pub fn clipboard_text(&self) -> Option<String> {
-        state::with(|s| s.clipboard.last().cloned())
+        state::with(|s| {
+            s.clipboard
+                .last()?
+                .contents
+                .iter()
+                .find_map(|content| match content {
+                    ClipContent::Text(text) => Some(text.clone()),
+                    _ => None,
+                })
+        })
     }
 
-    /// Every text written to the clipboard, oldest first.
-    pub fn clipboard_writes(&self) -> Vec<String> {
+    /// Every write to the clipboard, oldest first.
+    pub fn clipboard_writes(&self) -> Vec<ClipboardWrite> {
         state::with(|s| s.clipboard.clone())
     }
 
@@ -397,7 +408,7 @@ impl Fakes {
     }
 }
 
-/// The last text the gadget wrote to the clipboard fake.
+/// The text of the gadget's last write to the clipboard fake.
 pub fn clipboard_text() -> Option<String> {
     Fakes::current().clipboard_text()
 }

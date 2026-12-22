@@ -6,6 +6,10 @@ Date: 2026-12-22
 
 Accepted
 
+Amends [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
+
+Amends [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
+
 Amends [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
 Amends [69. Name the systems a gadget runs on in a platforms key of the manifest and cut the gadget API at 0.16](0069-name-the-systems-a-gadget-runs-on-in-a-platforms-key-of-the-manifest-and-cut-the-gadget-api-at-0-16.md)
@@ -54,6 +58,15 @@ recorded.
 only one that did, so `register_builtin_gadgets` registers every built-in
 gadget on every system. The manifest key `platforms` of ADR 69 stays.
 
+**Gadget API 0.17.** The interface `clipboard` of `torchsnap:host` has one
+function, `write`, in place of `write-text`. It takes a list of contents
+(text, HTML, RTF, absolute file paths, a PNG image), each format at most
+once, and the marks `own-write` and `concealed`. The host refuses an image
+that is no PNG and a relative path. It does not check for a format given
+twice. The SDK keeps `clipboard::write_text` for a plain text without marks.
+Gadgets still cannot read the clipboard. The new function takes both
+packages from 0.16 to 0.17.
+
 **The hand-off** runs once, while the app quits, for one second at most.
 
 **A new schema for the history.** The migration drops the old tables, so the
@@ -61,6 +74,8 @@ history starts empty once.
 
 ## Consequences
 
+- A gadget built for the gadget API 0.16 does not load until it is built
+  again with `api = "0.17"`.
 - After the update the history records copies on Linux too.
 - On GNOME without any X display, Torchsnap has no clipboard service.
 - On Wayland compositors without data-control, such as GNOME's, the watch

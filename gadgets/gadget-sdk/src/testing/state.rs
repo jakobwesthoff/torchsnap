@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use torchsnap_gadget_ui::wire::TreeJson;
 
+use crate::clipboard::{ClipContent, WriteMarks};
 use crate::command::CommandOptions;
 use crate::http::Request as HttpRequest;
 use crate::logging::{Field, Level};
@@ -34,6 +35,14 @@ pub struct LogRecord {
     pub message: String,
     pub fields: Vec<Field>,
     pub duration: Option<u64>,
+}
+
+/// One write the clipboard fake recorded.
+#[non_exhaustive]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipboardWrite {
+    pub contents: Vec<ClipContent>,
+    pub marks: WriteMarks,
 }
 
 /// One call the opener fake recorded.
@@ -158,7 +167,7 @@ pub(crate) struct State {
     /// Set when a manifest is loaded. Without one, nothing is known
     /// about the gadget and no service is limited.
     pub permissions: Option<Permissions>,
-    pub clipboard: Vec<String>,
+    pub clipboard: Vec<ClipboardWrite>,
     pub clipboard_fails: bool,
     pub opened: Vec<Opened>,
     pub opener_fails: bool,

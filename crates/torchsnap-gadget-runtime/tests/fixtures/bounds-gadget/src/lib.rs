@@ -25,9 +25,14 @@ use exports::torchsnap::gadget::gadget_events::{GadgetEvent, GadgetUpdate, Guest
 use torchsnap::gadget::catalog::publish;
 use torchsnap::gadget::tree::Tree;
 use torchsnap::gadget::ui_types::Effect;
-use torchsnap::host::clipboard;
+use torchsnap::host::clipboard::{self, ClipContent, WriteMarks};
 
 const MIB: usize = 1024 * 1024;
+
+const NO_MARKS: WriteMarks = WriteMarks {
+    own_write: false,
+    concealed: false,
+};
 
 /// Whether `enable()` computes forever, armed by a settings change.
 static LOOP_ENABLE: AtomicBool = AtomicBool::new(false);
@@ -117,9 +122,9 @@ impl QueryGuest for BoundsGadget {
             "clip-loop" => {
                 // Each write is a host call that returns at once, but the
                 // host copies the text out of the guest first.
-                let text = "c".repeat(8 * MIB);
+                let text = [ClipContent::Text("c".repeat(8 * MIB))];
                 loop {
-                    let _ = black_box(clipboard::write_text(&text));
+                    let _ = black_box(clipboard::write(&text, NO_MARKS));
                 }
             }
             "grow" => {
@@ -140,9 +145,9 @@ impl QueryGuest for BoundsGadget {
             "bulk" => rows(1_500, 64 * 1024, "b"),
             "fill30" => rows(1, 30 * MIB, "f"),
             "clip2" => {
-                let text = "c".repeat(30 * MIB);
-                let _ = black_box(clipboard::write_text(&text));
-                let _ = black_box(clipboard::write_text(&text));
+                let text = [ClipContent::Text("c".repeat(30 * MIB))];
+                let _ = black_box(clipboard::write(&text, NO_MARKS));
+                let _ = black_box(clipboard::write(&text, NO_MARKS));
                 nothing()
             }
             _ => nothing(),
@@ -153,11 +158,27 @@ impl QueryGuest for BoundsGadget {
 /// A test's probe. The host's tests send `<method>\n<payload>` as an
 /// action and read `Ok` as one `show-message` effect and `Err` as the
 /// update's error.
-fn probe(method: String, _payload: String) -> Result<String, String> {
+fn probe(method: String, payload: String) -> Result<String, String> {
     if method == "loop" {
         loop {
             black_box(0u64);
         }
+    }
+    if method == "clip-write" {
+        let contents = [
+            ClipContent::Text("bold".to_owned()),
+            ClipContent::Html("<b>bold</b>".to_owned()),
+            ClipContent::Rtf(r"{\rtf1 \b bold}".to_owned()),
+            ClipContent::Files(vec![payload]),
+            ClipContent::Image(b"\x89PNG\r\n\x1a\n".to_vec()),
+        ];
+        let marks = WriteMarks {
+            own_write: true,
+            concealed: true,
+        };
+        clipboard::write(&contents, marks).map_err(|error| match error {
+            clipboard::ClipboardError::Denied(why) | clipboard::ClipboardError::Other(why) => why,
+        })?;
     }
     Ok(String::new())
 }

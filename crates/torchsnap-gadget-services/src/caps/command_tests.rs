@@ -986,7 +986,7 @@ fn env_cap(root: &std::path::Path, declaration: &str) -> CommandCap {
             version = "0.1.0"
             wasm = "env.wasm"
             icon = "heroicons:beaker"
-            api = "0.16"
+            api = "0.17"
             [[permissions.command]]
             binary = "/usr/bin/env"
             [permissions.command.env]
@@ -1143,7 +1143,7 @@ fn echo_path_cap(root: &std::path::Path) -> CommandCap {
             version = "0.1.0"
             wasm = "echo.wasm"
             icon = "heroicons:beaker"
-            api = "0.16"
+            api = "0.17"
             [[permissions.command]]
             binary = "/bin/echo"
             argv = [{ kind = "rest", constraint = { kind = "path-under", root = "${home}/projects" } }]
@@ -1233,7 +1233,7 @@ fn cap_from_rule(
             version = "0.1.0"
             wasm = "w.wasm"
             icon = "heroicons:beaker"
-            api = "0.16"
+            api = "0.17"
             [[permissions.command]]
             binary = "/bin/pwd"
             {body}

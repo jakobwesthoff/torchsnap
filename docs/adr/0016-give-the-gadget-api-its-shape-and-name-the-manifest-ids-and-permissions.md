@@ -20,6 +20,8 @@ Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget 
 
 Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
 
+Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
+
 ## Context
 
 The gadget API 0.10 had names and shapes that had to be settled before the first

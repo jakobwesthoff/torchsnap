@@ -10,28 +10,50 @@
 // exposed, see the `clipboard` interface doc in the WIT.
 // =========================================================
 
-use crate::bindings;
+use crate::bindings::torchsnap::host::clipboard as wit;
 use torchsnap_gadget_services::caps::ClipboardCapError;
 use torchsnap_gadget_services::host_api::clipboard::{ClipContent, WriteMarks};
 
 use super::super::GadgetState;
 
-impl From<ClipboardCapError> for bindings::torchsnap::host::clipboard::ClipboardError {
+impl From<ClipboardCapError> for wit::ClipboardError {
     fn from(e: ClipboardCapError) -> Self {
         Self::Other(e.guest_message())
     }
 }
 
-impl bindings::torchsnap::host::clipboard::Host for GadgetState {
-    fn write_text(
+impl From<wit::ClipContent> for ClipContent {
+    fn from(content: wit::ClipContent) -> Self {
+        match content {
+            wit::ClipContent::Text(text) => Self::Text(text),
+            wit::ClipContent::Html(html) => Self::Html(html),
+            wit::ClipContent::Rtf(rtf) => Self::Rtf(rtf),
+            wit::ClipContent::Files(paths) => {
+                Self::Files(paths.into_iter().map(Into::into).collect())
+            }
+            wit::ClipContent::Image(png) => Self::Image(png),
+        }
+    }
+}
+
+impl From<wit::WriteMarks> for WriteMarks {
+    fn from(marks: wit::WriteMarks) -> Self {
+        Self {
+            own_write: marks.own_write,
+            concealed: marks.concealed,
+        }
+    }
+}
+
+impl wit::Host for GadgetState {
+    fn write(
         &mut self,
-        text: String,
-    ) -> Result<(), bindings::torchsnap::host::clipboard::ClipboardError> {
-        let written = self
-            .caps()
-            .clipboard()
-            .write(vec![ClipContent::Text(text)], &WriteMarks::default());
-        self.logged("gadget.cap.clipboard", "write_text", written)
+        contents: Vec<wit::ClipContent>,
+        marks: wit::WriteMarks,
+    ) -> Result<(), wit::ClipboardError> {
+        let contents = contents.into_iter().map(Into::into).collect();
+        let written = self.caps().clipboard().write(contents, &marks.into());
+        self.logged("gadget.cap.clipboard", "write", written)
             .map_err(Into::into)
     }
 }

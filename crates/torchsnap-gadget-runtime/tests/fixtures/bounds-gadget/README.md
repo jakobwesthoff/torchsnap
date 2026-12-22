@@ -28,8 +28,10 @@ event with the command `loop` computes forever; one with `late` sleeps
 3 s and then answers `show-message("done")`, `rerun-query` and
 `open-settings`.
 
-The probe `loop` (the action `loop\n<payload>`) computes forever; every
-other probe answers an empty string. The tests send it on the instance;
+The probe `loop` (the action `loop\n<payload>`) computes forever. The
+probe `clip-write` writes every format to the clipboard with both marks,
+the payload as the path of the file, and answers the host's error. Every
+other probe answers an empty string. The tests send them on the instance;
 the call has a different time limit than `search`.
 
 `alias` builds `String`s that share one allocation, so a guest that returns
