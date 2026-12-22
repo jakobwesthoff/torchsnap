@@ -255,10 +255,10 @@
     },
     "box_left": 0.1309
   },
-  "banana-goggle-minion": {
+  "banana-goggles": {
     "alt": "Snappy armed with a banana -- LAUNCH! BA-NA-NA!",
     "nsfw": false,
-    "character": "banana-goggle-minion",
+    "character": "banana-goggles",
     "group": "Cartoons",
     "occasions": [],
     "ground_anchor": {
