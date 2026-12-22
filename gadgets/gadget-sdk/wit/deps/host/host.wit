@@ -66,6 +66,9 @@ interface logging {
 /// Gadgets that need clipboard read should stay native or
 /// wait for an explicit, audited extension of this
 /// interface.
+///
+/// A gadget that imports it declares `clipboard = true` under
+/// `[permissions]`; without it the gadget is refused at load.
 interface clipboard {
   /// Error type for clipboard operations.
   variant clipboard-error {

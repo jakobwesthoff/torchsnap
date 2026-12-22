@@ -6,6 +6,9 @@
 //!
 //! Reading it is not offered: a gadget that could read the clipboard could
 //! read what the user copied in other apps.
+//!
+//! The manifest needs `clipboard = true` under `[permissions]`. Without it
+//! the host does not start the gadget.
 
 use crate::torchsnap::host::clipboard as wit;
 

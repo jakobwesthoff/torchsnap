@@ -4,6 +4,9 @@
 
 //! The host's values for the `${name}` variables of a manifest, for a
 //! gadget that builds the command arguments a `path-under` rule accepts.
+//!
+//! The manifest needs `path-resolver = true` under `[permissions]`. Without
+//! it the host does not start the gadget.
 
 use crate::torchsnap::host::path_resolver as wit;
 
