@@ -73,6 +73,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   equal score in the order the gadget answered with, also after a
   refresh. It sorted them by entry id. A selection the user moved stays
   on its row when a refresh puts rows above it.
+- On Linux, copying from a gadget works, such as an emoji or a result of
+  the calculator. It failed with an error before.
 
 ## [0.18.0-beta.2] - 2026-12-11
 

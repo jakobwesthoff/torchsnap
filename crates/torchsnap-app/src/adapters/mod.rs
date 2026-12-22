@@ -11,6 +11,8 @@
 )]
 
 pub mod bundle_swap;
+#[cfg(target_os = "linux")]
+pub mod clipboard;
 pub mod console;
 pub mod control_host;
 pub mod core;

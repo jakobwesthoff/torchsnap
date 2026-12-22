@@ -12,7 +12,7 @@ XWayland bridge, which is lossy at the edges. The fix is to read the
 Wayland data-control protocol directly when it is available, and fall back
 to X11 otherwise.
 
-The watcher is not on the must-have list of the first Linux release. The platform services `Clipboard` (`write_text`) and `ClipboardOrigin` (the marks of the content) are separate and also missing on Linux; the todo "Write the Linux clipboard service and the login item" covers it.
+The watcher is not on the must-have list of the first Linux release. The platform service `ClipboardOrigin` (the marks of the content) is separate and also missing on Linux; the todo "Read the clipboard marks and write the login item on Linux" covers it.
 
 ## Context
 
