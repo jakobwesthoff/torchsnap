@@ -225,7 +225,8 @@ vm ssh 'XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/u
 
 The control socket is off by default. Set `control_channel.enabled` to
 `true` in the same `settings.json` and restart. The socket is then
-`~/ts/profile/run/control.sock`; see `docs/control-api.md`.
+`~/ts/profile/run/control.sock`; see
+[Test instances](https://docs.torchsnap.app/control-api/#test-instances).
 The guest has `python3` but not `socat`.
 
 ## Removal

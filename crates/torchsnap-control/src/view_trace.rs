@@ -16,8 +16,9 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 /// A point on a gadget view's round trip. The wire name is the
-/// `snake_case` form; `docs/control-api.md` says where in the code each
-/// step is stamped.
+/// `snake_case` form;
+/// <https://docs.torchsnap.app/control-api/commands/#viewtrace> says what
+/// each step means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Step {

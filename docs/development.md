@@ -977,8 +977,8 @@ Most are for development and tests.
 | `TORCHSNAP_BANG_URL` | The URL `just asset-bang-data` downloads the bang database from. |
 | `TORCHSNAP_GPUI_SHOW` | Any value. The launcher shows 300 ms after it is set up. |
 | `TORCHSNAP_GPUI_QUERY` | The text put into the search field after that first show. Only read together with `TORCHSNAP_GPUI_SHOW`. |
-| `TORCHSNAP_PROFILE_DIR` | An absolute path. Settings, data, cache and logs of the instance live below it. See [Test instances](control-api.md#test-instances). |
-| `TORCHSNAP_TEST_INSTANCE` | Turns the control API on without a setting and registers no global shortcut. Refused without `TORCHSNAP_PROFILE_DIR`. |
+| `TORCHSNAP_PROFILE_DIR` | An absolute path. Settings, data, cache and logs of the instance live below it. See [Test instances](https://docs.torchsnap.app/control-api/#test-instances). |
+| `TORCHSNAP_TEST_INSTANCE` | Turns the control API and its view trace on without a setting and registers no global shortcut. Refused without `TORCHSNAP_PROFILE_DIR`. |
 | `TORCHSNAP_UPDATE_FEED` | An https URL the updater reads instead of the release feed. |
 | `TORCHSNAP_UPDATE_INTERVAL` | Seconds between two automatic update checks, instead of 24 hours. |
 | `TORCHSNAP_UPDATE_PUBKEY` | Only in a build with the `test-update-trust` feature: the public key the updater trusts instead of the release key. |
@@ -1242,7 +1242,7 @@ The control channel lets a test drive a running app from outside, such
 as showing the launcher, opening a window or taking a screenshot of one.
 The tests in `crates/torchsnap-app/tests/control.rs` use it against the
 built app, on a throw-away profile (see
-[Test instances](control-api.md#test-instances)).
+[Test instances](https://docs.torchsnap.app/control-api/#test-instances)).
 
 These tests are ignored, so `cargo test --workspace` and `just test`
 leave them out. `just test-control` runs them. We recommend a run when
@@ -1284,7 +1284,7 @@ gadget code would also need the entitlements in
 builds, so sign it again after each `just bundle`.
 
 To record, start the copy as a test instance (see
-[Test instances](control-api.md#test-instances)). Attach Instruments to
+[Test instances](https://docs.torchsnap.app/control-api/#test-instances)). Attach Instruments to
 its process by its pid. If you also have your everyday Torchsnap
 running, the process list shows both, and the pid tells them apart.
 While Instruments records, drive the instance over its control socket.

@@ -8,9 +8,9 @@
 #
 # Starts the GPUI binary as a test instance on a throw-away
 # profile (TORCHSNAP_PROFILE_DIR, TORCHSNAP_TEST_INSTANCE, see
-# docs/control-api.md), drives it over the control socket and
-# takes a `memsnap snapshot` (scope tree, phys_footprint of the
-# process and its descendants) at each phase.
+# https://docs.torchsnap.app/control-api/#test-instances), drives it
+# over the control socket and takes a `memsnap snapshot` (scope tree,
+# phys_footprint of the process and its descendants) at each phase.
 #
 # Window scenarios, one fresh instance each:
 #   idle               nothing open yet
@@ -23,8 +23,9 @@
 # empty or one colour (tools/png-check). The frontend's state says a
 # window is open even when it painted nothing, and a window that paints
 # nothing looks cheap in memory. The command needs an app built with the
-# `window-screenshot` feature (docs/control-api.md). The launcher
-# scenarios are not checked.
+# `window-screenshot` feature
+# (https://docs.torchsnap.app/control-api/commands/#windowscreenshot).
+# The launcher scenarios are not checked.
 #
 # Launcher scenarios, one fresh instance each, N cycles with a
 # snapshot at fixed cycle numbers:

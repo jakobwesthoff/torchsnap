@@ -10,7 +10,7 @@
 # 1. Builds the release bundle with `just bundle` (no DMG)
 # 2. Starts the app as a test instance on a throw-away profile
 #    (TORCHSNAP_PROFILE_DIR and TORCHSNAP_TEST_INSTANCE, see
-#    docs/control-api.md, "Test instances")
+#    https://docs.torchsnap.app/control-api/#test-instances)
 # 3. Waits for the control socket of that profile
 # 4. Cold phase, the first start on the fresh profile: samples
 #    the footprint for 62 s and takes a snapshot at 10 s and at

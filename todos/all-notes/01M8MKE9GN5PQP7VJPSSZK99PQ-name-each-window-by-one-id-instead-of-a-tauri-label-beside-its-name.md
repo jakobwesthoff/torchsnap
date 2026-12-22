@@ -25,7 +25,7 @@ label is kept for compatibility only, which is no reason to keep it.
   so `main`, `Launcher`, `launcher` and `LAUNCHER` all name one window.
 - Used by `shell/registry.rs` line 604 (the `windows` listing) and
   `adapters/control_host.rs` line 154; documented in
-  `docs/control-api.md` lines 250 to 271; pinned by
+  https://docs.torchsnap.app/control-api/commands/#windows; pinned by
   `crates/torchsnap-app/tests/control.rs` (lines 344 to 454 use `main`).
 - On the side, in the same registry: `created` and `counted`
   (`shell/registry.rs` lines 72 to 76, 329 to 330) feed `created_count`
@@ -43,7 +43,8 @@ the launcher is "main".
 
 One lowercase id per window, the same in the listing and in requests:
 `launcher`, `settings`, `console`, `update`, `welcome`. `from_name` does
-an exact match. Update `docs/control-api.md` and the control tests.
+an exact match. Update the docs site page `control-api/commands.mdx`
+(torchsnap-docs) and the control tests.
 Separately: drop `created`/`counted` and test the update window's reuse
 by its handle instead, or keep them if the control channel's status is
 meant to report them (it reports `shown_count` only today).

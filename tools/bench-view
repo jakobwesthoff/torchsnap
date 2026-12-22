@@ -8,7 +8,8 @@
 #
 # Types a query into a view, such as `:kiss` into the emoji picker, one
 # key after the other, and reads the steps the app recorded for each key
-# with the control method `view.trace` (docs/control-api.md). Every
+# with the control method `view.trace`
+# (https://docs.torchsnap.app/control-api/commands/#viewtrace). Every
 # number is a difference of two stamps on the app's own monotonic clock,
 # so the socket round trips of this script are in none of them. The
 # script polls only to learn when a key has settled.

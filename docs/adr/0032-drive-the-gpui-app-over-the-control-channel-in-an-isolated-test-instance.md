@@ -82,8 +82,9 @@ temporary directory so that one machine runs one at a time.
   screen when a test opens them. They take no global shortcut.
 - The binary of `just test-control` is not the release binary: it contains
   GPUI's test platform code.
-- `docs/control-api.md` documents the methods, the variables and the
-  socket takeover.
+- The [Control API](https://docs.torchsnap.app/control-api/) pages of
+  the docs site document the methods, the variables and the socket
+  takeover.
 - A control socket file that something deletes while the app runs stays
   gone until the app restarts or the control channel setting is switched
   off and on.

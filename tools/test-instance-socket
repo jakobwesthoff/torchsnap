@@ -7,9 +7,10 @@
 # test-instance-socket: where the control socket of a test instance lives
 #
 # Prints the control socket path of an app started with
-# TORCHSNAP_PROFILE_DIR=<profile> (docs/control-api.md, "Test
-# instances"). The benchmark tools wait on that path before they talk to
-# the instance. The rule is the one of `run_dir` in
+# TORCHSNAP_PROFILE_DIR=<profile>
+# (https://docs.torchsnap.app/control-api/#test-instances). The
+# benchmark tools wait on that path before they talk to the instance.
+# The rule is the one of `run_dir` in
 # crates/torchsnap-platform/src/unix/single_instance.rs, kept here once so
 # a change of the app's socket directory is a change of this file only: a
 # profile keeps its sockets in its `run/` directory.

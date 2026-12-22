@@ -26,10 +26,10 @@
 #
 # Every run starts its own instance of --app as a test instance on a
 # throw-away profile (TORCHSNAP_PROFILE_DIR and TORCHSNAP_TEST_INSTANCE,
-# docs/control-api.md, "Test instances"). It runs next to a Torchsnap in
-# use. The tool signals only the process it started and writes nothing
-# below the real profile; the throw-away profile and the socket
-# directory of the instance are removed when the run ends.
+# https://docs.torchsnap.app/control-api/#test-instances). It runs next
+# to a Torchsnap in use. The tool signals only the process it started
+# and writes nothing below the real profile; the throw-away profile and
+# the socket directory of the instance are removed when the run ends.
 #
 # A `.app` bundle is started through its executable,
 # `Contents/MacOS/<process name>`, because `open` passes no environment

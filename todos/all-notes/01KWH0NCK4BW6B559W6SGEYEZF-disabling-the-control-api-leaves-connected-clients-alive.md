@@ -5,7 +5,7 @@ component: backend
 ---
 # Disabling the Control API leaves connected clients alive
 
-Turning the Control API off in Settings closes the listening socket, but clients that are already connected keep a working session. `docs/control-api.md` promises that turning the toggle off "closes the socket and disconnects all clients", so the documented contract is not met today.
+Turning the Control API off in Settings closes the listening socket, but clients that are already connected keep a working session. The docs site (https://docs.torchsnap.app/control-api/#enabling-the-control-api) promises that turning the toggle off "closes the socket and disconnects all clients", so the documented contract is not met today.
 
 ## Problem
 
@@ -29,7 +29,7 @@ Unlinking the socket path does not close Unix stream file descriptors that were 
 ## Impact
 
 - Turning the Control API off in Settings does not revoke access for clients that are already connected. Only new connections are prevented. A long-lived automation client keeps driving the launcher after the user disabled the feature.
-- The behavior contradicts the documented contract in `docs/control-api.md`.
+- The behavior contradicts the documented contract on the docs site (https://docs.torchsnap.app/control-api/).
 - This is a same-user local socket, so it is a correctness and lifecycle bug rather than a privilege issue. Still, "disable" silently not disabling is surprising.
 
 ## Suggested fix
