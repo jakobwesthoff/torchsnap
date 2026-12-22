@@ -380,6 +380,7 @@ impl Owner {
     /// selection another client owns by now, is done at once.
     fn start_hand_off(&mut self, shared: &OwnerShared) -> Result<(), ConnectionError> {
         let Some(stored) = &self.stored else {
+            log::debug!("no hand-off: the owner holds no clipboard content");
             shared.report(Ok(()));
             return Ok(());
         };
@@ -389,6 +390,7 @@ impl Owner {
                 .reply(),
         )?;
         if !owner.is_ok_and(|owner| owner.owner == self.window) {
+            log::debug!("no hand-off: another client took the clipboard");
             shared.report(Ok(()));
             return Ok(());
         }
@@ -448,6 +450,8 @@ impl Owner {
                 self.hand_off_waiting = false;
                 if notify.property == x11rb::NONE {
                     log::warn!("the clipboard manager did not save the clipboard");
+                } else {
+                    log::debug!("the clipboard manager saved the clipboard");
                 }
                 shared.report(Ok(()));
             }

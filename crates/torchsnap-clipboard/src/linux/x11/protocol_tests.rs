@@ -177,7 +177,7 @@ fn a_window_of_this_process_is_taken_over() {
 fn without_a_manager_nothing_is_handed_off() {
     assert_eq!(
         hand_off_step(NONE, OWN_WINDOW, Some(OWN_WINDOW), no_pid_asked, THIS_PID),
-        HandOffStep::Nothing
+        HandOffStep::NoManager
     );
 }
 
@@ -185,7 +185,7 @@ fn without_a_manager_nothing_is_handed_off() {
 fn a_cleared_clipboard_is_not_handed_off() {
     assert_eq!(
         hand_off_step(MANAGER, NONE, Some(OWN_WINDOW), no_pid_asked, THIS_PID),
-        HandOffStep::Nothing
+        HandOffStep::NotOurs
     );
 }
 
@@ -199,11 +199,11 @@ fn another_process_or_an_unknown_pid_keeps_its_clipboard() {
             |_| Some(7),
             THIS_PID
         ),
-        HandOffStep::Nothing
+        HandOffStep::NotOurs
     );
     assert_eq!(
         hand_off_step(MANAGER, GPUI_WINDOW, Some(OWN_WINDOW), |_| None, THIS_PID),
-        HandOffStep::Nothing
+        HandOffStep::NotOurs
     );
 }
 

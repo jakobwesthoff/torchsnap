@@ -131,8 +131,10 @@ pub(crate) fn save_targets_property(meta: &MetaTargets, content_targets: &[Atom]
 /// What `hand_off` does, from the owners it found.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum HandOffStep {
-    /// No clipboard manager, or the clipboard is another process's.
-    Nothing,
+    /// No clipboard manager runs.
+    NoManager,
+    /// The clipboard has no owner, or another process's.
+    NotOurs,
     /// The owner thread holds the clipboard: hand it to the manager.
     HandOff,
     /// Another window of this process holds it, GPUI's: take its content
@@ -149,8 +151,11 @@ pub(crate) fn hand_off_step(
     owner_pid: impl FnOnce(Window) -> Option<u32>,
     this_pid: u32,
 ) -> HandOffStep {
-    if manager == NONE || clipboard_owner == NONE {
-        return HandOffStep::Nothing;
+    if manager == NONE {
+        return HandOffStep::NoManager;
+    }
+    if clipboard_owner == NONE {
+        return HandOffStep::NotOurs;
     }
     if own_window == Some(clipboard_owner) {
         return HandOffStep::HandOff;
@@ -158,7 +163,7 @@ pub(crate) fn hand_off_step(
     if owner_pid(clipboard_owner) == Some(this_pid) {
         HandOffStep::TakeOver
     } else {
-        HandOffStep::Nothing
+        HandOffStep::NotOurs
     }
 }
 

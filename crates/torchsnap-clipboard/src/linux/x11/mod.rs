@@ -117,8 +117,9 @@ impl X11Clipboard {
         let Some(thread) = owner.as_ref() else {
             return;
         };
-        if let Err(error) = thread.send(Command::HandOff, deadline) {
-            log::warn!("hand the clipboard to the clipboard manager: {error}");
+        match thread.send(Command::HandOff, deadline) {
+            Ok(()) => log::debug!("the hand-off to the clipboard manager ended"),
+            Err(error) => log::warn!("hand the clipboard to the clipboard manager: {error}"),
         }
     }
 
@@ -209,8 +210,12 @@ fn look_on(
         std::process::id(),
     );
     match step {
-        HandOffStep::Nothing => {
-            log::debug!("no clipboard manager, or the clipboard is not Torchsnap's to hand off");
+        HandOffStep::NoManager => {
+            log::debug!("no hand-off: no clipboard manager runs");
+            return Ok(Found::Nothing);
+        }
+        HandOffStep::NotOurs => {
+            log::debug!("no hand-off: the clipboard has no owner, or one outside this process");
             return Ok(Found::Nothing);
         }
         HandOffStep::HandOff => return Ok(Found::HandOff),
