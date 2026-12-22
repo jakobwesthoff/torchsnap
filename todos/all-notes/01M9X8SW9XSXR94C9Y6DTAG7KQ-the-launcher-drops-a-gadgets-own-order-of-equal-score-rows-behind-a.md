@@ -48,33 +48,35 @@ affected. `docs/Gadget-Architecture/03-search-pipeline.md` ("Prefix routing",
 "Sort comparator") describes the host's intent and the launcher's re-sort
 side by side.
 
-## Suggested fix
+## Fix
 
-Merge stably in the launcher. `apply_batch` sorts by score descending, then
-source, with a stable sort over the batches in arrival order, and drops the id
-key. Each batch already arrives ordered by the host: by `cmp_sort_key` without
-a prefix, by score alone behind one. Frecency is part of the score before the
-host sorts. So a search without a prefix keeps its order, the gadget's order
-behind a prefix stays, and a refresh, which replaces its batch in place, keeps
-it too.
+Decided on 2026-12-17: the launcher gives every entry its place when a
+batch arrives, a running batch number and the entry's index in that
+batch, and sorts by score descending, then gadget id, then batch number,
+then index. The host and its types stay as they are.
 
-The one change without a prefix: a catalog row and a query row of the same
-gadget with equal scores no longer tie-break by id. The catalog batch is the
-first message of such a search, so its rows come first.
+- Each batch already arrives ordered by the host: by `cmp_sort_key`
+  (score, gadget id, entry id) without a prefix, by score alone behind one.
+  Frecency is part of the score before the host sorts. Sorting by batch
+  number and index keeps that order, so a search without a prefix shows
+  the same order as today, and the gadget's order behind a prefix stays.
+- A refresh replaces its batch and keeps the batch's number.
+- The order stays total and explicit, so
+  `ListState::keep_entry_after_merge` keeps its binary search by
+  `compare_entries`.
+- The one change without a prefix: a catalog row and a query row of the
+  same gadget with equal scores no longer tie-break by entry id. The
+  catalog batch is the first message of such a search, so its rows come
+  first.
+- The emoji picker's order does not change: in the normal search it
+  answers without a prefix, and behind `:` its view orders the items
+  itself.
 
-`ListState::keep_entry_after_merge` finds the previous selection with a binary
-search by `compare_entries`; it has to find the row by source and id instead.
 `compare_entries` is also used in
 `crates/torchsnap-app/src/windows/launcher/screenshots/docs_gallery_tests.rs`.
 The two pinning tests are rewritten to feed batches in the host's order.
 `docs/Gadget-Architecture/03-search-pipeline.md`, "Sort comparator", changes
-with it.
-
-Alternatives considered: give each row its index in the batch and sort by
-score, source and index (same result, a new field on both `SourcedEntry`
-types); or pass `matched_prefix` to the launcher and skip the re-sort for a
-prefixed batch (`Refreshed` would need the flag too, and the launcher gets two
-sort paths).
+with it, or the host internals doc that replaces it.
 
 ## Done when
 
