@@ -150,7 +150,7 @@ Each step checks what the earlier ones left, so run them in this order.
 9. **Publish the docs and the website.** In torchsnap-docs and in
    torchsnap-web, fast-forward `main` to `next` and push `main`. That
    deploys docs.torchsnap.app and torchsnap.app. Each repository's README
-   has a "Releasing" section with the details.
+   has a "Publishing" section with the details.
 10. **Check the feed.** Once the deploy is done,
     `https://torchsnap.app/updates/latest.json` should name the new
     version. GitHub Pages sends it with `cache-control: max-age=600`, so
