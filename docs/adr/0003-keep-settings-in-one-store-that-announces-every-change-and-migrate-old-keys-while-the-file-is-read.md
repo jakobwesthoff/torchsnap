@@ -10,6 +10,8 @@ Amended by [33. Build the UI in GPUI and split the host into crates with a fixed
 
 Amended by [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
 
+Amended by [72. Give the gadgets of Torchsnap ids under its domain and move their state to the new ids once at start](0072-give-the-gadgets-of-torchsnap-ids-under-its-domain-and-move-their-state-to-the-new-ids-once-at-start.md)
+
 ## Context
 
 Settings changed in one window, such as the global shortcut, must reach the
