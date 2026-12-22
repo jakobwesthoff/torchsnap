@@ -548,6 +548,173 @@ keep the WIT's names.
 
 ## The log file
 
+Torchsnap's records go to two places: the developer console, which shows
+them while it is on, and the log file `torchsnap.log` of a release build.
+Gadgets, the gadget runtime and the rest of the app all write into one
+collector, `Collector` in `torchsnap_base::console`. This part explains how
+a record gets there and what happens to it, so you know where to look when
+you add a record or change how one is written.
+
+### How a record reaches the collector
+
+There are three ways in, one per kind of writer:
+
+- The gadget runtime and the host crates write through a `Log` handle.
+  `Log::for_gadget(id)` gives a handle that puts the gadget on each record,
+  and the `record!` macro formats nothing while nobody takes the record.
+- The app, UI and platform crates, and GPUI, use the `log` crate. The app's
+  logger in `crates/torchsnap-app/src/log.rs` is the one `log`
+  implementation of the process. It hands records to the collector through
+  `record_log` and writes them to stderr and to the file.
+- Gadgets write through the WIT `logging` import, which ends in
+  `Collector::record_guest`. The host adds the gadget's id and the
+  operation of the running call, so a gadget passes no ids.
+
+Writing a record takes one lock for as long as it takes to push a pointer
+into the ring. It does no I/O, calls no gadget and waits for no reader, so
+any thread may write, the main thread included.
+
+The ring exists only while the console is on (`dev_console.enabled`, off by
+default). With the console off, the collector holds no buffer and takes no
+record. `settings::console_start::start(store, notifier)` builds the
+collector from the stored setting and follows it from then on. Call it
+before anything that can log, so that a start with the console on holds the
+records of the start itself.
+
+The console reads through a `Subscription`, which is only a position in the
+ring. Its first read returns what the ring holds and later reads return what
+came after, both from the same read under the same lock, so nothing falls
+between them and nothing comes twice. A slow reader costs nothing but its own
+count of missed records.
+
+### What a record holds
+
+A record is flat and reads on its own. It has a sequence number, a time, a
+level, an origin (`Host` or `Guest`), an optional gadget id, a target, a
+message, typed fields, an optional duration, an optional operation id, its
+threads and its details. The origin says who wrote the record and the gadget
+id says which gadget it is about, so a host record about a gadget has both.
+The target is a dotted name such as `gadget.load` for records written through
+a handle, and the module path for records from the `log` macros.
+
+There are no spans and no parent links. Something that takes time is an
+`Operation` (`log.op("target")`): it collects fields with `field`, times
+steps with `time` and `try_time`, and writes exactly one record when it
+ends. `finish` writes Info with the duration and the fields, `fail` writes
+Error with the error chain, and an operation dropped without either writes
+Warn. Records written while it runs carry its id. While the collector takes
+nothing, an operation reads no clock and takes no id.
+
+A watchdog looks at the open operations once a second. One that has been
+open for 5 s gets one Warn record that says it is still running. It tracks
+at most 256 open operations. With a log file it also watches operations
+that started while the console was off, so a call that hangs leaves its
+line in the file.
+
+The collector caps what it holds: a message at 4 KiB, a field key at 64
+bytes and a text value at 512 bytes, keeping head and tail of what it cuts.
+A record has no limit on its field count. A record larger than the ring's
+byte budget loses its last fields and ends with `fields_left_out=<count>`.
+
+Details are named, multi-line texts that the row does not show and a copy
+of the record includes: at most 4 per record, a name of up to 32 bytes and a
+text of up to 64 KiB. The stack of an error or a warning is one, named
+`stack`. It is captured when the record is written and turned into text only
+when somebody reads it. A host record captures one while the console
+collects, and also with the console off when the log file takes the record.
+A record about a gadget captures one for the console only. Each writer
+captures at most 20 stacks a second for errors and 5 for warnings.
+
+### Which records go where
+
+The app's logger applies a threshold per destination, by the record's
+target:
+
+| Destination | Torchsnap's crates (`torchsnap*`) | Other crates |
+|---|---|---|
+| Console, while it is on | every level | warn and up |
+| Log file, release builds | the level `log_file.level` chooses | warn and up, or the chosen level when it is stricter |
+| stderr, debug builds | info and up | warn and up |
+
+Gadget records follow the same idea. In a debug build, a gadget's records
+from info up also go to stderr as `torchsnap <LEVEL> gadget:<id>:
+<message>`, without fields or duration. That is why the WIT `enabled`
+answers yes for info and up in a debug build even with the console off.
+
+### The file writer
+
+`crates/torchsnap-app/src/file_log.rs` has two parts. `LogFile` does the
+I/O: it creates the directory and the file with the first line, rotates at
+5 MiB and opens files without following a symbolic link at the last
+component. A rotation only renames files. The writer compresses the file
+that was `.1` in chunks of 64 KiB and looks at its queue between two chunks,
+so a line never waits for a whole compression. `FileSink` puts the file
+behind a queue of 256 lines and a writer thread. The logger runs on every
+thread, the main thread included, and a stalled disk must not stall the UI,
+so a full queue drops the new line.
+
+The line of an error, and of a warning from Torchsnap's own crates, ends
+with `stack=` and the frames of the code that wrote it, joined by ` | `. A
+line takes at most 40 frames and 8 KiB of them, cut at whole frames. The
+writer thread resolves the frames. Records about a gadget carry no stack,
+as a gadget can provoke them at will. Over 60 s the file takes at most
+960 KiB of stack text for errors and 320 KiB for warnings, counted apart so
+a burst of warnings cannot use up what errors need. Over its share, a line
+goes in without its stack and one note says so.
+
+`stack=` is always the last field, and frames contain `=`. A message can
+contain ` stack=` too, so a tool that reads the file splits a line at the
+last occurrence (`rsplit_once(" stack=")`).
+
+### Crash reports
+
+The panic hook in `crates/torchsnap-app/src/crash.rs` logs every panic as
+an error record, `panic: <message> (<location>)`, with the stack of the
+panicking thread on its file line. A panic that ends the process also
+writes `crash.log` next to the log file, debug builds included. Only the
+last crash is kept.
+
+The hook runs before a panic unwinds, so it cannot see a `catch_unwind`
+further up. It sorts panics by where they happen:
+
+- Inside `torchsnap_base::panics::recovering`, the scope of code that
+  catches panics on purpose (the delivery of a settings change to a
+  gadget), a panic counts as recovered. So does a panic on a thread of
+  core's tokio runtime, which catches the panics of its tasks.
+- A second panic while the first one unwinds inside such a scope (a
+  destructor that panics) ends the process, so it counts as a crash.
+- Every other panic is a crash: on the main thread, on GPUI's executor
+  threads and on any thread the hook does not know.
+
+A recovered panic writes no `crash.log`, so it neither reports a crash nor
+replaces the report of an earlier one. The hook remembers the last three
+panics of the process, and a crash report lists them under `panics before
+this one:`, since a recovered panic is often the cause of the crash that
+follows.
+
+> [!NOTE]
+> A panic that aborts the process on a runtime thread anyway, for example
+> one that cannot unwind out of an `extern "C"` frame, is reported as
+> recovered. The hook cannot tell it apart, so `crash.log` is not written
+> and the cause is in the log file.
+
+The next console window that opens after a crash shows one Error record,
+target `app.crash`, with the path of the report. The console reads the
+`message:` line of `crash.log` for it, so the report keeps its key names. A
+marker `crash.seen` next to the report keeps the note from showing twice.
+While the console is off, the note waits.
+
+### Records worth knowing
+
+Every mascot draw of the launcher writes one Debug record with the target
+`torchsnap_app::mascot`. Its fields say why the launcher shows this
+costume: `pool` and `share`, `character` and `variant`, `occasions` (the
+conditions that held), `recent` and `excluded` (the characters left out as
+recently shown) and `decode_ms`. Filter the console for `mascot` to see
+them.
+
+### Rules for a new record
+
 What reaches the log file, `torchsnap.log`, follows a few rules
 (ADR 0040). They matter whenever you write a log record.
 

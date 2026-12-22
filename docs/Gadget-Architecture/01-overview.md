@@ -495,8 +495,10 @@ setting `dev_console.enabled` is off, which is the default. A release
 build also writes records from the level of the setting `log_file.level`
 (`warn` by default), with their fields,
 durations and stacks, to `torchsnap.log` in the log directory (`~/Library/Logs/Torchsnap/` on macOS), and a panic that ends the process
-writes `crash.log` to the same directory. [`docs/api/logging-system.md`](../api/logging-system.md)
-has the record model, the host events, the limits and the file formats.
+writes `crash.log` to the same directory. [The log file](../development.md#the-log-file)
+has the record model, the limits and the file formats, and the docs site's
+[Developer Tools](https://docs.torchsnap.app/development/devtools/) page
+lists the host events.
 
 ## SDK ergonomics
 
