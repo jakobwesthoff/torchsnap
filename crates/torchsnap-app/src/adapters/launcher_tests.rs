@@ -744,7 +744,7 @@ use torchsnap_gadget_services::network::website_metadata::WebsiteMetadataService
 struct CommandGadget;
 
 impl ErasedSearch for CommandGadget {
-    fn entries(&self) -> Vec<CatalogEntry> {
+    fn entries(&self) -> Arc<[CatalogEntry]> {
         ["fail", "pass"]
             .into_iter()
             .map(|command| CatalogEntry {

@@ -2,7 +2,6 @@
 title: "Measure the catalog search at larger sizes before raising its limit"
 kind: investigation
 component: gadget-host
-status: blocked
 origin: discussion
 tags: [performance, api-design]
 ---
@@ -58,7 +57,3 @@ of its own.
    `validate_catalog` and the SDK's test fakes on the new caps; the WIT
    doc comment that names 512; docs in this repository and in
    torchsnap-docs; a new ADR that amends ADR 46.
-
-## Relations
-
-- Depends on: [Match catalog entries with ui::Matcher instead of the host's own nucleo code](01M9X8SWCBDF128Q3MZEQRFBSH-match-catalog-entries-with-ui-matcher-instead-of-the-hosts-own-nucleo.md)

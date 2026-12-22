@@ -194,8 +194,8 @@ leaves the previous entries in place and writes a `gadget.catalog` warn
 record; it never traps the call. `publish` answers with a
 `publish-outcome`: `accepted` (the host took the catalog) and `reason`
 (why the host refused it, `none` when it took it).
-Native gadgets return `Vec<CatalogEntry>` from
-`entries()`.
+Native gadgets return their entries from `entries()`; the host reads
+every catalog as a shared slice, `Arc<[CatalogEntry]>`.
 
 The host matches every entry with `ui::Matcher`: the title and each
 keyword score on their own and the best wins, and when none holds every

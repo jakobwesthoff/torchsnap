@@ -213,6 +213,29 @@ fn catalog_commands_are_encoded_as_json() {
 }
 
 #[test]
+fn a_catalog_drops_the_entries_whose_command_does_not_encode() {
+    let catalog_entry = |id: &str, actions| CatalogEntry {
+        id: ItemId::new(id),
+        title: id.to_owned(),
+        subtitle: None,
+        icon: None,
+        keywords: Vec::new(),
+        actions,
+    };
+    let catalog = encode_catalog(vec![
+        catalog_entry("bad", EntryActions::new().primary("Run", Unencodable)),
+        catalog_entry("good", EntryActions::new()),
+    ]);
+    let ids: Vec<&str> = catalog.iter().map(|e| e.id.as_str()).collect();
+    assert_eq!(ids, ["good"]);
+}
+
+#[test]
+fn a_gadget_without_a_catalog_lists_no_entries() {
+    assert!(ErasedSearch::entries(&PlainGadget).is_empty());
+}
+
+#[test]
 fn search_results_encode_the_commands_of_their_actions() {
     let Some(GadgetResponse::Results(results)) = ErasedSearch::search(&TypedGadget, "abc", None)
     else {

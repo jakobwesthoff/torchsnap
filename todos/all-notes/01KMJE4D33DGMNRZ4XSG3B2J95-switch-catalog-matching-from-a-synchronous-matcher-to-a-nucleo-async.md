@@ -33,8 +33,12 @@ injected when a gadget publishes, not re-read per query.
 
 When keystroke-to-result latency becomes noticeable, or a measurement
 shows that the per-keystroke match over the app launcher's catalog costs
-more than a frame. Nobody has measured it yet; `tools/bench-speed` is
-the place to start.
+more than a frame. Measured in-process on 2026-12-17, release build on
+the Linux development machine, one `search_catalogs_static` over an app
+launcher catalog of 240 apps with keywords: 64 µs median for `Safari`,
+198 µs for `set` (54 hits), 418 µs for `s` (176 hits), with
+`ui::Matcher` and the shared catalog slice. The cost grows with
+the hits, which the host copies into results; a frame is 16 ms.
 
 ## Proposal
 

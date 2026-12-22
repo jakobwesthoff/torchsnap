@@ -257,7 +257,9 @@ fn an_app_opens_by_its_id_through_the_discovery_within_the_open_wait() {
 
     let before = Instant::now();
     gadget
-        .execute(Command::Open("org.gnome.Calculator.desktop".into()))
+        .execute(&encoded(Command::Open(
+            "org.gnome.Calculator.desktop".into(),
+        )))
         .expect("the discovery launches it");
     let after = Instant::now();
 
@@ -275,7 +277,7 @@ fn a_refused_launch_names_the_step_and_shows_why() {
     let gadget = gadget_with(dir.path(), discovery);
 
     let open = gadget
-        .execute(Command::Open("/Applications/Gone.app".into()))
+        .execute(&encoded(Command::Open("/Applications/Gone.app".into())))
         .expect_err("the discovery refuses");
 
     assert_eq!(
@@ -297,7 +299,9 @@ fn an_app_is_revealed_at_its_path_within_the_open_wait() {
 
     let before = Instant::now();
     gadget
-        .execute(Command::Reveal("org.gnome.Calculator.desktop".into()))
+        .execute(&encoded(Command::Reveal(
+            "org.gnome.Calculator.desktop".into(),
+        )))
         .expect("the opener reveals it");
     let after = Instant::now();
 
@@ -321,7 +325,7 @@ fn a_refused_reveal_names_the_step_and_shows_what_the_host_reported() {
     gadget.enable().expect("discovery succeeds");
 
     let reveal = gadget
-        .execute(Command::Reveal("/Applications/Gone.app".into()))
+        .execute(&encoded(Command::Reveal("/Applications/Gone.app".into())))
         .expect_err("the opener refuses");
 
     assert_eq!(
@@ -339,7 +343,7 @@ fn an_app_the_last_discovery_did_not_list_is_not_revealed() {
     gadget.enable().expect("discovery succeeds");
 
     let reveal = gadget
-        .execute(Command::Reveal("/Applications/Gone.app".into()))
+        .execute(&encoded(Command::Reveal("/Applications/Gone.app".into())))
         .expect_err("not listed");
 
     assert_eq!(
@@ -363,6 +367,77 @@ fn an_apps_keywords_reach_its_entry() {
     assert_eq!(entries[0].keywords, ["Files", "folder"]);
 }
 
+/// `command` as an entry's action carries it.
+fn encoded(command: Command) -> String {
+    serde_json::to_string(&command).expect("a command of strings encodes")
+}
+
+#[test]
+fn an_entry_carries_its_apps_texts_and_actions() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _calls) = ScriptedDiscovery::new(vec![Ok(vec![app("Safari")])]);
+    let gadget = gadget_with(dir.path(), discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    let entries = gadget.entries();
+
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    assert_eq!(entry.title, "Safari");
+    assert_eq!(entry.subtitle.as_deref(), Some("/Applications/Safari.app"));
+    let actions = app_actions("/Applications/Safari.app")
+        .try_map(|command| Ok::<_, serde_json::Error>(encoded(command)))
+        .expect("the commands encode");
+    assert_eq!(entry.actions, actions);
+}
+
+#[test]
+fn an_app_without_an_icon_shows_the_rocket() {
+    let mut safari = app("Safari");
+    safari.icon_path = None;
+    assert_eq!(
+        catalog_entry(&safari).icon,
+        Some(Icon::HeroIcon("rocket-launch".into()))
+    );
+    safari.icon_path = Some("/icons/safari.webp".into());
+    assert_eq!(
+        catalog_entry(&safari).icon,
+        Some(Icon::AssetIcon("/icons/safari.webp".into()))
+    );
+}
+
+#[test]
+fn every_search_shares_the_catalog_until_a_discovery_replaces_it() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _) =
+        ScriptedDiscovery::new(vec![Ok(vec![app("One")]), Ok(vec![app("One"), app("New")])]);
+    let gadget = gadget_with(dir.path(), discovery);
+    gadget.enable().expect("discovery succeeds");
+
+    let first = gadget.entries();
+    assert!(Arc::ptr_eq(&first, &gadget.entries()));
+
+    rescan(&gadget);
+    let after = gadget.entries();
+    assert!(!Arc::ptr_eq(&first, &after));
+    assert_eq!(after.len(), 2);
+}
+
+#[test]
+fn a_command_that_does_not_decode_runs_nothing() {
+    let dir = tempfile::tempdir().expect("temporary directory can be created");
+    let (discovery, _calls) = ScriptedDiscovery::new(vec![]);
+    let launches = discovery.launches();
+    let gadget = gadget_with(dir.path(), discovery);
+
+    let error = gadget
+        .execute("{\"Launch\":\"Safari\"}")
+        .expect_err("no such command");
+
+    assert_eq!(error.to_string(), "command decode");
+    assert!(launches.lock().expect("launch lock").is_empty());
+}
+
 #[test]
 fn the_gadget_asks_the_opener_for_reveals_only() {
     let opener = AppLauncherGadget::cap_requests()
@@ -379,12 +454,13 @@ fn the_gadget_asks_the_opener_for_reveals_only() {
 /// The ids of the cached apps, read without triggering a refresh.
 fn cached_ids(gadget: &AppLauncherGadget) -> Vec<String> {
     let cache = gadget.cache.read().expect("app cache not poisoned");
-    cache.iter().map(|app| app.id.clone()).collect()
+    cache.apps.iter().map(|app| app.id.clone()).collect()
 }
 
 fn cached_icon_paths(gadget: &AppLauncherGadget) -> Vec<String> {
     let cache = gadget.cache.read().expect("app cache not poisoned");
     cache
+        .apps
         .iter()
         .filter_map(|app| app.icon_path.clone())
         .collect()
@@ -879,8 +955,8 @@ fn the_search_lists_what_a_rescan_found() {
     rescan(&gadget);
     let titles: Vec<String> = gadget
         .entries()
-        .into_iter()
-        .map(|entry| entry.title)
+        .iter()
+        .map(|entry| entry.title.clone())
         .collect();
 
     assert_eq!(titles, ["One", "New"]);

@@ -12,7 +12,7 @@ use torchsnap_base::settings::notifier::SettingsNotifier;
 use torchsnap_base::settings::{Durability, FileSettingsStore};
 use torchsnap_gadget_services::caps::CapRequest;
 use torchsnap_gadget_services::host_api::commands::types::{
-    Action, CatalogEntry, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
+    Action, EntryActions, InlineAnswer, InlineOffer, NativeOutcome, ViewRequest,
 };
 use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, GadgetShortcut};
 use torchsnap_gadget_services::host_api::host::testing::{PickBehaviour, RecordingHost};
@@ -25,10 +25,6 @@ struct ShortcutGadget {
 }
 
 impl ErasedSearch for ShortcutGadget {
-    fn entries(&self) -> Vec<CatalogEntry> {
-        vec![]
-    }
-
     fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
         None
     }

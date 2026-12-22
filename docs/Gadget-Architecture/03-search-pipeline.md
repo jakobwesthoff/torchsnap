@@ -99,9 +99,11 @@ to `spawn_blocking`. Inside the blocking task:
 - One `ui::Matcher` (`gadgets/gadget-ui/src/matcher.rs`) is built for
   the query, the matcher a gadget ranks its own rows with, so the
   catalog's scores and a gadget's sort together.
-- For each gadget, `entries()` is called: a native gadget returns its
-  list, a WASM gadget the list it published last (ADR 0046), without a
-  call into the guest.
+- For each gadget, `entries()` is called. It returns a shared slice
+  (`Arc<[CatalogEntry]>`): a native gadget's list, a WASM gadget's the
+  list it published last (ADR 0046), read without a call into the
+  guest. The app launcher keeps its list encoded and hands out the same
+  slice until a discovery replaces it.
 - Each entry's title is cleaned as the row draws it; a plain title is
   borrowed as it is. `Matcher::score` scores the title and each keyword
   on its own and takes the best; when none holds every word of the

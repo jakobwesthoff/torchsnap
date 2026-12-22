@@ -174,8 +174,8 @@ impl Gadget for MockGadget {
 }
 
 impl ErasedSearch for MockGadget {
-    fn entries(&self) -> Vec<CatalogEntry> {
-        self.catalog_entries.clone()
+    fn entries(&self) -> Arc<[CatalogEntry]> {
+        Arc::from(self.catalog_entries.as_slice())
     }
 
     fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {

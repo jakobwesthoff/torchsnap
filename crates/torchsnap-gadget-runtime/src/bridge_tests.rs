@@ -4017,8 +4017,8 @@ fn a_disable_cuts_a_looping_direct_search_once_the_idle_wait_is_over() {
 /// The ids of the entries `bridge` answers the catalog search with.
 fn catalog_ids(bridge: &WasmGadgetBridge) -> Vec<String> {
     ErasedSearch::entries(bridge)
-        .into_iter()
-        .map(|entry| String::from(entry.id))
+        .iter()
+        .map(|entry| entry.id.as_str().to_owned())
         .collect()
 }
 
@@ -4093,6 +4093,27 @@ fn the_catalog_published_at_enable_is_the_list_the_host_matches() {
         )
     );
     bridge.disable();
+}
+
+#[test]
+fn every_catalog_search_reads_the_one_list_the_gadget_published() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = catalog_bridge(tmp.path());
+
+    let first = ErasedSearch::entries(&bridge);
+
+    assert!(Arc::ptr_eq(&first, &ErasedSearch::entries(&bridge)));
+    bridge.disable();
+}
+
+#[test]
+fn a_gadget_that_does_not_run_has_no_catalog() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (bridge, _collector) = catalog_bridge(tmp.path());
+
+    bridge.disable();
+
+    assert!(ErasedSearch::entries(&bridge).is_empty());
 }
 
 #[test]

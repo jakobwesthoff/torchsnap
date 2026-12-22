@@ -21,6 +21,10 @@
 // cached on disk as WebP. The `IconCache` handles mtime-based
 // invalidation and orphan cleanup.
 //
+// The host asks for the catalog on every keystroke. The gadget builds
+// it once per discovery, with the commands encoded, and hands out the
+// shared slice, so a keystroke copies no entry.
+//
 // Actions:
 //   - Open (primary): launch the application through
 //     `InstalledApps::launch`
@@ -50,7 +54,7 @@ use torchsnap_gadget_services::host_api::host::{OPEN_TIMEOUT, OpenLimit};
 use torchsnap_gadget_services::images::icons::IconCache;
 use torchsnap_storage::StorageKey;
 
-use torchsnap_gadget_services::host_api::gadget_contract::Search;
+use torchsnap_gadget_services::host_api::gadget_contract::{ErasedSearch, encode_catalog};
 
 use torchsnap_base::settings::page::{ActionStyle, Item, Section, SettingsPage};
 use torchsnap_gadget_services::host_api::gadget_contract::{Gadget, SettingsActionReply};
@@ -68,7 +72,7 @@ const RETRY_INTERVAL_SECS: i64 = 30;
 
 pub struct AppLauncherGadget {
     caps: Arc<ProvisionedCaps>,
-    cache: Arc<RwLock<Vec<DiscoveredApp>>>,
+    cache: Arc<RwLock<Listing>>,
     last_refresh_unix_seconds: Arc<AtomicI64>,
     retry_not_before_unix_seconds: Arc<AtomicI64>,
     discovering: Arc<DiscoveryGate>,
@@ -92,7 +96,7 @@ impl AppLauncherGadget {
     pub fn new(caps: Arc<ProvisionedCaps>, discovery: impl InstalledApps + 'static) -> Self {
         Self {
             caps,
-            cache: Arc::new(RwLock::new(Vec::new())),
+            cache: Arc::new(RwLock::new(Listing::default())),
             last_refresh_unix_seconds: Arc::new(AtomicI64::new(0)),
             retry_not_before_unix_seconds: Arc::new(AtomicI64::new(0)),
             discovering: Arc::new(DiscoveryGate::default()),
@@ -200,13 +204,47 @@ impl AppLauncherGadget {
     }
 }
 
+/// The applications of a discovery and the catalog built from them,
+/// replaced together, so the catalog a search reads lists the apps a
+/// reveal looks up.
+#[derive(Default)]
+struct Listing {
+    apps: Vec<DiscoveredApp>,
+    /// `apps` as the host matches them, built when the list is replaced.
+    catalog: Arc<[CatalogEntry]>,
+}
+
+impl Listing {
+    fn new(apps: Vec<DiscoveredApp>) -> Self {
+        let catalog = encode_catalog(apps.iter().map(catalog_entry).collect());
+        Self { apps, catalog }
+    }
+}
+
+/// The catalog entry of `app`.
+fn catalog_entry(app: &DiscoveredApp) -> CatalogEntry<Command> {
+    CatalogEntry {
+        id: ItemId::new(app.id.clone()),
+        title: app.name.clone(),
+        subtitle: Some(app.path.to_string_lossy().into_owned()),
+        icon: Some(
+            app.icon_path
+                .as_ref()
+                .map(|p| Icon::AssetIcon(p.clone()))
+                .unwrap_or_else(|| Icon::HeroIcon("rocket-launch".into())),
+        ),
+        keywords: app.keywords.clone(),
+        actions: app_actions(&app.id),
+    }
+}
+
 /// One discovery that replaces the cached list and its icons and stamps
 /// the time of the success. A failure keeps the cached list rather than
 /// clearing it. Returns how many applications the discovery found.
 fn replace_apps(
     discovery: &dyn InstalledApps,
     icon_cache: &IconCache,
-    cache: &RwLock<Vec<DiscoveredApp>>,
+    cache: &RwLock<Listing>,
     last_refresh_unix_seconds: &AtomicI64,
     kind: &str,
 ) -> anyhow::Result<usize> {
@@ -215,8 +253,9 @@ fn replace_apps(
     icon_cache.cleanup(&ID, &valid_keys);
 
     let found = apps.len();
+    let listing = Listing::new(apps);
     let mut guard = cache.write().expect("app cache not poisoned");
-    *guard = apps;
+    *guard = listing;
     last_refresh_unix_seconds.store(now_unix_seconds(), Ordering::Relaxed);
     Ok(found)
 }
@@ -453,8 +492,9 @@ impl Gadget for AppLauncherGadget {
             Ok(mut apps) => {
                 // Publish the app list right away with fallback icons.
                 {
+                    let listing = Listing::new(apps.clone());
                     let mut guard = self.cache.write().expect("app cache not poisoned");
-                    *guard = apps.clone();
+                    *guard = listing;
                 }
                 self.last_refresh_unix_seconds
                     .store(now_unix_seconds(), Ordering::Relaxed);
@@ -464,8 +504,9 @@ impl Gadget for AppLauncherGadget {
                 let valid_keys = extract_icons(icon_cache, &*self.discovery, &mut apps);
                 icon_cache.cleanup(&ID, &valid_keys);
 
+                let listing = Listing::new(apps);
                 let mut guard = self.cache.write().expect("app cache not poisoned");
-                *guard = apps;
+                *guard = listing;
             }
             Err(e) => {
                 log::warn!("initial app discovery failed: {e:#}");
@@ -512,6 +553,7 @@ impl AppLauncherGadget {
             .cache
             .read()
             .expect("app cache not poisoned")
+            .apps
             .iter()
             .find(|app| app.id == id)
             .map(|app| app.path.to_string_lossy().into_owned())
@@ -523,33 +565,17 @@ impl AppLauncherGadget {
     }
 }
 
-impl Search for AppLauncherGadget {
-    type Command = Command;
-
-    fn entries(&self) -> Vec<CatalogEntry<Command>> {
+impl ErasedSearch for AppLauncherGadget {
+    fn entries(&self) -> Arc<[CatalogEntry]> {
         let _ = self.maybe_trigger_background_refresh();
 
         let cache = self.cache.read().expect("app cache not poisoned");
-
-        cache
-            .iter()
-            .map(|app| CatalogEntry {
-                id: ItemId::new(app.id.clone()),
-                title: app.name.clone(),
-                subtitle: Some(app.path.to_string_lossy().into_owned()),
-                icon: Some(
-                    app.icon_path
-                        .as_ref()
-                        .map(|p| Icon::AssetIcon(p.clone()))
-                        .unwrap_or_else(|| Icon::HeroIcon("rocket-launch".into())),
-                ),
-                keywords: app.keywords.clone(),
-                actions: app_actions(&app.id),
-            })
-            .collect()
+        Arc::clone(&cache.catalog)
     }
 
-    fn execute(&self, command: Command) -> anyhow::Result<NativeOutcome> {
+    /// Runs the command of an entry's action, as `Listing::new` encoded it.
+    fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
+        let command = serde_json::from_str::<Command>(command).context("command decode")?;
         match command {
             Command::Open(id) => {
                 self.discovery

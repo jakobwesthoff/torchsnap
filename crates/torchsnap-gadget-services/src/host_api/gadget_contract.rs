@@ -12,7 +12,7 @@
 // Search covers both modes (ADR 0008):
 //
 // - Catalog gadgets override `entries()` to provide a finite
-//   entry list that the host filters with nucleo.
+//   entry list that the host matches with `ui::Matcher`.
 // - Query gadgets override `search()` (and optionally
 //   `Gadget::search_prefixes()`) to receive the raw query and
 //   return pre-scored results.
@@ -26,12 +26,18 @@
 // encoding commands to JSON. The WASM bridge implements
 // `ErasedSearch` directly and passes the component's command
 // strings through; its `entries()` is the catalog the component
-// published. `Gadget` has `ErasedSearch` as a supertrait,
-// so the host keeps holding object-safe `Arc<dyn Gadget>`.
+// published. The app launcher, a native gadget with a large catalog
+// that changes seldom, implements `ErasedSearch` directly too: it
+// keeps its catalog encoded (`encode_catalog`) and hands out that
+// slice instead of encoding the catalog again on every keystroke.
+// `Gadget` has `ErasedSearch` as a supertrait, so the host keeps
+// holding object-safe `Arc<dyn Gadget>`.
 //
 // Gadgets receive `Arc<ProvisionedCaps>` at construction
 // via the factory-based registration API.
 // =========================================================
+
+use std::sync::Arc;
 
 use anyhow::Context as _;
 use serde::{Serialize, de::DeserializeOwned};
@@ -331,9 +337,10 @@ pub struct SettingsActionReply {
 pub trait ErasedSearch: Send + Sync {
     /// The entries the host matches against every query without a prefix.
     /// It is asked once per keystroke, so it answers from what the gadget
-    /// holds and never waits on the gadget.
-    fn entries(&self) -> Vec<CatalogEntry> {
-        vec![]
+    /// holds and never waits on the gadget. A shared slice, so a gadget
+    /// that keeps its catalog hands it out without copying it.
+    fn entries(&self) -> Arc<[CatalogEntry]> {
+        Arc::from([])
     }
 
     fn search(&self, _query: &str, _matched_prefix: Option<&str>) -> Option<GadgetResponse> {
@@ -392,10 +399,8 @@ pub trait Search: Send + Sync {
 }
 
 impl<T: Search> ErasedSearch for T {
-    fn entries(&self) -> Vec<CatalogEntry> {
-        encode_all(Search::entries(self), |entry| {
-            entry.try_map_commands(encode_command)
-        })
+    fn entries(&self) -> Arc<[CatalogEntry]> {
+        encode_catalog(Search::entries(self))
     }
 
     fn search(&self, query: &str, matched_prefix: Option<&str>) -> Option<GadgetResponse> {
@@ -410,6 +415,12 @@ impl<T: Search> ErasedSearch for T {
 
 fn encode_command<C: Serialize>(command: C) -> Result<String, serde_json::Error> {
     serde_json::to_string(&command)
+}
+
+/// The catalog `entries` as the host matches it, every command encoded
+/// to JSON. An entry whose command does not encode is dropped and logged.
+pub fn encode_catalog<C: Serialize>(entries: Vec<CatalogEntry<C>>) -> Arc<[CatalogEntry]> {
+    encode_all(entries, |entry| entry.try_map_commands(encode_command)).into()
 }
 
 /// Encode every entry, dropping and logging the ones whose command

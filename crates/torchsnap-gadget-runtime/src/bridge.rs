@@ -1657,7 +1657,7 @@ impl ErasedSearch for WasmGadgetBridge {
     /// call, the instance lock or the store lock, so it answers at once
     /// while a lane call runs or a start builds its instance. A gadget that
     /// is not running has no list.
-    fn entries(&self) -> Vec<CatalogEntry> {
+    fn entries(&self) -> Arc<[CatalogEntry]> {
         let Some(catalog) = self
             .slot
             .published
@@ -1665,21 +1665,15 @@ impl ErasedSearch for WasmGadgetBridge {
             .expect("catalog slot not poisoned")
             .clone()
         else {
-            return Vec::new();
+            return Arc::from([]);
         };
         let resolver = self
             .app_icon_resolver
             .as_ref()
             .map(|r| r as &dyn torchsnap_gadget_services::images::icons::ResolveAppIcon);
-        catalog
-            .snapshot(|entries| {
-                super::bindings::resolve_catalog_entries_asset_icons(
-                    entries,
-                    &self.gadget_id,
-                    resolver,
-                )
-            })
-            .to_vec()
+        catalog.snapshot(|entries| {
+            super::bindings::resolve_catalog_entries_asset_icons(entries, &self.gadget_id, resolver)
+        })
     }
 
     fn execute(&self, command: &str) -> anyhow::Result<NativeOutcome> {
