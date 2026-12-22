@@ -65,7 +65,8 @@ function, `write`, in place of `write-text`. It takes a list of contents
 (text, HTML, RTF, absolute file paths, a PNG image), each format at most
 once, and the marks `own-write` and `concealed`. The host refuses an image
 that is no PNG and a relative path. It does not check for a format given
-twice. The SDK keeps `clipboard::write_text` for a plain text without marks.
+twice, and it does not check a path against the gadget's file permissions.
+The SDK keeps `clipboard::write_text` for a plain text without marks.
 Gadgets still cannot read the clipboard. The new function takes both
 packages from 0.16 to 0.17.
 

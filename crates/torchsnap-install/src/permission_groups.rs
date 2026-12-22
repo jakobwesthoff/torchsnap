@@ -336,7 +336,7 @@ fn describe(item: &PermissionItem) -> Described<'_> {
         ),
         Permission::Clipboard => (
             GroupId::Clipboard,
-            plain(item, "copy text to the clipboard"),
+            plain(item, "put text, files or images on the clipboard"),
             None,
         ),
         Permission::WebsiteMetadata => (

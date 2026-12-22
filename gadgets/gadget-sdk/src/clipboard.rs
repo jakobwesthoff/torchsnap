@@ -22,7 +22,8 @@ wit_error! {
         /// rule (a write outside the window after a key press); this host does
         /// not give it yet.
         Denied(why: String) => "the clipboard write is not permitted: {why}",
-        /// The clipboard backend failed. The text is its diagnostic.
+        /// The clipboard backend failed, or the host refused the content,
+        /// such as an image that is no PNG. The text says why.
         Other(why: String) => "{why}",
     }
 }

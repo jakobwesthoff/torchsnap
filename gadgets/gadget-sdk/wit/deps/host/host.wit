@@ -75,8 +75,8 @@ interface clipboard {
     /// Reserved for the user-activation rule: a write outside the window
     /// after a key press. This host does not give it yet.
     denied(string),
-    /// The host clipboard backend reported a failure; the string is its
-    /// diagnostic.
+    /// The host clipboard backend reported a failure, or the host refused
+    /// the content, such as an image that is no PNG. The string says why.
     other(string),
   }
 

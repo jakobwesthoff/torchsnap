@@ -246,7 +246,10 @@ fn describes_each_entry_in_plain_words() {
     );
     assert_eq!(
         by_group(GroupId::Clipboard),
-        vec![("copy text to the clipboard".to_string(), None)]
+        vec![(
+            "put text, files or images on the clipboard".to_string(),
+            None
+        )]
     );
     assert_eq!(
         by_group(GroupId::OwnData),
@@ -835,7 +838,7 @@ fn summarizes_what_a_new_version_adds_and_drops() {
         summary,
         ChangeSummary {
             adds: vec!["any website".to_string()],
-            drops: vec!["copy text to the clipboard".to_string()],
+            drops: vec!["put text, files or images on the clipboard".to_string()],
         }
     );
 }

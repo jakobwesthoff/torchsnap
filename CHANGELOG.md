@@ -77,6 +77,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list, and an empty list listens to nothing. `Sub::every`, `.exactly()`,
   `.soon_after_start()`, `Sub::selection` and `Sub::setting` build one
   `Sub` as before.
+- The install review says that a gadget with the clipboard permission can
+  "put text, files or images on the clipboard".
 - The clipboard history starts empty once after the update, as it is
   stored in a new form. The old entries are deleted.
 - When an entry of the clipboard history cannot be put on the clipboard,
