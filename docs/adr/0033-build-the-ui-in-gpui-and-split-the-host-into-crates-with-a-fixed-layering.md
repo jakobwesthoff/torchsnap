@@ -16,6 +16,8 @@ Amended by [74. Keep the clipboard implementations of macOS and Linux in a crate
 
 Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
 
+Amended by [76. Let the core crates use the shortcut type of global-hotkey for now](0076-let-the-core-crates-use-the-shortcut-type-of-global-hotkey-for-now.md)
+
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a

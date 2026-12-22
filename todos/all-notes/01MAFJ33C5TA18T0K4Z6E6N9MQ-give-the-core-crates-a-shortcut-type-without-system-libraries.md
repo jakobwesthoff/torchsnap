@@ -2,7 +2,7 @@
 title: "Give the core crates a shortcut type without system libraries"
 kind: refactor
 component: gadget-host
-status: needs-discussion
+horizon: someday
 origin: review
 ---
 # Give the core crates a shortcut type without system libraries
@@ -23,12 +23,40 @@ macOS and `x11rb` on Linux (`cargo tree -p global-hotkey --target all`,
 this case, as it bans `objc2*` for the core family as a direct dependency
 only.
 
+## Solutions compared
+
+Worked out and reviewed on 2026-12-22. Line counts are estimates. None of
+them changes anything for the user.
+
+1. **The app checks, core compares** (about 50 lines or a little more, the
+   favourite of the reviews). A new method of `HostServices` takes a stored
+   combination and returns its uniform spelling, or nothing if it is invalid.
+   The app uses the parser and `Display` of `HotKey` for it, off the main
+   thread and on Linux too. `plan_shortcuts` compares the texts and keeps its
+   collision rules. A variant returns `HotKey::id()` instead of the text.
+   Every key name of 0.8.0 and 0.11.0 parses back to the same key. The fake
+   host in the tests must not grow a parser of its own.
+2. **Planning moves to the app** (about 250 lines move). The collision rule
+   leaves core, and Settings cannot name an invalid or taken shortcut while
+   the main thread does not answer.
+3. **A type and parser in core itself** (about 250 lines), also on top of
+   `keyboard-types`. Both copy the grammar of `global-hotkey`, 193 spellings
+   for 117 keys, and a forgotten one breaks a working shortcut.
+
+On macOS `security-framework` and `core-foundation` stay in core through
+`reqwest` with each of them.
+
 ## Decisions
 
-- 2026-12-22, Jakob: the core crates should not pull in system libraries. For
-  the clipboard types the core crates get types of their own, and the
-  adapters of the app convert. For the shortcut type the possible solutions
-  are discussed with Jakob before one is built.
+- 2026-12-22, Jakob: the shortcut type stays as it is for now, as the change
+  gains little more than a stricter rule (ADR 76). A cleaner solution stays an
+  option for the future and is built when we find one that needs little code.
+
+## Revisit when
+
+A clean solution with little code turns up, or
+`01KPV9HWX9RS2HRDBJCVH1YPWP` (shortcuts through the Wayland portal) changes
+this code anyway.
 
 ## Relations
 
