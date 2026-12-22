@@ -11,7 +11,7 @@ Two clipboard storage tests in `crates/torchsnap-builtin-gadgets/src/clipboard/s
 
 ## Scope
 
-- Run the two tests as an unprivileged user and as root, for example in the build container of `packaging/linux/Containerfile` (`just linux-container`) or on the VM of `docs/linux-port/vm.md`.
+- Run the two tests as an unprivileged user and as root, for example in the build container of `packaging/linux/Containerfile` (`just linux-container`) or on the VM of `tools/linux-vm/README.md`.
 - If they fail as root, make the failure independent of the user's permissions or skip them as root with a message that says why.
 
 ## Done when

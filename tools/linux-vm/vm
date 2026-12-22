@@ -5,7 +5,7 @@
 
 #
 # The Linux test desktop: a KVM virtual machine per desktop, started with
-# plain QEMU. docs/linux-port/vm.md explains the setup and how to watch
+# plain QEMU. tools/linux-vm/README.md explains the setup and how to watch
 # the VM from a Mac.
 #
 # Everything lives in one directory, `$TORCHSNAP_VM_DIR` (default

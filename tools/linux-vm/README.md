@@ -4,8 +4,7 @@ A KVM virtual machine with a full Fedora desktop, installed by a
 kickstart file, driven by plain QEMU. It answers one question: does
 Torchsnap render and behave correctly in a real Linux desktop session. It
 says nothing about speed, since the guest renders with software Vulkan
-(lavapipe). The choice of a VM over containers is in
-`desktop-environment.md`.
+(lavapipe).
 
 GNOME on Wayland (`gnome`), XFCE on X11 (`xfce`, lightdm autologin) and
 KDE Plasma on Wayland (`kde`, sddm autologin) are implemented. A further
