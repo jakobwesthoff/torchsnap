@@ -12,8 +12,6 @@ Amends [39. Cross threads through a main-thread queue, reach core through one po
 
 Amends [43. Rasterise untrusted SVG with host-owned options](0043-rasterise-untrusted-svg-with-host-owned-options.md)
 
-Amended by [62. Send every list and grid as an excerpt that always names its total and build only the rows sent](0062-send-every-list-and-grid-as-an-excerpt-that-always-names-its-total-and-build-only-the-rows-sent.md)
-
 Amended by [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 ## Context
@@ -27,8 +25,13 @@ and code, also inside an inline view.
 
 Excerpted lists:
 
-- A view's list longer than `excerpt::MAX_WHOLE_ITEMS` (300) is sent in
-  excerpts. The launcher lays the list out over all of its places, asks
+- Every list and grid goes as an excerpt. `total` is a required `u32` of
+  the tree, beside `offset`. A collection short enough is the excerpt from
+  offset 0 that holds all its items.
+- A collection the host has not asked about gets the excerpt from its top
+  with as many items as the node budget holds, up to `MAX_EXCERPT_ITEMS`
+  (512). After the first frame the launcher lays the list out over all of
+  its places, asks
   for the excerpt around what shows when the shown places come within
   half a page of an edge of what the tree holds, and shows the list's
   `placeholder` tree in a place the tree does not hold yet.
@@ -39,6 +42,15 @@ Excerpted lists:
   visible ones among them.
 - A selected item that the excerpt no longer holds stays selected by its
   key and its place in the whole list.
+- The cut builds only the rows an excerpt sends. It builds one row, then
+  as many as the rest of the budget holds at the nodes of the rows so far,
+  and again until a row does not fit or the ask's `count` is reached. A
+  source is therefore called for the rows sent and at most one more, the
+  first that did not fit, in a few calls. An excerpt that would run past
+  the end grows backwards from the last row the same way.
+  `RowSource::into_window` and `RowWindow` give the cut this stepwise
+  building; the gadget-facing `RowSource::new(total, build)` is the
+  builder a gadget writes.
 - The excerpt's node budget counts the collection only. A tree that
   still exceeds `limits::MAX_TREE_NODES` (2 000) goes as it is: the host
   refuses it, and the SDK and the native view host log its node count
@@ -46,12 +58,9 @@ Excerpted lists:
 
 Caps the host keeps (`Caps::HOST`):
 
-- At most 4 096 sections per collection, `Caps::HOST.sections()`:
-  sections past it join the last one kept, with their items, through
-  `merge_sections`, which the SDK runs before it sends a list; the host
-  refuses a collection that still has more. A section table's two lists count
-  only toward the tree's list elements, so the merge, not the per-list
-  cap, applies.
+- At most 4 096 sections per collection, `Caps::HOST.sections()`. The
+  cut leaves a list's sections alone, and the host refuses a list with
+  more as `ListTooLong` at the list's path, as it refuses any other bound.
 - At most 200 markdown links per tree, `Caps::HOST.markdown_links()`;
   later links keep their text without a target.
 - At most 256 image sources per tree, 8 MiB per image and 32 MiB of image
@@ -107,6 +116,12 @@ Keys and focus:
   describes them.
 - A list's places the gadget has not sent yet show the list's
   `placeholder` tree until their excerpt arrives.
+- The first tree of a long collection is bounded by 1 000 nodes of rows,
+  the tree's node cap and its text cap.
+- A gadget's `RowSource` builder is called with ranges of any length down
+  to one row, and for no row past the one that overflows the budget.
+- A native or hand-built tree states its `total`. The kit's `list`,
+  `grid`, `code` and `long_text` constructors set it to the rows given.
 - One gadget can hold two of the image pool's three threads; two gadgets
   with slow decodes can make other pictures wait until a decode passes
   15 seconds.

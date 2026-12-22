@@ -10,8 +10,8 @@ tags: [linux]
 
 Torchsnap updates itself on macOS through an own client of the feed at
 `https://torchsnap.app/updates/latest.json` (ADR 0025). The first Linux
-release only checks and notifies with a download link (ADR 86). Its feed has a
-signed `linux-x86_64` entry that points at the AppImage (ADR 90,
+release only checks and notifies with a download link (ADR 25). Its feed has a
+signed `linux-x86_64` entry that points at the AppImage (ADR 70,
 `tools/release-feed`), and `crates/torchsnap-updates/src/feed.rs` reads
 `linux-<arch>` keys on Linux. What is missing is the install:
 `crates/torchsnap-platform/src/unsupported/bundle.rs` refuses it. The Windows

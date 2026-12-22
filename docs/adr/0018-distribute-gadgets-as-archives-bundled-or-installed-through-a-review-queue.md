@@ -10,9 +10,13 @@ Amends [19. Bound a gadget by its component imports and manifest permissions, gu
 
 Amended by [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
 
-Amended by [24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG](0024-assemble-sign-notarize-package-and-publish-releases-locally-as-one-apple-silicon-dmg.md)
+Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
 
 Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
+
+Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
+
+Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md)
 
 ## Context
 
@@ -30,7 +34,9 @@ installed.
 
 **Three roots hold gadgets, in this order of precedence.**
 
-1. System: the bundle's `Contents/Resources/gadgets/`, filled from
+1. System: the `gadgets/` resource directory, the bundle's
+   `Contents/Resources/gadgets/` on macOS and `share/torchsnap/gadgets/` of
+   a Linux install (ADR 65), filled from
    `target/bundled-gadgets/` by `just stage-bundled-gadgets`, which builds the
    ids listed in `gadgets/bundled.toml`. A gadget missing from the list is not
    bundled.
@@ -102,8 +108,10 @@ old archive again.
 
 **Uninstall cleanup.** An uninstall leaves the marker `gadgets/.<id>.uninstall`.
 At the next start, before the settings are initialized and before any gadget
-loads, the gadget's `gadget-home/<id>/` tree and its `enabled.<id>` and
-`gadgets.<id>.*` settings are deleted and the marker is removed. An uninstall
+loads, the gadget's `gadget-home/<id>/` tree, its compile cache
+`<app cache dir>/compile-cache/<id>/` (ADR 64), its usage history and its
+`enabled.<id>` and `gadgets.<id>.*` settings are deleted and the marker is
+removed. An uninstall
 followed by an install of the same id keeps the marker, so the restart deletes
 the old data and loads the new archive on empty data (`Reinstalled`), while a
 replace (`Replaced`) keeps the data. The Gadgets page words the two

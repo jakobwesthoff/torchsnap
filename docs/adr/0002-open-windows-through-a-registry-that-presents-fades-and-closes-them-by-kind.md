@@ -8,9 +8,9 @@ Accepted
 
 Amends [11. Size the launcher window to its card and place the card in the work area of the screen under the cursor](0011-size-the-launcher-window-to-its-card-and-place-the-card-in-the-work-area-of-the-screen-under-the-cursor.md)
 
-Amended by [75. Take GPUI from its crates.io releases and open windows on a later turn](0075-take-gpui-from-its-crates-io-releases-and-open-windows-on-a-later-turn.md)
+Amended by [67. Draw one title bar for the auxiliary windows](0067-draw-one-title-bar-for-the-auxiliary-windows.md)
 
-Amended by [81. Draw one title bar for the auxiliary windows](0081-draw-one-title-bar-for-the-auxiliary-windows.md)
+Amended by [68. Choose each Linux service's implementation from what the desktop session offers, once at start](0068-choose-each-linux-service-s-implementation-from-what-the-desktop-session-offers-once-at-start.md)
 
 ## Context
 
@@ -32,6 +32,13 @@ callbacks update the window through an `AsyncApp`, which cannot borrow the
 inside the update of its window made each of them fail with `RefCell
 already borrowed` and lose its work.
 
+`App::open_window` of GPUI returns a `Task<Result<WindowHandle<V>>>` and
+takes a `'static` build closure. The task runs on a later turn of the
+foreground executor. Dropping it before it runs creates no window; once it
+has run, no drop removes the window. GPUI has no helper for a window of
+which at most one may exist: a caller that opens it again while it is
+being created gets a second window.
+
 ## Decision
 
 Each window type implements `WindowSpec` and registers itself with
@@ -39,14 +46,37 @@ Each window type implements `WindowSpec` and registers itself with
 the window and carries its parameters. At most one window of each
 `WindowId` exists, and it exists only while shown.
 
-Operating-system window behaviour that GPUI has no API for sits behind the
-`NativeWindow` trait of `torchsnap-platform`, which names a window by its
-raw handle. It has the calls `prepare_panel`, `set_frame`,
-`show_without_activation`, `set_collection_behavior`, `set_close_enabled`,
-`unhide_app`, `deactivate_app` and `set_regular_activation`, and the
-queries for the screens and the cursor. `macos/window.rs` implements it with
-AppKit, `unsupported/window.rs` answers the calls that change a window with an
-error, and a recording fake in `fake/` serves tests.
+Operating-system window behaviour that GPUI has no API for sits behind
+traits of `torchsnap-platform` that name a window by its raw handle, split
+by purpose (ADR 68): `Screens` (the screens and the cursor),
+`OverlayWindow` (the launcher window: `prepare`, `place`, `show`),
+`AuxiliaryWindow` (`set_collection_behavior` and `set_close_enabled` on the
+titled windows) and `AppActivation` (`deactivate_app` and
+`set_regular_activation`). A recording fake serves tests.
+
+The registry keeps three states per window id: the opening window, at most
+one per id, the open one and the closing one.
+
+- `registry::open` of a window that does not exist asks GPUI for it and
+  returns once the request is taken. Errors known at once
+  (`NotRegistered`, `Unavailable`, `WrongRequest`) are returned. A
+  failure later on is logged.
+- The build closure puts the window into the registry in the update that
+  creates it, so no window exists that the registry does not know.
+- The presentation (activating, the panel show, the counts) runs in a
+  continuation after the creation, as long as the window is still the
+  open one of its id.
+- An open of an id that is opening creates no second window. The latest
+  such request wins and is applied to the window through `open` once it
+  exists.
+- A close of an id that is opening drops GPUI's creation task before it
+  runs, so no window appears. A close between the creation and the
+  continuation closes the window and drops the pending request.
+- `registry::open_then` calls back with the outcome once the window is
+  shown or the open failed. The control command `window.open` answers
+  through it, for every window: once the window is shown, `-1` when it
+  was closed before it existed, `-3` when GPUI could not create it or
+  the launcher's show was refused.
 
 A spec's `PRESENTATION` decides how the registry shows it:
 
@@ -54,33 +84,23 @@ A spec's `PRESENTATION` decides how the registry shows it:
   under the cursor, gets the collection behaviour that lets it follow
   the user between Spaces, the close button follows `may_close`, and the
   app is activated.
-- `Panel` (the launcher): the platform makes the window a borderless
-  pop-up before its first frame. `WindowSpec::place` computes the frame
-  on the work area of the screen under the cursor. The panel is set and
-  shown without activating the app.
+- `Panel` (the launcher): `OverlayWindow::prepare` runs before its first
+  frame. `WindowSpec::place` computes the frame on the work area the
+  overlay names. The panel is placed and shown without activating the app.
 
-`registry::show_panel` decides the frame inside the update and runs the
-two native calls (set the frame, order front) in a foreground task, where
-no update is under way. Ordering front first unhides a hidden app
-(`NativeWindow::unhide_app`), which does not activate it, because a hidden
-app shows none of its windows. The task acts only when its window is still
-the open one of its id, so a window that was hidden, is fading out or was
-replaced since is left alone. It takes the raw window handle afresh before
-each native call.
+`registry::show_panel` runs the two platform calls (`OverlayWindow::place`
+and `OverlayWindow::show`) outside any update. On macOS `show` first
+unhides a hidden app without activating it, because a hidden app shows
+none of its windows. The calls act only while their window is still the
+open one of its id, so a window that was hidden, is fading out or was
+replaced since is left alone. The raw window handle is taken afresh before
+each platform call.
 
-A panel that has no frame is removed and `registry::open` reports
-`ShellError::NotShown`. `registry::open` answers once the show is
-scheduled. A panel whose native call is refused is removed in the task,
-the refusal is logged, and the caller is not told. The control command
-`window.open` for the launcher therefore answers once the open is
-scheduled, and the control commands `show` and `toggle` never reported a
-failed open.
+A panel that has no frame, or whose platform call is refused, is removed,
+and the open ends with `ShellError::NotShown`; the refusal is logged.
 
-What belongs to the shown panel follows in the task once both calls
-succeeded: the fade-in starts and the show is counted for `shown_count`. A
-window opened, closed and opened again within one turn is ordered front
-and counted once, as the first window is no longer the open one when its
-task runs.
+What belongs to the shown panel follows once both calls succeeded: the
+fade-in starts and the show is counted for `shown_count`.
 
 A panel with a transparent background fades by the opacity of its root
 element. `torchsnap-ui::motion` holds `Tween`, an eased value that
@@ -122,11 +142,10 @@ The launcher window is closed on hide instead of being shrunk to 1x1 px
 (ADR 11), after the fade-out. Its size rules (ADR 11) stay in
 `launcher/placement.rs`.
 
-Every window keeps the native title bar and traffic lights, and none
-draws its own window controls. The console and update windows
-use the default title bar. The welcome and settings windows let their
-content run under a transparent one, and the settings window moves the
-lights with `traffic_light_position`.
+The registry registers GPUI's should-close callback for every window it
+opens: the callback refuses the close and calls `registry::close` on the
+next turn, so `may_close` holds for every way of closing a window. The
+title bar of the auxiliary windows is ADR 67.
 
 ## Consequences
 
@@ -142,8 +161,20 @@ hidden. The launcher opens with a panel frame rate that does not drop
 while the app is inactive, because GPUI draws an inactive window at about
 30 frames per second.
 
-The native calls, the fade and the count land on the executor turn after
-the open, so tests that read them run the executor first. AppKit's
+`registry::open` returns before the window exists. Code that needs the
+window waits through `open_then`, such as the shortcut view the launcher
+opens. Tests open windows through `shell::testing::open`, which runs the
+executor until it parks. The control thread waits for `window.open`
+through `MainThread::ask_deferred`; after its 2 s timeout it answers `-4`,
+and the window may still open. While the launcher is being created it is
+not visible to the session: a hide or dismiss in that turn does nothing and
+the launcher appears, and a second hotkey press shows it instead of
+toggling it off. When the welcome window's creation fails after
+`welcome::maybe_open` got `Ok`, the welcome stays pending, and the first
+automatic update check waits until the next start.
+
+The platform calls, the fade and the count land on later executor turns
+than the open, so tests that read them run the executor first. AppKit's
 callbacks succeed during the placing, so the frame request draws a frame
 inside `setFrame:` before the panel is ordered front.
 

@@ -150,7 +150,7 @@ for step in "${steps[@]}"; do
       recipes+=(lint-workspace-colours lint-workspace-test-features lint-workspace-docs)
       gated lint "${rust_inputs[@]}" -- just "${recipes[@]}"
       ;;
-    # Since ADR 0139 `just test-workspace` itself runs every test with
+    # Since ADR 0051 `just test-workspace` itself runs every test with
     # `--no-fail-fast` (nextest, then the doctests), so the gate runs it
     # as it is.
     test)

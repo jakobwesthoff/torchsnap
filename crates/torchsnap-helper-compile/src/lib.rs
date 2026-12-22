@@ -52,7 +52,7 @@ pub fn engine_config() -> Config {
     // Cranelift's code answers a gadget view call faster than Winch's (1.3 to
     // 2.4 times in the measurements of 2026-12-08). Its compile peak of
     // about 200 MB stays in the compile helper, which ends after each
-    // compile. See ADR 74.
+    // compile. See ADR 17.
     config.strategy(Strategy::Cranelift);
     // Gadget code may use the wide-arithmetic proposal's 128-bit integer
     // instructions, as the 0.16.0 release promised.

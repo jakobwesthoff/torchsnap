@@ -143,7 +143,7 @@ fn a_query_with_nothing_to_look_up_finds_no_entry() {
 // =========================================================
 
 /// Whether the root of the session's tree asks for the whole height of the
-/// launcher's view area (ADR 71). The hits do, so the card keeps its
+/// launcher's view area (ADR 49). The hits do, so the card keeps its
 /// height while they change. Every other screen is as tall as its content.
 fn asks_for_the_whole_area(session: &TestSession<DictView>) -> bool {
     matches!(session.tree(), ui::Primitive::Div(root)

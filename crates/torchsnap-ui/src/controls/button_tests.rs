@@ -343,7 +343,7 @@ fn probed_close(count: &Count) -> gpui::Div {
         .child(window_close(count))
 }
 
-/// Tab passes over a drawn window button to the next control (ADR 81),
+/// Tab passes over a drawn window button to the next control (ADR 67),
 /// while a click still runs it.
 #[gpui::test]
 fn a_window_control_is_no_tab_stop_but_runs_on_a_click(cx: &mut TestAppContext) {

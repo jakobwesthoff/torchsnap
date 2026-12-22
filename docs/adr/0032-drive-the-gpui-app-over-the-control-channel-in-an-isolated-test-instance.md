@@ -8,7 +8,7 @@ Accepted
 
 Amended by [33. Build the UI in GPUI and split the host into crates with a fixed layering](0033-build-the-ui-in-gpui-and-split-the-host-into-crates-with-a-fixed-layering.md)
 
-Amended by [79. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0079-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md)
+Amended by [66. Decide the single instance by a lifetime lock and keep its sockets in one run directory](0066-decide-the-single-instance-by-a-lifetime-lock-and-keep-its-sockets-in-one-run-directory.md)
 
 ## Context
 
@@ -17,10 +17,9 @@ binary, show windows, read their state and take pictures of them, with no
 person at the keyboard and without touching the profile of the person
 running them. Today's control methods (`status`, `show`, `hide`, `toggle`,
 `dismiss`, `query`, `snapshot`, `windows`, `info`) only know the launcher.
-The profile directory has no override, the control socket sits in the data
-directory, and a Unix socket path holds 104 bytes while a temporary profile
-path is longer. Two instances of an update restart can overlap, and the
-older one removed the socket path on quit whatever file lay there.
+The profile directory has no override. Two instances of an update restart
+can overlap, and the older one removed the socket path on quit whatever
+file lay there.
 
 GPUI renders a window to an image only in a build with its `test-support`
 feature. The window it renders is the window's own, not a capture of the
@@ -47,41 +46,22 @@ internal failure and `-4` when the launcher did not answer in time, which a
 retry can survive.
 
 Isolation. `TORCHSNAP_PROFILE_DIR` (absolute) moves every directory of
-`AppDirs` below it. With it set, the control and single-instance sockets
-live in `ts-<hash>/` below the user's temporary directory (the system's
-`_CS_DARWIN_USER_TEMP_DIR`), the hash being FNV-1a of the profile path.
-The user's temporary directory is used only when it is a real directory
-owned by the user that no one else can write to. Without the override
-each socket stays in the data directory unless its path would exceed 103
-bytes. For a user name over 33 bytes the endpoint moves; the control
-socket moves for one over 41 bytes. A socket that moves goes to the
-same kind of directory, hashed from the data directory path. The choice
-between the user's temporary directory and `/tmp` is made once per
-profile, from the longest socket, so a profile's short-directory sockets
-share a directory. When the system names no usable temporary directory,
-or its path leaves no room (more than 71 bytes with the trailing slash),
-both sockets use `/tmp/torchsnap-<uid>-<hash>/`; the app logs a warning
-then. Another account can create that name first, and the app then fails
-to start with an error. The platform crate owns the rule for both
-sockets.
+`AppDirs` below it, and with it the run directory of ADR 66 that holds the
+control and single-instance sockets. A process that forwards a launch to
+the primary sends nothing when the primary's user is not its own, and says
+so. `TORCHSNAP_TEST_INSTANCE` turns the control channel on and registers
+no global shortcut, and the app refuses it without a profile override
+before it opens the settings.
 
-A short directory that exists is used only when it is a real directory,
-not a symbolic link, owned by the user, with no group or other access.
-A process that forwards a launch to the primary
-sends nothing when the primary's user is not its own, and says so. On
-the probe at start, a socket of another user counts as silent, so a
-second start takes the endpoint over after the retry window like one
-whose owner stays silent. `TORCHSNAP_TEST_INSTANCE` turns the control
-channel on and registers no global shortcut, and the app refuses it
-without a profile override before it opens the settings.
-
-Socket lifetime. A starting server binds over a socket that still answers,
-since the single-instance guard has already made this process the primary.
-A server removes its socket file on stop only if the file is still the one
-it bound (device and inode). A running server checks every two seconds
-that the file exists and binds it again when it is missing. A file that is
-there but is not its own is left alone. A bind failure is logged as an
-error.
+Socket lifetime. The kernel-reported user id of each peer, checked in
+`check_peer`, is the protection of the control socket. The server removes
+a leftover file at its path (the single-instance guard has decided that
+this process is the primary), binds directly at the path and sets mode
+0600 as a courtesy. It keeps `SocketId`, the device and inode of the file
+it bound, and removes the path at stop only while it is still that file:
+an update restarts the app while the predecessor quits late, and a plain
+remove would delete the successor's socket. The server does not watch the
+file and does not bind it again. A bind failure is logged as an error.
 
 Screenshots. The app has a Cargo feature `window-screenshot` that turns on
 `gpui/test-support` and `gpui_platform/test-support`. Only a build with it
@@ -104,3 +84,8 @@ temporary directory so that one machine runs one at a time.
   GPUI's test platform code.
 - `docs/control-api.md` documents the methods, the variables and the
   socket takeover.
+- A control socket file that something deletes while the app runs stays
+  gone until the app restarts or the control channel setting is switched
+  off and on.
+- Between the bind and the chmod the file has the mode of the umask.
+  `check_peer` refuses other users in that window.

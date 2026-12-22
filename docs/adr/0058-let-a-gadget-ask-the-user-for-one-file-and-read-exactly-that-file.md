@@ -1,4 +1,4 @@
-# 66. Let a gadget ask the user for one file and read exactly that file
+# 58. Let a gadget ask the user for one file and read exactly that file
 
 Date: 2026-12-07
 
@@ -6,7 +6,7 @@ Date: 2026-12-07
 
 Accepted
 
-Builds on [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
+Builds on [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
 ## Context
 
@@ -26,7 +26,7 @@ The gadget asks, and the host opens the panel for it. The `filesystem`
 interface gets `start-pick-file` and `take-pick-file`, which follow the
 `start` and `take` of `http` (ADR 44), and the SDK wraps them in an async
 `filesystem::pick_file(extensions)`. It resolves to `Option<PickedFile {
-name, size, reader }>`. `reader` is the `file-reader` of ADR 67 for exactly
+name, size, reader }>`. `reader` is the `file-reader` of ADR 59 for exactly
 the file the user chose, with size and modification time fixed at the open,
 and `None` stands for a cancel.
 
@@ -73,4 +73,4 @@ item and calls `pick_file` when the action arrives.
 - A gadget that drops a pick leaves its panel on screen until the user
   answers it, and cannot ask again meanwhile.
 - A gadget that needs a file above the read cap of 16 MiB reads it in parts
-  (ADR 67).
+  (ADR 59).

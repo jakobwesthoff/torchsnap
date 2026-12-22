@@ -1,4 +1,4 @@
-# 90. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release
+# 70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release
 
 Date: 2026-12-11
 
@@ -6,15 +6,17 @@ Date: 2026-12-11
 
 Accepted
 
-Amends [24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG](0024-assemble-sign-notarize-package-and-publish-releases-locally-as-one-apple-silicon-dmg.md)
+Amends [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
 
-Amends [86. Notify Linux users of updates with a link to the release page and check from the launcher](0086-notify-linux-users-of-updates-with-a-link-to-the-release-page-and-check-from-the-launcher.md)
+Amends [25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap on macOS and links the release page on Linux](0025-deliver-updates-through-a-signed-feed-on-torchsnap-app-with-an-own-client-that-installs-by-the-atomic-swap-on-macos-and-links-the-release-page-on-linux.md)
+
+Amends [42. Ship the Rust crates' licence texts with cargo-about](0042-ship-the-rust-crates-licence-texts-with-cargo-about.md)
 
 ## Context
 
-ADR 24 releases one DMG from the maintainer's Mac. ADR 86 names a signed
+ADR 24 releases one DMG from the maintainer's Mac. ADR 25 names a signed
 `linux-x86_64` feed entry for every release and leaves writing it to the
-Linux release work. ADR 78 fixes the install layout, `bin/` and
+Linux release work. ADR 65 fixes the install layout, `bin/` and
 `share/torchsnap/` below a prefix.
 
 ## Decision
@@ -22,7 +24,7 @@ Linux release work. ADR 78 fixes the install layout, `bin/` and
 **Two files, x86_64 only.** Every release carries `Torchsnap-x86_64.AppImage`
 and `Torchsnap-x86_64.tar.gz`, with `.sig` for the AppImage. The names
 carry no version. The tarball unpacks into
-`Torchsnap-<version>-x86_64/`, the install prefix of ADR 78 plus
+`Torchsnap-<version>-x86_64/`, the install prefix of ADR 65 plus
 `install.sh` and `uninstall.sh`. `install.sh` copies the prefix into
 `~/.local` without root and writes the desktop file with the absolute,
 quoted path of the installed executable. `uninstall.sh` removes those

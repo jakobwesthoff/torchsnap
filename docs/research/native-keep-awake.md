@@ -263,7 +263,7 @@ makes up no tick that fell into sleep, so a tick due while the Mac sleeps
 is skipped. The cron scheduler this section first examined (at `82df0c9`,
 `scheduler_loop` in `src-tauri/src/wasm/bridge.rs`, read wall time once
 per iteration and waited with `tokio::time::sleep`) skipped such fires the
-same way and is gone from the manifest since ADR 0061. The session timer
+same way and is gone from the manifest since ADR 0056. The session timer
 counts wall time (section 9).
 
 ---
@@ -372,7 +372,7 @@ list lid, power button and Start menu. For logind's `sleep` inhibitor in
 | # | Compartment | What it needs | Platform-specific | Can a WASM gadget do it today? |
 |---|---|---|---|---|
 | C1 | Wake lock | Acquire and release a "system" or "display" level with a reason string | Yes (section 3, 5) | No host API |
-| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | `Sub::every` timers only, 50 ms at the shortest, no one-shot task (ADR 0061; the cron schedules of ADR 0016 are gone) |
+| C2 | Session timer | End a lock after a duration; report remaining time; behavior across sleep (sections 3.5, 9) | macOS can delegate to the OS; Windows and Linux cannot | `Sub::every` timers only, 50 ms at the shortest, no one-shot task (ADR 0056; the cron schedules of ADR 0016 are gone) |
 | C3 | Lifetime and cleanup | Release on stop, gadget disable, app quit, crash, guest trap | Crash covered by the OS on macOS (section 3.2) | Guest state dies with the instance on disable (ADR 0017); host must own release |
 | C4 | Status | Active, level, remaining, kind | Partly (OS-timed remaining time on macOS) | Only through a host API |
 | C5 | Mode change | Switch display level inside a running session | Release and re-acquire, or two locks | Through C1 |
@@ -418,7 +418,7 @@ does not block them later.
   handle) and dropping the store's `ResourceTable` also release resource
   entries. The only WIT `resource` today is `sql-storage.sql-handle`.
 - A WASM gadget's `Sub::every` timer runs at 50 ms at the shortest
-  (ADR 0061; the cron schedules with their one-minute minimum, ADR 0016,
+  (ADR 0056; the cron schedules with their one-minute minimum, ADR 0016,
   are gone), and a gadget cannot push to the UI on its own.
 - App quit runs `GadgetHost::disable_all()` from `RunEvent::Exit`.
 - The strategy document's decision log (2026-04-05) keeps gadgets native

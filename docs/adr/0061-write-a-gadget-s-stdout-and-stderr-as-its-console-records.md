@@ -1,4 +1,4 @@
-# 69. Write a gadget's stdout and stderr as its console records
+# 61. Write a gadget's stdout and stderr as its console records
 
 Date: 2026-12-08
 
@@ -44,8 +44,8 @@ in the log file when its level takes Debug, and no longer in the terminal.
 level and, in debug builds, the terminal through the stderr mirror of guest
 records.
 
-A write to stdout or stderr never blocks on the host's pipes. The call
-ceiling of ADR 45 covers it like any other guest code.
+A write to stdout or stderr never blocks on the host's pipes. The call's
+time limit of ADR 45 covers it like any other guest code.
 
 A gadget that prints more than the caps loses the excess. The note says how
 much. The caps are first values, not measured against real gadgets.

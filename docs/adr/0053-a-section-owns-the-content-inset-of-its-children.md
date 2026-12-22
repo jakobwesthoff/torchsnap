@@ -45,5 +45,4 @@ decision, filed as
 `01M8RVHG5Y5W24CX71DFN0G4RZ-let-a-section-child-reach-the-card-edge-with-a-full-bleed-placement.md`.
 
 Gadgets that call `ui::status_line` stand 16 points further left on the
-launcher than before until they pad the line themselves. The gadget API
-0.12 is unreleased, so there is no version bump (ADR 0015).
+launcher than before until they pad the line themselves.

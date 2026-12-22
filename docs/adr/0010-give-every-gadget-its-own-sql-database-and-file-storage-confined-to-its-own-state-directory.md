@@ -6,11 +6,11 @@ Date: 2026-03-27
 
 Accepted
 
-Amended by [17. Compile gadgets with Winch into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-winch-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
+Amended by [17. Compile gadgets with Cranelift into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-cranelift-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
 
 Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
-Amended by [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
+Amended by [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
 ## Context
 
@@ -45,7 +45,8 @@ manifest. A gadget without `[storage.sql]` gets no database file. The database f
 `sql/storage.sqlite3` below the gadget's state directory. SQLite files use the extension `.sqlite3`.
 
 **The WIT interface `sql-storage`** has the resource `sql-handle` with
-`execute`, `query` and `vacuum`, and the function `connection` that returns a
+`execute`, `execute-batch`, `begin`, `query` and `vacuum` (batches and
+transactions are ADR 59), and the function `connection` that returns a
 handle. Values are `sql-value`, which mirrors SQLite's five storage classes
 (`null`, `integer`, `real`, `text`, `blob`). Errors are `sql-error`. One
 database per gadget.

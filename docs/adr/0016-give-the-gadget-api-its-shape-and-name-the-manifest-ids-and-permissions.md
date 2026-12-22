@@ -1,4 +1,4 @@
-# 16. Give the gadget API its shape, schedule gadget work from the manifest and name the manifest ids and permissions
+# 16. Give the gadget API its shape and name the manifest ids and permissions
 
 Date: 2026-04-08
 
@@ -12,13 +12,13 @@ Amends [20. Gate opener and HTTP calls by manifest allowlists and leave a gadget
 
 Amends [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
 
-Amended by [17. Compile gadgets with Winch into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-winch-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
+Amends [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
+
+Amended by [17. Compile gadgets with Cranelift into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-cranelift-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
 
 Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
 
-Amended by [59. Send effects as one flat list and drop an unknown extension effect alone](0059-send-effects-as-one-flat-list-and-drop-an-unknown-extension-effect-alone.md)
-
-Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
 
 ## Context
 
@@ -27,7 +27,7 @@ declared 1.0: a `search` export that became the only entry of a query, request
 parameters that could not grow, calls that waited on a request type shared by
 three services, error types without a case for what no case names, and a
 manifest whose permission names and ids followed no one rule. Both WIT packages
-are at 0.12.0 and each minor refuses the previous minor's gadgets (ADR 26).
+refuse a gadget built against another minor before 1.0 (ADR 26).
 
 ## Decision
 
@@ -40,11 +40,20 @@ alone. A settings `stats` item answers with a `ts.facts` tree. A tree has no `ro
 is the root. A timer is `{ key, interval-ms }`. The effect `close` is
 `close-view` and `refresh-search` is `rerun-query`.
 
-**Effects and the catalog.** A call's effects travel as one list per command
-(`list<list<effect>>`), and a command that holds an extension the host cannot
-honour and that is not marked optional is dropped as a whole, with one
-aggregated record per call. `catalog.publish` returns `publish-outcome` with
-`accepted`, `cut` and `reason`.
+**Effects and the catalog.** Both answers that carry effects,
+`view-update` and `gadget-update`, hold `effects: list<effect>`, one flat
+list. In the SDK `Cmd` holds a flat `Vec<Effect>`, and `Cmd::batch` appends
+the effects of its commands in order. The `extension` case stays in the WIT
+variants as the place where effects grow after 1.0 (ADR 26). The host knows
+no extension kind and drops each `extension` effect on its own, keeping the
+other effects of the answer. One call writes one warn record on the target
+`gadget.effect` with the count of dropped effects and the first kind, cut to
+64 bytes. An `optional` flag in an extension's args has no meaning.
+The SDK's test harness drops an extension the same way and writes a warn
+record per effect. The SDK keeps its private extension kinds for a view's
+messages to its gadget (`torchsnap.sdk.to-gadget` and its reply) and takes
+them out of the flat list before the effects cross WIT. `catalog.publish`
+returns `publish-outcome` with `accepted`, `cut` and `reason`.
 
 **Requests by capability.** `requests` keeps `request-id`, `start-error`,
 `start-sleep(duration-ms)` and `cancel`. `http` and `command` are interfaces
@@ -91,22 +100,11 @@ the error types, the enums and the records of the responses and results can
 grow, the generated bindings are `#[doc(hidden)]`, and a test of the SDK fails
 for a public item that names a generated type.
 
-**Scheduled work.** WASM gadgets have no threads, so the host runs their
-schedules. A gadget declares each as `[schedules.<id>]` with a `cron` key, a
-5-field POSIX expression `minute hour day month weekday`, and `[[tasks]]` is
-refused. The manifest parse validates every expression and id, so a broken
-schedule fails the gadget's load. A 6 or 7 field expression is refused: there
-is no sub-minute scheduling. The bridge runs one scheduler loop per running
-gadget, spawned only when the manifest declares a schedule. It sleeps until
-the earliest next fire across all the gadget's schedules and queues the event
-`scheduled(id)` for `gadget-events.update`. It asks `cron` for the next fire
-again after every wake, so a clock jump, a sleep of the machine and a change
-of daylight saving time follow the iterator of `cron`. The first fire is the
-next match: nothing fires on enable, and fires missed while the app was closed
-are not made up. The scheduler stops when the gadget stops.
+**Periodic work.** The manifest has no `[schedules]` table and no
+`[[tasks]]`. A gadget does periodic work with a timer subscription (ADR 56).
 
 **The manifest.** A settings `stats` or `action` item has an `id`, unique
-on the page. Schedule, shortcut and settings item ids and view names use
+on the page. Shortcut and settings item ids and view names use
 lowercase letters, digits and inner hyphens. `[storage.sql]` grants the
 database by itself. `settings` and `frecency` need no permission. The
 `icon-cache` permission is `app-icons`.

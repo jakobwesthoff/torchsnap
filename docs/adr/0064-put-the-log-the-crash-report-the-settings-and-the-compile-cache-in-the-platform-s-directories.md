@@ -1,4 +1,4 @@
-# 77. Put the log, the crash report, the settings and the compile cache in the platform's directories
+# 64. Put the log, the crash report, the settings and the compile cache in the platform's directories
 
 Date: 2026-12-10
 
@@ -8,7 +8,9 @@ Accepted
 
 Amends [9. Make the gadget id the one identifier of a gadget and share the manifest rules between the host and the SDK's test harness](0009-make-the-gadget-id-the-one-identifier-of-a-gadget-and-share-the-manifest-rules-between-the-host-and-the-sdk-s-test-harness.md)
 
-Amends [17. Compile gadgets with Winch into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-winch-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
+Amends [17. Compile gadgets with Cranelift into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-cranelift-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
+
+Amends [18. Distribute gadgets as archives, bundled or installed through a review queue](0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md)
 
 Amends [40. Write records at the chosen level to a log file in release builds](0040-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
 
@@ -34,8 +36,6 @@ The survey of what a first Linux release lacks
 (`docs/linux-port/release-gap.md`) found these on 2026-12-10.
 
 ## Decision
-
-Decided by Jakob on 2026-12-10.
 
 - The folder below every XDG directory is `app.torchsnap`, the
   identifier the macOS directories use.
@@ -69,7 +69,7 @@ Decided by Jakob on 2026-12-10.
   `~/.local/share/app.torchsnap`. That file is no longer read, so such an
   install starts on the default settings. No Linux release had shipped.
 - On Linux, `settings.json` lies outside the app data directory that the
-  command capability keeps a gadget's rules out of. ADR 87 records this
+  command capability keeps a gadget's rules out of. ADR 21 records this
   for the command capability on Linux.
 - On a system without a state directory (Windows), `AppDirs::resolve`
   fails. Windows is not a target.

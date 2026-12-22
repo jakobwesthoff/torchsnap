@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The window buttons of a title bar the app draws: close, minimize and
-//! maximize, placed as the desktop's button layout says (ADR 81).
+//! maximize, placed as the desktop's button layout says (ADR 67).
 
 use gpui::{
     Div, InteractiveElement, MouseButton, ParentElement, SharedString, Styled, WindowButton,

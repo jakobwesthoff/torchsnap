@@ -12,7 +12,7 @@ The engine half of a compiled component's cache name,
 (`engine_hash` in `crates/torchsnap-helper-compile/src/lib.rs`). Rust does
 not promise that `DefaultHasher`'s output stays the same across releases.
 The app and the compile helper each compute the hash and compare it in the
-helper's handshake (ADR 73); both are built by one toolchain in one cargo
+helper's handshake (ADR 63); both are built by one toolchain in one cargo
 call, so they agree.
 
 ## Impact
@@ -29,5 +29,5 @@ over `blake3::Hasher`, when the code that names the cache changes anyway.
 ## Revisit when
 
 The engine hash code changes for another reason. Its move into the
-compile helper (ADR 73) kept `DefaultHasher`; reconsider at the next
+compile helper (ADR 63) kept `DefaultHasher`; reconsider at the next
 sweep.

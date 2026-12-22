@@ -10,11 +10,7 @@ Builds on [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest
 
 Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
 
-Amended by [60. Count a gadget call's time limit in wall time and give a gadget one teardown time](0060-count-a-gadget-call-s-time-limit-in-wall-time-and-give-a-gadget-one-teardown-time.md)
-
-Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
-
-Amended by [63. Run all recurring work on one service that spreads it over the wall clock](0063-run-all-recurring-work-on-one-service-that-spreads-it-over-the-wall-clock.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
 
 ## Context
 
@@ -23,7 +19,7 @@ gadget's lane, and a gadget view must keep answering events meanwhile.
 The component model's own async is not used. Wasmtime 49.0.5 had it
 behind the `component-model-async` feature, called its support "very
 incomplete" and needed concurrency support compiled in. The runtime builds
-wasmtime 51 with `async`, `component-model` and `winch` and without that
+wasmtime 51 with `async`, `component-model` and `cranelift` and without that
 feature.
 
 A gadget's instance and store live as long as the gadget is enabled, so
@@ -35,11 +31,11 @@ also change every caller: `enable` runs under the slot's lifecycle lock,
 quit waits for `disable`, and a view's `update` held across an await
 either blocks every other event or lets events interleave mid-update.
 
-Task messages, timer ticks, setting changes and scheduled tasks reach the
+Task messages, timer ticks and setting changes reach the
 gadget without a user event beside them, from several threads, and a user
 action can wait on any of them. A gadget that is turned off while one of
-its calls runs would otherwise wait for the call's whole limit, which ADR
-45 puts at 90 or 150 seconds when the call is blocked in a WASI wait.
+its calls runs would otherwise wait for the call's whole limit, up to 120
+seconds (ADR 45).
 
 ## Decision
 
@@ -137,8 +133,7 @@ session as a panic in the view's `update` does.
 
 **One lane per gadget.** A gadget's calls into `gadget-events` (`update` and
 `stats`) run one at a time on its lane. An action, a settings action, a
-shortcut press and a scheduled task each run alone in their own `update`
-call. Ticks, setting changes and request completions that wait together run
+shortcut press each run alone in their own `update` call. Ticks, setting changes and request completions that wait together run
 in one `update` call, oldest first. A completion bounds coalescing: a tick or
 setting change after it does not replace one of the same key before it. Both
 run in the same call, in arrival order. `query.answer` is a direct call and does
@@ -173,8 +168,8 @@ run, so the result of any request may still show a message or dismiss the
 launcher; the launcher acts on those only while it is shown and no later
 interaction happened. The window is for `show-message` and `dismiss` only: a
 check that an opener or clipboard call answers a user action needs a short
-window of its own. A sleep's completion, a tick, a
-setting change and a scheduled task carry none. The host checks the
+window of its own. A sleep's completion, a tick and a setting change carry
+none. The host checks the
 expiry when a completion is queued, when it is drained and when its effects
 are applied.
 
@@ -210,16 +205,20 @@ call the gadget: it reads the list the gadget published (ADR 46).
 
 **Turning a gadget off.** A turn-off closes the lane: queued calls are
 dropped, timers stop and the open requests are cancelled. The host then waits
-up to 3 seconds for the running call. A call that is still running is cut: an
+up to the teardown limit for the running call: `TEARDOWN_LIMIT`, 10 seconds,
+the time a gadget has to save, clean up and finish, whether it is turned off,
+uninstalled, updated or the app quits. A call that is still running is cut: an
 abort flag stops a guest loop at the next 50 ms epoch tick, a WASI wait and a
 SQL statement end on it, an `opener` call kills `/usr/bin/open` and its process
 group, and the host waits 1 second more. A gadget that
 still has not stopped gets one warn record, and its capabilities are released
 on a thread the host waits for at most 1 second more. A user disable
-therefore takes at most about 5 seconds. A call that has run for more than 2
+therefore takes at most about 12 seconds. A call that has run for more than 2
 seconds, on the lane or directly, is not waited for: the abort goes out at
 once, for a user disable as for quit. The thread that delivers a settings change is blocked for that
-time.
+time. The 12 seconds a caller of an action waits for its call to answer
+(the slow time of a long call, 10 seconds, plus a margin of 2) is a
+separate number and does not follow `TEARDOWN_LIMIT`.
 
 A turn-off or quit while the gadget starts cuts the start. A start cut
 before its database opens opens none; one cut while its migrations run ends
@@ -227,22 +226,14 @@ them as it ends a SQL statement (ADR 45), within the abort window, and the
 start fails with "the gadget was turned off while it started" without an
 error record.
 
-Quit begins the shutdown of every gadget first, then waits for all of them
-under one shared deadline of 3 seconds. When the deadline passes, the host
-cuts the running call of every gadget that is still busy at the same moment,
-so the 1 second waits for the cut overlap. A gadget with no call running is
-not cut. Quit with several stuck gadgets therefore takes about 3 seconds plus
-one abort window. A gadget whose call ignores the cut still holds the quit
-for its abort window and the bounded release of its capabilities, about 2
-seconds, one gadget after another. The rest of each gadget's shutdown also
-runs one gadget after another, after the deadline too. A gadget that was
-idle at the deadline is not cut, so its own `disable()`, when its turn
-comes after the deadline, may run its 2 second teardown limit, and so may
-each view `close` it is owed before it. Then the host rolls back an SQL
-transaction the gadget left open, which may take 2.25 seconds, and waits
-at most 500 ms for its database to close, which took tens of milliseconds
-when measured. ADR 60 runs these steps side by side under one deadline
-of 10 seconds.
+Quit begins the shutdown of every gadget first. Before it waits, it closes
+every window and deactivates the tray: the tray icon stays, every menu item
+is hidden, and clicks on the icon are ignored. It then disables the gadgets
+side by side, one thread each, under one shared deadline, the teardown
+limit. When the deadline passes, the host cuts the running call of every
+gadget that is still busy at the same moment, so the 1 second waits for the
+cut overlap. A gadget with no call running is not cut. `TEARDOWN_LIMIT` is
+also the limit of a teardown call, `disable` and a view's `close`.
 
 A call that ends after the lane closed settles nothing and arms no timer.
 
@@ -298,7 +289,16 @@ shortcut or action waits behind it, and the awaiting caller gives up after 3
 seconds when it has not started. Searches skip the gadget meanwhile.
 
 A user disable of a stuck gadget keeps the thread that delivers settings
-changes busy for up to about 5 seconds.
+changes busy for up to about 12 seconds. A turn-off waits up to 10 seconds
+for a running call that has run for less than 2 seconds.
+
+A quit of idle gadgets lasts as long as the slowest `disable()`, at most 10
+seconds. A gadget whose running call is cut at the deadline still runs its own
+`disable()` afterwards with its own 10 seconds, so a quit can last longer than
+10 seconds in that case.
+
+Windows are removed in the quit's own turn. Whether macOS has taken them off
+the screen before the main thread blocks is not checked.
 
 `website-metadata.start-fetch` cannot be aborted: a cancelled lookup that has started keeps
 a blocking-pool thread until its fetch ends.

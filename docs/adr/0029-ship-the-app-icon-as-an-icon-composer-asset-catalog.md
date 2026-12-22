@@ -8,7 +8,7 @@ Accepted
 
 Amends [27. Deliver the mascot set from torchsnap-mascot, keep it in assets/mascot, ship it as a stored zip and draw the mascot when the launcher opens](0027-deliver-the-mascot-set-from-torchsnap-mascot-keep-it-in-assets-mascot-ship-it-as-a-stored-zip-and-draw-the-mascot-when-the-launcher-opens.md)
 
-Amended by [24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG](0024-assemble-sign-notarize-package-and-publish-releases-locally-as-one-apple-silicon-dmg.md)
+Amended by [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
 
 ## Context
 

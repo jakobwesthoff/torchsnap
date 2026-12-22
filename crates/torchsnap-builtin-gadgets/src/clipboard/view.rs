@@ -503,7 +503,7 @@ impl View for HistoryView {
             .map(detail_tree);
         let mut view = ui::list_with_detail(ui::ListWithDetail::new(list, detail));
         // The history takes the launcher's whole view area, however few
-        // entries it lists (ADR 71).
+        // entries it lists (ADR 49).
         if let ui::Primitive::Div(root) = &mut view {
             root.sizing.min.height = ui::Size::Fraction(1.0);
         }

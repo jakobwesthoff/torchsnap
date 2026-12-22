@@ -1,4 +1,4 @@
-# 84. Name the systems a gadget runs on in a platforms key of the manifest and cut the gadget API at 0.16
+# 69. Name the systems a gadget runs on in a platforms key of the manifest and cut the gadget API at 0.16
 
 Date: 2026-12-11
 
@@ -54,8 +54,6 @@ SDK crates and `GADGET_PACKAGE_API` and `HOST_PACKAGE_API` move from
 minor (ADR 26), so a gadget built for 0.15 does not load until it is
 built again with `api = "0.16"`. This holds on macOS too. API changes are
 allowed before 1.0.
-`gadgets/released-api/` stays at 0.15 until the release commit, except
-for `all-keys.toml`, which carries the new key.
 `manifest-schema.json` lists `platforms` with the values `macos` and
 `linux`.
 

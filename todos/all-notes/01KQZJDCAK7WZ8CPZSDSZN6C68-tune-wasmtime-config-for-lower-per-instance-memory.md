@@ -18,8 +18,8 @@ which translates into compiled-code RAM. Independent of binary size,
 each running gadget instance also consumes runtime RAM via
 wasmtime's linear-memory machinery and Cranelift's compiled image
 caching. Several wasmtime `Config` knobs control this directly and
-are currently at their defaults. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 73). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise. That function sets
-only the component model, `Strategy::Cranelift` (ADR 74),
+are currently at their defaults. The engine's configuration is `engine_config()` in `crates/torchsnap-helper-compile/src/lib.rs`, which the app's `WasmRuntime` (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`, `with_limits`) and the compile helper both use (ADR 63). A knob that moves the engine hash goes there, so the app's and the helper's hashes stay identical; `the_runtime_reports_the_hash_of_the_shared_engine_config` in `runtime/engine_tests.rs` fails otherwise. That function sets
+only the component model, `Strategy::Cranelift` (ADR 17),
 `wasm_wide_arithmetic(true)`, `epoch_interruption(true)` and
 `wasm_backtrace_details(Disable)`; wasmtime is 51 with
 `default-features = false` and the features `async`, `component-model` and
@@ -121,7 +121,7 @@ config.cranelift_opt_level(wasmtime::OptLevel::SpeedAndSize);
 ```
 
 This knob configures the Cranelift backend, which `engine_config()`
-selects (ADR 74). ADR 0017 records that under Cranelift, without the
+selects (ADR 17). ADR 0017 records that under Cranelift, without the
 file-backed cache, dropping to `OptLevel::None` moved idle RSS only from
 242.4 MB to 227.5 MB. The knob moves the engine hash, so it belongs in
 `engine_config()`.

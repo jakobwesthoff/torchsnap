@@ -514,7 +514,7 @@ fn results_with_detail(
         share: ui::Share::TwoFifths,
         ..ui::ListWithDetail::new(list, detail)
     });
-    // The hits take the launcher's whole view area (ADR 71), so the card
+    // The hits take the launcher's whole view area (ADR 49), so the card
     // keeps its height while typing changes the hits. The other screens are
     // as tall as their content.
     if let ui::Primitive::Div(root) = &mut view {

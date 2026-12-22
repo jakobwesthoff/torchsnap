@@ -6,7 +6,7 @@
 # Install Torchsnap for the current user into ~/.local, without root.
 #
 # The directory this script sits in has the layout of the install prefix
-# (ADR 78), so `bin/` and `share/` are copied below ~/.local as they
+# (ADR 65), so `bin/` and `share/` are copied below ~/.local as they
 # are. The app finds its resources from the place of its executable, so
 # the copy needs no configuration. `uninstall.sh` removes what this
 # script installs and leaves the app's data under `app.torchsnap`.

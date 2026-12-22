@@ -1,4 +1,4 @@
-# 24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG
+# 24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally
 
 Date: 2026-09-22
 
@@ -6,7 +6,7 @@ Date: 2026-09-22
 
 Accepted
 
-Amends [17. Compile gadgets with Winch into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-winch-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
+Amends [17. Compile gadgets with Cranelift into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-cranelift-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
 
 Amends [18. Distribute gadgets as archives, bundled or installed through a review queue](0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md)
 
@@ -16,13 +16,11 @@ Amends [30. Commit the outputs of unpinned asset tools with their sources](0030-
 
 Amends [31. Rebuild the app only when its inputs changed](0031-rebuild-the-app-only-when-its-inputs-changed.md)
 
-Amended by [25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap](0025-deliver-updates-through-a-signed-feed-on-torchsnap-app-with-an-own-client-that-installs-by-the-atomic-swap.md)
+Amended by [25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap on macOS and links the release page on Linux](0025-deliver-updates-through-a-signed-feed-on-torchsnap-app-with-an-own-client-that-installs-by-the-atomic-swap-on-macos-and-links-the-release-page-on-linux.md)
 
-Amended by [65. Require macOS 12 for GPUI](0065-require-macos-12-for-gpui.md)
+Amended by [63. Run helper work in helper processes of one generic kind and compile gadget components in one](0063-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md)
 
-Amended by [73. Run helper work in helper processes of one generic kind and compile gadget components in one](0073-run-helper-work-in-helper-processes-of-one-generic-kind-and-compile-gadget-components-in-one.md)
-
-Amended by [90. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0090-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
+Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
 
 ## Context
 
@@ -57,13 +55,14 @@ bundle and the DMG, verifies them and stages them in `target/release-dist`
 with `release.json`. `just release-publish <version>` refuses unless the staged
 `release.json` matches the version, `HEAD` and the checksum, then tags
 `v<version>`, pushes it and creates the GitHub release. A release is built from
-a commit that is already on `origin/main`. GitHub Actions runs `ci.yml`
+a commit that is already on `origin/main`. The Linux files of a release are
+ADR 70. GitHub Actions runs `ci.yml`
 (`just fullcycle`) without secrets. The README, "Releasing", lists the steps.
 
 ### Signing and notarization
 
 `just bundle` leaves the bundle unsigned, so lldb can attach to it. `just
-sign-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`, ad hoc), the
+signed-bundle` signs with `APPLE_SIGNING_IDENTITY` (default `-`, ad hoc), the
 hardened runtime and the entitlements of ADR 17. An ad hoc signed build
 passes `syspolicy_check` with a warning, and a copy downloaded in a browser
 can be approved once through System Settings, "Open Anyway". A Developer ID
@@ -71,9 +70,9 @@ signed and notarized build opens with only the confirmation macOS shows for
 apps downloaded from the internet.
 
 Release builds are signed with the Developer ID Application certificate and
-notarized with an App Store Connect API key. `just notarize-app` and the DMG
-step of `release-build` go through `tools/notarize`, which submits nothing for
-an ad hoc identity or without credentials. Both the app and the DMG are
+notarized with an App Store Connect API key. `just notarized-bundle` and the
+DMG notarization of `just signed-dmg` go through `tools/notarize`, which
+submits nothing for an ad hoc identity or without credentials. Both the app and the DMG are
 notarized and stapled: a DMG that is signed only is rejected by `spctl` as
 `Unnotarized Developer ID`, and after notarization `spctl` accepts the DMG and
 the app as `Notarized Developer ID`.
@@ -116,9 +115,10 @@ a path below either, except for a prefix listed in
 (ADR 25).
 
 Signing is a separate step with the hardened runtime and the entitlements of
-ADR 17 (`just sign-bundle`), then notarization of the app and stapling
-(`just notarize-app`), and the DMG built from the stapled app. `just bundle`
-leaves the bundle unsigned.
+ADR 17 (`just signed-bundle`), then notarization of the app and stapling
+(`just notarized-bundle`), and the DMG built from the stapled app
+(`just signed-dmg`). Each of these recipes depends on the one before it.
+`just bundle` leaves the bundle unsigned.
 
 `tools/build-dmg` builds the DMG of an app bundle with dmgbuild, a Python
 tool that writes the image's `.DS_Store` itself instead of scripting Finder.
@@ -126,8 +126,8 @@ It does not sign or notarize. `just dmg` runs it on `target/bundle/Torchsnap.app
 The release recipe builds the image from the stapled app, then signs and
 notarizes the image. Then `release-build` mounts the finished image read-only
 and runs the same checks on the app inside it as on the bundle (Gatekeeper,
-stapled ticket, `tools/verify-bundle`, version), because that copy is the one
-users run. It detaches the image on every exit.
+stapled ticket, `tools/verify-bundle`, version, in `tools/check-notarized`),
+because that copy is the one users run. It detaches the image on every exit.
 
 `tools/build-dmg` is a `uv` script like `tools/flatten-emblem` and pins
 `dmgbuild==2.0.0`, `ds-store==1.3.4` and `mac-alias==2.2.4` in its inline
@@ -191,9 +191,7 @@ what the Tauri CLI uses. It is called with `--key-file`, `--version`,
 - The key file is the Tauri key format (base64 of the encrypted minisign
   secret key). Plain minisign key text is accepted as well.
 - The password comes from the environment only, from
-  `TORCHSNAP_UPDATER_KEY_PASSWORD` first and then from
-  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, so `release.env` stays as it is.
-  There is no password flag. The tool starts no child process, so the
+  `TORCHSNAP_UPDATER_KEY_PASSWORD`. There is no password flag. The tool starts no child process, so the
   key and the password never enter another process's environment.
 - The signature is prehashed (`ED`), with the untrusted comment
   `signature from tauri secret key` and the trusted comment
@@ -226,13 +224,12 @@ shows up in the tool's own tests and in its self-check.
 An installed Torchsnap 0.16 cannot decline an update by the Mac's macOS
 version: the check request carries no OS version and the updater never
 inspects the archive for one (ADR 25). Torchsnap ships for arm64 only,
-and no Apple silicon Mac runs a macOS older than 11.0. The
-floor of the GPUI release was measured on the experiment's release
-binary: `vtool -show-build` reports `minos 11.0` and the binary links
-only system frameworks, with no dylib of its own. The Metal shaders
-embedded in it target `macosx10.15.7`. The Tauri build declared 10.13.
+and no Apple silicon Mac runs a macOS older than 11.0. Zed's GPUI builds
+its Apple platform code for macOS 12: `crates/gpui_apple/build.rs` passes
+`-mmacosx-version-min=12.0`, and Zed's `.cargo/config.toml` sets
+`MACOSX_DEPLOYMENT_TARGET` to `12.0`.
 
-`packaging/macos/min-macos` holds the minimum, one line (`11.0`). It
+`packaging/macos/min-macos` holds the minimum, one line (`12.0`). It
 feeds:
 
 - `MACOSX_DEPLOYMENT_TARGET` of the build: `.cargo/config.toml` carries
@@ -255,6 +252,8 @@ The asset catalog stays compiled for 10.13 (ADR 29). A release whose
   code asks for and that is not in `required-resources.txt` is not checked.
 - The release host needs no Tauri CLI and no `bun install` to sign. The
   key file path replaces the key text in the environment.
+- A Mac on macOS 11 gets no update to a release built with the 12.0
+  minimum: the feed check reports the release as `Unsupported` (ADR 25).
 - Raising the macOS minimum is one edit of `packaging/macos/min-macos`
   plus the same value in `.cargo/config.toml`. The checks name whichever
   of the three numbers lags. Symbol-level availability of the system

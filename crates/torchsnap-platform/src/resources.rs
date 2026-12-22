@@ -47,7 +47,7 @@ impl InstallLayout {
     };
 
     /// `<prefix>/bin/torchsnap` with `<prefix>/share/torchsnap`: the
-    /// AppImage, the tarball and distribution packages on Linux (ADR 78).
+    /// AppImage, the tarball and distribution packages on Linux (ADR 65).
     pub const UNIX_PREFIX: Self = Self {
         exe_dir: "bin",
         resource_dir: "share/torchsnap",

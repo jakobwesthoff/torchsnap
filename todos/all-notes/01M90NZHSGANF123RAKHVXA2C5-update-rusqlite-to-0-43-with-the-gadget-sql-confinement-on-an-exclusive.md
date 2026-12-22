@@ -17,7 +17,7 @@ From rusqlite 0.41 on, `Connection::authorizer` and `Connection::progress_handle
 - `BoundsGuard` in `torchsnap-storage` owns the `&mut Connection` and lends it through `Deref`/`DerefMut`.
 - About 60 test call sites.
 - The gadget SDK's SQL fake (`gadgets/gadget-sdk/src/testing/host.rs`, `manifest.rs`) shares an `Rc<Connection>` between handles; it needs `Rc<RefCell<_>>` and a rework of `sized`, which holds the connection while a statement runs.
-- The bundled SQLite moves with rusqlite: check the gadget SQL rules (`gadget-sql`'s allowed statements, FTS5 refusal of ADR 55) against its release notes.
+- The bundled SQLite moves with rusqlite: check the gadget SQL rules (`gadget-sql`'s allowed statements, FTS5 refusal of ADR 45) against its release notes.
 
 A partial patch that makes the root workspace compile (982 lines, including the Cargo.toml edits; the SDK fake does not compile yet) is attached to this todo (`rusqlite-0.43-partial.patch`).
 

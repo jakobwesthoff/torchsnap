@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! The frame of the auxiliary windows (ADR 81): the options that give a
+//! The frame of the auxiliary windows (ADR 67): the options that give a
 //! window the transparent title bar on macOS and ask a Linux desktop to
 //! let the app draw the frame, and the window chrome that draws it.
 

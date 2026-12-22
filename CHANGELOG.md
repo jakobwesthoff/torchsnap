@@ -741,7 +741,7 @@ the sections of the 0.17.0 betas in
   many nodes or needs a required node it cannot draw gets the place in the
   tree and the reason in the gadget's console.
 - For gadget authors: a gadget's timers and the host's recurring cleanups
-  run on one service that spreads them over the wall clock (ADR 63). A
+  run on one service that spreads them over the wall clock (ADR 56). A
   gadget subscribes to timers in `Gadget::subscriptions` (at most 16, at
   least 50 ms apart), for example
   `Sub::every("retention-cleanup", Duration::from_secs(30 * 60), Msg::CleanUp)`,

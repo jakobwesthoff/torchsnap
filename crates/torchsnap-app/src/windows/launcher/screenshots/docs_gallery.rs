@@ -215,7 +215,7 @@ fn padding(x: f32, y: f32) -> Edges<f32> {
 }
 
 /// `tree`, the view's root `div`, asking for the launcher's whole view
-/// area with a least height of 100 % (ADR 71), so a spacer in it has room
+/// area with a least height of 100 % (ADR 49), so a spacer in it has room
 /// to push what follows to the area's bottom or into its middle.
 fn whole_area(mut tree: Tree) -> Tree {
     if let Primitive::Div(root) = &mut tree {
@@ -700,7 +700,7 @@ view_site_tests! {
     docs_gallery_site_gadget_clipboard_manager => views::GADGET_CLIPBOARD_MANAGER,
 }
 
-/// The pictures of the view's height (ADR 71), which run the launcher over
+/// The pictures of the view's height (ADR 49), which run the launcher over
 /// the gadget itself and land in the gallery directory.
 macro_rules! view_height_tests {
     ($($test:ident => $scene:expr),+ $(,)?) => {

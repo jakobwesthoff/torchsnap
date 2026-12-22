@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 //! The `WindowChrome` layout component: the frame and title bar of an
-//! auxiliary window, one on every platform (ADR 81).
+//! auxiliary window, one on every platform (ADR 67).
 //!
 //! GPUI tells per window whether the system or the app draws its frame
 //! ([`Chrome::of`]). Where the system does, as on macOS, the chrome draws

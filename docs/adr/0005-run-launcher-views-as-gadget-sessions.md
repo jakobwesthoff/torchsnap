@@ -14,7 +14,7 @@ Amends [47. Take search prefixes from gadget code and remove the 0.7 gadget inte
 
 Amended by [15. Settings pages are data, gadget settings are declared in the manifest and a gadget's view can stand on its page](0015-settings-pages-are-data-gadget-settings-are-declared-in-the-manifest-and-a-gadget-s-view-can-stand-on-its-page.md)
 
-Amended by [34. Bind every key from one table and draw shown keys from it](0034-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)
+Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md)
 
 Amended by [48. Draw large collections, grids, details and images in launcher views](0048-draw-large-collections-grids-details-and-images-in-launcher-views.md)
 
@@ -113,10 +113,12 @@ did not see. The gadget's calls already run one at a time on its lane
   The footer's Escape hint comes from the same function. A view never
   receives Escape. A view's `close` effect is decided by the Step back
   table on an empty query, whatever the mode.
-- **Who filters a matcher list.** A view's list marked for the matcher
-  is sent whole and filtered against the query by the host's matcher in
-  the app, without a call per key, as long as it is short enough to go
-  whole. A longer one is filtered by the gadget's SDK (ADR 48).
+- **Who filters a view's list.** The gadget does. A view ranks its lists
+  by the query of `Event::Query` with `ui::Matcher` of the gadget UI
+  crate, which runs `nucleo-matcher` in the configuration of the host's
+  catalog search, so a gadget's scores sort as the catalog's do. The
+  host's matcher ranks only the catalog. Each ranked list then goes to
+  the host as an excerpt (ADR 48).
 - **Paging.** The result list pages by rows. A view's stops page through
   the list's geometry (ADR 48).
 - **A dataless file is refused in a view's call.** A view's own call that

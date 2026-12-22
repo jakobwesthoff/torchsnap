@@ -10,13 +10,11 @@ Amends [10. Give every gadget its own SQL database and file storage, confined to
 
 Amends [18. Distribute gadgets as archives, bundled or installed through a review queue](0018-distribute-gadgets-as-archives-bundled-or-installed-through-a-review-queue.md)
 
-Amended by [55. Run an FTS5 rebuild in a gadget call under the call's time limit](0055-run-an-fts5-rebuild-in-a-gadget-call-under-the-call-s-time-limit.md)
+Amends [21. Run commands only as the manifest rules grant, bind them to what the install review shows and resolve the program at each call](0021-run-commands-only-as-the-manifest-rules-grant-bind-them-to-what-the-install-review-shows-and-resolve-the-program-at-each-call.md)
 
-Amended by [60. Count a gadget call's time limit in wall time and give a gadget one teardown time](0060-count-a-gadget-call-s-time-limit-in-wall-time-and-give-a-gadget-one-teardown-time.md)
+Amended by [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
-Amended by [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
-
-Amended by [69. Write a gadget's stdout and stderr as its console records](0069-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
+Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
 
 ## Context
 
@@ -24,14 +22,18 @@ A gadget guest ran with no limit on time, memory or the data the host copies
 out of it. A `filesystem` read took any path the allowlist passed, so a FIFO
 blocked the calling thread, and an HTTP response had no size cap.
 
-Under Winch at wasmtime 49.0.5 an epoch deadline stopped a guest that loops,
-and it cost nothing measurable (the runtime now takes wasmtime 51). Wasm fuel costs a factor of 1.8 to 2.5 on
+An epoch deadline stops a guest that loops. Measured under Winch at
+wasmtime 49.0.5 it cost nothing measurable. Wasm fuel costs a factor of 1.8 to 2.5 on
 allocation-heavy guest code and does not count a bulk memory instruction by
 the bytes it moves.
 
 A gadget needs no permission to wait. `thread::sleep` in a guest is a WASI
 clock subscription followed by a blocking `poll`, a host call that the epoch
-deadline does not reach.
+deadline does not reach. Only the WASI waits and the opener wait inside a
+call. Everything that waits long (requests, commands, website lookups) runs
+outside the call over the `requests` imports. A call that sleeps for tens of
+seconds is hung from the user's point of view, and the slow-call report
+treats wall time as the measure.
 
 A failed call into a component poisons its store, so a call that a bound
 stops ends the instance, which [12. Let the host own a gadget's enable state, show a failed start and turn a crashed gadget off](0012-let-the-host-own-a-gadget-s-enable-state-show-a-failed-start-and-turn-a-crashed-gadget-off.md) turns off.
@@ -43,20 +45,21 @@ All values are first values.
 **Time.** The time bound is the epoch deadline only, not fuel. One thread
 increments the engine's epoch every 50 ms while a guest call runs and sleeps
 while none does. Before instantiating and before every export call, on
-whichever thread makes it, the host sets the deadline. A call gets 60 seconds
-for `query.answer` and the calls of the `ui` export (`ui.describe` included),
-and 120 seconds for `enable`, `query.describe`, `update` and `stats`. Instantiating a component also gets 120
-seconds. A call that has had its limit stops, and the gadget is turned off
-like one that crashed: the limit is a backstop for a call that has very likely
-hung. `disable`, and a view's `close` that a turn-off owes, get 2 seconds and
-are not a crash: their result is not used, and a turn-off or a quit waits for
-them.
+whichever thread makes it, the host sets the deadline. A call's limit is wall
+time from its start: 60 seconds for `query.answer` and the calls of the `ui`
+export (`ui.describe` included), and 120 seconds for `enable`,
+`query.describe`, `update` and `stats`. Instantiating a component also gets
+120 seconds. A call that has had its limit stops with "ran longer than its
+time limit of ...", and the gadget is turned off like one that crashed: the
+limit is a backstop for a call that has very likely hung. `disable`, and a
+view's `close` that a turn-off owes, get the teardown limit of 10 seconds
+(`TEARDOWN_LIMIT`, ADR 44) and are not a crash: their result is not used, and
+a turn-off or a quit waits for them.
 
 **Slow calls.** A call of `query.answer` or of the `ui` export that has run for
 2 seconds, and any other call except a teardown one that has run for 10
 seconds, is reported slow: a note on the gadget's card and one warn record in
-its console name the call, the time it ran and its limit, with the time its
-FTS5 rebuilds may take beyond it where it has such time, and when it ends
+its console name the call, the time it ran and its limit, and when it ends
 the note goes with one record that says after how long it ended or was
 stopped. A turn-off or a crash takes the note of a call that still runs. The
 call goes on. The time is wall time from
@@ -66,17 +69,14 @@ calls on each tick. The console's own record for an operation still open after
 5 seconds stays: it counts from when the operation opened, so it is the only
 record of a call that waits behind another.
 
-**Time in the host.** The limit counts the guest's own compute. The WASI
-`poll` and `pollable.block` calls, and the `opener` calls `open-url`,
-`open-path` and `reveal-path`, which wait for `/usr/bin/open` to exit, wait
-without charging their time to the limit, since the guest is not computing.
-Every other host call counts as
-guest compute: a copy of a large argument, and a SQL statement, which runs on
-the host's CPU for the guest, except an FTS5 rebuild (see SQL). The waiting time is charged to a ceiling of the
-limit plus 30 seconds, and a call that reaches the ceiling stops. The WASI
-`poll` and `pollable.block` calls are replaced by versions that end at the
-ceiling. An `opener` call waits for `/usr/bin/open` at most until the ceiling:
-there the host kills `/usr/bin/open` and its process group, and the call stops.
+**Time in the host.** One clock: the epoch callback, a SQL statement's
+deadline, the opener and the WASI waits all read the one deadline, the start
+of the call plus its limit. Time in a host call counts like the guest's own.
+The WASI `poll` and `pollable.block` calls are replaced by versions that end
+at the deadline. The `opener` calls `open-url`, `open-path` and
+`reveal-path` wait for the system's opener (`open(1)` on macOS, `xdg-open`
+or another launcher on Linux) to exit at most until the deadline: there the host kills the opener and its process group, and the
+call stops.
 Killing it does not take back a request it has already handed to
 LaunchServices. A request, a command or a lookup a gadget starts runs outside the
 call, over the `requests` imports, and costs the call nothing.
@@ -86,9 +86,8 @@ one, cut to the matched rule's `timeout-ms-max` and to 30 minutes. Its output
 cap per stream is the gadget's own, 4 MiB without one, cut to the rule's
 `max-output-bytes` and to 64 MiB. A call whose stdin is longer than the rule's
 `max-stdin-bytes` is refused as `denied`: stdin cannot be cut
-without the command reading other input than the gadget sent. ADR 18 says the
-host does not enforce these per-rule limits; it does, and ADR 21 shows them
-in the install review. Writing a command's stdin, waiting for it and
+without the command reading other input than the gadget sent. ADR 21 shows
+these limits in the install review. Writing a command's stdin, waiting for it and
 draining its stdout and stderr share the command's timeout. When the timeout passes, the
 process group gets a terminate signal and, after up to 250 ms, a kill signal,
 and the pipe readers and the stdin writer are abandoned, so a process that
@@ -104,9 +103,8 @@ the only thing that ends a call with `Timeout`. A command does not
 outlive its call: the process group is killed whenever the call ends, so a
 background process that stays in the command's process group ends with it.
 
-**SQL.** A gadget's SQL statement is interrupted when the guest time the call
-has left or the ceiling is used up, whichever comes first, and the statement
-fails with an error that names the time limit. A query refuses a result that
+**SQL.** A gadget's SQL statement is interrupted at the call's deadline, and
+the statement fails with an error that names the time limit. A query refuses a result that
 would take more than 16 MiB in memory, counting each cell at the room of a
 value plus the length of its text or blob, and refuses a row before copying
 it. A statement has at most 2 000 columns, SQLite's default. `SQLITE_LIMIT_LENGTH` is 16 MiB for
@@ -138,48 +136,16 @@ unseen. A database whose `user_version` is negative or larger
 than the number of the gadget's migrations does not open. A gadget may
 declare no migration. Each instance opens a connection of its
 own and closes it when the instance ends. Time a statement spends waiting
-for a lock counts as guest time; the wait ends at the statement's deadline,
+for a lock counts against the call's limit; the wait ends at the statement's deadline,
 when the gadget is turned off, or after 5 seconds. The host's own stores
 are not under these limits.
 
-**FTS5 rebuilds.** In a call of `enable`, `query.describe`, `update` or `stats`, the
-statement `INSERT INTO t(t) VALUES('rebuild')` runs on a time of its own: 5
-minutes in all for the rebuilds of the call, the time a migration gets, in
-place of the guest time the call has left. `query.answer`, the calls of the `ui`
-export, the teardown calls and the instantiation of the component have none:
-the first two hold the lane while the user types or looks at a view, a
-turn-off or a quit waits for the teardown calls, and no export of the gadget
-runs yet when it is instantiated. The host grants the time only to that text,
-with the same name twice, `'rebuild'` in any case and no bound parameter,
-schema prefix or second statement, and only when the name stands for an FTS5
-virtual table of the temp or else the main schema that no foreign key of
-another table names a shadow table of, that no index or trigger of its own
-sits on a shadow table of, and whose content is its own,
-`content=''` or a plain table of the same schema without a VIRTUAL generated
-column. FTS5 reads any non-empty prefix of `content` as that option, so the
-host does too. What the host asks for is what the rebuild runs: a plain table
-or a view with a column of its own name can carry a trigger that runs any SQL
-for the same text, and SQLite allows no trigger on a virtual table; a view or
-a virtual table as content runs its own SQL for each row, and a VIRTUAL
-generated column is computed on each read; the rebuild empties the shadow
-tables, where the foreign key of another table with `ON DELETE CASCADE` runs
-the triggers of its table when a gadget has turned `foreign_keys` on; and an
-index or a trigger on a shadow table runs with every row the rebuild writes
-there. A name
-that is anything else, a text the host cannot read with certainty, an FTS3 or
-FTS4 table and the other FTS5 commands, `'optimize'` and `'integrity-check'`,
-run under the limits of any statement, so an FTS3 or FTS4 rebuild of a very
-large database can outlast the call. The time a rebuild runs, up to what is
-left of the 5 minutes, is not charged to the call's limit, and the call's
-ceiling grows by it. The host chooses one deadline when the statement starts:
-the end of the 5 minutes that are left, or, when the call has more guest time
-left than that, the statement runs as any statement on the guest time. A
-rebuild that runs to the end of the 5 minutes is stopped there. SQLite stops
-it at its next look at the deadline, and the statement fails with "the FTS5
-rebuild used up the 300 s a call has for rebuilds"; a rebuild SQLite does not
-stop is given up like any statement, and the call stops with "an FTS5 rebuild
-ran longer than the 300 s a call has for rebuilds". A turn-off ends a rebuild
-as it ends any statement.
+**Rebuilds.** An FTS5 `'rebuild'` runs as any statement of the call and
+under its time limit. A statement that outlasts the limit is given up like
+any other, and the text of that failure says that work which grows with the
+database, such as the rebuild of a large full-text index, belongs in a
+migration. A host call that rebuilds an index (`rebuild-index(table)`) is
+not built.
 
 SQLite looks at its progress handler and at an interrupt only at the end of
 a loop and when it returns a row, so a statement without a loop, or one long
@@ -332,9 +298,7 @@ the empty name and otherwise asks the gadget's own; it runs the schema's
 `CREATE` statements again under a migration's size limits, and then
 truncates the WAL with a checkpoint. The attach limit, the size limits
 and the authorizer go back when the VACUUM ends, also when it fails.
-`VACUUM INTO`, a gadget's own `ATTACH` and the host's stores stay as [65.
-Confine SQL storage connections to their own
-database](0010-give-every-gadget-its-own-sql-database-and-file-storage-confined-to-its-own-state-directory.md)
+`VACUUM INTO`, a gadget's own `ATTACH` and the host's stores stay as [10. Give every gadget its own SQL database and file storage, confined to its own state directory](0010-give-every-gadget-its-own-sql-database-and-file-storage-confined-to-its-own-state-directory.md)
 has them. The progress handler stops the VACUUM while it copies the rows;
 the copy back into the file, the commit and the checkpoints after it run
 on past the deadline, in time that grows with the database. Over a
@@ -434,7 +398,7 @@ refused. A refusal reaches the guest as an `io` error that names no path.
 **Asset paths.** An icon path with a `..` segment is dropped with a warning.
 
 A call that a bound stops reports which bound it hit: the time limit, the
-ceiling, the memory limit or the memory its database may hold. The size
+memory limit or the memory its database may hold. The size
 bound of a gadget's database stops no call: its error is SQLite's and names
 no bound.
 
@@ -445,8 +409,9 @@ ticker on a resident app is not measured.
 
 A disable or quit that meets a stuck call cuts it, as [44. Run a gadget's calls on a lane and its async work in tasks](0044-run-a-gadget-s-calls-on-a-lane-and-its-async-work-in-tasks.md)
 says. A call blocked where no abort reaches it waits at most until its
-ceiling: 90 seconds for a call with the 60 second limit and 150 seconds for
-one with the 120 second limit.
+deadline, 60 or 120 seconds after its start. A gadget that sleeps or waits
+for the opener inside a call has those 60 or 120 seconds in all. A bundled
+gadget does not sleep in a call.
 
 A given-up SQL statement keeps its thread, a core, up to the 128 MiB of its
 connection, and possibly the database's write lock until it ends, and the
@@ -505,8 +470,8 @@ An FTS5 `'rebuild'` through a gadget's connection, in a release build on
 an Apple M4 Pro, took 4.9 seconds over a database filled to 256 MiB, 10.2
 seconds at 512 MiB and 25.5 seconds at 1 GiB; extrapolated from those
 three, a database of 4 GiB takes about 100 to 160 seconds for it, which is
-more than the 120 seconds of the longest call and fits the 5 minutes of its
-rebuilds.
+more than the 120 seconds of the longest call. A gadget rebuilds a very
+large FTS5 index in a migration, which gets 5 minutes, or in pieces.
 FTS5 parses a `MATCH` query in one step whose time grows with the square of
 its `AND` and `OR` terms, and no deadline reaches into that step. The
 memory its database may use ends it at about 200 000 terms, after about 16
@@ -522,7 +487,7 @@ on an Apple M4 Pro, a database file of 410 MB with half its rows deleted took
 1.06 seconds to vacuum, one of 753 MB 2.19 seconds and one of 1 437 MB 3.65
 seconds, so a file at the 4 GiB bound takes about 11 seconds, a linear
 extrapolation from those three, under the 60 seconds of a `query.answer` or `ui`
-call; a teardown call has 2 seconds.
+call; a teardown call has 10 seconds.
 `db.vacuum()` has no time of its own.
 
 The allocator costs 6 to 7 ns per allocation and release: 14 to 16 ns

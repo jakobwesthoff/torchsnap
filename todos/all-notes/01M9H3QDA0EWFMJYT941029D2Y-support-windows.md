@@ -8,7 +8,7 @@ tags: [windows]
 ---
 # Support Windows
 
-Torchsnap builds for macOS and Linux only (ADR 0078). The library crates are still checked for Windows in CI and by `just check-portable`, but the app does not run there: `crates/torchsnap-platform/src/unsupported/` refuses every call, and the app branches for `cfg(target_os = "macos")` and `cfg(target_os = "linux")` only. The maintainer decided on 2026-12-11 to leave out everything platform-specific for Windows for now, to file what is already known as todos tagged `windows`, and to keep this plan as the entry list for the day Windows support starts. The todos hold what the repository already shows, without research beyond reading it.
+Torchsnap builds for macOS and Linux only (ADR 0065). The library crates are still checked for Windows in CI and by `just check-portable`, but the app does not run there: `crates/torchsnap-platform/src/unsupported/` refuses every call, and the app branches for `cfg(target_os = "macos")` and `cfg(target_os = "linux")` only. The maintainer decided on 2026-12-11 to leave out everything platform-specific for Windows for now, to file what is already known as todos tagged `windows`, and to keep this plan as the entry list for the day Windows support starts. The todos hold what the repository already shows, without research beyond reading it.
 
 ## Goal
 

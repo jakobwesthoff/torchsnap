@@ -60,7 +60,7 @@ What remains:
   symbols come from Inter, as on Linux, and, for the horizontal scrollbar
   strip, a run with System Settings set to always show scrollbars or with
   a mouse attached (outside the launcher the bar stands in its strip, in
-  the launcher it shows on hover only, ADR 64). The update to Zed
+  the launcher it shows on hover only, ADR 57). The update to Zed
   `2ef6b6b4` shifts glyph edges by sub-pixel amounts and shadows by a few
   brightness levels, so 247 pictures of the two sets changed (the CHANGELOG
   says why).
@@ -79,7 +79,7 @@ What remains:
   console shows `update:<version>` on the check, download, swap, restart
   and swap-error records. The thread of the `could not touch` warning is
   tested nowhere.
-- Control socket bound directly at its path (ADR 0057, 2026-12-03, built and tested on
+- Control socket bound directly at its path (ADR 0032, 2026-12-03, built and tested on
   Linux only): run `just test-control` and the takeover tests on the Mac.
   Run on 2026-12-08: the reserve `CONTROL_PRIVATE_DIR_RESERVE` is
   removed with its tests and the length in `tools/update-rehearsal`;
@@ -92,13 +92,13 @@ What remains:
   2026-12-10), each passing alone and in the full runs after it. Since
   `f4af39e08` a search that gives up prints its last snapshot, so the
   next timeout shows what the launcher held.
-- GPUI 0.3.0 from crates.io (ADR 75): done on the Mac on 2026-12-09 and
+- GPUI 0.3.0 from crates.io (ADR 33): done on the Mac on 2026-12-09 and
   2026-12-10 except one build check. `just fullcycle` with `bundle-smoke`
   (9715 tests), `just test-visual`, `just docs-gallery`, `just bundle`
   with the minimum macOS 12.0 in `LC_BUILD_VERSION`, signed with the
   Developer ID and notarized (accepted, stapled), and
   `tools/verify-bundle --signed --stapled --check-helpers` on it, so the
-  compile helper works in the signed bundle (ADR 73). `just test-control`
+  compile helper works in the signed bundle (ADR 63). `just test-control`
   passes in Jakob's session (15 tests) after three fixes: the recipe
   builds the compile helper in the same cargo call (`4278d0774`; without
   it every WASM gadget of a test instance failed to start),
@@ -120,7 +120,7 @@ What remains:
   and in CI. In the registry there is no sibling `../gpui`, so its build
   script finds the shader sources through `cargo metadata`.
 
-- The drawn title bar of the auxiliary windows (ADR 81, 2026-12-10,
+- The drawn title bar of the auxiliary windows (ADR 67, 2026-12-10,
   built and tested on Linux only). Record the macOS references of
   `torchsnap-ui` (`window-chrome-titled-*` with the 32 point strip, and
   the new `window-chrome-client-titled-*`, `-buttons-left-*`,

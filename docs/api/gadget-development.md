@@ -24,7 +24,7 @@ not load: set `api = "0.16"` and build it again against the 0.16 SDK with
 offset, so a gadget can tell the local date. The cut from
 0.13 to 0.14 gave the `full`, `too-large` and `busy` cases of `sql-error`
 a text, like the other cases, so the error of a statement whose failure
-made SQLite roll back the transaction can say so (ADR 0070): code that
+made SQLite roll back the transaction can say so (ADR 0062): code that
 matched `SqlError::Full`, `TooLarge` or `Busy` matches `Full(_)`,
 `TooLarge(_)` or `Busy(_)`. The cut from 0.12 to 0.13 added `pick_file`, which asks the user for a
 file, the manifest table `[query]` with `root = false`, batch statements
@@ -1098,7 +1098,7 @@ list entry's.
 
 A view in the launcher is as tall as its content, at most the view area
 of a full page of result rows (448 points), and the card follows its
-height (ADR 0071). A list, a grid or a scroll area that holds more stops
+height (ADR 0049). A list, a grid or a scroll area that holds more stops
 at the area and scrolls the rest. A column that grows (`grow` 1) has no
 free height to grow into, so a spacer, a centred empty state or facts at
 a detail's bottom end under the content. A view that wants the whole
@@ -2008,7 +2008,7 @@ succeeds.
 
 Work that takes longer than a call may, such as filling a table from a
 large file, runs as a **job**: a task that does a small chunk, pauses so
-that a keystroke is answered, and goes on (ADR 0068). The SDK's `jobs`
+that a keystroke is answered, and goes on (ADR 0060). The SDK's `jobs`
 module writes that loop once. A job is a type with two plain functions.
 A step is not `async`, so it cannot hold a transaction across an await.
 
@@ -2414,7 +2414,7 @@ GadgetEvent::Msg(Command::CleanUp) => {
 
 A manifest with a `[schedules]` table or a `[[tasks]]` array is refused:
 "`[schedules]` and `[[tasks]]` are gone from the manifest: a gadget does
-periodic work with `Sub::every` in its `subscriptions`" (ADR 0061).
+periodic work with `Sub::every` in its `subscriptions`" (ADR 0056).
 
 ### Where the ticks fall
 
@@ -2423,7 +2423,7 @@ clock, `k * interval + offset`, where the offset is a hash of the gadget id
 and the timer key spread over one interval. The same timer has the same
 offset after every restart, and two timers with the same interval, in one
 gadget or in two, have different ones, so recurring work does not run all at
-once. The host draws nothing at random (ADR 0063).
+once. The host draws nothing at random (ADR 0056).
 
 - **`.soon_after_start()`** adds a first tick 1 to 10 minutes after the
   timer started, at a place in that window the host takes from the same
@@ -2737,7 +2737,7 @@ the host's reads "<Gadget> needs a newer version of Torchsnap. Update
 Torchsnap." The log gets a warn record for the gadget's developer with
 the versions: "built for gadget API 0.15, this Torchsnap needs 0.16,
 rebuild the gadget against the current SDK". A manifest without `api`
-does not load and says so (ADR 0056). A component that declares the
+does not load and says so (ADR 0026). A component that declares the
 host's `api` but imports another version of an interface fails to link
 with wasmtime's message, which names the import.
 `cargo torchsnap build` (which `just build-gadget` runs) writes the

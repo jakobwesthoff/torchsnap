@@ -1,4 +1,4 @@
-# 73. Run helper work in helper processes of one generic kind and compile gadget components in one
+# 63. Run helper work in helper processes of one generic kind and compile gadget components in one
 
 Date: 2026-12-09
 
@@ -6,9 +6,9 @@ Date: 2026-12-09
 
 Accepted
 
-Amends [17. Compile gadgets with Winch into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-winch-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
+Amends [17. Compile gadgets with Cranelift into a file-backed cache and instantiate them only while enabled](0017-compile-gadgets-with-cranelift-into-a-file-backed-cache-and-instantiate-them-only-while-enabled.md)
 
-Amends [24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG](0024-assemble-sign-notarize-package-and-publish-releases-locally-as-one-apple-silicon-dmg.md)
+Amends [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
 
 ## Context
 
@@ -88,7 +88,7 @@ helper's name, cargo package and code signing identifier, and
   within one call.
 - `tools/bundle-app` copies each helper into `Contents/MacOS` and fails
   without one.
-- `just sign-bundle` signs each helper before the bundle, with its
+- `just signed-bundle` signs each helper before the bundle, with its
   identifier, the hardened runtime and no entitlements, and then the
   bundle as ADR 24 decides.
 - `tools/verify-bundle` checks that `Contents/MacOS` holds the app and
@@ -97,9 +97,9 @@ helper's name, cargo package and code signing identifier, and
   entitlements. With `--check-helpers` it runs the app's hidden
   `--check-helpers` mode, which compiles a 142-byte component in the
   compile helper, maps the result from a file and calls it.
-- `just bundle`, `just bundle-smoke`, `just verify-signed` and
-  `release-build` run that check; `release-build` runs it on the bundle,
-  the update archive and the DMG.
+- `just bundle`, `just bundle-smoke`, `just signed-bundle` and
+  `release-build` run that check; `release-build` runs it, through
+  `tools/check-notarized`, on the bundle, the update archive and the DMG.
 
 ## Consequences
 

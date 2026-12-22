@@ -192,7 +192,7 @@ pub fn command_profile(home: &Path) -> CommandProfile {
 
 /// The platform crate's implementation for the system the app is built
 /// for. The app picks one by target here and nowhere else, for exactly
-/// macOS and Linux: it is not built for other systems (ADR 78).
+/// macOS and Linux: it is not built for other systems (ADR 65).
 #[cfg(target_os = "macos")]
 mod native {
     use std::path::{Path, PathBuf};

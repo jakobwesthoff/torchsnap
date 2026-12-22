@@ -222,7 +222,7 @@ Record decisions in `docs/adr/`:
   `https://torchsnap.app/updates/latest.json`.
 - Docs and website changes for unreleased work go to the `next` branch
   of torchsnap-docs or torchsnap-web, never their `main`
-  (torchsnap-docs ADR 0003, torchsnap-web ADR 0010).
+  (torchsnap-docs ADR 0003, torchsnap-web ADR 0007).
 - From `release-build` until `release-publish` has finished, change
   nothing in the main checkout: `release-build` refuses a build that
   changed tracked files, and `release-publish` refuses when `HEAD`

@@ -6,9 +6,9 @@ Date: 2026-03-27
 
 Accepted
 
-Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
 
-Amended by [77. Put the log, the crash report, the settings and the compile cache in the platform's directories](0077-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
+Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
 
 ## Context
 
@@ -16,8 +16,7 @@ The host read a gadget's `manifest.toml` with `Manifest::parse` in
 `torchsnap-core`. The SDK's `testing` feature read the same file as a
 plain TOML table and took only `[settings]`, the `[shortcuts]` defaults,
 `[permissions]` and the `[storage.sql]` migrations from it. A gadget's
-tests passed with a manifest the host refuses at load: a bad cron
-schedule, a settings page the host refuses, a path outside the gadget, a
+tests passed with a manifest the host refuses at load: a settings page the host refuses, a path outside the gadget, a
 bad `api`.
 
 The parse accepted unknown keys in every table, so a misspelt permission
@@ -44,7 +43,8 @@ identifier every subsystem uses for it, and a gadget never invents another:
 the source of its search results and the target of its actions, the settings
 keys `gadgets.<id>.*` and `enabled.<id>`, its state directory
 `gadget-home/<id>/` (the database is `sql/storage.sqlite3` below it), its
-archive `gadgets/<id>.torchsnap` and the compile cache in its state directory.
+archive `gadgets/<id>.torchsnap` and its compile cache
+`<app cache dir>/compile-cache/<id>/` (ADR 64).
 Ids are unique among the registered gadgets. Changing an id orphans the
 gadget's stored data and settings.
 
@@ -82,12 +82,12 @@ every other character a hyphen, no hyphen at either end (`app.calc` to
 `app-calc`, `plügin` to `plugin`). A reverse-domain id is written with
 hyphens, such as `app-torchsnap-calculator`; a dot stays refused.
 
-**Entry ids and `tasks`.** Schedule, shortcut and settings item ids and
-view names follow one rule, lowercase letters, digits and inner hyphens, and
-the parse refuses an id outside it and two items of one page with one id. The
-SDK's test harness refuses a view name outside the rule when the gadget
-starts. A manifest with `[[tasks]]` is refused like `[gadget] prefixes`,
-with a message that names `[schedules.<id>]` (ADR 16).
+**Entry ids.** Shortcut and settings item ids and view names follow one
+rule, lowercase letters, digits and inner hyphens, and the parse refuses an
+id outside it and two items of one page with one id. The SDK's test harness
+refuses a view name outside the rule when the gadget starts. A manifest
+with a `[schedules]` table or `[[tasks]]` is refused with a message that
+names `Sub::every` (ADR 56).
 
 ## Consequences
 
@@ -100,6 +100,6 @@ with a message that names `[schedules.<id>]` (ADR 16).
 - An installed gadget whose manifest breaks one of these rules no longer
   loads, and a banner on the Gadgets page names the problem. The banner
   offers Uninstall. Installing a new version over it keeps the gadget's data.
-- The gadgets lockfile holds the crate's dependencies (cron, globset,
+- The gadgets lockfile holds the crate's dependencies (globset,
   regex, url, semver, unicode-normalization and theirs) for native
   targets.

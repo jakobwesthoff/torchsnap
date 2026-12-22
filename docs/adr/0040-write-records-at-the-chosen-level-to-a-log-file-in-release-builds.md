@@ -8,7 +8,7 @@ Accepted
 
 Amends [37. Collect flat log records only while the dev console is enabled](0037-collect-flat-log-records-only-while-the-dev-console-is-enabled.md)
 
-Amended by [77. Put the log, the crash report, the settings and the compile cache in the platform's directories](0077-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
+Amended by [64. Put the log, the crash report, the settings and the compile cache in the platform's directories](0064-put-the-log-the-crash-report-the-settings-and-the-compile-cache-in-the-platform-s-directories.md)
 
 ## Context
 
@@ -28,8 +28,9 @@ rotate the file away or push the host's own records out.
 ## Decision
 
 A release build writes the records of the `log` crate, of every target,
-to `~/Library/Logs/Torchsnap/torchsnap.log`, the macOS location that
-Console.app lists. Records of the host and of gadgets reach the file
+to `torchsnap.log` in the log directory (ADR 64): on macOS
+`~/Library/Logs/Torchsnap/torchsnap.log`, the location that Console.app
+lists, on Linux `<state dir>/app.torchsnap/torchsnap.log`. Records of the host and of gadgets reach the file
 too. This holds whether the console is on or off. Debug builds write no
 file and keep logging to stderr.
 
@@ -47,8 +48,9 @@ file and keep logging to stderr.
   while its own switch is on. The file and its folder are neither created nor
   opened, and a file that exists stays as it is and is not deleted. A change of
   the setting applies at once, and switching back to a level continues to
-  append to the same file. The panic hook still writes `crash.log` for a
-  crash, a file of its own that the setting does not govern, while the error
+  append to the same file. The panic hook still writes `crash.log`, in the
+  log directory (ADR 64), for a crash, a file of its own that the setting
+  does not govern, while the error
   record the hook also writes follows the log file's rule and stays out of the
   file. The Developer page's select lists `off` first and then `error` to
   `trace`. `Collector::set_file_level` takes an `Option<Level>`, and

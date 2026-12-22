@@ -8,7 +8,7 @@ tags: [memory, linux]
 # Find the 15 MB a first start leaves on Linux after the compile helper
 
 Since gadgets compile in the compile helper and the app streams the WASM and
-the compiled component past its heap (ADR 73, 74), a first start on the Mac
+the compiled component past its heap (ADR 63, 17), a first start on the Mac
 ends close to a warm start, but on Linux the app keeps about 15 MB more
 than after a warm start. Linux releases are planned. The extra memory appears once,
 after a first start or the first start after an update, when every gadget

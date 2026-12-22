@@ -113,7 +113,7 @@ system you're on:
 
 On macOS you get `target/bundle/Torchsnap.app`, unsigned. Signing is
 covered in [releasing.md](releasing.md#signing-macos-builds). On Linux
-you get the install prefix `target/bundle/torchsnap/` (ADR 0078), and
+you get the install prefix `target/bundle/torchsnap/` (ADR 0065), and
 `just tarball` packs it.
 
 If `just bundle` refuses its build directory, here's why. It builds the
@@ -787,7 +787,7 @@ writes records follows these points.
 ## Helper processes
 
 Work that should not run in the app's process runs in a helper process
-(ADR 73). The generic part is `torchsnap_base::helper`; its module docs
+(ADR 63). The generic part is `torchsnap_base::helper`; its module docs
 describe the wire format and the supervisor. The compile helper,
 `torchsnap-helper-compile`, compiles gadget components, one process per
 compile.
@@ -987,11 +987,11 @@ A new service is a trait plus three implementations, one file each:
 
 `linux::build` in `linux/mod.rs` builds the Linux `Platform` and
 `MainThreadPlatform` from the services Linux has and takes the rest from
-the unsupported ones (ADR 83). A service whose code
+the unsupported ones (ADR 68). A service whose code
 is the same on both systems lives once at the crate root and gets what
 differs as a value: `resources.rs` is the `Resources` of both, and each
 system's `platform()` passes its `InstallLayout` (`Contents/MacOS` with
-`Contents/Resources`, `bin/` with `share/torchsnap/`, ADR 78). A shared
+`Contents/Resources`, `bin/` with `share/torchsnap/`, ADR 65). A shared
 implementation that needs Unix calls lives in `unix/<service>.rs`,
 compiled on both: the single instance guard, whose only per-system code
 is how it reads the user id of a connecting process (`getpeereid` on
@@ -1034,12 +1034,12 @@ is not compiled for them. The library crates compile on every target CI
 checks, Windows included, through `cfg(unix)` and
 `cfg(target_os = "linux")` gating and `Platform::unsupported()`, without
 code written ahead for Windows. Windows gets its own branch when it is
-supported (ADR 78).
+supported (ADR 65).
 
 ### Linux desktops
 
 Linux services differ between desktops, and the code that chooses
-between them is in one place (ADR 83). `LinuxSession`
+between them is in one place (ADR 68). `LinuxSession`
 (`linux/session.rs`) holds what the desktop session offers the process,
 built once at start; the app fills `display` from GPUI's
 `compositor_name()`. `linux::build` is the only place that chooses a
@@ -1094,7 +1094,7 @@ both into GPUI. `MacPanelOverlay` opens a pop-up and places it through
 AppKit. `DialogOverlay` (Wayland) opens a dialog without a parent, which
 Mutter centres, and leaves the size to the app; its work area is the
 window's display without GNOME's top bar. `X11Overlay` opens the same
-kind of dialog and moves it to the frame with x11rb (ADR 88); its work
+kind of dialog and moves it to the frame with x11rb (ADR 68); its work
 area is the monitor under the pointer cut by `_NET_WORKAREA`. On Wayland
 GPUI learns the window's display only after the window is shown. Until then the fit takes the
 tallest display GPUI knows, and the registry places a dialog again when
@@ -1213,7 +1213,7 @@ window's `may_close`: the drawn close button, and the system's close
 (the close button the system draws, Alt+F4, the window menu's Close),
 which the registry refuses to GPUI and carries out on a later turn. An auxiliary
 window takes its options from `shell::chrome::auxiliary_options` and draws
-its frame with `shell::chrome::window_chrome` (ADR 81): the
+its frame with `shell::chrome::window_chrome` (ADR 67): the
 `WindowChrome` of `torchsnap-ui` asks GPUI per window whether the system
 or the app draws the frame, and draws the title bar, and where the app
 draws the frame, the window buttons, the resize border, the rounded
@@ -1399,7 +1399,7 @@ of the process is replaced, by the gadget's `Edge`:
 | `gadget-zerotier` | ZeroTier | `ZeroTierService`, a server on a free port that answers `/status` and `/network` with one made-up network. `Edge::LocalService` gives the gadget an HTTP capability built from its manifest that sends requests for the granted `localhost:9993` to that port, so the scene renders while a real ZeroTier holds 9993. The gadget gets a made-up token through its `manual_token` setting. |
 
 The `view-height-*` pictures are no docs pictures and land in the gallery
-directory itself. They show the card's height under ADR 0071: the Emoji
+directory itself. They show the card's height under ADR 0049: the Emoji
 Picker with a few matches (`emoji-few`), the Calculator with one answer
 (`calculator-fresh`), the clipboard history of three entries, which asks
 for the whole area (`clipboard-short`), and the Calculator's view before
@@ -1456,7 +1456,7 @@ it. The drawing is in `crates/torchsnap-app/src/test_support/docs_window.rs`,
 outside the renderer, and its numbers are measured from two screenshots of
 a real macOS window (the file's documentation names them). The frame has no
 bar of its own: every window opens with a transparent title bar and draws
-its own (ADR 81). A window's own `screenshots.rs` holds its sample as an ignored
+its own (ADR 67). A window's own `screenshots.rs` holds its sample as an ignored
 `docs_gallery_window_*` test that gives `write_window_samples` the window's
 picture and the place of its buttons.
 
@@ -1667,4 +1667,4 @@ does today.
   it, and traps focus with `FocusTrap`.
 - The window buttons a drawn title bar shows (`Button::window_control`)
   are no tab stops, an exception to the rule that every interactive
-  component is one (ADR 81). They keep their role and their labels.
+  component is one (ADR 67). They keep their role and their labels.

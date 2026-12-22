@@ -10,11 +10,9 @@ Amends [18. Distribute gadgets as archives, bundled or installed through a revie
 
 Amends [19. Bound a gadget by its component imports and manifest permissions, guard its paths and defer signing](0019-bound-a-gadget-by-its-component-imports-and-manifest-permissions-guard-its-paths-and-defer-signing.md)
 
-Amended by [16. Give the gadget API its shape, schedule gadget work from the manifest and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-schedule-gadget-work-from-the-manifest-and-name-the-manifest-ids-and-permissions.md)
+Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
 
-Amended by [82. Keep command rules out of all of Torchsnap's own directories](0082-keep-command-rules-out-of-all-of-torchsnap-s-own-directories.md)
-
-Amended by [87. Run gadget programs on Linux with a per-system command profile](0087-run-gadget-programs-on-linux-with-a-per-system-command-profile.md)
+Amended by [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
 ## Context
 
@@ -37,9 +35,9 @@ could set any variable could set `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES` or
 
 A command rule names its binary as a bare name or an absolute path
 (see "Rules" below). A call is matched against the rule by the exact string. For a
-bare name the host searches the child's `PATH`, which the fixed environment below sets to
-`/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`. A
-gadget cannot set `PATH`, and the host's own `PATH` is not passed on.
+bare name the host searches the child's `PATH`, which the command profile
+of the system fixes (see "Environment" below). A gadget cannot set `PATH`,
+and the host's own `PATH` is not passed on.
 
 The search runs for every call. On a Mac with Homebrew, the Homebrew
 prefix is writable by the user who installed it (on Apple silicon
@@ -67,6 +65,22 @@ into a user directory fails with "Operation not permitted". A
 byte-for-byte copy of it is killed when it starts, with the termination
 reason "Launch Constraint Violation". A copy re-signed ad hoc
 (`codesign -f -s -`) runs as `open`.
+
+Torchsnap's own directories hold files that gadgets decide besides the
+app data directory: the cache directory holds the icon cache that gadgets
+write into, and the log directory holds the log file, to which a release
+build writes gadget records. On macOS these are
+`~/Library/Caches/app.torchsnap` and `~/Library/Logs/Torchsnap`, both
+outside `~/Library/Application Support/app.torchsnap`. On Linux
+`settings.json` lies in `~/.config/app.torchsnap`, a folder of its own.
+
+Three values of the command capability differ per system: the directory
+below which each call's directories are created (the temporary directory
+is the shared `/tmp` on Linux), the fixed `PATH` and the host environment
+keys that pass to the program. The child's environment is cleared, so on
+Linux it would lack the variables that reach the desktop session. GTK,
+GIO, Qt, GStreamer, glibc and OpenSSL load modules named by environment
+variables.
 
 ## Decision
 
@@ -99,7 +113,8 @@ argv = [
 The constraint kinds are `literal` (an exact match), `enum` (one of N exact
 strings), `glob`, `regex` (anchored, compiled at parse time), `path-under` (a
 canonicalized path under a declared root, with no symlink escape, which may
-name a file that does not exist yet), `any-string` (an explicit
+name a file that does not exist yet; the program receives the canonical
+path, so the path that was checked is the path it reads), `any-string` (an explicit
 acknowledgement of free-form input) and `rest` (a constraint for every
 remaining position). The variables `${gadget-data}`, `${gadget-archive}`,
 `${home}`, `${xdg-config}` and `${xdg-data}` resolve once when the gadget is
@@ -158,19 +173,34 @@ looked. A path with `..` is refused because a lexical check reads
 link's target.
 
 The directory for a call without a working directory is created per
-call, mode 0700, below the host's temporary directory, and removed when
-the call returns, after the directories inside it are made writable for
-the owner. It replaces `exec-cwd/`.
+call, mode 0700, below the `spawn_base` of the command profile, and
+removed when the call returns, after the directories inside it are made
+writable for the owner.
 
 ### Environment
 
-The program inherits nothing but `LANG`, `LANGUAGE`, `LC_*`, `TZ` and
-`__CF_USER_TEXT_ENCODING`. Its `PATH` is fixed to
-`/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin`, which
-replaces the host's own `PATH`, which a gadget does not see; the Homebrew directories are in
-it because command grants exist mostly for Homebrew-installed tools,
-whose own subprocess lookups need them. `HOME` and `TMPDIR` point at two
-further empty directories of the call, next to its working directory.
+The per-system values live in one `CommandProfile`: the child's `PATH`
+(`search_path`), the directory for the per-call directories
+(`spawn_base`) and the host environment keys that pass to the program
+besides `LC_*` (`inherited_keys`). The app builds it once at start and
+hands it to every `CommandCap` through `ProvisioningContext`. The
+capability has no per-system branches.
+
+| | macOS | Linux |
+| --- | --- | --- |
+| `spawn_base` | the temporary directory | the run directory of ADR 66 |
+| `inherited_keys` | `LANG`, `LANGUAGE`, `TZ`, `__CF_USER_TEXT_ENCODING` | `LANG`, `LANGUAGE`, `TZ`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR` |
+| `search_path` | `/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin` | `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin:/var/lib/flatpak/exports/bin:/home/linuxbrew/.linuxbrew/bin:~/.local/bin:~/.local/share/flatpak/exports/bin` |
+
+The program inherits nothing but `LC_*` and the profile's
+`inherited_keys`. The profile's `search_path` replaces the host's own
+`PATH`, which a gadget does not see. On macOS the Homebrew directories
+are in it because command grants exist mostly for Homebrew-installed
+tools, whose own subprocess lookups need them. On Linux `~` in the
+search path is the user's home directory, expanded when the profile is
+built, and the user-owned directories come last. `HOME` and `TMPDIR`
+point at two further empty directories of the call, next to its working
+directory.
 
 A rule declares the variables a call may set, each with a value
 constraint from the argv vocabulary except `rest`:
@@ -190,8 +220,13 @@ and the keys `PATH`, `HOME`, `TMPDIR`, `NODE_OPTIONS`, `NODE_PATH`,
 `VISUAL`, `BROWSER`, `SSH_ASKPASS`, `GIT_SSH`, `GIT_SSH_COMMAND`,
 `GIT_EXTERNAL_DIFF`, `GIT_PAGER`, `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`,
 `GIT_ASKPASS`, `GIT_PROXY_COMMAND`, `GIT_EXEC_PATH`, `GIT_CONFIG_COUNT`
-and `GIT_CONFIG_PARAMETERS`. This list is defense in depth on top of
-declared, reviewed keys; its incompleteness does not carry the
+and `GIT_CONFIG_PARAMETERS`, the keys that make a program load code
+(`GTK_MODULES`, `GTK3_MODULES`, `GTK_PATH`, `GIO_EXTRA_MODULES`,
+`GIO_MODULE_DIR`, `QT_PLUGIN_PATH`, `QT_QPA_PLATFORM_PLUGIN_PATH`,
+`GST_PLUGIN_PATH`, `GST_PLUGIN_SYSTEM_PATH`, `GCONV_PATH`,
+`OPENSSL_CONF`, `OPENSSL_ENGINES` and `OPENSSL_MODULES`) and the session
+keys of the Linux profile, on both systems. This list is defense in depth
+on top of declared, reviewed keys; its incompleteness does not carry the
 guarantee.
 
 Declared values must not point into areas the gadget may write. A
@@ -207,12 +242,33 @@ program receives its canonical path. A value checked only by `regex`,
 Config-reading programs are not singled out by a list of binaries,
 since such a list is always incomplete. Instead, nothing the gadget can
 write may be visible to a spawned program as configuration. The areas
-the gadget can write are the app's data directory, which holds every
-gadget's `gadget-home/<id>/`, the installed packages in `gadgets/` and
-the stores that keep values gadgets set, and, for working directories
-and environment values, the gadget's own package (`${gadget-archive}`).
-Arguments may name files in the own package, such as a script a granted
-interpreter runs; the review shows such an argument as written.
+the gadget can write are all of Torchsnap's own directories and, for
+working directories and environment values, the gadget's own package
+(`${gadget-archive}`). Arguments may name files in the own package, such
+as a script a granted interpreter runs; the review shows such an argument
+as written.
+
+`AppDirs::own_dirs` in `torchsnap-base` lists the own directories: the
+app data directory, which holds every gadget's `gadget-home/<id>/`, the
+installed packages in `gadgets/` and the stores that keep values gadgets
+set; the folder with `settings.json` where it is not the app data
+directory (`OwnDir::Config`, on Linux and with a profile directory); the app cache directory; and the
+log directory. `config_dir` and `data_dir` are not in the list: they are
+the system's roots, which every app shares.
+
+| | macOS | Linux (XDG defaults) | With `TORCHSNAP_PROFILE_DIR` |
+| --- | --- | --- | --- |
+| Data | `~/Library/Application Support/app.torchsnap` | `~/.local/share/app.torchsnap` | `<profile>/data/app.torchsnap` |
+| Settings | the data directory | `~/.config/app.torchsnap` | `<profile>/config/app.torchsnap` |
+| Cache | `~/Library/Caches/app.torchsnap` | `~/.cache/app.torchsnap` | `<profile>/cache/app.torchsnap` |
+| Logs | `~/Library/Logs/Torchsnap` | `~/.local/state/app.torchsnap` | `<profile>/logs` |
+
+The command capability takes the list from the host: when a gadget
+loads, from `HostServices::own_dirs`; for the install review, from
+`QueueContext::own_dirs`. Both are `AppDirs::own_dirs` in the app. A
+refusal names the area by what it holds: "Torchsnap's data folder",
+"Torchsnap's settings folder", "Torchsnap's cache folder" or
+"Torchsnap's log folder", followed by its path, or the gadget's package.
 
 - The manifest parser rejects a rule `cwd`, a `path-under` root and a
   `literal` or `enum` value that uses `${gadget-data}`, and for working
@@ -239,14 +295,15 @@ describes every command grant the same way and names no programs: the
 sandbox, with your rights.", a rule with an `any-string` argument,
 alone or as the `rest` constraint, is marked "Any arguments", and a
 variable with an `any-string` value is marked "Any value" on its own line. The gadget
-cards in the settings show the same. Per-rule timeout, output and stdin limits
-stay out of the review while the host does not enforce them.
+cards in the settings show the same.
 
 ### Openers and the program's resolution
 
-A manifest whose command rule names an opener (`open`, `xdg-open` or
-`start`, compared without case, bare or as the last component of a path)
-is refused.
+A manifest whose command rule names an opener (`open`, `xdg-open`,
+`start`, `kde-open`, `kde-open5`, `gnome-open`, `exo-open`, `gtk-launch`,
+`mimeopen` or `handlr`, compared without case, bare or as the last
+component of a path) is refused, on both systems. A multi-purpose program
+such as `gio`, `gdbus` or `osascript` stays allowed.
 
 When a gadget starts a command, the host resolves the rule's program to a
 file, following every link: the rule's name itself when it is a path,
@@ -270,6 +327,8 @@ The host does not look for openers by inode, content or code signature. A
 copy of an opener re-signed ad hoc and a script that runs `/usr/bin/open`
 pass the check under another name; the install review shows the program
 the rule names.
+
+No operating system sandbox confines the program, on either system.
 
 ### The install review shows a rule's limits
 
@@ -318,10 +377,18 @@ A replace that raises a limit does not name the old value.
   directory in the user database, such as ssh, or use the per-user
   temporary and cache directories macOS reports without the
   environment, still reach the user's real directories.
-- `/`, `/Users`, the home directory, `~/Library` and
-  `~/Library/Application Support` contain the app's data directory, so
-  none of them can be a call's working directory, including as the
-  default of a rule `cwd` such as `${home}`, or a `path-under` value.
+- `/`, `/Users`, the home directory, `~/Library`,
+  `~/Library/Application Support`, `~/Library/Caches` and
+  `~/Library/Logs` contain an own directory on macOS, so none of them can
+  be a call's working directory, including as the default of a rule `cwd`
+  such as `${home}`, or a `path-under` value.
+- A gadget whose rule points into an own directory is refused in the
+  install review, and an installed one fails to load.
+- A directory added to `AppDirs::own_dirs` is covered by every command
+  check without a change to the checks. A new kind of own directory
+  needs a name in `describe_area_near`, whose match over the kinds of
+  `OwnDir` does not compile without one.
+- Every implementation of `HostServices` answers `own_dirs`.
 - A `regex`, `glob` or `any-string` argument can still name a path in
   those areas, absolutely or relative with `..`; only the review's
   display of the pattern bounds that. A program whose arguments let it
@@ -333,10 +400,12 @@ A replace that raises a limit does not name the old value.
   second gadget with a writing grant, or a process left over from an
   earlier call. Opening the directory and changing into it by file
   descriptor would close that gap and is not done.
-- The per-call directories, the fixed `PATH` and the inherited
-  `__CF_USER_TEXT_ENCODING` are the values of macOS. ADR 87 gives Linux
-  its own.
-
+- The opener check compares the name of the resolved file. On macOS the
+  system kills a verbatim copy of `/usr/bin/open` at its start; on Linux
+  nothing in the host stops a copy of an opener under another name.
+- The containment checks compare path components ignoring case. On a
+  case-sensitive file system they can report a path as inside an own
+  directory that is not, which errs toward denying.
 - Homebrew tools work from both Homebrew prefixes without absolute
   paths in the manifest, so one manifest covers Intel and Apple silicon
   Macs.

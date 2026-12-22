@@ -1,4 +1,4 @@
-# 79. Decide the single instance by a lifetime lock and keep its sockets in one run directory
+# 66. Decide the single instance by a lifetime lock and keep its sockets in one run directory
 
 Date: 2026-12-10
 
@@ -7,8 +7,6 @@ Date: 2026-12-10
 Accepted
 
 Amends [32. Drive the GPUI app over the control channel in an isolated test instance](0032-drive-the-gpui-app-over-the-control-channel-in-an-isolated-test-instance.md)
-
-Amends [57. Protect the control socket by the peer check and bind it directly at its path](0057-protect-the-control-socket-by-the-peer-check-and-bind-it-directly-at-its-path.md)
 
 ## Context
 

@@ -1,4 +1,4 @@
-# 68. Offer chunked, resumable jobs in the gadget SDK on top of tasks
+# 60. Offer chunked, resumable jobs in the gadget SDK on top of tasks
 
 Date: 2026-12-07
 
@@ -10,7 +10,7 @@ Builds on [44. Run a gadget's calls on a lane and its async work in tasks](0044-
 
 Builds on [45. Bound what a gadget guest may use](0045-bound-what-a-gadget-guest-may-use.md)
 
-Builds on [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
+Builds on [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
 ## Context
 
@@ -25,7 +25,7 @@ and a way to continue after the gadget was turned off. The dictionary
 gadget's importer (205,088 entries, about 2.6 million rows) is the first
 gadget that needs all of them.
 
-ADR 67 gave gadgets a `Transaction` that the host rolls back when it is
+ADR 59 gave gadgets a `Transaction` that the host rolls back when it is
 dropped, and `execute_batch`. The gadget API itself needs no change for a
 job: tasks, `time::sleep`, `sql_storage` and `notify` exist.
 
@@ -39,7 +39,7 @@ the same API version.
 plain functions, `step` and `clean_up`. Each gets the checkpoint, a `Tx` and
 a `Budget`, and returns `Step::More(Progress)`, `Step::Done` or a `JobError`.
 The functions are not `async`, so a transaction cannot be open at an await.
-`Tx` wraps the transaction of ADR 67, begun `immediate`, and offers
+`Tx` wraps the transaction of ADR 59, begun `immediate`, and offers
 `execute`, `execute_batch` and `query`. It has no commit: the driver commits.
 
 **The driver.** `jobs::start` returns a `Cmd::task` under the job's key. Each

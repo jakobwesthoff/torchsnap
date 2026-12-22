@@ -23,7 +23,7 @@ Before the first tree the launcher draws one placeholder row of its own
 (`waiting_row` in `crates/torchsnap-app/src/windows/launcher/view_panel.rs`).
 The gadget is not asked: the placeholder exists exactly because the
 gadget has not answered yet. A launcher view is as tall as its content,
-at most 448 points (ADR 0071), so the card starts at that one row and
+at most 448 points (ADR 0049), so the card starts at that one row and
 grows when the tree arrives; this is why the placeholder's size matters.
 
 ## Open questions

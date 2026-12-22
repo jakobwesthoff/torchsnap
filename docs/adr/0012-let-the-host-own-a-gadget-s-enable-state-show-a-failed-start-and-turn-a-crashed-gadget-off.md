@@ -8,7 +8,7 @@ Accepted
 
 Amends [39. Cross threads through a main-thread queue, reach core through one port per model and run blocking calls on core's pools](0039-cross-threads-through-a-main-thread-queue-reach-core-through-one-port-per-model-and-run-blocking-calls-on-core-s-pools.md)
 
-Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
 
 ## Context
 
@@ -26,7 +26,7 @@ failure.
 
 Outside `enable()`, the bridge logged or returned that error and kept the
 instance. The gadget stayed enabled and dead: it dropped out of every search
-without a visible error, scheduled tasks failed on every fire, and resources
+without a visible error, and resources
 the host holds for it stayed held.
 
 The startup `enable()` ran outside the slot's dispatcher, and the exit called
@@ -74,7 +74,8 @@ cause is the `#[source]` of the error that wraps it.
 
 The bridge tears a crashed gadget down at once. The instance is taken out of
 its slot, and taking it decides who tears down, so a crash and a disable at
-the same moment tear down once. The scheduler stops, `clear_caps` runs, and
+the same moment tear down once. The lane closes, which stops the gadget's
+timers (ADR 56), `clear_caps` runs, and
 the guest's `disable()` is not called. One `gadget.crash` record carries the
 cause and the backtrace. The bridge tells the host through a hook the host
 installs with `Gadget::set_crash_hook`.
@@ -102,14 +103,15 @@ crash followed. A start and a `disable()` follow that record and not the
 `enabled` flag, which is set before the first start.
 
 The exit stops every slot from taking changes and starts every gadget's
-shutdown. It then takes the lifecycle lock of each gadget that has a
-`disable()` to run (`Gadget::has_disable`, true unless a gadget says
-otherwise), one gadget after another, and calls `disable()` on the ones that
-run. A gadget without a `disable()` is not waited for. All gadgets share one
-deadline of 3 seconds for the calls still running, after which the host cuts
-the running call of every gadget that is still busy. A `disable()` waits for
-a running call of its gadget until that deadline or, for a user switch-off,
-3 seconds (ADR 44).
+shutdown. It then disables the gadgets side by side, one thread each: each
+thread takes the lifecycle lock of a gadget that has a `disable()` to run
+(`Gadget::has_disable`, true unless a gadget says otherwise) and calls
+`disable()` when the gadget runs. A gadget without a `disable()` is not
+waited for. All gadgets share one deadline, the teardown limit of 10 seconds
+(`TEARDOWN_LIMIT`), after which the host cuts the running call of every
+gadget that is still busy. A `disable()` waits for a running call of its
+gadget until that deadline or, for a user switch-off, the teardown limit
+(ADR 44).
 
 Core writes the user's switch key `enabled.<id>` for a crash, besides its own
 keys, and the known limit of ADR 39 for the quit write applies to that write

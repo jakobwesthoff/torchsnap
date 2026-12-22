@@ -21,7 +21,7 @@ Not compiled yet. The survey read the release notes of 52.0.0-rc.1 and ran `rg` 
 
 ## Breaking changes in 52.0.0-rc.1
 
-- The Pulley backend is no longer enabled implicitly on all platforms. Enable it explicitly if anything relies on it. The Cranelift switch (ADR 74) brought `pulley-interpreter` into wasmtime's dependencies.
+- The Pulley backend is no longer enabled implicitly on all platforms. Enable it explicitly if anything relies on it. The Cranelift switch (ADR 17) brought `pulley-interpreter` into wasmtime's dependencies.
 - `Linker::resource_concurrent` is removed. `rg` finds no use in our code.
 - GC `Val` and `Ref` use `MaybeRooted<T>`.
 - The breakpoint API changed.

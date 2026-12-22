@@ -70,7 +70,7 @@ impl CommandProfile {
     ];
 
     /// The profile of Linux. `run_dir` is the run directory of the app,
-    /// private to the user (ADR 79), so no other user can write an
+    /// private to the user (ADR 66), so no other user can write an
     /// ancestor of a spawn directory. `home` is the user's home folder,
     /// which the user-owned folders of the search path lie below.
     pub fn linux(run_dir: PathBuf, home: &Path) -> Self {

@@ -1,4 +1,4 @@
-# 70. Refuse a gadget's calls after SQLite rolled back its transaction until the gadget ends it
+# 62. Refuse a gadget's calls after SQLite rolled back its transaction until the gadget ends it
 
 Date: 2026-12-08
 
@@ -6,7 +6,7 @@ Date: 2026-12-08
 
 Accepted
 
-Amends [67. Give gadgets batch statements, transactions and file readers](0067-give-gadgets-batch-statements-transactions-and-file-readers.md)
+Amends [59. Give gadgets batch statements, transactions and file readers](0059-give-gadgets-batch-statements-transactions-and-file-readers.md)
 
 ## Context
 
@@ -17,8 +17,6 @@ journal and fails alone. The gadget learned of the rollback only from its
 `COMMIT`, which failed with "cannot commit - no transaction is active". Every
 write it sent between the failing one and the `COMMIT` ran in autocommit mode
 and landed in the database at once, so the database ended up half written.
-The maintainer decided on 2026-12-08 to fix this rather than only document
-that a gadget must check every `COMMIT`.
 
 ## Decision
 
@@ -38,9 +36,8 @@ that a gadget must check every `COMMIT`.
   the other cases, with the call's name and SQLite's or the host's words,
   so the note and SQLite's text reach the gadget in every case. As a WIT
   change before 1.0, it takes the next minor of both packages and of the
-  SDK (ADR 0026). The maintainer decided
-  on 2026-12-08 to change the WIT, as Torchsnap is before 0.17.0 and has
-  no gadget authors outside the project.
+  SDK (ADR 0026). The WIT changed while Torchsnap was before 0.17.0 and
+  had no gadget authors outside the project.
 - Until the gadget ends the transaction, every call fails with
   `invalid-statement`: statements, queries, batches, `begin` and `vacuum`. A
   query is refused too, as it would read the database without the

@@ -6,7 +6,7 @@ Date: 2026-11-15
 
 Accepted
 
-Amended by [81. Draw one title bar for the auxiliary windows](0081-draw-one-title-bar-for-the-auxiliary-windows.md)
+Amended by [67. Draw one title bar for the auxiliary windows](0067-draw-one-title-bar-for-the-auxiliary-windows.md)
 
 ## Context
 
@@ -23,7 +23,9 @@ is part of the gates.
   constructor argument. The helper is `a11y.rs`.
 - Every interactive component is a tab stop, shows a focus ring when
   focused from the keyboard, and activates on Space or Enter. Windows are
-  complete by keyboard.
+  complete by keyboard. The drawn window buttons of the title bar are the
+  exception: they are not tab stops and keep their role and their labels
+  (ADR 67).
 - A component test asserts the role and the label, and one asserts the
   tab stop and the ring. The tab order of each form window has a test.
 - There is no VoiceOver gate. A gap that cannot be closed cheaply becomes

@@ -230,7 +230,7 @@ First measure RSS and start time on the Mac with and without the cache (`tools/b
 
 asqr round 177 (2026-12-03): later, after the discussion. No option is chosen. The todo stays `impact: high`; the measurement above is the next step when it is picked up.
 
-## Since the compile helper (ADR 73, ADR 74)
+## Since the compile helper (ADR 63, ADR 17)
 
 The compile runs in the compile helper `torchsnap-helper-compile`, which
 sends the compiled component back to the app; the app writes it into the
@@ -238,7 +238,7 @@ cache file (`compile_in_helper` in
 `crates/torchsnap-gadget-runtime/src/runtime/compiler.rs`, called from
 `CachedComponent`). The bytes pass through the app on the way to the file,
 so a MAC is computed while the app writes the helper's answer. The engine
-compiles with Cranelift since ADR 74, not Winch: a compile of all bundled
+compiles with Cranelift since ADR 17, not Winch: a compile of all bundled
 gadgets took 1.05 s on the Mac and 2.8 s on Linux (2026-12-08), which is
 the cost per start of the recompile-always option. `precompile_compatibility_hex`
 is now `WasmRuntime::engine_hash()`, which returns the `EngineHash` of

@@ -1,4 +1,4 @@
-# 81. Draw one title bar for the auxiliary windows
+# 67. Draw one title bar for the auxiliary windows
 
 Date: 2026-12-10
 

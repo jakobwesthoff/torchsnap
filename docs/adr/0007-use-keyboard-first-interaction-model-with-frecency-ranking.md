@@ -6,7 +6,9 @@ Date: 2026-03-25
 
 Accepted
 
-Amended by [34. Bind every key from one table and draw shown keys from it](0034-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
+
+Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md)
 
 ## Context
 
@@ -36,7 +38,8 @@ timestamped event for the gadget and the item (`FrecencyStore` in
 events with Firefox-style bucketed decay weights, so recent and frequent
 picks count more, and the gadget host adds it to each gadget's entries
 (`apply_scores`). The store keeps at most 30 events per item and deletes
-events older than 90 days on startup.
+events older than 90 days on startup and in an age sweep every 30 minutes
+on the recurring-work service (ADR 56).
 
 **Motion is minimal and respects Reduce motion.** The launcher fades in and
 out (ADR 2), and `motion::duration` turns every duration to zero while

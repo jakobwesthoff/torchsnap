@@ -7026,7 +7026,7 @@ fn node_at_finds_a_node_by_its_ui_tree_path_and_a_row_by_its_place() {
 }
 
 // =========================================================
-// The view's height: its content's, at most the area (ADR 71)
+// The view's height: its content's, at most the area (ADR 49)
 // =========================================================
 
 /// The greatest height of the view's area: a full page of result rows.

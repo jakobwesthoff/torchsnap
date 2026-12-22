@@ -179,7 +179,7 @@ and the call sites of blocking imports listed in 14.2.
    composition cannot give (formatted time, virtualised text, decoded
    images). Use cases are SDK helpers.
 3. **Intent, not pixels.** Sizes are steps and classes the host maps.
-4. **Keyboard complete per surface** (ADR 0085). Anything that acts
+4. **Keyboard complete per surface** (ADR 0038). Anything that acts
    hangs off a selection stop: an item, an inline view, a collection's
    empty state.
 5. **Small trees.** Records for repeated things, windows for long
@@ -211,7 +211,7 @@ view is a session (section 6). While the launcher is the only surface,
 every view is a launcher view and says nothing about where it may
 appear; the WIT carries no surface field (10.5 says how one is added
 later). Panels and forms are a later option (3.4). Settings pages stay
-data that the host draws from the manifest (ADR 0077); they show no
+data that the host draws from the manifest (ADR 0015); they show no
 gadget views.
 
 **Names and prefixes come from code.** A view declares its name and an
@@ -689,7 +689,7 @@ and the window slicer. The SDK re-exports it; core takes it by path
 across workspaces (cargo accepts this: the U0 spike built a stub crate
 as a path dependency of core and of the SDK, for the host and for
 `wasm32-wasip2`, `plans/rw-u0spike-findings.md` "The model crate"; the
-precedent is `src-tauri` taking core, ADR 0073) [components 11.1]. It
+precedent is `src-tauri` taking core, ADR 0033) [components 11.1]. It
 grows with the steps: U1 creates it with what results and effects need
 (11.2), U3 adds the tree, its builders and the validator, U4 the view
 types, U5 windowing.
@@ -819,7 +819,7 @@ the vocabulary file; this document does not fix them.
 - **`level`.** A manifest field, the minimum vocabulary level the gadget
   needs, author-declared and stamped by the build tool only when absent.
   The host supports levels `1..=M` and refuses a higher one with the
-  ADR 0093 wording. At 1.0 everything is level 1, so no gadget sends a
+  ADR 0026 wording. At 1.0 everything is level 1, so no gadget sends a
   fallback yet; the host's handling of `fallback`, `requires-ui` and
   `required` exists from 1.0 because an older host must know it.
 - **The vocabulary file**, machine-readable beside the WIT, lists every
@@ -1477,7 +1477,7 @@ model, as `tests/architecture.rs` requires (`:701-733`, `:767-777`)
 - **Slow.** After 150 ms with events waiting, or with the first tree
   not yet there, the surface shows the host's busy indicator over the
   last tree or the empty frame (Q7).
-- **Crash.** A trap takes ADR 0112's path; the crash hook also marks the
+- **Crash.** A trap takes ADR 0012's path; the crash hook also marks the
   gadget's sessions closed and sends `Ended(Crashed)`; `close` is not
   called. wasmtime poisons the whole store after any error of a
   component call, a deadline trap and a failed lift included: the next
@@ -1603,7 +1603,7 @@ Rules [runtime 6.5]:
 - **Errors** are values: `fetch_async` returns
   `Result<HttpResponse, RequestError<HttpError>>`, where `RequestError`
   is `Rejected(String)` or `Failed(E)`. A panic in a task is a guest trap
-  and takes the crash path (ADR 0112).
+  and takes the crash path (ADR 0012).
 - **Caps**, first values: 4 running and 32 waiting HTTP, command or
   metadata requests per gadget across its gadget scope and its
   sessions; 16 sleeps per session and 16 at gadget scope, at least
@@ -2253,7 +2253,7 @@ cannot leave the guest, and a search result's action runs in `execute`
 |---|---|---|
 | Bundled native gadget (clipboard, app launcher, system preferences, system commands) | Rust in core | code trusted; content untrusted (clipboard text and images come from any app) |
 | Bundled WASM gadget (calculator, emoji picker) | wasmtime, listed in `RW/gadgets/bundled.toml` | the same validator and caps as third-party |
-| Third-party WASM gadget | an installed archive, or an unlisted directory in debug builds (ADR 0035) | untrusted; the WIT is the sandbox (ADR 0036) |
+| Third-party WASM gadget | an installed archive, or an unlisted directory in debug builds (ADR 0018) | untrusted; the WIT is the sandbox (ADR 0019) |
 
 Every rule below holds for every gadget's tree, native ones included.
 Threats a UI adds [trust 1.2]: a malformed or huge tree (T1), content
@@ -2524,7 +2524,7 @@ const DWELL: Duration = Duration::from_millis(400);
   `../x` through, `CORE/wasm/bindings.rs:369-394`; filed as todo
   01M7TY9C88NC). Every icon passes `resolve_entry_icon` inside the
   conversion.
-- **Decoding.** SVG through `svg_policy` (ADR 0110); a box decode next to
+- **Decoding.** SVG through `svg_policy` (ADR 0043); a box decode next to
   `decode_square` (`UI/image.rs:65`) for content images. The box decode
   reads with an `ImageReader` and `Limits` of 4096 x 4096 pixels and a
   64 MiB allocation, checked from the header before decoding, and uses
@@ -2535,7 +2535,7 @@ const DWELL: Duration = Duration::from_millis(400);
   the placeholder and writes a `gadget.ui` record. One running decode
   per gadget with 8 queued, decoded pixels counted per gadget per
   second, and a gadget whose decode hung gets no more decodes for the
-  process (the pool has two uninterruptible threads, ADR 0102; the
+  process (the pool has two uninterruptible threads, ADR 0039; the
   per-source share is todo 01M7TY9YCSEV); the decoded-image cache gets a
   share per gadget.
 
@@ -2639,7 +2639,7 @@ the field, so a view closes exactly as Escape would close it there
 (3.3); the stamp check then applies to a `Dismiss` or `RemovePrefix`
 outcome (6.5).
 
-### 9.10 Accessibility (ADR 0085)
+### 9.10 Accessibility (ADR 0038)
 
 1. The host maps every kind to a `torchsnap-ui` component, which sets the
    role. The gadget never picks a role.
@@ -2664,7 +2664,7 @@ outcome (6.5).
    while shown. The static text above a collection is announced this way
    when the surface opens and when it changes, and so is the view's one
    `status` node (4.2, Q23). Host announcements ("No results", errors,
-   ADR 0112 notices) are never held back by gadget traffic. `Accessible`
+   ADR 0012 notices) are never held back by gadget traffic. `Accessible`
    gains a `live` field written like `modal` and `hidden`
    (`UI/a11y.rs:121-136`); accesskit_macos 0.26.3 posts an announcement
    for a node with a value and `live` other than `Off`
@@ -2693,7 +2693,7 @@ which introduces UI calls [trust 2.8]:
    store (first value), for every export of the gadget, which must stay
    above the SDK's per-update image budget (32 MiB) plus the tree's text
    cap (2 MiB) plus a margin. Exhaustion fails the lift, which is ADR
-   0112's path; with the SDK's own image budget only a gadget that
+   0012's path; with the SDK's own image budget only a gadget that
    bypasses the SDK reaches it.
 2. **An epoch deadline bounds guest compute**, so wasmtime stops a guest
    that computes too long. The U0 spike verified it under Winch at
@@ -2713,7 +2713,7 @@ which introduces UI calls [trust 2.8]:
    before `instantiate`, which runs guest code too, and before every
    export call, on whichever thread makes it; without it the guest
    traps at once (`WT/runtime/store.rs:1107-1109`). A call that runs out
-   traps and takes ADR 0112's crash path: after any error of a component
+   traps and takes ADR 0012's crash path: after any error of a component
    call wasmtime refuses every later call on that store (6.12), so the
    instance is unusable and the gadget is turned off.
    Wasm fuel was measured as the other mechanism and rejected: it also
@@ -2789,7 +2789,7 @@ which introduces UI calls [trust 2.8]:
   `RW/crates/torchsnap-core/tests/fixtures/trapping-calls-gadget` returning a cycle, two
   parents, trees over every cap, bidi text, duplicate keys, a refresh
   storm, a swap 50 ms before Enter, a loop and `http` inside `update`.
-- **App:** role and label per component with the ADR 0085 helpers; the
+- **App:** role and label per component with the ADR 0038 helpers; the
   Escape table (pure, one test per cell, hint and action agree); the
   destructive confirmation; each row
   of the key-routing table; focus order; the announcer; screenshots per
@@ -2833,7 +2833,7 @@ which introduces UI calls [trust 2.8]:
 | C3 | every export of the world is required | `WIT:987-990`; `Gadget::instantiate` (`CORE/wasm/runtime/engine.rs:182`) |
 | C4 | the host registers one world | `CORE/wasm/bindings.rs:22`, `CORE/wasm/runtime/engine.rs:154-166` |
 
-ADR 0093 describes C1 only. An additive import change under a patch bump
+ADR 0026 describes C1 only. An additive import change under a patch bump
 would not have broken old gadgets; anything that touches an enum,
 variant, record or export does, and the 0.3 WIT has closed types that
 already grew (`entry-icon`, `post-action`, `entry-actions`,
@@ -2846,7 +2846,7 @@ Now, because a built gadget or a manifest bakes it in [evolution 7.1]:
 | Item | What |
 |---|---|
 | Versions until the first promise (L3) | both packages stay at 0.x until the third-party readiness step (U7): `torchsnap:host` and `torchsnap:gadget` ship as 0.4.0 in U1, and every step that changes a package's WIT takes that package's next minor. Each such minor breaks gadgets built against the previous one; no gadget from outside the repository exists (Q31), so the bundled gadgets, the other gadgets of the `gadgets/` workspace and the test fixtures are rebuilt in the same step. Removing the blocking imports in R3 (Q37) is then a minor, not a new major. Both packages become 1.0.0 in U7, the first compatibility promise. With one package (U0 fallback), it follows the same timeline |
-| The additive rule, from U7 | within a major only additions: new interfaces, new functions in imported interfaces, new types, new names in the vocabulary, new `extension` kinds. Never a change to an existing record, variant, enum, flags or export. A gadget built for 1.0 then runs on every 1.x host without a translation layer (10.5). An ADR amending 0056 and 0093 |
+| The additive rule, from U7 | within a major only additions: new interfaces, new functions in imported interfaces, new types, new names in the vocabulary, new `extension` kinds. Never a change to an existing record, variant, enum, flags or export. A gadget built for 1.0 then runs on every 1.x host without a translation layer (10.5). An ADR amending 0026 |
 | Two packages | `torchsnap:host` (the services, using no gadget type; `website-metadata`'s favicon becomes a plain asset reference) and `torchsnap:gadget` (the model, the exports, the world). The U0 spike confirmed two packages in a `deps/` layout (`torchsnap:gadget` at the root, `torchsnap:host` under `deps/`): `wasm-tools component wit`, the SDK-style `generate!` and the host `bindgen!` accept the WIT of 13 and build. One package also works through all three and stays a fallback (`plans/rw-u0spike-findings.md` items 6 and 10). Three consequences for U1. The SDK's `generate!` needs `generate_all` (or a `with:` entry per interface) as soon as the world uses interfaces of a second package; without it the macro stops with ``missing with mapping for the key `torchsnap:host/logging@1.0.0` ``. The SDK's `build.rs` watches the whole WIT directory, not the single file `wit/torchsnap-gadget.wit` it watches today. An interface name must not be a WIT keyword: `future` is rejected with `expected an identifier or string, found keyword` |
 | `website-metadata` on the linker | the host registers `website-metadata` for every gadget and checks the manifest grant at the call, as it does for `requests`: `requests` uses its types (`use website-metadata.{...}`), and the host's `bindgen!` then requires `website-metadata::Host` for `add_to_linker` (the spike's first compile failed on the missing impl) |
 | Open shapes | the tree of 5.3; typed events, effects and subscriptions with an `extension` case; records that may grow end in `props` |
@@ -2893,7 +2893,7 @@ import) rather than carried in the `completed` event (a
 across packages. With one package, the outcome could ride in the event
 as the runtime part proposed.
 
-### 10.4 What ADR 0093 becomes
+### 10.4 What ADR 0026 becomes
 
 It stays the user-facing refusal and keeps its wording [evolution 6]:
 the parse order of 10.2; until both packages reach 1.0 in U7 the check
@@ -5302,7 +5302,7 @@ changes with them. `torchsnap:host` holds the services a gadget imports and
 `torchsnap:gadget` holds what it exports and the types both sides share. The
 check that keeps the files from drifting away from a release is
 `gadgets/released-api/` with `crates/torchsnap-core/tests/api_compatibility/`
-(ADR 126); the shapes of 0.11 are in ADR 130.
+(ADR 26); the shapes of 0.11 are in ADR 16.
 
 Reading guide, as the files have them:
 
@@ -6559,7 +6559,7 @@ interface http {
 /// attacks where a gadget with `http` would otherwise pull
 /// arbitrary paths from a remote response. They do not make a
 /// determined malicious gadget author safe; that is a
-/// distribution-time problem (see ADR 0036).
+/// distribution-time problem (see ADR 0019).
 ///
 /// No shell. Argv goes directly to `Command::new(binary).args(args)`;
 /// there is no shell tokenization step and no `/bin/sh -c` wrapping.
@@ -6795,8 +6795,8 @@ spike code is not merged.
   `ui::Item` with private fields and its final builder (11.10), which
   the SDK encodes into the 0.3 `scored-entry` until R5; core takes it as
   a path dependency, which U0 showed to work (11.2). The SDK re-exports it
-  and adds `impl_noop_search!` (11.3, interim). An ADR amending 0056 and
-  0093. Every fixture under `RW/crates/torchsnap-core/tests/fixtures/`
+  and adds `impl_noop_search!` (11.3, interim). An ADR amending
+  0026. Every fixture under `RW/crates/torchsnap-core/tests/fixtures/`
   is rebuilt with `just build-test-fixtures` against the new WIT and its
   `.wasm` committed again, except `old-api-gadget`, which stays at 0.3
   on purpose as the refusal test.
@@ -6817,7 +6817,7 @@ spike code is not merged.
   point 1); `epoch_interruption` on the engine, one host ticker thread
   at 50 ms, and the epoch deadline set before `instantiate` and before
   every export call, 2 s for `ui` calls, `search` and `disable`, 10 s
-  for `enable` and `gadget-events`, its trap on ADR 0112's crash path
+  for `enable` and `gadget-events`, its trap on ADR 0012's crash path
   (point 2); a memory limit with `StoreLimits`; the 16 MiB HTTP
   response cap on the blocking `http.fetch` (point 5); the hardened
   `filesystem.read_file` (regular files only, non-blocking open,
@@ -6940,7 +6940,7 @@ step 4; with the earlier U5's request half).
   of a results tree and an inline tree (13); core's conversion with the
   wire rules and the icon gate, and the conversion of result trees into
   the launcher's rows; a `CRATE_RULES` row and the source-text paths in
-  `tests/architecture.rs`, ADR 0073's crate table; `display` text,
+  `tests/architecture.rs`, ADR 0033's crate table; `display` text,
   `Tone::Warning`, `Tone::Success`, `Colors::success`; `TimeLabel` with
   relative times kept current once a minute (Q14); the inline view in
   the launcher (3.2: frame, height from content, first stop, Down and

@@ -6,7 +6,7 @@ Date: 2026-11-17
 
 Accepted
 
-Amended by [89. Collect the Rust licence texts before the bundle build](0089-collect-the-rust-licence-texts-before-the-bundle-build.md)
+Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
 
 ## Context
 
@@ -26,13 +26,19 @@ LGPL-2.1-or-later` crate, which is usable under its MIT option.
 
 ## Decision
 
-- `just bundle` and `just bundle-smoke` run `tools/generate-licences`
-  after the builds. It runs cargo-about for the app crate
-  (`aarch64-apple-darwin`) and for the `gadgets/` workspace
+- `just stage-rust-licences` runs `tools/generate-licences` as part of
+  `bundle-resources`, the private recipe of the resources a bundle takes
+  besides the binary, which `bundle` and `bundle-smoke` list as their
+  dependency, so the licence texts are collected before the bundle build.
+  It runs cargo-about for the app crate on the host target of the build
+  (`--app-target` names another) and for the `gadgets/` workspace
   (`wasm32-wasip2`) and writes one file, `target/licences/rust-crates.txt`.
   The manifest ships it as `Contents/Resources/licenses/Rust-crates.txt`
-  and `required-resources.txt` and `REQUIRED_RESOURCES` list it. The runs are offline and read the
-  licence texts from the cargo registry that the builds filled.
+  and `required-resources.txt` and `REQUIRED_RESOURCES` list it.
+- It runs `cargo fetch --locked` for the root workspace and for
+  `gadgets/` first. The cargo-about runs are offline and read the licence
+  texts from the cargo registry the fetch filled. The fetch takes every
+  platform's crates, which cargo-about reads before it filters by target.
 - The file is built, not tracked (ADR 30). It is a function of the two
   `Cargo.lock` files, `packaging/licences/` and the cargo-about version in
   `packaging/licences/cargo-about-version`.
@@ -50,12 +56,14 @@ LGPL-2.1-or-later` crate, which is usable under its MIT option.
   install-cargo-about`, which runs `cargo install --locked cargo-about
   --features cli --version <pin>`. `just doctor` lists the tool under the
   release requirements.
-- `just bundle` and `just bundle-smoke` then run `tools/compose-acknowledgements`,
+- `just stage-acknowledgements`, the next part of `bundle-resources`,
+  runs `tools/compose-acknowledgements`,
   which joins `THIRD-PARTY-NOTICES`, the Inter licence
   (`crates/torchsnap-ui/assets/fonts/LICENSE.txt`), the Geist Mono licence
   (`GeistMono-OFL.txt` in the same folder, shipped as
   `licenses/GeistMono-OFL.txt`), the Heroicons licence
-  (`crates/torchsnap-ui/assets/heroicons/LICENSE`) and `rust-crates.txt` under a short header and one titled
+  (`crates/torchsnap-ui/assets/heroicons/LICENSE`), the Noto Color Emoji
+  licence on every platform and `rust-crates.txt` under a short header and one titled
   section each into `target/acknowledgements/ACKNOWLEDGEMENTS.txt`. The
   manifest ships it as `Contents/Resources/ACKNOWLEDGEMENTS.txt`, and
   `required-resources.txt` and `REQUIRED_RESOURCES` list it. The separate
@@ -68,9 +76,11 @@ LGPL-2.1-or-later` crate, which is usable under its MIT option.
 
 ## Consequences
 
-- A dependency update that brings an unlisted licence stops the bundle
-  until the maintainer decides. `just bundle-smoke` in `just fullcycle`
-  finds it earlier.
+- A dependency update that brings an unlisted licence stops the bundle,
+  before the release build, until the maintainer decides. `just
+  bundle-smoke` in `just fullcycle` finds it earlier.
+- On a cold cargo registry the fetch downloads the crates before the
+  build would; on a warm one it is a no-op.
 - `ACKNOWLEDGEMENTS.txt` repeats the text of the separate files, about
   0.5 MB more in the bundle.
 - The file is about 0.5 MB with one section per distinct licence text

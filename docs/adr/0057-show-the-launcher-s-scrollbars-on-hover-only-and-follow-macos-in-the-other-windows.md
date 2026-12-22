@@ -1,4 +1,4 @@
-# 64. Show the launcher's scrollbars on hover only and follow macOS in the other windows
+# 57. Show the launcher's scrollbars on hover only and follow macOS in the other windows
 
 Date: 2026-12-03
 

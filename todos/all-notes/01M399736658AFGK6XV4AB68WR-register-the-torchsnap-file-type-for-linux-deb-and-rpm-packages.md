@@ -7,7 +7,7 @@ horizon: someday
 
 # Register the .torchsnap file type for Linux deb and rpm packages
 
-Opening a `.torchsnap` file in the file manager hands it to Torchsnap on macOS (ADR 0018) and in the Linux tarball install. The first Linux release ships an AppImage and a tarball only (ADR 90). The tarball's `install.sh` copies `packaging/linux/app.torchsnap.xml` (the shared-mime-info type `application/vnd.torchsnap.gadget+zip` for `*.torchsnap`) and `packaging/linux/app.torchsnap.desktop` (`MimeType=` and `Exec=torchsnap %F`) below `~/.local` and refreshes the MIME database. A deb or rpm would carry the same two files system-wide. No deb or rpm is built, so this todo is what such a package has to add.
+Opening a `.torchsnap` file in the file manager hands it to Torchsnap on macOS (ADR 0018) and in the Linux tarball install. The first Linux release ships an AppImage and a tarball only (ADR 70). The tarball's `install.sh` copies `packaging/linux/app.torchsnap.xml` (the shared-mime-info type `application/vnd.torchsnap.gadget+zip` for `*.torchsnap`) and `packaging/linux/app.torchsnap.desktop` (`MimeType=` and `Exec=torchsnap %F`) below `~/.local` and refreshes the MIME database. A deb or rpm would carry the same two files system-wide. No deb or rpm is built, so this todo is what such a package has to add.
 
 ## What a package needs
 
@@ -20,7 +20,7 @@ Decided 2026-09-24: the XML has no `<sub-class-of type="application/zip"/>`, mat
 
 ## Receiving files
 
-Paths arrive in argv, and on an already running instance through `SingleInstance` (`ForwardedLaunch`, delivered through `PlatformSinks::on_launch`). The Linux implementation is the shared `unix/single_instance.rs` (ADR 79). Snap and Flatpak block its socket unless the package manifest declares it. Flatpak declares MIME types and the DBus name in its own manifest and is its own piece of work.
+Paths arrive in argv, and on an already running instance through `SingleInstance` (`ForwardedLaunch`, delivered through `PlatformSinks::on_launch`). The Linux implementation is the shared `unix/single_instance.rs` (ADR 66). Snap and Flatpak block its socket unless the package manifest declares it. Flatpak declares MIME types and the DBus name in its own manifest and is its own piece of work.
 
 ## Testing
 

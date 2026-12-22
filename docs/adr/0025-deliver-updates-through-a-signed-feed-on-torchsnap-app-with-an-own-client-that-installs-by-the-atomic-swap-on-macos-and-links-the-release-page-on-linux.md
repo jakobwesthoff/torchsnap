@@ -1,4 +1,4 @@
-# 25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap
+# 25. Deliver updates through a signed feed on torchsnap.app, with an own client that installs by the atomic swap on macOS and links the release page on Linux
 
 Date: 2026-09-24
 
@@ -6,9 +6,9 @@ Date: 2026-09-24
 
 Accepted
 
-Amends [24. Assemble, sign, notarize, package and publish releases locally as one Apple silicon DMG](0024-assemble-sign-notarize-package-and-publish-releases-locally-as-one-apple-silicon-dmg.md)
+Amends [24. Assemble, sign, notarize and package the macOS release as one Apple silicon DMG and publish releases locally](0024-assemble-sign-notarize-and-package-the-macos-release-as-one-apple-silicon-dmg-and-publish-releases-locally.md)
 
-Amended by [86. Notify Linux users of updates with a link to the release page and check from the launcher](0086-notify-linux-users-of-updates-with-a-link-to-the-release-page-and-check-from-the-launcher.md)
+Amended by [70. Release Linux as an AppImage and a tarball built in a Debian 12 container and published with the Mac release](0070-release-linux-as-an-appimage-and-a-tarball-built-in-a-debian-12-container-and-published-with-the-mac-release.md)
 
 ## Context
 
@@ -41,12 +41,16 @@ The feed of a release is the file `release.json`:
 - `platforms.darwin-aarch64` with `url` pointing at `Torchsnap.app.tar.gz` of
   exactly that release (`releases/download/v<version>/...`, not
   `latest/download`) and `signature` (the content of the `.sig`);
+- `platforms.linux-x86_64`: the AppImage of the version and its minisign
+  signature with the update key. Writing that entry belongs to the Linux
+  release work (ADR 70), not to the client;
 - `releases`: version, date and notes of every CHANGELOG section that is not a
   pre-release;
 - the commit, the DMG's SHA-256 and the top-level `min_macos` (ADR 24).
 
 `release-publish` uploads `Torchsnap.dmg`, `Torchsnap.app.tar.gz`,
-`Torchsnap.app.tar.gz.sig` and `release.json`, and then starts the
+`Torchsnap.app.tar.gz.sig`, the Linux files of ADR 70 and `release.json`,
+and then starts the
 torchsnap-web deploy. torchsnap-web downloads `release.json` of the latest
 release from GitHub and serves it as `/updates/latest.json`, and its build fails
 when the download fails. Pre-releases are never offered.
@@ -65,7 +69,40 @@ against another feed. Sparkle through a third-party Tauri plugin was rejected.
 The GPUI app updates itself with its own client in
 `crates/torchsnap-updates/`, reading the same feed, trusting the same
 key and installing the same `Torchsnap.app.tar.gz`. Feed format, key
-and archive layout stay as above.
+and archive layout stay as above. macOS and Linux release every version
+for both systems.
+
+`UpdateTarget` in `torchsnap-updates` says what the client differs in per
+system, built once by `UpdateTarget::current()`: `Mac { arch }` on macOS
+and `Linux { arch }` on every other system, with `arch` from
+`std::env::consts::ARCH`. The feed, the engine and the state machine ask
+it instead of testing the system themselves. `FeedBackend` holds it in
+place of the architecture.
+
+- `Mac` reads the keys `darwin-<arch>-app` and `darwin-<arch>`, checks
+  `min_macos`, treats a newer feed without such an entry as an error and
+  links the latest DMG for download. `check_context` reads the macOS
+  version only for this target.
+- `Linux` reads the key `linux-<arch>` and ignores `min_macos`. A feed
+  without a `linux-<arch>` entry, which a macOS-only release is, is
+  `Decision::UpToDate` on Linux, not an error. A dynamic feed serves one
+  entry for every key.
+
+`Offer` carries `download_url`, which the backend takes from
+`UpdateTarget::download_url`, and the state machine copies it into the
+available state. On macOS it is the latest DMG,
+`https://github.com/jakobwesthoff/torchsnap/releases/latest/download/Torchsnap.dmg`.
+On Linux it is the release page of the offered version,
+`https://github.com/jakobwesthoff/torchsnap/releases/tag/v<version>`.
+
+The launcher lists "Check for Updates" next to "Settings" and "Quit
+Torchsnap", on every system. `Command::CheckForUpdates` of the built-in
+commands gadget has the subtitle "Look for a new version of Torchsnap",
+the icon `arrow-path`, the keywords `update`, `upgrade` and `new version`,
+and the primary action "Check". It returns `HostEffect::CheckForUpdates`,
+which the host hands to `HostServices::check_for_updates`. The app's
+adapter posts `crate::update::check_for_updates`, the function the tray
+item calls, to the main thread.
 
 The update state machine drives an `UpdateBackend` trait (`check`,
 `install`, `relaunch`). `FeedBackend` is the only backend. The state
@@ -121,9 +158,8 @@ The engine checks, in this order, and stops at the first failure:
    leading `v` dropped) is semver, `pub_date` is RFC 3339 when present,
    the static `platforms` form or the dynamic top-level `url` and
    `signature`. A feed that is not newer is no update, even without a
-   platform entry. A newer feed without a `darwin-<arch>-app` or
-   `darwin-<arch>` entry is an error.
-3. `min_macos`, when present, is a dotted number (missing parts count
+   platform entry. The platform entry is read as `UpdateTarget` says.
+3. For the `Mac` target, `min_macos`, when present, is a dotted number (missing parts count
    as 0); anything else is a feed error. A newer release whose
    `min_macos` is above the running macOS is reported as `Unsupported`
    and never offered.
@@ -166,14 +202,21 @@ binary. The guard checks the binary instead of refusing the feature in
 release-profile builds, so the rehearsal can build the feature with the
 release profile.
 
-The swap is the only install. `BundleInstaller::install` and
+On Linux the client installs nothing. For a target that installs
+nothing, `FeedBackend::check` sets `LocationProblem::NoInstaller` without
+asking the bundle swap. The update window offers Download for any
+location problem. The sentence of `NoInstaller` is "The Linux version of
+Torchsnap can't update itself yet. Download the new version from its
+release page and install it the way you installed this one."
+
+On macOS the swap is the only install. `BundleInstaller::install` and
 `BundleSwap::install` take the staged and the installed bundle and exchange
 them with `renamex_np(RENAME_SWAP)`. A failed swap leaves the installed app as
 it was, so no error names a kept backup and the engine always deletes its
 staging directory. A two-rename fallback with backups, an install as root
 through an administrator prompt (which would build a shell command out of
 paths and a code requirement) and the prompt itself do not exist. Every
-supported Mac (11.0 and later) boots from APFS, which supports the swap, and
+supported Mac (12.0 and later) boots from APFS, which supports the swap, and
 `/Applications` is writable by the admin group.
 
 Two more location problems are judged before the download:

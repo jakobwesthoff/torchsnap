@@ -6,7 +6,7 @@ Date: 2026-11-24
 
 Accepted
 
-Amended by [71. Make a launcher view as tall as its content, at most the view area](0071-make-a-launcher-view-as-tall-as-its-content-at-most-the-view-area.md)
+Amends [35. Build gadget UI from layout primitives shared by host and SDK and show one inline view above the results](0035-build-gadget-ui-from-layout-primitives-shared-by-host-and-sdk-and-show-one-inline-view-above-the-results.md)
 
 ## Context
 
@@ -42,13 +42,36 @@ the detail. A detail that takes the pane's height grows with a minimum
 height of 0, so a scroll area inside the detail takes the overflow and the
 pane does not cut it.
 
-A gadget view has the height of the view's area, in every case. Its
-display nodes and its inline take their own height and give way to the
-height the list needs, which keeps at least one row. Only the list, when
-there is one, and scrolling `div`s scroll, and unwrapped code scrolls its
-own lines. What does not fit is clipped: a gadget that wants content larger
-than the area to scroll puts it in a scrolling `div`, such as the kit's
-`scroll_area`.
+A gadget view in the launcher is as tall as its content, at most the view
+area of a full page of result rows. The card follows the view's height
+from one frame to the next, without animation. Its display nodes and its
+inline take their own height and give way to the height the list needs,
+which keeps at least one row. Only the list, when there is one, and
+scrolling `div`s scroll, and unwrapped code scrolls its own lines. What
+does not fit is clipped at the area's bottom: a gadget that wants content
+larger than the area to scroll puts it in a scrolling `div`, such as the
+kit's `scroll_area`. The Emoji Picker keeps the 6 rows its grid shows in
+the whole area and shows fewer when its matches fill fewer.
+
+A view whose root `div` sets `min.height` to `Size::Fraction(1.0)` gets
+the whole area. The host then gives the area a height of its own, since a
+percentage against an area as tall as its content resolves to auto, as in
+CSS. The tree and the gadget API have no field for it. The Clipboard
+Manager's history and the Dictionary's view while it shows hits ask for
+the whole area this way. While a dialog is open over the view, the view's
+own overlay or the host's confirmation, the view gets the whole area.
+
+Before a view's first tree the area shows one placeholder row of the
+kit's `placeholder_rows`, so the card starts at one row and grows with the
+view.
+
+The kit's scroll view lays its content area out as a flex item of its
+outer box, which starts at its content's height and grows into or shrinks
+to the box, rather than as 100 % of the box's height. A percentage does
+not resolve against a box that gets its height from flexing in a card
+without a height of its own.
+
+The settings page view and the inline view keep their own rules (ADR 35).
 
 Two numbers stay computed in code:
 
@@ -61,9 +84,10 @@ Two numbers stay computed in code:
   columns and cell height (from the width of the grid's viewport in the
   last frame) are part of the excerpt too.
 - The size of the launcher's window. GPUI cannot size a window from
-  its laid-out content before layout. While a view is open the card has
-  the height of the window's card and the view's area takes what the rest
-  of the card leaves.
+  its laid-out content before layout. While a view takes the whole area
+  the card has the height of the window's card and the view's area takes
+  what the rest of the card leaves; otherwise that height is the card's
+  greatest.
 
 Other exceptions are on the allowlist in
 `crates/torchsnap-architecture/tests/architecture/geometry.rs`, each with its
@@ -105,3 +129,14 @@ sources of `torchsnap-app`, `torchsnap-ui`, the model crate
 A new size computed in code fails the architecture test until it has a
 reason on the allowlist. The rules read names and forms, so a value
 passed through a variable escapes them.
+
+A view that fills the area with `grow` collapses onto its content: a
+spacer that pushes content to the bottom, a column that centres an empty
+state and a detail whose facts stand at the bottom all end under their
+content. Such a view asks for the whole area with the root's least height
+of 100 %.
+
+The card changes height while the user types into a view whose rows
+follow the query, as the result list's card already does. Opening a
+dialog over a view shorter than the area makes the card as tall as the
+window's card until the dialog closes.

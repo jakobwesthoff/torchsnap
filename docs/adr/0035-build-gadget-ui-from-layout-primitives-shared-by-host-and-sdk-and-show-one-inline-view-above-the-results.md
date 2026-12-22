@@ -20,7 +20,7 @@ Amends [50. Send the gadget UI tree as strict JSON between an author crate and a
 
 Amended by [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md)
 
-Amended by [71. Make a launcher view as tall as its content, at most the view area](0071-make-a-launcher-view-as-tall-as-its-content-at-most-the-view-area.md)
+Amended by [49. Let the layout engine size everything drawn inside the window](0049-let-the-layout-engine-size-everything-drawn-inside-the-window.md)
 
 ## Context
 
@@ -44,7 +44,6 @@ rules become settings a component chooses.
 ## Decision
 
 [The gadget UI specification](../spec/gadget-ui.md) holds the details.
-This is gadget API 0.12.
 
 **A gadget describes its UI as a tree of primitives that the host
 draws.** The primitives are `div`, `text`, `time`, `icon`, `image`,
@@ -243,11 +242,9 @@ error state with the gadget's name and the reason.
 
 **Guest bounds come before any gadget draws UI.** The host bounds
 hostcall fuel, memory and guest time before the first gadget-drawn view.
-Guest time is bounded by an epoch deadline, which worked under the Winch
-compiler at wasmtime 49.0.5 at no measurable cost (the runtime now takes
-wasmtime 51). A call that runs out
+Guest time is bounded by an epoch deadline. A call that runs out
 takes the crash path of ADR 12. The guest bounds are in ADR 45, and the
-launcher views in [ADR 5](0005-run-launcher-views-as-gadget-sessions.md).
+launcher views in [5. Run launcher views as gadget sessions](0005-run-launcher-views-as-gadget-sessions.md).
 
 ## Consequences
 

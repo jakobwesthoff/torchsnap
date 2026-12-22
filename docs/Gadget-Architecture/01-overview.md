@@ -46,11 +46,11 @@ published, and passes command strings through unchanged.
   bindings through `use torchsnap_gadget_sdk::prelude::*;` and register
   their type with `define_gadget!(MyGadget)`.
 - **Engine:** `wasmtime` with the component model and the
-  **Cranelift** compiler (ADR 0074). A single `WasmRuntime`
+  **Cranelift** compiler (ADR 0017). A single `WasmRuntime`
   (`crates/torchsnap-gadget-runtime/src/runtime/engine.rs`) owns the
   shared `Engine` and instantiates components. Compiles run in the
   compile helper `torchsnap-helper-compile`, one process per compile
-  (ADR 0073). Per-gadget `CachedComponent`
+  (ADR 0063). Per-gadget `CachedComponent`
   (`crates/torchsnap-gadget-runtime/src/runtime/cached_component.rs`)
   keeps a **disk-backed cache** (ADR 0017): the helper's compiled
   component is written to disk and loaded via `deserialize_file`
@@ -118,7 +118,7 @@ that starts work on a capability has the records of its requests.
 A gadget built against one release has to keep loading until the API
 declares a new major version (ADR 0026). At 0.x the runtime matches an
 import of a package only to the same minor, so every minor refuses the
-gadgets of the previous minor. The gadget's `api` decides (required, ADR 0056):
+gadgets of the previous minor. The gadget's `api` decides (required, ADR 0026):
 a gadget of an older minor reads "<Gadget> was made for an older version
 of Torchsnap. Install an updated version of the gadget.", and one of a
 newer minor "<Gadget> needs a newer version of Torchsnap. Update
@@ -348,10 +348,10 @@ only a disk-cached compiled artifact, not a live store.
    `TimerSet`, which registers each timer with the host's `RecurringWork`
    service under the gadget id and the key. The service runs a spread timer
    on fixed points of the wall clock and an `.exactly()` timer one interval
-   after the previous one (ADR 0063). A fire queues a
+   after the previous one (ADR 0056). A fire queues a
    `tick(key)` event on the lane without waiting for the guest and the
    service arms the next one, as long as the lane is open. No view or window needs to
-   be open (ADR 0061).
+   be open (ADR 0056).
 9. **Background effects.** A call that no user waits for (a tick, a
    setting change, a completion) still answers with
    effects. `judge_background` (`crates/torchsnap-gadget-runtime/src/judge.rs`) keeps

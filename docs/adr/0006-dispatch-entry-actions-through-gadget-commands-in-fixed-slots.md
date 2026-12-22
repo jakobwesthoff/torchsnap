@@ -12,11 +12,9 @@ Amends [22. Manage ZeroTier networks from a query-driven gadget](0022-manage-zer
 
 Amended by [26. Version the gadget API in lockstep, declare it in the manifest and evolve the interfaces additively in two packages](0026-version-the-gadget-api-in-lockstep-declare-it-in-the-manifest-and-evolve-the-interfaces-additively-in-two-packages.md)
 
-Amended by [34. Bind every key from one table and draw shown keys from it](0034-bind-every-key-from-one-table-and-draw-shown-keys-from-it.md)
+Amended by [34. Bind every key from key tables with a column per system and draw shown keys from them](0034-bind-every-key-from-key-tables-with-a-column-per-system-and-draw-shown-keys-from-them.md)
 
 Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget interfaces](0047-take-search-prefixes-from-gadget-code-and-remove-the-0-7-gadget-interfaces.md)
-
-Amended by [72. Keep the list of the footer's hidden hints inside the launcher window, not the card](0072-keep-the-list-of-the-footer-s-hidden-hints-inside-the-launcher-window-not-the-card.md)
 
 ## Context
 
@@ -40,17 +38,18 @@ learn what the user chose.
 optional action per slot (`Actions` in `torchsnap-ui-kit`, `Slot` with the
 wire names `primary`, `secondary`, `copy`, `reveal`, `delete` and
 `open-settings`). An action has an optional `label`, the `command` and a
-`destructive` flag. The slot alone decides the key, and `slot_key` in
-`shared/launcher_parts/slots.rs` is the one table of them:
+`destructive` flag. The slot alone decides the key, and
+`slot_key(slot, os)` in `shared/launcher_parts/slots.rs` is the one table
+of them (ADR 34):
 
-| Slot | Key | Label |
-|---|---|---|
-| `primary` | Enter, click on the row | required |
-| `secondary` | Cmd+Enter | required |
-| `copy` | Cmd+C | default "Copy" |
-| `reveal` | Cmd+Shift+R | default "Reveal in Finder" |
-| `delete` | Cmd+Backspace | default "Delete" |
-| `open-settings` | Cmd+, | default "Open settings" |
+| Slot | macOS key | Linux key | Label |
+|---|---|---|---|
+| `primary` | Enter, click on the row | Enter, click on the row | required |
+| `secondary` | Cmd+Enter | Ctrl+Enter | required |
+| `copy` | Cmd+C | Ctrl+C | default "Copy" |
+| `reveal` | Cmd+Shift+R | Ctrl+Shift+R | default "Reveal in Finder" |
+| `delete` | Cmd+Backspace | Ctrl+Backspace | default "Delete" |
+| `open-settings` | Cmd+, | Ctrl+, | default "Open settings" |
 
 The default labels are the same English text on every platform, and a
 `primary` or `secondary` action without a label shows the entry's title.
@@ -74,9 +73,17 @@ leaves the hint and the list, on a click outside and on a click on one of
 its rows, keeps Escape's meaning while it is open and is not opened by the
 keyboard. A click on a row runs the GPUI action its key is bound to
 (`RunSlot` for a slot, `Cancel` for Escape, `ScrollDetail(true)` for the
-scroll hint), and a row of a hint without an action only shows it. The list
-stays inside the card (`HintBar::list_within`) and scrolls when the card has
-less room than it needs. The hints that stay on the line are not clickable.
+scroll hint), and a row of a hint without an action only shows it. The hints
+that stay on the line are not clickable.
+
+The list stays inside the launcher window and may reach beyond the card and
+the view. It opens above or below "... N more", on the side where the window
+has more room, and scrolls only when that side has less room than it needs.
+It ends at the hint's right edge when the hint stands in the window's right
+half. `HintBar` takes no area: the list always uses the window's bounds. The
+list covers what lies under it, so a click on it outside the card runs its
+row and does not reach the window's handler that dismisses the launcher. The
+pointer may leave the card for the list without closing it.
 
 **A failed action shows in the footer.** While a launcher action has failed,
 the footer shows one error line in place of its hints. It reads
@@ -84,6 +91,11 @@ the footer shows one error line in place of its hints. It reads
 away when the query changes and when the launcher is dismissed.
 
 ## Consequences
+
+Below a short card the window keeps the room the tallest card would take,
+so the list of a card of one row opens below the card, over the window's
+transparent part. A taller card leaves more room above, and the list opens
+upwards over the rows and, where it needs to, the headroom of the mascot.
 
 An entry's default action is the one in the `primary` slot, whatever its
 label, and a secondary action is reachable only through a filled slot.

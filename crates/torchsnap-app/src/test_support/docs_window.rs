@@ -11,7 +11,7 @@
 //! Every window opens with a transparent title bar, so its content runs
 //! under the bar and the buttons float on it, and the system draws no
 //! title there (GPUI hides it, `gpui_platform_macos` `window.rs`
-//! `setTitleVisibility`). The window draws its own title bar (ADR 81), so
+//! `setTitleVisibility`). The window draws its own title bar (ADR 67), so
 //! the frame needs none.
 //!
 //! The numbers come from two screenshots of a real macOS window with a

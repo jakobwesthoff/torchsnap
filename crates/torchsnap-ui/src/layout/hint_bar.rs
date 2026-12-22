@@ -416,7 +416,7 @@ fn more_label(hidden: usize) -> String {
 /// that exists only while the hint is drawn.
 ///
 /// The list may reach beyond the card the bar stands in, as far as the
-/// window's edges (ADR 72). With the window as its area, it ends at the
+/// window's edges (ADR 6). With the window as its area, it ends at the
 /// hint when the hint stands in the window's right half.
 fn more_hint(
     id: &SharedString,

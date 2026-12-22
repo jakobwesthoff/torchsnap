@@ -125,7 +125,7 @@ pub(super) const SHOWCASE_EMOJI_PICKER: ViewScene = ViewScene {
 };
 
 // =========================================================
-// The view's height (ADR 71)
+// The view's height (ADR 49)
 // =========================================================
 //
 // No docs pictures: they show how tall the card is for a view shorter than

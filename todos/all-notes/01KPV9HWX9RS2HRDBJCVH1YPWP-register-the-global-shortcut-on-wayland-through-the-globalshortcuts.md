@@ -33,7 +33,7 @@ backend exists.
 
 Until this lands, the global shortcut is a keyboard shortcut the user
 defines in the desktop that runs the executable; a second start toggles
-the launcher (ADR 79). Gadget shortcuts do nothing on Linux until then.
+the launcher (ADR 66). Gadget shortcuts do nothing on Linux until then.
 
 ## Decision
 
@@ -98,7 +98,7 @@ before any other portal call, and the app id must match the basename of
 an installed `.desktop` file
 (<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.host.portal.Registry.html>).
 So the shortcut needs the packaged `.desktop` file, which exists as
-`packaging/linux/app.torchsnap.desktop` (ADR 90). How GNOME's and KDE's
+`packaging/linux/app.torchsnap.desktop` (ADR 70). How GNOME's and KDE's
 portal backends behave without the registration is not checked.
 
 ## Key capture

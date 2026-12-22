@@ -3,7 +3,7 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 # The Linux side of the recipes that `macos.just` defines for macOS:
-# the install prefix of ADR 78 as `bundle` and `bundle-smoke`.
+# the install prefix of ADR 65 as `bundle` and `bundle-smoke`.
 # `fullcycle` names `bundle-smoke`, so every platform that runs it needs
 # a recipe of that name.
 
@@ -108,7 +108,7 @@ tarball: bundle
 # The AppImage is a squashfs of the bundle behind the runtime of the
 # AppImage project (`packaging/linux/Containerfile` downloads it with
 # appimagetool). `AppRun` starts the app, and the executable finds
-# its resources from where the runtime mounted it (ADR 78). The icon and
+# its resources from where the runtime mounted it (ADR 65). The icon and
 # the desktop file sit at the top as the AppImage format demands. The
 # file registers nothing on the system: Gear Lever or AppImageLauncher do
 # that for users who want a menu entry.
@@ -152,7 +152,7 @@ appimage: bundle
 # that sees the key and its password (`tools/with-release-env`). The
 # signing tool checks its own signature against the public key and the
 # version. Nothing else can check the file: a Linux install does not
-# replace itself (ADR 86), so the app has no `--verify-update` for it.
+# replace itself (ADR 25), so the app has no `--verify-update` for it.
 
 # Sign the AppImage with the updater key (Linux, in the build container)
 [linux]

@@ -8,7 +8,7 @@ tags: [windows]
 ---
 # Run the gadget SQL and compile helpers on Windows
 
-Gadgets run in helper processes of one generic kind (ADR 0073). The compile helper is `crates/torchsnap-helper-compile`; `packaging/helpers.toml` lists the helpers. Windows needs a look at what each assumes about Unix.
+Gadgets run in helper processes of one generic kind (ADR 0063). The compile helper is `crates/torchsnap-helper-compile`; `packaging/helpers.toml` lists the helpers. Windows needs a look at what each assumes about Unix.
 
 ## What is known
 

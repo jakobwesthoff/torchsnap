@@ -16,9 +16,7 @@ Amended by [47. Take search prefixes from gadget code and remove the 0.7 gadget 
 
 Amended by [50. Send the gadget UI tree as strict JSON between an author crate and a host crate](0050-send-the-gadget-ui-tree-as-strict-json-between-an-author-crate-and-a-host-crate.md)
 
-Amended by [56. Require api in a gadget manifest and judge it alone](0056-require-api-in-a-gadget-manifest-and-judge-it-alone.md)
-
-Amended by [59. Send effects as one flat list and drop an unknown extension effect alone](0059-send-effects-as-one-flat-list-and-drop-an-unknown-extension-effect-alone.md)
+Amended by [16. Give the gadget API its shape and name the manifest ids and permissions](0016-give-the-gadget-api-its-shape-and-name-the-manifest-ids-and-permissions.md)
 
 ## Context
 
@@ -50,7 +48,6 @@ minor, so every minor refuses the gadgets of the previous minor. That
 refusal is the rule of the version scheme and is not what the check
 records.
 
-
 A component built against another version of the WIT packages fails at
 instantiation, because the host's linker has no implementation for an
 import name with that version. A WIT package at `0.x` is incompatible
@@ -59,9 +56,16 @@ with every other minor version. The message the user saw was
 matching implementation was not found in the linker`. The manifest had
 no field for the WIT version.
 
+`cargo torchsnap build` writes `api` into every manifest it packs, and all
+gadgets of the repository declare it. Only a hand-packed archive can lack
+it. Recovering the version of such an archive from the text of wasmtime's
+link error and from the names of the component's imports and exports
+meant a parser of another library's error text, which changes whenever
+wasmtime rewords a message.
+
 ## Decision
 
-**Two packages.** The API is two packages, both at `0.12.0`.
+**Two packages.** The API is two packages, both at `0.16.0`.
 `torchsnap:host` holds the 14 services a gadget imports (`logging`,
 `clipboard`, `sql-storage`, `frecency`, `settings`, `opener`, `requests`,
 `http`, `filesystem`, `assets`, `command`, `platform`, `path-resolver`,
@@ -84,12 +88,12 @@ call for an export the component lacks is a no-op for events and an empty
 answer for `query`. The SDK's world exports all of them with defaults, so
 a gadget writes only what it uses.
 
-**Effects.** `gadget-events.update` and `ui.update` answer with one list
-of `effect` values per command (`dismiss`, `close-view`, `open-view`,
+**Effects.** `gadget-events.update` and `ui.update` answer with one flat
+list of `effect` values (`dismiss`, `close-view`, `open-view`,
 `open-settings`, `show-message`, `set-query`, `select`, `rerun-query`,
 `report-problem`, `clear-problem`, `extension`). The host honours each
-effect for the entry point it came from, drops the others and writes one
-warn record per call that dropped some.
+effect for the entry point it came from and drops the others; how it
+drops an `extension` it does not know is ADR 16.
 
 **The interface gate fails closed.** It judges every import by package and
 interface, for every `torchsnap:*` package, and skips only `wasi:`
@@ -97,9 +101,9 @@ imports. It lets through `logging`, `platform`, `assets`, `requests`,
 `settings` and `frecency`. It requires the
 capability of the same name for the other eight host services
 (`clipboard`, `sql-storage`, `opener`, `filesystem`, `path-resolver`,
-`http`, `command`, `website-metadata`) and refuses every other name. A
-versioned `torchsnap:*` import of another `major.minor` is reported as an
-API mismatch before its name is judged.
+`http`, `command`, `website-metadata`) and refuses every other name. It
+judges an import by its package and interface only and reads no version
+out of it.
 
 **Additive changes within a major.** From the third-party readiness step
 on, a major version only gains: new interfaces, new functions in imported
@@ -135,18 +139,20 @@ the readiness step, which is the first compatibility promise. It is
 tracked in
 `01M7V7V4PMH270VXMTR8972F2S-make-both-gadget-packages-1-0-0-with-the-additive-only-promise.md`.
 `HOST_GADGET_API` holds the package line each package carries.
-`old-api-gadget` stays on the old WIT as the test that a gadget of
-another API is refused.
 
 **The manifest declares the API.**
 
-The `[gadget]` table of a manifest takes an optional `api`, the
-`major.minor` of the WIT packages the component was built against, such
-as `api = "0.12"`. Both packages (`torchsnap:host` and `torchsnap:gadget`)
+`api` is a required key of the `[gadget]` table: the `major.minor` of
+the WIT packages the component was built against, such as
+`api = "0.16"`. Both packages (`torchsnap:host` and `torchsnap:gadget`)
 carry the same one. A value that is not `major.minor` fails the manifest
-load.
+load. A manifest without it fails to load with a message that names the
+key and says that `cargo torchsnap build` writes it.
+`manifest-schema.json` lists the key as required.
 
-The host holds its own gadget API (`0.12`) and compares:
+The host judges the declared `api` and nothing else, against its own
+gadget API (`HOST_GADGET_API`, `0.16`). The declared version runs when it
+equals the host's `major.minor`. It compares:
 
 - The manifest parser reads the `[gadget]` header and `api` first and the
   settings page last. A gadget this host cannot run gets
@@ -162,18 +168,16 @@ it reads "<Gadget> was made for an older version of Torchsnap. Install
 an updated version of the gadget." For a newer one it reads "<Gadget>
 needs a newer version of Torchsnap. Update Torchsnap." The versions go
 to the log for the gadget's developer, as a warn record: "built for
-gadget API X, this Torchsnap needs 0.12, rebuild the gadget against the
+gadget API X, this Torchsnap needs 0.16, rebuild the gadget against the
 current SDK", or "built for gadget API X, this Torchsnap supports up to
-0.12, update Torchsnap". An import of the host package of a newer version,
-such as `torchsnap:host/requests@0.999.0`, reads "imports torchsnap:host
-0.999, this Torchsnap supports up to 0.12, update Torchsnap".
+0.16, update Torchsnap".
 
-A manifest without `api` loads as before. When its component fails to
-link with an error that names a versioned `torchsnap:gadget/...@X` or
-`torchsnap:host/...@X` import other than the host's own, the host reads
-`major.minor` from the import name and shows the same message as for a
-declared `api`. The interface gate gives a versioned import of another
-`major.minor` the same message and refuses every name it does not know.
+The host does not read a version out of an import name, an export name or
+wasmtime's error text. A component that declares the host's `api` but
+imports another version of an interface fails to link, and wasmtime's
+message names the import. The rule that from 1.0 on a minor runs on every
+later host minor, and a message such as "this Torchsnap runs 1.0 to 1.4",
+are not in the code; they return with 1.0.
 
 `just build-gadget` runs `cargo torchsnap build`, which writes the
 `major.minor` of the SDK version the gadget crate resolves into the
@@ -242,28 +246,24 @@ file holds no entries now.
 the result with the version bump. `release-build` refuses a copy that
 differs from the live contract and checks the live contract against the
 copy the previous tag shipped; a tag from before the directory existed has
-none, so the check reads the copy of the commit that added it. The copy is
-the contract at 0.10.0 until the first release from this branch ships.
-
-**A newer API.** A gadget that imports a `torchsnap:host` or
-`torchsnap:gadget` interface of a version above the host's gets the
-message that it needs a newer Torchsnap, as one that declares a newer
-`api` does. The hand-written fixture `newer-api-gadget`, which imports
-`torchsnap:host/requests@0.999.0`, pins it.
+none, so the check reads the copy of the commit that added it.
 
 ## Consequences
 
 - Until 1.0.0 every WIT change to a package breaks the gadgets built
   against the previous minor of it. The lockstep rebuild is the cost of
-  each such step. Gadgets built for `0.3` fail to load with the "rebuild"
-  message.
+  each such step.
+- An archive without `api` is refused at load and in the install review
+  with a message the author can act on.
+- A gadget whose manifest contradicts its component (the right `api`, an
+  import of another minor) gets wasmtime's link error instead of the
+  "update" or "rebuild" sentence.
 - A gadget that calls a host service newer than its host fails to link,
   and the manifest's `api` refusal reports it as needing a newer
   Torchsnap. Gadgets that do not call that service run on both.
 - A structural break of the gadget API within one minor, in a patch
   release or from 1.0 on, fails `just test` until it is fixed or listed
-  with its reason. A new minor before 1.0 needs no entries, and `just
-  test` passes against the 0.10.0 copy without them.
+  with its reason. A new minor before 1.0 needs no entries.
 - Every error variant of the host package ends in `other(string)`, and the
   lint R7 fails a variant that does not.
 - A test reads every import of the world from the WIT files and fails when
@@ -272,3 +272,6 @@ message that it needs a newer Torchsnap, as one that declares a newer
 - A test pins the host's constant to the package line of both WIT files.
 - The tool test over the repository's manifests requires `api` in every one
   and no key the host does not read.
+- A bump of the gadget API changes the `api` of every fixture manifest and of
+  the manifests that tests write inline. The tests that load them fail with
+  the "newer" or "older" message until they follow.

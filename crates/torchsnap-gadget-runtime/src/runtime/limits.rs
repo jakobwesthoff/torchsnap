@@ -14,7 +14,7 @@
 // on its card and goes on waiting; past its limit the call is stopped
 // and the gadget is turned off. The limit is a backstop for a call
 // that has very likely hung. A teardown call has the one limit that
-// a turn-off and a quit wait for (ADR 60).
+// a turn-off and a quit wait for (ADR 44).
 // =========================================================
 
 use std::time::Duration;
@@ -24,7 +24,7 @@ use wasmtime::ResourceLimiter;
 /// The time a gadget has to save, clean up and finish when it is turned off
 /// or the app quits. It is the limit of a [`CallClass::Teardown`] call, the
 /// wait that a turn-off gives a running call before it is cut, and the
-/// deadline the quit shares between all gadgets: one promise (ADR 60).
+/// deadline the quit shares between all gadgets: one promise (ADR 44).
 pub const TEARDOWN_LIMIT: Duration = Duration::from_secs(10);
 
 /// The bounds a runtime puts on every gadget instance it builds.

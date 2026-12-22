@@ -12,7 +12,7 @@ Split on 2026-12-11 from the todo that now covers CI on Linux. `.github/workflow
 
 ## Scope
 
-- A Windows job that builds `torchsnap-ui` and `torchsnap-app` on `windows-latest` and runs their tests, once the app has a Windows branch (ADR 0078). It needs the system requirements of GPUI's Windows backend, which nobody has looked up yet.
+- A Windows job that builds `torchsnap-ui` and `torchsnap-app` on `windows-latest` and runs their tests, once the app has a Windows branch (ADR 0065). It needs the system requirements of GPUI's Windows backend, which nobody has looked up yet.
 - The Windows twins of the unix-only tests run there, see the todo about them.
 - Release builds for Windows on tag push, if Windows releases are built in CI. macOS releases are built, signed and published from a developer machine on purpose (AGENTS.md, "Releases and signing", ADR 0024).
 

@@ -42,7 +42,7 @@ pub struct Button {
     window_control: bool,
 }
 
-/// The look of a window button that a title bar draws (ADR 81): a grey
+/// The look of a window button that a title bar draws (ADR 67): a grey
 /// icon without a fill at rest, and the accent's step 4 behind an icon in
 /// its step 11 under the pointer.
 const WINDOW_CONTROL_ICON: Color = Color::Neutral(Step::of(11));
@@ -157,7 +157,7 @@ impl Button {
 
     /// Makes the button one of the window buttons a drawn title bar shows
     /// (close, minimize, maximize). It takes the window buttons' look and
-    /// is no tab stop (ADR 81).
+    /// is no tab stop (ADR 67).
     #[must_use]
     pub fn window_control(mut self) -> Self {
         self.window_control = true;

@@ -6,7 +6,7 @@ component: platform
 
 # Register the .torchsnap file type at runtime for Linux AppImage builds
 
-The AppImage ships with every Linux release (ADR 90) and registers nothing on the system. It is one executable the user downloads and runs from anywhere, so nothing tells the desktop that `.torchsnap` files belong to Torchsnap, and a double click does nothing unless the user runs a helper such as Gear Lever or AppImageLauncher. The tarball does not have the problem: its `install.sh` copies the MIME type and the desktop file below `~/.local`.
+The AppImage ships with every Linux release (ADR 70) and registers nothing on the system. It is one executable the user downloads and runs from anywhere, so nothing tells the desktop that `.torchsnap` files belong to Torchsnap, and a double click does nothing unless the user runs a helper such as Gear Lever or AppImageLauncher. The tarball does not have the problem: its `install.sh` copies the MIME type and the desktop file below `~/.local`.
 
 ## Proposal
 

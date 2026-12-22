@@ -128,7 +128,7 @@ characters.
 Changing a share or the order of the occasions is an edit of
 `occasions.json` and needs no export. A new seasonal group in
 torchsnap-mascot needs an entry there, and a new kind of timing needs a
-condition in `conditions.ts`. Tests fail when a seasonal group has no
+condition in `conditions.rs`. Tests fail when a seasonal group has no
 occasion, an occasion names an unregistered condition or a group that is
 not seasonal, or a registered condition is unused.
 

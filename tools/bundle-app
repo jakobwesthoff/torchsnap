@@ -10,7 +10,7 @@
 # `packaging/macos/resources.manifest`. No signing; `just signed-bundle`
 # does that to the result.
 #
-# With `--platform linux` it assembles the install prefix of ADR 78
+# With `--platform linux` it assembles the install prefix of ADR 65
 # instead, `torchsnap/` with the executables in `bin/` and the files of
 # `packaging/linux/resources.manifest`, whose destinations are relative
 # to the prefix. There is no Info.plist, so `--version` is not needed.

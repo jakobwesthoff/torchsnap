@@ -12,8 +12,6 @@ Amends [8. Route a search to the catalog and to every gadget, and stream the ans
 
 Amends [32. Drive the GPUI app over the control channel in an isolated test instance](0032-drive-the-gpui-app-over-the-control-channel-in-an-isolated-test-instance.md)
 
-Amended by [75. Take GPUI from its crates.io releases and open windows on a later turn](0075-take-gpui-from-its-crates-io-releases-and-open-windows-on-a-later-turn.md)
-
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a
@@ -34,7 +32,7 @@ GPUI Kit (Longbridge, formerly `gpui-component`, Apache-2.0) is a
 maintained component library for GPUI. Its 0.11.0 depends on the
 crates.io snapshots of Zed's GPUI (`gpui-pre`) with an exact version
 requirement (`=0.3.14`), which its weekly releases move forward.
-Torchsnap pins GPUI to a Zed git revision. Measured against Kit 0.11.0:
+Measured against Kit 0.11.0:
 
 - No Kit component replaces one of ours as it is. Kit's components are
   more general and larger: its button module has 2 094 lines of
@@ -48,6 +46,10 @@ Torchsnap pins GPUI to a Zed git revision. Measured against Kit 0.11.0:
   root.
 - A trial port to Kit 0.8.1 added 4.9 to 5.4 MB of resident memory to
   the app.
+
+GPUI has a repository of its own, `zed-industries/gpui`, and publishes
+all its crates to crates.io under Apache-2.0, since release 0.3.0 of
+2026-12-09. The crates pin each other with an exact version (`=0.3.0`).
 
 ## Decision
 
@@ -95,9 +97,8 @@ The GPUI build of Torchsnap is a Cargo workspace at the repository root.
   both use, host-only and without GPUI. It may depend on
   `torchsnap-link` and on no other `torchsnap-*` crate.
 - The app imports every crate of the host logic by its own name, and no
-  facade crate re-exports them. Amended 2026-12-09: the facade
-  `torchsnap-core` was dropped. Its `gadget_loader` moved to
-  `torchsnap-gadget-host`, its mascot draw to `torchsnap-app`.
+  facade crate re-exports them. The gadget loader is in
+  `torchsnap-gadget-host`, the mascot draw in `torchsnap-app`.
 
 The host logic is split into crates named `torchsnap-<module>`, each
 with a `README.md` in its directory:
@@ -113,15 +114,10 @@ with a `README.md` in its directory:
 | `torchsnap-updates` | the updater and the welcome state |
 | `torchsnap-control` | the control server |
 | `torchsnap-install` | gadget installation |
+| `torchsnap-helper-compile` | the compile helper: the helper kind that compiles gadget components in a process of its own, the wasmtime configuration the app and the helper share, and the `torchsnap-helper-compile` binary |
 | `torchsnap-test-support` | helpers shared by the tests of the crates |
 
-Amended 2026-12-09: `torchsnap-console` and `torchsnap-settings` were
-merged into `torchsnap-base` as its modules `console` and `settings`, and
-`torchsnap-host-api`, `torchsnap-images`, `torchsnap-network`,
-`torchsnap-caps` and `torchsnap-gadget-source` into
-`torchsnap-gadget-services` as its modules `host_api`, `images`,
-`network`, `caps` and `gadget_source`. The architecture test has no rules
-between the modules of one crate.
+The architecture test has no rules between the modules of one crate.
 
 ### Layering and bans
 
@@ -134,6 +130,10 @@ on no other. The order from the bottom is `base`, then `storage`, then
 `updates`, `control` and `install` are leaves that no crate of the
 family depends on. `test-support` depends on no other `torchsnap-*`
 crate and only dev-dependencies name it.
+`helper-compile` sits on `base`, and `gadget-runtime` depends on it for
+the engine configuration it shares with the helper. Every helper crate
+(`torchsnap-helper-*`, ADR 63) needs a row of its own and may reach only
+the crates of its row and what those depend on, and no GPUI crate.
 
 Allowed dependencies of the other crates:
 
@@ -205,8 +205,12 @@ an `#[expect]` with a reason. `unwrap_used` is denied. `just
 lint-workspace` also fails on colour literals outside
 `crates/torchsnap-ui/src/theme/`.
 
-The GPUI revision is pinned once, in the root `Cargo.toml`. Only
-`torchsnap-app`'s version is Torchsnap's version.
+The GPUI crates come from their crates.io releases, all at one version,
+listed once in `[workspace.dependencies]` of the root `Cargo.toml`. A
+fix that only GPUI's `main` branch has goes in through
+`[patch.crates-io]` for all GPUI crates together. GPUI is not patched or
+forked to open windows synchronously (ADR 2). Only `torchsnap-app`'s
+version is Torchsnap's version.
 
 ### The ui crate
 
@@ -278,8 +282,10 @@ go down.
   `LauncherPort`'s result sink instead of a Tauri channel.
 - ADR 32: the control channel's launcher state comes from the GPUI
   launcher window instead of the React frontend; the protocol stays.
-- GPUI's version follows Torchsnap's own pin, not the release cadence of
-  a component library. Kit features Torchsnap lacks, such as selectable
+- `Cargo.lock` holds no git source; wgpu and naga come as 31.0.1 from
+  crates.io.
+- GPUI's version follows GPUI's own releases as the root `Cargo.toml`
+  sets it, not the release cadence of a component library. Kit features Torchsnap lacks, such as selectable
   rendered text, are built when needed or not at all.
 - The repository-root `target/` is the root workspace's build directory
   and also holds the bundled-gadget staging directory.

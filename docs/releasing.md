@@ -116,7 +116,7 @@ Releases are built, notarized and published from a Mac, not from CI, so
 no signing credentials are stored in GitHub (ADR 0024). Each release
 carries one Apple silicon DMG named `Torchsnap.dmg` (ADR 0024), and the
 Linux files `Torchsnap-x86_64.AppImage` (with its `.sig`) and
-`Torchsnap-x86_64.tar.gz` (ADR 0090). `just release-build` builds them
+`Torchsnap-x86_64.tar.gz` (ADR 0070). `just release-build` builds them
 too; see [The Linux files](#the-linux-files).
 
 ### One-time setup
@@ -155,7 +155,7 @@ too; see [The Linux files](#the-linux-files).
 ### The Linux files
 
 The Mac signs and publishes the release, and it builds the Linux files as
-well, in the container of `packaging/linux/Containerfile` (ADR 0090), with
+well, in the container of `packaging/linux/Containerfile` (ADR 0070), with
 Docker (OrbStack, for example) or podman. `just release-build <version>`
 starts with them: it uses the files staged in `target/release-dist-linux/`
 when they are for this version and this commit and match the checksums in
@@ -238,7 +238,7 @@ The steps run in this order; each one checks what the earlier ones left.
    torchsnap-docs and in torchsnap-web, fast-forward `main` to `next`
    and push `main`, which deploys docs.torchsnap.app and torchsnap.app
    (torchsnap-docs README "Releasing" and its ADR 0003, torchsnap-web
-   `web/README.md` "Releasing" and its ADR 0010).
+   `web/README.md` "Releasing" and its ADR 0007).
 8. Once the deploy has finished, check that
    `https://torchsnap.app/updates/latest.json` names the new version.
    GitHub Pages sends it with `cache-control: max-age=600`, so installed

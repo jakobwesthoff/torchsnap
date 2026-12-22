@@ -7,7 +7,7 @@
 
 /// A file or directory below the resource directory that the app reads:
 /// `Contents/Resources` on macOS, `share/torchsnap` on Linux, both with
-/// the same names (ADR 78).
+/// the same names (ADR 65).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceName {
     /// The mascot set: the pack `mascots.pack` in a bundle, the directory

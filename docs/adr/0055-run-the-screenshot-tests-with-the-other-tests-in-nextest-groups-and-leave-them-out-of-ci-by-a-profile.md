@@ -1,4 +1,4 @@
-# 58. Run the screenshot tests with the other tests in nextest groups and leave them out of CI by a profile
+# 55. Run the screenshot tests with the other tests in nextest groups and leave them out of CI by a profile
 
 Date: 2026-12-03
 
@@ -8,7 +8,7 @@ Accepted
 
 Amends [51. Run the workspace tests under cargo-nextest and keep the workspace without a workspace-hack crate](0051-run-the-workspace-tests-under-cargo-nextest-and-keep-the-workspace-without-a-workspace-hack-crate.md)
 
-Amended by [85. Ship a renamed bitmap emoji font as a resource file of the Linux install](0085-ship-a-renamed-bitmap-emoji-font-as-a-resource-file-of-the-linux-install.md)
+Amended by [65. Find the resources of a Linux install in share/torchsnap next to bin, ship the emoji font there and branch for macOS and Linux only](0065-find-the-resources-of-a-linux-install-in-share-torchsnap-next-to-bin-ship-the-emoji-font-there-and-branch-for-macos-and-linux-only.md)
 
 ## Context
 
@@ -26,7 +26,7 @@ Both `visual-tests` features and the `required-features` of the `visual` test ta
 
 ## Consequences
 
-- One build of each crate's test executable, and `check-workspace` and `lint-workspace-clippy` need no feature flags.
-- `cargo test --workspace` on a Linux machine without the emoji font under `/usr/local/share/torchsnap-test-fonts/` fails in the screenshot tests, each with the message of the harness.
+- One build of each crate's test executable, and `lint-workspace-clippy` needs no feature flags.
+- On Linux the screenshot harness registers the emoji font from the checkout (`assets/fonts/TorchsnapEmoji.ttf`, ADR 65) and panics when the checkout lacks it.
 - A machine can hold two renderers at once. A run of all tests is bounded by the longest test, `every_story_matches_its_references`, at about 18 s.
 - The CI run on macOS does not run the screenshot tests until the profile is dropped.

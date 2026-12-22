@@ -7,12 +7,12 @@ tags: [linux, testing]
 ---
 # Check the launcher in Alt-Tab on GNOME
 
-On GNOME on Wayland the launcher works since 2026-12-11 (ADR 83): it opens as a `WindowKind::Dialog` window without a parent (`DialogOverlay` in `crates/torchsnap-platform/src/linux/overlay.rs`), which Mutter centres and gives the focus, and it closes on focus loss. The GNOME checks of 2026-12-11 (one display, scale 1, 1.5 and 2, a full-screen app below, the shortcut, Settings and Quit) passed, and the user docs name the limits and the shortcut setup (torchsnap-docs, branch `next`, `start/linux.mdx`). On two displays (2026-12-11, a second head through `-device bochs-display`), Mutter opens the launcher, Settings and the console centred on the monitor under the pointer, and the tallest card fits on the lower display. One check is left.
+On GNOME on Wayland the launcher works since 2026-12-11 (ADR 68): it opens as a `WindowKind::Dialog` window without a parent (`DialogOverlay` in `crates/torchsnap-platform/src/linux/overlay.rs`), which Mutter centres and gives the focus, and it closes on focus loss. The GNOME checks of 2026-12-11 (one display, scale 1, 1.5 and 2, a full-screen app below, the shortcut, Settings and Quit) passed, and the user docs name the limits and the shortcut setup (torchsnap-docs, branch `next`, `start/linux.mdx`). On two displays (2026-12-11, a second head through `-device bochs-display`), Mutter opens the launcher, Settings and the console centred on the monitor under the pointer, and the tallest card fits on the lower display. One check is left.
 
 ## Decisions
 
 - 2026-12-10, Jakob: GNOME chooses the position, so the placement of ADR 0011 (the card at a quarter of the work area, on the monitor under the cursor) does not hold there. This is named in the user docs.
-- 2026-12-11, Jakob: place the launcher on X11 and give it client decorations on Linux (ADR 0088).
+- 2026-12-11, Jakob: place the launcher on X11 and give it client decorations on Linux (ADR 0068).
 - 2026-12-10, Jakob: layer-shell for KDE Plasma and the other compositors that offer it comes after the first Linux test build, in "Show the launcher through layer-shell where the compositor offers it".
 
 ## Checks

@@ -8,7 +8,7 @@ tags: [linux, ux]
 ---
 # Rework the minimize, maximize and restore icons of the drawn title bar
 
-When the Linux window buttons of the drawn title bar (ADR 0081) were reviewed on 2026-12-11, the user accepted them as a first version but was not happy with three of the icons. The close button is fine.
+When the Linux window buttons of the drawn title bar (ADR 0067) were reviewed on 2026-12-11, the user accepted them as a first version but was not happy with three of the icons. The close button is fine.
 
 ## Goal
 
@@ -25,7 +25,7 @@ Window button icons that read as minimize, maximize and restore at a glance, the
 
 Draw the three glyphs ourselves as small SVGs in the style of the Heroicons the title bar uses (stroke width, rounded caps): a low bar for minimize, a square for maximize, two overlapping squares for restore. Compare them against GNOME and KDE in the test VM before choosing.
 
-This touches only the desktops where Torchsnap draws the frame. On macOS the native traffic lights stay (ADR 0081).
+This touches only the desktops where Torchsnap draws the frame. On macOS the native traffic lights stay (ADR 0067).
 
 ## Relations
 

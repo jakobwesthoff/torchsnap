@@ -8,9 +8,9 @@ Accepted
 
 Amended by [40. Write records at the chosen level to a log file in release builds](0040-write-records-at-the-chosen-level-to-a-log-file-in-release-builds.md)
 
-Amended by [61. Run a gadget's periodic work from its timer subscriptions and remove the manifest schedules](0061-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-and-remove-the-manifest-schedules.md)
+Amended by [56. Run a gadget's periodic work from its timer subscriptions on one service that spreads all recurring work over the wall clock](0056-run-a-gadget-s-periodic-work-from-its-timer-subscriptions-on-one-service-that-spreads-all-recurring-work-over-the-wall-clock.md)
 
-Amended by [69. Write a gadget's stdout and stderr as its console records](0069-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
+Amended by [61. Write a gadget's stdout and stderr as its console records](0061-write-a-gadget-s-stdout-and-stderr-as-its-console-records.md)
 
 ## Context
 
@@ -105,7 +105,7 @@ are independent. A record is in as many threads as there are things it
 belongs to, and the count has no cap, since only host code sets threads.
 
 A `ThreadKey` is a kind and an id. The kind is the enum `ThreadKind`
-(`Request`, `Session`, `Install`, `Update`, `Timer`, `Task`, `Migration`), the
+(`Request`, `Session`, `Install`, `Update`, `Timer`, `Migration`), the
 id is text, and a key is written and shown as `kind:id`, such as `request:12`.
 The kinds are an enum on purpose: a producer that needs a thread of a new kind
 adds a variant to `ThreadKind`, which keeps the numbers of different producers
@@ -129,13 +129,12 @@ apart.
   its tree and images. A gadget install request sets `install:<id>` on its
   queueing, staging, review and result, and an update run sets
   `update:<version>` on its check, download, install, restart and their
-  failures. A timer tick sets `timer:<key>` and a scheduled task `task:<name>`
-  on the `gadget.update` call that takes it, and the `gadget.task` record of a
-  task is in `task:<name>`. The `migration` kind has no producer yet, and the
+  failures. A timer tick sets `timer:<key>` on the `gadget.update` call that
+  takes it. The `migration` kind has no producer yet, and the
   console shows and filters its threads only from records of tests.
 - The records after a trap are in no thread but carry the operation of the call
   that trapped (`Record::op`). The records about what a guest call caused (the
-  lane's settle records, `gadget.task`, the effect drops and the record of a
+  lane's settle records, the effect drops and the record of a
   late answer) carry that call's operation. The migration notes of a gadget's
   database carry the operation `gadget.database` that spans the open.
 - A thread is a plain key. Nothing opens or closes it, lists the open threads
@@ -277,4 +276,4 @@ off the note is not shown and stays pending.
   handle and module paths for records from the `log` macros.
 - The span functions go away, and with them the host-side span registry
   and the rest of the old logging module (channel, ring buffer).
-- A gadget's stdout and stderr are records of the gadget (ADR 69).
+- A gadget's stdout and stderr are records of the gadget (ADR 61).

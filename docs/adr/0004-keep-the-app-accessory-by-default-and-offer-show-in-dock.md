@@ -6,6 +6,8 @@ Date: 2026-03-24
 
 Accepted
 
+Amended by [68. Choose each Linux service's implementation from what the desktop session offers, once at start](0068-choose-each-linux-service-s-implementation-from-what-the-desktop-session-offers-once-at-start.md)
+
 ## Context
 
 The GPUI build starts as an Accessory app: `WindowingRequest::Headless`
@@ -39,7 +41,7 @@ developer console is on) and Quit Torchsnap.
 
 During startup the app shows itself as a Regular app for a moment and then
 returns to Accessory, so window managers that observe only Regular apps
-attach to it. `NativeWindow::set_regular_activation` switches the policy,
+attach to it. `AppActivation::set_regular_activation` switches the policy,
 and the platform step of the start order turns Regular on and, 100 ms
 later, ends the phase in the state `dock::shown` holds.
 
@@ -63,8 +65,8 @@ switch on in the window and when the app starts Regular while active. A
 change that arrives from a reload of `settings.json` activates nothing.
 
 The launcher is a panel that is ordered front without activating the app.
-A hidden app shows no windows, so `show_without_activation` is preceded
-by `NativeWindow::unhide_app`.
+A hidden app shows no windows, so `OverlayWindow::show` unhides the app
+without activating it before it orders the panel front.
 
 ## Consequences
 

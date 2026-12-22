@@ -23,7 +23,7 @@ The case it serves: `open(1)` that does not return, for a path on a hard-mounted
 
 ## Proposal
 
-Implement the macOS `Opener` with `NSWorkspace`: `openURL:configuration:completionHandler:` for URLs and paths (as file URLs), `activateFileViewerSelectingURLs:` for reveal. Wait for the completion handler up to a fixed host constant (a few seconds) and report "the system did not answer" after it; a late answer is dropped. Remove `OpenLimit` (both copies) and the limit parameter from `Opener`, `HostServices` and the caps, the process-group kill and the polling, and the guest-side deadline handling for opener calls; a gadget's open then waits for the handler like any other host call, inside the call's wall-time limit (ADR 0060). Decide separately whether `OpenerJobs` still needs the blocking pool (a wait of a few seconds on a channel can be an async await instead).
+Implement the macOS `Opener` with `NSWorkspace`: `openURL:configuration:completionHandler:` for URLs and paths (as file URLs), `activateFileViewerSelectingURLs:` for reveal. Wait for the completion handler up to a fixed host constant (a few seconds) and report "the system did not answer" after it; a late answer is dropped. Remove `OpenLimit` (both copies) and the limit parameter from `Opener`, `HostServices` and the caps, the process-group kill and the polling, and the guest-side deadline handling for opener calls; a gadget's open then waits for the handler like any other host call, inside the call's wall-time limit (ADR 0045). Decide separately whether `OpenerJobs` still needs the blocking pool (a wait of a few seconds on a channel can be an async await instead).
 
 What is lost: the guarantee that a hung open ends a process (no process exists), and the exact error text "open exited with <status>"; a failure comes back as the `NSError` of the completion handler. `open(1)`'s `--` guard is not needed, since no arguments are parsed.
 
@@ -43,7 +43,7 @@ Medium. `objc2-app-kit` with the `NSWorkspace` feature is already a dependency o
 - Verdict: refine. Effort: medium. Mac-only.
 - Holds against the code (opener.rs 235 lines, `OpenLimit` twice, 10 ms poll, process-group kill, the guest opener's use of the call's deadline). `objc2-app-kit` with `NSWorkspace` is already a dependency.
 - What needs work first: the todo's own check (an unresponsive SMB share) must run on the Mac before any code changes, and the Linux port keeps a process opener, so the shared signature must still allow a bound there. Then decide whether `OpenerJobs` keeps the blocking pool.
-- Depends on: Mac access (todo 01M8EG6PGT). The call's time limit is wall time since ADR 0060, so this work touches no compute clock and no ceiling.
+- Depends on: Mac access (todo 01M8EG6PGT). The call's time limit is wall time since ADR 0045, so this work touches no compute clock and no ceiling.
 
 ## Relations
 

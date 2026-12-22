@@ -111,7 +111,7 @@ message that does not encode fails the tree.
 **The version-skew layer is gone.** `requires-ui`, `fallback`, `required`,
 class and `since` no longer exist, nor `HOST_LEVEL` and the refusals that went
 with them. A gadget built for a newer host fails at load through the manifest's
-`api` check (ADR 26, ADR 26). A gadget built for a major keeps running on a
+`api` check (ADR 26). A gadget built for a major keeps running on a
 later host of that major: a field added to a type has a serde default, and
 a primitive or closed-set value is sent only by gadgets that use it.
 Primitives and fields are the types and fields of the serde types, and
