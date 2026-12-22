@@ -12,9 +12,8 @@
 //! `Line`, a `Block`, a shortcode between colons), so its offsets point
 //! into what the user sees, and only for the rows that are built.
 //!
-//! It runs `nucleo-matcher` with the configuration of the host's catalog
-//! search, so a gadget's scores sort among the catalog's results as the
-//! catalog's own do.
+//! The host's catalog search matches with it too, so a gadget's scores
+//! sort among the catalog's results as the catalog's own do.
 
 use std::cmp::Reverse;
 use std::fmt;

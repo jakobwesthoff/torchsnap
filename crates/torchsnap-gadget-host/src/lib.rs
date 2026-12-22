@@ -14,7 +14,7 @@
 // - Host-managed enable/disable via `enabled.<id>` keys
 // - Settings change dispatch via CoalescingDispatcher
 // - Global shortcut registration and reactive re-registration
-// - Search routing (nucleo + prefix matching)
+// - Search routing (catalog matching + prefix matching)
 // - Action execution and message routing
 // - Shutdown (disable all gadgets)
 //
@@ -23,14 +23,13 @@
 // interior mutability (AtomicBool, watch channels).
 // =========================================================
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use torchsnap_ui_kit::Slot;
 
 use anyhow::Context as _;
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 
@@ -2451,24 +2450,20 @@ impl GadgetHost {
     ///
     /// Calls `entries()` on every gadget. A native gadget returns its
     /// list, a WASM gadget the list it published last, without a call
-    /// into the guest; query-only gadgets return the default empty vec.
+    /// into the guest; query-only gadgets return the default empty list.
+    ///
+    /// The entries are matched with `ui::Matcher`, the matcher a gadget
+    /// ranks its own rows with, so the scores of both sort together. An
+    /// entry's texts are its title and its keywords: each scores on its
+    /// own and the best wins; when none holds every word of the query,
+    /// the texts joined score once more.
     fn search_catalogs_static(
         gadgets: &[Arc<dyn Gadget>],
         frecency: &FrecencyStore,
         query: &str,
     ) -> Vec<SourcedEntry> {
-        // `prefer_prefix` biases scoring toward matches that
-        // start near the beginning of the haystack — the
-        // autocompletion feel we want everywhere the user is
-        // typing to narrow down a known title.
-        let mut config = Config::DEFAULT;
-        config.prefer_prefix = true;
-        let mut matcher = Matcher::new(config);
-        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
-
+        let matcher = torchsnap_gadget_ui::ui::Matcher::new(query);
         let mut results = Vec::new();
-        let mut char_buf = Vec::new();
-        let mut title_indices = Vec::new();
 
         for gadget in gadgets {
             // Disabled gadgets are already filtered out by the caller.
@@ -2478,47 +2473,43 @@ impl GadgetHost {
             // apply frecency scores to just this slice afterwards.
             let gadget_start = results.len();
 
-            for mut entry in gadget.entries() {
-                // The row draws the title cleaned. Highlight offsets must
-                // count the characters it keeps, so the match runs on the
-                // cleaned title. Titles of WASM catalogs are cleaned
-                // already and stay as they are.
-                entry.title = torchsnap_ui_kit::text::clean_line(&entry.title);
-                title_indices.clear();
-                let title_haystack = Utf32Str::new(&entry.title, &mut char_buf);
-                let title_score = pattern.indices(title_haystack, &mut matcher, &mut title_indices);
+            let entries = gadget.entries();
+            // The row draws the title cleaned. Highlight offsets must
+            // count the characters it keeps, so the match runs on the
+            // cleaned title. A plain title, as nearly all are, is
+            // borrowed as it is; titles of WASM catalogs are cleaned
+            // already.
+            let titles: Vec<Cow<'_, str>> = entries
+                .iter()
+                .map(|entry| torchsnap_ui_kit::text::clean_line_cow(&entry.title))
+                .collect();
+            let mut texts: Vec<&str> = Vec::new();
 
-                let score = match title_score {
-                    Some(s) => Some(s),
-                    None if !entry.keywords.is_empty() => {
-                        let combined = format!("{} {}", entry.title, entry.keywords.join(" "));
-                        let combined_haystack = Utf32Str::new(&combined, &mut char_buf);
-                        pattern.score(combined_haystack, &mut matcher)
-                    }
-                    None => None,
+            for (entry, title) in entries.iter().zip(&titles) {
+                texts.clear();
+                texts.push(title);
+                texts.extend(entry.keywords.iter().map(String::as_str));
+                let Some(score) = matcher.score(&texts) else {
+                    continue;
                 };
 
-                if let Some(score) = score {
-                    title_indices.sort_unstable();
-                    title_indices.dedup();
+                // Empty for an entry only its keywords hold, as a
+                // keyword is not drawn.
+                let title_positions = Utf16Positions(matcher.highlights(title));
 
-                    let title_positions =
-                        Utf16Positions::from_graphemes(title_indices.clone(), &entry.title);
-
-                    results.push(SourcedEntry::new(
-                        source.clone(),
-                        ScoredEntry {
-                            id: entry.id,
-                            title: entry.title,
-                            subtitle: entry.subtitle,
-                            icon: entry.icon,
-                            score,
-                            title_positions,
-                            subtitle_positions: Utf16Positions::empty(),
-                            actions: entry.actions,
-                        },
-                    ));
-                }
+                results.push(SourcedEntry::new(
+                    source.clone(),
+                    ScoredEntry {
+                        id: entry.id.clone(),
+                        title: title.as_ref().to_owned(),
+                        subtitle: entry.subtitle.clone(),
+                        icon: entry.icon.clone(),
+                        score,
+                        title_positions,
+                        subtitle_positions: Utf16Positions::empty(),
+                        actions: entry.actions.clone(),
+                    },
+                ));
             }
 
             // Apply frecency bonuses to this gadget's results.

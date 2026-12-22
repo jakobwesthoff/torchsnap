@@ -7916,7 +7916,6 @@ dependencies = [
  "globset",
  "image",
  "log",
- "nucleo-matcher",
  "serde",
  "serde_json",
  "tempfile",

@@ -6,6 +6,7 @@
 //! or read out, and the two text types of a tree's props: [`Line`] and
 //! [`Block`].
 
+use std::borrow::Cow;
 use std::fmt;
 use std::ops::Deref;
 
@@ -46,10 +47,16 @@ pub const MAX_LINE_GRAPHEMES: usize = 256;
 /// A line of text as the validator cleans it: cleaned, and cut at the
 /// host's grapheme limit of a line.
 pub fn clean_line(raw: &str) -> String {
+    clean_line_cow(raw).into_owned()
+}
+
+/// [`clean_line`] that lends a plain line back instead of copying it, for
+/// a caller that cleans many lines and keeps few of them.
+pub fn clean_line_cow(raw: &str) -> Cow<'_, str> {
     if is_plain_line(raw) {
-        return raw.to_owned();
+        return Cow::Borrowed(raw);
     }
-    clean_and_cut_line(raw)
+    Cow::Owned(clean_and_cut_line(raw))
 }
 
 /// [`clean_line`] for any text, without its shortcut for a plain line.

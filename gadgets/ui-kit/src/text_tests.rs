@@ -305,6 +305,19 @@ fn clean_line_gives_what_the_full_cleaning_gives() {
 }
 
 #[test]
+fn clean_line_cow_lends_a_plain_line_and_cleans_any_other() {
+    for input in shortcut_inputs() {
+        let cleaned = clean_line_cow(&input);
+        assert_eq!(cleaned, clean_and_cut_line(&input), "{input:?}");
+        assert_eq!(
+            matches!(cleaned, Cow::Borrowed(_)),
+            is_plain_line(&input),
+            "{input:?}"
+        );
+    }
+}
+
+#[test]
 fn a_line_accepts_and_refuses_what_the_full_check_does() {
     for input in shortcut_inputs() {
         assert_eq!(

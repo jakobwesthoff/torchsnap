@@ -347,6 +347,99 @@ fn a_native_catalog_title_is_cleaned_before_its_highlight_is_matched() {
     assert_eq!(hits[0].inner.title_positions.0, vec![0, 1, 2]);
 }
 
+#[test]
+fn a_decomposed_title_lights_the_letters_the_query_matched() {
+    // Every grapheme of this title starts with an ASCII char, so nucleo
+    // reads it byte by byte. The combining acute after `e` is one UTF-16
+    // unit, so "noir" sits at units 6 to 9 of what the row draws.
+    let mut native = MockGadget::new("apps");
+    native.catalog_entries = vec![CatalogEntry {
+        title: "Cafe\u{301} noir".to_owned(),
+        ..greeting_entry()
+    }];
+    let native: Arc<dyn Gadget> = Arc::new(native);
+    let (frecency, _dir) = FrecencyStore::for_tests();
+
+    let hits = GadgetHost::search_catalogs_static(&[native], &frecency, "noir");
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].inner.title_positions.0, vec![6, 7, 8, 9]);
+}
+
+/// A catalog entry `id` titled `title`, found by `keywords` too.
+fn keyword_entry(id: &str, title: &str, keywords: &[&str]) -> CatalogEntry {
+    CatalogEntry {
+        id: ItemId::new(id),
+        title: title.to_owned(),
+        keywords: keywords.iter().map(|k| (*k).to_owned()).collect(),
+        ..greeting_entry()
+    }
+}
+
+/// The catalog hits for `query` over `entries`, as (id, score, highlights).
+fn catalog_hits(entries: Vec<CatalogEntry>, query: &str) -> Vec<(String, u32, Vec<u32>)> {
+    let mut native = MockGadget::new("apps");
+    native.catalog_entries = entries;
+    let native: Arc<dyn Gadget> = Arc::new(native);
+    let (frecency, _dir) = FrecencyStore::for_tests();
+    GadgetHost::search_catalogs_static(&[native], &frecency, query)
+        .into_iter()
+        .map(|hit| {
+            (
+                hit.inner.id.as_str().to_owned(),
+                hit.inner.score,
+                hit.inner.title_positions.0,
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_keyword_scores_on_its_own_like_a_title_of_the_same_text() {
+    let hits = catalog_hits(
+        vec![
+            keyword_entry("dateien", "Dateien", &["Files", "folder"]),
+            keyword_entry("files", "Files", &[]),
+        ],
+        "files",
+    );
+
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].1, hits[1].1, "{hits:?}");
+    let dateien = hits.iter().find(|hit| hit.0 == "dateien").expect("found");
+    assert!(dateien.2.is_empty(), "a keyword is not highlighted");
+}
+
+#[test]
+fn a_keyword_that_matches_better_than_the_title_gives_the_score() {
+    let hits = catalog_hits(
+        vec![keyword_entry("vscode", "Visual Studio Code", &["code"])],
+        "code",
+    );
+    let keyword_alone = catalog_hits(vec![keyword_entry("code", "code", &[])], "code");
+    let title_alone = catalog_hits(
+        vec![keyword_entry("vscode", "Visual Studio Code", &[])],
+        "code",
+    );
+
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].1, keyword_alone[0].1);
+    assert!(hits[0].1 > title_alone[0].1, "{hits:?} {title_alone:?}");
+    // The title holds the query too, so it lights up.
+    assert_eq!(hits[0].2, vec![14, 15, 16, 17]);
+}
+
+#[test]
+fn the_words_of_a_query_may_fall_into_the_title_and_a_keyword() {
+    let entries = || vec![keyword_entry("code", "Visual Studio Code", &["editor"])];
+
+    let hits = catalog_hits(entries(), "code editor");
+
+    assert_eq!(hits.len(), 1);
+    assert!(hits[0].2.is_empty(), "the title alone lacks `editor`");
+    assert!(catalog_hits(entries(), "code browser").is_empty());
+}
+
 // ---- resolve_command -------------------------------------
 
 fn store_with_entry(actions: EntryActions) -> EntryStore {

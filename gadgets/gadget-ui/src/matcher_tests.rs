@@ -9,8 +9,8 @@ use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 
 use crate::ui::{self, Hit, Matcher};
 
-/// The score the host's catalog gives `text` for `query`: the same
-/// configuration, read straight from `nucleo-matcher`.
+/// The score `nucleo-matcher` gives `text` for `query` in the matcher's
+/// configuration, read straight from the crate.
 fn catalog_score(query: &str, text: &str) -> Option<u32> {
     let mut config = nucleo_matcher::Config::DEFAULT;
     config.prefer_prefix = true;

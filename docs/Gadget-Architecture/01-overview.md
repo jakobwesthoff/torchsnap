@@ -399,8 +399,8 @@ Three modes coexist (ADR 0008):
 - **Catalog.** A native gadget returns a finite list from `entries()`;
   a WASM gadget publishes its list through the `catalog.publish` import
   whenever it changes, and the host keeps it per instance (ADR 0046).
-  The host runs nucleo fuzzy matching against `title + keywords`
-  without a guest call. Suitable for app launchers, system preferences,
+  The host matches the title and keywords with `ui::Matcher`, without
+  a guest call. Suitable for app launchers, system preferences,
   clipboard history.
 - **Query.** Every keystroke calls `query.answer(request)` with the
   query and the matched prefix, if any. The gadget scores its own

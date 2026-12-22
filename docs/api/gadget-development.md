@@ -649,8 +649,8 @@ lost, "<gadget> owns this prefix, so this gadget is not asked for it".
 
 `catalog()` returns the gadget's whole list of always-on entries, each
 a `ui::Item` like a row (ADR 0046). The host keeps the list and matches
-it against every query without a prefix itself, with nucleo fuzzy
-matching across `title` and `keywords`, without calling the gadget.
+it against every query without a prefix itself, with `ui::Matcher`
+over `title` and `keywords`, without calling the gadget.
 The matches join the rest of the result list.
 
 ```rust
@@ -1239,8 +1239,8 @@ Return go to it (see [Keys and tab stops](#keys-and-tab-stops)). Moving
 the pointer over a row selects it, and a click runs its primary action.
 
 A view filters its list itself, from the query of `Event::Query`, with
-`ui::Matcher`, the launcher's matcher with the configuration of the
-host's catalog. Searching and showing are two steps:
+`ui::Matcher`, the launcher's matcher, which the host's catalog
+search uses too. Searching and showing are two steps:
 
 - `matcher.rank(items, |item| matcher.score(&texts))` keeps the items
   the closure scores, best first, as `ui::Hit { index, score }`; items of

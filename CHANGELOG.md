@@ -14,9 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cargo torchsnap bundle` builds the gadget and packs it into
   `<dir>.torchsnap`, and `cargo torchsnap bundle --no-build` packs a
   gadget that is built already, in place of `cargo torchsnap pack`.
+- The launcher ranks an app, a command or another catalog entry by its
+  best text: a keyword that matches the search better than the name
+  scores as that keyword would on its own, where it used to count only
+  after the name. Catalog entries and the rows of a gadget's own search
+  are now ranked by the same matcher.
 
 ### Fixed
 
+- In the launcher, a name that writes an accent as a separate mark, such
+  as `Café` with the accent after the `e`, lights up the letters the
+  search matched. It used to light up too few of them, or letters
+  further on.
 - The app icon no longer shows thin dark lines where two colours of the
   owl meet, on macOS and Linux and in the gadget document icon.
 

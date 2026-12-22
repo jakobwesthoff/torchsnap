@@ -197,8 +197,10 @@ record; it never traps the call. `publish` answers with a
 Native gadgets return `Vec<CatalogEntry>` from
 `entries()`.
 
-The host runs nucleo fuzzy matching against `title + keywords` of every
-entry. A keyword hit is scored but not highlighted.
+The host matches every entry with `ui::Matcher`: the title and each
+keyword score on their own and the best wins, and when none holds every
+word of the query, all of them joined score once more. A keyword hit is
+scored but not highlighted.
 
 ## Query mode
 

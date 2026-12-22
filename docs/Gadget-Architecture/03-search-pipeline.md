@@ -96,16 +96,19 @@ whether it also declares prefixes (ADR 0008).
 The host clones an `Arc<dyn Gadget>` for every active slot and offloads
 to `spawn_blocking`. Inside the blocking task:
 
-- A nucleo `Matcher` with `Config::DEFAULT { prefer_prefix: true }` and
-  a smart-case, smart-normalization `Pattern` are built once.
+- One `ui::Matcher` (`gadgets/gadget-ui/src/matcher.rs`) is built for
+  the query, the matcher a gadget ranks its own rows with, so the
+  catalog's scores and a gadget's sort together.
 - For each gadget, `entries()` is called: a native gadget returns its
   list, a WASM gadget the list it published last (ADR 0046), without a
-  call into the guest. Every `CatalogEntry` is scored title-first via `Pattern::indices`. On a title miss, the
-  gadget's `keywords` are appended to the title and re-scored with
-  `Pattern::score` (no positions kept).
-- Successful matches produce a `SourcedEntry` with `title_positions`
-  derived from the grapheme indices, and an empty
-  `subtitle_positions`.
+  call into the guest.
+- Each entry's title is cleaned as the row draws it; a plain title is
+  borrowed as it is. `Matcher::score` scores the title and each keyword
+  on its own and takes the best; when none holds every word of the
+  query, the texts joined by spaces score once more.
+- A match produces a `SourcedEntry` whose `title_positions` are
+  `Matcher::highlights` of the cleaned title (empty when only keywords
+  match), and an empty `subtitle_positions`.
 - `FrecencyStore::apply_scores` adds per-source bonuses to the slice
   this gadget contributed.
 - The full vector is sorted by `SourcedEntry::cmp_sort_key`: score
