@@ -1,9 +1,9 @@
 # Gadget UI
 
-This specification describes the gadget UI of gadget API 0.12: a small set
-of layout primitives that the host renders, and components built from
-them that host and gadgets share. ADR 0035 records the decision. The
-host, the SDK and the bundled gadgets implement API 0.12.
+This specification describes the gadget UI: a small set of layout
+primitives that the host renders, and components built from them that
+host and gadgets share. ADR 0035 records the decision. The host, the SDK
+and the bundled gadgets implement it.
 
 ## Structure
 
@@ -899,18 +899,17 @@ of a `div` or `child` of an actionable.
 
 ## Versioning
 
-The primitives are gadget API 0.12: both WIT packages, the SDK and
-`api = "0.12"` in the manifest. 0.12 is a new API: the host refuses
-gadgets for an older API at load.
+The primitives are part of the gadget API and carry its version: both
+WIT packages, the SDK and `api` in the manifest (ADR 0026). The host
+refuses a gadget built for another minor version at load.
 
 The released-API check compares the WIT and the manifest schema with the
-copy of the last release. The tree has no generated vocabulary and no
-check against a released copy.
+copy of the last release in `gadgets/released-api/`; its README explains
+the rules. The tree has no generated vocabulary and no check against a
+released copy.
 
 Before 1.0 a new minor is a hard cut (ADR 0026): across it the check asks
-for no entries in `accepted-breaks.toml`, which holds none. The copy in
-`gadgets/released-api/` is the contract at 0.10.0 until the release
-commit's `just api-snapshot` makes it the 0.12 contract.
+for no entries in `accepted-breaks.toml`.
 
 ## Planned after the conversion
 
