@@ -10,7 +10,7 @@ The clipboard history list shows an icon per entry that reflects the content typ
 
 ## What the history has
 
-A clipboard change carries `ContentOrigin::source_app` (`crates/torchsnap-clipboard/src/lib.rs`): on macOS the bundle identifier the writing app put into the nspasteboard.org type `org.nspasteboard.source`. That is an opt-in convention and most apps do not set it. On Linux it is always `None`, as neither X11 nor data-control names the app.
+A clipboard change carries `ContentOrigin::source_app` (`crates/torchsnap-gadget-services/src/host_api/clipboard.rs`): on macOS the bundle identifier the writing app put into the nspasteboard.org type `org.nspasteboard.source`. That is an opt-in convention and most apps do not set it. On Linux it is always `None`, as neither X11 nor data-control names the app.
 
 The history stores the value in the column `source_app` of `clipboard_entries` (`MIGRATION_002` in `crates/torchsnap-builtin-gadgets/src/clipboard/schema.rs`); a repeated copy replaces it. Nothing reads the column yet.
 

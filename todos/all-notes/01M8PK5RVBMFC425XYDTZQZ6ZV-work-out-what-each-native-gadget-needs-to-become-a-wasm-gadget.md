@@ -14,20 +14,20 @@ Jakob's goal (asqr round 95, 2026-11-30) is to replace every native gadget with 
 
 The five gadgets compiled into the app are in `crates/torchsnap-builtin-gadgets/src/`. What each uses that a WASM gadget cannot have yet, read from the code on 2026-11-30 (to be verified in the session):
 
-- Clipboard history (`clipboard/`, the only one with its own view): a pasteboard read, write and change event, the concealed and self-write markers, image files and previews on the host's image pool, the native view host. Its own work package is in the todo linked below.
+- Clipboard history (`clipboard/`, the only one with its own view): a pasteboard read and change event (writing every format with the own-write and concealed marks exists since gadget API 0.17, `clipboard.write`), image files and previews on the host's image pool, the native view host. Its own work package is in the todo linked below.
 - Application launcher (`app_launcher.rs`, id `app-torchsnap-launcher`): discovers installed applications through the platform's `AppDiscovery` (Spotlight and `Info.plist` on macOS), takes application icons from NSWorkspace into the host's `IconCache` as WebP, and refreshes on a host thread every 5 minutes. A WASM gadget has the `opener` capability and `command`, and timers (`tick`), but no application listing and no icon of a path.
 - System preferences (`system_preferences.rs`, id `app-torchsnap-system-preferences`): lists the settings panes through `SettingsDiscovery`, with their icons, and opens a pane through the same trait. Same gap: pane discovery, icons and opening a pane.
 - Commands (`commands.rs`, id `app-torchsnap-builtin-commands`): Quit, Settings and Developer Tools. They answer with host effects (`NativeOutcome::quit`, `show_settings`, `show_devtools`) that no WASM effect expresses, and the gadget reserves the name "Commands" against WASM gadgets. This one may stay native by nature, since it is the app's own command table.
 - System commands (`system_commands/`, id `app-torchsnap-system-commands`): lock, sleep, restart, shut down, log out, display sleep, appearance toggle, empty trash, screen saver and eject disc on macOS, through `osascript` (the `ScriptRunner` trait), `pmset`, `drutil` and `open -a ScreenSaverEngine`. A WASM gadget can run `osascript`, `pmset` and `drutil` through `command` rules, as awake does for `osascript`; `open` is an opener-class binary that the command permission refuses, so the screen saver needs the opener capability for an application, which may not exist. Each command also decides on every keystroke whether it is available, which a WASM gadget would do through its own query call.
 
-All of them also take host services through traits (`crates/torchsnap-builtin-gadgets/src/platform/`); a WASM gadget gets the same through capabilities, so each trait is a candidate for a capability or a reason to stay.
+All of them also take host services through traits (`crates/torchsnap-builtin-gadgets/src/ports/`); a WASM gadget gets the same through capabilities, so each trait is a candidate for a capability or a reason to stay.
 
 ## Context for the session
 
 - The WASM gadgets in the repository: calculator, bangs, emoji-picker, open-url and awake (bundled), plus hello-world, link, template and zerotier under `gadgets/`.
 - The WIT interfaces a gadget can import are in `gadgets/gadget-sdk/wit/deps/host/host.wit`: logging, clipboard (write only), sql-storage, frecency, settings, opener, requests, http, filesystem, assets, command, platform, path-resolver, website-metadata, and the `ui-host` import.
 - Open work that bears on it: the native view host and `ui-host.notify` (clipboard todo below), the twin platform traits (`01M8MJN4F1P8QYT5VGHECMVA8G-move-the-service-traits-the-built-in-gadgets-and-the-platform-crate.md`), the notification host API for WASM gadgets (`01M414X1HQ141VAAEC7AJ0Y7X6-add-a-notification-host-api-for-wasm-gadgets.md`).
-- If many native gadgets move, the traits of `crates/torchsnap-builtin-gadgets/src/platform/` and the adapters over them in `torchsnap-app` shrink or go, which changes the weighing of the platform-traits todo.
+- If many native gadgets move, the traits of `crates/torchsnap-builtin-gadgets/src/ports/` and the adapters over them in `torchsnap-app` shrink or go, which changes the weighing of the platform-traits todo.
 
 ## Open questions
 

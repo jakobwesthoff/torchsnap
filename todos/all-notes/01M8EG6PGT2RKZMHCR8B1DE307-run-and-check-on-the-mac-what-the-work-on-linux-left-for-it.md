@@ -67,18 +67,10 @@ What remains:
 - One update from a folder the user may not write (ADR 0025), which must
   show the download offer instead of the swap. Jakob skipped it on
   2026-12-01 as too much effort for now.
-- Updates in threads (2026-12-02, thread step 5): `macos/bundle_tests.rs`
-  in `torchsnap-platform` does not compile on Linux (blake3 needs the Apple
-  C compiler), so its changes are unbuilt: the `THREAD` const, the
-  `.install(..., THREAD)` calls and the new test
-  `a_refused_swap_is_logged_in_the_thread_of_its_update`. That test relies
-  on `ReadOnly::new(&paths.apps)` making `renamex_np` fail with EACCES, like
-  `install_into_a_folder_the_user_may_not_change_is_a_not_writable_error`,
-  and returns early unless `swaps_in_the_temp_folder()` holds. Run the
-  platform `macos::bundle` tests. In a real update run, check that the
-  console shows `update:<version>` on the check, download, swap, restart
-  and swap-error records. The thread of the `could not touch` warning is
-  tested nowhere.
+- Updates in threads (2026-12-02, thread step 5): in a real update run,
+  check that the console shows `update:<version>` on the check, download,
+  swap, restart and swap-error records. The thread of the `could not touch`
+  warning is tested nowhere.
 - Control socket bound directly at its path (ADR 0032, 2026-12-03, built and tested on
   Linux only): run `just test-control` and the takeover tests on the Mac.
   Run on 2026-12-08: the reserve `CONTROL_PRIVATE_DIR_RESERVE` is
@@ -91,7 +83,8 @@ What remains:
   before 2026-12-08, `an_application_is_found_with_its_icon` on
   2026-12-10), each passing alone and in the full runs after it. Since
   `f4af39e08` a search that gives up prints its last snapshot, so the
-  next timeout shows what the launcher held.
+  next timeout shows what the launcher held. On 2026-12-22 `just
+  test-control` passed 15 of 15 in the logged-in session.
 - GPUI 0.3.0 from crates.io (ADR 33): done on the Mac on 2026-12-09 and
   2026-12-10 except one build check. `just fullcycle` with `bundle-smoke`
   (9715 tests), `just test-visual`, `just docs-gallery`, `just bundle`
@@ -135,14 +128,6 @@ What remains:
   Welcome refuses both until it has finished (the system's close now
   goes through `registry::close`); and that a scrolled Settings page
   stays below the 32 point strip under the traffic lights.
-
-- The View trace switch on the Developer page of Settings (2026-12-17,
-  built and tested on Linux only). Record the macOS references
-  `crates/torchsnap-app/tests/references/settings-developer-{light,dark}.png`
-  with `just test-visual-update`; they gain the Control API section with
-  the View trace switch, greyed while the Control API is off. Run
-  `just test-control`: its `the_console_refuses_to_open_while_it_is_disabled`
-  now expects the error code `-1`.
 
 ## Done when
 

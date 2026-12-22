@@ -8,7 +8,7 @@ tags: [gpui-rewrite, review-2026-11-29, simplification, api-design]
 ---
 # Move the service traits the built-in gadgets and the platform crate share into a small trait crate
 
-The operating system services the built-in gadgets need are declared twice: once as traits of `torchsnap-platform` and once as traits next to the gadgets, with twin data structs. `torchsnap-app` holds adapters that convert one into the other. Five trait pairs, two struct pairs, about 260 lines of adapters and about 400 lines of adapter tests exist only because the core family may not name `torchsnap-platform`. Jakob decided on 2026-11-30 to keep that rule and remove the twins by a third crate: a small crate that holds the traits and plain structs, which `torchsnap-platform` implements and the built-in gadgets and the icon cache name.
+The operating system services the built-in gadgets need are declared twice: once as traits of `torchsnap-platform` and once as traits next to the gadgets, with twin data structs. `torchsnap-app` holds adapters that convert one into the other. The trait pairs, the twin structs, the adapters and the adapter tests exist only because the core family may not name `torchsnap-platform`. Jakob decided on 2026-11-30 to keep that rule and remove the twins by a third crate: a small crate that holds the traits and plain structs, which `torchsnap-platform` implements and the built-in gadgets and the icon cache name.
 
 ## Finding
 
@@ -16,12 +16,12 @@ The pairs as of 2026-12-22 (first the consumer's port, then the platform side in
 
 - `InstalledApps` with `DiscoveredApp` (`crates/torchsnap-builtin-gadgets/src/ports/installed_apps.rs`) and `AppDiscovery` with `DiscoveredApp`. The gadget's struct has two more fields, `id` (the path as a string) and `icon_path`.
 - `SettingsDiscovery` with `SettingsPane` (`ports/settings_discovery.rs`) and `SystemSettings` with `SettingsPane`.
-- `SystemClipboard` (`ports/clipboard.rs`, two methods) and `Clipboard`. Both use the types of `torchsnap-clipboard`, so only the traits are twins.
+- `SystemClipboard` (`ports/clipboard.rs`, two methods) and `Clipboard`. Their data types are twins too: core has its own `ClipContent`, `ClipboardChange`, `ContentOrigin`, `WriteMarks` and `WatchHandle` (`crates/torchsnap-gadget-services/src/host_api/clipboard.rs`), as the core family bans `torchsnap-clipboard`. Jakob confirmed the own types on 2026-12-22.
 - `SystemActions` with `SystemAction` (`ports/system_actions.rs`) and the five services `UserSession`, `DarkMode`, `Trash`, `ScreenSaver` and `DiscDrive`, with `Features` saying which exist.
 - `AppLookup` (`crates/torchsnap-gadget-services/src/images/icons/app_icon.rs`) and `ApplicationLookup` plus `Icons`.
 - `ProvenanceSource` with `Provenance` (`crates/torchsnap-install/src/provenance.rs`) and `Downloads` with `DownloadOrigin`. `torchsnap-install` is a core crate too.
 
-The adapters: `crates/torchsnap-app/src/adapters/discovery.rs` (`PlatformApps`, `PlatformPanes`), `adapters/system.rs` (`PlatformClipboard`, `PlatformAppLookup`, `PlatformSystemActions`) and `PlatformProvenance` in `adapters/install.rs`, each with tests. `PlatformApps` keeps a `Mutex<HashMap<String, PathBuf>>` of app paths only because the gadget launches an app by its id and the platform's `AppLauncher` takes the path. `crates/torchsnap-gadget-host/examples/headless.rs` implements the gadget traits a third time as `NoDesktop`.
+The adapters: `crates/torchsnap-app/src/adapters/discovery.rs` (`PlatformApps`, `PlatformPanes`), `adapters/clipboard.rs` (`PlatformClipboard` and the type conversions), `adapters/system.rs` (`PlatformAppLookup`, `PlatformSystemActions`) and `PlatformProvenance` in `adapters/install.rs`, each with tests. `PlatformApps` keeps a `Mutex<HashMap<String, PathBuf>>` of app paths only because the gadget launches an app by its id and the platform's `AppLauncher` takes the path. `crates/torchsnap-gadget-host/examples/headless.rs` implements the gadget traits a third time as `NoDesktop`.
 
 Jakob decided on 2026-12-12 to keep adding pairs this way (port, platform trait, adapter) until this todo is unblocked, so the trait crate merges all of them in one step.
 
