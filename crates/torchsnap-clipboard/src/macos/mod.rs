@@ -35,13 +35,16 @@ impl MacClipboard {
     /// Calls `on_change` for every pasteboard change after this call; the
     /// pasteboard as it is now is not reported.
     pub fn watch(&self, on_change: OnChange) -> Result<WatchHandle, ClipboardError> {
+        // Read before `watch` returns, so a copy right after the call is
+        // a change and not the starting point.
+        let start_count = objc2::rc::autoreleasepool(|_| change_count());
         let delivery = Arc::new(Delivery::new(on_change));
         let stop = Arc::new(StopSignal::default());
         let thread_delivery = Arc::clone(&delivery);
         let thread_stop = Arc::clone(&stop);
         std::thread::Builder::new()
             .name("clipboard-mac-watch".to_owned())
-            .spawn(move || watch_loop(&thread_stop, &thread_delivery))
+            .spawn(move || watch_loop(start_count, &thread_stop, &thread_delivery))
             .map_err(ClipboardError::ThreadStart)?;
         Ok(WatchHandle::new(delivery, Box::new(move || stop.stop())))
     }
@@ -126,12 +129,12 @@ impl StopSignal {
     }
 }
 
-/// Polls `changeCount` and reads each change. The count is read again
-/// after the formats: when it moved, a newer copy came in while they
-/// were read, and the next poll reads that one instead of delivering a
-/// mix of both.
-fn watch_loop(stop: &StopSignal, delivery: &Delivery) {
-    let mut last_count = change_count();
+/// Polls `changeCount` from `start_count` on and reads each change. The
+/// count is read again after the formats: when it moved, a newer copy
+/// came in while they were read, and the next poll reads that one
+/// instead of delivering a mix of both.
+fn watch_loop(start_count: isize, stop: &StopSignal, delivery: &Delivery) {
+    let mut last_count = start_count;
     let mut sequence: u64 = 0;
     while !stop.wait_stopped(POLL_INTERVAL) {
         // The thread has no run loop to drain autoreleased objects.
