@@ -17,6 +17,16 @@ fn a_missing_or_null_value_reads_as_the_default() {
 }
 
 #[test]
+fn the_view_trace_is_off_until_the_user_turns_it_on() {
+    assert_eq!(ControlChannelViewTrace::KEY, "control_channel.view_trace");
+    assert_eq!(read::<ControlChannelViewTrace>(None), Ok(false));
+    assert_eq!(
+        read::<ControlChannelViewTrace>(Some(&json!(true))),
+        Ok(true)
+    );
+}
+
+#[test]
 fn the_app_stays_out_of_the_dock_until_the_user_asks() {
     assert_eq!(read::<ShowInDock>(None), Ok(false));
     assert_eq!(read::<ShowInDock>(Some(&Value::Null)), Ok(false));

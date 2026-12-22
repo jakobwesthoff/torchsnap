@@ -55,6 +55,15 @@ setting_key!(
     false
 );
 setting_key!(
+    /// Whether the app records the steps of a gadget view's round trip,
+    /// the search text included, for the control method `view.trace`.
+    /// It records only while the control socket listens as well.
+    ControlChannelViewTrace,
+    "control_channel.view_trace",
+    bool,
+    false
+);
+setting_key!(
     /// `center`, `sidekick` or `off`.
     MascotMode,
     "mascot_mode",

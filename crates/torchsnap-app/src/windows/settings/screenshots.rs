@@ -596,7 +596,7 @@ fn settings_save_retrying() {
 }
 
 /// The Developer page: the level select, the log file's path with its
-/// button, and the two tool switches.
+/// button, and the tool switches.
 #[test]
 fn settings_developer() {
     check("developer");

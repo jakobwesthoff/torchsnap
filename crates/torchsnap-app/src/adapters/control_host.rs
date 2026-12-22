@@ -17,6 +17,7 @@ use torchsnap_control::snapshot::LauncherSnapshot;
 use torchsnap_control::view_trace::Answer as ViewTraceAnswer;
 
 use torchsnap_base::error::Chain;
+use torchsnap_base::settings::keys::{ControlChannelEnabled, ControlChannelViewTrace, SettingKey};
 use torchsnap_base::settings::notifier::SettingsNotifier;
 
 use crate::bridge::main_thread::{BridgeError, MainThread};
@@ -66,32 +67,87 @@ pub fn register_command(
 }
 
 // =========================================================
-// The view trace follows the channel
+// The view trace follows its two switches
 // =========================================================
 
-/// The setting that switches the control channel.
-const CHANNEL_SETTING: &str = "control_channel.enabled";
+const CHANNEL_SETTING: &str = ControlChannelEnabled::KEY;
+const TRACE_SETTING: &str = ControlChannelViewTrace::KEY;
 
-/// Keeps the view trace recording exactly while the control channel is
-/// on. Nothing reads the trace otherwise, so a stamp site then pays one
-/// atomic load.
-pub fn follow_channel(notifier: &SettingsNotifier, initial: bool) {
-    follow_setting(notifier, initial, crate::view_trace::set_enabled);
+/// The two settings the view trace records under.
+#[derive(Debug, Clone, Copy)]
+pub struct Switches {
+    /// The control socket listens.
+    pub channel: bool,
+    /// The View trace switch on the Developer page.
+    pub trace: bool,
 }
 
-/// Hands `apply` the value of the channel setting: `initial` now, then
-/// each change.
-fn follow_setting(
+impl Switches {
+    fn recording(self) -> bool {
+        self.channel && self.trace
+    }
+}
+
+/// The message of `view.trace` while the trace does not record. The
+/// server answers only while the channel is on, so it is the View trace
+/// switch that is off.
+const TRACE_OFF: &str = "the view trace is off; turn on View trace under Settings > Developer";
+
+/// Keeps the view trace recording exactly while both switches are on,
+/// from `initial` on. A stamp site otherwise pays one atomic load.
+pub fn follow_switches(notifier: &SettingsNotifier, initial: Switches) {
+    follow_settings(notifier, initial, crate::view_trace::set_enabled);
+}
+
+/// Hands `apply` whether the trace records: for `initial` now, then after
+/// each change of either switch.
+fn follow_settings(
     notifier: &SettingsNotifier,
-    initial: bool,
+    initial: Switches,
     apply: impl Fn(bool) + Send + 'static,
 ) {
-    apply(initial);
-    let mut watch =
-        notifier.watch_with_initial::<bool>(CHANNEL_SETTING, serde_json::json!(initial));
+    apply(initial.recording());
+    // Each setting has its own watch and task. Both change the switches
+    // and apply the result under one lock, so the state applied last is
+    // the one both switches are in.
+    let shared = Arc::new(Mutex::new((initial, apply)));
+    watch_switch(
+        notifier,
+        CHANNEL_SETTING,
+        initial.channel,
+        &shared,
+        |switches, on| {
+            switches.channel = on;
+        },
+    );
+    watch_switch(
+        notifier,
+        TRACE_SETTING,
+        initial.trace,
+        &shared,
+        |switches, on| {
+            switches.trace = on;
+        },
+    );
+}
+
+fn watch_switch<A: Fn(bool) + Send + 'static>(
+    notifier: &SettingsNotifier,
+    key: &str,
+    initial: bool,
+    shared: &Arc<Mutex<(Switches, A)>>,
+    set: fn(&mut Switches, bool),
+) {
+    let mut watch = notifier.watch_with_initial::<bool>(key, serde_json::json!(initial));
+    let shared = Arc::clone(shared);
     torchsnap_base::runtime::spawn(async move {
-        while let Some(enabled) = watch.changed().await {
-            apply(enabled);
+        while let Some(on) = watch.changed().await {
+            let mut guard = shared
+                .lock()
+                .expect("no code panics while it holds the switches");
+            let (switches, apply) = &mut *guard;
+            set(switches, on);
+            apply(switches.recording());
         }
     });
 }
@@ -258,6 +314,11 @@ impl ControlHost for GpuiControl {
     /// The ring is process-wide and behind a lock, so the answer needs no
     /// hop to the main thread.
     fn view_trace(&self, since: Option<u64>) -> Result<ViewTraceAnswer, ControlError> {
+        if !crate::view_trace::is_enabled() {
+            return Err(ControlError::InvalidState {
+                message: TRACE_OFF.to_owned(),
+            });
+        }
         crate::view_trace::read(since)
     }
 

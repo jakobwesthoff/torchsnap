@@ -79,7 +79,7 @@ fn settle(cx: &mut VisualTestContext) {
 }
 
 #[gpui::test]
-fn the_page_has_the_level_the_path_the_button_and_the_two_switches(cx: &mut TestAppContext) {
+fn the_page_has_the_level_the_path_the_button_and_the_three_switches(cx: &mut TestAppContext) {
     let (_rig, cx) = rig(Some(Path::new("/l/torchsnap.log")), &[], cx);
     cx.run_until_parked();
 
@@ -88,6 +88,7 @@ fn the_page_has_the_level_the_path_the_button_and_the_two_switches(cx: &mut Test
         "developer-log-path",
         "developer-show-in-finder",
         "developer-control-api",
+        "developer-view-trace",
         "developer-dev-console",
     ] {
         assert!(cx.debug_bounds(selector).is_some(), "{selector}");
@@ -193,6 +194,61 @@ fn the_control_api_switch_writes_its_key(cx: &mut TestAppContext) {
     assert_eq!(
         rig.settings.stored("control_channel.enabled"),
         Some(json!(true))
+    );
+}
+
+#[gpui::test]
+fn the_view_trace_switch_writes_its_key_while_the_control_api_is_on(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(None, &[("control_channel.enabled", json!(true))], cx);
+    cx.run_until_parked();
+
+    click(cx, "developer-view-trace");
+    settle(cx);
+
+    assert_eq!(
+        rig.settings.stored("control_channel.view_trace"),
+        Some(json!(true))
+    );
+}
+
+#[gpui::test]
+fn the_view_trace_switch_takes_no_click_while_the_control_api_is_off(cx: &mut TestAppContext) {
+    let (rig, cx) = rig(None, &[], cx);
+    cx.run_until_parked();
+
+    click(cx, "developer-view-trace");
+    settle(cx);
+
+    assert_eq!(rig.settings.stored("control_channel.view_trace"), None);
+}
+
+#[gpui::test]
+fn turning_the_control_api_off_keeps_the_view_trace_and_disables_its_switch(
+    cx: &mut TestAppContext,
+) {
+    let (rig, cx) = rig(
+        None,
+        &[
+            ("control_channel.enabled", json!(true)),
+            ("control_channel.view_trace", json!(true)),
+        ],
+        cx,
+    );
+    cx.run_until_parked();
+
+    click(cx, "developer-control-api");
+    settle(cx);
+    click(cx, "developer-view-trace");
+    settle(cx);
+
+    assert_eq!(
+        rig.settings.stored("control_channel.enabled"),
+        Some(json!(false))
+    );
+    assert_eq!(
+        rig.settings.stored("control_channel.view_trace"),
+        Some(json!(true)),
+        "the value stays, and the disabled switch did not change it"
     );
 }
 
@@ -353,11 +409,23 @@ fn the_path_text_is_the_path_of_the_file(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn tab_visits_the_level_the_button_and_the_two_switches(cx: &mut TestAppContext) {
+fn tab_visits_the_level_the_button_and_the_two_switches_that_are_enabled(cx: &mut TestAppContext) {
     let (_rig, cx) = rig(Some(Path::new("/l/torchsnap.log")), &[], cx);
     cx.run_until_parked();
 
     assert_eq!(tab_order(cx, true).len(), 4);
+}
+
+#[gpui::test]
+fn tab_visits_the_view_trace_switch_while_the_control_api_is_on(cx: &mut TestAppContext) {
+    let (_rig, cx) = rig(
+        Some(Path::new("/l/torchsnap.log")),
+        &[("control_channel.enabled", json!(true))],
+        cx,
+    );
+    cx.run_until_parked();
+
+    assert_eq!(tab_order(cx, true).len(), 5);
 }
 
 #[gpui::test]

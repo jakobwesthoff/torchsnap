@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Developer page of Settings has a View trace switch under Control
+  API, off by default. The Control API method `view.trace` records the
+  steps of a gadget view's keystrokes, the search text included, only
+  while both switches are on, and answers error `-1` while View trace is
+  off. The switch is greyed out while the Control API is off and keeps its
+  value. A test instance (`TORCHSNAP_TEST_INSTANCE`) turns it on.
+
 ### Changed
 
 - For gadget authors: `cargo torchsnap build` builds the gadget's

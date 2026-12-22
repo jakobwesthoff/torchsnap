@@ -53,6 +53,7 @@ are not in that table. The host reads and writes them as raw JSON.
 | `show_in_dock` | bool | `false` | Whether the app runs as a regular app with a Dock icon and a Cmd+Tab entry. Off keeps it an Accessory app |
 | `launcher.confirm_destructive` | bool | `false` | Whether the launcher asks before it runs an action marked as one that cannot be undone |
 | `launcher.escape` | string | `clear` | What Escape does in the search field: `clear`, `prefix` or `close` |
+| `control_channel.view_trace` | bool | `false` | Whether the app records the steps of a gadget view's round trip, the search text included, for the control method `view.trace`. It records only while `control_channel.enabled` is on as well |
 
 A key missing from `settings.json` reads as its default. So does a value
 of the wrong type, which `read` reports so the caller can log it. For the
@@ -60,8 +61,10 @@ keys that can be unset, `null` and a missing key mean the same, which is
 how `SettingsStore::notify` announces a removed key. At start-up the host
 writes the defaults of the first seven keys into the file when they are
 missing (`ensure_start_defaults`). The three update keys,
-`dev_console.enabled`, `log_file.level`, `show_in_dock` and the two `launcher.`
-keys stay unset until the user sets them.
+`dev_console.enabled`, `log_file.level`, `show_in_dock`, the two `launcher.`
+keys and `control_channel.view_trace` stay unset until the user sets them.
+A test instance (`TORCHSNAP_TEST_INSTANCE`) sets both `control_channel.`
+keys to `true` at start.
 
 ## Writing settings (ADR 0003)
 
@@ -337,8 +340,11 @@ This is **not** part of the gadget-facing API; native gadgets use
 for non-gadget subsystems that observe global settings:
 
 - `FrecencyStore`: watches its own retention / enable settings.
-- `control`: watches the `control_channel.*` keys to start/stop
+- `control`: watches `control_channel.enabled` to start/stop
   the Unix socket server.
+- The app's control host (`crates/torchsnap-app/src/adapters/control_host.rs`):
+  watches `control_channel.enabled` and `control_channel.view_trace`, and
+  the view trace records while both are on.
 - `WebsiteMetadataService`: watches cache / network settings.
 - The dev console collector (`crates/torchsnap-base/src/settings/console_start.rs`): watches its enable
   setting.

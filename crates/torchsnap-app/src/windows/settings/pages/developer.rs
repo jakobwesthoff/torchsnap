@@ -4,8 +4,8 @@
 
 //! The Developer page: what a developer or a bug report needs. The log
 //! file's level, its path and a button that shows it in Finder, and the
-//! two switches that open Torchsnap to tools, the Control API and the
-//! developer console.
+//! switches that open Torchsnap to tools: the Control API with its view
+//! trace, and the developer console.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -18,7 +18,7 @@ use gpui::{
     ParentElement as _, Render, SharedString, Styled as _, Subscription, Text, Window, div,
 };
 use torchsnap_base::settings::keys::{
-    ControlChannelEnabled, DevConsoleEnabled, FileLevel, LogFileLevel,
+    ControlChannelEnabled, ControlChannelViewTrace, DevConsoleEnabled, FileLevel, LogFileLevel,
 };
 use torchsnap_ui::a11y_text;
 use torchsnap_ui::controls::button::Button;
@@ -256,6 +256,7 @@ impl Render for Developer {
         // =====================================================
 
         let control_api = settings.read(cx).get::<ControlChannelEnabled>();
+        let view_trace = settings.read(cx).get::<ControlChannelViewTrace>();
         let console = settings.read(cx).get::<DevConsoleEnabled>();
         let tools = Section::new("developer-tools")
             .title("Tools")
@@ -265,6 +266,17 @@ impl Render for Developer {
                 control_api,
                 |settings, enabled, cx| settings.set::<ControlChannelEnabled>(enabled, cx),
             ))
+            // The trace records only through the Control API. While that is
+            // off, the row is greyed out and its stored value stays.
+            .child(
+                self.flag_row(
+                    "developer-view-trace",
+                    "View trace",
+                    view_trace,
+                    |settings, enabled, cx| settings.set::<ControlChannelViewTrace>(enabled, cx),
+                )
+                .disabled(!control_api),
+            )
             .child(self.flag_row(
                 "developer-dev-console",
                 "Developer console",

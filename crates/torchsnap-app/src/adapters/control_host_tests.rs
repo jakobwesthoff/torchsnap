@@ -647,29 +647,90 @@ fn an_unregistered_command_is_unknown(cx: &mut TestAppContext) {
 }
 
 // =========================================================
-// The view trace follows the channel
+// The view trace follows its two switches
 // =========================================================
 
-#[tokio::test]
-async fn the_view_trace_follows_the_channel_setting() {
+/// Follows the switches from `initial` and hands back the notifier and the
+/// recording states the follower applies, in order.
+fn follower(initial: Switches) -> (SettingsNotifier, tokio::sync::mpsc::UnboundedReceiver<bool>) {
     let notifier = SettingsNotifier::new();
-    let (told, mut values) = tokio::sync::mpsc::unbounded_channel();
-    follow_setting(&notifier, true, move |enabled| {
-        told.send(enabled).expect("the test listens");
+    let (told, values) = tokio::sync::mpsc::unbounded_channel();
+    follow_settings(&notifier, initial, move |recording| {
+        told.send(recording).expect("the test listens");
     });
-    let mut next = async || {
-        tokio::time::timeout(std::time::Duration::from_secs(10), values.recv())
-            .await
-            .expect("the follower answers")
-            .expect("the channel is open")
-    };
+    (notifier, values)
+}
 
+async fn next(values: &mut tokio::sync::mpsc::UnboundedReceiver<bool>) -> bool {
+    tokio::time::timeout(std::time::Duration::from_secs(10), values.recv())
+        .await
+        .expect("the follower answers")
+        .expect("the channel is open")
+}
+
+#[tokio::test]
+async fn a_start_with_both_switches_on_records_from_the_start() {
+    let (_notifier, mut values) = follower(Switches {
+        channel: true,
+        trace: true,
+    });
+
+    assert!(next(&mut values).await);
+}
+
+#[tokio::test]
+async fn the_view_trace_records_only_while_both_switches_are_on() {
+    let (notifier, mut values) = follower(Switches {
+        channel: true,
+        trace: false,
+    });
     assert!(
-        next().await,
-        "a channel that starts on records from the start"
+        !next(&mut values).await,
+        "the channel alone does not record"
     );
-    for enabled in [false, true, false] {
-        notifier.notify(CHANNEL_SETTING, json!(enabled));
-        assert_eq!(next().await, enabled);
+
+    for (key, on, recording) in [
+        (TRACE_SETTING, true, true),
+        (CHANNEL_SETTING, false, false),
+        (TRACE_SETTING, false, false),
+        (TRACE_SETTING, true, false),
+        (CHANNEL_SETTING, true, true),
+        (TRACE_SETTING, false, false),
+    ] {
+        notifier.notify(key, json!(on));
+        assert_eq!(next(&mut values).await, recording, "{key} = {on}");
     }
+}
+
+// =========================================================
+// view.trace
+// =========================================================
+
+#[gpui::test]
+fn view_trace_answers_a_state_error_naming_its_switch_while_it_is_off(cx: &mut TestAppContext) {
+    let rig = rig(cx);
+    crate::view_trace::set_enabled(false);
+
+    let error = rig.control.view_trace(None).expect_err("the trace is off");
+
+    assert_eq!(error.code(), -1);
+    assert_eq!(
+        error.message(),
+        "the view trace is off; turn on View trace under Settings > Developer"
+    );
+}
+
+#[gpui::test]
+fn view_trace_answers_the_recorded_steps_while_it_is_on(cx: &mut TestAppContext) {
+    let rig = rig(cx);
+    crate::view_trace::set_enabled(true);
+    crate::view_trace::record(
+        crate::view_trace::Step::TextChanged,
+        crate::view_trace::Detail::default,
+    );
+
+    let answer = rig.control.view_trace(None);
+    crate::view_trace::set_enabled(false);
+
+    assert_eq!(answer.expect("the trace is on").events.len(), 1);
 }

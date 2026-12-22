@@ -362,8 +362,12 @@ Report the steps a gadget view's round trip took, to measure where the time
 of a keystroke goes. Each step is stamped on the app's monotonic clock, so
 two stamps subtract without a clock of the client's own.
 
-The app records steps only while the Control API is on. Switching it off
-forgets the steps kept. A step is recorded whether or not a client polls: the
+The app records steps only while two switches on the **Developer** page of
+Settings are on: **Control API** and **View trace** (the setting
+`control_channel.view_trace`). View trace is off by default. Its row is
+greyed out while the Control API is off and keeps its value then. Switching
+either of the two off forgets the steps kept. A test instance turns both
+on (see "Test instances"). A step is recorded whether or not a client polls: the
 last 512 stay in a ring, and a call returns those after a cursor, so a
 poller never receives the whole ring twice.
 
@@ -407,9 +411,11 @@ The steps, in the order a keystroke passes them:
 | `prepainted` | Every element of the view's tree is laid out in a frame, and the frame's paint follows (the tree's `on_frame` hook, GPUI's `on_children_prepainted`). The app has no hook after the paint, so no step says when the frame reaches the screen |
 | `excerpt_asked` | The launcher asks the gadget for more items of a long list or grid, after a frame showed that the items in view are missing |
 
-Errors: `-1` when `since` is not a non-negative integer, or is larger than
-the `next` the app would answer. The second happens to a client that holds a
-cursor of an earlier run of the app: call again without `since`.
+Errors: `-1` while View trace is off, with the message `the view trace is
+off; turn on View trace under Settings > Developer`. Also `-1` when `since`
+is not a non-negative integer, or is larger than the `next` the app would
+answer. The second happens to a client that holds a cursor of an earlier run
+of the app: call again without `since`.
 
 **Example:**
 ```bash
@@ -592,7 +598,7 @@ profile, so it never touches the profile of the person running the test:
 | Variable | Effect |
 |----------|--------|
 | `TORCHSNAP_PROFILE_DIR` | An absolute path. The settings, databases, caches and gadgets of the instance live below it (`config/app.torchsnap` with `settings.json`, `data/app.torchsnap`, `cache/app.torchsnap`, `config` and `logs`). The control socket and the single-instance endpoint lie in `run/` below it. Two profiles never share an endpoint, so their instances run side by side. A socket path is limited to 103 bytes on macOS and 107 bytes on Linux, so the profile path must leave room for `/run/instance.sock` |
-| `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
+| `TORCHSNAP_TEST_INSTANCE` | Any value but empty. Turns the Control API and View trace on without Settings, and registers no global shortcut, so the instance takes none from the Torchsnap you are running. Refused unless `TORCHSNAP_PROFILE_DIR` is set: the app exits with an error before it opens the settings |
 
 Make the profile with `mktemp -d /tmp/ts-profile.XXXXXX`. The socket is
 then `<profile>/run/control.sock`, the path `info.socket_path` reports. A test also needs a settings
@@ -646,7 +652,7 @@ These are returned by individual handlers.
 
 | Code | Meaning |
 |------|---------|
-| `-1` | Invalid state: a precondition is not met (for example, the launcher window is not registered yet) or a required parameter is missing or invalid |
+| `-1` | Invalid state: a precondition is not met (for example, the launcher window is not registered yet), a setting the call needs is off (View trace for `view.trace`) or a required parameter is missing or invalid |
 | `-3` | Internal error: an unexpected failure in the handler, such as the app shutting down or a window that GPUI could not open |
 | `-4` | Unanswered: the app's main thread did not answer within two seconds; a retry can succeed |
 

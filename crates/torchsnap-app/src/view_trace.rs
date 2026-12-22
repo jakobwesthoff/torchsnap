@@ -13,8 +13,8 @@
 //!
 //! The ring is process-wide because the lane's forwarding task records from
 //! a thread that holds no reference to the launcher. It records only while
-//! the control channel is on: a stamp site pays one relaxed atomic load
-//! otherwise, and builds no detail.
+//! the control channel and its View trace switch are both on: a stamp site
+//! pays one relaxed atomic load otherwise, and builds no detail.
 //!
 //! Under `cfg(test)` each thread has its own state. libtest runs the tests
 //! of one binary on parallel threads of one process, and a test that
@@ -90,7 +90,7 @@ pub fn record(step: Step, detail: impl FnOnce() -> Detail) {
 }
 
 /// Switches recording. Switching it off forgets the steps kept, so a
-/// channel that stays off holds no query text.
+/// trace that stays off holds no query text.
 pub fn set_enabled(enabled: bool) {
     with_trace(|trace| {
         trace.enabled.store(enabled, Ordering::Relaxed);
@@ -98,6 +98,11 @@ pub fn set_enabled(enabled: bool) {
             trace.ring().clear();
         }
     });
+}
+
+/// Whether steps are recorded now.
+pub fn is_enabled() -> bool {
+    with_trace(|trace| trace.enabled.load(Ordering::Relaxed))
 }
 
 /// The steps after `since`, as `view.trace` answers them.

@@ -145,9 +145,10 @@ fn open_in(
     Ok((store, recovered))
 }
 
-/// A test instance has no person to open Settings and flip the switch.
+/// A test instance has no person to open Settings and flip the switches.
 fn enable_control_channel(store: &Arc<dyn SettingsStore>) {
-    store.set("control_channel.enabled", serde_json::json!(true));
+    store.set(keys::ControlChannelEnabled::KEY, serde_json::json!(true));
+    store.set(keys::ControlChannelViewTrace::KEY, serde_json::json!(true));
 }
 
 /// Opens the settings store (start step 11). A failure surfaces when
@@ -412,12 +413,18 @@ pub fn start(
     );
     let control =
         control::start_control_server_reactor(Arc::new(control_host), &notifier, &settings);
-    control_host::follow_channel(
-        &notifier,
+    let switch = |key: &str| {
         settings
-            .get("control_channel.enabled")
+            .get(key)
             .and_then(|value| serde_json::from_value(value).ok())
-            .unwrap_or(false),
+            .unwrap_or(false)
+    };
+    control_host::follow_switches(
+        &notifier,
+        control_host::Switches {
+            channel: switch(keys::ControlChannelEnabled::KEY),
+            trace: switch(keys::ControlChannelViewTrace::KEY),
+        },
     );
 
     cx.set_global(CoreRuntime {

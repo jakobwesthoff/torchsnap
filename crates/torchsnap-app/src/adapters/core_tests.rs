@@ -76,6 +76,19 @@ fn a_new_profile_has_the_control_channel_off_and_a_test_instance_turns_it_on() {
     assert_eq!(store.get("control_channel.enabled"), Some(json!(true)));
 }
 
+/// `tools/bench-view` reads `view.trace` from a test instance, which has
+/// nobody to turn the switch on either.
+#[test]
+fn a_test_instance_turns_the_view_trace_on_and_a_profile_of_a_person_leaves_it_off() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (store, _) = open_store_in(&dirs_in(&dir), true).expect("opens");
+    assert_eq!(store.get("control_channel.view_trace"), Some(json!(true)));
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (store, _) = open_store_in(&dirs_in(&dir), false).expect("opens");
+    assert_eq!(store.get("control_channel.view_trace"), None);
+}
+
 #[test]
 fn a_0_16_profile_opens_with_every_value_kept_under_its_new_name() {
     let dir = tempfile::tempdir().expect("tempdir");

@@ -8978,7 +8978,7 @@ fn an_open_and_a_query_record_their_steps_in_order(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn nothing_is_recorded_while_the_control_channel_is_off(cx: &mut TestAppContext) {
+fn nothing_is_recorded_while_the_view_trace_is_off(cx: &mut TestAppContext) {
     crate::view_trace::set_enabled(false);
 
     drive_an_open_and_a_query(cx);
