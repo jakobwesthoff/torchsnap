@@ -488,6 +488,48 @@ impl FrecencyStore {
         Ok(())
     }
 
+    /// Gives the usage events of each old id of `renames` to its new id
+    /// in the frecency database under `app_data_dir`, if there is one, and
+    /// returns the old ids that held events. It runs when the start moves
+    /// the state of the renamed gadgets, before the store opens. An event
+    /// both ids hold, the same item at the same moment, is kept once, and
+    /// the renames apply together or not at all.
+    pub fn rename_gadgets(
+        app_data_dir: &Path,
+        renames: &[(GadgetId, GadgetId)],
+    ) -> Result<Vec<GadgetId>> {
+        let db_path = app_data_dir.join("frecency.sqlite3");
+        if !db_path.exists() {
+            return Ok(Vec::new());
+        }
+        let db = SqlStorage::open(db_path, schema::MIGRATIONS).context("open frecency database")?;
+        db.transaction(|tx| {
+            let mut renamed = Vec::new();
+            for (old, new) in renames {
+                // The primary key is (gadget, item, timestamp), so an event
+                // the new id already holds would collide. `OR IGNORE` leaves
+                // it under the old id, and the delete after it drops that
+                // copy.
+                let given = tx
+                    .execute(
+                        "UPDATE OR IGNORE frecency_events SET gadget_id = ? WHERE gadget_id = ?",
+                        &[SqlValue::from(new.as_str()), SqlValue::from(old.as_str())],
+                    )
+                    .context("give the frecency events to the new id")?;
+                let dropped = tx
+                    .execute(
+                        "DELETE FROM frecency_events WHERE gadget_id = ?",
+                        &[SqlValue::from(old.as_str())],
+                    )
+                    .context("delete the frecency events left under the old id")?;
+                if given + dropped > 0 {
+                    renamed.push(old.clone());
+                }
+            }
+            Ok(renamed)
+        })
+    }
+
     /// Delete all frecency data.
     pub fn clear_all(&self) -> Result<()> {
         self.db

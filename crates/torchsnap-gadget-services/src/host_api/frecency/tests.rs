@@ -36,6 +36,108 @@ fn forgetting_a_gadget_without_a_database_does_nothing() {
     assert!(!dir.path().join("frecency.sqlite3").exists());
 }
 
+/// Every event of `gadget`, as (item, timestamp), sorted.
+fn events_of(dir: &Path, gadget: &str) -> Vec<(String, i64)> {
+    let db = SqlStorage::open(dir.join("frecency.sqlite3"), schema::MIGRATIONS).expect("reopens");
+    let mut events = db
+        .query_map(
+            "SELECT item_id, timestamp FROM frecency_events WHERE gadget_id = ?",
+            &[SqlValue::from(gadget)],
+            |row| Ok((row.get::<String>(0)?, row.get::<i64>(1)?)),
+        )
+        .expect("reads");
+    events.sort();
+    events
+}
+
+fn insert_event(dir: &Path, gadget: &str, item: &str, timestamp: i64) {
+    let db = SqlStorage::open(dir.join("frecency.sqlite3"), schema::MIGRATIONS).expect("reopens");
+    db.execute(
+        "INSERT INTO frecency_events (gadget_id, item_id, timestamp) VALUES (?, ?, ?)",
+        &[
+            SqlValue::from(gadget),
+            SqlValue::from(item),
+            SqlValue::from(timestamp),
+        ],
+    )
+    .expect("inserts");
+}
+
+/// The renames of the tests: `calculator` to its new id, and an id
+/// whose usage is to stay apart.
+fn renames() -> Vec<(GadgetId, GadgetId)> {
+    vec![
+        (gid("calculator"), gid("app-torchsnap-calculator")),
+        (gid("bangs"), gid("app-torchsnap-bangs")),
+    ]
+}
+
+#[test]
+fn renaming_gadgets_gives_their_events_to_the_new_ids_and_only_theirs() {
+    let (store, dir) = test_store();
+    drop(store);
+    insert_event(dir.path(), "calculator", "1+1", 1_000);
+    insert_event(dir.path(), "calculator", "2*3", 2_000);
+    insert_event(dir.path(), "weather", "berlin", 3_000);
+
+    let renamed = FrecencyStore::rename_gadgets(dir.path(), &renames()).expect("renames");
+
+    assert_eq!(renamed, [gid("calculator")]);
+    assert!(events_of(dir.path(), "calculator").is_empty());
+    assert_eq!(
+        events_of(dir.path(), "app-torchsnap-calculator"),
+        [("1+1".to_owned(), 1_000), ("2*3".to_owned(), 2_000)]
+    );
+    assert_eq!(
+        events_of(dir.path(), "weather"),
+        [("berlin".to_owned(), 3_000)]
+    );
+}
+
+/// An event both ids hold, same item and same moment, stays once under
+/// the new id.
+#[test]
+fn renaming_gadgets_merges_the_events_both_ids_hold() {
+    let (store, dir) = test_store();
+    drop(store);
+    insert_event(dir.path(), "calculator", "1+1", 1_000);
+    insert_event(dir.path(), "calculator", "2*3", 2_000);
+    insert_event(dir.path(), "app-torchsnap-calculator", "1+1", 1_000);
+
+    let renamed = FrecencyStore::rename_gadgets(dir.path(), &renames()).expect("renames");
+
+    assert_eq!(renamed, [gid("calculator")]);
+    assert!(events_of(dir.path(), "calculator").is_empty());
+    assert_eq!(
+        events_of(dir.path(), "app-torchsnap-calculator"),
+        [("1+1".to_owned(), 1_000), ("2*3".to_owned(), 2_000)]
+    );
+}
+
+#[test]
+fn renaming_gadgets_a_second_time_renames_nothing() {
+    let (store, dir) = test_store();
+    drop(store);
+    insert_event(dir.path(), "calculator", "1+1", 1_000);
+    FrecencyStore::rename_gadgets(dir.path(), &renames()).expect("renames");
+
+    let renamed = FrecencyStore::rename_gadgets(dir.path(), &renames()).expect("renames again");
+
+    assert!(renamed.is_empty());
+    assert_eq!(
+        events_of(dir.path(), "app-torchsnap-calculator"),
+        [("1+1".to_owned(), 1_000)]
+    );
+}
+
+#[test]
+fn renaming_gadgets_without_a_database_does_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let renamed = FrecencyStore::rename_gadgets(dir.path(), &renames()).expect("nothing to rename");
+    assert!(renamed.is_empty());
+    assert!(!dir.path().join("frecency.sqlite3").exists());
+}
+
 #[test]
 fn record_and_score() {
     let (store, _dir) = test_store();
