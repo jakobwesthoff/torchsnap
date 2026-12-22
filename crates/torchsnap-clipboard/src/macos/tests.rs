@@ -64,7 +64,7 @@ fn the_marks_follow_the_content() {
 }
 
 #[test]
-fn files_come_after_the_marks() {
+fn files_are_sorted_behind_the_other_contents_and_the_marks() {
     let written = pasteboard_contents(
         vec![
             ClipContent::Files(vec![PathBuf::from("/a")]),

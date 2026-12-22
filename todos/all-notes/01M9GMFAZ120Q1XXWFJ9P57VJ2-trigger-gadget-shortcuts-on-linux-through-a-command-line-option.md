@@ -2,7 +2,6 @@
 title: "Trigger gadget shortcuts on Linux through a command-line option"
 kind: feature
 component: platform
-status: blocked
 origin: discussion
 tags: [linux]
 ---
@@ -25,5 +24,4 @@ The first Linux release registers no global shortcut in the app: the user define
 
 ## Relations
 
-- Depends on: [Watch Wayland clipboards natively in the clipboard gadget on Linux](01KPV8Y2MB5HT7SP63DGEY3NHG-watch-wayland-clipboards-natively-in-the-clipboard-gadget-on-linux.md)
 - Relates to: [Register the global shortcut on Wayland through the GlobalShortcuts portal](01KPV9HWX9RS2HRDBJCVH1YPWP-register-the-global-shortcut-on-wayland-through-the-globalshortcuts.md), which later replaces the commands

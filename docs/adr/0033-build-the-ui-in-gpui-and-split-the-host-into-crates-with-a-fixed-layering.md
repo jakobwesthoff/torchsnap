@@ -14,6 +14,8 @@ Amends [32. Drive the GPUI app over the control channel in an isolated test inst
 
 Amended by [74. Keep the clipboard implementations of macOS and Linux in a crate of their own](0074-keep-the-clipboard-implementations-of-macos-and-linux-in-a-crate-of-their-own.md)
 
+Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
+
 ## Context
 
 Torchsnap's windows were React pages in Tauri WebViews, built by a

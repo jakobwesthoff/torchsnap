@@ -26,8 +26,8 @@ the launcher that you can search for and run:
   keeps them in memory and refreshes the list in the background.
 - `system_preferences` offers the panes of the system settings, to open
   them.
-- `clipboard` is a clipboard manager. A watcher thread records each
-  clipboard change, and a view lets you browse the history and paste an
+- `clipboard` is a clipboard manager. It records each clipboard change,
+  except passwords that are marked as such, and a view lets you browse the history and paste an
   entry.
 
 Each gadget implements `Gadget` and `Search`. `Search` covers the
@@ -39,8 +39,8 @@ The host never looks inside a command. It gets the command as JSON with
 the entry and hands it back to `execute` when you run the entry.
 
 The gadgets need things from the operating system: the installed apps,
-the settings panes, the system actions and where clipboard content comes
-from. Each of these is a trait in `ports`, in the gadgets' own terms.
+the settings panes, the system actions and the clipboard. Each of these
+is a trait in `ports`, in the gadgets' own terms.
 The app implements the ports over `torchsnap-platform` and hands them to
 `register_builtin_gadgets` of `torchsnap-gadget-host`. That way this
 crate never depends on the platform crate.
@@ -84,7 +84,7 @@ impl SystemActions for PlatformSystemActions {
 are all unit tests. They give the gadgets fake ports instead of the
 operating system. The `test-support` feature adds
 `ClipboardGadget::seeded`, a clipboard gadget over a history the test
-wrote, which watches no system clipboard.
+wrote.
 
 ## Further reading
 

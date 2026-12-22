@@ -6,6 +6,8 @@ Date: 2026-12-11
 
 Accepted
 
+Amended by [75. Watch and write the clipboard of macOS and Linux through one platform service](0075-watch-and-write-the-clipboard-of-macos-and-linux-through-one-platform-service.md)
+
 ## Context
 
 The Awake gadget drives Amphetamine, which exists on macOS only, and

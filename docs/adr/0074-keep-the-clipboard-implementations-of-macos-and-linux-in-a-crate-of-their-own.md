@@ -34,11 +34,11 @@ the types only.
 - It depends on no `torchsnap-*` crate and on no GPUI crate. The
   architecture test has a row for it with these bans.
 - It has the `clippy.toml` of `torchsnap-platform`.
-- `torchsnap-platform` will depend on it, and keep the service traits,
+- `torchsnap-platform` depends on it. It keeps the service traits,
   `LinuxSession`, the `from_session` functions, `linux::build` and the
-  fake, and re-export the types.
-- The crate is built and tested on its own, in the Linux test VMs and on
-  the Mac, before `torchsnap-platform` uses it.
+  fake, and re-exports the types.
+- The crate was built and tested on its own, in the Linux test VMs and on
+  the Mac, before `torchsnap-platform` used it.
 
 This amends ADR 33's crate table and dependency table with the row:
 
@@ -48,5 +48,5 @@ This amends ADR 33's crate table and dependency table with the row:
 
 ## Consequences
 
-`torchsnap-platform`, the clipboard gadget and the app do not use the
-crate yet, so nothing a user sees changes with it.
+ADR 75 says how `torchsnap-platform`, the clipboard history and the
+gadgets use the crate.

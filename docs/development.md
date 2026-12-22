@@ -866,6 +866,12 @@ which of the three it is.
 |---|---|---|
 | `OverlayWindow` | split | `X11Overlay` (X11), `DialogOverlay` (Wayland), `Unsupported` |
 | `Opener` | chain, when it reveals a file | `XdgOpener` |
+| `Clipboard` | split | `DataControlClipboard` (Wayland with data-control), `X11Clipboard` (X11, and Xwayland on other Wayland desktops), `Unsupported` |
+
+The two clipboards, and the one of macOS, live in
+[`torchsnap-clipboard`](../crates/torchsnap-clipboard/README.md) (ADR 74),
+so the check of the session is a function in `linux/clipboard.rs` and not
+a `from_session` of theirs.
 
 ### The launcher window
 

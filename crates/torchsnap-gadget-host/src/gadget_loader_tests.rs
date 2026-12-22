@@ -340,9 +340,8 @@ fn a_bundled_list_with_an_invalid_id_is_refused() {
 fn the_native_gadgets_register_as_builtin() {
     let mut fixture = fixture();
 
-    register_builtin_gadgets_on(
+    register_builtin_gadgets(
         &mut fixture.host,
-        Some(GadgetPlatform::Macos),
         &fixture.context,
         NoApps,
         NoPanes,
@@ -377,9 +376,8 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
     use torchsnap_base::renamed_gadgets::RENAMED_GADGETS;
 
     let mut fixture = fixture();
-    register_builtin_gadgets_on(
+    register_builtin_gadgets(
         &mut fixture.host,
-        Some(GadgetPlatform::Macos),
         &fixture.context,
         NoApps,
         NoPanes,
@@ -397,56 +395,6 @@ fn the_gadgets_that_ship_carry_the_new_ids_of_the_rename() {
     }
 }
 
-#[test]
-fn clipboard_is_registered_on_macos_and_left_out_on_linux() {
-    for (system, registered) in [
-        (Some(GadgetPlatform::Macos), true),
-        (Some(GadgetPlatform::Linux), false),
-        (None, false),
-    ] {
-        let mut fixture = fixture();
-        let (log, collector) = collecting_console();
-        fixture.host.set_console(log);
-
-        register_builtin_gadgets_on(
-            &mut fixture.host,
-            system,
-            &fixture.context,
-            NoApps,
-            NoPanes,
-            Arc::new(NoSystem),
-            Arc::new(NoSystem),
-        );
-
-        let sources = fixture.host.gadget_sources();
-        assert_eq!(
-            sources.contains_key("app-torchsnap-clipboard-manager"),
-            registered,
-            "{system:?}"
-        );
-        assert!(
-            sources.contains_key("app-torchsnap-builtin-commands"),
-            "{system:?}"
-        );
-        assert!(fixture.host.load_failures().is_empty(), "{system:?}");
-        let skipped: Vec<_> = collector
-            .records()
-            .into_iter()
-            .filter(|record| record.message.starts_with("Skipped the built-in gadget"))
-            .collect();
-        if registered {
-            assert!(skipped.is_empty(), "{system:?}");
-        } else {
-            assert_eq!(skipped.len(), 1, "{system:?}");
-            assert_eq!(skipped[0].level, torchsnap_base::console::Level::Info);
-            assert_eq!(
-                skipped[0].message,
-                "Skipped the built-in gadget app-torchsnap-clipboard-manager: it runs on macOS only"
-            );
-        }
-    }
-}
-
 /// The clipboard gadget asks for the app's directories while it is
 /// registered, so a host that cannot name them fails that one
 /// registration. The start goes on without it and reports why.
@@ -461,9 +409,8 @@ fn a_native_gadget_that_fails_to_register_is_reported_not_a_panic() {
         ..fixture.context
     };
 
-    register_builtin_gadgets_on(
+    register_builtin_gadgets(
         &mut fixture.host,
-        Some(GadgetPlatform::Macos),
         &context,
         NoApps,
         NoPanes,
@@ -511,9 +458,8 @@ fn a_failed_native_registration_writes_one_error_record_with_its_chain() {
         ..fixture.context
     };
 
-    register_builtin_gadgets_on(
+    register_builtin_gadgets(
         &mut fixture.host,
-        Some(GadgetPlatform::Macos),
         &context,
         NoApps,
         NoPanes,
@@ -565,9 +511,8 @@ fn a_failed_registration_names_the_gadget_and_the_provisioning_step() {
         ..fixture.context
     };
 
-    register_builtin_gadgets_on(
+    register_builtin_gadgets(
         &mut fixture.host,
-        Some(GadgetPlatform::Macos),
         &context,
         NoApps,
         NoPanes,

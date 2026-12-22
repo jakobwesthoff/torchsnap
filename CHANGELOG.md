@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and answers error `-1` while View trace is off. The View trace switch is
   greyed out while the Control API is off and keeps its value. A test
   instance (`TORCHSNAP_TEST_INSTANCE`) turns it on.
+- The clipboard history runs on Linux and is on by default, as on macOS.
+  It records text, HTML, RTF, files and images from every app, on X11 and
+  on Wayland. What a password manager such as KeePassXC marks as secret
+  stays out. Turn the Clipboard gadget off in Settings if you don't want
+  a history.
+- On Linux, content copied from Torchsnap stays available after
+  Torchsnap quits, where the desktop has a clipboard manager that takes
+  it over.
 
 ### Changed
 
@@ -60,6 +68,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list, and an empty list listens to nothing. `Sub::every`, `.exactly()`,
   `.soon_after_start()`, `Sub::selection` and `Sub::setting` build one
   `Sub` as before.
+- The clipboard history starts empty once after the update, as it is
+  stored in a new form. The old entries are deleted.
+- When an entry of the clipboard history cannot be put on the clipboard,
+  the view says so and the entry keeps its place. Before, only the log
+  said it.
 
 ### Fixed
 
@@ -77,6 +90,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the calculator. It failed with an error before.
 - Turning off the Control API disconnects the clients that are connected.
   A connected client could go on sending commands before.
+- The clipboard history no longer mixes the formats of two copies made
+  right after each other into one entry.
 
 ## [0.18.0-beta.2] - 2026-12-11
 

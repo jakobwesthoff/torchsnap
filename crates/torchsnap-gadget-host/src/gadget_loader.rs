@@ -7,10 +7,6 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use torchsnap_gadget_manifest::{GadgetId, GadgetPlatform, in_words, runs_on};
 
-/// The systems the Clipboard gadget runs on. Its backend exists for
-/// macOS only.
-const CLIPBOARD_PLATFORMS: [GadgetPlatform; 1] = [GadgetPlatform::Macos];
-
 // =========================================================
 // Built-in gadgets
 // =========================================================
@@ -20,41 +16,12 @@ const CLIPBOARD_PLATFORMS: [GadgetPlatform; 1] = [GadgetPlatform::Macos];
 /// uninstall action. The app launcher and the system settings gadget
 /// list what the embedding application's discoveries find.
 ///
-/// A built-in gadget names the systems it runs on at its registration,
-/// with the type a manifest's `platforms` uses. One that does not run on
-/// this system is left out with an Info record in the console.
-///
 /// A registration that fails is logged and recorded as a load failure,
 /// like a WASM gadget that does not load, so the other gadgets still
 /// start. It fails when the host cannot name a directory the gadget asks
 /// for.
 pub fn register_builtin_gadgets(
     host: &mut crate::GadgetHost,
-    prov_ctx: &crate::ProvisioningContext,
-    app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
-    settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
-    + 'static,
-    clipboard: std::sync::Arc<dyn torchsnap_builtin_gadgets::ports::clipboard::SystemClipboard>,
-    system_actions: std::sync::Arc<
-        dyn torchsnap_builtin_gadgets::ports::system_actions::SystemActions,
-    >,
-) {
-    register_builtin_gadgets_on(
-        host,
-        GadgetPlatform::current(),
-        prov_ctx,
-        app_discovery,
-        settings_discovery,
-        clipboard,
-        system_actions,
-    );
-}
-
-/// [`register_builtin_gadgets`] for `system`, so a test can register for
-/// each system on one machine.
-fn register_builtin_gadgets_on(
-    host: &mut crate::GadgetHost,
-    system: Option<GadgetPlatform>,
     prov_ctx: &crate::ProvisioningContext,
     app_discovery: impl torchsnap_builtin_gadgets::ports::installed_apps::InstalledApps + 'static,
     settings_discovery: impl torchsnap_builtin_gadgets::ports::settings_discovery::SettingsDiscovery
@@ -133,34 +100,22 @@ fn register_builtin_gadgets_on(
             torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
         ),
     ));
-    if runs_on(&CLIPBOARD_PLATFORMS, system) {
-        outcomes.push((
+    outcomes.push((
+        torchsnap_builtin_gadgets::clipboard::gadget_id(),
+        torchsnap_builtin_gadgets::clipboard::metadata().label,
+        host.register_with_caps::<torchsnap_builtin_gadgets::clipboard::ClipboardGadget, _>(
             torchsnap_builtin_gadgets::clipboard::gadget_id(),
-            torchsnap_builtin_gadgets::clipboard::metadata().label,
-            host.register_with_caps::<torchsnap_builtin_gadgets::clipboard::ClipboardGadget, _>(
-                torchsnap_builtin_gadgets::clipboard::gadget_id(),
-                torchsnap_builtin_gadgets::clipboard::ClipboardGadget::cap_requests(),
-                prov_ctx,
-                None,
-                |caps| {
-                    Ok(torchsnap_builtin_gadgets::clipboard::ClipboardGadget::new(
-                        caps, clipboard,
-                    ))
-                },
-                torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
-            ),
-        ));
-    } else {
-        let clipboard_id = torchsnap_builtin_gadgets::clipboard::gadget_id();
-        torchsnap_base::record!(
-            host.console(),
-            Info,
-            "gadget.load",
-            source = format!("{:?}", torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin);
-            "Skipped the built-in gadget {clipboard_id}: it runs on {} only",
-            in_words(&CLIPBOARD_PLATFORMS)
-        );
-    }
+            torchsnap_builtin_gadgets::clipboard::ClipboardGadget::cap_requests(),
+            prov_ctx,
+            None,
+            |caps| {
+                Ok(torchsnap_builtin_gadgets::clipboard::ClipboardGadget::new(
+                    caps, clipboard,
+                ))
+            },
+            torchsnap_gadget_services::gadget_source::source::GadgetSourceKind::Builtin,
+        ),
+    ));
 
     for (id, name, outcome) in outcomes {
         if let Err(error) = outcome {
