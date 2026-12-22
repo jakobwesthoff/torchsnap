@@ -12,7 +12,7 @@
 //! was delivered.
 
 use crate::delivery::Delivery;
-use crate::linux::formats::{read_plan, stored_bytes, write_items};
+use crate::linux::formats::{Route, read_plan, stored_bytes, write_items};
 use crate::linux::limits::{FORMAT_READ_LIMITS, HINT_READ_LIMITS, ReadFailure};
 use crate::linux::marks::{
     PASSWORD_HINT_TYPE, hint_conceals, offers_own_write_marker, offers_password_hint,
@@ -65,10 +65,10 @@ impl DataControlClipboard {
     /// Puts `text` on the clipboard without the own-write marker, so the
     /// history records it.
     pub fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
-        copy(write_items(vec![(
-            ClipFormat::Text,
-            text.as_bytes().to_vec(),
-        )]))
+        copy(write_items(
+            Route::DataControl,
+            vec![(ClipFormat::Text, text.as_bytes().to_vec())],
+        ))
     }
 
     /// Puts these formats on the clipboard with the own-write marker, so
@@ -77,7 +77,7 @@ impl DataControlClipboard {
         if items.is_empty() {
             return Err(ClipboardError::NothingToWrite);
         }
-        let mut offered = write_items(items);
+        let mut offered = write_items(Route::DataControl, items);
         offered.push((OWN_WRITE_TYPE.to_owned(), Vec::new()));
         copy(offered)
     }

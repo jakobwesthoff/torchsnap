@@ -26,8 +26,10 @@ called again. Every failure is a `ClipboardError`.
   ext-data-control or wlr-data-control version 2 or later, over
   wl-clipboard-rs. `connect` fails where the compositor has neither.
 - `X11Clipboard` (Linux): the `CLIPBOARD` selection of an X server,
-  Xwayland's included, over x11rb. It watches only; `watch` fails
-  without the XFixes extension.
+  Xwayland's included, over x11rb. `watch` fails without the XFixes
+  extension. A write starts a thread that owns the selection and
+  serves the content until another client takes it or the
+  `X11Clipboard` is dropped.
 
 No constructor reads an environment variable; the libraries connect
 through the environment themselves. On a target other than macOS and

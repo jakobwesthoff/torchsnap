@@ -6,7 +6,9 @@
 //! connection so they are tested with plain atoms.
 
 use crate::linux::limits::ReadFailure;
-use x11rb::protocol::xproto::Atom;
+use std::ops::Range;
+use x11rb::protocol::xproto::{Atom, Timestamp};
+use x11rb::{CURRENT_TIME, NONE};
 
 /// The atoms of a `TARGETS` answer, a list of 32-bit values in the
 /// client's byte order.
@@ -27,6 +29,81 @@ pub(crate) fn targets_cleared(answer: &Result<Vec<Atom>, ReadFailure>) -> bool {
         Ok(targets) => targets.is_empty(),
         Err(_) => true,
     }
+}
+
+// =========================================================================
+// The owner side
+// =========================================================================
+//
+// The rules of rclipboard 0.0.1's owner (`src/platform/x11.rs`; GitHub,
+// Inc., MIT, see `THIRD-PARTY-NOTICES`), taken out of the owner thread.
+
+/// The targets the owner serves itself, beside the content.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MetaTargets {
+    pub(crate) targets: Atom,
+    pub(crate) timestamp: Atom,
+    pub(crate) multiple: Atom,
+    pub(crate) save_targets: Atom,
+}
+
+/// The `TARGETS` answer: the meta targets, then the content targets.
+pub(crate) fn targets_answer(meta: &MetaTargets, content_targets: &[Atom]) -> Vec<Atom> {
+    let mut answer = vec![
+        meta.targets,
+        meta.timestamp,
+        meta.multiple,
+        meta.save_targets,
+    ];
+    answer.extend_from_slice(content_targets);
+    answer
+}
+
+/// The largest answer written as one property; a larger one goes out as
+/// `INCR` in chunks of this size. `ChangeProperty` has a 24-byte header,
+/// or 28 bytes with BIG-REQUESTS, so 32 bytes below the server's request
+/// maximum leave room for either.
+pub(crate) fn incr_threshold(maximum_request_bytes: usize) -> usize {
+    maximum_request_bytes.saturating_sub(32)
+}
+
+/// The bytes of the `INCR` chunk that starts at `offset`. At the end of
+/// the data it is empty: the zero-length chunk that ends the transfer.
+pub(crate) fn chunk_at(offset: usize, len: usize, threshold: usize) -> Range<usize> {
+    let start = offset.min(len);
+    start..start.saturating_add(threshold).min(len)
+}
+
+/// Whether a request stamped `request_time` may see the content claimed
+/// at `claim_time`: `CurrentTime`, or a time at or after the claim. X
+/// times are 32-bit milliseconds that wrap, so the difference decides.
+pub(crate) fn is_current(request_time: Timestamp, claim_time: Timestamp) -> bool {
+    request_time == CURRENT_TIME || request_time.wrapping_sub(claim_time).cast_signed() >= 0
+}
+
+/// The list a `MULTIPLE` request gets back: its `ATOM_PAIR`s of target
+/// and property, with the property of each pair `serve` could not write
+/// set to `None`. `serve(target, property)` writes one answer, or starts
+/// an `INCR` transfer on it. A pair that names `MULTIPLE` again, or no
+/// property, is not served. `None` refuses the whole request: a list of
+/// odd length is no list of pairs.
+pub(crate) fn multiple_answers(
+    multiple: Atom,
+    pairs: &[Atom],
+    mut serve: impl FnMut(Atom, Atom) -> bool,
+) -> Option<Vec<Atom>> {
+    let (pairs, odd) = pairs.as_chunks::<2>();
+    if !odd.is_empty() {
+        return None;
+    }
+    let answers = pairs
+        .iter()
+        .flat_map(|&[target, property]| {
+            let served = target != multiple && property != NONE && serve(target, property);
+            [target, if served { property } else { NONE }]
+        })
+        .collect();
+    Some(answers)
 }
 
 #[cfg(test)]

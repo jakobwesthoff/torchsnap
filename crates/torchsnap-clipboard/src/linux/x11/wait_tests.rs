@@ -83,3 +83,23 @@ fn a_wake_that_nobody_rings_reports_no_wake() {
             .expect("the poll succeeds")
     );
 }
+
+/// The owner thread's doorbell: after a drain the wake is quiet until the
+/// next ring.
+#[test]
+fn a_drained_wake_is_quiet_until_the_next_ring() {
+    let (wake, waker) = wake_pair().expect("the test makes a wake");
+    waker.wake();
+    waker.wake();
+    wake.drain().expect("the drain reads the rings");
+    assert!(
+        !wake
+            .woken_within(Duration::from_millis(20))
+            .expect("the poll succeeds")
+    );
+    waker.wake();
+    assert!(
+        wake.woken_within(Duration::from_secs(10))
+            .expect("the poll succeeds")
+    );
+}

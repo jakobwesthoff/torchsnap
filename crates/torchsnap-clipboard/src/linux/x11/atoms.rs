@@ -16,12 +16,17 @@ use x11rb::protocol::xproto::{Atom, ConnectionExt as _};
 use x11rb::rust_connection::RustConnection;
 
 // The atoms of the selection protocol. `TORCHSNAP_SELECTION` is the
-// property each conversion asks the owner to write its answer to.
+// property each conversion asks the owner to write its answer to, and
+// the property of the owner window whose change gives a claim its time.
 x11rb::atom_manager! {
     pub(crate) ProtocolAtoms: ProtocolAtomsCookie {
         CLIPBOARD,
         TARGETS,
         INCR,
+        TIMESTAMP,
+        MULTIPLE,
+        SAVE_TARGETS,
+        NULL,
         TORCHSNAP_SELECTION,
     }
 }

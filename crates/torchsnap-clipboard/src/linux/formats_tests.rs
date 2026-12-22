@@ -238,7 +238,10 @@ fn offered_types(items: &[(String, Vec<u8>)]) -> Vec<&str> {
 
 #[test]
 fn text_is_written_under_its_utf8_types_and_never_as_string() {
-    let items = write_items(vec![(ClipFormat::Text, b"hello".to_vec())]);
+    let items = write_items(
+        Route::DataControl,
+        vec![(ClipFormat::Text, b"hello".to_vec())],
+    );
     assert_eq!(
         offered_types(&items),
         ["text/plain;charset=utf-8", "text/plain"]
@@ -248,11 +251,14 @@ fn text_is_written_under_its_utf8_types_and_never_as_string() {
 
 #[test]
 fn html_rtf_and_png_are_written_under_one_type_each() {
-    let items = write_items(vec![
-        (ClipFormat::Html, b"<b>x</b>".to_vec()),
-        (ClipFormat::Rtf, b"{\\rtf1 x}".to_vec()),
-        (ClipFormat::Image, PNG_SIGNATURE.to_vec()),
-    ]);
+    let items = write_items(
+        Route::DataControl,
+        vec![
+            (ClipFormat::Html, b"<b>x</b>".to_vec()),
+            (ClipFormat::Rtf, b"{\\rtf1 x}".to_vec()),
+            (ClipFormat::Image, PNG_SIGNATURE.to_vec()),
+        ],
+    );
     assert_eq!(
         items,
         [
@@ -265,7 +271,10 @@ fn html_rtf_and_png_are_written_under_one_type_each() {
 
 #[test]
 fn files_are_written_as_uri_lists_and_gnome_copied_files() {
-    let items = write_items(vec![(ClipFormat::Files, br#"["/a b","/c"]"#.to_vec())]);
+    let items = write_items(
+        Route::DataControl,
+        vec![(ClipFormat::Files, br#"["/a b","/c"]"#.to_vec())],
+    );
     assert_eq!(
         items,
         [
@@ -287,9 +296,36 @@ fn files_are_written_as_uri_lists_and_gnome_copied_files() {
 
 #[test]
 fn the_write_items_never_hold_the_marker() {
-    let items = write_items(vec![
-        (ClipFormat::Text, b"x".to_vec()),
-        (ClipFormat::Files, br#"["/a"]"#.to_vec()),
-    ]);
+    let items = write_items(
+        Route::DataControl,
+        vec![
+            (ClipFormat::Text, b"x".to_vec()),
+            (ClipFormat::Files, br#"["/a"]"#.to_vec()),
+        ],
+    );
     assert!(!offered_types(&items).contains(&OWN_WRITE_TYPE));
+}
+
+#[test]
+fn x11_also_writes_text_as_utf8_string_and_never_as_string() {
+    let items = write_items(Route::X11, vec![(ClipFormat::Text, b"hello".to_vec())]);
+    assert_eq!(
+        offered_types(&items),
+        ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"]
+    );
+    assert!(items.iter().all(|(_, bytes)| bytes == b"hello"));
+}
+
+#[test]
+fn utf8_string_is_written_on_x11_only() {
+    let formats = || {
+        vec![
+            (ClipFormat::Html, b"<b>x</b>".to_vec()),
+            (ClipFormat::Files, br#"["/a"]"#.to_vec()),
+        ]
+    };
+    assert_eq!(
+        write_items(Route::X11, formats()),
+        write_items(Route::DataControl, formats())
+    );
 }

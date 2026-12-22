@@ -11,7 +11,7 @@
 //! clipboard_check <route> write [--text T | --text-file FILE] [--html FILE] [--rtf FILE]
 //!                               [--png FILE] [--files PATH...] [--hold S]
 //! clipboard_check <route> write-text TEXT [--hold S]
-//!     route: data-control or x11 (watch only)
+//!     route: data-control or x11
 //! ```
 //!
 //! `write` offers the own-write marker, as the crate's `write` does. A
@@ -71,23 +71,20 @@ mod check {
             }
         }
 
-        fn write(&self, items: Items) -> Result<(), Box<dyn Error>> {
+        fn write(&self, items: Items) -> Result<(), ClipboardError> {
             match self {
-                Clipboard::DataControl(clipboard) => Ok(clipboard.write(items)?),
-                Clipboard::X11(_) => Err(X11_WRITE_MISSING.into()),
+                Clipboard::DataControl(clipboard) => clipboard.write(items),
+                Clipboard::X11(clipboard) => clipboard.write(items),
             }
         }
 
-        fn write_text(&self, text: &str) -> Result<(), Box<dyn Error>> {
+        fn write_text(&self, text: &str) -> Result<(), ClipboardError> {
             match self {
-                Clipboard::DataControl(clipboard) => Ok(clipboard.write_text(text)?),
-                Clipboard::X11(_) => Err(X11_WRITE_MISSING.into()),
+                Clipboard::DataControl(clipboard) => clipboard.write_text(text),
+                Clipboard::X11(clipboard) => clipboard.write_text(text),
             }
         }
     }
-
-    // TODO: the X11 route writes once the crate's X11 owner exists.
-    const X11_WRITE_MISSING: &str = "the x11 route only watches";
 
     pub(super) fn main() -> ExitCode {
         log::set_logger(&STDERR_LOG).expect("the logger is set once, here");

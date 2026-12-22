@@ -89,14 +89,29 @@ pub(crate) fn stored_bytes(
     stored.ok_or(ReadFailure::Refused)
 }
 
-/// The types and bytes a write offers for these formats. The marker is
-/// not among them: the `write` paths append it themselves.
-pub(crate) fn write_items(items: Vec<(ClipFormat, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+/// Who serves a write. The route decides one difference: X11 also
+/// writes `UTF8_STRING`, the text type X clients ask for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Route {
+    X11,
+    DataControl,
+}
+
+/// The types and bytes a write offers for these formats, never
+/// `STRING`. The marker is not among them: the `write` paths append it
+/// themselves.
+pub(crate) fn write_items(
+    route: Route,
+    items: Vec<(ClipFormat, Vec<u8>)>,
+) -> Vec<(String, Vec<u8>)> {
     let mut offered = Vec::new();
     for (format, bytes) in items {
         match format {
             ClipFormat::Text => {
                 offered.push(("text/plain;charset=utf-8".to_owned(), bytes.clone()));
+                if route == Route::X11 {
+                    offered.push(("UTF8_STRING".to_owned(), bytes.clone()));
+                }
                 offered.push(("text/plain".to_owned(), bytes));
             }
             ClipFormat::Html => offered.push(("text/html".to_owned(), bytes)),

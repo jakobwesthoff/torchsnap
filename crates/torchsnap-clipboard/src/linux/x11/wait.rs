@@ -8,7 +8,7 @@
 //! waits polls two descriptors instead.
 
 use rustix::event::{PollFd, PollFlags, Timespec};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
@@ -29,7 +29,8 @@ pub(crate) enum Woken {
 ///
 /// Nothing reads the watch thread's wake, so once its stop byte is
 /// written every later wait returns [`Woken::Wake`]: a stop that arrives
-/// while a capture or a read runs is seen there too.
+/// while a capture or a read runs is seen there too. The owner thread's
+/// wake is a doorbell for its command queue, drained on each ring.
 pub(crate) struct Wake {
     socket: UnixStream,
 }
@@ -54,6 +55,23 @@ impl Waker {
 }
 
 impl Wake {
+    /// Reads every byte written so far, so the next wait blocks until
+    /// the next ring.
+    pub(crate) fn drain(&self) -> io::Result<()> {
+        self.socket.set_nonblocking(true)?;
+        let mut rings = [0; 64];
+        loop {
+            match (&self.socket).read(&mut rings) {
+                // The waker is gone; it queued `Stop` before it went.
+                Ok(0) => return Ok(()),
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return Ok(()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
     /// Whether the wake was written to within `timeout`.
     pub(crate) fn woken_within(&self, timeout: Duration) -> io::Result<bool> {
         let deadline = Instant::now() + timeout;

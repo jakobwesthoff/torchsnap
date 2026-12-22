@@ -25,6 +25,9 @@ pub enum ClipboardError {
     #[error("talk to the X server")]
     X11(#[source] x11rb::errors::ReplyOrIdError),
     #[cfg(target_os = "linux")]
+    #[error("the X11 clipboard owner thread ended")]
+    X11OwnerEnded,
+    #[cfg(target_os = "linux")]
     #[error("the compositor offers no data-control clipboard")]
     DataControlUnavailable(#[source] wl_clipboard_rs::paste::Error),
     #[cfg(target_os = "linux")]
