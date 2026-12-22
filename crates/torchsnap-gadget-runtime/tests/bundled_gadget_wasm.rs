@@ -1126,7 +1126,7 @@ fn awake_enables_without_a_keep_awake_backend_and_says_so_when_asked_to_start() 
     use torchsnap_gadget_services::host_api::commands::types::Effect;
 
     with_enabled_gadget("app-torchsnap-awake", |bridge| {
-        assert_eq!(answered_rows(bridge, "app-torchsnap-awake", None), None);
+        assert_eq!(answered_rows(bridge, "awake", None), None);
 
         // With a backend the same command would answer dismiss, cancel
         // and a run of the start script, so the one message tells the two
@@ -1513,7 +1513,7 @@ end if";
 
         // The first search has no status yet: it answers nothing and
         // starts the probe, whose answer asks for a new search.
-        assert_eq!(answered_rows(&bridge, "app-torchsnap-awake", None), None);
+        assert_eq!(answered_rows(&bridge, "awake", None), None);
         assert_eq!(
             calls
                 .recv_timeout(WAIT_TIMEOUT)
@@ -1529,7 +1529,7 @@ end if";
 
         // The icon is `None` because the bridge dropped the app icon it
         // could not resolve without an icon cache; the warning shows which.
-        let entries = answered_entries(&bridge, "app-torchsnap-awake", None).expect("a batch");
+        let entries = answered_entries(&bridge, "awake", None).expect("a batch");
         assert_eq!(
             entries.iter().map(row_text).collect::<Vec<_>>(),
             vec![r#"awake:start | Keep Mac awake | Some("No active session · starts an infinite session") | None | 500 | Utf16Positions([]) Utf16Positions([]) | EntryActions { primary: Some(Action { label: Some("Start"), command: "{\"Start\":{\"minutes\":null,\"display_sleep_allowed\":false}}", destructive: false }), secondary: None, copy: None, reveal: None, delete: None, open_settings: None }"#.to_owned()]
