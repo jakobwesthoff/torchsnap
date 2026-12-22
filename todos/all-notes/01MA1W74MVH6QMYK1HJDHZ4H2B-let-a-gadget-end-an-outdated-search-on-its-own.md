@@ -2,7 +2,7 @@
 title: "Let a gadget end an outdated search on its own"
 kind: investigation
 component: gadget-host
-status: needs-discussion
+horizon: someday
 origin: discussion
 tags: [performance, api-design, concurrency]
 ---
@@ -31,4 +31,19 @@ The 500 ms skip keeps a job under options 2 and 3: lane calls holding the store,
 
 ## Decisions
 
-_None yet._
+Decided on 2026-12-17:
+
+- Parked. Nothing is built now.
+- When it is built, it is option 2: an ungated host import that answers
+  whether the running search is outdated, and an SDK method on the
+  request (`QueryRequest::is_outdated()`) that a gadget checks in its own
+  loop.
+- The host does not cut SQL statements of an outdated search (option 3
+  is out for now).
+- The 500 ms skip of ADR 44 stays as it is.
+
+## Revisit when
+
+A gadget's `query` is measured to hold the store long enough that a newer
+search waits on it or the 500 ms skip shows, or a gadget author asks for a
+way to stop an outdated search.
