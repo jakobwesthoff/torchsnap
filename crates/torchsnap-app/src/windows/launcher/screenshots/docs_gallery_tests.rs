@@ -1213,11 +1213,13 @@ fn the_bangs_picture_opens_crates_io_above_the_settings_panes_of_the_earlier_pic
 
     let found = listed(&rows::stand_in_backend(scene));
 
+    // The bang database is DuckDuckGo's, downloaded at build time, and its
+    // names change. The link below says which bang the row is.
     let titles: Vec<&str> = found.iter().map(|row| row.title.as_str()).collect();
+    assert!(titles[0].starts_with("Open 'pantine' in "), "{titles:?}");
     assert_eq!(
-        titles,
+        titles[1..],
         [
-            "Open 'pantine' in The Rust community's crate host",
             "Printers & Scanners",
             "Apple Account",
             "Appearance",
