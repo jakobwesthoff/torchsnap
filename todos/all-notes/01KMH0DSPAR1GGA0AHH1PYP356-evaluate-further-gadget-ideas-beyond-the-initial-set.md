@@ -29,7 +29,8 @@ The emoji picker (`gadgets/emoji-picker`) and the system commands (sleep, restar
 - **Git repositories**: Index local git repos, open in editor or
   terminal.
 - **Password manager integration**: Search 1Password/Bitwarden
-  entries, copy passwords (via CLI tools).
+  entries, copy passwords (via CLI tools). Research on reaching
+  1Password from Rust: [1password-integration.md](_assets/01KMH0DSPAR1GGA0AHH1PYP356-evaluate-further-gadget-ideas-beyond-the-initial-set/1password-integration.md).
 - **Timer/stopwatch**: Quick `timer 5m` to start a countdown.
 - **Notes/scratch pad**: Quick capture for fleeting thoughts,
   searchable later.
