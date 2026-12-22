@@ -126,12 +126,12 @@ pub trait Gadget: Sized + 'static {
     ///
     /// The SDK asks for the list after `start` and at the end of every
     /// call that ran `update`, and publishes it to the host when it
-    /// differs from the list it published last. The list is a function of
-    /// the gadget's value as `update` leaves it: a list that reads state a
-    /// `query` changes, a setting read with `settings::get` or the
-    /// clock is not published again by itself. Keep such state in the
-    /// value and change it in `update`. A list that depends on the query
-    /// belongs in `query`.
+    /// differs from the list it published last. A setting change arrives
+    /// in `update`, so a list that reads a setting with `settings::get` is
+    /// published again after it. A list that reads state a `query`
+    /// changes, or the clock, is not published again by itself. Keep such
+    /// state in the value and change it in `update`. A list that depends
+    /// on the query belongs in `query`.
     ///
     /// The host scores each entry against the query itself, so a score
     /// and highlights set on an entry are ignored. The SDK sends the first
