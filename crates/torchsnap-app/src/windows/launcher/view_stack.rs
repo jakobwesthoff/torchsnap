@@ -19,6 +19,7 @@ use torchsnap_base::settings::keys;
 use torchsnap_builtin_gadgets::UserStamp;
 use torchsnap_gadget_runtime::manifest::{EntryRef, GadgetId};
 use torchsnap_gadget_services::host_api::commands::types::ViewRequest;
+use torchsnap_ui::text::editor_state::single_line;
 
 use super::escape::{self, Activation, EscapeMode, EscapeOutcome, EscapeState};
 use super::view::ViewOpening;
@@ -121,7 +122,8 @@ fn open_shortcut_view(gadget: GadgetId, request: ViewRequest, cx: &mut gpui::App
 impl Launcher {
     /// Writes `text` into the field without routing it or starting a
     /// search: the launcher takes it as its query first, so the field's
-    /// change handler finds nothing new.
+    /// change handler finds nothing new. A gadget's text goes through
+    /// [`single_line`] before, since the field changes any other text.
     /// The list such text shows counts as plain; a caller that restores a
     /// search prefix's list sets its activation after.
     pub(super) fn write_field(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -415,6 +417,7 @@ impl Launcher {
             argument,
             query,
         } = request;
+        let query = single_line(&query);
         if let Some(prefix) = self.view_prefix(&gadget, &view, cx) {
             let text = format!("{prefix}{query}");
             self.write_field(&text, window, cx);

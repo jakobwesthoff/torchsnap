@@ -2894,6 +2894,76 @@ fn a_set_query_writes_the_field_after_the_prefix_without_routing_or_counting(
     });
 }
 
+/// The field shows a control character as a space. The view's query takes
+/// the same text, so the field does not look edited and Escape clears it.
+#[gpui::test]
+fn a_set_query_with_a_control_character_leaves_escape_working(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::SetQuery("a\n".into())],
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+    assert_eq!(field(&launcher, cx), "=a ");
+
+    escape(cx);
+    assert_eq!(field(&launcher, cx), "");
+}
+
+/// The same for the query an `open-view` brings, with the view's prefix in
+/// the field and without one.
+#[gpui::test]
+fn an_open_view_with_a_control_character_in_its_query_leaves_escape_working(
+    cx: &mut TestAppContext,
+) {
+    let port = stack_port();
+    let (launcher, cx) = launcher(&port, cx);
+
+    for (view, shown) in [("calc", "=a "), ("entry", "a ")] {
+        open_from(&launcher, request(view, "a\n"), OpenOrigin::Shortcut, cx);
+        assert_eq!(field(&launcher, cx), shown);
+
+        escape(cx);
+        assert_eq!(field(&launcher, cx), "", "{view}");
+    }
+}
+
+/// The text the field shows for a control character is not the user's
+/// typing.
+#[gpui::test]
+fn a_set_query_with_a_control_character_is_no_interaction(cx: &mut TestAppContext) {
+    let port = calc();
+    let (launcher, cx) = on_fruit_view(&port, &["apple"], cx);
+    let counter = latest(&launcher, cx);
+    port.state().stamps.clear();
+
+    let stamp = stamp_of(&launcher, 0, cx);
+    port.deliver(
+        1,
+        view_update(
+            1,
+            1,
+            None,
+            vec![Effect::SetQuery("a\n".into())],
+            Origin::User(stamp),
+        ),
+    );
+    cx.run_until_parked();
+
+    assert_eq!(field(&launcher, cx), "=a ");
+    assert_eq!(port.state().stamps, [None], "the echo carries no stamp");
+    assert_eq!(latest(&launcher, cx), counter, "no interaction");
+}
+
 #[gpui::test]
 fn a_set_query_then_a_select_of_one_call_both_apply(cx: &mut TestAppContext) {
     let port = calc();

@@ -578,7 +578,7 @@ impl EditorState {
 
 /// Control characters (newlines and tabs from a paste, for instance)
 /// become spaces, since the field shows one line.
-fn single_line(text: &str) -> String {
+pub fn single_line(text: &str) -> String {
     text.chars()
         .map(|ch| if ch.is_control() { ' ' } else { ch })
         .collect()

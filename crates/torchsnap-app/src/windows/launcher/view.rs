@@ -20,6 +20,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use torchsnap_ui::text::editor_state::single_line;
 use torchsnap_ui_kit::Slot;
 use torchsnap_ui_kit::stops::Stop;
 
@@ -1367,7 +1368,7 @@ impl Launcher {
                 // The host judged `close` by the call alone; what it does
                 // here decides whether it needs the user's latest stamp.
                 Effect::CloseView => self.close_asked(current, window, cx),
-                Effect::SetQuery(text) if current => self.set_view_query(text, window, cx),
+                Effect::SetQuery(text) if current => self.set_view_query(&text, window, cx),
                 Effect::Select(target) if current => {
                     self.select_asked(&target, gadget_initiated, window, cx);
                 }
@@ -1442,10 +1443,11 @@ impl Launcher {
     /// A view's `set-query`: the field shows the text after the view's
     /// prefix, as if typed, without routing it, and the view hears it as
     /// an unstamped `query-changed`, which is no interaction of the user.
-    fn set_view_query(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_view_query(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.view.as_mut() else {
             return;
         };
+        let text = single_line(text);
         open.query.clone_from(&text);
         let field = open.shown_query();
         open.settle_selection(true);
