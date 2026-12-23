@@ -71,8 +71,9 @@ impl SettingsDiscovery for FakeDiscovery {
     }
 }
 
-/// A gadget with only the capabilities it asks for.
-fn gadget_with(discovery: FakeDiscovery) -> SystemPreferencesGadget {
+/// A gadget with only the capabilities it asks for, and the directory of
+/// its icon cache, which goes when the test drops it.
+fn gadget_with(discovery: FakeDiscovery) -> (tempfile::TempDir, SystemPreferencesGadget) {
     let dir = tempfile::tempdir().expect("temporary directory can be created");
     let caps = ProvisionedCaps {
         opener: None,
@@ -82,12 +83,13 @@ fn gadget_with(discovery: FakeDiscovery) -> SystemPreferencesGadget {
         clipboard: None,
         sql_storage: None,
         website_metadata: None,
-        icon_cache: Some(Arc::new(IconCache::new(dir.keep()))),
+        icon_cache: Some(Arc::new(IconCache::new(dir.path().to_path_buf()))),
         settings: None,
         frecency: None,
         path_resolver: None,
     };
-    SystemPreferencesGadget::new(Arc::new(caps), discovery)
+    let gadget = SystemPreferencesGadget::new(Arc::new(caps), discovery);
+    (dir, gadget)
 }
 
 #[test]
@@ -102,7 +104,7 @@ fn the_gadget_asks_for_the_icon_cache_only() {
 fn executing_asks_the_platform_to_open_the_pane() {
     let discovery = FakeDiscovery::opening(true);
     let opened = Arc::clone(&discovery.opened);
-    let gadget = gadget_with(discovery);
+    let (_icon_dir, gadget) = gadget_with(discovery);
 
     let outcome = gadget
         .execute(Command::OpenPane("network".into()))
@@ -118,7 +120,7 @@ fn executing_asks_the_platform_to_open_the_pane() {
 fn a_pane_waits_for_the_system_at_most_open_wait() {
     let discovery = FakeDiscovery::opening(true);
     let opened = Arc::clone(&discovery.opened);
-    let gadget = gadget_with(discovery);
+    let (_icon_dir, gadget) = gadget_with(discovery);
 
     let before = Instant::now();
     gadget
@@ -139,7 +141,7 @@ fn a_pane_waits_for_the_system_at_most_open_wait() {
 
 #[test]
 fn a_refused_open_names_the_step_and_shows_what_the_platform_reported() {
-    let gadget = gadget_with(FakeDiscovery::opening(false));
+    let (_icon_dir, gadget) = gadget_with(FakeDiscovery::opening(false));
 
     let error = gadget
         .execute(Command::OpenPane("network".into()))
@@ -155,7 +157,7 @@ fn a_refused_open_names_the_step_and_shows_what_the_platform_reported() {
 fn an_entry_is_found_by_its_panes_keywords_and_the_fixed_ones() {
     let mut displays = pane("Displays");
     displays.keywords = vec!["Bildschirm".to_owned(), "Monitor".to_owned()];
-    let gadget = gadget_with(FakeDiscovery {
+    let (_icon_dir, gadget) = gadget_with(FakeDiscovery {
         panes: vec![displays],
         ..FakeDiscovery::opening(true)
     });
