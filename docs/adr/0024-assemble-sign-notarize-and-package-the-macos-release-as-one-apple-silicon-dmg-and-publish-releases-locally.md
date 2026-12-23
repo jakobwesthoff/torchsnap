@@ -156,7 +156,7 @@ background.
 `tools/tests/test_build_dmg.py` builds an image from a stub app, mounts it and
 reads its `.DS_Store` with `ds-store` and `mac-alias`. It asserts the window
 size, icon positions, background alias, icon view settings and the
-`Applications` symlink. It needs macOS, `uv`, `hdiutil` (to mount the image)
+`Applications` symlink. It needs macOS, `uv`, `diskutil` (to mount the image)
 and `codesign`, and is skipped elsewhere. Another test builds an image from an
 ad-hoc signed stub app and runs `codesign --verify --deep --strict` on the
 mounted copy; it exercises dmgbuild's copy, not the recipe. A further test

@@ -67,10 +67,10 @@ mounted=""
 detach_dmg() {
     # A volume that was just read is often still busy for a moment.
     for _ in 1 2 3 4 5; do
-        hdiutil detach "$mounted" >/dev/null && return 0
+        diskutil eject "$mounted" >/dev/null && return 0
         sleep 1
     done
-    hdiutil detach -force "$mounted" >/dev/null
+    diskutil eject force "$mounted" >/dev/null
 }
 cleanup() {
     if [ -n "$mounted" ]; then detach_dmg || true; fi
@@ -94,7 +94,7 @@ case "$target" in
         # the attach and the assignment still detaches.
         mount_dir=$(mktemp -d "${TMPDIR:-/tmp}/torchsnap-dmg-mount.XXXXXX")
         mounted="$mount_dir"
-        hdiutil attach -readonly -nobrowse -mountpoint "$mount_dir" "$target" >/dev/null \
+        diskutil image attach --readOnly --nobrowse --mountPoint "$mount_dir" "$target" >/dev/null \
             || { mounted=""; fail "could not mount $target"; }
         check_app "$mount_dir/Torchsnap.app" "the app in $target"
         detach_dmg || fail "could not detach $target"

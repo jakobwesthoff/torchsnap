@@ -4,11 +4,11 @@
 
 # Tests for tools/build-dmg and packaging/macos/dmg-settings.py (ADR 0024).
 #
-# The layout tests build a real image from a stub app with `hdiutil`,
+# The layout tests build a real image from a stub app with `diskutil`,
 # mount it read-only and read the `.DS_Store` dmgbuild wrote, so nothing
 # here needs Finder or a screen. `tools/build-dmg` and the `.DS_Store`
 # reader run through `uv`, which fetches dmgbuild and ds-store; where
-# `uv` or `hdiutil` is missing (any CI runner that is not macOS), the
+# `uv` or `diskutil` is missing (any CI runner that is not macOS), the
 # image tests are skipped. The settings tests need neither.
 
 import contextlib
@@ -115,13 +115,13 @@ def mounted(image):
     mountpoint = pathlib.Path(tempfile.mkdtemp(prefix="build-dmg-mount-"))
     try:
         subprocess.run(
-            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify",
-             "-mountpoint", str(mountpoint), str(image)],
+            ["diskutil", "image", "attach", "--readOnly", "--nobrowse",
+             "--mountPoint", str(mountpoint), str(image)],
             check=True, capture_output=True,
         )  # fmt: skip
         yield mountpoint
     finally:
-        subprocess.run(["hdiutil", "detach", "-force", str(mountpoint)], capture_output=True)
+        subprocess.run(["diskutil", "eject", "force", str(mountpoint)], capture_output=True)
         with contextlib.suppress(OSError):
             mountpoint.rmdir()
 
@@ -186,7 +186,7 @@ def image_tests_possible():
     return (
         sys.platform == "darwin"
         and shutil.which("uv") is not None
-        and shutil.which("hdiutil") is not None
+        and shutil.which("diskutil") is not None
         and shutil.which("codesign") is not None
     )
 
@@ -200,7 +200,7 @@ def run_tool(*args):
     )
 
 
-@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, hdiutil and codesign")
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, diskutil and codesign")
 class BuiltImageTest(unittest.TestCase):
     """One image is built for all tests: it takes seconds."""
 
@@ -228,10 +228,10 @@ class BuiltImageTest(unittest.TestCase):
 
     def test_output_is_a_compressed_image(self):
         info = subprocess.run(
-            ["hdiutil", "imageinfo", "-format", str(self.dmg)],
+            ["diskutil", "image", "info", str(self.dmg)],
             capture_output=True, text=True, check=True,
         )  # fmt: skip
-        self.assertEqual(info.stdout.strip(), "UDZO")
+        self.assertIn("Image Format: UDZO\n", info.stdout)
 
     def test_window_bounds_are_640_by_500(self):
         # `{{x, y}, {width, height}}`
@@ -276,7 +276,7 @@ def codesign_verify(app):
     )
 
 
-@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, hdiutil and codesign")
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, diskutil and codesign")
 class SealedImageTest(unittest.TestCase):
     """The app inside the image keeps its code signature.
 
@@ -334,7 +334,7 @@ class SealedImageTest(unittest.TestCase):
         self.assertEqual(strays, [])
 
 
-@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, hdiutil and codesign")
+@unittest.skipUnless(image_tests_possible(), "needs macOS, uv, diskutil and codesign")
 class ToolArgumentsTest(unittest.TestCase):
     def setUp(self):
         self.work = tempfile.mkdtemp(prefix="build-dmg-test-")
@@ -371,23 +371,23 @@ class ToolArgumentsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertGreater(out.stat().st_size, len("stale"))
         header = subprocess.run(
-            ["hdiutil", "imageinfo", "-format", str(out)], capture_output=True, text=True
+            ["diskutil", "image", "info", str(out)], capture_output=True, text=True
         )
-        self.assertEqual(header.stdout.strip(), "UDZO")
+        self.assertIn("Image Format: UDZO\n", header.stdout)
 
     def test_volume_name_option(self):
         app = make_stub_app(self.work)
         out = pathlib.Path(self.work) / "T.dmg"
         result = run_tool("--app", app, "--out", out, "--volume-name", "Torchsnap Beta")
         self.assertEqual(result.returncode, 0, result.stderr)
-        # Without `-mountpoint`, Finder's `/Volumes/<volume name>` is where
+        # Without `--mountPoint`, Finder's `/Volumes/<volume name>` is where
         # the volume name shows up.
         attached = subprocess.run(
-            ["hdiutil", "attach", "-readonly", "-nobrowse", "-noverify", str(out)],
+            ["diskutil", "image", "attach", "--readOnly", "--nobrowse", str(out)],
             capture_output=True, text=True, check=True,
         )  # fmt: skip
         subprocess.run(
-            ["hdiutil", "detach", "-force", "/Volumes/Torchsnap Beta"], capture_output=True
+            ["diskutil", "eject", "force", "/Volumes/Torchsnap Beta"], capture_output=True
         )
         self.assertIn("/Volumes/Torchsnap Beta", attached.stdout)
 

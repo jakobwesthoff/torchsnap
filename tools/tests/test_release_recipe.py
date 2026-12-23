@@ -8,7 +8,7 @@
 # `bundle`), the tools of `tools/` and the commands that need Apple, the
 # network or GitHub
 # (`codesign`, `spctl`, `xcrun`, `security`, `cargo`, `curl`, `gh`,
-# `hdiutil`, which "mounts" a copy of the bundle). The
+# `diskutil`, which "mounts" a copy of the bundle). The
 # remote is a bare repository next to the scratch repository. Nothing
 # reaches a real keychain, key, notary service or release; the credential
 # file is one the test writes with made-up values.
@@ -209,15 +209,15 @@ echo "spctl $*" >> "$STUB_LOG"
 echo "xcrun $*" >> "$STUB_LOG"
 [ -z "${STUB_STAPLE_FAIL:-}" ]
 """,
-    "hdiutil": """\
+    "diskutil": """\
 #!/usr/bin/env bash
-echo "hdiutil $*" >> "$STUB_LOG"
+echo "diskutil $*" >> "$STUB_LOG"
 case "$1" in
-    attach)
+    image)
         [ -z "${STUB_ATTACH_FAIL:-}" ] || exit 1
         while [ $# -gt 0 ]; do
             case "$1" in
-                -mountpoint) mountpoint="$2"; shift ;;
+                --mountPoint) mountpoint="$2"; shift ;;
                 -*) ;;
                 *) image="$1" ;;
             esac
@@ -230,9 +230,9 @@ case "$1" in
                 "$mountpoint/Torchsnap.app/Contents/Info.plist"
         fi
         ;;
-    detach)
+    eject)
         [ -z "${STUB_DETACH_STUCK:-}" ] || exit 1
-        [ "$2" = -force ] || [ -z "${STUB_DETACH_BUSY:-}" ] || exit 1
+        [ "$2" = force ] || [ -z "${STUB_DETACH_BUSY:-}" ] || exit 1
         rm -rf "${!#}/Torchsnap.app"
         ;;
 esac
@@ -471,10 +471,10 @@ class ReleaseCase(unittest.TestCase):
         self.fail(f"no call starting with {prefix!r} in {self.calls()}")
 
     def attach_call(self):
-        """The mount point and the image of the one `hdiutil attach` call."""
-        [call] = self.calls_starting("hdiutil attach")
+        """The mount point and the image of the one `diskutil image attach` call."""
+        [call] = self.calls_starting("diskutil image attach")
         words = call.split()
-        return pathlib.Path(words[words.index("-mountpoint") + 1]), words[-1]
+        return pathlib.Path(words[words.index("--mountPoint") + 1]), words[-1]
 
     @property
     def dist(self):
@@ -505,7 +505,7 @@ class BuildHappyPathTest(ReleaseCase):
         order = [
             "cargo-api-check", "fullcycle", "bundle ", "codesign", "notarize ", "cargo-run",
             "verify-update", "build-dmg", "xcrun stapler validate -q target/bundle/Torchsnap.dmg",
-            "hdiutil attach", "hdiutil detach", "release-feed",
+            "diskutil image attach", "diskutil eject", "release-feed",
         ]
         positions = [self.index_of(step) for step in order]
         self.assertEqual(positions, sorted(positions), self.calls())
@@ -540,13 +540,13 @@ class BuildHappyPathTest(ReleaseCase):
 
     def test_the_dmg_is_mounted_read_only_and_detached_once(self):
         self.build()
-        [attach] = self.calls_starting("hdiutil attach")
-        self.assertIn(" -readonly ", attach)
-        self.assertIn(" -nobrowse ", attach)
+        [attach] = self.calls_starting("diskutil image attach")
+        self.assertIn(" --readOnly ", attach)
+        self.assertIn(" --nobrowse ", attach)
         mountpoint, image = self.attach_call()
         self.assertEqual(image, "target/bundle/Torchsnap.dmg")
         self.assertEqual(mountpoint.parent, self.tmp)
-        self.assertEqual(self.calls_starting("hdiutil detach"), [f"hdiutil detach {mountpoint}"])
+        self.assertEqual(self.calls_starting("diskutil eject"), [f"diskutil eject {mountpoint}"])
         self.assertFalse(mountpoint.exists(), "the mount directory is removed")
 
     def test_the_dmg_is_signed_notarized_and_stapled(self):
@@ -1085,7 +1085,7 @@ class BuildFailureTest(ReleaseCase):
         result = self.build(STUB_VERIFY_BUNDLE_FAIL_MOUNTED="1")
         self.assert_build_fails(result, "tools/verify-bundle rejects the app in")
         mountpoint, _ = self.attach_call()
-        self.assertEqual(self.calls_starting("hdiutil detach"), [f"hdiutil detach {mountpoint}"])
+        self.assertEqual(self.calls_starting("diskutil eject"), [f"diskutil eject {mountpoint}"])
         self.assertFalse(mountpoint.exists(), "the mount directory is removed")
         self.assertEqual(self.calls_starting("release-feed"), [])
 
@@ -1095,7 +1095,7 @@ class BuildFailureTest(ReleaseCase):
     def test_a_dmg_that_cannot_be_mounted_fails_without_detaching(self):
         self.assert_build_fails(self.build(STUB_ATTACH_FAIL="1"), "could not mount")
         mountpoint, _ = self.attach_call()
-        self.assertEqual(self.calls_starting("hdiutil detach"), [])
+        self.assertEqual(self.calls_starting("diskutil eject"), [])
         self.assertFalse(mountpoint.exists(), "the mount directory is removed")
 
     def test_a_detach_that_stays_busy_is_retried_and_then_forced(self):
@@ -1103,8 +1103,8 @@ class BuildFailureTest(ReleaseCase):
         result = self.build(STUB_DETACH_BUSY="1")
         self.assertEqual(result.returncode, 0, result.stderr)
         mountpoint, _ = self.attach_call()
-        self.assertEqual(len(self.calls_starting("hdiutil detach /")), 5, self.calls())
-        self.assertEqual(self.calls_starting("hdiutil detach -force"), [f"hdiutil detach -force {mountpoint}"])
+        self.assertEqual(len(self.calls_starting("diskutil eject /")), 5, self.calls())
+        self.assertEqual(self.calls_starting("diskutil eject force"), [f"diskutil eject force {mountpoint}"])
         self.assertFalse(mountpoint.exists(), "the mount directory is removed")
 
     def test_a_detach_that_cannot_be_forced_fails(self):
